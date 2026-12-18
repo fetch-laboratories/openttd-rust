@@ -249,7 +249,7 @@ static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 	td.build_date = Object::GetByTile(tile)->build_date;
 
 	if (spec->grf_prop.HasGrfFile()) {
-		td.grf = GetGRFConfig(spec->grf_prop.grfid)->GetName();
+		td.grf = GetName(*GetGRFConfig(spec->grf_prop.grfid));
 	}
 }
 

@@ -147,9 +147,9 @@ void CheckExternalFiles()
  * Get GRFConfig for the default extra graphics.
  * @return Managed pointer to default extra GRFConfig.
  */
-static std::unique_ptr<GRFConfig> GetDefaultExtraGRFConfig()
+static GRFConfigPtr GetDefaultExtraGRFConfig()
 {
-	auto gc = std::make_unique<GRFConfig>("OPENTTD.GRF");
+	auto gc = MakeGRFConfig("OPENTTD.GRF");
 	gc->palette |= GRFP_GRF_DOS;
 	FillGRFDetails(*gc, false, BASESET_DIR);
 	gc->flags.Reset(GRFConfigFlag::InitOnly);
@@ -160,10 +160,10 @@ static std::unique_ptr<GRFConfig> GetDefaultExtraGRFConfig()
  * Get GRFConfig for the baseset extra graphics.
  * @return Managed pointer to baseset extra GRFConfig.
  */
-static std::unique_ptr<GRFConfig> GetBasesetExtraGRFConfig()
+static GRFConfigPtr GetBasesetExtraGRFConfig()
 {
-	auto gc = std::make_unique<GRFConfig>(BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig());
-	if (gc->param.empty()) gc->SetParameterDefaults();
+	auto gc = MakeGRFConfig(BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig());
+	if (gc->param.empty()) SetParameterDefaults(*gc);
 	gc->flags.Reset(GRFConfigFlag::InitOnly);
 	return gc;
 }
@@ -207,10 +207,10 @@ static void LoadSpriteTables()
 
 	auto default_extra = GetDefaultExtraGRFConfig();
 	auto baseset_extra = GetBasesetExtraGRFConfig();
-	std::string default_filename = default_extra->filename;
+	std::string default_filename{RustBytesView(default_extra->filename)};
 
-	_grfconfig.insert(std::begin(_grfconfig), std::move(default_extra));
-	_grfconfig.insert(std::next(std::begin(_grfconfig)), std::move(baseset_extra));
+	InsertGRFConfig(_grfconfig, 0, std::move(default_extra));
+	InsertGRFConfig(_grfconfig, 1, std::move(baseset_extra));
 
 	LoadNewGRF(SPR_NEWGRFS_BASE, 2);
 
@@ -224,7 +224,7 @@ static void LoadSpriteTables()
 	if (500 + _missing_extra_graphics > total_extra_graphics) _missing_extra_graphics = 0;
 
 	/* Remove the default and baseset extra graphics from the config. */
-	_grfconfig.erase(std::begin(_grfconfig), std::next(std::begin(_grfconfig), 2));
+	EraseGRFConfigs(_grfconfig, 0, 2);
 }
 
 
@@ -378,7 +378,7 @@ bool GraphicsSet::FillSetDetails(const IniFile &ini, const std::string &path, co
 GRFConfig &GraphicsSet::GetOrCreateExtraConfig() const
 {
 	if (!this->extra_cfg) {
-		this->extra_cfg = std::make_unique<GRFConfig>(this->files[GFT_EXTRA].filename);
+		this->extra_cfg = MakeGRFConfig(this->files[GFT_EXTRA].filename);
 
 		/* We know the palette of the base set, so if the base NewGRF is not
 		 * setting one, use the palette of the base set and not the global
@@ -407,8 +407,8 @@ void GraphicsSet::CopyCompatibleConfig(const GraphicsSet &src)
 	const GRFConfig *src_cfg = src.GetExtraConfig();
 	if (src_cfg == nullptr || src_cfg->param.empty()) return;
 	GRFConfig &dest_cfg = this->GetOrCreateExtraConfig();
-	if (dest_cfg.IsCompatible(src_cfg->version)) return;
-	dest_cfg.CopyParams(*src_cfg);
+	if (IsCompatible(dest_cfg, src_cfg->version)) return;
+	CopyParams(dest_cfg, *src_cfg);
 }
 
 /**

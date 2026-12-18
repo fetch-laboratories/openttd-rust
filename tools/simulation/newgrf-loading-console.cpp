@@ -71,6 +71,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "currency.h"
 #include "economy_func.h"
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 
 static uint32_t ID(const char *text)
 {
@@ -123,7 +124,7 @@ static void GrfStrings(const char *phase)
 	if (GetGRFConfig(ID("TX52")) != nullptr) {
 		const GRFConfig *before = GetGRFConfig(ID("TB52"));
 		const GRFConfig *bounds = GetGRFConfig(ID("TE52"));
-		Require(before->status == GCS_DISABLED && before->errors.size() == 1 && before->errors.front().message == STR_NEWGRF_ERROR_LOAD_AFTER && before->errors.front().data == GetString(STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE), "text-load-after");
+		Require(before->status == GCS_DISABLED && before->errors.size() == 1 && before->errors.front().message == STR_NEWGRF_ERROR_LOAD_AFTER && FixtureView(before->errors.front().data) == GetString(STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE), "text-load-after");
 		Require(bounds->status == GCS_DISABLED && bounds->errors.size() == 1 && bounds->errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS, "text-read-bounds");
 		Require(GetGRFStringID(ID("TX52"), GRFStringID{0xD00A}) == STR_UNDEFINED && GetGRFStringID(ID("TX52"), GRFStringID{0xD00B}) != STR_UNDEFINED && GetGRFStringID(ID("TX52"), GRFStringID{0xFFFF}) == STR_UNDEFINED, "text-empty-and-wrapped");
 	}
@@ -359,7 +360,7 @@ static void GrfSpriteActions(const char *phase)
 		Require(config != nullptr, "error-config");
 		fmt::print(stderr, "LOADING error {} config {} {} {} {}\n", phase, id, config->status, config->flags.Test(GRFConfigFlag::Unsafe), config->errors.size());
 		for (const GRFError &error : config->errors) {
-			fmt::print(stderr, "LOADING error {} entry {} {} {} {} {} {} {} {} {} {}\n", phase, id, error.nfo_line, error.severity, error.message, HexOrDash(error.custom_message), HexOrDash(error.data), error.param_value[0], error.param_value[1], error.severity == STR_NEWGRF_ERROR_MSG_FATAL, error.message == STR_NEWGRF_ERROR_READ_BOUNDS);
+			fmt::print(stderr, "LOADING error {} entry {} {} {} {} {} {} {} {} {} {}\n", phase, id, error.nfo_line, error.severity, error.message, HexOrDash(FixtureView(error.custom_message)), HexOrDash(FixtureView(error.data)), error.param_value[0], error.param_value[1], error.severity == STR_NEWGRF_ERROR_MSG_FATAL, error.message == STR_NEWGRF_ERROR_READ_BOUNDS);
 		}
 	}
 }
@@ -533,7 +534,8 @@ static void Action0Records(const char *phase)
 static void BoundsScans(std::string_view folder)
 {
 	for (const char *name : {"bounds-act1", "bounds-act5", "bounds-acta", "bounds-act11", "bounds-act12"}) {
-		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
+		auto owned = FixtureMakeGRFConfig(fmt::format("{}/{}.grf", folder, name));
+		GRFConfig &config = *owned;
 		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
 		fmt::print(stderr, "LOADING bounds {} {} {} {} {} {}\n", name, filled, config.status, config.flags.Test(GRFConfigFlag::Unsafe), config.errors.size(), !config.errors.empty() && config.errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS);
 	}
@@ -541,7 +543,7 @@ static void BoundsScans(std::string_view folder)
 /** The base set's own shore and tram replacement, before any fixture loads. */
 static void BaseSetShore()
 {
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	ReloadNewGRFData();
 	fmt::print(stderr, "LOADING features base {} {}\n", to_underlying(_loaded_newgrf_features.shore), to_underlying(_loaded_newgrf_features.tram));
 	for (SpriteID id = SPR_SHORE_BASE; id < SPR_SHORE_BASE + SHORE_SPRITE_COUNT; id++) {
@@ -553,11 +555,63 @@ static void BaseSetShore()
 static void SafetyScans(std::string_view folder)
 {
 	for (auto [name, safe] : {std::pair{"safety-bridge", true}, std::pair{"safety-source", false}, std::pair{"safety-property", false}, std::pair{"sounds-a", false}}) {
-		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
+		auto owned = FixtureMakeGRFConfig(fmt::format("{}/{}.grf", folder, name));
+		GRFConfig &config = *owned;
 		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
 		bool unsafe = config.flags.Test(GRFConfigFlag::Unsafe);
 		fmt::print(stderr, "LOADING safety {} {} {}\n", name, filled, unsafe);
 		Require(filled == safe && unsafe != safe, fmt::format("safety-scan-{}", name).c_str());
+	}
+}
+/** Every text of a list, in order, with its language: what saves omit of Action 8 and 0x14. */
+static std::string GrfTexts(const GRFTextList *list)
+{
+	if (list == nullptr) return "-";
+	std::string out = "=";
+	for (const GRFText &text : *list) format_append(out, "{:02X}:{},", text.langid, Hex(FixtureView(text.text)));
+	return out;
+}
+/** Action 0x14's static information files, each scanned as the file scan does. */
+static constexpr std::array<const char *, 8> INFO_FILES{"info-a", "info-b", "info-c", "info-para", "info-stop", "info-cut", "info-npar", "info-mask"};
+/** Action 0x14's writes, which saves omit: the config's members, texts and parameter information after FillGRFDetails, and the parameters SetParameterDefaults gives. */
+static void StaticInfo(std::string_view folder)
+{
+	for (const char *name : INFO_FILES) {
+		auto owned = FixtureMakeGRFConfig(fmt::format("{}/{}.grf", folder, name));
+		GRFConfig &c = *owned;
+		bool filled = FillGRFDetails(c, false, NO_DIRECTORY);
+		auto desc = FixtureDescription(c);
+		auto url = FixtureURL(c);
+		fmt::print(stderr, "LOADING info {} {} {:08X} {} {} {} {:02X} {} {} {} {} {} {}\n", name, filled, std::byteswap(c.ident.grfid), c.status, c.version, c.min_loadable_version, c.palette, c.num_valid_params, c.has_param_defaults, c.errors.size(), Hex(FixtureName(c)), desc.has_value() ? Hex(*desc) : "-", url.has_value() ? Hex(*url) : "-");
+		fmt::print(stderr, "LOADING info-text {} {} {} {}\n", name, GrfTexts(FixtureTextList(c.name)), GrfTexts(FixtureTextList(c.info)), GrfTexts(FixtureTextList(c.url)));
+		for (size_t i = 0; i < c.param_info.size(); i++) {
+			const GRFParameterInfo *info = FixtureParamInfo(c, i);
+			if (info == nullptr) {
+				fmt::print(stderr, "LOADING info-param {} {} absent\n", name, i);
+				continue;
+			}
+			std::string names;
+			for (const auto &value_name : info->value_names) format_append(names, "{}{};", value_name.first, GrfTexts(&value_name.second));
+			fmt::print(stderr, "LOADING info-param {} {} {} {} {} {} {} {} {} {} {} {} {}\n", name, i, info->min_value, info->max_value, info->def_value, static_cast<int>(info->type), info->param_nr, info->first_bit, info->num_bit, info->complete_labels, GrfTexts(&info->name), GrfTexts(&info->desc), names);
+		}
+		FixtureSetParameterDefaults(c);
+		std::string params;
+		for (uint32_t value : c.param) format_append(params, "{},", value);
+		fmt::print(stderr, "LOADING info-defaults {} {}\n", name, params);
+	}
+}
+/** The scanned and the current configs in order, which show the scan's duplicate test and sort, the MD5 sums and the configs a load or reload keeps. */
+static void ConfigLists(const char *phase)
+{
+	for (size_t i = 0; i < _all_grfs.size(); i++) {
+		const GRFConfig *c = &*_all_grfs[i];
+		fmt::print(stderr, "LOADING all-grfs {} {} {:08X} {} {} {} {:02X}\n", phase, i, std::byteswap(c->ident.grfid), FormatArrayAsHex(c->ident.md5sum), FixtureView(c->filename), c->version, c->flags.base());
+	}
+	for (size_t i = 0; i < _grfconfig.size(); i++) {
+		const GRFConfig *c = &*_grfconfig[i];
+		std::string params;
+		for (uint32_t value : c->param) format_append(params, "{},", value);
+		fmt::print(stderr, "LOADING grfconfig {} {} {:08X} {} {} {} {} {:02X} {} {}\n", phase, i, std::byteswap(c->ident.grfid), FixtureView(c->filename), FormatArrayAsHex(c->ident.md5sum), FormatArrayAsHex(c->original_md5sum), c->version, c->flags.base(), c->status, params);
 	}
 }
 static void Action2Consumers()
@@ -627,12 +681,13 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
 		_interactive_random.SetSeed(0x61700001);
 		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
-		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
+		ConfigLists("inspect"); Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
 	}
 	if (args.size() < 3) return false;
+	ConfigLists("start");
 	BaseSetShore();
 	SetRandomSeed(0x47100001);
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	bool strings = std::filesystem::exists(std::filesystem::path(args[2]) / "text-modern.grf");
 	if (strings) Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack");
 	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
@@ -642,18 +697,20 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
 	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
 	files.insert(files.end(), PRICE_FILES.begin(), PRICE_FILES.end());
+	if (std::filesystem::exists(std::filesystem::path(args[2]) / "compat-same.grf")) files.insert(files.end(), {"compat-same", "compat-new", "compat-minv", "compat-gone"});
 	for (const char *name : files) {
-		auto c = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
+		auto c = FixtureMakeGRFConfig(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
 		c->flags.Reset(GRFConfigFlag::InitOnly);
-		_grfconfig.push_back(std::move(c));
+		FixtureAppend(_grfconfig, std::move(c));
 	}
-	auto missing = std::make_unique<GRFConfig>(std::string(args[2]) + "/absent.grf");
+	auto missing = FixtureMakeGRFConfig(std::string(args[2]) + "/absent.grf");
 	missing->ident.grfid = ID("MISS");
-	_grfconfig.push_back(std::move(missing));
+	FixtureAppend(_grfconfig, std::move(missing));
 	/* The non-static source of a safety scan is a config of the list. */
 	SafetyScans(args[2]);
 	BoundsScans(args[2]);
+	StaticInfo(args[2]);
 	_settings_game.vehicle.dynamic_engines = false;
 	ReloadNewGRFData();
 	if (strings) Require(GetGRFConfig(ID("BE52"))->status == GCS_ACTIVATED, "binding-empty-predecessor");
@@ -663,6 +720,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	ReloadNewGRFData();
 	SeasonalSnow("reconstructed", true);
 	Inspect(false);
+	ConfigLists("first");
 	ChangeInfoCases("first");
 	GrfTownStyles("first", true);
 	GrfStrings("first");
@@ -672,6 +730,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	PriceRecords("first");
 	ReloadNewGRFData();
 	Inspect(false);
+	ConfigLists("reload");
 	ChangeInfoCases("reload");
 	GrfTownStyles("reload", true);
 	GrfStrings("reload");
@@ -701,7 +760,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	Require(built, "usable-definition");
 	Action2Consumers();
 	fmt::print(stderr, "LOADING rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
-	std::erase_if(_grfconfig, [](const auto &c) { return c->status == GCS_NOT_FOUND; });
+	FixtureEraseGRFConfigs(_grfconfig, [](const GRFConfig *c) { return c->status == GCS_NOT_FOUND; });
 	if (args.size() > 3) Require(SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save");
 	return true;
 }

@@ -27,6 +27,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
     /// Network content download status.
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
+    /// `NewGRF` settings.
+    pub const WN_GAME_OPTIONS_NEWGRF_STATE: Self = Self(3);
 }
 
 /// Native `WindowClass`, retaining every underlying `u16` value.

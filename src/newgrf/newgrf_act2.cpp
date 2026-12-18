@@ -15,7 +15,6 @@
 #include "../error.h"
 #include "../vehicle_base.h"
 #include "../road.h"
-#include "newgrf_bytereader.h"
 #include "newgrf_internal.h"
 
 #include "table/strings.h"

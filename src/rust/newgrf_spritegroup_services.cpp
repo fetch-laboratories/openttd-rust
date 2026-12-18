@@ -215,9 +215,7 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
 {
 	static const OpenTTDGlobalVariableServices services{
-		.get_grf_config = [](uint32_t grfid, uint32_t mask) noexcept { return GetGRFConfig(grfid, mask); },
 		.openttd_newgrf_version = RustNewGRFVersion,
-		.palette = [](const GRFConfig *config) noexcept { return config->palette; },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

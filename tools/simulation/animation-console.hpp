@@ -18,6 +18,7 @@
 extern std::vector<TileIndex> _animated_tiles;
 #endif
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 #include "house-spec-fixture.hpp"
 static std::vector<TileIndex> AnimationQueue()
 {
@@ -214,13 +215,13 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	}
 
 	// A valid config is required by the native diagnostic's GRF lookup; restore the list afterwards.
-	_grfconfig.push_back(std::make_unique<GRFConfig>("animation-probe")); _grfconfig.back()->ident.grfid = file.grfid;
+	FixtureAppend(_grfconfig, FixtureMakeGRFConfig("animation-probe")); FixtureBack(_grfconfig)->ident.grfid = file.grfid;
 	spec->callback_mask = {speed}; spec->animation.speed = 0; TimerGameTick::counter = 0;
 	for (uint8_t version : {7, 8}) for (uint16_t result : {0xFF, 0x100, 0xFFFF}) {
 		file.grf_version = version; animation_version = fmt::format("{}-{}-{}", name, version, result); group->speed = result; frame(7); animate(tile);
 		fmt::print(stderr, "OBJECT animation-version {} {} {} {}\n", name, version, result, frame(-1));
 	}
-	_grfconfig.pop_back(); file.grf_version = 7;
+	FixturePopBack(_grfconfig); file.grf_version = 7;
 
 	if constexpr (std::is_same_v<Spec, StationSpec> || std::is_same_v<Spec, RoadStopSpec>) {
 		auto *st = BaseStation::GetByTile(tile);

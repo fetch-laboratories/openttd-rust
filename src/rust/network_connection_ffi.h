@@ -6,7 +6,6 @@
 #include "auth_ffi.h"
 class NetworkAuthenticationHandler;
 struct NetworkClientInfo;
-struct OpenTTDGrfLoadingServices;
 struct Packet;
 struct PacketWriter;
 struct OpenTTDNetworkConnectionServices {
@@ -25,7 +24,6 @@ struct OpenTTDNetworkConnectionServices {
 	bool (*company_allows_client)(uint8_t, void *) noexcept OPENTTD_SERVICE_DEFAULT(company_allows_client);
 	void (*enable_encryption)(void *, const uint8_t *, OpenTTDAuthStream *, OpenTTDAuthStream *) noexcept OPENTTD_SERVICE_DEFAULT(enable_encryption);
 	OpenTTDByteSpan (*get_client_ip)(void *) noexcept OPENTTD_SERVICE_DEFAULT(get_client_ip);
-	const OpenTTDGrfLoadingServices *grf;
 	void * (*info)(void *) noexcept OPENTTD_SERVICE_DEFAULT(info);
 	int32_t (*join_date)(void *) noexcept OPENTTD_SERVICE_DEFAULT(join_date);
 	PacketWriter *(*map_begin)(void *) noexcept OPENTTD_SERVICE_DEFAULT(map_begin);

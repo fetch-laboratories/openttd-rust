@@ -189,10 +189,10 @@ static void HandleIncomingNetworkGameInfoGRFConfig(GRFConfig &config, std::strin
 		AddGRFTextToList(config.name, name.empty() ? GetString(STR_CONFIG_ERROR_INVALID_GRF_UNKNOWN) : name);
 		config.status = GCS_NOT_FOUND;
 	} else {
-		config.filename = f->filename;
-		config.name = f->name;
-		config.info = f->info;
-		config.url = f->url;
+		RustBytesAssign(config.filename, RustBytesView(f->filename));
+		AssignGRFText(config.name, f->name);
+		AssignGRFText(config.info, f->info);
+		AssignGRFText(config.url, f->url);
 	}
 	config.flags.Set(GRFConfigFlag::Copy);
 }
@@ -239,7 +239,7 @@ void SerializeNetworkGameInfo(Packet &p, const NetworkServerGameInfo &info, bool
 			if (c->flags.Test(GRFConfigFlag::Static)) continue;
 
 			SerializeGRFIdentifier(p, c->ident);
-			if (send_newgrf_names) p.Send_string(c->GetName());
+			if (send_newgrf_names) p.Send_string(GetName(*c));
 		}
 	}
 
@@ -330,12 +330,12 @@ void DeserializeNetworkGameInfo(Packet &p, NetworkGameInfo &info, const GameInfo
 						NOT_REACHED();
 				}
 
-				auto c = std::make_unique<GRFConfig>();
+				auto c = MakeGRFConfig();
 				c->ident = grf.ident;
 				HandleIncomingNetworkGameInfoGRFConfig(*c, grf.name);
 
 				/* Append GRFConfig to the list */
-				dst.push_back(std::move(c));
+				InsertGRFConfig(dst, dst.size(), std::move(c));
 			}
 			[[fallthrough]];
 		}

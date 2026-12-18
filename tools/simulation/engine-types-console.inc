@@ -18,6 +18,7 @@
 #endif
 #include "clock-fixture.hpp"
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 extern RailTypeInfo _railtypes[RAILTYPE_END];
 extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 #ifdef WITH_RUST
@@ -184,9 +185,9 @@ static void DefinitionLoad(std::initializer_list<const char *> files)
 {
 	ClearGRFConfigList(_grfconfig);
 	for (auto name : files) {
-		auto config = std::make_unique<GRFConfig>(name);
+		auto config = FixtureMakeGRFConfig(name);
 		TypeRequire(FillGRFDetails(*config, false), "definitions-file");
-		_grfconfig.push_back(std::move(config));
+		FixtureAppend(_grfconfig, std::move(config));
 	}
 	ReloadNewGRFData();
 }

@@ -40,7 +40,6 @@
 #include "table/strings.h"
 
 #include "../rust/company_services.h"
-#include "../rust/newgrf_loading_ffi.h"
 #include "../rust/presentation_services.h"
 #include "../rust/settings_services.h"
 #include "../rust/network_auth_ffi.h"
@@ -1163,7 +1162,6 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			std::string_view ip = static_cast<NetworkClientSocket *>(socket)->GetClientIP();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(ip.data()), ip.size()};
 		},
-		.grf = &GetRustGrfLoadingServices(),
 		.info = [](void *socket) noexcept -> void * { return static_cast<NetworkClientSocket *>(socket)->GetInfo(); },
 		.join_date = [](void *socket) noexcept -> int32_t { return static_cast<NetworkClientSocket *>(socket)->GetInfo()->join_date.base(); },
 		.map_begin = [](void *socket) noexcept -> PacketWriter * {

@@ -168,6 +168,7 @@ mod newgrf_act0_sounds;
 mod newgrf_act1;
 mod newgrf_act11;
 mod newgrf_act12;
+mod newgrf_act14;
 mod newgrf_act2;
 mod newgrf_act3;
 mod newgrf_act5;

@@ -20,19 +20,11 @@ static constexpr GRFStringID GRFSTR_MISC_GRF_TEXT{0xD000}; ///< Miscellaneous GR
 /** This character (thorn) indicates a unicode string to NFO. */
 static const char32_t NFO_UTF8_IDENTIFIER = 0x00DE;
 
-/** A GRF text with associated language ID. */
-struct GRFText {
-	uint8_t langid;      ///< The language associated with this GRFText.
-	std::string text; ///< The actual (translated) text.
-};
-
-/** A GRF text with a list of translations. */
-using GRFTextList = std::vector<GRFText>;
-/** Reference counted wrapper around a GRFText pointer. */
-using GRFTextWrapper = std::shared_ptr<GRFTextList>;
-
-/* LanguageMapping and LanguageMap, the mapping of language data between a NewGRF and OpenTTD, are defined in Rust (newgrf_text_type.rs). */
+/* GRFText, GRFTextWrapper, LanguageMapping and LanguageMap, the GRF texts and the mapping of language data between a NewGRF and OpenTTD, are defined in Rust (newgrf_text_type.rs). */
 #include "rust/rust_vector.h"
 #include "abi-record-newgrf_text_type.h"
+
+/** A GRF text with a list of translations. */
+using GRFTextList = RustVector<GRFText>;
 
 #endif /* NEWGRF_TEXT_TYPE_H */

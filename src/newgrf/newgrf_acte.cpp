@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 #include "../debug.h"
-#include "newgrf_bytereader.h"
 #include "newgrf_internal.h"
 
 #include "table/strings.h"

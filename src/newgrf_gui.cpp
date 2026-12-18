@@ -57,11 +57,11 @@ void ShowNewGRFError()
 		if (error.severity != STR_NEWGRF_ERROR_MSG_FATAL && error.severity != STR_NEWGRF_ERROR_MSG_ERROR) continue;
 
 		std::vector<StringParameter> params;
-		params.emplace_back(c->GetName());
+		params.emplace_back(GetName(*c));
 		params.emplace_back(error.message != STR_NULL ? error.message : STR_JUST_RAW_STRING);
-		params.emplace_back(error.custom_message);
-		params.emplace_back(c->filename);
-		params.emplace_back(error.data);
+		params.emplace_back(RustBytesView(error.custom_message));
+		params.emplace_back(RustBytesView(c->filename));
+		params.emplace_back(RustBytesView(error.data));
 		for (const uint32_t &value : error.param_value) params.emplace_back(value);
 
 		if (error.severity == STR_NEWGRF_ERROR_MSG_FATAL) {
@@ -87,9 +87,9 @@ static void ShowNewGRFInfo(const GRFConfig &c, const Rect &r, bool show_params)
 	for (const GRFError &error : c.errors) {
 		std::array<StringParameter, 3 + std::tuple_size_v<decltype(error.param_value)>> params{};
 		auto it = params.begin();
-		*it++ = error.custom_message; // is skipped by built-in messages
-		*it++ = c.filename;
-		*it++ = error.data;
+		*it++ = RustBytesView(error.custom_message); // is skipped by built-in messages
+		*it++ = RustBytesView(c.filename);
+		*it++ = RustBytesView(error.data);
 		for (const uint32_t &value : error.param_value) *it++ = value;
 
 		tr.top = DrawStringMultiLine(tr, GetString(error.severity, GetStringWithArgs(error.message != STR_NULL ? error.message : STR_JUST_RAW_STRING, {params.begin(), it})));
@@ -97,7 +97,7 @@ static void ShowNewGRFInfo(const GRFConfig &c, const Rect &r, bool show_params)
 
 	/* Draw filename or not if it is not known (GRF sent over internet) */
 	if (!c.filename.empty()) {
-		tr.top = DrawStringMultiLine(tr, GetString(STR_NEWGRF_SETTINGS_FILENAME, c.filename));
+		tr.top = DrawStringMultiLine(tr, GetString(STR_NEWGRF_SETTINGS_FILENAME, RustBytesView(c.filename)));
 	}
 
 	/* Prepare and draw GRF ID */
@@ -132,7 +132,7 @@ static void ShowNewGRFInfo(const GRFConfig &c, const Rect &r, bool show_params)
 	if (c.flags.Test(GRFConfigFlag::Compatible)) tr.top = DrawStringMultiLine(tr, STR_NEWGRF_COMPATIBLE_LOADED);
 
 	/* Draw GRF info if it exists */
-	if (auto desc = c.GetDescription(); desc.has_value() && !desc->empty()) {
+	if (auto desc = GetDescription(c); desc.has_value() && !desc->empty()) {
 		tr.top = DrawStringMultiLine(tr, GetString(STR_JUST_RAW_STRING, std::move(*desc)), TC_BLACK);
 	} else {
 		tr.top = DrawStringMultiLine(tr, STR_NEWGRF_SETTINGS_NO_INFO);
@@ -159,7 +159,7 @@ struct NewGRFParametersWindow : public Window {
 		grf_config(c),
 		editable(editable)
 	{
-		this->action14present = (this->grf_config.num_valid_params != GRFConfig::MAX_NUM_PARAMS || !this->grf_config.param_info.empty());
+		this->action14present = (this->grf_config.num_valid_params != GRF_CONFIG_MAX_NUM_PARAMS || !this->grf_config.param_info.empty());
 
 		this->CreateNestedTree();
 		this->GetWidget<NWidgetCore>(WID_NP_CAPTION)->SetStringTip(is_baseset ? STR_BASEGRF_PARAMETERS_CAPTION : STR_NEWGRF_PARAMETERS_CAPTION, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS);
@@ -191,7 +191,7 @@ struct NewGRFParametersWindow : public Window {
 	 */
 	bool HasParameterInfo(uint nr) const
 	{
-		return nr < this->grf_config.param_info.size() && this->grf_config.param_info[nr].has_value();
+		return nr < this->grf_config.param_info.size() && this->grf_config.param_info[nr].has_value;
 	}
 
 	/**
@@ -202,7 +202,7 @@ struct NewGRFParametersWindow : public Window {
 	 */
 	GRFParameterInfo &GetParameterInfo(uint nr) const
 	{
-		return this->HasParameterInfo(nr) ? this->grf_config.param_info[nr].value() : GetDummyParameterInfo(nr);
+		return this->HasParameterInfo(nr) ? this->grf_config.param_info[nr].value : GetDummyParameterInfo(nr);
 	}
 
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
@@ -216,7 +216,7 @@ struct NewGRFParametersWindow : public Window {
 			}
 
 			case WID_NP_NUMPAR: {
-				Dimension d = GetStringBoundingBox(GetString(this->GetWidget<NWidgetCore>(widget)->GetString(), GetParamMaxValue(GRFConfig::MAX_NUM_PARAMS)));
+				Dimension d = GetStringBoundingBox(GetString(this->GetWidget<NWidgetCore>(widget)->GetString(), GetParamMaxValue(GRF_CONFIG_MAX_NUM_PARAMS)));
 				d.width += padding.width;
 				d.height += padding.height;
 				size = maxdim(size, d);
@@ -235,8 +235,8 @@ struct NewGRFParametersWindow : public Window {
 				/* Minimum size of 4 lines. The 500 is the default size of the window. */
 				Dimension suggestion = {500U - WidgetDimensions::scaled.frametext.Horizontal(), (uint)GetCharacterHeight(FS_NORMAL) * 4 + WidgetDimensions::scaled.frametext.Vertical()};
 				for (const auto &par_info : this->grf_config.param_info) {
-					if (!par_info.has_value()) continue;
-					auto desc = GetGRFStringFromGRFText(par_info->desc);
+					if (!par_info.has_value) continue;
+					auto desc = GetGRFStringFromGRFText(par_info.value.desc);
 					if (!desc.has_value()) continue;
 					Dimension d = GetStringMultiLineBoundingBox(*desc, suggestion);
 					d.height += WidgetDimensions::scaled.frametext.Vertical();
@@ -262,7 +262,7 @@ struct NewGRFParametersWindow : public Window {
 	{
 		if (par_info.type == PTYPE_BOOL) return {value != 0 ? STR_CONFIG_SETTING_ON : STR_CONFIG_SETTING_OFF, {}};
 
-		auto it = std::ranges::lower_bound(par_info.value_names, value, std::less{}, &GRFParameterInfo::ValueName::first);
+		auto it = std::ranges::lower_bound(par_info.value_names, value, std::less{}, &GRFParameterValueName::first);
 		if (it != std::end(par_info.value_names) && it->first == value) {
 			if (auto label = GetGRFStringFromGRFText(it->second); label.has_value()) return {STR_JUST_RAW_STRING, *label};
 		}
@@ -301,7 +301,7 @@ struct NewGRFParametersWindow : public Window {
 		int text_y_offset = (this->line_height - GetCharacterHeight(FS_NORMAL)) / 2;
 		for (int32_t i = this->vscroll->GetPosition(); this->vscroll->IsVisible(i) && i < this->vscroll->GetCount(); i++) {
 			GRFParameterInfo &par_info = this->GetParameterInfo(i);
-			uint32_t current_value = this->grf_config.GetValue(par_info);
+			uint32_t current_value = GetValue(this->grf_config, par_info);
 			bool selected = (i == this->clicked_row);
 
 			if (par_info.type == PTYPE_BOOL) {
@@ -333,7 +333,7 @@ struct NewGRFParametersWindow : public Window {
 		switch (widget) {
 			case WID_NP_NUMPAR_DEC:
 				if (this->editable && !this->action14present && !this->grf_config.param.empty()) {
-					this->grf_config.param.pop_back();
+					RemoveLastGRFParam(this->grf_config);
 					this->InvalidateData();
 					SetWindowDirty(WC_GAME_OPTIONS, WN_GAME_OPTIONS_NEWGRF_STATE);
 				}
@@ -341,7 +341,7 @@ struct NewGRFParametersWindow : public Window {
 
 			case WID_NP_NUMPAR_INC:
 				if (this->editable && !this->action14present && this->grf_config.param.size() < this->grf_config.num_valid_params) {
-					this->grf_config.param.emplace_back(0);
+					AddGRFParam(this->grf_config);
 					this->InvalidateData();
 					SetWindowDirty(WC_GAME_OPTIONS, WN_GAME_OPTIONS_NEWGRF_STATE);
 				}
@@ -366,7 +366,7 @@ struct NewGRFParametersWindow : public Window {
 				GRFParameterInfo &par_info = this->GetParameterInfo(num);
 
 				/* One of the arrows is clicked */
-				uint32_t old_val = this->grf_config.GetValue(par_info);
+				uint32_t old_val = GetValue(this->grf_config, par_info);
 				if (par_info.type != PTYPE_BOOL && IsInsideMM(x, 0, SETTING_BUTTON_WIDTH) && par_info.complete_labels) {
 					if (this->clicked_dropdown) {
 						/* unclick the dropdown */
@@ -413,7 +413,7 @@ struct NewGRFParametersWindow : public Window {
 						}
 					}
 					if (val != old_val) {
-						this->grf_config.SetValue(par_info, val);
+						SetValue(this->grf_config, par_info, val);
 
 						this->clicked_button = num;
 						this->unclick_timeout.Reset();
@@ -428,7 +428,7 @@ struct NewGRFParametersWindow : public Window {
 
 			case WID_NP_RESET:
 				if (!this->editable) break;
-				this->grf_config.SetParameterDefaults();
+				SetParameterDefaults(this->grf_config);
 				this->InvalidateData();
 				SetWindowDirty(WC_GAME_OPTIONS, WN_GAME_OPTIONS_NEWGRF_STATE);
 				break;
@@ -441,7 +441,7 @@ struct NewGRFParametersWindow : public Window {
 		auto value = ParseInteger<int32_t>(*str, 10, true);
 		if (!value.has_value()) return;
 		GRFParameterInfo &par_info = this->GetParameterInfo(this->clicked_row);
-		this->grf_config.SetValue(par_info, *value);
+		SetValue(this->grf_config, par_info, *value);
 		this->SetDirty();
 	}
 
@@ -450,7 +450,7 @@ struct NewGRFParametersWindow : public Window {
 		if (widget != WID_NP_SETTING_DROPDOWN) return;
 		assert(this->clicked_dropdown);
 		GRFParameterInfo &par_info = this->GetParameterInfo(this->clicked_row);
-		this->grf_config.SetValue(par_info, index);
+		SetValue(this->grf_config, par_info, index);
 		this->SetDirty();
 	}
 
@@ -497,7 +497,11 @@ struct NewGRFParametersWindow : public Window {
 		this->SetDirty();
 	}};
 };
-GRFParameterInfo NewGRFParametersWindow::dummy_parameter_info(0);
+GRFParameterInfo NewGRFParametersWindow::dummy_parameter_info = []() {
+	GRFParameterInfo info{};
+	openttd_rust_grf_parameter_info_init(&info, 0);
+	return info;
+}();
 
 
 static constexpr std::initializer_list<NWidgetPart> _nested_newgrf_parameter_widgets = {
@@ -553,14 +557,14 @@ struct NewGRFTextfileWindow : public TextfileWindow {
 	{
 		this->ConstructWindow();
 
-		auto textfile = this->grf_config->GetTextfile(file_type);
+		auto textfile = GetTextfile(*this->grf_config, file_type);
 		this->LoadTextfile(textfile.value(), NEWGRF_DIR);
 	}
 
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
 		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, STR_CONTENT_TYPE_NEWGRF, this->grf_config->GetName());
+			return GetString(stringid, STR_CONTENT_TYPE_NEWGRF, GetName(*this->grf_config));
 		}
 
 		return this->Window::GetWidgetString(widget, stringid);
@@ -583,7 +587,7 @@ typedef std::map<uint32_t, const GRFConfig *> GrfIdMap; ///< Map of grfid to the
 static void FillGrfidMap(const GRFConfigList &lst, GrfIdMap &grfid_map)
 {
 	for (const auto &c : lst) {
-		grfid_map.emplace(c->ident.grfid, c.get());
+		grfid_map.emplace(c->ident.grfid, c);
 	}
 }
 
@@ -611,7 +615,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 	StringList grf_presets{}; ///< List of known NewGRF presets.
 
-	GRFConfigList actives{}; ///< Temporary active grf list to which changes are made.
+	OwnedGRFConfigList actives{}; ///< Temporary active grf list to which changes are made.
 	GRFConfig *active_sel = nullptr; ///< Selected active grf item.
 
 	GRFConfigList &orig_list; ///< List active grfs in the game. Used as initial value, may be updated by the window.
@@ -677,7 +681,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 	int GetCurrentActivePosition() const
 	{
 		if (this->active_sel != nullptr) {
-			auto it = std::ranges::find_if(this->actives, [this](const auto &c) { return c.get() == this->active_sel; });
+			auto it = std::ranges::find_if(this->actives, [this](const auto &c) { return c == this->active_sel; });
 			if (it != std::end(this->actives)) return static_cast<int>(std::distance(std::begin(this->actives), it));
 		}
 		return -1;
@@ -709,21 +713,22 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 			GrfIdMap::iterator iter = grfid_map.find(a->ident.grfid);
 			if (iter == grfid_map.end() || iter->second->version >= a->version) continue;
 
-			auto c = std::ranges::find_if(this->actives, [&iter](const auto &grfconfig) { return grfconfig.get() == iter->second; });
+			auto c = std::ranges::find_if(this->actives, [&iter](const auto &grfconfig) { return grfconfig == iter->second; });
 			assert(c != std::end(this->actives));
-			auto d = std::make_unique<GRFConfig>(*a);
-			if (d->IsCompatible((*c)->version)) {
-				d->CopyParams(**c);
+			auto d = MakeGRFConfig(*a);
+			if (IsCompatible(*d, (*c)->version)) {
+				CopyParams(*d, **c);
 			} else {
-				d->SetParameterDefaults();
+				SetParameterDefaults(*d);
 			}
-			if (this->active_sel == c->get()) {
+			if (this->active_sel == *c) {
 				CloseWindowByClass(WC_GRF_PARAMETERS);
 				this->CloseChildWindows(WC_TEXTFILE);
 				this->active_sel = nullptr;
 			}
-			*c = std::move(d);
-			iter->second = c->get();
+			size_t pos = std::distance(std::begin(this->actives), c);
+			ReplaceGRFConfig(this->actives, pos, std::move(d));
+			iter->second = this->actives[pos];
 		}
 	}
 
@@ -856,8 +861,8 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 				int i = 0;
 				for (const auto &c : this->actives) {
 					if (this->vscroll->IsVisible(i)) {
-						std::string text = c->GetName();
-						bool h = (this->active_sel == c.get());
+						std::string text = GetName(*c);
+						bool h = (this->active_sel == c);
 						PaletteID pal = this->GetPalette(*c);
 
 						if (h) {
@@ -896,7 +901,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 				for (auto it = first; it != last; ++it) {
 					const GRFConfig *c = *it;
 					bool h = (c == this->avail_sel);
-					std::string text = c->GetName();
+					std::string text = GetName(*c);
 
 					if (h) GfxFillRect(br.left, tr.top, br.right, tr.top + step_height - 1, PC_DARK_BLUE);
 					DrawString(tr.left, tr.right, tr.top + offset_y, std::move(text), h ? TC_WHITE : TC_SILVER);
@@ -950,7 +955,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 			case WID_NS_OPEN_URL: {
 				const GRFConfig *c = (this->avail_sel == nullptr) ? this->active_sel : this->avail_sel;
-				auto url = c->GetURL();
+				auto url = GetURL(*c);
 				if (url.has_value()) OpenBrowser(std::move(*url));
 				break;
 			}
@@ -1003,7 +1008,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 				const GRFConfig *old_sel = this->active_sel;
 				uint i = this->vscroll->GetScrolledRowFromWidget(pt.y, this, WID_NS_FILE_LIST, WidgetDimensions::scaled.framerect.top);
 				if (i < this->actives.size()) {
-					this->active_sel = this->actives[i].get();
+					this->active_sel = this->actives[i];
 				} else {
 					this->active_sel = nullptr;
 				}
@@ -1032,14 +1037,13 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 				int pos = this->GetCurrentActivePosition();
 				if (pos < 0) break;
 
-				auto it = std::next(std::begin(this->actives), pos);
-				it = this->actives.erase(it);
+				EraseGRFConfigs(this->actives, pos, pos + 1);
 				if (this->actives.empty()) {
 					this->active_sel = nullptr;
-				} else if (it == std::end(this->actives)) {
-					this->active_sel = this->actives.back().get();
+				} else if (static_cast<size_t>(pos) == this->actives.size()) {
+					this->active_sel = this->actives.back();
 				} else {
-					this->active_sel = it->get();
+					this->active_sel = this->actives[pos];
 				}
 				this->preset = -1;
 				this->avail_pos = -1;
@@ -1203,14 +1207,15 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 			case GOID_NEWGRF_RESCANNED:
 				/* Search the list for items that are now found and mark them as such. */
-				for (auto &c : this->actives) {
+				for (size_t i = 0; i < this->actives.size(); i++) {
+					const GRFConfig *c = this->actives[i];
 					bool compatible = c->flags.Test(GRFConfigFlag::Compatible);
 					if (c->status != GCS_NOT_FOUND && !compatible) continue;
 
 					const GRFConfig *f = FindGRFConfig(c->ident.grfid, FGCM_EXACT, compatible ? &c->original_md5sum : &c->ident.md5sum);
 					if (f == nullptr || f->flags.Test(GRFConfigFlag::Invalid)) continue;
 
-					c = std::make_unique<GRFConfig>(*f);
+					ReplaceGRFConfig(this->actives, i, MakeGRFConfig(*f));
 				}
 
 				this->avails.ForceRebuild();
@@ -1253,9 +1258,9 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 		const GRFConfig *selected_config = (this->avail_sel == nullptr) ? this->active_sel : this->avail_sel;
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
-			this->SetWidgetDisabledState(WID_NS_NEWGRF_TEXTFILE + tft, selected_config == nullptr || !selected_config->GetTextfile(tft).has_value());
+			this->SetWidgetDisabledState(WID_NS_NEWGRF_TEXTFILE + tft, selected_config == nullptr || !GetTextfile(*selected_config, tft).has_value());
 		}
-		this->SetWidgetDisabledState(WID_NS_OPEN_URL, selected_config == nullptr || !selected_config->GetURL().has_value());
+		this->SetWidgetDisabledState(WID_NS_OPEN_URL, selected_config == nullptr || !GetURL(*selected_config).has_value());
 
 		this->SetWidgetDisabledState(WID_NS_SET_PARAMETERS, !this->show_params || this->active_sel == nullptr || this->active_sel->num_valid_params == 0);
 		this->SetWidgetDisabledState(WID_NS_VIEW_PARAMETERS, !this->show_params || this->active_sel == nullptr || this->active_sel->num_valid_params == 0);
@@ -1264,8 +1269,8 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 		if (!disable_all) {
 			/* All widgets are now enabled, so disable widgets we can't use */
-			if (this->active_sel == this->actives.front().get()) this->DisableWidget(WID_NS_MOVE_UP);
-			if (this->active_sel == this->actives.back().get()) this->DisableWidget(WID_NS_MOVE_DOWN);
+			if (this->active_sel == this->actives.front()) this->DisableWidget(WID_NS_MOVE_UP);
+			if (this->active_sel == this->actives.back()) this->DisableWidget(WID_NS_MOVE_DOWN);
 		}
 
 		this->SetWidgetDisabledState(WID_NS_PRESET_DELETE, this->preset == -1);
@@ -1390,8 +1395,8 @@ private:
 	/** Sort grfs by name. */
 	static bool NameSorter(const GRFConfig * const &a, const GRFConfig * const &b)
 	{
-		std::string name_a = StrMakeValid(a->GetName(), {}); // Make a copy without control codes.
-		std::string name_b = StrMakeValid(b->GetName(), {}); // Make a copy without control codes.
+		std::string name_a = StrMakeValid(GetName(*a), {}); // Make a copy without control codes.
+		std::string name_b = StrMakeValid(GetName(*b), {}); // Make a copy without control codes.
 		int i = StrNaturalCompare(name_a, name_b, true); // Sort by name (natural sorting).
 		if (i != 0) return i < 0;
 
@@ -1405,9 +1410,9 @@ private:
 	static bool TagNameFilter(const GRFConfig * const *a, StringFilter &filter)
 	{
 		filter.ResetState();
-		filter.AddLine((*a)->GetName());
-		filter.AddLine((*a)->filename);
-		if (auto desc = (*a)->GetDescription(); desc.has_value()) filter.AddLine(*desc);
+		filter.AddLine(GetName(**a));
+		filter.AddLine(RustBytesView((*a)->filename));
+		if (auto desc = GetDescription(**a); desc.has_value()) filter.AddLine(*desc);
 		return filter.GetState();;
 	}
 
@@ -1418,10 +1423,10 @@ private:
 		this->avails.clear();
 
 		for (const auto &c : _all_grfs) {
-			if (std::ranges::any_of(this->actives, [&c](const auto &gc) { return gc->ident.HasGrfIdentifier(c->ident.grfid, &c->ident.md5sum); })) continue;
+			if (std::ranges::any_of(this->actives, [&c](const auto &gc) { return HasGrfIdentifier(gc->ident, c->ident.grfid, &c->ident.md5sum); })) continue;
 
 			if (_settings_client.gui.newgrf_show_old_versions) {
-				this->avails.push_back(c.get());
+				this->avails.push_back(c);
 			} else {
 				const GRFConfig *best = FindGRFConfig(c->ident.grfid, c->flags.Test(GRFConfigFlag::Invalid) ? FGCM_NEWEST : FGCM_NEWEST_VALID);
 				/* Never triggers; FindGRFConfig returns either c, or a newer version of c. */
@@ -1434,8 +1439,8 @@ private:
 				 * If we are the best version, then we definitely want to
 				 * show that NewGRF!.
 				 */
-				if (best->version == 0 || best->ident.HasGrfIdentifier(c->ident.grfid, &c->ident.md5sum)) {
-					this->avails.push_back(c.get());
+				if (best->version == 0 || HasGrfIdentifier(best->ident, c->ident.grfid, &c->ident.md5sum)) {
+					this->avails.push_back(c);
 				}
 			}
 		}
@@ -1478,13 +1483,13 @@ private:
 			return false;
 		}
 
-		auto entry = (ins_pos >= 0 && static_cast<size_t>(ins_pos) < std::size(this->actives))
-			? std::next(std::begin(this->actives), ins_pos)
-			: std::end(this->actives);
+		size_t entry = (ins_pos >= 0 && static_cast<size_t>(ins_pos) < std::size(this->actives))
+			? static_cast<size_t>(ins_pos)
+			: std::size(this->actives);
 
 		/* Copy GRF details from scanned list. */
-		entry = this->actives.insert(entry, std::make_unique<GRFConfig>(*this->avail_sel));
-		(*entry)->SetParameterDefaults();
+		InsertGRFConfig(this->actives, entry, MakeGRFConfig(*this->avail_sel));
+		SetParameterDefaults(*this->actives[entry]);
 
 		/* Select next (or previous, if last one) item in the list. */
 		int new_pos = this->avail_pos + 1;
@@ -1512,7 +1517,7 @@ void ShowMissingContentWindow(const GRFConfigList &list)
 		auto ci = std::make_unique<ContentInfo>();
 		ci->type = CONTENT_TYPE_NEWGRF;
 		ci->state = ContentInfo::State::DoesNotExist;
-		ci->name = c->GetName();
+		ci->name = GetName(*c);
 		ci->unique_id = std::byteswap(c->ident.grfid);
 		ci->md5sum = c->flags.Test(GRFConfigFlag::Compatible) ? c->original_md5sum : c->ident.md5sum;
 		cv.push_back(std::move(ci));
@@ -1939,10 +1944,9 @@ static void NewGRFConfirmationCallback(Window *w, bool confirmed)
 		if (nw->active_sel != nullptr) {
 			/* Set current selection from position */
 			if (static_cast<size_t>(pos) >= nw->actives.size()) {
-				nw->active_sel = nw->actives.back().get();
+				nw->active_sel = nw->actives.back();
 			} else {
-				auto it = std::next(std::begin(nw->actives), pos);
-				nw->active_sel = it->get();
+				nw->active_sel = nw->actives[pos];
 			}
 		}
 		nw->avails.ForceRebuild();

@@ -4,7 +4,8 @@
 //! The action bytes are those of `GrfTownNames` in
 //! `tools/simulation/newgrf-loading-console.cpp`, and `name-oracle.txt` is the unchanged
 //! original's log for them (see its header). The reload phase is exercised by parsing again
-//! after `clean_up`. Status and error leaves only record the Rust decision. The console keeps
+//! after `clean_up`. Each file loads with a config record of its own, whose status and errors
+//! the loader writes in place. The console keeps
 //! native style lookup and display through `GetGRFTownNameName` and `GetString`, the
 //! truncated file's loader error, and founding towns with these styles.
 //!
@@ -13,34 +14,16 @@
 //! the whole test.
 #![deny(unsafe_code)]
 use super::*;
-use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
+use crate::newgrf_config::{GRFConfig, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
 use crate::test_tables::SHARED;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
-static STATUSES: Mutex<Vec<GRFStatus>> = Mutex::new(Vec::new());
-static ERRORS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// GRFID, language, returned string ID and bytes of one text table row.
 type TextRow = (u32, u8, u32, Vec<u8>);
 static TEXT_ROWS: Mutex<Vec<TextRow>> = Mutex::new(Vec::new());
 
-extern "C" fn set_status(_: *mut GRFConfig, status: GRFStatus) {
-    STATUSES.lock().unwrap().push(status);
-}
-extern "C" fn errors_find(_: *mut GRFConfig, _: u32) -> *mut GRFError {
-    null_mut()
-}
-extern "C" fn errors_emplace_back(
-    _: *mut GRFConfig,
-    _: StringID,
-    _: u32,
-    message: StringID,
-) -> *mut GRFError {
-    ERRORS.lock().unwrap().push(message.base());
-    std::ptr::dangling_mut()
-}
-extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
 #[allow(
     unsafe_code,
     reason = "the text visitor's callback signature and its borrowed text bytes"
@@ -152,6 +135,9 @@ fn hex(bytes: &[u8]) -> String {
 /// test process, so none lies inside the fixture that `load_all` borrows mutably.
 struct Fixture {
     loading: LoadingServices,
+    /// Each loaded file's config, in load order, live for the test process as the loader's
+    /// configs are.
+    configs: Vec<*const GRFConfig>,
 }
 impl Fixture {
     fn new() -> Box<Self> {
@@ -162,13 +148,10 @@ impl Fixture {
         engine.shared = shared;
         let mut f = Box::new(Self {
             loading: TEST_TABLE,
+            configs: Vec::new(),
         });
         f.loading.engine = engine;
         f.loading.text = text;
-        f.loading.set_status = set_status;
-        f.loading.errors_find = errors_find;
-        f.loading.errors_emplace_back = errors_emplace_back;
-        f.loading.set_param_value = set_param_value;
         f
     }
     /// One file's actions in order; a read failure ends the file, as the loader's error frame.
@@ -176,19 +159,25 @@ impl Fixture {
         unsafe_code,
         reason = "the loader's process-wide state and the action reader"
     )]
-    fn load(&self, id: &[u8; 4], actions: &[Vec<u8>]) -> bool {
-        // The file record lives for the whole test process, as the loader's GRFFile does.
+    fn load(&mut self, id: &[u8; 4], actions: &[Vec<u8>]) -> bool {
+        // The file and config records live for the whole test process, as the loader's
+        // GRFFile and GRFConfig do.
         let grf = Box::leak(Box::new(crate::newgrf::GRFFile {
             grfid: grfid(*id),
             grf_version: 8,
             ..crate::newgrf::GRFFile::new()
         }));
+        let config: *mut GRFConfig = Box::leak(Box::new(GRFConfig::new(
+            crate::industrytype::NativeVec::new(),
+        )));
         let state = newgrf_loading::cur_gps();
         // SAFETY: The module's contract: the loader state, serialized by the lock.
         unsafe {
             (*state).grffile = std::ptr::from_mut(grf);
+            (*state).grfconfig = config;
             (*state).skip_sprites = 0;
         }
+        self.configs.push(config);
         for action in actions {
             // SAFETY: `action` outlives the reader and is not written.
             let mut reader = unsafe { ByteReader::new(action.as_ptr(), action.len()) };
@@ -240,6 +229,7 @@ impl Drop for Fixture {
             crate::newgrf_text::clean_up_strings();
             let state = newgrf_loading::cur_gps();
             (*state).grffile = null_mut();
+            (*state).grfconfig = null_mut();
             (*state).skip_sprites = 0;
         }
     }
@@ -270,8 +260,6 @@ fn name_type(gen_: u16) -> u16 {
 )]
 fn action_0f_parsing_and_generation_match_the_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    STATUSES.lock().unwrap().clear();
-    ERRORS.lock().unwrap().clear();
     let mut f = Fixture::new();
     f.load_all();
     let first = names();
@@ -303,11 +291,23 @@ fn action_0f_parsing_and_generation_match_the_original() {
     // SAFETY: The module's contract.
     assert!(unsafe { get_grf_town_name(tnx) }.is_null());
     assert_eq!(Fixture::name(tnx, 0, 0), b"");
-    assert_eq!(*STATUSES.lock().unwrap(), [GRFStatus::GCS_DISABLED]);
+    // SAFETY: The configs live for the test process, and no load runs while they are read.
+    let configs: Vec<&GRFConfig> = f.configs.iter().map(|c| unsafe { &**c }).collect();
+    let statuses: Vec<GRFStatus> = configs.iter().map(|c| c.status).collect();
     assert_eq!(
-        *ERRORS.lock().unwrap(),
-        [STR_NEWGRF_ERROR_INVALID_ID.base()]
+        statuses,
+        [
+            GRFStatus::GCS_UNKNOWN,
+            GRFStatus::GCS_DISABLED,
+            GRFStatus::GCS_UNKNOWN,
+            GRFStatus::GCS_UNKNOWN
+        ]
     );
+    let errors: Vec<u32> = configs
+        .iter()
+        .flat_map(|c| c.errors.iter().map(|error| error.message.base()))
+        .collect();
+    assert_eq!(errors, [STR_NEWGRF_ERROR_INVALID_ID.base()]);
     // The read failure of the truncated file keeps the parts read before it.
     assert_eq!(Fixture::name(tns, 0, 0), b"Shortort");
 

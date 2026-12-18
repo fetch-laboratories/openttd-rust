@@ -371,8 +371,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
     if r#type == 0x0D
         && num == 10
         // SAFETY: The module's contract; the access ends with its statement.
-        && s.flags(unsafe { (*gps).grfconfig })
-            .test(GRFConfigFlag::System)
+        && unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::System) }
     {
         // Special not-TTDP-compatible case used in openttd.grf
         // Missing shore sprites and initialisation of SPR_SHORE_BASE

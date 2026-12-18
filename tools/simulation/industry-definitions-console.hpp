@@ -11,6 +11,7 @@
 #include "rust/industry_definition_ffi.h"
 #endif
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 
 static uint32_t DefinitionGRFID(const char *text)
 {
@@ -101,12 +102,12 @@ static bool IndustryDefinitionsScenario(std::span<std::string_view> args)
 	if (args.size() < 3) return false;
 	DefinitionClimateReset();
 	SetRandomSeed(0x47500001);
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	for (const char *name : {"main", "conflict", "partial", "broken", "badges", "invalid"}) {
-		auto config = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
+		auto config = FixtureMakeGRFConfig(std::string(args[2]) + "/" + name + ".grf");
 		DefinitionRequire(FillGRFDetails(*config, false, NO_DIRECTORY), "real-file-scan");
 		config->flags.Reset(GRFConfigFlag::InitOnly);
-		_grfconfig.push_back(std::move(config));
+		FixtureAppend(_grfconfig, std::move(config));
 	}
 	ReloadNewGRFData();
 	DefinitionInspect(false);

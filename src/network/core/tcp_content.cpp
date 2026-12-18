@@ -50,7 +50,7 @@ std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
 			break;
 		case CONTENT_TYPE_NEWGRF: {
 			const GRFConfig *gc = FindGRFConfig(std::byteswap(this->unique_id), FGCM_EXACT, &this->md5sum);
-			if (gc != nullptr) tmp = gc->filename;
+			if (gc != nullptr) tmp = RustBytesView(gc->filename);
 			break;
 		}
 		case CONTENT_TYPE_BASE_GRAPHICS:

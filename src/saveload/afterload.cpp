@@ -292,11 +292,11 @@ static void CDECL HandleSavegameLoadCrash(int signum)
 			if (c->flags.Test(GRFConfigFlag::Compatible)) {
 				const GRFIdentifier &replaced = _gamelog.GetOverriddenIdentifier(*c);
 				format_append(message, "NewGRF {:08X} (checksum {}) not found.\n  Loaded NewGRF \"{}\" (checksum {}) with same GRF ID instead.\n",
-						std::byteswap(c->ident.grfid), FormatArrayAsHex(c->original_md5sum), c->filename, FormatArrayAsHex(replaced.md5sum));
+						std::byteswap(c->ident.grfid), FormatArrayAsHex(c->original_md5sum), RustBytesView(c->filename), FormatArrayAsHex(replaced.md5sum));
 			}
 			if (c->status == GCS_NOT_FOUND) {
 				format_append(message, "NewGRF {:08X} ({}) not found; checksum {}.\n",
-						std::byteswap(c->ident.grfid), c->filename, FormatArrayAsHex(c->ident.md5sum));
+						std::byteswap(c->ident.grfid), RustBytesView(c->filename), FormatArrayAsHex(c->ident.md5sum));
 			}
 		}
 	} else {
