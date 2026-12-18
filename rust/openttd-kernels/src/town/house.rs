@@ -1038,9 +1038,8 @@ impl<'a> House<'a> {
         );
         let rating = i32::from(hs.rating);
         let company = CompanyID::from_base((self.s.current_company)());
-        let authority = self.authority();
         if (self.s.company_valid)(company.base())
-            && !(authority.bulldozer)()
+            && !crate::cheat::magic_bulldozer()
             && !flags.test(DoCommandFlag::NoTestTownRating)
         {
             // NewGRFs can add indestructible houses.
@@ -1080,7 +1079,7 @@ impl<'a> House<'a> {
                     add: -rating,
                     maximum: RATING_HOUSE_MINIMUM,
                     flags,
-                    bulldozer: (authority.bulldozer)(),
+                    bulldozer: crate::cheat::magic_bulldozer(),
                 },
             );
         }

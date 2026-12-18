@@ -322,7 +322,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.groups = leak(groups);
     s.capabilities = capabilities(shared);
     s.authority = leak(crate::town::AuthorityServices {
-        bulldozer: crate::test_tables::unreachable0,
         town_index: authority_town_index,
     });
     s.admin_update = admin_update;

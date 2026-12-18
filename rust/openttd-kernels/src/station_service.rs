@@ -464,7 +464,6 @@ pub struct World {
     pub(crate) facilities: extern "C" fn(*mut BaseStation) -> u8,
     pub(crate) is_station: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) town_statue: extern "C" fn(*mut BaseStation) -> bool,
-    pub(crate) rating_cheat: extern "C" fn() -> bool,
     pub(crate) packet_available: extern "C" fn() -> bool,
     pub(crate) rating_redraw: extern "C" fn(*mut BaseStation, bool),
     pub(crate) delete_station: extern "C" fn(*mut BaseStation),
@@ -828,7 +827,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
          * StationID::Invalid() is the only destination.
          */
         let waiting_avg = waiting / num_dests.wrapping_add(1);
-        if (w.rating_cheat)() {
+        if crate::cheat::station_rating() {
             unsafe {
                 (&raw mut (*ge).rating).write(MAX_STATION_RATING);
             }
@@ -2929,7 +2928,6 @@ crate::abi::layouts! {
         facilities,
         is_station,
         town_statue,
-        rating_cheat,
         packet_available,
         rating_redraw,
         delete_station,

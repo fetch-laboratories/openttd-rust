@@ -45,6 +45,8 @@ pub mod cargo_type;
 mod cargomonitor;
 pub mod cargopacket;
 pub mod cargotype;
+mod cheat;
+mod cheat_type;
 mod clear_map;
 mod command;
 mod command_func;

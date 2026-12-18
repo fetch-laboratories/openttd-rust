@@ -323,7 +323,7 @@ impl<'a> Ctx<'a> {
                     add,
                     maximum: max,
                     flags,
-                    bulldozer: (self.authority.bulldozer)(),
+                    bulldozer: crate::cheat::magic_bulldozer(),
                 },
             );
         }
@@ -1372,7 +1372,7 @@ impl<'a> Ctx<'a> {
                 break;
             }
 
-            if !self.shared.settings().crossing_tunnels()
+            if !crate::cheat::crossing_tunnels()
                 && self
                     .world
                     .is_tunnel_in_way_dir(end_tile, start_z, tunnel_in_way_dir)
@@ -1546,7 +1546,7 @@ impl<'a> Ctx<'a> {
                 /* We can remove unowned road and if the town allows it */
                 if road_owner == Owner::OWNER_TOWN
                     && self.current_company() != Owner::OWNER_TOWN
-                    && !((self.road.extra_dynamite)() || (self.authority.bulldozer)())
+                    && !((self.road.extra_dynamite)() || crate::cheat::magic_bulldozer())
                 {
                     /* Town does not allow */
                     return self.check_tile_ownership(out, tile);

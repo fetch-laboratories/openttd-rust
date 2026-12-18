@@ -36,7 +36,6 @@
 #include "window_func.h"
 #include "string_func.h"
 #include "newgrf_cargo.h"
-#include "cheat_type.h"
 #include "animated_tile_func.h"
 #include "subsidy_func.h"
 #include "core/pool_func.hpp"
@@ -828,7 +827,6 @@ CommandCost CmdDoTownAction(DoCommandFlags flags, TownID town_id, TownAction act
 const OpenTTDTownAuthorityServices &GetRustTownAuthorityServices() noexcept
 {
 	static const OpenTTDTownAuthorityServices services{
-		.bulldozer = []() noexcept { return _cheats.magic_bulldozer.value; },
 		.town_index = RustTownAuthorityIndex,
 	};
 	return services;
@@ -872,7 +870,7 @@ void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 {
 	openttd_rust_town_change_rating(&GetRustTownServices(), &GetRustSharedServices(), t == nullptr ? nullptr : t->growth_owner.get(),
 		t == nullptr ? TownID::Invalid().base() : t->index.base(), reinterpret_cast<uintptr_t>(t), _current_company.base(), add, max,
-		flags.base(), _cheats.magic_bulldozer.value);
+		flags.base());
 }
 
 /**

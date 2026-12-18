@@ -836,10 +836,7 @@ pub(crate) unsafe fn clear_tile_industry(
     // (area around OILRIG is water, so water shouldn't flood it
     if (current_company() != Owner::OWNER_WATER
         && !(generation.environment.editor)()
-        && !unsafe {
-            let commands = &*((*tiles.shared).station_commands)();
-            ((*commands.authority).bulldozer)()
-        })
+        && !crate::cheat::magic_bulldozer())
         || flags.test(DoCommandFlag::Auto)
         || (current_company() == Owner::OWNER_WATER
             && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })

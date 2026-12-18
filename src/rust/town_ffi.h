@@ -47,7 +47,6 @@ struct OpenTTDTownRoadChoice { int32_t introduction_date; uint16_t max_speed; bo
 struct OpenTTDTownHouseAvailability { uint16_t zones; uint16_t override_id; uint16_t class_id; uint8_t probability; bool enabled; };
 struct OpenTTDTownHousePlacement { int32_t min_year; int32_t max_year; };
 struct OpenTTDTownAuthorityServices {
-	bool (*bulldozer)() noexcept OPENTTD_SERVICE_DEFAULT(bulldozer);
 	uint16_t (*town_index)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_index);
 };
 struct OpenTTDTownLeaves {
@@ -109,7 +108,7 @@ OpenTTDTownSlots openttd_rust_town_id_counts(OpenTTDTownState *);
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
 OpenTTDTownSlots openttd_rust_town_class_counts(OpenTTDTownState *);
 void openttd_rust_town_rating_test(const OpenTTDSharedServices *, bool);
-void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDTownState *, uint32_t, uintptr_t, uint8_t, int32_t, int32_t, uint16_t, bool);
+void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDTownState *, uint32_t, uintptr_t, uint8_t, int32_t, int32_t, uint16_t);
 OpenTTDTownState *openttd_rust_town_new();
 void openttd_rust_town_destroy(OpenTTDTownState *);
 OpenTTDTownGrowthFields *openttd_rust_town_growth(OpenTTDTownState *);

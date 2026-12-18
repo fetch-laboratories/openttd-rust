@@ -501,11 +501,7 @@ impl<'a> Commands<'a> {
                         add: RATING_BRIBE_UP_STEP,
                         maximum: RATING_BRIBE_MAXIMUM,
                         flags: DoCommandFlags::from_element(DoCommandFlag::Execute),
-                        bulldozer: ((*(*self.f.growth).houses)
-                            .authority
-                            .as_ref()
-                            .expect("house authority services are initialized")
-                            .bulldozer)(),
+                        bulldozer: crate::cheat::magic_bulldozer(),
                     },
                 );
             }

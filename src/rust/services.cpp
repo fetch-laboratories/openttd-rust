@@ -150,7 +150,6 @@ static_assert(VSE_VISUAL_EFFECT == 6);
 #include "ground_ffi.h"
 #include "../clear_map.h"
 #include "../tree_map.h"
-#include "../cheat_type.h"
 #include "../timer/timer_game_economy.h"
 #include "../economy_func.h"
 #include "orders_ffi.h"
@@ -295,7 +294,6 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.commands_per_frame_server = &_settings_client.network.commands_per_frame_server,
 	.competitors_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
-	.crossing_tunnels = &_cheats.crossing_tunnels.value,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
 	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
 	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
@@ -554,7 +552,6 @@ static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
-static bool SharedNoJetcrash() noexcept { return _cheats.no_jetcrash.value; }
 
 static size_t SharedTownCount() noexcept { return Town::GetNumItems(); }
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
@@ -644,7 +641,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.cargo_name = RustCargoName,
 	.disaster_sound = RustDisasterSound,
 	.forbid_90_deg = RustForbid90Deg,
-	.no_jetcrash = SharedNoJetcrash,
 	.plane_crashes = RustPlaneCrashes,
 	.plane_speed = RustPlaneSpeed,
 	.recession = SharedRecession,
