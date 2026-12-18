@@ -5,6 +5,7 @@
 #include "engine_base.h"
 #include "core/backup_type.hpp"
 #include "newgrf_engine.h"
+#include "grf-file-fixture.hpp"
 template <class E>
 static decltype(auto) EngineFields(E *engine)
 {
@@ -31,7 +32,6 @@ OpenTTDEngineBindings *openttd_test_engine_bindings_clone(const OpenTTDEngineBin
 void openttd_test_engine_bindings_drop(OpenTTDEngineBindings *);
 void openttd_test_engine_sprites_clear(RustVector<OpenTTDEngineCargoBinding> *);
 void openttd_test_engine_overrides_clear(RustVector<OpenTTDEngineWagonOverride> *);
-void openttd_test_u32_vector_assign(RustVector<uint32_t> *, const uint32_t *, size_t);
 void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
 void openttd_test_engine_override(const OpenTTDEngine *, CargoType, const SpriteGroup *, const EngineID *, size_t);
 }
