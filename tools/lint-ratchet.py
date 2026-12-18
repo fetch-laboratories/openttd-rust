@@ -44,8 +44,11 @@ import migration
 ROOT = Path(__file__).resolve().parents[1]
 CLIPPY = migration.CLIPPY_DEBT_LINTS
 ITEM = hashlib.sha256(b"item").hexdigest()[:20]
-# Counted only in production code: tests assert legitimately.
-PRODUCTION = '"code":"clippy::disallowed_macros"'
+# Counted only in production code: tests assert and unwrap legitimately (ADR 0058).
+PRODUCTION_CODES = (
+    '"code":"clippy::disallowed_macros"',
+    '"code":"clippy::unwrap_used"',
+)
 RUFF = ("C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915")
 VERSIONS = {"clippy": "1.99.0", "ruff": "0.16.8"}
 # The CI event the gate checks for; main sets it from --event.
@@ -252,7 +255,7 @@ def collect(kind: str, root: Path) -> tuple[str, str]:
             line
             for output, production in ((run.stdout, False), (library.stdout, True))
             for line in output.splitlines(keepends=True)
-            if (PRODUCTION in line) == production
+            if any(code in line for code in PRODUCTION_CODES) == production
         )
     if VERSIONS[kind] not in version or run.returncode not in (
         (0, 1) if kind == "ruff" else (0,)

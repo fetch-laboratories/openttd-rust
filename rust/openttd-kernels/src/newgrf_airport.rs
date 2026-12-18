@@ -1554,12 +1554,20 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
         callback: CallbackID,
         param1: u32,
         param2: u32,
-        ats: *const AirportTileSpec,
-        st: *mut Station,
+        spec: *const AirportTileSpec,
+        obj: *mut Station,
         tile: TileIndex,
         _: i32,
     ) -> u16 {
-        get_airport_tile_callback(callback, param1, param2, ats, st, tile, RegisterSpan::EMPTY)
+        get_airport_tile_callback(
+            callback,
+            param1,
+            param2,
+            spec,
+            obj,
+            tile,
+            RegisterSpan::EMPTY,
+        )
     }
     fn animation_speed(spec: *const AirportTileSpec) -> u8 {
         (runtime().shared().specs().airport_tile().animated().speed)(spec)

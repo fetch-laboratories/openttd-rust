@@ -55,8 +55,8 @@ use crate::table::strings::{
     STR_NEWGRF_ERROR_STATIC_GRF_CAUSES_DESYNC, STR_NEWGRF_ERROR_TOO_MANY_NEWGRFS_LOADED,
     STR_NEWGRF_ERROR_UNEXPECTED_SPRITE, STR_NULL,
 };
-use crate::timer_game_calendar::{CalendarDate, CalendarTime, CalendarYear};
-use crate::timer_game_economy::{EconomyDate, EconomyYear};
+use crate::timer_game_calendar::CalendarTime;
+use crate::timer_game_economy::EconomyYear;
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
 use std::ffi::{c_int, c_void};
@@ -1198,7 +1198,7 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
             // and the borrow ends with the statement.
             let preload_sprite = unsafe { &mut *GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE.get() }
                 .get_mut(&location)
-                .unwrap();
+                .expect("override entry was created before loop");
             let target = &mut preload_sprite[offset.wrapping_add(i) as usize];
             if add_value {
                 let new_value =
@@ -1368,7 +1368,12 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         }
 
         // Every test but 0x0A has a config here.
-        let status = || (s.status)(c.unwrap().as_ptr());
+        let status = || {
+            (s.status)(
+                c.expect("config presence checked before calling status")
+                    .as_ptr(),
+            )
+        };
         match condtype {
             // Tests 0x06 to 0x0A are only for param 0x88, GRFID checks
             // Is GRFID active?
@@ -2738,10 +2743,9 @@ fn load_new_grf_file(
         unsafe { (*cur_gps()).grffile = (s.get_file_by_filename)(filename) };
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
-            let message = crate::debug::format(format_args!(
-                "File '{}' lost in cache.\n",
-                Bytes(unsafe { (s.std_string_view)(filename).bytes() })
-            ));
+            let name = unsafe { (s.std_string_view)(filename).bytes() };
+            let message =
+                crate::debug::format(format_args!("File '{}' lost in cache.\n", Bytes(name)));
             (s.user_error)(message.as_ptr(), message.len());
         }
         if stage == GrfLoadingStage::GLS_RESERVE && (s.status)(config) != GRFStatus::GCS_INITIALISED
@@ -3030,12 +3034,12 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     // so all NewGRFs are loaded equally. For this we use the
     // start date of the game and we set the counters, etc. to
     // 0 so they're the same too.
-    let date: CalendarDate = timer::calendar_date();
-    let year: CalendarYear = timer::calendar_year();
+    let date = timer::calendar_date();
+    let year = timer::calendar_year();
     let date_fract = timer::calendar_date_fract();
 
-    let economy_date: EconomyDate = timer::economy_date();
-    let economy_year: EconomyYear = timer::economy_year();
+    let economy_date = timer::economy_date();
+    let economy_year = timer::economy_year();
     let economy_date_fract = timer::economy_date_fract();
 
     let tick_counter = (s.shared().tick_counter)();

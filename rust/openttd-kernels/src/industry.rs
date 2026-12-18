@@ -54,21 +54,42 @@ use std::ptr;
 pub(crate) mod definitions;
 pub mod resolver;
 mod transaction;
-pub use transaction::*;
+pub use transaction::{Allocation, ConflictKinds, TransactionContext, TransactionServices};
 mod commands;
-pub use commands::*;
+pub(crate) use commands::change_tile_owner_industry;
+pub use commands::{IndustryCommandServices, IndustryCost, IndustryCostServices};
 pub(crate) mod tile;
-pub use tile::*;
+pub use tile::{
+    ShellHandle, TileAcceptance, TileIndustry, TilePolicyServices, TileServices, TileSpec,
+};
+pub(crate) use tile::{
+    TerraformServices, clear_tile_industry, get_foundation_industry, terraform_tile_industry,
+    tile_loop,
+};
 mod construction;
-pub use construction::*;
+pub use construction::{
+    CargoLists, ConstructionRequest, ConstructionServices, LayoutHandle, LayoutTile, StationHandle,
+    TownHandle,
+};
+pub(crate) use construction::{do_create_new_industry, layout_tile};
 mod generation;
-pub use generation::*;
+pub use generation::{GenerationContext, GenerationServices, SpecHandle};
+pub(crate) use generation::{check_industries, generate_industries};
 pub(crate) mod policy;
-pub use policy::*;
+pub use policy::Servicing;
+use policy::{advertise, servicing, total};
+pub(crate) use policy::{
+    get_construction_cost, is_processing_industry, is_raw_industry, random_entry, random_industry,
+    removal_cost, uses_original_economy,
+};
 #[cfg(test)]
 mod evidence_tests;
 mod lifecycle;
-pub use lifecycle::*;
+pub use lifecycle::{CleanupTile, LifecycleServices, RandomisationSpec};
+pub(crate) use lifecycle::{
+    trigger_industry_animation, trigger_industry_randomisation, trigger_industry_tile_animation,
+    trigger_industry_tile_randomisation,
+};
 const RECORDS: usize = crate::history_type::HISTORY_RECORDS;
 const TYPES: usize = IndustryType::NUM_INDUSTRYTYPES.base() as usize;
 /// `Industry::ProducedHistory` (`first` is `production`, `second` is `transported`) and
@@ -415,7 +436,8 @@ pub unsafe extern "C" fn openttd_rust_industry_accepted_shrink_to_fit(owner: *mu
 }
 /// `AcceptedCargo::GetOrCreateHistory`: get history data, creating it if necessary.
 ///
-/// SAFETY: Live accepted slot with canonical layout. Existing history remains stable.
+/// # Safety
+/// Live accepted slot with canonical layout. Existing history remains stable.
 unsafe fn get_or_create_history(accepted: *mut Accepted) -> *mut [Pair; RECORDS] {
     unsafe {
         if (*accepted).history.is_null() {
@@ -703,7 +725,8 @@ pub(crate) unsafe fn get_cargo_accepted(owner: *const Industry, cargo: CargoType
 }
 /// `Industry::exclusive_supplier`.
 ///
-/// SAFETY: Live serialized industry owner; observe after the refusal callback.
+/// # Safety
+/// Live serialized industry owner; observe after the refusal callback.
 pub(crate) unsafe fn exclusive_supplier(owner: *const Industry) -> Owner {
     unsafe { CompanyID::from_base((*owner).metadata.exclusive_supplier) }
 }
@@ -2690,11 +2713,13 @@ pub(crate) unsafe fn subsidy_produced_count(owner: *const Industry) -> u32 {
         .filter(|p| is_valid_cargo_type(CargoType::from_base(p.cargo)))
         .count() as u32
 }
-/// SAFETY: Original random cargo ordinal is less than the valid cargo count.
-/// The slot of the valid produced cargo with ordinal `number`, or `None` when `number`
-/// is not below the valid cargo count, where the original's loop ends without a match.
+/// Return the slot of the valid produced cargo with ordinal `number`.
 ///
-/// SAFETY: Live serialized owner.
+/// Returns `None` when `number` is not below the valid cargo count, where the original's loop
+/// ends without a match (original callers draw a random cargo ordinal below the valid count).
+///
+/// # Safety
+/// Live serialized owner.
 pub(crate) unsafe fn subsidy_produced_slot(owner: *const Industry, number: u32) -> Option<usize> {
     unsafe { &(*owner).produced }
         .iter()
@@ -2706,7 +2731,8 @@ pub(crate) unsafe fn subsidy_produced_slot(owner: *const Industry, number: u32) 
 /// The cargo, transported fraction and production of produced slot `slot` in last month,
 /// read in that order.
 ///
-/// SAFETY: Live serialized owner; `slot` is one of its produced slots.
+/// # Safety
+/// Live serialized owner; `slot` is one of its produced slots.
 pub(crate) unsafe fn subsidy_produced(owner: *const Industry, slot: usize) -> (CargoType, u8, u16) {
     let p = unsafe { &(&(*owner).produced)[slot] };
     let cargo_type = CargoType::from_base(p.cargo);
@@ -2717,7 +2743,8 @@ pub(crate) unsafe fn subsidy_produced(owner: *const Industry, slot: usize) -> (C
 }
 /// `Industry::IsCargoAccepted(cargo)`.
 ///
-/// SAFETY: Live serialized owner; same accepted-slot predicate as `IsCargoAccepted`.
+/// # Safety
+/// Live serialized owner; same accepted-slot predicate as `IsCargoAccepted`.
 pub(crate) unsafe fn subsidy_accepts(owner: *const Industry, cargo: CargoType) -> bool {
     unsafe { &(*owner).accepted }
         .iter()
@@ -3055,39 +3082,17 @@ impl IndustryControlFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlags(u8);
 crate::strong_typedef_type::impl_base!(IndustryControlFlags, u8);
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryControlFlags, IndustryControlFlag, u8;
+    EMPTY, from_element, test, any, with
+);
 impl IndustryControlFlags {
     /// Native valid control bits.
     pub const MASK: u8 = (1 << IndustryControlFlag::End.0) - 1;
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native bit set containing one element.
-    #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "EnumBitSet<IndustryControlFlag, uint8_t> stores the element bit in uint8_t"
-    )]
-    pub const fn from_element(element: IndustryControlFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryControlFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
     /// Native `BaseBitSet::IsValid`: no bit outside the defined flags is set.
     #[must_use]
     pub const fn is_valid(self) -> bool {
         self.0 & !Self::MASK == 0
-    }
-    /// Native `BaseBitSet::Any`: whether any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
     }
 }
 

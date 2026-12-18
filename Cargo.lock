@@ -85,9 +85,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -152,12 +152,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "openttd-core"
+version = "0.1.0"
+
+[[package]]
 name = "openttd-kernels"
 version = "0.1.0"
 dependencies = [
  "blake2",
  "chacha20",
  "curve25519-dalek",
+ "openttd-core",
  "openttd-strgen",
  "poly1305",
  "sha2",
@@ -168,6 +173,9 @@ dependencies = [
 [[package]]
 name = "openttd-strgen"
 version = "0.1.0"
+dependencies = [
+ "openttd-core",
+]
 
 [[package]]
 name = "poly1305"

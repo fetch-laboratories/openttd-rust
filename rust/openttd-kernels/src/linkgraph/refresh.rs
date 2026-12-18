@@ -36,7 +36,7 @@ pub struct RefreshFlags(u8);
 impl From<RefreshFlag> for RefreshFlags {
     /// The set containing only `element`.
     fn from(element: RefreshFlag) -> Self {
-        Self(1 << element.0)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 

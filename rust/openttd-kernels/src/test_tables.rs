@@ -95,6 +95,48 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     unreachable!("unexpected 9-argument service call")
 }
 
+/// No-op stub for 0-argument callbacks.
+pub(crate) extern "C" fn noop0() {}
+
+/// No-op stub for 1-argument callbacks.
+pub(crate) extern "C" fn noop1<A>(_: A) {}
+
+/// No-op stub for 2-argument callbacks.
+pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
+
+/// No-op stub for 3-argument callbacks.
+pub(crate) extern "C" fn noop3<A, B, C>(_: A, _: B, _: C) {}
+
+/// Constant `false` stub for 0-argument predicate callbacks.
+pub(crate) extern "C" fn const_false0() -> bool {
+    false
+}
+
+/// Constant `false` stub for 1-argument predicate callbacks.
+pub(crate) extern "C" fn const_false1<A>(_: A) -> bool {
+    false
+}
+
+/// Constant `true` stub for 0-argument predicate callbacks.
+pub(crate) extern "C" fn const_true0() -> bool {
+    true
+}
+
+/// Constant `true` stub for 1-argument predicate callbacks.
+pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
+    true
+}
+
+/// Default-value stub for 0-argument callbacks.
+pub(crate) extern "C" fn const_default0<R: Default>() -> R {
+    R::default()
+}
+
+/// Default-value stub for 1-argument callbacks.
+pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
+    R::default()
+}
+
 /// `crate::road_cmd::RoadCommandServices` with every callback unreachable.
 pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
     crate::road_cmd::RoadCommandServices {
@@ -517,11 +559,7 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
 /// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
 /// test that reaches `Execute` may write the desync log line, which reads the name.
 pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
-    const NAME: &[u8] = b"CmdFixture";
-    crate::services::ByteSpan {
-        data: NAME.as_ptr(),
-        size: NAME.len(),
-    }
+    crate::services::ByteSpan::of(b"CmdFixture")
 }
 
 /// `crate::company::FinanceServices` with every callback unreachable.

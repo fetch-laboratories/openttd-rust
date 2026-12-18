@@ -426,7 +426,9 @@ unsafe fn cmd_clone_vehicle(
             }
             if crate::vehicle_base::is_ground_vehicle(v.r#type()) && v.has_articulated_part() {
                 // `HasArticulatedPart()` has just found the part.
-                v = v.get_next_articulated_part().unwrap();
+                v = v
+                    .get_next_articulated_part()
+                    .expect("has_articulated_part guarantees a next part");
             } else {
                 break;
             }

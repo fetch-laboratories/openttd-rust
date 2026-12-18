@@ -279,6 +279,12 @@ class DebtTests(unittest.TestCase):
             "too_many_arguments": 8,
             "missing_safety_doc": 1,
             "disallowed_macros": 1,
+            "unwrap_used": 1,
+            "missing_debug_implementations": 1,
+            "semicolon_outside_block": 1,
+            "allow_attributes_without_reason": 1,
+            "undocumented_unsafe_blocks": 1,
+            "allow_attributes": 1,
         }
         removed = (
             "too_many_lines",
@@ -287,7 +293,6 @@ class DebtTests(unittest.TestCase):
             "cast_possible_truncation",
             "cast_sign_loss",
             "cast_possible_wrap",
-            "undocumented_unsafe_blocks",
             "multiple_unsafe_ops_per_block",
         )
         self.assertEqual(set(LINT.CLIPPY), set(retained))
@@ -310,9 +315,15 @@ class DebtTests(unittest.TestCase):
                     ],
                 },
             }
+            import migration
+
             for lint, magnitude in {**retained, **dict.fromkeys(removed, 1)}.items():
                 with self.subTest(lint=lint):
-                    diagnostic["message"]["code"]["code"] = "clippy::" + lint
+                    diagnostic["message"]["code"]["code"] = (
+                        lint
+                        if lint in migration.RUSTC_DEBT_LINTS
+                        else "clippy::" + lint
+                    )
                     diagnostic["message"]["message"] = f"measured ({magnitude}/0)"
                     rows = LINT.clippy_rows(json.dumps(diagnostic), root)
                     if lint in removed:
@@ -2013,6 +2024,35 @@ class RetiredThresholdTests(unittest.TestCase):
             )
         )
 
+    def test_table_style_rust_lint_entries_permit_tightening_only(self) -> None:
+        self.assertFalse(
+            POLICY.config_errors(
+                {"workspace": {"lints": {"clippy": {"all": "warn"}}}},
+                {
+                    "workspace": {
+                        "lints": {
+                            "clippy": {
+                                "all": {"level": "warn", "priority": -1},
+                                "cargo": {"level": "warn", "priority": -1},
+                            }
+                        }
+                    }
+                },
+                "Cargo.toml",
+            )
+        )
+        self.assertTrue(
+            POLICY.config_errors(
+                {"workspace": {"lints": {"clippy": {"all": "warn"}}}},
+                {
+                    "workspace": {
+                        "lints": {"clippy": {"all": {"level": "allow", "priority": -1}}}
+                    }
+                },
+                "Cargo.toml",
+            )
+        )
+
 
 class ArchiveTests(unittest.TestCase):
     def test_local_relocation_targets_remain_in_their_object(self) -> None:
@@ -2119,7 +2159,8 @@ class OrdinaryRustTests(unittest.TestCase):
 
         gate = migration.clippy_command()
         for lint in LINT.CLIPPY:
-            self.assertIn("clippy::" + lint, gate)
+            expected = lint if lint in migration.RUSTC_DEBT_LINTS else "clippy::" + lint
+            self.assertIn(expected, gate)
         self.assertEqual(gate[gate.index("--") + 1 :][:2], ["-D", "warnings"])
         calls = []
 

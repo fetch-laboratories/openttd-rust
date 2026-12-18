@@ -5,10 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The service tables C++ fills for Rust (`shared_services_table.h`, `services_ffi.h`,
-//! `command_services_ffi.h` and `command_cost_ffi.h`) and the carriers they pass. C++
-//! wrappers are noexcept: environmental failures terminate there. No world reference or
-//! borrow crosses a leaf call.
+//! Service tables C++ fills for Rust and the carriers they pass.
+//!
+//! Covers `shared_services_table.h`, `services_ffi.h`, `command_services_ffi.h` and
+//! `command_cost_ffi.h`. C++ wrappers are noexcept: environmental failures terminate
+//! there. No world reference or borrow crosses a leaf call.
 //!
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
@@ -43,9 +44,11 @@ pub struct CommandCostStorage {
     /// Uninterpreted, uninitialized capacity lent to native lifetime operations.
     pub storage: [std::mem::MaybeUninit<u8>; 128],
 }
-/// Copied immutable command-result operations. Every input/output denotes a live
-/// native object for this call; C++ owns construction, storage and destruction.
-/// Moves and additions use the original native implementation without snapshots.
+/// Copied immutable command-result operations.
+///
+/// Every input/output denotes a live native object for this call; C++ owns construction,
+/// storage and destruction. Moves and additions use the original native implementation
+/// without snapshots.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandCostServices {
@@ -90,10 +93,11 @@ pub struct CommandCostServices {
     pub zero: extern "C" fn(*mut CommandCost),
 }
 
-/// Ordinary direct commands. Native result storage retains complete errors and
-/// parameters; owner accesses must end before a command can reenter Rust.
-/// Pointer callbacks require live caller-owned costs and, when nonnull, a live
-/// native train. They neither retain nor free those pointers.
+/// Ordinary direct commands.
+///
+/// Native result storage retains complete errors and parameters; owner accesses must end
+/// before a command can reenter Rust. Pointer callbacks require live caller-owned costs
+/// and, when nonnull, a live native train. They neither retain nor free those pointers.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandServices {
@@ -149,7 +153,7 @@ impl CommandServices {
 /// Synchronous borrowed bytes, including embedded NULs. The producing entry
 /// specifies lifetime; no native callback may retain this view after mutation.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ByteSpan {
     /// Readable bytes for the producing entry's specified lifetime.
     pub data: *const u8,
@@ -157,6 +161,11 @@ pub struct ByteSpan {
     pub size: usize,
 }
 impl ByteSpan {
+    /// An empty byte span; safe to pass across FFI without allocating.
+    pub(crate) const EMPTY: Self = Self {
+        data: std::ptr::null(),
+        size: 0,
+    };
     /// A span over `bytes`, live while they are.
     pub(crate) const fn of(bytes: &[u8]) -> Self {
         Self {
@@ -173,13 +182,9 @@ impl ByteSpan {
         reason = "a slice over native bytes whose lifetime the producing entry states"
     )]
     pub(crate) unsafe fn bytes<'a>(self) -> &'a [u8] {
-        if self.size == 0 {
-            &[]
-        } else {
-            // SAFETY: The caller's obligation: the span denotes live readable bytes for
-            // the returned lifetime.
-            unsafe { std::slice::from_raw_parts(self.data, self.size) }
-        }
+        // SAFETY: The caller's obligation: the span denotes live readable bytes for
+        // the returned lifetime.
+        unsafe { ffi_slice(self.data, self.size) }
     }
     /// Byte equality of two live spans, as `std::string` or `std::string_view` `==`.
     #[allow(
@@ -188,15 +193,13 @@ impl ByteSpan {
     )]
     pub(crate) fn same_bytes(self, other: Self) -> bool {
         self.size == other.size
-            && (self.size == 0
-                // SAFETY: The module's contract: both spans name live readable bytes for
-                // the producing entry.
-                || unsafe {
-                    std::slice::from_raw_parts(self.data, self.size)
-                        == std::slice::from_raw_parts(other.data, other.size)
-                })
+            // SAFETY: The module's contract: both spans name live readable bytes for
+            // the producing entry.
+            && unsafe { ffi_slice(self.data, self.size) == ffi_slice(other.data, other.size) }
     }
 }
+
+pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
 /// Opaque native `Train` shell; never dereferenced in Rust.
 #[repr(C)]
@@ -214,12 +217,13 @@ pub struct EnvironmentServices {
     pub freeform_edges: extern "C" fn() -> bool,
 }
 
-/// Immutable call table supplied by the game (or isolated test world). No global
-/// registration or game symbol imports are needed by standalone Cargo binaries.
-/// The context and function addresses outlive the component invocation; callbacks
-/// do not throw; world operations may reenter after owner accesses end. Output
-/// pointers are borrowed for that call only.
-/// Map predicates take a `TileIndex` value and return the accessor's underlying type.
+/// Immutable call table supplied by the game (or isolated test world).
+///
+/// No global registration or game symbol imports are needed by standalone Cargo binaries.
+/// The context and function addresses outlive the component invocation; callbacks do not
+/// throw; world operations may reenter after owner accesses end. Output pointers are
+/// borrowed for that call only. Map predicates take a `TileIndex` value and return the
+/// accessor's underlying type.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {

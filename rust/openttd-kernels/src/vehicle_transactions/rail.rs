@@ -156,7 +156,7 @@ impl Ctx {
     }
     /// A non-null live record.
     fn vref(v: R) -> VehicleRef {
-        VehicleRef(ptr::NonNull::new(v).unwrap())
+        VehicleRef(ptr::NonNull::new(v).expect("vehicle record pointer is non-null"))
     }
     fn set_next(self, v: R, next: R) {
         // SAFETY: The transaction retains every linked record until explicit deletion.

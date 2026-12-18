@@ -520,10 +520,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_get(
             unsafe {
                 def_string.write(fallback.base());
             }
-            ByteSpan {
-                data: std::ptr::null(),
-                size: 0,
-            }
+            ByteSpan::EMPTY
         }
     }
 }

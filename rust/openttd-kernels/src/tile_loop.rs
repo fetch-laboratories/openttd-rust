@@ -106,7 +106,7 @@ pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
     s: &Services,
     ground: &ground::TileLoop<'_>,
 ) {
-    // SAFETY: Reached tables are immutable and live for the synchronous batch. Owner
+    // Reached tables are immutable and live for the synchronous batch. Owner
     // entries end their accesses before callbacks; only scalar cursor is local.
     let types = &ground.world.types;
     let map = ground.world.dimensions;

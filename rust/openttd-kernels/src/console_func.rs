@@ -22,10 +22,7 @@ use crate::session::{Frame, Services as SessionServices};
 pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     (crate::news_func::services().iconsole_print)(
         colour_code.to_underlying(),
-        ByteSpan {
-            data: string.as_ptr(),
-            size: string.len(),
-        },
+        ByteSpan::of(string),
     );
 }
 
@@ -36,13 +33,7 @@ pub(crate) fn iconsole_cmd_exec(
     frame: *mut Frame,
     command: &[u8],
 ) -> bool {
-    (session.iconsole_cmd_exec)(
-        frame,
-        ByteSpan {
-            data: command.as_ptr(),
-            size: command.len(),
-        },
-    )
+    (session.iconsole_cmd_exec)(frame, ByteSpan::of(command))
 }
 
 /// `IConsolePrint(colour_code, format, args...)`: the formatting overload, which formats its

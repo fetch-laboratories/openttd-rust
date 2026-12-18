@@ -671,31 +671,10 @@ impl IndustryLifeType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeTypes(u8);
 crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8; from_base);
-impl IndustryLifeTypes {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native bit set containing one element.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn from_element(element: IndustryLifeType) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryLifeType) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
-    /// Native `BaseBitSet::Any`: whether any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryLifeTypes, IndustryLifeType, u8;
+    EMPTY, from_element, test, any, with
+);
 
 /// Native `industrytype.h::CheckProc`, retaining the full underlying integer domain.
 #[repr(transparent)]
@@ -796,31 +775,10 @@ impl IndustryBehaviour {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviours(u32);
 crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32; from_base);
-impl IndustryBehaviours {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native bit set containing one element.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn from_element(element: IndustryBehaviour) -> Self {
-        Self((1_u64 << element.0) as u32)
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryBehaviour) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
-    /// Native `BaseBitSet::Any`: whether any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryBehaviours, IndustryBehaviour, u32;
+    EMPTY, from_element, test, any, with
+);
 
 /// Native `industrytype.h::IndustryTileSpecialFlag`, retaining the full underlying integer domain.
 #[repr(transparent)]
@@ -841,15 +799,10 @@ impl IndustryTileSpecialFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryTileSpecialFlags(u8);
 crate::strong_typedef_type::impl_base!(IndustryTileSpecialFlags, u8; from_base);
-impl IndustryTileSpecialFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryTileSpecialFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryTileSpecialFlags, IndustryTileSpecialFlag, u8;
+    EMPTY, test
+);
 
 /// Industries like power plants and banks.
 pub const INDUSTRYLIFE_BLACK_HOLE: IndustryLifeTypes = IndustryLifeTypes::EMPTY;
