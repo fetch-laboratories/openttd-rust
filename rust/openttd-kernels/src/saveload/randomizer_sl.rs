@@ -136,6 +136,22 @@ mod tests {
         expected[7] = [3, 4];
         assert_eq!(states(), expected);
 
+        // The header's order does not choose the row's: a header that lists `state[1]` first
+        // still reads the row as `state[0]`, then `state[1]`.
+        let reversed = [
+            field(FILE_U32, b"state[1]"),
+            field(FILE_U32, b"state[0]"),
+            vec![0],
+        ]
+        .concat();
+        let loaded = codec.load(
+            &SRND,
+            &array(CH_SPARSE_TABLE, Some(&reversed), &[&row(5, [7, 8])]),
+        );
+        assert_eq!(loaded.status, Ok(()));
+        expected[5] = [7, 8];
+        assert_eq!(states(), expected);
+
         let before = states();
         let loaded = codec.load(
             &SRND,

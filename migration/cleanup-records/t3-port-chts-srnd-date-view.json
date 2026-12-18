@@ -172,6 +172,18 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
+  "site": "rust/openttd-kernels/src/saveload/misc_sl.rs | mod tests > impl RustGlobals > fn fill | expect unsafe_code",
+  "operation": "saveload::misc_sl::tests::RustGlobals::fill",
+  "source_contract": "Each test holds town::GLOBAL_LOCK (and the codec's CODEC_TEST through TestCodec) for every static it reads or writes, and restores what it changes before it releases the lock.",
+  "reason": "Gives each global the test checks a distinct value before the load check.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the GameState cells the test copies."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
   "site": "rust/openttd-kernels/src/saveload/object.rs | fn rust_string | expect unsafe_code",
   "operation": "saveload::object::rust_string",
   "source_contract": "A Rust table's SL_STDSTR address names a live Vec<u8> that only the codec reaches for the call (descriptor storage rule, #1201 PR 2 Decision 2), or is null for a skipped null-variable.",

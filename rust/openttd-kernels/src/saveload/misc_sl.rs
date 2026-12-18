@@ -606,6 +606,52 @@ mod tests {
         }
     }
 
+    /// Every value of [`RustGlobals`], for comparison.
+    type State = (Vec<u8>, u32, u16, u32, u8, u8, Vec<u8>, u8, (i32, i32, i8));
+
+    impl RustGlobals {
+        /// The values, for comparison.
+        fn state(&self) -> State {
+            (
+                self.clock.to_vec(),
+                self.cursor,
+                self.disaster,
+                self.tick_index,
+                self.trees,
+                self.pause,
+                self.id.clone(),
+                self.age,
+                self.view,
+            )
+        }
+
+        /// Give every global a distinct nonzero value.
+        #[expect(
+            unsafe_code,
+            reason = "the test writes the globals the test lock serializes"
+        )]
+        fn fill() {
+            // SAFETY: As `take`; each store writes one global.
+            unsafe {
+                clock_storage()
+                    .cast::<[u8; size_of::<ClockState>()]>()
+                    .write([0x5A; size_of::<ClockState>()]);
+                crate::tile_loop::cur_tileloop_tile_storage().write(0x1111);
+                crate::disaster::disaster_delay_storage().write(0x2222);
+                crate::company::cur_company_tick_index_storage().write(3);
+                crate::trees::trees_tick_ctr_storage().write(4);
+                crate::session::pause_mode_storage().cast::<u8>().write(5);
+                *crate::session::savegame_id() = b"id".to_vec();
+                AGE_CARGO_SKIP_COUNTER.get().write(6);
+                SAVED_SCROLLPOS.get().write(SavedScrollPosition {
+                    x: 7,
+                    y: 8,
+                    zoom: crate::zoom_type::ZoomLevel::from_underlying(1),
+                });
+            }
+        }
+    }
+
     impl Drop for RustGlobals {
         #[expect(
             unsafe_code,
@@ -740,7 +786,15 @@ mod tests {
     fn load_check_previews_the_date() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
-        let mut native = NativeGlobals::default();
+        RustGlobals::fill();
+        let mut native = NativeGlobals {
+            competitor_elapsed: 11,
+            competitor_fired: true,
+            competitor_period: 12,
+            load_check_current_date: 13,
+            random: Randomizer { state: [14, 15] },
+            tick_counter: 16,
+        };
         let addresses = native.addresses();
         let mut codec = TestCodec::new(SaveLoadVersion(30));
         // The compat order's nulls at version 30, after the date.
@@ -764,17 +818,18 @@ mod tests {
                 "version {version}"
             );
             let after = RustGlobals::take();
-            assert_eq!(before.clock, after.clock);
+            assert_eq!(before.state(), after.state(), "version {version}");
             assert_eq!(
                 (
-                    before.cursor,
-                    before.disaster,
-                    before.tick_index,
-                    before.trees
+                    native.competitor_elapsed,
+                    native.competitor_fired,
+                    native.competitor_period,
+                    native.random.state,
+                    native.tick_counter,
                 ),
-                (after.cursor, after.disaster, after.tick_index, after.trees)
+                (11, true, 12, [14, 15], 16),
+                "version {version}"
             );
-            assert_eq!((native.tick_counter, native.random.state), (0, [0, 0]));
             std::mem::forget(after);
             std::mem::forget(before);
         }

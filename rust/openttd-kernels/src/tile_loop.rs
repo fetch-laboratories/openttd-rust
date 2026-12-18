@@ -623,6 +623,8 @@ mod comparison_tests {
 
     #[test]
     fn tile_loop_matches_original_scheduler() {
+        // The cursor is process-wide; the save/load tests hold the same lock.
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let oracle = oracle::parse(ORACLE);
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };

@@ -361,8 +361,8 @@ mod tests {
     use super::super::header::sl_table_header;
     use super::super::test_codec::{TestCodec, gamma};
     use super::super::{
-        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion,
-        Status, VarTypes, corrupt, iterate_array, set_array_index,
+        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SL_STATUS_NATIVE, SaveLoadAction,
+        SaveLoadVersion, Status, VarTypes, corrupt, iterate_array, set_array_index,
     };
     use super::sl_object;
     use crate::game_state::GameState;
@@ -483,6 +483,70 @@ mod tests {
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, b"a?b");
+    }
+
+    /// A length the native `std::string` check refuses returns its throw before the string
+    /// is resized or a byte of it read.
+    #[test]
+    fn rust_string_length_goes_through_the_native_check() {
+        extern "C" fn refuse(_: usize) -> bool {
+            false
+        }
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = OpenTTDSaveLoadServices {
+            string_length_check: refuse,
+            ..codec.services()
+        };
+        let mut string = b"x".to_vec();
+        let loaded = TestCodec::read_with(
+            &services,
+            SaveLoadAction::SLA_LOAD,
+            &[gamma(3).as_slice(), b"abc"].concat(),
+            |services| {
+                sl_object(
+                    services,
+                    std::ptr::null_mut(),
+                    &table(&raw mut string, VarTypes(0)),
+                )
+            },
+        );
+        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
+        assert_eq!(loaded.unread, 3);
+        assert_eq!(string, b"x");
+    }
+
+    /// An encoded negative parameter is rewritten as its 64-bit hex form before
+    /// `SLV_FIX_SCC_ENCODED_NEGATIVE`, after the replay saw it, and kept from that version.
+    #[test]
+    fn rust_string_fixes_negative_parameters_before_their_version() {
+        let compose = |parts: &[&str]| parts.concat().into_bytes();
+        let c = |codepoint: u32| char::from_u32(codepoint).unwrap().to_string();
+        let (encoded, separator, numeric) = (
+            c(crate::control_codes::SCC_ENCODED),
+            c(crate::control_codes::SCC_RECORD_SEPARATOR),
+            c(crate::control_codes::SCC_ENCODED_NUMERIC),
+        );
+        let negative = compose(&[&encoded, "777", &separator, &numeric, "-1"]);
+        let positive = compose(&[&encoded, "777", &separator, &numeric, "ffffffffffffffff"]);
+        let input = [gamma(negative.len()).as_slice(), &negative].concat();
+        for (version, expected) in [(352, &positive), (353, &negative)] {
+            let codec = TestCodec::new(SaveLoadVersion(version));
+            REPLAYED.lock().unwrap().clear();
+            let mut string = Vec::new();
+            let status = load(&codec, &mut string, VarTypes::SLF_ALLOW_CONTROL, &input);
+            assert_eq!(status, Ok(()), "version {version}");
+            assert_eq!(&string, expected, "version {version}");
+            let replayed = REPLAYED.lock().unwrap().clone();
+            assert_eq!(
+                replayed,
+                if version == 352 {
+                    vec![negative.clone()]
+                } else {
+                    vec![]
+                },
+                "version {version}"
+            );
+        }
     }
 
     /// An `SLF_ALLOW_CONTROL` string before `SLV_169` gets the old encoded fix: the old
