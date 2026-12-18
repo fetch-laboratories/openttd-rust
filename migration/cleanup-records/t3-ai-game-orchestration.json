@@ -1152,10 +1152,10 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/migration/aircraft-range.cpp": 9,
+   "tools/migration/aircraft-range.cpp": 24,
    "tools/simulation/session-console.cpp": 20
   },
-  "reason": "The aircraft range probe binds the new event leaves, and a network-client company table that the instance table reaches through the scanner, shared, command-post and command tables (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
+  "reason": "The aircraft range probe binds the new event leaves, and a server company table, reached through the scanner, shared, command-post and command tables, whose only valid company is the aircraft's owner with a running AI, so the candidate counts the event's delivery to that AI's queue (the reference counts AI::NewEvent, the candidate counts the delivery). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
   "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
   "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
   "retirement_condition": "When the probes retire."
