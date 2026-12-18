@@ -21,8 +21,9 @@ from pathlib import Path
 from typing import Any, TypedDict, cast
 from urllib.parse import quote
 
-# A run record this code does not know is refused, not misread.
-VERSION = 1
+# A run record this code does not know is refused, not misread. Version 2
+# records a sanitized run's ordinary candidate tree inputs (#1241).
+VERSION = 2
 RECORD = "run.json"
 LOCK = "run.lock"
 RESULTS = "results"

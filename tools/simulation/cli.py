@@ -530,7 +530,8 @@ def runtime_copies(
 ) -> tuple[dict[str, Path], dict[str, Path]]:
     """Freeze both games and their data in `out` for this call's scenarios.
     A continued run also captures, under each live tree's lock, the inputs its
-    scenarios link from that tree later (#1213)."""
+    scenarios link from that tree later (#1213): a sanitized run's include the
+    ordinary candidate tree's, which the probes link, when that tree exists."""
     capture = continuation.captured if continuation.active else lambda build: {}
     builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
     if args.frozen_runtimes:
@@ -577,4 +578,9 @@ def runtime_copies(
                 )
                 links.update(capture(candidate.parent))
             check_counted_build(args, binaries["candidate"], parser)
+    ordinary = migration.ROOT / "build-rust"  # The tree tools/probe.py's BUILD names.
+    if continuation.active and migration.SANITIZE and ordinary.is_dir():
+        # A sanitized run's probes still link the ordinary tree (#1241).
+        with migration.candidate_lock(ordinary, shared=True):
+            links.update(capture(ordinary))
     return builds, binaries

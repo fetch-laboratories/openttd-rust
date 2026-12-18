@@ -834,6 +834,7 @@ class ContinuedRunTests(unittest.TestCase):
             "CANDIDATE_BUILD = ROOT / 'build-rust'\n"
             "SANITIZE = False\n"
             "def reference_lock(shared=False): return nullcontext()\n"
+            "def candidate_lock(build, shared=False): return nullcontext()\n"
             "def environment(): return {}\n"
             "def git(*args): return 'commit' if args[0] == 'rev-parse' else ''\n"
         )
@@ -1128,6 +1129,40 @@ class ContinuedRunTests(unittest.TestCase):
                     lines[0].startswith("Continue refused: link input"), lines
                 )
                 self.assertIn(str(path.resolve()), lines[0])
+
+    def test_a_sanitized_run_records_the_ordinary_tree_for_its_probes(self) -> None:
+        """#1241: a probe links the ordinary candidate tree in a sanitized
+        run; a second call finds that tree's inputs in the record."""
+        from simulation import continuation
+
+        sanitized = self.root / "build-rust-sanitized"
+        (sanitized / "lang").mkdir(parents=True)
+        (sanitized / "lang/english.lng").write_text("candidate text")
+        (sanitized / "openttd-rust").write_text("sanitized game")
+        self.driver.SANITIZE = True
+        self.driver.CANDIDATE_BUILD = sanitized
+        ordinary = self.root / "build-rust"
+        self.cut_after_two()
+        record = json.loads((self.run_dir / "run.json").read_text())
+        self.assertIn(str((ordinary / "openttd-rust").resolve()), record["links"])
+        self.during = lambda: continuation.native_inputs(ordinary)
+        self.assertEqual(self.main()[0], 1)
+        self.assertEqual(
+            json.loads((self.run_dir / "report.json").read_text())["calls"], 2
+        )
+        self.assertEqual(self.ran, ["a", "b", "c", "c", "d", "e"])
+
+    def test_an_unfinished_version_1_record_is_refused_by_its_version(self) -> None:
+        kept = self.cut_after_two()
+        record = json.loads((self.run_dir / "run.json").read_text())
+        (self.run_dir / "run.json").write_text(json.dumps(dict(record, version=1)))
+        code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "Continue refused: record version: recorded 1, this code reads 2", output
+        )
+        kept["run.json"] = (self.run_dir / "run.json").read_bytes()
+        self.assertEqual(self.files(), kept)
 
     def test_windows_imports_the_child_without_fcntl(self) -> None:
         """Review finding 1: `simulate.py platform` imports these modules."""
@@ -4256,6 +4291,135 @@ class ConsoleSettingTests(unittest.TestCase):
                 [line for line in each["console"] if line.startswith("setting gui.")]
             )
             console_settings.refuse_unsaved(each)
+
+
+class SanitizedLaunchTests(unittest.TestCase):
+    """#1241: sanitized games' stack, protocol games' options and the Rust
+    evidence tests' build."""
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
+    def test_the_launcher_raises_a_sanitized_games_stack(self) -> None:
+        import resource
+
+        _, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        before = resource.getrlimit(resource.RLIMIT_STACK)
+        wanted = 1 << 30 if hard == resource.RLIM_INFINITY else min(1 << 30, hard)
+        for options, expected in (
+            ({"ASAN_OPTIONS": "detect_leaks=0"}, wanted),
+            ({}, before[0]),
+        ):
+            env = {k: v for k, v in os.environ.items() if k != "ASAN_OPTIONS"} | options
+            with self.subTest(options=options):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(simulate.ROOT / "tools/simulation/game_launcher.py"),
+                        sys.executable,
+                        "-c",
+                        "import resource; print(resource.getrlimit(resource.RLIMIT_STACK)[0])",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    check=False,
+                )
+                if os.geteuid() == 0:
+                    self.skipTest("the launcher refuses to run as root")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(int(result.stdout), expected)
+        self.assertEqual(resource.getrlimit(resource.RLIMIT_STACK), before)
+
+    def popen(self, environments: list[dict[str, str]]) -> Callable[..., Any]:
+        def start(command: list[str], **options: object) -> SimpleNamespace:
+            environments.append(cast(dict[str, str], options["env"]))
+            return SimpleNamespace(stdout=io.StringIO(""))
+
+        return start
+
+    def test_protocol_games_turn_leak_detection_off_when_sanitized(self) -> None:
+        from simulation import admin_protocol, network_protocol
+
+        with tempfile.TemporaryDirectory() as scratch:
+            out = Path(scratch)
+            for sanitize in (True, False):
+                environments: list[dict[str, str]] = []
+                with (
+                    self.subTest(sanitize=sanitize),
+                    patch.object(network_protocol, "sanitized", return_value=sanitize),
+                    patch.object(subprocess, "Popen", self.popen(environments)),
+                    patch.object(
+                        network_protocol.core,
+                        "rows",
+                        return_value=[{"tick_counter": 1}],
+                    ),
+                ):
+                    folder = out / f"admin-{sanitize}"
+                    folder.mkdir()
+                    admin_protocol.launch(out / "openttd", folder, [], 10, {})
+                    network_protocol.start(
+                        out / "openttd",
+                        out / f"client-{sanitize}",
+                        out / "source.sav",
+                        "127.0.0.1",
+                        1,
+                        "client",
+                        10,
+                        {},
+                    )
+                    self.assertEqual(len(environments), 2)
+                    for env in environments:
+                        if sanitize:
+                            self.assertIn("detect_leaks=0", env["ASAN_OPTIONS"])
+                        else:
+                            self.assertNotIn("ASAN_OPTIONS", env)
+
+    def test_run_rust_builds_as_the_sanitized_cargo_tests_do(self) -> None:
+        import evidence_replacements
+
+        commands: list[tuple[list[str], dict[str, str]]] = []
+
+        def run(command: list[str], **options: object) -> SimpleNamespace:
+            commands.append((command, cast(dict[str, str], options["env"])))
+            return SimpleNamespace(
+                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
+            )
+
+        target = ["--target", "x86_64-unknown-linux-gnu"]
+        directory = ["--target-dir", str(migration.CANDIDATE_BUILD / "cargo-tests")]
+        for flags in (migration.RUST_SANITIZER_FLAGS, None):
+            commands.clear()
+            environment = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"}
+            if flags:
+                environment["RUSTFLAGS"] = flags
+            with (
+                self.subTest(flags=flags),
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(evidence_replacements.subprocess, "run", run),
+                patch.object(
+                    evidence_replacements, "rust_selector", return_value=["t"]
+                ),
+                patch.object(
+                    migration,
+                    "rust_configuration",
+                    return_value={"target": target[1]},
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                evidence_replacements.run_rust("rust:lib:t")
+            [(command, env)] = commands
+            joined = " ".join(command)
+            if flags:
+                self.assertIn(" ".join(target + directory), joined)
+                self.assertEqual(env["ASAN_OPTIONS"], "detect_leaks=0")
+            else:
+                self.assertNotIn("--target", command)
+                self.assertNotIn("--target-dir", command)
+                self.assertEqual(
+                    env["CARGO_TARGET_DIR"],
+                    os.environ.get(
+                        "CARGO_TARGET_DIR", str(simulate.ROOT / "build-rust/cargo")
+                    ),
+                )
 
 
 if __name__ == "__main__":
