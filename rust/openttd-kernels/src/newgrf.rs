@@ -487,7 +487,11 @@ impl Default for GRFFile {
 /// `_grf_files`: list of all loaded GRF files. Specs and resolvers keep pointers into it, so
 /// only [`init_new_grf_file`]'s `push` within the reserved capacity adds to it, and a borrow of
 /// the vector ends before any call that could reach a file.
-static GRF_FILES: GameState<Vec<GRFFile>> = GameState::new(Vec::new());
+static GRF_FILES: GameState<GRFFileVector> = GameState::new(Vec::new());
+
+/// `std::vector<GRFFile>`, the type of the original's process-wide `_grf_files`: the files'
+/// one store, not a scratch container.
+type GRFFileVector = Vec<GRFFile>;
 
 /// The base and length of `_grf_files`.
 #[expect(unsafe_code, reason = "reads the serialized vector's base and length")]

@@ -17,7 +17,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/grf-file-fixture.hpp": 45,
+      "tools/simulation/grf-file-fixture.hpp": 50,
       "tools/simulation/newgrf-loading-console.cpp": 36
     },
     "reason": "#1192 PR 3 Decision 13: fixtures build a GRFFile through one header, since the candidate's record has no default member values or destructor; and the price finaliser's Evidence lines (each price file's features and multipliers, every price, a file's constructor defaults).",
