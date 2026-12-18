@@ -23,10 +23,10 @@ enum CanalFeatureFlag : uint8_t {
 struct SpriteGroup;
 #include "abi-record-newgrf_canal.h"
 
-extern "C" std::array<WaterFeature, CF_END> *openttd_rust_water_feature();
+extern "C" WaterFeature *openttd_rust_water_feature();
 
-/** Table of canal 'feature' sprite groups */
-inline std::array<WaterFeature, CF_END> &_water_feature = *openttd_rust_water_feature();
+/** Table of canal 'feature' sprite groups, the first of CF_END water features. */
+inline std::array<WaterFeature, CF_END> &_water_feature = *reinterpret_cast<std::array<WaterFeature, CF_END> *>(openttd_rust_water_feature());
 
 
 SpriteID GetCanalSprite(CanalFeature feature, TileIndex tile);

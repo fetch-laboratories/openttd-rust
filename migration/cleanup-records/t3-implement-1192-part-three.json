@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-grf_loading.h": 5,
+      "abi-record-newgrf_canal.h": 7,
+      "abi-record-newgrf_file.h": 59,
+      "abi-record-newgrf_text_type.h": 11
+    },
+    "reason": "#1192 PR 3: GRFFile, CanalProperties, GRFLoadedFeatures, WaterFeature, LanguageMap and the GRFConfig parameter span are defined once, in Rust; C++ that still reads them in place includes the generated declarations, which replace the hand-written structs in newgrf.h, newgrf_canal.h and newgrf_text_type.h.",
+    "existing_alternatives": "None: shared records are the boundary's one way to let C++ read a Rust-owned record in place without a field list of its own.",
+    "retiring_owner": "#1192 PR 5, phase 4 and phase 5 owners of the remaining C++ readers (newgrf_badge.cpp, newgrf_text.cpp, the GUI and console)",
+    "retirement_condition": "Each header goes when no C++ reads its records."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/grf-file-fixture.hpp": 45,
+      "tools/simulation/newgrf-loading-console.cpp": 36
+    },
+    "reason": "#1192 PR 3 Decision 13: fixtures build a GRFFile through one header, since the candidate's record has no default member values or destructor; and the price finaliser's Evidence lines (each price file's features and multipliers, every price, a file's constructor defaults).",
+    "existing_alternatives": "engine-record-fixture.hpp covers engine records only; the console had no price observation.",
+    "retiring_owner": "The fixtures' owners when C++ fixtures retire (ADR 0001)",
+    "retirement_condition": "Retires with the native fixture consoles."
+  }
+]

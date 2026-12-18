@@ -165,11 +165,11 @@ struct OpenTTDSharedServices {
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*airport_spec_delete)(AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_spec_delete);
 	AirportSpec *(*airport_spec_new)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_spec_new);
 	void (*airport_tile_spec_delete)(AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile_spec_delete);
 	AirportTileSpec *(*airport_tile_spec_new)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile_spec_new);
+	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
 	void (*badge_set_flags)(Badge *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_flags);
 	void (*badge_set_grf_file)(Badge *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_grf_file);

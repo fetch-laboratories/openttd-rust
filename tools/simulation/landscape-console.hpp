@@ -215,7 +215,9 @@ static bool LandscapeScenario(std::span<std::string_view> args)
 #else
 extern TileIndex _cur_tileloop_tile;
 #endif
-extern GrfMiscBits _misc_grf_features;
+#ifndef WITH_RUST
+extern GrfMiscBits _misc_grf_features; // The candidate declares it in newgrf.h.
+#endif
 static void GenericResetCallbacks()
 {
 #ifdef WITH_RUST

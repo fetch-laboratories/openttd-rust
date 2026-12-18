@@ -43,8 +43,8 @@ static WATER_FEATURE: GameState<[WaterFeature; CF_END]> = GameState::new([EMPTY;
 /// The storage C++ aliases as `_water_feature`.
 #[allow(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_water_feature() -> *mut [WaterFeature; CF_END] {
-    WATER_FEATURE.get()
+pub extern "C" fn openttd_rust_water_feature() -> *mut WaterFeature {
+    WATER_FEATURE.get().cast()
 }
 
 /// `&_water_feature[feature]`, for a feature below `CF_END`.
