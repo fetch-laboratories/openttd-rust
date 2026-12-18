@@ -560,9 +560,9 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
                 advice_type: AdviceType::VehicleWaiting,
             });
         }
-        expected.push(Effect::ScriptEventNew(ScriptEvent::vehicle_waiting_in_depot(
-            VehicleID::from_base(INDEX),
-        )));
+        expected.push(Effect::ScriptEventNew(
+            ScriptEvent::vehicle_waiting_in_depot(VehicleID::from_base(INDEX)),
+        ));
         assert_eq!(take(), expected, "owner {owner}");
     }
     assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);

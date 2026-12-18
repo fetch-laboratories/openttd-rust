@@ -502,7 +502,11 @@ fn events_are_queued_after_the_guards() {
     NETWORKING.set(false);
     new_event(CompanyID::from_base(3), &event);
     new_event(CompanyID::from_base(5), &event);
-    assert_eq!(references(), (0, 3), "each undelivered event is released, never referenced");
+    assert_eq!(
+        references(),
+        (0, 3),
+        "each undelivered event is released, never referenced"
+    );
 
     broadcast_new_event(&event, CompanyID::from_base(1));
     let queued = pop(hosts[0]);

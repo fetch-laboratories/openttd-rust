@@ -33,8 +33,16 @@ fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
     assert_eq!(take(), [""; 0], "a client");
     SERVER.set(true);
     crate::script_instance::tests::on_call(Some(|name| {
-        let expected = if name == "game_loop" { CompanyID::OWNER_DEITY.base() } else { 0x10 };
-        assert_eq!(CURRENT.get(), expected, "the tick as the deity, the collection after");
+        let expected = if name == "game_loop" {
+            CompanyID::OWNER_DEITY.base()
+        } else {
+            0x10
+        };
+        assert_eq!(
+            CURRENT.get(),
+            expected,
+            "the tick as the deity, the collection after"
+        );
     }));
     for _ in 0..256 {
         assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));

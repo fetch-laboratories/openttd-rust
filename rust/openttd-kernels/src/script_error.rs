@@ -127,10 +127,7 @@ pub extern "C" fn openttd_rust_script_error_register_map_string(
 pub extern "C" fn openttd_rust_script_error_last_string() -> ByteSpan {
     let error = script_host::get_last_error();
     // SAFETY: The module's contract; the borrow ends with the lookup.
-    let found = unsafe { maps() }
-        .error_map_string
-        .get(&error)
-        .copied();
+    let found = unsafe { maps() }.error_map_string.get(&error).copied();
     native_assert!(found.is_some());
     found.unwrap_or(ByteSpan::EMPTY)
 }

@@ -71,7 +71,8 @@ pub struct Services {
     pub session: extern "C" fn() -> &'static crate::session::Services,
 
     /// `AIInstance::Initialize(info)` of an AI instance, for an AI info.
-    pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
+    pub ai_initialize:
+        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
     /// `std::make_unique<AIInstance>()`: the new instance's host, or null when it raised.
     pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
     /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
