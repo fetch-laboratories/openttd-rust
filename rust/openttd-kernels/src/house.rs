@@ -109,10 +109,6 @@ crate::abi::shared_records! {
     }
 }
 
-#[expect(
-    unsafe_code,
-    reason = "reads the process-wide specs vector in place under the module's contract"
-)]
 impl HouseSpec {
     /// `HouseSpec{}`: the members' defaults, `SubstituteGRFFileProps()` and
     /// `AnimationInfo<void>{}` included, and everything else zero.
@@ -145,6 +141,7 @@ impl HouseSpec {
 
     /// `HouseSpec::Get`: get the spec for a house ID. An ID at or past the vector's size gets
     /// the one empty house; this might happen if `NewGRF`s are changed.
+    #[expect(unsafe_code, reason = "reads the specs vector's length and data in place")]
     pub(crate) fn get(house_id: HouseID) -> *mut Self {
         native_assert!(house_id < NUM_HOUSES);
         // SAFETY: The module's contract: serialized storage, and no borrow outlives the read.
@@ -163,6 +160,7 @@ impl HouseSpec {
         clippy::cast_sign_loss,
         reason = "static_cast<HouseID>(this - _house_specs.data()) of the pointer difference"
     )]
+    #[expect(unsafe_code, reason = "reads the specs vector's data in place")]
     pub(crate) fn index(spec: *const Self) -> HouseID {
         // SAFETY: The module's contract: serialized storage, read once.
         let data = unsafe { (*SPECS.get()).as_mut_ptr() };
