@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
@@ -246,13 +247,16 @@ def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -
         files = ("rust-build-configuration.txt", "rust-toolchain.txt")
         settings += "".join((build / f).read_text() for f in files)
         verify_debug(migration.rust_archive(build))
-    inputs = [source / "Cargo.toml", *sorted((source / "rust").glob("*/Cargo.toml"))]
     configs = [p / ".cargo" for p in (source, *source.parents)]
     configs.append(Path(env.get("CARGO_HOME", Path.home() / ".cargo")))
-    inputs += [p / name for p in configs for name in ("config", "config.toml")]
+    inputs = [p / name for p in configs for name in ("config", "config.toml")]
     settings += json.dumps(
         [(p.name, digest(p.read_bytes())) for p in inputs if p.is_file()]
     )
+    manifest = source / "Cargo.toml"
+    if manifest.is_file():
+        profiles = tomllib.loads(manifest.read_text()).get("profile", {})
+        settings += json.dumps(profiles, sort_keys=True)
     # Longest first: the clone's shared .local stays absolute even under the main
     # checkout's source path, so every worktree records one identity.
     shared = str(migration.COMMON_LOCAL)

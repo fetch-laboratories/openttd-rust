@@ -1566,6 +1566,28 @@ class IdentityHistoryTests(unittest.TestCase):
             with patch.object(counts.subprocess, "run", side_effect=OSError):
                 self.assertEqual(counts.package(str(link)), str(link))
 
+    def test_tuple_scenario_fields_do_not_report_false_scenario_change(self) -> None:
+        from simulation import reference_counts as counts
+
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "components/rail.json"
+            scenario = {"vehicle_heads": ((1, 2), (3, 4)), "crossing_tiles": (10, 20)}
+            first = {
+                "reference": self.components(scenario=scenario),
+                "candidate": self.components(scenario=scenario),
+            }
+            counts.record(history, {"reference": "r1", "candidate": "c1"}, "a1", first)
+            second = {
+                "reference": self.components(scenario=scenario),
+                "candidate": self.components(
+                    executable=("/tmp/candidate-2", "exe2"), scenario=scenario
+                ),
+            }
+            found = counts.record(
+                history, {"reference": "r1", "candidate": "c2"}, "a1", second
+            )
+            self.assertEqual(found, {"candidate": ["executable /tmp/candidate-2"]})
+
     def test_speed_prepare_names_the_change_since_the_anchor(self) -> None:
         from simulation import reference_counts as counts
 
@@ -2004,7 +2026,6 @@ class InstructionSpeedTests(unittest.TestCase):
             for name in (
                 "probe.cpp",
                 "CMakeCache.txt",
-                "Cargo.toml",
                 ".cargo/config.toml",
                 "run/script",
                 "regression/main.nut",
@@ -2156,6 +2177,68 @@ class InstructionSpeedTests(unittest.TestCase):
                 ir.record_build(build, build, "candidate", {"CARGO_HOME": "-"})
                 settings = json.loads((build / "instruction-build.json").read_text())
             self.assertTrue(settings["settings"].startswith(anchored + "ct"))
+
+    def test_candidate_record_build_tracks_only_root_profile_tables(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build"
+            build.mkdir()
+            for name, text in (
+                ("CMakeCache.txt", "CMAKE_BUILD_TYPE:STRING=Release\n"),
+                ("rust-build-configuration.txt", "cfg\n"),
+                ("rust-toolchain.txt", "1.99.0\n"),
+                ("openttd-rust", "game"),
+            ):
+                (build / name).write_text(text)
+            manifest = root / "Cargo.toml"
+            manifest.write_text(
+                '[workspace]\nmembers = ["rust/a"]\n'
+                '[profile.release]\npanic = "abort"\noverflow-checks = true\n'
+            )
+
+            def recorded() -> str:
+                with (
+                    patch.object(ir, "verify_debug"),
+                    patch.object(migration, "rust_archive"),
+                ):
+                    ir.record_build(build, root, "candidate", {"CARGO_HOME": "-"})
+                return json.loads((build / "instruction-build.json").read_text())[
+                    "settings"
+                ]
+
+            base = recorded()
+            # Adding a dependency and a workspace member manifest leaves settings unchanged.
+            manifest.write_text(
+                '[workspace]\nmembers = ["rust/a", "rust/b"]\n'
+                '[workspace.dependencies]\nfoo = "=1.0.0"\n'
+                '[profile.release]\noverflow-checks = true\npanic = "abort"\n'
+            )
+            extra = root / "rust/b"
+            extra.mkdir(parents=True)
+            (extra / "Cargo.toml").write_text('[package]\nname = "b"\n')
+            self.assertEqual(recorded(), base)
+            # Changing a [profile.release] key changes the settings identity.
+            manifest.write_text(
+                '[workspace]\nmembers = ["rust/a", "rust/b"]\n'
+                '[profile.release]\noverflow-checks = false\npanic = "abort"\n'
+            )
+            self.assertNotEqual(recorded(), base)
+
+    def test_reference_record_build_without_manifest_keeps_base_settings_string(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, build = root / "ref", root / "build"
+            source.mkdir()
+            build.mkdir()
+            (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Release\n")
+            (build / "openttd").write_bytes(b"game")
+            ir.record_build(build, source, "reference", {"CARGO_HOME": "-"})
+            settings = json.loads((build / "instruction-build.json").read_text())[
+                "settings"
+            ]
+            self.assertEqual(settings, "CMAKE_BUILD_TYPE:STRING=Release\n[]")
 
     def test_pkg_config_scratch_keeps_real_build_inputs_distinct(self) -> None:
         settings = (

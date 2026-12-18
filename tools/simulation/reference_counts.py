@@ -18,7 +18,7 @@ import os
 import subprocess
 from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 # Two counts agree within this share of the smaller. Provisional: above ten of
 # the eleven repeated pairs the retained profiles hold, a factor of 3.5 below
@@ -139,7 +139,7 @@ def confirm(
 def components(details: Mapping[str, Any]) -> Components:
     """One role's components, from the identity's diagnostic details."""
     inputs = details.get("inputs", {})
-    return Components(
+    raw = Components(
         executable=list(details.get("executable", ("", ""))),
         inputs={k: v for k, v in inputs.items() if k != "libraries"},
         libraries=dict(details.get("library_digests", {})),
@@ -148,6 +148,7 @@ def components(details: Mapping[str, Any]) -> Components:
         tool=list(details.get("tool", ())),
         scenario=details.get("scenario"),
     )
+    return cast(Components, json.loads(json.dumps(raw)))
 
 
 def package(path: str) -> str:
