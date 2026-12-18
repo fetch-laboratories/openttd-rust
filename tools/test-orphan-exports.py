@@ -396,6 +396,7 @@ class OrphanTests(unittest.TestCase):
                 "TrackBitsToTrackdirBits",
                 "TrackOverlapsTracks",
                 "TrackToTrackdirBits",
+                "TrackdirCrossesTrackdirs",
             ],
         )
         header = "".join(

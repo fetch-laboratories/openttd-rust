@@ -10,29 +10,30 @@
 )]
 use crate::cargo_type::CargoTypes;
 use crate::newgrf_station::NUM_STATIONSSPECS_PER_STATION;
-use crate::station_cmd::{RailSpec, SpecIndex};
+use crate::newgrf_station::StationSpec;
+use crate::station_cmd::SpecIndex;
 use crate::station_type::BaseStation;
 use crate::station_type::StationAnimationTriggers;
 use std::ptr;
 #[repr(C)]
 pub struct Vacancy {
-    spec: *const RailSpec,
+    spec: *const StationSpec,
     grfid: u32,
 }
 #[repr(C)]
 pub struct Services {
-    /// `st->cached_anim_triggers.Set(spec->animation.triggers)`.
-    pub(crate) rail_triggers: extern "C" fn(*mut BaseStation, *const RailSpec),
+    /// `st->cached_anim_triggers.Set(triggers)`, with a spec's `animation.triggers`.
+    pub(crate) rail_triggers: extern "C" fn(*mut BaseStation, u16),
     /// The rail resolver services, for the cached and spec cargo triggers.
     resolver: *const crate::newgrf_station::Services,
     shared: *const crate::services::Services,
     count: unsafe extern "C" fn(*const BaseStation) -> usize,
     vacancy: unsafe extern "C" fn(*const BaseStation, usize) -> Vacancy,
-    spec: unsafe extern "C" fn(*const BaseStation, usize) -> *const RailSpec,
+    spec: unsafe extern "C" fn(*const BaseStation, usize) -> *const StationSpec,
     resize: unsafe extern "C" fn(*mut BaseStation, usize),
     clear: unsafe extern "C" fn(*mut BaseStation),
-    set_slot: unsafe extern "C" fn(*mut BaseStation, u8, *const RailSpec, u32, u16),
-    rebind: unsafe extern "C" fn(*mut BaseStation, usize, *const RailSpec),
+    set_slot: unsafe extern "C" fn(*mut BaseStation, u8, *const StationSpec, u32, u16),
+    rebind: unsafe extern "C" fn(*mut BaseStation, usize, *const StationSpec),
     set_cached: unsafe extern "C" fn(*mut BaseStation, u16, u64),
     set_cached_cargo: unsafe extern "C" fn(*mut BaseStation, u64),
 }
@@ -40,7 +41,7 @@ pub struct Services {
 /// false` is `std::nullopt`, no free slot; the index is in `value` otherwise.
 pub(crate) fn allocate(
     s: *const Services,
-    spec: *const RailSpec,
+    spec: *const StationSpec,
     st: *mut BaseStation,
 ) -> SpecIndex {
     if spec.is_null() {
@@ -109,11 +110,13 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
         if spec.is_null() {
             continue;
         }
-        (s.rail_triggers)(st, spec);
+        // SAFETY: A slot's non-null spec is live.
+        (s.rail_triggers)(st, unsafe { (*spec).animation.triggers }.base());
         // `cached_cargo_triggers |= spec->cargo_triggers`: the right operand
         // is read before the cached field.
         let resolver = unsafe { &*s.resolver };
-        let cargo = CargoTypes::from_base((resolver.cargo_triggers)(spec));
+        // SAFETY: As above.
+        let cargo = unsafe { (*spec).cargo_triggers };
         let cached = CargoTypes::from_base((resolver.cached_cargo_triggers)(st));
         unsafe {
             (s.set_cached_cargo)(st, cached.base() | cargo.base());
@@ -124,7 +127,7 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
 /// index to a station.
 pub(crate) fn assign(
     native: *const Services,
-    spec: *const RailSpec,
+    spec: *const StationSpec,
     st: *mut BaseStation,
     index: u8,
 ) {
@@ -137,9 +140,7 @@ pub(crate) fn assign(
             (s.resize)(st, usize::from(index) + 1);
         }
     }
-    let leaves = unsafe { &*s.shared }.specs().station();
-    let grfid = (leaves.grfid)(spec);
-    let local_id = (leaves.local_id)(spec);
+    let (grfid, local_id) = unsafe { ((*spec).grf_prop.grfid, (*spec).grf_prop.local_id) };
     unsafe {
         (s.set_slot)(st, index, spec, grfid, local_id);
     }
@@ -207,7 +208,7 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_spec_allocate(
     s: *const Services,
-    spec: *const RailSpec,
+    spec: *const StationSpec,
     st: *mut BaseStation,
 ) -> SpecIndex {
     allocate(s, spec, st)
@@ -215,7 +216,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_allocate(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_spec_assign(
     s: *const Services,
-    spec: *const RailSpec,
+    spec: *const StationSpec,
     st: *mut BaseStation,
     index: u8,
 ) {
@@ -242,8 +243,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
         let spec = crate::newgrf_station::StationClass::get_by_grf(
             grfid,
             (resolver.speclist_localidx)(st, i),
-        )
-        .spec;
+        );
         unsafe {
             (s.rebind)(st, i, spec);
         }
@@ -257,8 +257,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
         let spec = crate::newgrf_roadstop::RoadStopClass::get_by_grf(
             grfid,
             (road.roadstop_speclist_localidx)(st, i),
-        )
-        .spec;
+        );
         (road.set_roadstop_speclist_spec)(st, i, spec);
     }
 }

@@ -445,6 +445,7 @@ COMMAND_SOURCE = r"""
 #include "engine-record-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "house-spec-fixture.hpp"
+#include "station-spec-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -537,7 +538,7 @@ static TileIndex StationPatch()
  * then explicitly reattaches them. This does not test external GRF loading. */
 struct RoadResolverFixture {
 	FixtureGRFFile file;
-	std::array<RoadStopSpec, 64> specs;
+	std::array<FixtureRoadStopSpec, 64> specs;
 	std::array<uint16_t, 64> indices;
 	RoadStopClassID cls;
 	CallbackResultSpriteGroup *one, *empty, *cargo0, *cargo1;
@@ -557,8 +558,8 @@ struct RoadResolverFixture {
 		for (uint i = 0; i < specs.size(); i++) {
 			auto &spec = specs[i]; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = i + 256;
 			spec.callback_mask.Set(RoadStopCallbackMask::Avail); spec.cargo_triggers = 3; spec.animation.triggers.Set(StationAnimationTrigger::Built);
-			spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, purchase); spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, one);
-			spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, empty); spec.grf_prop.SetSpriteGroup(0, cargo0); spec.grf_prop.SetSpriteGroup(1, cargo1);
+			FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_PURCHASE, purchase); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, one);
+			FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT_NA, empty); FixtureSetSpriteGroup(spec, 0, cargo0); FixtureSetSpriteGroup(spec, 1, cargo1);
 			indices[i] = RoadStopClass::Get(cls)->GetSpecCount(); spec.class_index = cls; RoadStopClass::Assign(&spec);
 		}
 	}
@@ -600,8 +601,8 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 		station->goods[0].GetData().cargo.Truncate(); StationNeed(root() == 23, __LINE__);
 		station->goods[1].GetData().cargo.Truncate(); StationNeed(root() == 13, __LINE__);
 	}
-	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, nullptr); StationNeed(root() == 1, __LINE__);
-	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
+	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, nullptr); StationNeed(root() == 1, __LINE__);
+	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	fmt::print(stderr, "STCMD resolver-roots {} ordered purchase default\n", waypoint);
 	/* GetTown of the object GetRoadStopCallback builds: a parent-scope group stores town variable 0x80
 	 * in register 0x100, for the live station and for no station at its tile. The station's town is
@@ -610,7 +611,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	auto *parent = new DeterministicSpriteGroup(); parent->size = DSG_SIZE_DWORD; parent->var_scope = VSG_SCOPE_PARENT; parent->default_result.group = f.one;
 	parent->adjusts.push_back({.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = 0x80, .and_mask = UINT32_MAX});
 	parent->adjusts.push_back({.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
-	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, parent); spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, parent);
+	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, parent); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, parent);
 	Town *own = st->town, *other = nullptr;
 	for (Town *t : Town::Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
 	StationNeed(other != nullptr, __LINE__);
@@ -624,7 +625,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	}
 	StationNeed(parent_registers[0] != parent_registers[1], __LINE__);
 	st->town = own;
-	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, f.purchase); spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
+	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, f.purchase); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	delete parent;
 	fmt::print(stderr, "STCMD resolver-parent-towns {} station tile\n", waypoint);
 }
@@ -643,7 +644,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 		if (waypoint && (trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken)) continue;
 		lower->triggers = mask & 1 ? 1 << to_underlying(trigger) : 0; upper->triggers = mask & 2 ? 1 << to_underlying(trigger) : 0;
 		publication->default_result.group = mask == 1 ? lower : upper;
-		spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, publication);
+		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, publication);
 		st->waiting_random_triggers = {}; st->random_bits = 0xA55A;
 		StationNeed(std::ranges::any_of(st->custom_roadstop_tile_data, [tile](const auto &data) { return data.tile == tile; }), __LINE__);
 		for (auto &data : st->custom_roadstop_tile_data) if (data.tile == tile) data.random_bits = 0x69;
@@ -667,7 +668,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
 		StationNeed(st->waiting_random_triggers.Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}
-	st->waiting_random_triggers = {}; spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
+	st->waiting_random_triggers = {}; FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	delete publication; delete upper; delete lower;
 	fmt::print(stderr, "STCMD resolver-gating {} cached cargo all-empty\n", waypoint);
 }
@@ -1492,6 +1493,11 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_ZN4Game8NewEventEP11ScriptEvent",
             "_Z16SndPlayVehicleFxtPK7Vehicle",
             news[0],
+            # The definitions check records what the two drawing consumers draw.
+            "_Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb",
+            "_Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb",
+            "_Z10DrawSpritejjiiPK9SubSprite9ZoomLevel",
+            "_Z16DrawGroundSpritejjPK9SubSpriteii",
         ),
         replace_objects=("/src/station_cmd.cpp.o",),
         native_test_support=True,
@@ -1536,10 +1542,24 @@ def definition_grfs(folder: Path, reordered: bool = False) -> None:
             + word(default)
         )
 
+    # ReadSpriteLayout of one building sprite with flags (0x41): the ground, then a sprite
+    # with TLF_SPRITE, its offset, extent and the register of its sprite offset.
+    registered_layout = (
+        b"\x41"
+        + word(1)
+        + word(0)
+        + word(0)
+        + word(2)
+        + word(0)
+        + word(0x02)
+        + bytes((0, 0, 0, 1, 1, 1, 0x42))
+    )
     actions = [
         info(b"S484"),
         bytes((13, 0, 0, 255, 255)) + dword(int(reordered)),
         prop(8, 0, [(0x18, b"owner484/badge\0")]),
+        # The file's own badge, which FinaliseBadges adds to every spec the file defines.
+        prop(8, 1, [(0x18, b"newgrf/53343834\0")]),
     ]
     for feature in (4, 20):
         actions += [group(feature, index, 0x400 + index) for index in range(3)]
@@ -1582,8 +1602,16 @@ def definition_grfs(folder: Path, reordered: bool = False) -> None:
                 (8, b"\xffWP4"),
                 (0x1A, b"\2\0" + dword(1) + b"\0" + dword(2)),
                 (0x12, dword(1)),
+                # A two-tile waypoint layout whose pieces differ from the default ones.
+                (0x0E, b"\1\2\0\6\0\0"),
+                # Bridges may pass over the custom pieces 0 and 6, not over the default 2.
+                (0x20, b"\7\1\1\0\0\0\0\1"),
             ],
         ),
+        # An advanced layout with one building sprite whose sprite offset comes from register
+        # 0x42, and an unpublished copy of it (property 0A).
+        prop(4, 3, [(8, b"NEW4"), (0x1A, b"\2" + registered_layout * 2)]),
+        prop(4, 4, [(8, b"NEW4"), (0x0A, b"\3")]),
         prop(
             20,
             0,
@@ -1599,7 +1627,8 @@ def definition_grfs(folder: Path, reordered: bool = False) -> None:
                 (0x0F, b"\2"),
                 (0x10, word(1)),
                 (0x13, b"\7\1\2\3\4\5\6\7"),
-                (0x14, b"\2\1\2"),
+                # Seven tiles of pillars: the seventh byte is read and discarded.
+                (0x14, b"\7\1\2\3\4\5\6\7"),
                 (0x15, b"\x20\x18"),
             ],
         ),
@@ -1844,6 +1873,9 @@ def check_definitions(scenario: Scenario, run: core.Run) -> None:
             "occupied",
             "rng",
             "malformed",
+            # The custom sequence each drawing consumer draws through the layout's span.
+            "draw map ",
+            "draw gui ",
         )
     )
     for marker in markers:

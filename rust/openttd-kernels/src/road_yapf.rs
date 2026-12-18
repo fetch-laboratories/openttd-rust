@@ -6,24 +6,19 @@
  */
 
 //! The road pathfinding (`pathfinder/yapf/yapf_road.cpp`), over YAPF's main
-//! loop (`yapf_base.hpp`), tile origin (`yapf_common.hpp`) and node list
-//! (`nodelist.hpp`). The road vehicle controller keeps the only persistent path.
-//! Lookup maps are never iterated; arena identity survives open-node replacement.
-//! Heap ties follow `CBinaryHeapT`, including removal's upward then downward repair.
+//! loop (`yapf_base.rs`), tile origin (`yapf_common.rs`) and node list
+//! (`nodelist.rs`). The road vehicle controller keeps the only persistent path.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor once, at entry: no service it calls loads, resets or
 //! yields the map, or reenters the search or the road vehicle owner.
 #![allow(unsafe_code)]
-use crate::binaryheap::BinaryHeap;
 use crate::bitmath_func::{find_first_bit, kill_first_bit_u16};
-use crate::debug::debug;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::follow_track::{CFollowTrackT, RoadContext, get_speed_limit_with_road};
-use crate::game_state::GameState;
 use crate::map_func::World;
-use crate::node_hash::NodeMap;
+use crate::nodelist::{NodeList, Scratch};
 use crate::order_type::OrderType;
 use crate::pathfinder_func::{calc_closest_station_tile, get_trackdir_bits_for_road};
 use crate::pathfinder_type::{
@@ -47,8 +42,9 @@ use crate::track_type::{Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
-use crate::yapf_common::octile_distance_cost;
-use crate::yapf_node::CYapfNodeKeyExitDir;
+use crate::yapf_base::{CYapfBaseT, Yapf};
+use crate::yapf_common::{octile_distance_cost, set_origin};
+use crate::yapf_node::{CYapfNodeKeyExitDir, TrackNode, YapfNode};
 use std::cell::OnceCell;
 
 /// What the search reads from the vehicle and `_settings_game.pf.yapf`, filled
@@ -98,13 +94,13 @@ struct CYapfRoadNode {
     /// memo equals a repeated observation.
     destination: Option<bool>,
 }
-impl CYapfRoadNode {
+impl TrackNode for CYapfRoadNode {
     /// `CYapfRoadNode::Set`.
     #[inline]
-    fn set(parent: Option<usize>, tile: TileIndex, td: Trackdir, is_choice: bool) -> Self {
+    fn set(parent: Option<(usize, &Self)>, tile: TileIndex, td: Trackdir, is_choice: bool) -> Self {
         Self {
             key: CYapfNodeKeyExitDir::set(tile, td),
-            parent,
+            parent: parent.map(|(item, _)| item),
             cost: 0,
             estimate: 0,
             is_choice,
@@ -113,22 +109,37 @@ impl CYapfRoadNode {
             destination: None,
         }
     }
+    #[inline]
+    fn set_cost(&mut self, value: i32) {
+        self.cost = value;
+    }
 }
 
-/// The node storage, open and closed lists and open-list heap that the
-/// original's `Tpf pf` allocates on every search. The capacity is kept between
-/// searches, because allocating it per search costs a measured 0.35 billion
-/// instructions under the Opus play scenario (#278). Each search empties it on
-/// entry, so nothing carries from one search to the next.
-#[derive(Default)]
-struct Scratch {
-    items: Vec<CYapfRoadNode>,
-    open_nodes: NodeMap<CYapfNodeKeyExitDir, usize>,
-    closed_nodes: NodeMap<CYapfNodeKeyExitDir, usize>,
-    open_queue: BinaryHeap,
+impl YapfNode for CYapfRoadNode {
+    type Key = CYapfNodeKeyExitDir;
+    #[inline]
+    fn key(&self) -> CYapfNodeKeyExitDir {
+        self.key
+    }
+    #[inline]
+    fn parent(&self) -> Option<usize> {
+        self.parent
+    }
+    #[inline]
+    fn cost(&self) -> i32 {
+        self.cost
+    }
+    #[inline]
+    fn estimate(&self) -> i32 {
+        self.estimate
+    }
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<Self>> {
+        Some(&SCRATCH)
+    }
 }
-// An active search owns the taken scratch; native heap probes never touch this slot.
-static SCRATCH: GameState<Option<Scratch>> = GameState::new(None);
+/// The road node list's retained scratch; an active search owns what it took.
+static SCRATCH: Scratch<CYapfRoadNode> = Scratch::new(None);
 
 /// `CYapfRoad` and `CYapfRoadAnyDepot` in one type: `depot` stands for the
 /// `CYapfRoadAnyDepot` instantiation, whose destination is any road depot.
@@ -147,13 +158,7 @@ struct CYapfRoad<'a> {
     station_type: StationType,
     non_artic: bool,
     // `CYapfBaseT`.
-    nodes: Scratch,
-    best_dest_node: Option<usize>,
-    best_intermediate_node: Option<usize>,
-    max_search_nodes: i32,
-    stats_cost_calcs: i32,
-    num_steps: i32,
-    reuse_scratch: bool,
+    base: CYapfBaseT<CYapfRoadNode>,
     // The vehicle's road kind, a follower initialised for it, its road context,
     // and its `(GetDisplayMaxSpeed(), current_order.GetMaxSpeed())`: values no
     // search callback can change, read once instead of once per tile step.
@@ -168,13 +173,8 @@ impl<'a> CYapfRoad<'a> {
         vehicle: VehicleRef,
         settings: Input,
         depot: bool,
-        mut nodes: Scratch,
-        reuse_scratch: bool,
+        nodes: NodeList<CYapfRoadNode>,
     ) -> Self {
-        nodes.items.clear();
-        nodes.open_nodes.clear();
-        nodes.closed_nodes.clear();
-        nodes.open_queue = BinaryHeap::reuse(std::mem::take(&mut nodes.open_queue));
         Self {
             s,
             world: World::new(s),
@@ -187,13 +187,7 @@ impl<'a> CYapfRoad<'a> {
             dest_station: StationID::Invalid,
             station_type: StationType::from_underlying(0),
             non_artic: false,
-            nodes,
-            best_dest_node: None,
-            best_intermediate_node: None,
-            max_search_nodes: settings.max_nodes,
-            stats_cost_calcs: 0,
-            num_steps: 0,
-            reuse_scratch,
+            base: CYapfBaseT::new(nodes, settings.max_nodes),
             tram: OnceCell::new(),
             follower: OnceCell::new(),
             road: OnceCell::new(),
@@ -201,13 +195,9 @@ impl<'a> CYapfRoad<'a> {
         }
     }
     /// A search over the retained scratch. The caller holds the game-state
-    /// mutex for the complete search; no global borrow survives this
-    /// acquisition or any of the search's native queries.
-    unsafe fn reused(s: &'a Services, vehicle: VehicleRef, settings: Input, depot: bool) -> Self {
-        // SAFETY: Native production entries serialize access. Ownership moves
-        // out of the slot before any query; first use has no allocation yet.
-        let nodes = unsafe { (*SCRATCH.get()).take().unwrap_or_default() };
-        Self::new(s, vehicle, settings, depot, nodes, true)
+    /// mutex for the complete search.
+    fn reused(s: &'a Services, vehicle: VehicleRef, settings: Input, depot: bool) -> Self {
+        Self::new(s, vehicle, settings, depot, NodeList::retained())
     }
 
     /// `GetRoadTramType(v->roadtype)`.
@@ -237,237 +227,6 @@ impl<'a> CYapfRoad<'a> {
                 self.vehicle,
             )),
         })
-    }
-
-    // `NodeList`.
-
-    /// `NodeList::InsertOpenNode`: insert given item as open node (into
-    /// `open_nodes` and `open_queue`).
-    #[inline]
-    fn insert_open_node(&mut self, item: usize) {
-        let key = self.nodes.items[item].key;
-        native_assert!(self.world.assertions() => !self.nodes.closed_nodes.contains_key(&key));
-        self.nodes.open_nodes.insert(key, item);
-        let items = &self.nodes.items;
-        self.nodes
-            .open_queue
-            .include(item, |a, b| items[a].estimate < items[b].estimate);
-    }
-    /// `NodeList::PopOpenNode`: remove and return the open node specified by a key.
-    #[inline]
-    fn pop_open_node(&mut self, key: CYapfNodeKeyExitDir) -> usize {
-        let item = self.nodes.open_nodes.remove(&key);
-        native_check!(item.is_some());
-        let Some(item) = item else {
-            crate::services_assert::not_reached()
-        };
-        let items = &self.nodes.items;
-        self.nodes
-            .open_queue
-            .remove(item, |a, b| items[a].estimate < items[b].estimate);
-        item
-    }
-    /// `NodeList::InsertClosedNode`: close node.
-    #[inline]
-    fn insert_closed_node(&mut self, item: usize) {
-        let key = self.nodes.items[item].key;
-        native_assert!(self.world.assertions() => !self.nodes.open_nodes.contains_key(&key));
-        self.nodes.closed_nodes.insert(key, item);
-    }
-    /// `NodeList::OpenCount`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn open_count(&self) -> i32 {
-        self.nodes.open_nodes.len() as i32
-    }
-    /// `NodeList::ClosedCount`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn closed_count(&self) -> i32 {
-        self.nodes.closed_nodes.len() as i32
-    }
-
-    // `CYapfOriginTileT`.
-
-    /// `SetOrigin`: set origin tile / trackdir mask.
-    fn set_origin(&mut self, tile: TileIndex, trackdirs: TrackdirBits) {
-        let is_choice =
-            TrackdirBits::from_underlying(kill_first_bit_u16(trackdirs.to_underlying()))
-                != TrackdirBits::TRACKDIR_BIT_NONE;
-        let mut tdb = trackdirs;
-        while tdb != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir::from_underlying(find_first_bit(u64::from(tdb.to_underlying())));
-            let node = CYapfRoadNode::set(None, tile, td, is_choice);
-            self.add_startup_node(node);
-            tdb = TrackdirBits::from_underlying(kill_first_bit_u16(tdb.to_underlying()));
-        }
-    }
-
-    // `CYapfBaseT`.
-
-    /// `AddStartupNode`: add new node (created by `CreateNewNode` and filled
-    /// with data) into open list.
-    fn add_startup_node(&mut self, n: CYapfRoadNode) {
-        native_check!(n.parent.is_none());
-        native_check!(self.num_steps == 0);
-
-        /* insert the new node only if it is not there */
-        if !self.nodes.open_nodes.contains_key(&n.key) {
-            let item = self.nodes.items.len();
-            self.nodes.items.push(n);
-            self.insert_open_node(item);
-        }
-    }
-    /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
-    #[inline]
-    fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let is_choice =
-            TrackdirBits::from_underlying(kill_first_bit_u16(tf.new_td_bits.to_underlying()))
-                != TrackdirBits::TRACKDIR_BIT_NONE;
-        let mut rtds = tf.new_td_bits;
-        while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
-            let n = CYapfRoadNode::set(Some(parent), tf.new_tile, td, is_choice);
-            self.add_new_node(n);
-            rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
-        }
-    }
-    /// `AddNewNode`: called by `PfFollowNode` for each child node. Nodes are
-    /// evaluated here and added into open list.
-    fn add_new_node(&mut self, mut n: CYapfRoadNode) {
-        native_check!(n.parent.is_some());
-
-        /* evaluate the node; the road search has no segment cost cache */
-        self.stats_cost_calcs = self.stats_cost_calcs.wrapping_add(1);
-
-        let mut valid = self.pf_calc_cost(&mut n);
-
-        if valid {
-            valid = self.pf_calc_estimate(&mut n);
-        }
-
-        /* have the cost or estimate callbacks marked this node as invalid? */
-        if !valid {
-            return;
-        }
-
-        /* The new node can be set as the best intermediate node only once we're
-         * certain it will be finalized by being inserted into the open list. */
-        let set_intermediate = self.max_search_nodes > 0
-            && self.best_intermediate_node.is_none_or(|i| {
-                let best = &self.nodes.items[i];
-                best.estimate.wrapping_sub(best.cost) > n.estimate.wrapping_sub(n.cost)
-            });
-
-        /* check new node against open list */
-        if let Some(&open_node) = self.nodes.open_nodes.get(&n.key) {
-            /* another node exists with the same key in the open list
-             * is it better than new one? */
-            if n.estimate < self.nodes.items[open_node].estimate {
-                /* update the old node by value from new one */
-                self.pop_open_node(n.key);
-                self.nodes.items[open_node] = n;
-                /* add the updated old node back to open list */
-                self.insert_open_node(open_node);
-                if set_intermediate {
-                    self.best_intermediate_node = Some(open_node);
-                }
-            }
-            return;
-        }
-
-        /* check new node against closed list */
-        if let Some(&closed_node) = self.nodes.closed_nodes.get(&n.key) {
-            /* another node exists with the same key in the closed list
-             * is it better than new one? */
-            let node_est = n.estimate;
-            let closed_est = self.nodes.items[closed_node].estimate;
-            if node_est < closed_est {
-                /* If this assert occurs, you have probably problem in
-                 * your Tderived::PfCalcCost() or Tderived::PfCalcEstimate().
-                 * The problem could be:
-                 *  - PfCalcEstimate() gives too large numbers
-                 *  - PfCalcCost() gives too small numbers
-                 *  - You have used negative cost penalty in some cases (cost bonus) */
-                crate::services_assert::not_reached();
-            }
-            return;
-        }
-        /* the new node is really new
-         * add it to the open list */
-        let item = self.nodes.items.len();
-        self.nodes.items.push(n);
-        self.insert_open_node(item);
-        if set_intermediate {
-            self.best_intermediate_node = Some(item);
-        }
-    }
-    /// `FindPath`: main pathfinder routine:
-    ///   - set startup node(s)
-    ///   - main loop that stops if:
-    ///      - the destination was found
-    ///      - or the open list is empty (no route to destination).
-    ///      - or the maximum amount of loops reached - `max_search_nodes` (default = 10000)
-    ///
-    /// Returns true if the path was found.
-    fn find_path(&mut self) -> bool {
-        loop {
-            self.num_steps = self.num_steps.wrapping_add(1);
-            let Some(best_open_node) = self.nodes.open_queue.first() else {
-                break;
-            };
-
-            if self.pf_detect_destination(&self.nodes.items[best_open_node]) {
-                self.best_dest_node = Some(best_open_node);
-                break;
-            }
-
-            self.pf_follow_node(best_open_node);
-            if self.max_search_nodes != 0 && self.closed_count() >= self.max_search_nodes {
-                break;
-            }
-
-            self.pop_open_node(self.nodes.items[best_open_node].key);
-            self.insert_closed_node(best_open_node);
-        }
-
-        let destination_found = self.best_dest_node.is_some();
-
-        debug!(
-            yapf,
-            3,
-            "[YAPF{}]{}{:4} - {} rounds - {} open - {} closed - CHR {:4.1}% - C {} D {}",
-            // `TransportTypeChar`
-            'r',
-            if destination_found { '-' } else { '!' },
-            self.vehicle
-                .unitnumber(crate::movement::table(self.s).vehicle().newgrf()),
-            self.num_steps,
-            self.open_count(),
-            self.closed_count(),
-            // The road search has no segment cost cache, so no cache hits.
-            0.0_f32,
-            self.best_dest_node.map_or(-1, |i| self.nodes.items[i].cost),
-            self.best_dest_node.map_or(-1, |i| {
-                let n = &self.nodes.items[i];
-                n.estimate.wrapping_sub(n.cost)
-            })
-        );
-
-        destination_found
-    }
-    /// `GetBestNode`: if path was found return the best node that has reached
-    /// the destination. Otherwise return the best visited node (which was
-    /// nearest to the destination).
-    #[inline]
-    fn get_best_node(&self) -> Option<usize> {
-        self.best_dest_node.or(self.best_intermediate_node)
     }
 
     // `CYapfCostRoadT`.
@@ -562,17 +321,279 @@ impl<'a> CYapfRoad<'a> {
         }
         cost
     }
+
+    // `CYapfDestinationTileRoadT` and `CYapfDestinationAnyDepotRoadT`.
+
+    /// `SetDestination`.
+    fn set_destination(&mut self) {
+        let order = self.vehicle.current_order();
+        if order.is_type(OrderType::OT_GOTO_STATION) {
+            self.dest_station = order.get_destination().to_station_id();
+            self.station_type = if self.settings.bus != 0 {
+                StationType::Bus
+            } else {
+                StationType::Truck
+            };
+            self.dest_tile = calc_closest_station_tile(
+                self.s,
+                self.station_commands(),
+                &self.world,
+                self.dest_station,
+                self.vehicle.tile(),
+                self.station_type,
+            );
+            self.non_artic = self.settings.articulated == 0;
+            self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
+        } else if order.is_type(OrderType::OT_GOTO_WAYPOINT) {
+            self.dest_station = order.get_destination().to_station_id();
+            self.station_type = StationType::RoadWaypoint;
+            self.dest_tile = calc_closest_station_tile(
+                self.s,
+                self.station_commands(),
+                &self.world,
+                self.dest_station,
+                self.vehicle.tile(),
+                self.station_type,
+            );
+            self.non_artic = self.settings.articulated == 0;
+            self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
+        } else {
+            self.dest_station = StationID::Invalid;
+            self.dest_tile = TileIndex::from_base(self.settings.dest_tile);
+            self.dest_trackdirs = track_status_to_trackdir_bits(
+                crate::movement::table(self.s).get_tile_track_status_in_world(
+                    &self.world,
+                    self.dest_tile,
+                    TransportType::TRANSPORT_ROAD,
+                    u32::from(self.road_tram_type().to_underlying()),
+                    DiagDirection::INVALID_DIAGDIR,
+                ),
+            );
+        }
+    }
+    fn station_commands(&self) -> &'a crate::station_cmd::CommandServicesTable {
+        // SAFETY: The shared table returns the static station command table.
+        unsafe { &*(self.s.station_commands)() }
+    }
+    /// `GetDestinationStation`.
+    fn get_destination_station(&self) -> *mut crate::station::BaseStation {
+        if self.dest_station == StationID::Invalid {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: The shared table returns the static catchment table.
+        let catchment = unsafe { &*(self.s.station_catchment)() };
+        (catchment.station_if_valid)(self.dest_station)
+    }
+    /// `PfDetectDestinationTile`.
+    #[inline]
+    fn pf_detect_destination_tile(&self, tile: TileIndex, trackdir: Trackdir) -> bool {
+        if self.depot {
+            return self.world.is_road_depot_tile(tile);
+        }
+
+        if self.dest_station != StationID::Invalid {
+            return self.world.kind(tile) == TileType::MP_STATION
+                && self.world.get_station_index(tile) == self.dest_station
+                && (self.station_type == self.world.asserted(move |m| get_station_type(m, tile)))
+                && (self.non_artic || self.world.is_drive_through_stop_tile(tile));
+        }
+
+        tile == self.dest_tile && has_trackdir(self.dest_trackdirs, trackdir)
+    }
+
+    // `CYapfFollowRoadT`.
+
+    /// `ChooseRoadTrack`.
+    ///
+    /// # Safety
+    /// `path_cache` is the vehicle's live road owner, which no service reenters.
+    unsafe fn choose_road_track(
+        &mut self,
+        tile: TileIndex,
+        enterdir: DiagDirection,
+        path_found: &mut bool,
+        path_cache: *mut State,
+    ) -> Trackdir {
+        /* Handle special case - when next tile is destination tile.
+         * However, when going to a station the (initial) destination
+         * tile might not be a station, but a junction, in which case
+         * this method forces the vehicle to jump in circles. */
+        if tile == TileIndex::from_base(self.settings.dest_tile)
+            && !self
+                .vehicle
+                .current_order()
+                .is_type(OrderType::OT_GOTO_STATION)
+        {
+            /* choose diagonal trackdir reachable from enterdir */
+            return diag_dir_to_diag_trackdir(enterdir);
+        }
+        /* our source tile will be the next vehicle tile (should be the given one) */
+        let src_tile = tile;
+        /* get available trackdirs on the start tile */
+        let mut src_trackdirs =
+            get_trackdir_bits_for_road(crate::movement::table(self.s), tile, self.road_tram_type());
+        /* select reachable trackdirs only */
+        src_trackdirs &= diagdir_reaches_trackdirs(enterdir);
+
+        /* set origin and destination nodes */
+        set_origin(self, src_tile, src_trackdirs);
+        self.set_destination();
+
+        /* find the best path */
+        *path_found = self.find_path();
+
+        /* if path not found - return INVALID_TRACKDIR */
+        let mut next_trackdir = Trackdir::INVALID_TRACKDIR;
+        if let Some(mut node) = self.get_best_node() {
+            let mut steps: u32 = 0;
+            let mut n = node;
+            while let Some(parent) = self.base.nodes.items[n].parent {
+                steps += 1;
+                n = parent;
+            }
+
+            /* path was found or at least suggested
+             * walk through the path back to its origin */
+            while let Some(parent) = self.base.nodes.items[node].parent {
+                steps -= 1;
+                let item = self.base.nodes.items[node];
+                if item.is_choice && steps < YAPF_ROADVEH_PATH_CACHE_SEGMENTS.cast_unsigned() {
+                    // SAFETY: No service runs during this short exclusive cache access.
+                    unsafe {
+                        (*path_cache).path.push(PathElement {
+                            trackdir: item.key.td.to_underlying(),
+                            tile: item.key.tile.base(),
+                        });
+                    }
+                }
+                node = parent;
+            }
+            /* return trackdir from the best origin node (one of start nodes) */
+            let best_next_node = self.base.nodes.items[node];
+            native_check!(best_next_node.key.tile == tile);
+            next_trackdir = best_next_node.key.td;
+
+            /* Check if target is a station, and cached path leads to within YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT
+             * tiles of the dest tile */
+            let st = self.get_destination_station();
+            if !st.is_null() {
+                let stop = crate::road_stop::primary_for_vehicle(self.s, st, self.vehicle);
+                // SAFETY: The shared table returns the static road stop table.
+                let road_stops = unsafe { &*(self.s.road_stops)() };
+                if !stop.is_null()
+                    && (self
+                        .world
+                        .is_drive_through_stop_tile(TileIndex::from_base((road_stops.tile)(stop)))
+                        || !crate::road_stop::next_for_vehicle(self.s, stop, self.vehicle)
+                            .is_null())
+                {
+                    /* Destination station has at least 2 usable road stops, or first is a drive-through stop,
+                     * trim end of path cache within a number of tiles of road stop tile area */
+                    let station_type = if crate::road_stop::is_bus(self.s, self.vehicle) {
+                        StationType::Bus
+                    } else {
+                        StationType::Truck
+                    };
+                    let mut non_cached_area: TileArea =
+                        (self.station_commands().tile_area)(st, station_type.to_underlying());
+                    non_cached_area.expand(
+                        YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT,
+                        self.world.dimensions,
+                        self.world.size_y(),
+                    );
+
+                    /* Find the first tile not contained by the non-cacheable area, and remove from the cache. */
+                    // SAFETY: The shared queries have returned; no callback overlaps the borrow.
+                    let path = unsafe { &mut (*path_cache).path };
+                    let it = path
+                        .iter()
+                        .position(|pc| {
+                            !non_cached_area
+                                .contains(TileIndex::from_base(pc.tile), self.world.dimensions)
+                        })
+                        .unwrap_or(path.len());
+                    path.drain(..it);
+                }
+            }
+        }
+        next_trackdir
+    }
+    /// `FindNearestDepot`: find the best depot for a road vehicle.
+    fn find_nearest_depot(
+        &mut self,
+        tile: TileIndex,
+        td: Trackdir,
+        max_distance: i32,
+    ) -> FindDepotData {
+        /* Set origin. */
+        set_origin(self, tile, trackdir_to_trackdir_bits(td));
+        self.max_cost = max_distance;
+
+        /* Find the best path and return if no depot is found. */
+        if !self.find_path() {
+            return FindDepotData::default();
+        }
+
+        /* Return the cost of the best path and its depot. A found path has a best node. */
+        self.get_best_node()
+            .map_or_else(FindDepotData::default, |n| {
+                let n = &self.base.nodes.items[n];
+                FindDepotData::new(n.segment_last_tile, n.cost.cast_unsigned(), false)
+            })
+    }
+
+    /// The search's chosen direction and result, with its statistics and best node.
+    fn result(&self, direction: Trackdir, found: bool) -> Result {
+        let best = self.get_best_node().map(|i| self.base.nodes.items[i]);
+        Result {
+            tile: best
+                .map_or(TileIndex::INVALID_TILE, |n| n.segment_last_tile)
+                .base(),
+            cost: best.map_or(0, |n| n.cost),
+            direction: direction.to_underlying(),
+            found: u8::from(found),
+            rounds: self.base.num_steps,
+            open: self.base.nodes.open_count(),
+            closed: self.base.nodes.closed_count(),
+            calcs: self.base.stats_cost_calcs,
+            distance: best.map_or(0, |n| n.estimate.wrapping_sub(n.cost)),
+        }
+    }
+}
+
+impl Yapf for CYapfRoad<'_> {
+    type Node = CYapfRoadNode;
+    type TrackFollower = CFollowTrackT;
+
+    #[inline]
+    fn base(&self) -> &CYapfBaseT<CYapfRoadNode> {
+        &self.base
+    }
+    #[inline]
+    fn base_mut(&mut self) -> &mut CYapfBaseT<CYapfRoadNode> {
+        &mut self.base
+    }
+    /// `PfDetectDestination`: called by YAPF to detect if node ends in the
+    /// desired destination.
+    #[inline]
+    fn pf_detect_destination(&self, n: &CYapfRoadNode) -> bool {
+        n.destination.unwrap_or_else(|| {
+            self.pf_detect_destination_tile(n.segment_last_tile, n.segment_last_td)
+        })
+    }
     /// `PfCalcCost`: called by YAPF to calculate the cost from the origin to
     /// the given node. Calculates only the cost of given node, adds it to the
     /// parent node cost and stores the result into `Node::cost` member.
     #[inline]
-    fn pf_calc_cost(&self, n: &mut CYapfRoadNode) -> bool {
+    fn pf_calc_cost(&mut self, n: &mut CYapfRoadNode, _: &CFollowTrackT) -> bool {
         let mut segment_cost: i32 = 0;
         let mut tiles: u32 = 0;
         /* start at n.key.tile / n.key.td and walk to the end of segment */
         let mut tile = n.key.tile;
         let mut trackdir = n.key.td;
-        let parent_cost = n.parent.map_or(0, |parent| self.nodes.items[parent].cost);
+        let parent_cost = n
+            .parent
+            .map_or(0, |parent| self.base.nodes.items[parent].cost);
 
         loop {
             /* base tile cost depending on distance between edges */
@@ -679,93 +700,6 @@ impl<'a> CYapfRoad<'a> {
         n.cost = parent_cost.wrapping_add(segment_cost);
         true
     }
-
-    // `CYapfDestinationTileRoadT` and `CYapfDestinationAnyDepotRoadT`.
-
-    /// `SetDestination`.
-    fn set_destination(&mut self) {
-        let order = self.vehicle.current_order();
-        if order.is_type(OrderType::OT_GOTO_STATION) {
-            self.dest_station = order.get_destination().to_station_id();
-            self.station_type = if self.settings.bus != 0 {
-                StationType::Bus
-            } else {
-                StationType::Truck
-            };
-            self.dest_tile = calc_closest_station_tile(
-                self.s,
-                self.station_commands(),
-                &self.world,
-                self.dest_station,
-                self.vehicle.tile(),
-                self.station_type,
-            );
-            self.non_artic = self.settings.articulated == 0;
-            self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
-        } else if order.is_type(OrderType::OT_GOTO_WAYPOINT) {
-            self.dest_station = order.get_destination().to_station_id();
-            self.station_type = StationType::RoadWaypoint;
-            self.dest_tile = calc_closest_station_tile(
-                self.s,
-                self.station_commands(),
-                &self.world,
-                self.dest_station,
-                self.vehicle.tile(),
-                self.station_type,
-            );
-            self.non_artic = self.settings.articulated == 0;
-            self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
-        } else {
-            self.dest_station = StationID::Invalid;
-            self.dest_tile = TileIndex::from_base(self.settings.dest_tile);
-            self.dest_trackdirs = track_status_to_trackdir_bits(
-                crate::movement::table(self.s).get_tile_track_status_in_world(
-                    &self.world,
-                    self.dest_tile,
-                    TransportType::TRANSPORT_ROAD,
-                    u32::from(self.road_tram_type().to_underlying()),
-                    DiagDirection::INVALID_DIAGDIR,
-                ),
-            );
-        }
-    }
-    fn station_commands(&self) -> &'a crate::station_cmd::CommandServicesTable {
-        // SAFETY: The shared table returns the static station command table.
-        unsafe { &*(self.s.station_commands)() }
-    }
-    /// `GetDestinationStation`.
-    fn get_destination_station(&self) -> *mut crate::station::BaseStation {
-        if self.dest_station == StationID::Invalid {
-            return std::ptr::null_mut();
-        }
-        // SAFETY: The shared table returns the static catchment table.
-        let catchment = unsafe { &*(self.s.station_catchment)() };
-        (catchment.station_if_valid)(self.dest_station)
-    }
-    /// `PfDetectDestination`: called by YAPF to detect if node ends in the
-    /// desired destination.
-    #[inline]
-    fn pf_detect_destination(&self, n: &CYapfRoadNode) -> bool {
-        n.destination.unwrap_or_else(|| {
-            self.pf_detect_destination_tile(n.segment_last_tile, n.segment_last_td)
-        })
-    }
-    /// `PfDetectDestinationTile`.
-    #[inline]
-    fn pf_detect_destination_tile(&self, tile: TileIndex, trackdir: Trackdir) -> bool {
-        if self.depot {
-            return self.world.is_road_depot_tile(tile);
-        }
-
-        if self.dest_station != StationID::Invalid {
-            return self.world.kind(tile) == TileType::MP_STATION
-                && self.world.get_station_index(tile) == self.dest_station
-                && (self.station_type == self.world.asserted(move |m| get_station_type(m, tile)))
-                && (self.non_artic || self.world.is_drive_through_stop_tile(tile));
-        }
-
-        tile == self.dest_tile && has_trackdir(self.dest_trackdirs, trackdir)
-    }
     /// `PfCalcEstimate`: called by YAPF to calculate cost estimate. Calculates
     /// distance to the destination adds it to the actual cost from origin and
     /// stores the sum to the `Node::estimate`.
@@ -783,18 +717,15 @@ impl<'a> CYapfRoad<'a> {
             self.dest_tile,
         ));
         native_assert!(self.world.assertions() => n.parent
-                .is_some_and(|parent| n.estimate >= self.nodes.items[parent].estimate));
+                .is_some_and(|parent| n.estimate >= self.base.nodes.items[parent].estimate));
         true
     }
-
-    // `CYapfFollowRoadT`.
-
     /// `PfFollowNode`: called by YAPF to move from the given node to the next
     /// tile. For each reachable trackdir on the new tile creates new node,
     /// initializes it and adds it to the open list by calling `AddNewNode`.
     #[inline]
     fn pf_follow_node(&mut self, old_node: usize) {
-        let n = self.nodes.items[old_node];
+        let n = self.base.nodes.items[old_node];
         let mut f = self.track_follower();
         if f.follow_with_road(
             self.s,
@@ -805,172 +736,13 @@ impl<'a> CYapfRoad<'a> {
             self.add_multiple_nodes(old_node, &f);
         }
     }
-    /// `ChooseRoadTrack`.
-    ///
-    /// # Safety
-    /// `path_cache` is the vehicle's live road owner, which no service reenters.
-    unsafe fn choose_road_track(
-        &mut self,
-        tile: TileIndex,
-        enterdir: DiagDirection,
-        path_found: &mut bool,
-        path_cache: *mut State,
-    ) -> Trackdir {
-        /* Handle special case - when next tile is destination tile.
-         * However, when going to a station the (initial) destination
-         * tile might not be a station, but a junction, in which case
-         * this method forces the vehicle to jump in circles. */
-        if tile == TileIndex::from_base(self.settings.dest_tile)
-            && !self
-                .vehicle
-                .current_order()
-                .is_type(OrderType::OT_GOTO_STATION)
-        {
-            /* choose diagonal trackdir reachable from enterdir */
-            return diag_dir_to_diag_trackdir(enterdir);
-        }
-        /* our source tile will be the next vehicle tile (should be the given one) */
-        let src_tile = tile;
-        /* get available trackdirs on the start tile */
-        let mut src_trackdirs =
-            get_trackdir_bits_for_road(crate::movement::table(self.s), tile, self.road_tram_type());
-        /* select reachable trackdirs only */
-        src_trackdirs &= diagdir_reaches_trackdirs(enterdir);
-
-        /* set origin and destination nodes */
-        self.set_origin(src_tile, src_trackdirs);
-        self.set_destination();
-
-        /* find the best path */
-        *path_found = self.find_path();
-
-        /* if path not found - return INVALID_TRACKDIR */
-        let mut next_trackdir = Trackdir::INVALID_TRACKDIR;
-        if let Some(mut node) = self.get_best_node() {
-            let mut steps: u32 = 0;
-            let mut n = node;
-            while let Some(parent) = self.nodes.items[n].parent {
-                steps += 1;
-                n = parent;
-            }
-
-            /* path was found or at least suggested
-             * walk through the path back to its origin */
-            while let Some(parent) = self.nodes.items[node].parent {
-                steps -= 1;
-                let item = self.nodes.items[node];
-                if item.is_choice && steps < YAPF_ROADVEH_PATH_CACHE_SEGMENTS.cast_unsigned() {
-                    // SAFETY: No service runs during this short exclusive cache access.
-                    unsafe {
-                        (*path_cache).path.push(PathElement {
-                            trackdir: item.key.td.to_underlying(),
-                            tile: item.key.tile.base(),
-                        });
-                    }
-                }
-                node = parent;
-            }
-            /* return trackdir from the best origin node (one of start nodes) */
-            let best_next_node = self.nodes.items[node];
-            native_check!(best_next_node.key.tile == tile);
-            next_trackdir = best_next_node.key.td;
-
-            /* Check if target is a station, and cached path leads to within YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT
-             * tiles of the dest tile */
-            let st = self.get_destination_station();
-            if !st.is_null() {
-                let stop = crate::road_stop::primary_for_vehicle(self.s, st, self.vehicle);
-                // SAFETY: The shared table returns the static road stop table.
-                let road_stops = unsafe { &*(self.s.road_stops)() };
-                if !stop.is_null()
-                    && (self
-                        .world
-                        .is_drive_through_stop_tile(TileIndex::from_base((road_stops.tile)(stop)))
-                        || !crate::road_stop::next_for_vehicle(self.s, stop, self.vehicle)
-                            .is_null())
-                {
-                    /* Destination station has at least 2 usable road stops, or first is a drive-through stop,
-                     * trim end of path cache within a number of tiles of road stop tile area */
-                    let station_type = if crate::road_stop::is_bus(self.s, self.vehicle) {
-                        StationType::Bus
-                    } else {
-                        StationType::Truck
-                    };
-                    let mut non_cached_area: TileArea =
-                        (self.station_commands().tile_area)(st, station_type.to_underlying());
-                    non_cached_area.expand(
-                        YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT,
-                        self.world.dimensions,
-                        self.world.size_y(),
-                    );
-
-                    /* Find the first tile not contained by the non-cacheable area, and remove from the cache. */
-                    // SAFETY: The shared queries have returned; no callback overlaps the borrow.
-                    let path = unsafe { &mut (*path_cache).path };
-                    let it = path
-                        .iter()
-                        .position(|pc| {
-                            !non_cached_area
-                                .contains(TileIndex::from_base(pc.tile), self.world.dimensions)
-                        })
-                        .unwrap_or(path.len());
-                    path.drain(..it);
-                }
-            }
-        }
-        next_trackdir
+    /// `TransportTypeChar`.
+    fn transport_type_char(&self) -> char {
+        'r'
     }
-    /// `FindNearestDepot`: find the best depot for a road vehicle.
-    fn find_nearest_depot(
-        &mut self,
-        tile: TileIndex,
-        td: Trackdir,
-        max_distance: i32,
-    ) -> FindDepotData {
-        /* Set origin. */
-        self.set_origin(tile, trackdir_to_trackdir_bits(td));
-        self.max_cost = max_distance;
-
-        /* Find the best path and return if no depot is found. */
-        if !self.find_path() {
-            return FindDepotData::default();
-        }
-
-        /* Return the cost of the best path and its depot. A found path has a best node. */
-        self.get_best_node()
-            .map_or_else(FindDepotData::default, |n| {
-                let n = &self.nodes.items[n];
-                FindDepotData::new(n.segment_last_tile, n.cost.cast_unsigned(), false)
-            })
-    }
-
-    /// The search's chosen direction and result, with its statistics and best node.
-    fn result(&self, direction: Trackdir, found: bool) -> Result {
-        let best = self.get_best_node().map(|i| self.nodes.items[i]);
-        Result {
-            tile: best
-                .map_or(TileIndex::INVALID_TILE, |n| n.segment_last_tile)
-                .base(),
-            cost: best.map_or(0, |n| n.cost),
-            direction: direction.to_underlying(),
-            found: u8::from(found),
-            rounds: self.num_steps,
-            open: self.open_count(),
-            closed: self.closed_count(),
-            calcs: self.stats_cost_calcs,
-            distance: best.map_or(0, |n| n.estimate.wrapping_sub(n.cost)),
-        }
-    }
-}
-
-impl Drop for CYapfRoad<'_> {
-    fn drop(&mut self) {
-        if self.reuse_scratch {
-            // SAFETY: Only serialized production entries set reuse_scratch.
-            // No borrow of the slot spans callbacks, and no native pointer is
-            // stored here. An outer search can replace a nested call's cache.
-            unsafe { *SCRATCH.get() = Some(std::mem::take(&mut self.nodes)) };
-        }
+    fn unit_number(&self) -> u16 {
+        self.vehicle
+            .unitnumber(crate::movement::table(self.s).vehicle().newgrf())
     }
 }
 
@@ -1027,8 +799,7 @@ pub(crate) unsafe fn yapf_road_vehicle_choose_track(
 ) -> Trackdir {
     // The track search does not read the vehicle's trackdir.
     let input = road_input(s, v, Trackdir::INVALID_TRACKDIR);
-    // SAFETY: As this function's contract.
-    let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
+    let mut pf = CYapfRoad::reused(s, v, input, false);
     // SAFETY: As this function's contract.
     unsafe { choose_track(&mut pf, state, tile, enterdir, trackdirs, path_found) }
 }
@@ -1069,8 +840,7 @@ pub(crate) unsafe fn yapf_road_vehicle_find_nearest_depot(
     max_distance: i32,
 ) -> FindDepotData {
     let input = road_input(s, v, trackdir);
-    // SAFETY: As this function's contract.
-    let mut pf = unsafe { CYapfRoad::reused(s, v, input, true) };
+    let mut pf = CYapfRoad::reused(s, v, input, true);
     find_nearest_depot(&mut pf, max_distance).0
 }
 
@@ -1091,7 +861,7 @@ fn find_nearest_depot(pf: &mut CYapfRoad<'_>, max_distance: i32) -> (FindDepotDa
     }
 
     let depot = pf.find_nearest_depot(tile, trackdir, max_distance);
-    let found = pf.best_dest_node.is_some();
+    let found = pf.base.best_dest_node.is_some();
     (depot, pf.result(Trackdir::INVALID_TRACKDIR, found))
 }
 
@@ -1119,8 +889,7 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
     // SAFETY: The caller supplies a live non-null vehicle record.
     let v = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked(vehicle.cast_mut()) });
     let mut path_found = found != 0;
-    // SAFETY: As this function's contract.
-    let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
+    let mut pf = CYapfRoad::reused(s, v, input, false);
     // SAFETY: As this function's contract.
     let direction = unsafe {
         choose_track(
@@ -1150,8 +919,7 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_depot(
     let (s, input) = unsafe { (&*shared, *input) };
     // SAFETY: The caller supplies a live non-null vehicle record.
     let v = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked(vehicle.cast_mut()) });
-    // SAFETY: As this function's contract.
-    let mut pf = unsafe { CYapfRoad::reused(s, v, input, true) };
+    let mut pf = CYapfRoad::reused(s, v, input, true);
     find_nearest_depot(&mut pf, max_cost).1
 }
 
@@ -1186,14 +954,17 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{CYapfRoad, CYapfRoadNode, Input, Scratch, road_input};
+    use super::{CYapfRoad, CYapfRoadNode, Input, road_input};
     use crate::direction_type::DiagDirection;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+    use crate::nodelist::NodeList;
     use crate::order_type::OrderType;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
     use crate::track_type::{Trackdir, TrackdirBits};
     use crate::vehicle::VehicleRef;
+    use crate::yapf_base::Yapf;
+    use crate::yapf_node::TrackNode;
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::ptr::{self, NonNull};
@@ -1320,8 +1091,7 @@ mod tests {
             VehicleRef(NonNull::new(record).unwrap()),
             input,
             false,
-            Scratch::default(),
-            false,
+            NodeList::new(),
         )
     }
 
@@ -1342,17 +1112,19 @@ mod tests {
                 false,
             );
             node.estimate = estimate;
-            pf.nodes.items.push(node);
+            pf.base.nodes.items.push(node);
         }
         let include = |pf: &mut CYapfRoad<'_>, item| {
-            let items = &pf.nodes.items;
-            pf.nodes
+            let items = &pf.base.nodes.items;
+            pf.base
+                .nodes
                 .open_queue
                 .include(item, |a, b| items[a].estimate < items[b].estimate);
         };
         let remove = |pf: &mut CYapfRoad<'_>, item| {
-            let items = &pf.nodes.items;
-            pf.nodes
+            let items = &pf.base.nodes.items;
+            pf.base
+                .nodes
                 .open_queue
                 .remove(item, |a, b| items[a].estimate < items[b].estimate);
         };
@@ -1369,14 +1141,14 @@ mod tests {
             let actual = match command {
                 0 => {
                     include(&mut pf, value);
-                    pf.nodes.open_queue.first().unwrap()
+                    pf.base.nodes.open_queue.first().unwrap()
                 }
                 1 => {
                     remove(&mut pf, value);
-                    pf.nodes.open_queue.first().unwrap()
+                    pf.base.nodes.open_queue.first().unwrap()
                 }
                 2 => {
-                    let first = pf.nodes.open_queue.first().unwrap();
+                    let first = pf.base.nodes.open_queue.first().unwrap();
                     remove(&mut pf, first);
                     first
                 }
@@ -1501,9 +1273,9 @@ mod tests {
             false,
         );
         parent.estimate = 10_000;
-        pf.nodes.items.push(parent);
+        pf.base.nodes.items.push(parent);
         let mut child = CYapfRoadNode::set(
-            Some(0),
+            Some((0, &parent)),
             TileIndex::from_base(39 + 40 * 64),
             Trackdir::TRACKDIR_X_SW,
             false,
@@ -1514,7 +1286,7 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 1);
 
         // An estimate at or above the parent's passes.
-        pf.nodes.items[0].estimate = child.estimate;
+        pf.base.nodes.items[0].estimate = child.estimate;
         assert!(pf.pf_calc_estimate(&mut child));
         assert_eq!(crate::services_assert::failure_count(), 1);
     }
@@ -1566,8 +1338,8 @@ mod tests {
             false,
         );
         origin.destination = Some(true);
-        pf.nodes.items.push(origin);
-        pf.insert_open_node(0);
+        pf.base.nodes.items.push(origin);
+        pf.base.nodes.insert_open_node(0);
         let mut path_found = false;
         // SAFETY: The test owns the road state; no service reenters it.
         let td = unsafe {
@@ -1660,15 +1432,19 @@ mod tests {
         // A closed node keyed by the destination tile and the north-east exit.
         let mut closed = CYapfRoadNode::set(None, destination, Trackdir::TRACKDIR_X_NE, false);
         closed.estimate = 1000;
-        pf.nodes.items.push(closed);
-        pf.insert_closed_node(0);
+        pf.base.nodes.items.push(closed);
+        pf.base.nodes.insert_closed_node(0);
         // A curve with the same exit on the destination costs 71 and reads no
         // map field: its estimate betters the closed node's.
-        pf.add_new_node(CYapfRoadNode::set(
-            Some(0),
-            destination,
-            Trackdir::TRACKDIR_UPPER_E,
-            false,
-        ));
+        let follower = pf.track_follower();
+        pf.add_new_node(
+            CYapfRoadNode::set(
+                Some((0, &closed)),
+                destination,
+                Trackdir::TRACKDIR_UPPER_E,
+                false,
+            ),
+            &follower,
+        );
     }
 }

@@ -5,10 +5,14 @@ use crate::bitmath_func::gb;
 use crate::cargo_type::CargoType;
 use crate::debug::{Bytes, debug};
 use crate::direction_type::Axis;
+use crate::gfx_type::PalSpriteID;
+use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
 use crate::newgrf_callbacks::CallbackID;
 use crate::rail_map::RailGroundType;
+use crate::services_assert::native_assert;
+use crate::sprite::DrawTileSeqStruct;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
@@ -30,7 +34,7 @@ impl TileContext {
 
 /// `TileLayoutFlags`: flags to enable register usage in sprite layouts.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileLayoutFlags(u8);
 crate::enum_type::impl_underlying!(TileLayoutFlags, u8);
 impl TileLayoutFlags {
@@ -112,9 +116,10 @@ impl std::ops::Not for TileLayoutFlags {
     }
 }
 
-/// `TileLayoutRegisters`: additional modifiers for items in sprite layouts, stored in place
-/// in a C++ `NewGRFSpriteLayout::registers`.
+/// `TileLayoutRegisters`: additional modifiers for items in sprite layouts, stored in a
+/// `NewGRFSpriteLayout::registers`.
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileLayoutRegisters {
     /// Flags defining which members are valid and to be used.
     pub flags: TileLayoutFlags,
@@ -145,6 +150,61 @@ crate::abi::layouts! {
 
 /// Maximum value for var 10.
 pub const TLR_MAX_VAR10: u32 = 7;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `NewGRFSpriteLayout`: `NewGRF` supplied spritelayout. In contrast to `DrawTileSprites`
+    /// this struct is for allocated layouts on the heap; it frees them on destruction.
+    ///
+    /// The original derives it from `DrawTileSprites`, whose `GetSequence` is virtual; the
+    /// record has no virtual table, and its C++ readers that draw it as a `DrawTileSprites`
+    /// build a `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
+    /// with both vectors empty, is the original's default.
+    #[derive(Clone, Debug, Default)]
+    "NewGRFSpriteLayout" ["newgrf_sprite_layout"] => pub struct NewGRFSpriteLayout {
+        /// Palette and sprite for the ground.
+        pub ground: PalSpriteID => "PalSpriteID",
+        /// The building sprites.
+        pub seq: NativeVec<DrawTileSeqStruct> => "RustVector<DrawTileSeqStruct>",
+        /// The register modifiers, the ground sprite's first; empty when none are used.
+        pub registers: NativeVec<TileLayoutRegisters> => "RustVector<TileLayoutRegisters>",
+        /// Number of sprites in all referenced spritesets. If these numbers are inconsistent,
+        /// then this is 0 and the real values are in `registers`.
+        pub consistent_max_offset: u32 => "uint",
+    }
+}
+
+impl NewGRFSpriteLayout {
+    /// `NewGRFSpriteLayout::Allocate`: allocate a spritelayout for `num_sprites` building
+    /// sprites (not counting the terminator).
+    pub(crate) fn allocate(&mut self, num_sprites: u32) {
+        native_assert!(self.seq.is_empty());
+
+        self.seq
+            .resize(num_sprites as usize, DrawTileSeqStruct::default());
+    }
+
+    /// `NewGRFSpriteLayout::AllocateRegisters`: allocate memory for register modifiers.
+    pub(crate) fn allocate_registers(&mut self) {
+        native_assert!(self.registers.is_empty());
+
+        // 1 for the ground sprite
+        self.registers
+            .resize(1 + self.seq.len(), TileLayoutRegisters::default());
+    }
+}
+
+/// `TileLayoutSpriteGroup::~TileLayoutSpriteGroup`'s destruction of its `dts`: free the
+/// layout's two vectors. The group stays a C++ pool item, so its deletion crosses as this call.
+///
+/// # Safety
+/// `layout` is the live layout of a group being destroyed, dropped once and not read after.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export that drops the record in place")]
+pub unsafe extern "C" fn openttd_rust_sprite_layout_drop(layout: *mut NewGRFSpriteLayout) {
+    // SAFETY: The caller's contract.
+    unsafe { std::ptr::drop_in_place(layout) };
+}
 
 /// `IndustryTileOverrideManager::CheckValidNewID`.
 pub(crate) fn industry_tile_check_valid_new_id(testid: u16) -> bool {

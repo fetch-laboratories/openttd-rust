@@ -50,11 +50,11 @@
 
 ## Waypoint construction and command policy (#366)
 
-- Rust owns: Deleted-waypoint reuse, rail/road axis selection, tile validation, rail/road/buoy construction, buoy removal, naming, rename and sign-move policy.
-- C++ keeps: Waypoint/BaseStation shells, spec allocation, map setters, presentation, layout/iterator and command costs.
-- Checks: `python3 tools/migration.py rust-checks` and `python3 tools/migration.py simulate stations-commands-waypoints stations-commands-waypoints-reload stations-commands-commands stations-commands-reload water-commands`.
+- Rust owns: Deleted-waypoint reuse, rail/road axis selection, tile validation, rail/road/buoy construction, buoy removal, naming, rename and sign-move policy; the rail waypoint's tile layout (`RailStationTileLayout`, read from the Rust `StationSpec`'s layouts, as the rail station build reads it).
+- C++ keeps: Waypoint/BaseStation shells, spec allocation, map setters, presentation and command costs.
+- Checks: `python3 tools/migration.py rust-checks` and `python3 tools/migration.py simulate stations-commands-waypoints stations-commands-waypoints-reload stations-commands-commands stations-commands-reload water-commands`; the definitions fixture's two-tile waypoint of a custom layout (`station-resolver-console.hpp`).
 - Limits: These remain #156 gaps: external station/road-stop GRFs, exhausted pools/spec lists and legacy saves.
-- PRs: #369.
+- PRs: #369, #1227's second PR.
 
 ## Animated-tile scheduling and shared animation control (#385)
 

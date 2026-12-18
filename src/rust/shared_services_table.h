@@ -25,7 +25,6 @@ enum GrfSpecFeature : uint8_t;
 enum class StationType : uint8_t;
 struct BaseStation;
 struct OpenTTDCommandCost;
-struct RoadStopSpec;
 struct AirportSpec;
 struct ObjectSpec;
 struct SpriteGroup;
@@ -35,7 +34,6 @@ struct SoundEntry;
 class SpriteFile;
 enum class SoundSource : uint8_t;
 struct AirportTileSpec;
-struct StationSpec;
 struct OpenTTDStationService;
 struct OpenTTDNewGRFSpecs;
 struct ResolverObject;
@@ -203,8 +201,6 @@ struct OpenTTDSharedServices {
 	ObjectSpec *(*object_spec_new)() noexcept OPENTTD_SERVICE_DEFAULT(object_spec_new);
 	void (*object_spec_set_callback_mask)(ObjectSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_callback_mask);
 	void (*object_spec_set_class_index)(ObjectSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_class_index);
-	void (*road_stop_spec_delete)(RoadStopSpec *) noexcept OPENTTD_SERVICE_DEFAULT(road_stop_spec_delete);
-	RoadStopSpec *(*road_stop_spec_new)() noexcept OPENTTD_SERVICE_DEFAULT(road_stop_spec_new);
 	void (*sound_entry_assign)(SoundEntry *, size_t, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_assign);
 	void (*sound_entry_set_file)(SoundEntry *, size_t, SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file);
 	void (*sound_entry_set_file_offset)(SoundEntry *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file_offset);
@@ -213,8 +209,6 @@ struct OpenTTDSharedServices {
 	void (*sound_entry_set_source)(SoundEntry *, size_t, SoundSource) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_source);
 	void (*sound_entry_set_volume)(SoundEntry *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_volume);
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
-	void (*station_spec_delete)(StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(station_spec_delete);
-	StationSpec *(*station_spec_new)() noexcept OPENTTD_SERVICE_DEFAULT(station_spec_new);
 	/* Native library operations. */
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
@@ -231,7 +225,7 @@ struct OpenTTDSharedServices {
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
 	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
 	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
-	void (*yapf_rail_dump_state)(const uint32_t *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(yapf_rail_dump_state);
+	void (*yapf_rail_dump_state)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(yapf_rail_dump_state);
 };
 /** Shared save/reseed/restore of BOTH original RNG streams. */
 struct OpenTTDRandomSeeds { uint32_t random[2], interactive[2]; };

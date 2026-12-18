@@ -66,6 +66,7 @@ mod container_func;
 mod control_codes;
 mod crypto;
 mod currency;
+mod dbg_helpers;
 mod debug;
 mod depot_cmd;
 mod depot_func;
@@ -191,7 +192,6 @@ mod newgrf_engine;
 mod newgrf_generic;
 mod newgrf_industries;
 pub mod newgrf_internal;
-mod newgrf_layout;
 mod newgrf_loading;
 pub mod newgrf_object;
 mod newgrf_properties;
@@ -210,6 +210,7 @@ mod newgrf_vehicle;
 mod news_func;
 pub mod news_type;
 mod node_hash;
+mod nodelist;
 pub mod object_type;
 mod objectives;
 mod objects;
@@ -293,6 +294,7 @@ mod snow_line;
 mod sound_type;
 pub mod source_type;
 mod spiral;
+mod sprite;
 mod sprite_file_type;
 mod sprites;
 mod squirrel;
@@ -384,6 +386,7 @@ mod widgets;
 mod window_func;
 mod window_type;
 mod witness;
+mod yapf_base;
 mod yapf_common;
 mod yapf_costbase;
 mod yapf_node;
@@ -414,7 +417,8 @@ pub use newgrf_roadstop::{
 };
 pub use newgrf_spritegroup::SpriteGroupID;
 pub use newgrf_station::{
-    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, station_spec,
+    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, TileFlag,
+    TileFlags,
 };
 pub use newgrf_storage::PersistentStorageID;
 pub use settings_type::IndustryDensity;

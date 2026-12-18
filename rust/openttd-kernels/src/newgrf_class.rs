@@ -100,26 +100,30 @@ impl ClassIndex for crate::newgrf_object::ObjectClassID {
     }
 }
 
-/// The spec type of one `NewGRFClass` instantiation: its `Tindex`, its registry, and the
-/// specialisations the original writes per instantiation.
+/// The spec type of one `NewGRFClass` instantiation: its `Tindex`, its registry, the reads
+/// of its spec the generic class code makes, and the specialisations the original writes per
+/// instantiation.
 pub(crate) trait ClassSpec: Sized + 'static {
     /// `Tindex`.
     type Index: ClassIndex;
-    /// The animation trigger type of the spec's leaves in `Specs`.
-    type Triggers;
     /// This instantiation's registry.
     fn registry() -> *mut Registry<Self>;
-    /// The slot of the class table C++ installs at each `Reset`.
-    fn services_slot() -> &'static GameState<*const Services<Self>>;
-    /// The class table C++ installed at the last `Reset`, which every entry but `Reset`
-    /// runs after.
-    #[allow(unsafe_code)]
-    fn services() -> &'static Services<Self> {
-        // SAFETY: Every entry runs after the reset that installs the table.
-        unsafe { Self::services_slot().table() }
-    }
-    /// The spec's leaves in the shared spec tables.
-    const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers>;
+    /// `spec->class_index`.
+    ///
+    /// `spec` is a live spec, as the module's contract states.
+    fn class_index(spec: *const Self) -> Self::Index;
+    /// `spec->index = index`.
+    ///
+    /// `spec` is a live spec, which no reference reaches during the store.
+    fn set_index(spec: *mut Self, index: u16);
+    /// `spec->grf_prop.local_id`.
+    ///
+    /// `spec` is a live spec, as the module's contract states.
+    fn local_id(spec: *const Self) -> u16;
+    /// `spec->grf_prop.grfid`.
+    ///
+    /// `spec` is a live spec, as the module's contract states.
+    fn grfid(spec: *const Self) -> u32;
     /// `NewGRFClass::IsUIAvailable`: check whether the spec will be available to the user at
     /// some point in time.
     fn is_ui_available(class: ClassRef<Self>, index: u32) -> bool;
@@ -127,18 +131,71 @@ pub(crate) trait ClassSpec: Sized + 'static {
     fn insert_defaults();
 }
 
+/// A spec type whose `class_index`, `index` and GRF identity C++ still stores, with the table
+/// C++ installs at each `Reset` to reach them: the airports and the objects.
+pub(crate) trait NativeClassSpec: ClassSpec {
+    /// The animation trigger type of the spec's leaves in `Specs`.
+    type Triggers;
+    /// The slot of the class table C++ installs at each `Reset`.
+    fn services_slot() -> &'static GameState<*const Services<Self>>;
+    /// The class table C++ installed at the last `Reset`, which every entry but `Reset`
+    /// runs after.
+    #[expect(unsafe_code, reason = "the installed class table")]
+    fn services() -> &'static Services<Self> {
+        // SAFETY: Every entry runs after the reset that installs the table.
+        unsafe { Self::services_slot().table() }
+    }
+    /// The spec's leaves in the shared spec tables.
+    const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers>;
+}
+
+/// Implement [`ClassSpec`]'s spec reads for a [`NativeClassSpec`] over its leaves.
+macro_rules! native_class_spec_reads {
+    () => {
+        fn class_index(spec: *const Self) -> Self::Index {
+            use crate::newgrf_class::{ClassIndex, NativeClassSpec};
+            Self::Index::from_index((<Self as NativeClassSpec>::services().class_index)(spec))
+        }
+        fn set_index(spec: *mut Self, index: u16) {
+            use crate::newgrf_class::NativeClassSpec;
+            (<Self as NativeClassSpec>::services().set_index)(spec, index);
+        }
+        fn local_id(spec: *const Self) -> u16 {
+            use crate::newgrf_class::NativeClassSpec;
+            let services = <Self as NativeClassSpec>::services();
+            (<Self as NativeClassSpec>::SPEC_SERVICES(services.shared().specs()).local_id)(spec)
+        }
+        fn grfid(spec: *const Self) -> u32 {
+            use crate::newgrf_class::NativeClassSpec;
+            let services = <Self as NativeClassSpec>::services();
+            (<Self as NativeClassSpec>::SPEC_SERVICES(services.shared().specs()).grfid)(spec)
+        }
+    };
+}
+pub(crate) use native_class_spec_reads;
+
 /// The native leaves of a spec's `class_index` and `index` members, and the tables the
-/// instantiation's specialisations read. C++ fills one per instantiation.
+/// instantiation's specialisations read. C++ fills one for the airport and one for the object
+/// instantiation.
 #[repr(C)]
 pub struct Services<T> {
     /// `static_cast<uint16_t>(spec->class_index)`.
-    pub class_index: unsafe extern "C" fn(*const T) -> u16,
+    pub class_index: extern "C" fn(*const T) -> u16,
     /// `spec->index = index`.
-    pub set_index: unsafe extern "C" fn(*mut T, u16),
+    pub set_index: extern "C" fn(*mut T, u16),
     /// The object table, which only the object instantiation's `IsUIAvailable` reads; null
     /// for the others.
     pub object: *const crate::objects::ObjectServices,
-    shared: *const crate::services::Services,
+    pub(crate) shared: *const crate::services::Services,
+}
+
+impl<T> Services<T> {
+    /// The shared table the class table names.
+    #[expect(unsafe_code, reason = "the process-lifetime shared table")]
+    pub(crate) fn shared(&self) -> &crate::services::Services {
+        // SAFETY: C++ points it at the process-lifetime shared table.
+        unsafe { &*self.shared }
+    }
 }
 
 /// A class of a registry, the `NewGRFClass *` that `Get` returns, with its Rust-only members.
@@ -235,8 +292,7 @@ impl<T: ClassSpec> ClassRef<T> {
             ((*members).spec.len() - 1) as u16
         };
         if !spec.is_null() {
-            // SAFETY: The caller's spec contract.
-            unsafe { (T::services().set_index)(spec, index) };
+            T::set_index(spec, index);
         }
 
         // The availability is checked at the narrowed index, even after it wraps.
@@ -244,6 +300,18 @@ impl<T: ClassSpec> ClassRef<T> {
             // SAFETY: As above; the availability check holds no borrow of the members.
             unsafe { (*members).ui_count = (*members).ui_count.wrapping_add(1) };
         }
+    }
+}
+
+impl<T: NativeClassSpec> NewGRFClass<T> {
+    /// `NewGRFClass::Reset` of an instantiation whose specs C++ stores, after installing the
+    /// class table `services`.
+    /// # Safety
+    /// `services` is a process-lifetime class table.
+    #[expect(unsafe_code, reason = "the caller's table contract")]
+    pub(crate) unsafe fn reset_native(services: *const Services<T>) {
+        T::services_slot().exchange(services);
+        Self::reset();
     }
 }
 
@@ -272,13 +340,9 @@ impl<T: ClassSpec> NewGRFClass<T> {
         }
     }
 
-    /// `NewGRFClass::Reset`: reset the classes, i.e. clear everything, after installing the
-    /// class table `services`.
-    /// # Safety
-    /// `services` is a process-lifetime class table.
+    /// `NewGRFClass::Reset`: reset the classes, i.e. clear everything.
     #[allow(unsafe_code)]
-    pub(crate) unsafe fn reset(services: *const Services<T>) {
-        T::services_slot().exchange(services);
+    pub(crate) fn reset() {
         // SAFETY: The module's serialization contract.
         unsafe { *T::registry() = Registry::new() };
         T::insert_defaults();
@@ -347,8 +411,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     /// The class table is installed and `spec` is a live native spec.
     #[allow(unsafe_code)]
     pub(crate) unsafe fn assign(spec: *mut T) {
-        // SAFETY: The caller's contracts.
-        let class_index = T::Index::from_index(unsafe { (T::services().class_index)(spec) });
+        let class_index = T::class_index(spec);
         native_assert!(usize::from(class_index.index()) < Self::get_class_count() as usize);
         // SAFETY: The caller's contracts.
         unsafe { Self::get(class_index).insert(spec) };
@@ -412,16 +475,9 @@ impl<T: ClassSpec> NewGRFClass<T> {
             .count() as u32
     }
 
-    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location. The spec comes with the
-    /// slot the walk found it at in its class, which `Insert` stored as its `index`.
+    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location, or null.
     #[allow(unsafe_code)]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the slot narrows to uint16_t, as Insert's static_cast of the spec's index"
-    )]
-    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> GrfSpec<T> {
-        // SAFETY: The class table names the process-lifetime shared table.
-        let leaves = (T::SPEC_SERVICES)(unsafe { &*T::services().shared }.specs());
+    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> *const T {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vector's header is read.
         let (members, classes) =
@@ -441,31 +497,17 @@ impl<T: ClassSpec> NewGRFClass<T> {
                 if spec.is_null() {
                     continue;
                 }
-                if (leaves.local_id)(spec) != local_id {
+                if T::local_id(spec) != local_id {
                     continue;
                 }
-                if (leaves.grfid)(spec) == grfid {
-                    return GrfSpec {
-                        spec,
-                        index: i as u16,
-                    };
+                if T::grfid(spec) == grfid {
+                    return spec;
                 }
             }
         }
 
-        GrfSpec {
-            spec: ptr::null(),
-            index: 0,
-        }
+        ptr::null()
     }
-}
-
-/// What `NewGRFClass::GetByGrf` found: the spec, or null, and for a spec its slot in the
-/// class it was inserted into, which `Insert` stored as `spec->index`. A later Action 0 can
-/// change `spec->class_index` without moving the spec, so the class is read from the spec.
-pub(crate) struct GrfSpec<T> {
-    pub(crate) spec: *const T,
-    pub(crate) index: u16,
 }
 
 /// The closure Action 0 registers for a class name property: `Get(spec->class_index)->name =
@@ -474,8 +516,7 @@ pub(crate) struct GrfSpec<T> {
 /// The class table is installed and `spec` is a live native spec.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn set_class_name<T: ClassSpec>(spec: *const T, name: StringID) {
-    // SAFETY: The caller's contracts.
-    let class_index = T::Index::from_index(unsafe { (T::services().class_index)(spec) });
+    let class_index = T::class_index(spec);
     NewGRFClass::<T>::get(class_index).set_name(name);
 }
 
@@ -509,21 +550,16 @@ pub(crate) fn add_class_name_for_mapping<T: ClassSpec>(
 }
 
 /// `NewGRFClass::Reset`.
-/// # Safety
-/// `s` is the process-lifetime class table.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_class_reset(
-    s: *const Services<crate::station_cmd::RailSpec>,
-) {
-    // SAFETY: The caller's table contract.
-    unsafe { NewGRFClass::reset(s) };
+pub extern "C" fn openttd_rust_station_class_reset() {
+    NewGRFClass::<crate::newgrf_station::StationSpec>::reset();
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_allocate(global_id: u32, tmax: u16) -> u16 {
-    NewGRFClass::<crate::station_cmd::RailSpec>::allocate(
+    NewGRFClass::<crate::newgrf_station::StationSpec>::allocate(
         global_id,
         crate::newgrf_station::StationClassID::from_index(tmax),
     )
@@ -535,7 +571,7 @@ pub extern "C" fn openttd_rust_station_class_allocate(global_id: u32, tmax: u16)
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_class_assign(
-    spec: *mut crate::station_cmd::RailSpec,
+    spec: *mut crate::newgrf_station::StationSpec,
 ) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
@@ -544,40 +580,40 @@ pub unsafe extern "C" fn openttd_rust_station_class_assign(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_classes()
--> *mut NewGRFClass<crate::station_cmd::RailSpec> {
+-> *mut NewGRFClass<crate::newgrf_station::StationSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_count() -> u32 {
-    NewGRFClass::<crate::station_cmd::RailSpec>::get_class_count()
+    NewGRFClass::<crate::newgrf_station::StationSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_ui_count() -> u32 {
-    NewGRFClass::<crate::station_cmd::RailSpec>::get_ui_class_count()
+    NewGRFClass::<crate::newgrf_station::StationSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_specs(
     class: u16,
-) -> *const *mut crate::station_cmd::RailSpec {
+) -> *const *mut crate::newgrf_station::StationSpec {
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::station_cmd::RailSpec>::at(usize::from(class)).get_spec_count()
+    NewGRFClass::<crate::newgrf_station::StationSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::station_cmd::RailSpec>::at(usize::from(class)).get_ui_spec_count()
+    NewGRFClass::<crate::newgrf_station::StationSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
@@ -585,7 +621,7 @@ pub extern "C" fn openttd_rust_station_class_ui_spec_count(class: u16) -> u32 {
 pub extern "C" fn openttd_rust_station_class_spec(
     class: u16,
     index: u32,
-) -> *const crate::station_cmd::RailSpec {
+) -> *const crate::newgrf_station::StationSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
@@ -594,26 +630,21 @@ pub extern "C" fn openttd_rust_station_class_spec(
 pub extern "C" fn openttd_rust_station_class_by_grf(
     grfid: u32,
     local_id: u16,
-) -> *const crate::station_cmd::RailSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+) -> *const crate::newgrf_station::StationSpec {
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 /// `NewGRFClass::Reset`.
-/// # Safety
-/// `s` is the process-lifetime class table.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_class_reset(
-    s: *const Services<crate::station_cmd::RoadSpec>,
-) {
-    // SAFETY: The caller's table contract.
-    unsafe { NewGRFClass::reset(s) };
+pub extern "C" fn openttd_rust_roadstop_class_reset() {
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::reset();
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_allocate(global_id: u32, tmax: u16) -> u16 {
-    NewGRFClass::<crate::station_cmd::RoadSpec>::allocate(
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::allocate(
         global_id,
         crate::newgrf_roadstop::RoadStopClassID::from_index(tmax),
     )
@@ -625,7 +656,7 @@ pub extern "C" fn openttd_rust_roadstop_class_allocate(global_id: u32, tmax: u16
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
-    spec: *mut crate::station_cmd::RoadSpec,
+    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
 ) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
@@ -634,40 +665,40 @@ pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_classes()
--> *mut NewGRFClass<crate::station_cmd::RoadSpec> {
+-> *mut NewGRFClass<crate::newgrf_roadstop::RoadStopSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_count() -> u32 {
-    NewGRFClass::<crate::station_cmd::RoadSpec>::get_class_count()
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_ui_count() -> u32 {
-    NewGRFClass::<crate::station_cmd::RoadSpec>::get_ui_class_count()
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_specs(
     class: u16,
-) -> *const *mut crate::station_cmd::RoadSpec {
+) -> *const *mut crate::newgrf_roadstop::RoadStopSpec {
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::station_cmd::RoadSpec>::at(usize::from(class)).get_spec_count()
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::station_cmd::RoadSpec>::at(usize::from(class)).get_ui_spec_count()
+    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
@@ -675,7 +706,7 @@ pub extern "C" fn openttd_rust_roadstop_class_ui_spec_count(class: u16) -> u32 {
 pub extern "C" fn openttd_rust_roadstop_class_spec(
     class: u16,
     index: u32,
-) -> *const crate::station_cmd::RoadSpec {
+) -> *const crate::newgrf_roadstop::RoadStopSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
@@ -684,8 +715,8 @@ pub extern "C" fn openttd_rust_roadstop_class_spec(
 pub extern "C" fn openttd_rust_roadstop_class_by_grf(
     grfid: u32,
     local_id: u16,
-) -> *const crate::station_cmd::RoadSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+) -> *const crate::newgrf_roadstop::RoadStopSpec {
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 /// `NewGRFClass::Reset`.
@@ -697,7 +728,7 @@ pub unsafe extern "C" fn openttd_rust_airport_class_reset(
     s: *const Services<crate::station_cmd::AirportSpec>,
 ) {
     // SAFETY: The caller's table contract.
-    unsafe { NewGRFClass::reset(s) };
+    unsafe { NewGRFClass::reset_native(s) };
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
 #[allow(unsafe_code)]
@@ -761,7 +792,7 @@ pub unsafe extern "C" fn openttd_rust_object_class_reset(
     s: *const Services<crate::objects::ObjectSpec>,
 ) {
     // SAFETY: The caller's table contract.
-    unsafe { NewGRFClass::reset(s) };
+    unsafe { NewGRFClass::reset_native(s) };
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
 #[allow(unsafe_code)]
@@ -837,17 +868,15 @@ pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::objects::ObjectSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "StationClass" ["station_service"] => NewGRFClass<crate::station_cmd::RailSpec> { global_id, name, index };
-    "RoadStopClass" ["station_service"] => NewGRFClass<crate::station_cmd::RoadSpec> { global_id, name, index };
+    "StationClass" ["station_service"] => NewGRFClass<crate::newgrf_station::StationSpec> { global_id, name, index };
+    "RoadStopClass" ["station_service"] => NewGRFClass<crate::newgrf_roadstop::RoadStopSpec> { global_id, name, index };
     "AirportClass" ["station_service"] => NewGRFClass<crate::station_cmd::AirportSpec> { global_id, name, index };
     "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::ObjectSpec> { global_id, name, index };
-    "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, set_index, object, shared };
-    "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, set_index, object, shared };
     "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, object, shared };
     "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, set_index, object, shared };
 }
@@ -875,7 +904,7 @@ mod tests {
         views: u8,
     }
     #[allow(unsafe_code)]
-    unsafe extern "C" fn class_index<T>(spec: *const T) -> u16 {
+    extern "C" fn class_index<T>(spec: *const T) -> u16 {
         // SAFETY: Every spec the tests pass is a live `StandIn`.
         unsafe { (*spec.cast::<StandIn>()).class_index }
     }
@@ -905,7 +934,7 @@ mod tests {
         }
         // SAFETY: The table lives for the process; `ObjectClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { ObjectClass::reset(services(ptr::null())) };
+        unsafe { ObjectClass::reset_native(services(ptr::null())) };
         // ObjectClass::InsertDefaults looks up both default classes.
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
         let count = u16::try_from(ObjectClass::get_class_count()).unwrap();
@@ -947,7 +976,7 @@ mod tests {
         crate::services_assert::bind_test_check(two_failures);
         // SAFETY: The table lives for the process; `AirportClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { AirportClass::reset(services(ptr::null())) };
+        unsafe { AirportClass::reset_native(services(ptr::null())) };
         let count = AirportClass::get_class_count() as usize;
         // A fifth class, which the registry then stops counting without dropping it.
         AirportClass::allocate(u32::from_be_bytes(*b"PAST"), AirportClassID::APC_MAX);
@@ -980,7 +1009,7 @@ mod tests {
         }
         // SAFETY: The table lives for the process; `AirportClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { AirportClass::reset(services(ptr::null())) };
+        unsafe { AirportClass::reset_native(services(ptr::null())) };
         // AirportClass::InsertDefaults allocates four classes and inserts no spec.
         assert_eq!(AirportClass::get_class_count(), 4);
         assert_eq!(AirportClass::get_ui_class_count(), 0);
@@ -1059,7 +1088,7 @@ mod tests {
         let objects: &'static crate::objects::ObjectServices = Box::leak(Box::new(objects));
         // SAFETY: The table lives for the process; `ObjectClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { ObjectClass::reset(services(objects)) };
+        unsafe { ObjectClass::reset_native(services(objects)) };
         let mut shown = StandIn {
             class_index: 1,
             views: 1,

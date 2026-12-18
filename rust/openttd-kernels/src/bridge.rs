@@ -16,7 +16,7 @@
 //! entry's address is live until that table is resized.
 use crate::bridge_type::BridgePillarFlags;
 use crate::direction_type::Axis;
-use crate::newgrf_layout::PalSpriteID;
+use crate::gfx_type::PalSpriteID;
 use crate::services::Services;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};

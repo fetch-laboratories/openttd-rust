@@ -49,6 +49,7 @@
 #include "rust/engine_loading_services.hpp"
 #include "rust/cargo_registry_ffi.h"
 #include "rust/house_definition_table.h"
+#include "rust/station_definition_table.h"
 #include "rust/industry_definition_ffi.h"
 
 #include "rust/type_registry_ffi.h"

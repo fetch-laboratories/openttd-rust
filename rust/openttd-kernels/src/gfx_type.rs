@@ -125,3 +125,18 @@ pub(crate) struct Colour {
     pub g: u8,
     pub b: u8,
 }
+
+/// `PalSpriteID`: combination of a palette sprite and a 'real' sprite.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PalSpriteID {
+    /// The 'real' sprite.
+    pub sprite: SpriteID,
+    /// The palette (use `PAL_NONE`) if not needed).
+    pub pal: PaletteID,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "PalSpriteID" ["sprite"] => PalSpriteID { sprite, pal };
+}

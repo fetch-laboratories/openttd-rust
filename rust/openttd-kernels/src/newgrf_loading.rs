@@ -102,8 +102,7 @@ crate::abi::layouts! {
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
-        generic, global, houses, industry, object_classes, roadstop_classes,
-        station_classes, stations, text, types,
+        generic, global, houses, industry, object_classes, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
@@ -358,10 +357,6 @@ pub struct Services {
     pub(crate) industry: *const crate::industry::definitions::Services,
     /// `ObjectClass`'s table.
     object_classes: *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
-    /// `RoadStopClass`'s table.
-    roadstop_classes: *const crate::newgrf_class::Services<crate::station_cmd::RoadSpec>,
-    /// `StationClass`'s table.
-    station_classes: *const crate::newgrf_class::Services<crate::station_cmd::RailSpec>,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
     /// The `NewGRF` text table.
@@ -860,21 +855,21 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     }
 
     // Reset the objects.
-    unsafe { crate::newgrf_object::ObjectClass::reset(s.object_classes) };
+    unsafe { crate::newgrf_object::ObjectClass::reset_native(s.object_classes) };
     (s.reset_objects)();
 
     // Reset station classes
-    unsafe { crate::newgrf_station::StationClass::reset(s.station_classes) };
+    crate::newgrf_station::StationClass::reset();
 
     // Reset airport-related structures
     unsafe {
-        crate::newgrf_airport::AirportClass::reset(s.airport_classes);
+        crate::newgrf_airport::AirportClass::reset_native(s.airport_classes);
         crate::airport_definitions::reset_airports(s.airports);
         crate::airport_definitions::reset_airport_tiles(s.airports);
     }
 
     // Reset road stop classes
-    unsafe { crate::newgrf_roadstop::RoadStopClass::reset(s.roadstop_classes) };
+    crate::newgrf_roadstop::RoadStopClass::reset();
 
     // Reset canal sprite groups and flags
     crate::newgrf_canal::reset_water_features();
@@ -2956,15 +2951,13 @@ fn finalise_badges(s: &Services) {
             crate::engine_loading::finalise_file_badges(s.engine(), file, badge_index),
         );
 
-        add_badge_to_specs(
-            shared,
-            grffile.stations_size(),
-            |id| grffile.stations_get(id),
-            specs.station().badge_list,
-            GrfSpecFeature::GSF_STATIONS,
-            badge,
-            badge_index,
-        );
+        // SAFETY: The module's contract.
+        if unsafe { crate::station_definitions::add_badge_to_specs(file, false, badge_index) } {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_STATIONS]),
+            );
+        }
         if crate::house_definition::add_badge_to_house_specs(grffile, badge_index) {
             add_badge_features(
                 badge,
@@ -3012,15 +3005,13 @@ fn finalise_badges(s: &Services) {
             badge,
             badge_index,
         );
-        add_badge_to_specs(
-            shared,
-            grffile.roadstops_size(),
-            |id| grffile.roadstops_get(id),
-            specs.road_stop().badge_list,
-            GrfSpecFeature::GSF_ROADSTOPS,
-            badge,
-            badge_index,
-        );
+        // SAFETY: The module's contract.
+        if unsafe { crate::station_definitions::add_badge_to_specs(file, true, badge_index) } {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_ROADSTOPS]),
+            );
+        }
     }
 
     apply_badge_features_to_class_badges();
@@ -3453,8 +3444,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     houses: std::ptr::null(),
     industry: std::ptr::null(),
     object_classes: std::ptr::null(),
-    roadstop_classes: std::ptr::null(),
-    station_classes: std::ptr::null(),
     stations: std::ptr::null(),
     text: std::ptr::null(),
     types: std::ptr::null(),

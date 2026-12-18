@@ -362,27 +362,6 @@ bool Convert8bitBooleanCallback(const GRFFile *grffile, uint16_t cbid, uint16_t 
 }
 
 /**
- * Allocate a spritelayout for \a num_sprites building sprites.
- * @param num_sprites Number of building sprites to allocate memory for. (not counting the terminator)
- */
-void NewGRFSpriteLayout::Allocate(uint num_sprites)
-{
-	assert(this->seq.empty());
-
-	this->seq.resize(num_sprites, {});
-}
-
-/**
- * Allocate memory for register modifiers.
- */
-void NewGRFSpriteLayout::AllocateRegisters()
-{
-	assert(this->registers.empty());
-
-	this->registers.resize(1 + this->seq.size(), {}); // 1 for the ground sprite
-}
-
-/**
  * Prepares a sprite layout before resolving action-1-2-3 chains.
  * Integrates offsets into the layout and determines which chains to resolve.
  * @param raw_layout Sprite layout in need of preprocessing.
@@ -407,7 +386,7 @@ SpriteLayoutProcessor::SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layou
 
 	/* Determine the var10 values the action-1-2-3 chains needs to be resolved for,
 	 * and apply the default sprite offsets (unless disabled). */
-	const TileLayoutRegisters *regs = this->raw_layout->registers.empty() ? nullptr : this->raw_layout->registers.data();
+	const TileLayoutRegisters *regs = this->raw_layout->registers.empty() ? nullptr : this->raw_layout->registers.begin();
 	bool ground = true;
 	for (DrawTileSeqStruct &result : this->result_seq) {
 		TileLayoutFlags flags = TLF_NOTHING;
@@ -457,7 +436,7 @@ SpriteLayoutProcessor::SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layou
 void SpriteLayoutProcessor::ProcessRegisters(const ResolverObject &object, uint8_t resolved_var10, uint32_t resolved_sprite)
 {
 	assert(this->raw_layout != nullptr);
-	const TileLayoutRegisters *regs = this->raw_layout->registers.empty() ? nullptr : this->raw_layout->registers.data();
+	const TileLayoutRegisters *regs = this->raw_layout->registers.empty() ? nullptr : this->raw_layout->registers.begin();
 	bool ground = true;
 	for (DrawTileSeqStruct &result : this->result_seq) {
 		TileLayoutFlags flags = TLF_NOTHING;

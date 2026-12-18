@@ -15,7 +15,7 @@ use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
 use crate::debug::grf_msg;
 use crate::engine::bindings::{
-    set_custom_engine_sprites, set_engine_grf, set_wagon_override_sprites,
+    CargoGrfPropsSpec, set_custom_engine_sprites, set_engine_grf, set_wagon_override_sprites,
 };
 use crate::engine_capabilities;
 use crate::engine_loading::get_new_engine;
@@ -33,14 +33,15 @@ use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;
 use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
+use crate::newgrf_roadstop::{RoadStopClass, RoadStopSpec};
 use crate::newgrf_spritegroup::SpriteGroup;
+use crate::newgrf_station::{StationClass, StationSpec};
 use crate::objects::ObjectSpec;
 use crate::rail::RailTypeSpriteGroup;
 use crate::rail_type::RailType;
 use crate::road::RoadTypeSpriteGroup;
 use crate::road_type::{RoadTramType, RoadType};
-use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
-use crate::station_definitions;
+use crate::station_cmd::AirportSpec;
 use crate::vehicle_type::VehicleType;
 use std::marker::PhantomData;
 use std::ptr;
@@ -511,8 +512,7 @@ impl<T: StandardGrfProps> MapSpriteGroupHandler for PurchaseDefaultMapSpriteGrou
 }
 
 /// `CargoTypeMapSpriteGroupHandler<T, Tclass>`: common handler for mapping sprite groups for
-/// features which support cargo-type specific sprites. Its two bodies for stations and road
-/// stops are `station_definitions.rs`'s.
+/// features which support cargo-type specific sprites.
 struct CargoTypeMapSpriteGroupHandler<'a, T> {
     s: &'a Services,
     spec: PhantomData<T>,
@@ -527,64 +527,84 @@ impl<'a, T> CargoTypeMapSpriteGroupHandler<'a, T> {
     }
 }
 
-#[allow(unsafe_code, reason = "the loader's station table")]
-impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RailSpec> {
-    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        // SAFETY: The loader's station table is process-lifetime.
-        unsafe {
-            station_definitions::station_map_specific(
-                self.s.stations,
-                cur_grffile(self.s),
-                local_id,
-                cid,
-                group,
-            );
-        }
-    }
+/// The specs `CargoTypeMapSpriteGroupHandler` maps: `T` with its `GetSpec<T>` and its
+/// `Tclass::Assign`.
+trait CargoTypeMapSpec: CargoGrfPropsSpec {
+    /// `GetSpec<T>(grffile, local_id)`: the spec of `local_id`, or null if the file has none.
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
+    /// `Tclass::Assign(spec)` of a live spec whose class is allocated.
+    fn assign(spec: *mut Self);
+}
 
-    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
-        // SAFETY: As above.
-        unsafe {
-            station_definitions::station_map_default(
-                self.s.stations,
-                cur_grffile(self.s),
-                local_id,
-                group,
-            );
+impl CargoTypeMapSpec for StationSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) >= grffile.stations_size() {
+            return ptr::null_mut();
         }
+        grffile.stations_get(usize::from(local_id))
+    }
+    #[expect(unsafe_code, reason = "inserts the live spec into its class")]
+    fn assign(spec: *mut Self) {
+        // SAFETY: A file's spec is live, and property 08 allocated its class before any
+        // Action 3 maps it.
+        unsafe { StationClass::assign(spec) };
     }
 }
 
-#[allow(unsafe_code, reason = "the loader's station table")]
-impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RoadSpec> {
+impl CargoTypeMapSpec for RoadStopSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) >= grffile.roadstops_size() {
+            return ptr::null_mut();
+        }
+        grffile.roadstops_get(usize::from(local_id))
+    }
+    #[expect(unsafe_code, reason = "inserts the live spec into its class")]
+    fn assign(spec: *mut Self) {
+        // SAFETY: As for stations.
+        unsafe { RoadStopClass::assign(spec) };
+    }
+}
+
+impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, T> {
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        // SAFETY: The loader's station table is process-lifetime.
-        unsafe {
-            station_definitions::roadstop_map_specific(
-                self.s.stations,
-                cur_grffile(self.s),
-                local_id,
-                cid,
-                group,
-            );
+        let grffile = cur_grffile(self.s);
+        let cargo_type =
+            crate::newgrf_act3::translate_cargo(GrfSpecFeature::GSF_STATIONS, cid, grffile);
+        if !is_valid_cargo_type(cargo_type) {
+            return;
+        }
+
+        let spec = T::get_spec(grffile, local_id);
+        if spec.is_null() {
+            grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", local_id);
+        } else {
+            T::grf_prop_of(spec).set_sprite_group(cargo_type, group);
         }
     }
 
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
-        // SAFETY: As above.
-        unsafe {
-            station_definitions::roadstop_map_default(
-                self.s.stations,
-                cur_grffile(self.s),
-                local_id,
-                group,
+        let grffile = cur_grffile(self.s);
+        let spec = T::get_spec(grffile, local_id);
+        if spec.is_null() {
+            grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", local_id);
+        } else if T::grf_prop_of(spec).has_grf_file() {
+            grf_msg!(
+                1,
+                "MapSpriteGroup: {} mapped multiple times, skipping",
+                local_id
             );
+        } else {
+            let grf_prop = T::grf_prop_of(spec);
+            grf_prop.set_sprite_group(CargoGRFFileProps::SG_DEFAULT, group);
+            grf_prop.set_grf_file(grffile.as_ptr());
+            grf_prop.set_local_id(local_id);
+            T::assign(spec);
         }
     }
 }
 
 /// `StationMapSpriteGroupHandler`.
-type StationMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, RailSpec>;
+type StationMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, StationSpec>;
 /// `TownHouseMapSpriteGroupHandler`.
 type TownHouseMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a, HouseSpec>;
 /// `IndustryMapSpriteGroupHandler`.
@@ -600,7 +620,7 @@ type AirportMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a,
 type AirportTileMapSpriteGroupHandler<'a> =
     PurchaseDefaultMapSpriteGroupHandler<'a, AirportTileSpec>;
 /// `RoadStopMapSpriteGroupHandler`.
-type RoadStopMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, RoadSpec>;
+type RoadStopMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, RoadStopSpec>;
 
 /// `CanalMapSpriteGroupHandler`.
 struct CanalMapSpriteGroupHandler<'a> {

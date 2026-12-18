@@ -29,7 +29,7 @@
 ## Rail-station and waypoint NewGRF resolution (#399)
 
 - Rust owns: Rail-station/waypoint scope, root, cargo and town state, variables, group selection, platform/end/continuation, slope callbacks, randomisation and resolver caches.
-- C++ keeps: Specs/associations, map/station shells, saved random/waiting bits, Action2 and optional TownScope frames.
+- C++ keeps: Associations, map/station shells, saved random/waiting bits, Action2 and optional TownScope frames.
 - Checks: Default resolver/reload fixtures.
 - Limits: These remain #156 gaps: arbitrary external-GRF, historical and GUI paths.
 - PRs: #411.
@@ -44,15 +44,16 @@
 
 ## Station and road-stop definitions and associations (#484)
 
-- Rust owns: Station/road-stop Action0 properties, group publication, shared class reset/allocation/membership/lookup, rail association allocation/assignment/deallocation, trigger rebuilding and afterload rebinding.
-- C++ keeps: GRF/spec allocations, payload/layout containers, station shells, saved slot records, sprite graphs, strings and badges.
+- Rust owns: `StationSpec` and `RoadStopSpec` as shared records (`newgrf_station.rs`, `newgrf_roadstop.rs`), each file's specs as boxes, and `NewGRFSpriteLayout` as a shared record (`newgrf_commons.rs`) with `Allocate` and `AllocateRegisters`, which Action 2 and the station properties fill in place; `CargoGRFFileProps` of the specs as the engine's record (`engine::bindings::GrfProps`); Station/road-stop Action0 properties, group publication, shared class reset/allocation/membership/lookup, rail association allocation/assignment/deallocation, trigger rebuilding, afterload rebinding, the file badges and the waypoint layout. Every Rust reader reads spec and layout fields in place.
+- C++ keeps: `_station_display_datas_rail` (`table/station_land.h`), which property 09 reads in place, and `GetStationBridgeableTileInfo`'s tables (phase 5); `speclist` and `roadstop_speclist` (#634); the drawing bodies, `SpriteLayoutProcessor` and `TileLayoutSpriteGroup` with its `dts` (phase 5, #1192); the airport and object class tables (#1227's third PR, #638); `CargoGRFFileProps` as the holder of the `SG_*` keys.
+- Checks: the `stations` group's definitions scenarios (`station-resolver-console.hpp`: the original layout of property 09, a copied layout with registers, the waypoint layout and the file badges), `newgrf-loading-*`, and the Rust tests of the layout lookup and the default road stop.
 - Limits: These remain #156 gaps: historical STNN/STNS/legacy save frames, real exhaustion, arbitrary GRFs and GUI scheduling.
-- PRs: #488.
+- PRs: #488, #1227's second PR.
 
 ## Road-stop NewGRF runtime and associations (#410)
 
 - Rust owns: Road-stop/road-waypoint resolver context, root/cargo selection, parent and variables, callback/randomisation control, spec-slot selection, assignment/removal and trigger-cache reconstruction.
-- C++ keeps: Station spec/tile vectors, saved bits and serialization, specs, Action2 and rendering.
+- C++ keeps: Station spec/tile vectors, saved bits and serialization, Action2 and rendering.
 - Checks: Explicit `CBID_RANDOM_TRIGGER` fixtures.
 - Limits: #156 (historical, external-GRF and unreachable reseed/consumption branches); transient spec/group reattachment after load does not establish arbitrary external-GRF loading.
 - PRs: #422, integrated in #427.
@@ -180,7 +181,7 @@
 
 ## NewGRF animation and newgrf_animation_base.rs (#1062 part 3a)
 
-- Rust owns: `newgrf_animation_base.h` as `newgrf_animation_base::AnimationBase`, a trait with the template's parameters, whose provided `animate_tile` and `change_animation_frame` are `AnimateTile` and `ChangeAnimationFrame`, and `TileAnimationFrameAnimationHelper`; the six instantiations, each in its original's file (`HouseAnimationBase` in `town::resolver`, `IndustryAnimationBase` in `industry::resolver`, `StationAnimationBase`, `AirportTileAnimationBase`, `ObjectAnimationBase`, and `RoadStopAnimationBase` with `RoadStopAnimationFrameAnimationHelper` in `newgrf_roadstop`), with the callback wrappers `GetSimpleHouseCallback`, `GetSimpleAirportTileCallback`, `StubGetObjectCallback` and `GetAnimRoadStopCallback`; `DeleteAnimatedTile` (`animated_tile::delete_animated_tile`); the spec services' `animated` capability, which reads `callback_mask` and the `AnimationInfo` members of the four native spec types that have them, while `HouseAnimationBase` reads the Rust `HouseSpec`'s fields; the six `GRFFile::housespec` accessors as `GRFFileRef` methods.
+- Rust owns: `newgrf_animation_base.h` as `newgrf_animation_base::AnimationBase`, a trait with the template's parameters, whose provided `animate_tile` and `change_animation_frame` are `AnimateTile` and `ChangeAnimationFrame`, and `TileAnimationFrameAnimationHelper`; the six instantiations, each in its original's file (`HouseAnimationBase` in `town::resolver`, `IndustryAnimationBase` in `industry::resolver`, `StationAnimationBase`, `AirportTileAnimationBase`, `ObjectAnimationBase`, and `RoadStopAnimationBase` with `RoadStopAnimationFrameAnimationHelper` in `newgrf_roadstop`), with the callback wrappers `GetSimpleHouseCallback`, `GetSimpleAirportTileCallback`, `StubGetObjectCallback` and `GetAnimRoadStopCallback`; `DeleteAnimatedTile` (`animated_tile::delete_animated_tile`); the spec services' `animated` capability, which reads `callback_mask` and the `AnimationInfo` members of the two native spec types that have them, while `HouseAnimationBase`, `StationAnimationBase` and `RoadStopAnimationBase` read the Rust specs' fields; the six `GRFFile::housespec` accessors as `GRFFileRef` methods.
 - The five `Animate*Tile` bodies, `TriggerStationAnimation` and the three airport triggers are in their originals' modules (`town::house`, `industry::tile`, `newgrf_station`, `newgrf_airport`, `objects`), each reading its spec's flags through its feature's table (#1108).
 - C++ keeps: `PlayTileSound` behind the shared table's one `play_tile_sound` binding (#669).
 - Checks: the objects group's `gaps` scenario's `AnimationBindingsProbe` (`animation-console.hpp`), which drives the six features through the original's `Animate*Tile` and trigger functions; the `objects`, `stations`, `industry` and town scenarios' trigger callers; the generic callback scenarios for `play_tile_sound`; `town-house-definitions-reload`, `newgrf-loading-bindings` and the `stations-airport-*` definitions scenarios for the house and airport definitions' stores; two Rust tests of `AnimateTile`'s assertion and speed gate.

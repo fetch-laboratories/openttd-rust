@@ -31,7 +31,7 @@ INSTANTIATE_POOL_METHODS(SpriteGroup)
  */
 SpriteLayoutProcessor TileLayoutSpriteGroup::ProcessRegisters(const ResolverObject &object, uint8_t *stage) const
 {
-	if (!this->dts.NeedsPreprocessing()) {
+	if (!NeedsPreprocessing(this->dts)) {
 		if (stage != nullptr && this->dts.consistent_max_offset > 0) *stage = GetConstructionStageOffset(*stage, this->dts.consistent_max_offset);
 		return SpriteLayoutProcessor(this->dts);
 	}

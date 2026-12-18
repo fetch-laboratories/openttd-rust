@@ -37,11 +37,6 @@
 
 /* Shared canonical road-stop association/container leaves. No element address
  * survives a call; evaluation may mutate storage but cannot reset these shells. */
-inline size_t RustStationTileFlagCount(const StationSpec *spec) noexcept { return spec->tileflags.size(); }
-template <typename Spec>
-inline size_t RustStationBridgeInfoCount(const Spec *spec) noexcept { return spec->bridgeable_info.size(); }
-inline CargoTypes RustStationCargoTriggers(const StationSpec *spec) noexcept { return spec->cargo_triggers; }
-inline uint16_t RustStationAnimationTriggers(const StationSpec *spec) noexcept { return spec->animation.triggers.base(); }
 inline size_t RustStationSpecCount(const BaseStation *st) noexcept { return st->speclist.size(); }
 inline const StationSpec *RustStationSlotSpec(const BaseStation *st, size_t index) noexcept { return st->speclist[index].spec; }
 inline uint32_t RustStationSlotGRFID(const BaseStation *st, size_t index) noexcept { return st->speclist[index].grfid; }
@@ -71,8 +66,6 @@ inline CargoTypes RustRoadStopCachedCargoTriggers(const BaseStation *st) noexcep
 inline void RustRoadStopSetCachedCargoTriggers(BaseStation *st, CargoTypes triggers) noexcept { st->cached_roadstop_cargo_triggers = triggers; }
 inline bool RustCustomRoadStopSpecIndex(uint32_t tile) noexcept { return IsCustomRoadStopSpecIndex(TileIndex(tile)); }
 inline uint32_t RustCustomRoadStopIndex(uint32_t tile) noexcept { return GetCustomRoadStopSpecIndex(TileIndex(tile)); }
-inline CargoTypes RustRoadStopCargoTriggers(const RoadStopSpec *spec) noexcept { return spec->cargo_triggers; }
-inline uint16_t RustRoadStopAnimationTriggers(const RoadStopSpec *spec) noexcept { return spec->animation.triggers.base(); }
 
 /* Borrowed native station shells; retain strict tile/type/index preconditions.
  * Const and mutable table receivers share each scalar's actual field read. */
@@ -147,7 +140,7 @@ inline bool RustStationHasAirport(const Station *s) noexcept { return s->facilit
 inline bool RustStationStationAvailable() noexcept { return Station::CanAllocateItem(); }
 inline void RustStationSetTown(BaseStation *st, const OpenTTDTownHandle *town) noexcept { st->town = const_cast<Town *>(reinterpret_cast<const Town *>(town)); }
 inline void RustStationHaveRating(BaseStation *st, uint8_t owner) noexcept { OpenTTDBaseStationTown(st)->have_ratings.Set(CompanyID(owner)); }
-inline void RustStationRailTriggers(BaseStation *st, const StationSpec *spec) noexcept { st->cached_anim_triggers.Set(spec->animation.triggers); }
+inline void RustStationRailTriggers(BaseStation *st, uint16_t triggers) noexcept { st->cached_anim_triggers.Set(StationAnimationTriggers{triggers}); }
 inline void RustStationResetFacilities(BaseStation *st, uint8_t bits) noexcept { st->facilities.Reset(StationFacilities(bits)); }
 template <class TStation> inline const OpenTTDTownHandle * RustStationStationTown(TStation *st) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(OpenTTDBaseStationTown(st)); }
 inline void RustStationStationViewInvalidate(BaseStation *st, int32_t data) noexcept { InvalidateWindowData(WC_STATION_VIEW, st->index, data); }
