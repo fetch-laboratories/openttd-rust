@@ -139,9 +139,11 @@ impl<N: YapfNode> NodeList<N> {
     pub(crate) fn insert_open_node(&mut self, item: usize) {
         let key = self.items[item].key();
         native_assert!(!self.closed_nodes.contains_key(&key));
-        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        native_assert!(!self.open_nodes.contains_key(&key));
-        self.open_nodes.insert(key, item);
+        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`
+        // reads the slot before the push; the entry `insert` replaces is what
+        // it finds, and nothing observes the push before a failure is reported.
+        let found = self.open_nodes.insert(key, item);
+        native_assert!(found.is_none());
         let items = &self.items;
         self.open_queue
             .include(item, |a, b| items[a].less(&items[b]));
@@ -181,9 +183,10 @@ impl<N: YapfNode> NodeList<N> {
     pub(crate) fn insert_closed_node(&mut self, item: usize) {
         let key = self.items[item].key();
         native_assert!(!self.open_nodes.contains_key(&key));
-        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        native_assert!(!self.closed_nodes.contains_key(&key));
-        self.closed_nodes.insert(key, item);
+        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`,
+        // read from the entry `insert` replaces, as in `insert_open_node`.
+        let found = self.closed_nodes.insert(key, item);
+        native_assert!(found.is_none());
     }
 
     /// `FindClosedNode`: return the closed node specified by a key or `None` if
