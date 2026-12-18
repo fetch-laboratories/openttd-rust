@@ -880,30 +880,6 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn companies | expect unsafe_code",
-  "operation": "script_instance::companies",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`companies` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn world | expect unsafe_code",
-  "operation": "script_instance::world",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`world` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn companies | expect unsafe_code",
   "operation": "script_instance::companies",
   "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
@@ -918,18 +894,6 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn instance_delete | expect unsafe_code",
   "operation": "script_instance::instance_delete",
-  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
-  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
-  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
-  "retirement_condition": "When the cores' state is owned values the tests build directly."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn session | expect unsafe_code",
-  "operation": "script_instance::session",
   "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
   "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
   "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
@@ -1032,6 +996,18 @@
   "to": "rust/openttd-kernels/src/script_host.rs | fn insert_event | allow unsafe_code"
  },
  {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn world | expect unsafe_code",
+  "operation": "script_instance::world",
+  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
+  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
+  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
+  "retirement_condition": "When the cores' state is owned values the tests build directly."
+ },
+ {
   "kind": "growth",
   "counter": "callback_slots",
   "added": {
@@ -1130,7 +1106,7 @@
    "generated/abi-layout-script.inc": 1,
    "generated/abi-layout-script_core.inc": 3,
    "generated/abi-layout-script_instance.inc": 1,
-   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 17,
+   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 19,
    "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
   },
   "reason": "Generated layout checks and service visitors of the new script_core records and the instance table, and the scanner table's new leaves (#1194's PR 3 plan, Decisions 1, 2 and 4).",
@@ -1142,7 +1118,7 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/migration/aircraft-range.cpp": 9,
+   "tools/migration/aircraft-range.cpp": 5,
    "tools/simulation/session-console.cpp": 20
   },
   "reason": "The aircraft range probe binds the new event leaves, and an instance table whose company table is a network client (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
