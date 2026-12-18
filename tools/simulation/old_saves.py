@@ -887,14 +887,18 @@ def own_problems(entry: Input, run_dir: Path) -> list[str]:
     date = core.rows(upgraded, "DATE")[0]
     error_paused = int(date["pause_mode"]) & PAUSE_MODE_ERROR != 0
     if entry.paused:
-        # The missing active GRF pauses the game on an error, and no tick runs.
+        # The missing active GRF pauses the game on an error, which `unpause` cannot
+        # clear: the exit save is the upgraded save's moment, still paused on the error.
         if not error_paused:
             problems.append("not paused on the missing GRF's error")
-        if (
-            exit_save.is_file()
-            and core.rows(exit_save, "DATE")[0]["date"] != date["date"]
+        exit_date = core.rows(exit_save, "DATE")[0] if exit_save.is_file() else None
+        if exit_date is None or any(
+            exit_date[name] != date[name]
+            for name in ("date", "date_fract", "tick_counter")
         ):
-            problems.append("date advanced while paused")
+            problems.append("time passed while paused")
+        if exit_date is None or int(exit_date["pause_mode"]) & PAUSE_MODE_ERROR == 0:
+            problems.append("error pause cleared at exit")
     elif error_paused or (
         not exit_save.is_file()
         or core.rows(exit_save, "DATE")[0]["date"] <= date["date"]

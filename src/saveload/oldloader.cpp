@@ -62,27 +62,28 @@ bool CheckAbi_oldloader() { return AbiServicesComplete(GetRustOldLoaderServices(
  * Reads a byte from the buffer and decompress if needed
  *
  */
-/** Read a value of size bytes; throws where the original's reads throw. */
-static uint32_t ReadValue(LoadgameState &ls, uint8_t size)
+/** Run one of Rust's reader exports; throws where the original's reads throw. */
+template <typename T>
+static T ReadValue(LoadgameState &ls, uint8_t (OPENTTD_RUST_CALL *read)(LoadgameState *, T *))
 {
-	uint32_t value;
-	if (openttd_rust_oldloader_read(&ls, size, &value) == 0) throw std::exception();
+	T value;
+	if (read(&ls, &value) == 0) throw std::exception();
 	return value;
 }
 
 uint8_t ReadByte(LoadgameState &ls)
 {
-	return static_cast<uint8_t>(ReadValue(ls, 1));
+	return ReadValue(ls, openttd_rust_oldloader_read_byte);
 }
 
 uint16_t ReadUint16(LoadgameState &ls)
 {
-	return static_cast<uint16_t>(ReadValue(ls, 2));
+	return ReadValue(ls, openttd_rust_oldloader_read_uint16);
 }
 
 uint32_t ReadUint32(LoadgameState &ls)
 {
-	return ReadValue(ls, 4);
+	return ReadValue(ls, openttd_rust_oldloader_read_uint32);
 }
 
 /**

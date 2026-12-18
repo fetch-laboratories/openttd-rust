@@ -253,6 +253,7 @@ def prepare(
                 *(f"legacy-rejected-{path.stem}" for path in rejected),
                 "old-missing-load",
                 old_saves.SESSION_LOAD,
+                f"{old_saves.SESSION_LOAD}-unpaused",
                 f"{old_saves.SESSION_LOAD}-runs",
                 "landscaping-live-rates",
                 "configured-dimensions-differ",

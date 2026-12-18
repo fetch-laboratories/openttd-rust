@@ -703,8 +703,9 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
 /// facade passes to `SetSaveLoadError`, or `STR_NULL` when the game loaded.
 ///
 /// # Safety
-/// `file` is null or an open `FILE *`; `name` holds `name_length` bytes, and may be null
-/// when `name_length` is 0; the call holds the game-state mutex.
+/// `file` is null or an open `FILE *`; when `name_length` is nonzero, `name` points to
+/// `name_length` initialized bytes of one live allocation, unchanged for the call, and it
+/// may be null when `name_length` is 0; the call holds the game-state mutex.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_load(
@@ -733,25 +734,57 @@ pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
     sink(target, name.as_ptr(), name.len());
 }
 
-/// The native `ReadByte`, `ReadUint16` and `ReadUint32` facades, by `size` (1, 2, or 4
-/// otherwise): 1 with the value in `value`, or 0 where the original throws.
+/// The native `ReadByte` facade: 1 with the value in `value`, or 0 where the original throws.
 ///
 /// # Safety
 /// `ls` is the live state of the running load and `value` is writable.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_read(
+pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
     ls: *mut LoadgameState,
-    size: u8,
+    value: *mut u8,
+) -> u8 {
+    match State(ls).read_byte() {
+        Ok(read) => {
+            // SAFETY: The caller's contract.
+            unsafe { value.write(read) };
+            1
+        }
+        Err(Threw) => 0,
+    }
+}
+
+/// The native `ReadUint16` facade: 1 with the value in `value`, or 0 where the original throws.
+///
+/// # Safety
+/// `ls` is the live state of the running load and `value` is writable.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_oldloader_read_uint16(
+    ls: *mut LoadgameState,
+    value: *mut u16,
+) -> u8 {
+    match read_uint16(State(ls)) {
+        Ok(read) => {
+            // SAFETY: The caller's contract.
+            unsafe { value.write(read) };
+            1
+        }
+        Err(Threw) => 0,
+    }
+}
+
+/// The native `ReadUint32` facade: 1 with the value in `value`, or 0 where the original throws.
+///
+/// # Safety
+/// `ls` is the live state of the running load and `value` is writable.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_oldloader_read_uint32(
+    ls: *mut LoadgameState,
     value: *mut u32,
 ) -> u8 {
-    let ls = State(ls);
-    let read = match size {
-        1 => ls.read_byte().map(u32::from),
-        2 => read_uint16(ls).map(u32::from),
-        _ => read_uint32(ls),
-    };
-    match read {
+    match read_uint32(State(ls)) {
         Ok(read) => {
             // SAFETY: The caller's contract.
             unsafe { value.write(read) };

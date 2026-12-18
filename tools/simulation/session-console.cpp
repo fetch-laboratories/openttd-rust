@@ -362,9 +362,10 @@ static bool SessionScenario(std::span<std::string_view> args)
 	SessionCheck("oldloader-tto", SafeLoad(tto, SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
 	fmt::print(stderr, "SESSION title oldloader-tto {}\n", GetOldSaveGameName(tto));
 	SessionSave(folder, "oldloader-tto");
-	/* The loaded TTO world runs: a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
+	/* The loaded TTO world runs once the console unpauses it: no other pause cause holds it, and a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
 	const TimerGameEconomy::Date tto_date = TimerGameEconomy::date;
-	_pause_mode = {};
+	IConsoleCmdExec("unpause");
+	SessionCheck("oldloader-tto-unpaused", _pause_mode.None());
 	for (int i = 0; i < Ticks::DAY_TICKS; i++) StateGameLoop();
 	SessionCheck("oldloader-tto-runs", TimerGameEconomy::date > tto_date);
 	SessionObserve("oldloader-tto-ticked");
