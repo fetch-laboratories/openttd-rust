@@ -563,10 +563,10 @@
    "tools/simulation/station-resolver-console.hpp": 51,
    "tools/simulation/station-spec-fixture.hpp": 58
   },
-  "reason": "#1227 PR 2: the consoles compile against the reference and the candidate, whose station and road-stop specs differ in storage; one header names both roles' spec defaults, sprite-group operations and layout lookups (as house-spec-fixture.hpp does for houses). The definitions fixture observes the original layout of property 09, a copied layout with registers, the waypoint's custom layout and the file badges, which no existing fixture observed; the ABI probe checks the sprite records and the std::span word order the Rust layout of DrawTileSpriteSpan relies on.",
+  "reason": "#1227 PR 2: the consoles compile against the reference and the candidate, whose station and road-stop specs differ in storage; one header names both roles' spec defaults, sprite-group operations and layout lookups (as house-spec-fixture.hpp does for houses). The definitions fixture observes the original layout of property 09, a copied layout with registers, the waypoint's custom layout, the file badges, and the custom sequence both drawing consumers draw through the layout's span, which no existing fixture observed; the ABI probe checks the sprite records and the std::span word order the Rust layout of DrawTileSpriteSpan relies on.",
   "existing_alternatives": "Per-console #ifdef blocks would repeat the same shims in four files.",
   "retiring_owner": "#736",
-  "retirement_condition": "Retires with the native consoles (#736, phase 5)."
+  "retirement_condition": "The console and fixture lines retire with the native consoles (#736, phase 5). The sprite ABI probe (tools/migration/windows-abi/sprite.inc) retires when the drawing code that reads DrawTileSpriteSpan, DrawCommonTileSeq and its callers, moves to Rust (#1043): no C++ then reads the span's words."
  },
  {
   "kind": "suppression",

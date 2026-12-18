@@ -517,12 +517,12 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	}
 	StationNeed(occupied == 7, __LINE__);
 	/* Both drawing consumers draw the rail spec's custom layout 0: its ground and its one-sprite sequence, through a
-	 * span over the layout's own storage. The map draws tile (2, 2), of gfx 0; the GUI tile 2 is past the spec's two
+	 * span over the layout's own storage. The map draws the station's first rail tile, of gfx 0; the GUI tile 2 is past the spec's two
 	 * layouts, so it takes the layout of its axis. */
 	{
 		const NewGRFSpriteLayout &custom = rail->renderdata[0];
 		const DrawTileSeqStruct *stored = std::to_address(custom.seq.begin());
-		const TileIndex drawn = origin + TileDiffXY(2, 2);
+		const TileIndex drawn = station->train_station.tile;
 		StationNeed(GetStationIndex(drawn) == station->index && GetStationGfx(drawn) == 0 && station->speclist[GetCustomStationSpecIndex(drawn)].spec == rail, __LINE__);
 		std::vector<std::string> draws;
 		_definition_spans.clear();
