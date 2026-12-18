@@ -767,6 +767,37 @@ impl<'a> GRFFileRef<'a> {
     const fn record(self) -> *mut GRFFile {
         self.grffile.as_ptr()
     }
+
+    /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
+    pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
+        self.edit_language_map(langid, |map| map.plural_form = plural_form);
+    }
+
+    /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
+    pub(crate) fn language_map_gender_map_push_back(
+        self,
+        langid: u8,
+        newgrf_id: u8,
+        openttd_id: u8,
+    ) {
+        self.edit_language_map(langid, |map| {
+            map.gender_map
+                .push(crate::newgrf_text_type::LanguageMapping {
+                    newgrf_id,
+                    openttd_id,
+                });
+        });
+    }
+
+    /// `GRFFile::language_map[langid].case_map.push_back(map)`.
+    pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
+        self.edit_language_map(langid, |map| {
+            map.case_map.push(crate::newgrf_text_type::LanguageMapping {
+                newgrf_id,
+                openttd_id,
+            });
+        });
+    }
 }
 
 #[expect(
@@ -887,12 +918,17 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::canal_local_properties[id].callback_mask`.
     pub(crate) fn canal_local_properties_callback_mask(self, id: usize) -> CanalCallbackMasks {
-        member!(self, canal_local_properties)[id].callback_mask
+        // SAFETY: The record is live for the handle's interval (the type's contract); the load
+        // forms no reference.
+        unsafe {
+            std::ptr::addr_of!((*self.record()).canal_local_properties[id].callback_mask).read()
+        }
     }
 
     /// `GRFFile::canal_local_properties[id].flags`.
     pub(crate) fn canal_local_properties_flags(self, id: usize) -> u8 {
-        member!(self, canal_local_properties)[id].flags
+        // SAFETY: As `canal_local_properties_callback_mask`.
+        unsafe { std::ptr::addr_of!((*self.record()).canal_local_properties[id].flags).read() }
     }
 
     /// `GRFFile::price_base_multipliers[price]`.
@@ -922,37 +958,6 @@ impl<'a> GRFFileRef<'a> {
             }
         };
         edit(&mut map[at].second);
-    }
-
-    /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
-    pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
-        self.edit_language_map(langid, |map| map.plural_form = plural_form);
-    }
-
-    /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
-    pub(crate) fn language_map_gender_map_push_back(
-        self,
-        langid: u8,
-        newgrf_id: u8,
-        openttd_id: u8,
-    ) {
-        self.edit_language_map(langid, |map| {
-            map.gender_map
-                .push(crate::newgrf_text_type::LanguageMapping {
-                    newgrf_id,
-                    openttd_id,
-                });
-        });
-    }
-
-    /// `GRFFile::language_map[langid].case_map.push_back(map)`.
-    pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
-        self.edit_language_map(langid, |map| {
-            map.case_map.push(crate::newgrf_text_type::LanguageMapping {
-                newgrf_id,
-                openttd_id,
-            });
-        });
     }
 
     /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
@@ -1408,11 +1413,12 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
         else {
             continue;
         };
-        let Some(dest) = (0..num_grfs).find(|&dest| at(dest).grfid() == override_grfid) else {
+        let Some(dest) = (0..grf_files_size()).find(|&dest| file(dest).grfid() == override_grfid)
+        else {
             continue;
         };
         let slot = i.cast_unsigned() as usize;
-        grf_overrides[slot] = dest;
+        grf_overrides[slot] = distance_as_int(dest);
         native_assert!(grf_overrides[slot] >= 0);
     }
     let target = |i: i32| grf_overrides[i.cast_unsigned() as usize];
@@ -1514,6 +1520,16 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
 )]
 fn num_grfs() -> i32 {
     (grf_files_size() as u32).cast_signed()
+}
+
+/// `FinalisePriceBaseMultipliers`' `static_cast<int>(std::ranges::distance(std::begin(_grf_files), dest))`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`static_cast<int>(std::ranges::distance(std::begin(_grf_files), dest))` (newgrf.cpp FinalisePriceBaseMultipliers)"
+)]
+fn distance_as_int(distance: usize) -> i32 {
+    distance as i32
 }
 
 /// `PR_BEGIN` to `PR_END`, in order.

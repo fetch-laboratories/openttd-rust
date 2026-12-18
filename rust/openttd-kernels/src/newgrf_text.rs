@@ -64,27 +64,63 @@ fn get_language_map(grfid: u32, language_id: u8) -> Option<LanguageMapRef> {
 #[derive(Clone, Copy)]
 struct LanguageMapRef(std::ptr::NonNull<LanguageMap>);
 
+impl LanguageMapRef {
+    /// `LanguageMap::GetMapping`: get the mapping from the `NewGRF` supplied ID to `OpenTTD`'s
+    /// internal ID. `gender` says whether to map genders or cases. Returns the, to `OpenTTD`'s
+    /// internal ID, mapped index, or -1 if there is no mapping.
+    fn get_mapping(self, newgrf_id: i32, gender: bool) -> i32 {
+        self.with_map(gender, |map| {
+            for m in map {
+                if i32::from(m.newgrf_id) == newgrf_id {
+                    return i32::from(m.openttd_id);
+                }
+            }
+            -1
+        })
+    }
+
+    /// `LanguageMap::GetReverseMapping`: get the mapping from `OpenTTD`'s internal ID to the
+    /// `NewGRF` supplied ID. `gender` says whether to map genders or cases. Returns the, to
+    /// the `NewGRF` supplied ID, mapped index, or -1 if there is no mapping.
+    fn get_reverse_mapping(self, openttd_id: i32, gender: bool) -> i32 {
+        self.with_map(gender, |map| {
+            for m in map {
+                if i32::from(m.openttd_id) == openttd_id {
+                    return i32::from(m.newgrf_id);
+                }
+            }
+            -1
+        })
+    }
+}
+
 #[expect(
     unsafe_code,
-    reason = "reads of a live file's language map, each borrowing it for one call"
+    reason = "a member of a live file's language map, loaded or borrowed in place"
 )]
 impl LanguageMapRef {
-    /// `LanguageMap::GetMapping`.
-    fn get_mapping(self, newgrf_id: i32, gender: bool) -> i32 {
-        // SAFETY: The type's contract; the borrow ends with the lookup, which makes no call.
-        unsafe { self.0.as_ref() }.get_mapping(newgrf_id, gender)
+    /// `lookup` over `gender ? this->gender_map : this->case_map`, borrowed for the lookup,
+    /// which makes no call.
+    fn with_map<R>(
+        self,
+        gender: bool,
+        lookup: impl FnOnce(&[crate::newgrf_text_type::LanguageMapping]) -> R,
+    ) -> R {
+        let lm = self.0.as_ptr();
+        // SAFETY: The type's contract; the borrow of the one vector ends with `lookup`.
+        let map = unsafe {
+            if gender {
+                &*std::ptr::addr_of!((*lm).gender_map)
+            } else {
+                &*std::ptr::addr_of!((*lm).case_map)
+            }
+        };
+        lookup(map.as_slice())
     }
 
-    /// `LanguageMap::GetReverseMapping`.
-    fn get_reverse_mapping(self, openttd_id: i32, gender: bool) -> i32 {
-        // SAFETY: As `get_mapping`.
-        unsafe { self.0.as_ref() }.get_reverse_mapping(openttd_id, gender)
-    }
-
-    /// `LanguageMap::plural_form`.
+    /// `LanguageMap::plural_form`; one field-sized load.
     fn plural_form(self) -> i32 {
-        // SAFETY: As `get_mapping`.
-        unsafe { self.0.as_ref() }.plural_form
+        crate::raw_field::read_field!(self.0.as_ptr(), plural_form)
     }
 }
 
