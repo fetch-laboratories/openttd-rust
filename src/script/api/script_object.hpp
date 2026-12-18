@@ -21,6 +21,7 @@
 #include "../script_suspend.hpp"
 #include "../squirrel.hpp"
 #include "../../rust/script_host_ffi.h"
+#include "abi-record-script_object.h"
 
 #include <utility>
 
@@ -172,6 +173,41 @@ protected:
 
 	template <Commands Tcmd>
 	using Command = ScriptDoCommandHelper<Tcmd, typename ::CommandTraits<Tcmd>::ProcType>;
+
+public:
+	/**
+	 * Execute the command a wrapper's Rust body planned: decode the packed arguments as
+	 * the network does, and call Command<Tcmd>::Do with them, with the callback when the
+	 * plan uses it.
+	 * @tparam Tcmd The command the wrapper names.
+	 * @param callback The wrapper's callback, or nullptr.
+	 * @param plan The arguments the Rust body wrote.
+	 * @return The result of Do.
+	 */
+	template <Commands Tcmd>
+	static bool DoPlanned(Script_SuspendCallbackProc *callback, const OpenTTDScriptCommandPlan &plan)
+	{
+		auto args = EndianBufferReader::ToValue<typename ::CommandTraits<Tcmd>::Args>(std::span<const uint8_t>(plan.args, plan.size));
+		return std::apply([&](const auto &... values) { return Command<Tcmd>::Do(plan.use_callback ? callback : nullptr, values...); }, args);
+	}
+
+	/**
+	 * Run a wrapper's Rust body over its inputs, and the command it planned only when it
+	 * returned 1. On a refusal the body has set the error, and Do is not entered.
+	 * @tparam Tcmd The command the wrapper names.
+	 * @param callback The wrapper's callback, or nullptr.
+	 * @param body The wrapper's Rust body.
+	 * @param inputs The wrapper's arguments, as their base integers.
+	 * @return The result of Do, or false when the body refused.
+	 */
+	template <Commands Tcmd, typename... Tinputs>
+	static bool DoPlanned(Script_SuspendCallbackProc *callback, uint8_t (OPENTTD_RUST_CALL *body)(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, Tinputs...), std::type_identity_t<Tinputs>... inputs)
+	{
+		OpenTTDScriptCommandPlan plan{};
+		return body(&plan, &GetRustScriptHostServices(), inputs...) != 0 && DoPlanned<Tcmd>(callback, plan);
+	}
+
+protected:
 
 	/**
 	 * Store the latest command executed by the script.
