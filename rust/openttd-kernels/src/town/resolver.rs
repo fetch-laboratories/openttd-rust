@@ -1532,7 +1532,7 @@ mod tests {
     use crate::newgrf_spritegroup::set_register;
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::newgrf_storage::{PersistentStorageArray, openttd_rust_storage256_get};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1542,7 +1542,6 @@ mod tests {
             const { RefCell::new(Vec::new()) };
         /// The value at position 0 of each storage when it was appended.
         static PUSHED_VALUES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
-        static FILE_READS: Cell<usize> = const { Cell::new(0) };
     }
     extern "C" fn storage_count(_: *mut crate::town_type::TownHandle) -> usize {
         PSA_LIST.with(|l| l.borrow().len())
@@ -1565,12 +1564,6 @@ mod tests {
             v.borrow_mut().push(value);
         });
         PSA_LIST.with(|l| l.borrow_mut().push(array));
-    }
-    #[allow(unsafe_code, reason = "a load of the test's live file")]
-    extern "C" fn grf_file_id(grffile: *const c_void) -> u32 {
-        FILE_READS.set(FILE_READS.get() + 1);
-        // SAFETY: each file is the test's live `u32` GRFID.
-        unsafe { grffile.cast::<u32>().read() }
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -1595,10 +1588,7 @@ mod tests {
         if crate::services_assert::isolate_test_check(NAME, record_assertion) {
             return;
         }
-        let shared = Box::leak(Box::new(crate::services::Services {
-            grf_file_id,
-            ..crate::test_tables::SHARED
-        }));
+        let shared = Box::leak(Box::new(crate::test_tables::SHARED));
         let commands = Box::leak(Box::new(crate::town::commands::CommandServices {
             storage_count,
             psa_list,
@@ -1615,7 +1605,11 @@ mod tests {
         // SAFETY: a live owner.
         unsafe { (*owner).simulation.xy = 0x0304 };
         let (own, other) = (0x3931_2345_u32, 0x3935_4321_u32);
-        let own_file: *const c_void = (&raw const own).cast();
+        let own_record = crate::newgrf::GRFFile {
+            grfid: own,
+            ..crate::newgrf::GRFFile::new()
+        };
+        let own_file: *const c_void = (&raw const own_record).cast();
         let no_file: *const c_void = ptr::null();
         let scope = |readonly| TownScope {
             town: ptr::dangling_mut(),
@@ -1656,9 +1650,9 @@ mod tests {
 
         set_register(0x100, -1);
         store(&own_file, true, 0, 7);
-        assert_eq!(FILE_READS.get(), 0);
+        assert_eq!(count(), 0);
         store(&no_file, false, 0, 7);
-        assert_eq!(FILE_READS.get(), 0);
+        assert_eq!(count(), 0);
         set_register(0x100, other.cast_signed());
         store(&own_file, false, 0, 7);
         assert_eq!(count(), 0);

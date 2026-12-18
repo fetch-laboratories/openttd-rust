@@ -20,47 +20,27 @@ use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
 use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
-use std::ptr::NonNull;
 #[cfg(test)]
 pub(crate) use translation::tests::services as test_services;
 pub(crate) use translation::translate_ttdpatch_codes;
 
-/// The text table's leaves: the members of a file's `LanguageMap`, the current language pack's
-/// counts and the unported mapping of original string IDs.
+/// The text table's leaves: the current language pack's counts.
 #[repr(C)]
 pub struct Services {
-    /// `LanguageMap::GetLanguageMap(grfid, language_id)`; null where the file has no mapping.
-    get_language_map: extern "C" fn(u32, u8) -> *const LanguageMap,
-    /// `LanguageMap::GetMapping(newgrf_id, gender)` of a non-null map.
-    get_mapping: extern "C" fn(*const LanguageMap, i32, bool) -> i32,
-    /// `LanguageMap::GetReverseMapping(openttd_id, gender)` of a non-null map.
-    get_reverse_mapping: extern "C" fn(*const LanguageMap, i32, bool) -> i32,
     /// `_current_language->num_cases`.
     num_cases: extern "C" fn() -> u8,
     /// `_current_language->num_genders`.
     num_genders: extern "C" fn() -> u8,
-    /// `LanguageMap::plural_form` of a non-null map.
-    plural_form: extern "C" fn(*const LanguageMap) -> i32,
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGrfTextServices" ["grf_loading"] => Services {
-        get_language_map,
-        get_mapping,
-        get_reverse_mapping,
         num_cases,
         num_genders,
-        plural_form,
     };
 }
 
 impl Services {
-    /// `LanguageMap::GetLanguageMap(grfid, language_id)`.
-    fn get_language_map(&self, grfid: u32, language_id: u8) -> Option<LanguageMapRef<'_>> {
-        NonNull::new((self.get_language_map)(grfid, language_id).cast_mut())
-            .map(|lm| LanguageMapRef { s: self, lm })
-    }
-
     /// `_current_language->num_cases`.
     fn num_cases(&self) -> u8 {
         (self.num_cases)()
@@ -72,28 +52,16 @@ impl Services {
     }
 }
 
-/// A file's `LanguageMap`, which `LanguageMap::GetLanguageMap` returned non-null.
-#[derive(Clone, Copy)]
-struct LanguageMapRef<'a> {
-    s: &'a Services,
-    lm: NonNull<LanguageMap>,
-}
-
-impl LanguageMapRef<'_> {
-    /// `LanguageMap::GetMapping`.
-    fn get_mapping(self, newgrf_id: i32, gender: bool) -> i32 {
-        (self.s.get_mapping)(self.lm.as_ptr(), newgrf_id, gender)
-    }
-
-    /// `LanguageMap::GetReverseMapping`.
-    fn get_reverse_mapping(self, openttd_id: i32, gender: bool) -> i32 {
-        (self.s.get_reverse_mapping)(self.lm.as_ptr(), openttd_id, gender)
-    }
-
-    /// `LanguageMap::plural_form`.
-    fn plural_form(self) -> i32 {
-        (self.s.plural_form)(self.lm.as_ptr())
-    }
+/// `LanguageMap::GetLanguageMap(grfid, language_id)`, borrowed for one translation: the
+/// translator neither loads nor changes a file.
+#[allow(
+    unsafe_code,
+    reason = "a live file's language map, which no translation changes"
+)]
+fn get_language_map<'a>(grfid: u32, language_id: u8) -> Option<&'a LanguageMap> {
+    // SAFETY: A non-null map is live until the loader next changes its file, which no
+    // translation does.
+    unsafe { crate::newgrf::get_language_map(grfid, language_id).as_ref() }
 }
 
 /// `GRFBaseLanguages`: explains the newgrf shift bit positioning. The grf base will not be

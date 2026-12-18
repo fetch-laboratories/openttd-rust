@@ -558,12 +558,8 @@ publisher!(
 /// be set at any time in the GRF file, so we can only add an airport spec to the airport array
 /// after the file has finished loading.
 pub unsafe fn finalise_airports_array(s: &Services) {
-    let mut index = 0;
-    loop {
-        let file = (s.shared().grf_file_at_or_null)(index);
-        if file.is_null() {
-            break;
-        }
+    for index in 0..crate::newgrf::grf_files_size() {
+        let file = crate::newgrf::grf_file_at(index);
         // SAFETY: A loaded file is live while the loader runs.
         let grffile = unsafe { GRFFileRef::of(s.shared(), file.cast()) };
         for id in 0..grffile.airportspec_size() {
@@ -587,7 +583,6 @@ pub unsafe fn finalise_airports_array(s: &Services) {
         grffile.airportspec_shrink_to_fit();
         grffile.airtspec_clear();
         grffile.airtspec_shrink_to_fit();
-        index += 1;
     }
 }
 /// `BindAirportSpecs`: tie all airportspecs to their class.

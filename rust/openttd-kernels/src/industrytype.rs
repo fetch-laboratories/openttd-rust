@@ -103,10 +103,6 @@ impl<T> NativeVec<T> {
     pub(crate) fn reserve(&mut self, capacity: usize) {
         self.edit(|vec| vec.reserve(capacity.saturating_sub(vec.len())));
     }
-    /// `std::vector::capacity()`.
-    pub(crate) const fn capacity(&self) -> usize {
-        self.capacity
-    }
     /// `std::vector::clear()`, which keeps the storage.
     pub(crate) fn clear(&mut self) {
         self.edit(Vec::clear);

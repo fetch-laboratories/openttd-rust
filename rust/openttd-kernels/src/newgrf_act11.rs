@@ -34,7 +34,7 @@ fn import_grf_sound(s: &Services, sound: SoundEntryRef<'_>, index: usize) {
     let sound_id = SoundID::from_base((s.read_word)(cur_file));
 
     // SAFETY: As above.
-    let file = unsafe { GRFFileRef::new(s.shared(), (s.engine().get_file_by_grfid)(grfid)) };
+    let file = unsafe { GRFFileRef::new(s.shared(), crate::newgrf::get_file_by_grfid(grfid)) };
     let Some(file) = file.filter(|file| file.sound_offset() != 0) else {
         grf_msg!(1, "ImportGRFSound: Source file not available");
         return;

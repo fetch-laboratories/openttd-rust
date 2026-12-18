@@ -264,10 +264,6 @@ pub struct Services {
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
     /// parsed.
     pub parse_company_manager_face: extern "C" fn(*mut OpenTTDCompany) -> bool,
-    /// `_price_base_specs[price].category`.
-    pub price_base_category: extern "C" fn(Price) -> PriceCategory,
-    /// `_price_base_specs[price].start_price`.
-    pub price_base_start_price: extern "C" fn(Price) -> i64,
     /// `c->freegroups.ReleaseID(number)`.
     pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
@@ -3133,11 +3129,12 @@ pub(crate) fn recompute_prices(s: &Services) {
 
     // Setup price bases
     for i in Price::range(Price::PR_BEGIN, Price::PR_END) {
-        let mut price = (s.price_base_start_price)(i);
+        let spec = &crate::table::pricebase::PRICE_BASE_SPECS[usize::from(i.to_underlying())];
+        let mut price = spec.start_price;
 
         // Apply difficulty settings
         let mut r#mod = 1_u32;
-        match (s.price_base_category)(i) {
+        match spec.category {
             PriceCategory::PCAT_RUNNING => {
                 r#mod = u32::from(unsafe { settings.vehicle_costs.read() });
             }
@@ -3182,7 +3179,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         // changed or not and based on that cause an error. When the price is zero that fails
         // even when things are done.
         if price == 0 {
-            price = crate::math::clamp((s.price_base_start_price)(i), -1, 1);
+            price = crate::math::clamp(spec.start_price, -1, 1);
             // No base price should be zero, but be sure.
             native_assert!(price != 0);
         }
@@ -4042,8 +4039,6 @@ crate::abi::layouts! {
         next_story_page,
         next_waypoint,
         parse_company_manager_face,
-        price_base_category,
-        price_base_start_price,
         release_free_group,
         send_company_manager_face,
         set_avail_railtypes,

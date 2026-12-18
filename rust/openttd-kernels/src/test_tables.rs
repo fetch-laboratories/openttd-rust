@@ -992,8 +992,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     next_story_page: unreachable1,
     next_waypoint: unreachable1,
     parse_company_manager_face: unreachable1,
-    price_base_category: unreachable1,
-    price_base_start_price: unreachable1,
     release_free_group: unreachable2,
     send_company_manager_face: unreachable1,
     set_avail_railtypes: unreachable2,

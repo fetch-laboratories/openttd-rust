@@ -11,7 +11,8 @@ use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::{Labels, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
-use crate::economy_type::{INVALID_PRICE_MODIFIER, Price};
+use crate::debug::{Bytes, debug};
+use crate::economy_type::{INVALID_PRICE_MODIFIER, Price, PriceCategory};
 use crate::game_state::GameState;
 use crate::house::HouseSpec;
 use crate::industrytype::NativeVec;
@@ -264,14 +265,14 @@ impl GrfSpecFeatures {
 }
 impl std::ops::BitOr for GrfSpecFeatures {
     type Output = Self;
-    fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
     }
 }
 impl std::ops::BitAnd for GrfSpecFeatures {
     type Output = Self;
-    fn bitand(self, other: Self) -> Self {
-        Self(self.0 & other.0)
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
     }
 }
 
@@ -324,17 +325,29 @@ crate::abi::shared_records! {
     /// `*_spec_new` and `*_spec_delete`; the record has no `Drop` of its own, so the owner
     /// of a vector of files deletes their specs before it drops them ([`grf_files_clear`]).
     "GRFFile" ["newgrf_file"] => pub struct GRFFile {
+        /// The file's name, as its config names it.
         pub filename: NativeVec<u8> => "RustVector<uint8_t>",
+        /// The file's GRF ID.
         pub grfid: u32,
+        /// The file's GRF version.
         pub grf_version: u8,
+        /// The first sound ID of the file's sounds.
         pub sound_offset: u32 => "uint",
+        /// The number of the file's sounds.
         pub num_sounds: u16,
+        /// The file's station specs, by local ID.
         pub stations: NativeVec<*mut RailSpec> => "RustVector<StationSpec *>",
+        /// The file's house specs, by local ID.
         pub housespec: NativeVec<*mut HouseSpec> => "RustVector<HouseSpec *>",
+        /// The file's object specs, by local ID.
         pub objectspec: NativeVec<*mut ObjectSpec> => "RustVector<ObjectSpec *>",
+        /// The file's airport specs, by local ID.
         pub airportspec: NativeVec<*mut AirportSpec> => "RustVector<AirportSpec *>",
+        /// The file's airport tile specs, by local ID.
         pub airtspec: NativeVec<*mut AirportTileSpec> => "RustVector<AirportTileSpec *>",
+        /// The file's road stop specs, by local ID.
         pub roadstops: NativeVec<*mut RoadSpec> => "RustVector<RoadStopSpec *>",
+        /// The file's parameters.
         pub param: NativeVec<u32> => "RustVector<uint32_t>",
         /// Cargo translation table (local ID -> label)
         pub cargo_list: NativeVec<CargoLabel> => "RustVector<CargoLabel>",
@@ -342,15 +355,19 @@ crate::abi::shared_records! {
         pub cargo_map: [u8; NUM_CARGO] => "std::array<uint8_t, NUM_CARGO>",
         /// Badge translation table (local index -> global index)
         pub badge_list: NativeVec<BadgeID> => "RustVector<BadgeID>",
+        /// Badge translation table (local ID -> global index), sorted by local ID
         pub badge_map: NativeVec<BadgeMapping> => "RustVector<GRFFileBadgeMapping>",
         /// Railtype translation table
         pub railtype_list: NativeVec<RailTypeLabel> => "RustVector<RailTypeLabel>",
+        /// Inverse railtype translation table
         pub railtype_map: [RailType; RAILTYPE_END] => "std::array<RailType, RAILTYPE_END>",
         /// Roadtype translation table (road)
         pub roadtype_list: NativeVec<RoadTypeLabel> => "RustVector<RoadTypeLabel>",
+        /// Inverse roadtype translation table (road)
         pub roadtype_map: [RoadType; ROADTYPE_END] => "std::array<RoadType, ROADTYPE_END>",
         /// Roadtype translation table (tram)
         pub tramtype_list: NativeVec<RoadTypeLabel> => "RustVector<RoadTypeLabel>",
+        /// Inverse roadtype translation table (tram)
         pub tramtype_map: [RoadType; ROADTYPE_END] => "std::array<RoadType, ROADTYPE_END>",
         /// Canal properties as set by this `NewGRF`
         pub canal_local_properties: [CanalProperties; NUM_CANAL_FEATURES] => "std::array<CanalProperties, CF_END>",
@@ -369,7 +386,9 @@ crate::abi::shared_records! {
     }
     /// `GetAllGRFFiles()`'s `std::span<const GRFFile>`: the files and their number.
     "OpenTTDGRFFiles" ["newgrf_file"] => pub struct GRFFiles {
+        /// The first file.
         pub data: *const GRFFile => "const GRFFile *",
+        /// The number of files.
         pub size: usize,
     }
     /// `GRFLoadedFeatures`.
@@ -507,6 +526,29 @@ pub(crate) fn get_file_by_grfid(grfid: u32) -> *mut GRFFile {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_file_by_grfid(grfid: u32) -> *mut GRFFile {
     get_file_by_grfid(grfid)
+}
+
+/// `LanguageMap::GetLanguageMap`: get the language map associated with a given `NewGRF` and
+/// language, or null. The map is live until the loader next resets or adds to its file's
+/// `language_map`.
+#[allow(
+    unsafe_code,
+    reason = "a borrow of a live file's language map for one lookup"
+)]
+pub(crate) fn get_language_map(grfid: u32, language_id: u8) -> *const LanguageMap {
+    // LanguageID "MAX_LANG", i.e. 7F is any. This language can't have a gender/case mapping,
+    // but has to be handled gracefully.
+    let grffile = get_file_by_grfid(grfid);
+    if grffile.is_null() {
+        return std::ptr::null();
+    }
+
+    // SAFETY: The file is live, and the borrow ends with the lookup, which makes no call.
+    let map = unsafe { &*std::ptr::addr_of!((*grffile).language_map) };
+    map.binary_search_by_key(&language_id, |entry| entry.first)
+        .map_or(std::ptr::null(), |found| {
+            std::ptr::from_ref(&map[found].second)
+        })
 }
 
 /// `GetFileByFilename`: obtain a `NewGRF` file by its filename, or null.
@@ -845,14 +887,14 @@ impl<'a> GRFFileRef<'a> {
         member!(self, canal_local_properties)[id]
     }
 
-    /// `GRFFile::price_base_multipliers[id]`.
-    pub(crate) fn price_base_multipliers(self, id: usize) -> i8 {
-        member!(self, price_base_multipliers)[id]
+    /// `GRFFile::price_base_multipliers[price]`.
+    pub(crate) fn price_base_multipliers(self, price: Price) -> i8 {
+        member!(self, price_base_multipliers)[usize::from(price.to_underlying())]
     }
 
-    /// Store `GRFFile::price_base_multipliers[id]`.
-    pub(crate) fn set_price_base_multipliers(self, id: usize, multiplier: i8) {
-        member_mut!(self, price_base_multipliers)[id] = multiplier;
+    /// Store `GRFFile::price_base_multipliers[price]`.
+    pub(crate) fn set_price_base_multipliers(self, price: Price, multiplier: i8) {
+        member_mut!(self, price_base_multipliers)[usize::from(price.to_underlying())] = multiplier;
     }
 
     /// Edit `GRFFile::language_map[langid]`, which value-initialises a missing entry.
@@ -903,15 +945,6 @@ impl<'a> GRFFileRef<'a> {
                 openttd_id,
             });
         });
-    }
-
-    /// `GRFFile::language_map.find(langid)`: the file's map of the language, if any, live
-    /// until the loader's next reset.
-    pub(crate) fn language_map_find(self, langid: u8) -> Option<NonNull<LanguageMap>> {
-        let map = member_mut!(self, language_map);
-        map.binary_search_by_key(&langid, |entry| entry.first)
-            .ok()
-            .map(|found| NonNull::from(&mut map[found].second))
     }
 
     /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
@@ -1153,6 +1186,21 @@ impl<'a> GRFFileRef<'a> {
 macro_rules! spec_vector {
     ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
      $shrink:ident, $replace:ident, $delete:ident) => {
+        spec_vector!($field, $spec, $name, $size, $resize, $get, $clear, $replace, $delete);
+
+        #[allow(
+            unsafe_code,
+            reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
+        )]
+        impl GRFFileRef<'_> {
+            #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
+            pub(crate) fn $shrink(self) {
+                member_mut!(self, $field).shrink_to_fit();
+            }
+        }
+    };
+    ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
+     $replace:ident, $delete:ident) => {
         #[allow(
             unsafe_code,
             reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
@@ -1190,11 +1238,6 @@ macro_rules! spec_vector {
                     }
                 }
                 member_mut!(self, $field).clear();
-            }
-
-            #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
-            pub(crate) fn $shrink(self) {
-                member_mut!(self, $field).shrink_to_fit();
             }
 
             #[doc = concat!("`GRFFile::", stringify!($field), "[id] = std::unique_ptr<", $name, ">(spec)`: store the new spec, then delete the old one, in `std::unique_ptr`'s assignment order.")]
@@ -1265,7 +1308,6 @@ spec_vector!(
     roadstops_resize,
     roadstops_get,
     roadstops_clear,
-    roadstops_shrink_to_fit,
     roadstops_replace,
     road_stop_spec_delete
 );
@@ -1277,7 +1319,6 @@ spec_vector!(
     stations_resize,
     stations_get,
     stations_clear,
-    stations_shrink_to_fit,
     stations_replace,
     station_spec_delete
 );
@@ -1328,6 +1369,202 @@ impl GRFFileRef<'_> {
     /// local ID `id`, and return it.
     pub(crate) fn stations_make_unique(self, id: usize) -> *mut RailSpec {
         self.stations_replace(id, (self.shared.station_spec_new)())
+    }
+}
+
+/// `PriceBaseSpec`: describes properties of price bases.
+#[derive(Clone, Copy)]
+pub(crate) struct PriceBaseSpec {
+    /// Default value at game start, before adding multipliers.
+    pub(crate) start_price: i64,
+    /// Price is affected by certain difficulty settings.
+    pub(crate) category: PriceCategory,
+    /// GRF Feature that decides whether price multipliers apply locally or globally, `GSF_END`
+    /// if none.
+    pub(crate) grf_feature: GrfSpecFeature,
+    /// Fallback price multiplier for new prices but old grfs.
+    pub(crate) fallback_price: Price,
+}
+
+/// `FinalisePriceBaseMultipliers`: decide whether price base multipliers of grfs shall apply
+/// globally or only to the grf specifying them.
+///
+/// Source and target of an override may be one file (the third pass), so each member is
+/// loaded or stored through a handle and never borrowed across two of them.
+#[allow(unsafe_code, reason = "the handles of the loaded files")]
+pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
+    // SAFETY: Every index below `grf_files_size()` is a live file, and the loader adds or
+    // removes none while this runs.
+    let file = |index: usize| unsafe { GRFFileRef::of(shared, grf_file_at(index)) };
+    let num_grfs = grf_files_size();
+
+    // Evaluate grf overrides
+    let grf_overrides: Vec<Option<usize>> = (0..num_grfs)
+        .map(|i| {
+            let override_grfid = crate::engine_loading::find_grf_id_override(file(i).grfid())?;
+            (0..num_grfs).find(|&dest| file(dest).grfid() == override_grfid)
+        })
+        .collect();
+
+    // Override features and price base multipliers of earlier loaded grfs
+    for (i, &target) in grf_overrides.iter().enumerate() {
+        let Some(target) = target else { continue };
+        if target >= i {
+            continue;
+        }
+        let (source, dest) = (file(i), file(target));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            // No price defined -> nothing to do
+            if !features.test(price_base_spec(p).grf_feature)
+                || source.price_base_multipliers(p) == INVALID_PRICE_MODIFIER
+            {
+                continue;
+            }
+            debug!(
+                grf,
+                3,
+                "'{}' overrides price base multiplier {} of '{}'",
+                Bytes(source.filename()),
+                p.to_underlying(),
+                Bytes(dest.filename())
+            );
+            dest.set_price_base_multipliers(p, source.price_base_multipliers(p));
+        }
+    }
+
+    // Propagate features and price base multipliers of afterwards loaded grfs, if none is
+    // present yet
+    for (i, &target) in grf_overrides.iter().enumerate().rev() {
+        let Some(target) = target else { continue };
+        if target <= i {
+            continue;
+        }
+        let (source, dest) = (file(i), file(target));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            // Already a price defined -> nothing to do
+            if !features.test(price_base_spec(p).grf_feature)
+                || dest.price_base_multipliers(p) != INVALID_PRICE_MODIFIER
+            {
+                continue;
+            }
+            debug!(
+                grf,
+                3,
+                "Price base multiplier {} from '{}' propagated to '{}'",
+                p.to_underlying(),
+                Bytes(source.filename()),
+                Bytes(dest.filename())
+            );
+            dest.set_price_base_multipliers(p, source.price_base_multipliers(p));
+        }
+    }
+
+    // The 'master grf' now have the correct multipliers. Assign them to the 'addon grfs' to
+    // make everything consistent.
+    for (i, &target) in grf_overrides.iter().enumerate() {
+        let Some(target) = target else { continue };
+        let (source, dest) = (file(i), file(target));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            if !features.test(price_base_spec(p).grf_feature) {
+                continue;
+            }
+            if source.price_base_multipliers(p) != dest.price_base_multipliers(p) {
+                debug!(
+                    grf,
+                    3,
+                    "Price base multiplier {} from '{}' propagated to '{}'",
+                    p.to_underlying(),
+                    Bytes(dest.filename()),
+                    Bytes(source.filename())
+                );
+            }
+            source.set_price_base_multipliers(p, dest.price_base_multipliers(p));
+        }
+    }
+
+    for i in 0..num_grfs {
+        apply_fallback_prices(file(i));
+    }
+    for i in 0..num_grfs {
+        decide_price_scope(file(i));
+    }
+}
+
+/// `PR_BEGIN` to `PR_END`, in order.
+fn prices() -> impl Iterator<Item = Price> {
+    (Price::PR_BEGIN.to_underlying()..Price::PR_END.to_underlying()).map(Price::from_underlying)
+}
+
+/// `_price_base_specs[p]`.
+fn price_base_spec(p: Price) -> &'static PriceBaseSpec {
+    &crate::table::pricebase::PRICE_BASE_SPECS[usize::from(p.to_underlying())]
+}
+
+/// `FinalisePriceBaseMultipliers`'s features of an override: the vehicle features of either
+/// file, which both files gain.
+fn join_override_features(source: GRFFileRef<'_>, dest: GRFFileRef<'_>) -> GrfSpecFeatures {
+    // Features, to which '_grf_id_overrides' applies. Currently vehicle features only.
+    let override_features = GrfSpecFeatures::from_elements(&[
+        GrfSpecFeature::GSF_TRAINS,
+        GrfSpecFeature::GSF_ROADVEHICLES,
+        GrfSpecFeature::GSF_SHIPS,
+        GrfSpecFeature::GSF_AIRCRAFT,
+    ]);
+    let features = (source.grf_features() | dest.grf_features()) & override_features;
+    source.grf_features_set_all(features);
+    dest.grf_features_set_all(features);
+    features
+}
+
+/// `FinalisePriceBaseMultipliers`: apply fallback prices for grf version < 8. A fallback is
+/// read as earlier prices of the same pass left it.
+fn apply_fallback_prices(file: GRFFileRef<'_>) {
+    if file.grf_version() >= 8 {
+        return;
+    }
+    for p in prices() {
+        let fallback_price = price_base_spec(p).fallback_price;
+        if fallback_price != Price::INVALID_PRICE
+            && file.price_base_multipliers(p) == INVALID_PRICE_MODIFIER
+        {
+            // No price multiplier has been set.
+            // So copy the multiplier from the fallback price, maybe a multiplier was set
+            // there.
+            file.set_price_base_multipliers(p, file.price_base_multipliers(fallback_price));
+        }
+    }
+}
+
+/// `FinalisePriceBaseMultipliers`: decide local/global scope of price base multipliers.
+fn decide_price_scope(file: GRFFileRef<'_>) {
+    for p in prices() {
+        if file.price_base_multipliers(p) == INVALID_PRICE_MODIFIER {
+            // No multiplier was set; set it to a neutral value
+            file.set_price_base_multipliers(p, 0);
+        } else if !file.grf_features().test(price_base_spec(p).grf_feature) {
+            // The grf does not define any objects of the feature, so it must be a difficulty
+            // setting. Apply it globally
+            debug!(
+                grf,
+                3,
+                "'{}' sets global price base multiplier {}",
+                Bytes(file.filename()),
+                p.to_underlying()
+            );
+            crate::company::set_price_base_multiplier(p, i32::from(file.price_base_multipliers(p)));
+            file.set_price_base_multipliers(p, 0);
+        } else {
+            debug!(
+                grf,
+                3,
+                "'{}' sets local price base multiplier {}",
+                Bytes(file.filename()),
+                p.to_underlying()
+            );
+        }
     }
 }
 
@@ -1620,22 +1857,77 @@ pub(crate) const TEST_TABLE: Services = Services {
     shared: std::ptr::null(),
 };
 
+/// Test access to `_grf_files` and `_loaded_newgrf_features`.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{GRF_FILES, GRFFile};
+    use std::sync::{Mutex, MutexGuard};
+
+    /// Serializes the tests that install files.
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    /// `_grf_files` holds a test's files until the guard drops, which restores the files
+    /// before them; it holds a lock that serializes such tests.
+    pub(crate) struct Files {
+        previous: Vec<GRFFile>,
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    /// Serializes the tests that read `_loaded_newgrf_features`.
+    static FEATURES: Mutex<()> = Mutex::new(());
+
+    /// `_loaded_newgrf_features` as `ResetNewGRFData` leaves it, but with no livery used, for
+    /// the test that holds the guard.
+    pub(crate) fn loaded_features() -> MutexGuard<'static, ()> {
+        let lock = FEATURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        super::set_has_2cc(false);
+        super::set_used_liveries(0);
+        super::set_shore(super::ShoreReplacement::SHORE_REPLACE_NONE);
+        super::set_tram(super::TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
+        lock
+    }
+
+    /// Install `files` as `_grf_files`, with room for `capacity` files in all.
+    #[allow(unsafe_code, reason = "the serialized test vector")]
+    pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
+        let lock = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut files = files;
+        files.reserve_exact(capacity.saturating_sub(files.len()));
+        // SAFETY: The lock serializes the tests that reach the vector, and no borrow of it is
+        // live.
+        let previous = std::mem::replace(unsafe { &mut *GRF_FILES.get() }, files);
+        Files {
+            previous,
+            _lock: lock,
+        }
+    }
+
+    impl Drop for Files {
+        #[allow(unsafe_code, reason = "the serialized test vector")]
+        fn drop(&mut self) {
+            // SAFETY: As `install`; the test's files hold no spec.
+            drop(std::mem::replace(
+                unsafe { &mut *GRF_FILES.get() },
+                std::mem::take(&mut self.previous),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable};
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+    use super::{
+        GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable,
+        set_misc_grf_features,
+    };
+    use std::sync::atomic::{AtomicU32, Ordering};
 
-    static MISC_GRF_FEATURES: AtomicU8 = AtomicU8::new(0);
-    static TRAININFO_VEHICLE_WIDTH: AtomicU32 = AtomicU32::new(0);
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
 
-    extern "C" fn misc_grf_features() -> u8 {
-        MISC_GRF_FEATURES.load(Ordering::Relaxed)
-    }
-    extern "C" fn traininfo_vehicle_width(_: *const c_void) -> u32 {
-        TRAININFO_VEHICLE_WIDTH.load(Ordering::Relaxed)
-    }
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
     }
@@ -1643,7 +1935,7 @@ mod tests {
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.
     #[test]
-    #[allow(unsafe_code)] // A live stand-in record that only the width stub receives.
+    #[allow(unsafe_code)] // A live record the test owns.
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
         if crate::services_assert::isolate_test_check(
             "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",
@@ -1651,33 +1943,28 @@ mod tests {
         ) {
             return;
         }
-        let mut shared = crate::test_tables::SHARED;
-        shared.grf_file_traininfo_vehicle_width = traininfo_vehicle_width;
+        let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
-        global.misc_grf_features = misc_grf_features;
         global.shared = &raw const shared;
-        // The record the installed stubs stand for: only the width stub receives its address.
-        let record = 0_u8;
-        // SAFETY: `record` is live for the test, the body neither forwards the pointer nor
-        // reaches a `GRFFile` reader of `shared` but the width stub, which does not read it
-        // (`GRFFileRef::of`'s stand-in case).
-        let file = unsafe { GRFFileRef::of(&shared, (&raw const record).cast()) };
+        let record = GRFFile::new();
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
         let local = GrfMiscBits(1 << GrfMiscBit::TrainWidth32Pixels.0).0;
         let ambient = GrfMiscBits(1 << GrfMiscBit::AmbientSoundCallback.0).0;
 
         // A stored local bit fails the assertion, and the body goes on as the original's does.
-        MISC_GRF_FEATURES.store(ambient | local, Ordering::Relaxed);
-        TRAININFO_VEHICLE_WIDTH.store(29, Ordering::Relaxed);
+        set_misc_grf_features(GrfMiscBits(ambient | local));
+        file.set_traininfo_vehicle_width(29);
         let value = get_global_variable(&global, 0x1E, Some(file));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
         assert_eq!(value, Some(u32::from(ambient | local)));
 
-        MISC_GRF_FEATURES.store(ambient, Ordering::Relaxed);
+        set_misc_grf_features(GrfMiscBits(ambient));
         assert_eq!(
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient))
         );
-        TRAININFO_VEHICLE_WIDTH.store(32, Ordering::Relaxed);
+        file.set_traininfo_vehicle_width(32);
         assert_eq!(
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient | local))

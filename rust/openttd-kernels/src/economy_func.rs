@@ -30,9 +30,7 @@ pub(crate) fn get_price(
     }
     let cost = multiply_price(index, cost_factor);
     if let Some(grf_file) = grf_file {
-        shift = shift.wrapping_add(i32::from(
-            grf_file.price_base_multipliers(usize::from(index.to_underlying())),
-        ));
+        shift = shift.wrapping_add(i32::from(grf_file.price_base_multipliers(index)));
     }
     shift_price(cost, shift)
 }
@@ -124,52 +122,15 @@ pub(crate) mod tests {
     use super::*;
     use crate::test_tables::SHARED;
 
-    extern "C" fn file_shift(file: *const c_void, index: u32) -> i32 {
-        assert_eq!(index, u32::from(Price::PR_BUILD_OBJECT.to_underlying()));
-        assert!(!file.is_null());
-        -3
-    }
-    extern "C" fn no_shift(_: *const c_void, _: u32) -> i32 {
-        panic!("GetPrice reads no multiplier of a null file or at PR_END")
-    }
-
-    /// The two multiplier stubs a test table can carry. Each receives a file's address and
-    /// never reads it.
-    #[derive(Clone, Copy)]
-    enum Multiplier {
-        /// `no_shift`: `GetPrice` must read no multiplier.
-        Unread,
-        /// `file_shift`: the file's multiplier is -3.
-        FileShift,
-    }
-
-    fn shared(multiplier: Multiplier) -> Services {
-        let mut shared = SHARED;
-        shared.grf_price_shift = match multiplier {
-            Multiplier::Unread => no_shift,
-            Multiplier::FileShift => file_shift,
-        };
-        shared
-    }
-
-    /// The record the multiplier stubs stand for; they receive only its address.
-    static RECORD: u8 = 0;
-
-    /// `get_price` with the stand-in file `RECORD`, over a table built here whose only
-    /// `GRFFile` reader is the chosen stub. The handle stays inside this call.
-    #[allow(unsafe_code)] // A live stand-in record the stub readers never read.
-    fn get_price_with_stub_file(
-        multiplier: Multiplier,
-        index: Price,
-        cost_factor: u32,
-        shift: i32,
-    ) -> i64 {
-        let shared = shared(multiplier);
-        // SAFETY: `RECORD` lives for the process, and the handle reaches no reader but the
-        // chosen stub, in `shared` and through `get_price`'s `as_ptr()` to the same table, which
-        // does not dereference it (`GRFFileRef::of`'s stand-in case).
-        let file = unsafe { GRFFileRef::of(&shared, (&raw const RECORD).cast()) };
-        get_price(&shared, index, cost_factor, Some(file), shift)
+    /// `get_price` with a file whose every multiplier is -3; the handle stays inside this
+    /// call.
+    #[allow(unsafe_code)] // A live record the test owns.
+    fn get_price_with_file(index: Price, cost_factor: u32, shift: i32) -> i64 {
+        let mut record = crate::newgrf::GRFFile::new();
+        record.price_base_multipliers.fill(-3);
+        // SAFETY: `record` is live for the call, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(&SHARED, &raw const record) };
+        get_price(&SHARED, index, cost_factor, Some(file), shift)
     }
 
     /// Store `_price[index]` and return its earlier value, under `GLOBAL_LOCK`.
@@ -179,16 +140,13 @@ pub(crate) mod tests {
         earlier
     }
 
-    /// `economy.cpp`: `index >= PR_END` returns 0 before `_price` or the file is read.
+    /// `economy.cpp`: `index >= PR_END` returns 0 before `_price` or the file is read; a read
+    /// past the file's multipliers would panic.
     #[test]
     fn get_price_end_returns_zero_without_the_file() {
+        assert_eq!(get_price_with_file(Price::PR_END, 1, 0), 0);
         assert_eq!(
-            get_price_with_stub_file(Multiplier::Unread, Price::PR_END, 1, 0),
-            0
-        );
-        assert_eq!(
-            get_price_with_stub_file(
-                Multiplier::Unread,
+            get_price_with_file(
                 Price::from_underlying(Price::PR_END.to_underlying() + 1),
                 1,
                 0
@@ -203,13 +161,10 @@ pub(crate) mod tests {
     fn get_price_shifts_by_the_file_multiplier() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let earlier = set_price(Price::PR_BUILD_OBJECT, -800);
-        let none = shared(Multiplier::Unread);
+        let none = SHARED;
         assert_eq!(get_price(&none, Price::PR_BUILD_OBJECT, 3, None, 2), -9600);
         assert_eq!(get_price(&none, Price::PR_BUILD_OBJECT, 3, None, -4), -150);
-        assert_eq!(
-            get_price_with_stub_file(Multiplier::FileShift, Price::PR_BUILD_OBJECT, 3, 2),
-            -1200
-        );
+        assert_eq!(get_price_with_file(Price::PR_BUILD_OBJECT, 3, 2), -1200);
         set_price(Price::PR_BUILD_OBJECT, earlier);
     }
 
@@ -218,7 +173,7 @@ pub(crate) mod tests {
     fn get_price_multiplies_as_overflow_safe_int() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let earlier = set_price(Price::PR_BUILD_OBJECT, i64::MAX / 2);
-        let none = shared(Multiplier::Unread);
+        let none = SHARED;
         assert_eq!(
             get_price(&none, Price::PR_BUILD_OBJECT, 3, None, 0),
             i64::MAX

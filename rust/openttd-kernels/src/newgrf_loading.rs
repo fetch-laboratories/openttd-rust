@@ -113,14 +113,13 @@ crate::abi::layouts! {
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
-        add_grf_text_to_list, config_at, exists, get_file_by_filename,
-        grf_files_clear, grf_files_reserve, grfconfig_size, init_file, open_cached,
+        add_grf_text_to_list, config_at, exists, grfconfig_size, open_cached, param,
         open_temporary, std_string_view, user_error,
         display_opt, set_display_opt, set_tick_counter,
         static_grf_info,
-        clean_spritegroups, finalise_badges, finalise_canals, finalise_objects, finalise_prices, industry_legend,
+        bind_objects_to_classes, clean_spritegroups, finalise_badges, industry_legend,
         initialize_sounds, linkstats_legend, reset_badges, reset_bridges, reset_currencies,
-        reset_faces, reset_objects, reset_prices, reset_water_features, sort_industries
+        reset_faces, reset_objects, set_object_entity_spec, sort_industries
     };
 }
 
@@ -457,16 +456,11 @@ pub struct Services {
     pub(crate) config_at: extern "C" fn(usize) -> *mut GRFConfig,
     /// `FioCheckFileExists(filename, subdir)` (`fileio.cpp`).
     exists: extern "C" fn(*const StdString, Subdirectory) -> bool,
-    /// `GetFileByFilename` (`newgrf.cpp`), over `_grf_files`.
-    get_file_by_filename: extern "C" fn(*const StdString) -> *mut GRFFile,
-    /// `_grf_files.clear()`.
-    grf_files_clear: extern "C" fn(),
-    /// `_grf_files.reserve(size)`.
-    grf_files_reserve: extern "C" fn(usize),
     /// `_grfconfig.size()`.
     grfconfig_size: extern "C" fn() -> usize,
-    /// `InitNewGRFFile` (`newgrf.cpp`).
-    init_file: extern "C" fn(*const GRFConfig),
+    /// `GRFConfig::param`, live while the config is unchanged. `GRFConfig` is C++ until #1192's
+    /// fourth PR, which retires this reader.
+    param: extern "C" fn(*const GRFConfig) -> GRFConfigParams,
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
     open_cached: extern "C" fn(*const StdString, Subdirectory, bool) -> *mut SpriteFile,
     /// Construct a `SpriteFile(filename, subdir, palette_remap)` in the caller's
@@ -488,16 +482,12 @@ pub struct Services {
     /// `GrfActionHandler<0x14>::FileScan`.
     static_grf_info: extern "C" fn(*const u8, usize) -> bool,
 
+    /// `ObjectSpec::BindToClasses()` (`newgrf_object.cpp`), over `_object_specs`.
+    bind_objects_to_classes: extern "C" fn(),
     /// `_spritegroup_pool.CleanPool()`.
     clean_spritegroups: extern "C" fn(),
     /// `FinaliseBadges` (`newgrf.cpp`).
     finalise_badges: extern "C" fn(),
-    /// `FinaliseCanals` (`newgrf.cpp`).
-    finalise_canals: extern "C" fn(),
-    /// `FinaliseObjectsArray` (`newgrf.cpp`).
-    finalise_objects: extern "C" fn(),
-    /// `FinalisePriceBaseMultipliers` (`newgrf.cpp`).
-    finalise_prices: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
     /// `InitializeSoundPool` (`newgrf_sound.cpp`).
@@ -514,10 +504,9 @@ pub struct Services {
     reset_faces: extern "C" fn(),
     /// `ResetObjects` (`newgrf_object.cpp`).
     reset_objects: extern "C" fn(),
-    /// `ResetPriceBaseMultipliers` (`economy.cpp`).
-    reset_prices: extern "C" fn(),
-    /// `_water_feature.fill({})`.
-    reset_water_features: extern "C" fn(),
+    /// `_object_mngr.SetEntitySpec(std::move(*spec))` (`newgrf_object.cpp`), which moves the
+    /// spec into `_object_specs` or, finding no free slot, leaves it unmoved.
+    set_object_entity_spec: extern "C" fn(*mut crate::objects::ObjectSpec),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
 }
@@ -654,7 +643,7 @@ pub(crate) fn disable_grf(
     let file;
     let config = if let Some(config) = config {
         let config = config.as_ptr();
-        file = (s.engine().get_file_by_grfid)((s.grfid)(config));
+        file = crate::newgrf::get_file_by_grfid((s.grfid)(config));
         config
     } else {
         // SAFETY: The module's contract.
@@ -731,6 +720,77 @@ pub(crate) fn grf_unsafe(s: &Services) {
     unsafe { (*cur_gps()).skip_sprites = -1 };
 }
 
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `std::span<const uint32_t>` over `GRFConfig::param`.
+    #[derive(Clone, Copy)]
+    "OpenTTDGRFConfigParams" ["grf_loading"] => pub struct GRFConfigParams {
+        /// The first parameter.
+        pub data: *const u32 => "const uint32_t *",
+        /// The number of parameters.
+        pub len: usize,
+    }
+}
+
+/// `InitNewGRFFile`: prepare loading a `NewGRF` file with its config, which names it and gives
+/// its grfID and parameters.
+#[allow(
+    unsafe_code,
+    reason = "the config's live name and parameters, and the loader's static (the module's contract)"
+)]
+fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
+    // SAFETY: The config's name is live, and the borrow ends with the lookup, which makes no
+    // call.
+    let newfile = crate::newgrf::get_file_by_filename(unsafe { filename_view(s, config).bytes() });
+    if !newfile.is_null() {
+        // We already loaded it once.
+        // SAFETY: The module's contract.
+        unsafe { (*cur_gps()).grffile = newfile };
+        return;
+    }
+
+    native_assert!(crate::newgrf::grf_files_have_room()); // We must not invalidate pointers.
+    // SAFETY: The config's name is live while the record copies it.
+    let filename = unsafe { filename_view(s, config).bytes() }.to_vec();
+    let grfid = (s.grfid)(config);
+    let params = (s.param)(config);
+    // SAFETY: The span borrows the config's live parameters until the record copies them.
+    let params = unsafe { std::slice::from_raw_parts(params.data, params.len) };
+    let file = GRFFile::from_config(&filename, grfid, params);
+    // SAFETY: The module's contract.
+    unsafe { (*cur_gps()).grffile = crate::newgrf::grf_files_emplace_back(file) };
+}
+
+/// `FinaliseObjectsArray`: add all new objects to the object array. Object properties can be
+/// set at any time in the GRF file, so we can only add an object spec to the object array
+/// after the file has finished loading.
+///
+/// File by file, every eligible spec is published in index order, then all of the file's specs
+/// are deleted, published or not, and the vector's storage released.
+#[allow(unsafe_code, reason = "the handles of the loaded files")]
+fn finalise_objects_array(s: &Services) {
+    for index in 0..crate::newgrf::grf_files_size() {
+        // SAFETY: A loaded file is live while the loader runs, and none is added or removed
+        // here.
+        let file = unsafe { GRFFileRef::of(s.shared(), crate::newgrf::grf_file_at(index)) };
+        for id in 0..file.objectspec_size() {
+            let objectspec = file.objectspec_get(id);
+            if !objectspec.is_null()
+                && !(s.shared().specs().object().grffile)(objectspec).is_null()
+                && crate::objects::is_enabled(s.objects(), objectspec)
+            {
+                (s.set_object_entity_spec)(objectspec);
+            }
+        }
+
+        // Won't be used again
+        file.objectspec_clear();
+        file.objectspec_shrink_to_fit();
+    }
+
+    (s.bind_objects_to_classes)();
+}
+
 /// `ResetNewGRF`: reset and clear all `NewGRFs`.
 #[allow(unsafe_code, reason = "the loader's statics (the module's contract)")]
 fn reset_new_grf(s: &Services) {
@@ -739,7 +799,7 @@ fn reset_new_grf(s: &Services) {
         (*cur_gps()).grfconfig = ptr::null_mut();
         (*cur_gps()).grffile = ptr::null_mut();
     }
-    (s.grf_files_clear)();
+    crate::newgrf::grf_files_clear(s.shared());
     // The labels of the files `_grf_files.clear()` destroys.
     // SAFETY: As above.
     unsafe { &mut *LABELS.get() }.clear();
@@ -747,7 +807,7 @@ fn reset_new_grf(s: &Services) {
     // We store pointers to GRFFiles in many places, so need to ensure that the pointers do not
     // become invalid due to vector reallocation. Should not happen due to loading taking place
     // in multiple stages, but reserving when the size is known is good practice anyway.
-    (s.grf_files_reserve)((s.grfconfig_size)());
+    crate::newgrf::grf_files_reserve((s.grfconfig_size)());
 }
 
 /// `ResetNewGRFErrors`: clear all `NewGRF` errors.
@@ -813,7 +873,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     unsafe { crate::newgrf_generic::reset_generic_callbacks(s.generic) };
 
     // Reset price base data
-    (s.reset_prices)();
+    crate::company::reset_price_base_multipliers();
 
     // Reset the curencies array
     (s.reset_currencies)();
@@ -844,7 +904,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     unsafe { crate::newgrf_roadstop::RoadStopClass::reset(s.roadstop_classes) };
 
     // Reset canal sprite groups and flags
-    (s.reset_water_features)();
+    crate::newgrf_canal::reset_water_features();
 
     (s.reset_faces)();
 
@@ -863,15 +923,10 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Reset misc GRF features and train list display variables
     crate::newgrf::set_misc_grf_features(GrfMiscBits::from_base(0));
 
-    let settings = s.shared().settings();
-    unsafe {
-        settings.has_2cc.write(false);
-        settings
-            .used_liveries
-            .write(1 << LiveryScheme::LS_DEFAULT.to_underlying());
-    }
-    settings.set_shore(ShoreReplacement::SHORE_REPLACE_NONE);
-    settings.set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
+    crate::newgrf::set_has_2cc(false);
+    crate::newgrf::set_used_liveries(1 << LiveryScheme::LS_DEFAULT.to_underlying());
+    crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_NONE);
+    crate::newgrf::set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
 
     // Clear all GRF overrides
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
@@ -2127,7 +2182,8 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
         } else {
             // Read another GRF File's parameter
             // SAFETY: The module's contract: a non-null file is live.
-            let file = unsafe { GRFFileRef::new(s.shared(), (s.engine().get_file_by_grfid)(data)) };
+            let file =
+                unsafe { GRFFileRef::new(s.shared(), crate::newgrf::get_file_by_grfid(data)) };
             let c = NonNull::new((s.global().get_grf_config)(data, u32::MAX).cast::<GRFConfig>());
             if let Some(config) = c
                 && s.flags(config.as_ptr()).test(GRFConfigFlag::Static)
@@ -2740,7 +2796,10 @@ fn load_new_grf_file(
         && stage != GrfLoadingStage::GLS_LABELSCAN
     {
         // SAFETY: The module's contract; each access ends with its statement.
-        unsafe { (*cur_gps()).grffile = (s.get_file_by_filename)(filename) };
+        unsafe {
+            (*cur_gps()).grffile =
+                crate::newgrf::get_file_by_filename((s.std_string_view)(filename).bytes());
+        }
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
             let name = unsafe { (s.std_string_view)(filename).bytes() };
@@ -2792,14 +2851,13 @@ pub extern "C" fn openttd_rust_grf_load_file(
 /// 3. If a newgrf replaces shore sprites by `Action5` any shore replacement by `ActionA` has no
 ///    effect. (`SHORE_REPLACE_ACTION_5`)
 fn activate_old_shore(s: &Services) {
-    let settings = s.shared().settings();
     // Use default graphics, if no shore sprites were loaded.
     // Should not happen, as the base set's extra grf should include some.
-    if settings.shore() == ShoreReplacement::SHORE_REPLACE_NONE {
-        settings.set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_A);
+    if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_NONE {
+        crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_A);
     }
 
-    if settings.shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5 {
+    if crate::newgrf::shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5 {
         (s.dup_sprite)(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
         (s.dup_sprite)(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
         (s.dup_sprite)(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
@@ -2810,7 +2868,7 @@ fn activate_old_shore(s: &Services) {
         (s.dup_sprite)(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
     }
 
-    if settings.shore() == ShoreReplacement::SHORE_REPLACE_ACTION_A {
+    if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_ACTION_A {
         (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
         (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
         (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
@@ -2830,7 +2888,7 @@ fn activate_old_shore(s: &Services) {
 /// `ActivateOldTramDepot`: relocate the old tram depot sprites to the new position, if no new
 /// ones were loaded.
 fn activate_old_tram_depot(s: &Services) {
-    if s.shared().settings().tram() == TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK {
+    if crate::newgrf::tram() == TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK {
         (s.dup_sprite)(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
         (s.dup_sprite)(
             SPR_TRAMWAY_DEPOT_WITH_TRACK + 1,
@@ -2886,17 +2944,17 @@ fn after_load_grfs(s: &Services) {
     crate::engine_loading::finalise_engine_array(engine);
 
     // Set the actually used Canal properties
-    (s.finalise_canals)();
+    crate::newgrf_canal::finalise_canals(s.shared());
 
     // Add all new houses to the house array.
     // SAFETY (each table borrow of this body): the module's contract.
     crate::house_definition::finalise(unsafe { &*s.houses });
 
     // Add all new industries to the industry array.
-    unsafe { crate::industry::definitions::finalise(&*s.industry) };
+    unsafe { crate::industry::definitions::finalise() };
 
     // Add all new objects to the object array.
-    (s.finalise_objects)();
+    finalise_objects_array(s);
 
     crate::cargo_registry::initialize_sorted_cargo_specs(s.cargo());
 
@@ -3008,7 +3066,7 @@ fn after_load_grfs(s: &Services) {
 
     crate::engine::set_year_engine_aging_stops(unsafe { &*s.engines });
 
-    (s.finalise_prices)();
+    crate::newgrf::finalise_price_base_multipliers(s.shared());
 
     // Deallocate temporary loading data
     unsafe { &mut *crate::engine_loading::GTED.get() }.clear();
@@ -3162,7 +3220,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
             }
 
             if stage == GrfLoadingStage::GLS_LABELSCAN {
-                (s.init_file)(c);
+                init_new_grf_file(s, c);
             }
 
             if !s.flags(c).test(GRFConfigFlag::Static) && !s.flags(c).test(GRFConfigFlag::System) {
@@ -3193,7 +3251,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
             } else if stage == GrfLoadingStage::GLS_ACTIVATION {
                 (s.set_flag)(c, GRFConfigFlag::Reserved, false);
                 native_assert!(
-                    (s.engine().get_file_by_grfid)((s.grfid)(c)) == unsafe { (*gps).grffile }
+                    crate::newgrf::get_file_by_grfid((s.grfid)(c)) == unsafe { (*gps).grffile }
                 );
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
                 crate::cargo_registry::build_cargo_translation_map(cur_grffile(s));
@@ -3306,11 +3364,8 @@ pub(crate) const TEST_TABLE: Services = Services {
     add_grf_text_to_list: crate::test_tables::unreachable6,
     config_at: crate::test_tables::unreachable1,
     exists: crate::test_tables::unreachable2,
-    get_file_by_filename: crate::test_tables::unreachable1,
-    grf_files_clear: crate::test_tables::unreachable0,
-    grf_files_reserve: crate::test_tables::unreachable1,
     grfconfig_size: crate::test_tables::unreachable0,
-    init_file: crate::test_tables::unreachable1,
+    param: crate::test_tables::unreachable1,
     open_cached: crate::test_tables::unreachable3,
     open_temporary: crate::test_tables::unreachable4,
     std_string_view: crate::test_tables::unreachable1,
@@ -3322,11 +3377,9 @@ pub(crate) const TEST_TABLE: Services = Services {
 
     static_grf_info: crate::test_tables::unreachable2,
 
+    bind_objects_to_classes: crate::test_tables::unreachable0,
     clean_spritegroups: crate::test_tables::unreachable0,
     finalise_badges: crate::test_tables::unreachable0,
-    finalise_canals: crate::test_tables::unreachable0,
-    finalise_objects: crate::test_tables::unreachable0,
-    finalise_prices: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     initialize_sounds: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
@@ -3335,8 +3388,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     reset_currencies: crate::test_tables::unreachable0,
     reset_faces: crate::test_tables::unreachable0,
     reset_objects: crate::test_tables::unreachable0,
-    reset_prices: crate::test_tables::unreachable0,
-    reset_water_features: crate::test_tables::unreachable0,
+    set_object_entity_spec: crate::test_tables::unreachable1,
     sort_industries: crate::test_tables::unreachable0,
 };
 

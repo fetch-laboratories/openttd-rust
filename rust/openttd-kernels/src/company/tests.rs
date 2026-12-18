@@ -2610,16 +2610,6 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
-    extern "C" fn start_price(p: Price) -> i64 {
-        match p.to_underlying() {
-            0 => 1,
-            1 => -1,
-            _ => 1_000,
-        }
-    }
-    extern "C" fn category(_: Price) -> PriceCategory {
-        PriceCategory::PCAT_RUNNING
-    }
     fn price_services(costs: &'static u8) -> Services {
         static LOAN: u32 = 300_000;
         static CONSTRUCTION: u8 = 1;
@@ -2633,14 +2623,13 @@ mod evidence_tests {
                 }),
                 ..SHARED
             }),
-            price_base_start_price: start_price,
-            price_base_category: category,
             ..COMPANY
         }
     }
 
-    /// Evidence 6: `RecomputePrices` never stores a zero price: a start price of 1 shifted to zero
-    /// stores 1, and one of −1 stores −1.
+    /// Evidence 6: `RecomputePrices` never stores a zero price. With the original's rows and
+    /// the least multiplier, `PR_STATION_VALUE`'s start price of 100 shifts to zero and stores
+    /// 1, `PR_CLEAR_RAIL`'s −70 rounds down to −1, and `PR_BUILD_ROAD`'s 95 is unchanged.
     #[test]
     fn recompute_prices_keeps_each_price_off_zero() {
         static COSTS: u8 = 1;
@@ -2658,8 +2647,14 @@ mod evidence_tests {
         write_field!(e, inflation_prices, 1 << 16);
         write_field!(e, inflation_payment, 1 << 16);
         reset_price_base_multipliers();
-        set_price_base_multiplier(Price::from_underlying(0), -2);
-        set_price_base_multiplier(Price::from_underlying(1), -2);
+        set_price_base_multiplier(
+            Price::PR_STATION_VALUE,
+            crate::economy_type::MIN_PRICE_MODIFIER,
+        );
+        set_price_base_multiplier(
+            Price::PR_CLEAR_RAIL,
+            crate::economy_type::MIN_PRICE_MODIFIER,
+        );
         crate::window_func::testing::take();
         crate::cargo_registry::install_test_no_cargo();
         recompute_prices(&s);
@@ -2667,11 +2662,11 @@ mod evidence_tests {
         crate::window_func::testing::take();
         assert_eq!(
             (
-                price(Price::from_underlying(0)),
-                price(Price::from_underlying(1)),
-                price(Price::from_underlying(2))
+                price(Price::PR_STATION_VALUE),
+                price(Price::PR_CLEAR_RAIL),
+                price(Price::PR_BUILD_ROAD)
             ),
-            (1, -1, 1_000)
+            (1, -1, 95)
         );
         assert_eq!(read_field!(e, max_loan), 300_000);
         reset_price_base_multipliers();

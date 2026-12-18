@@ -39,7 +39,6 @@ pub(crate) fn sprite_replace(
     let num_sets = buf.read_byte()?;
 
     let gps = cur_gps();
-    let settings = s.shared().settings();
     for i in 0..u32::from(num_sets) {
         let num_sprites = buf.read_byte()?;
         let mut first_sprite = buf.read_word()?;
@@ -89,9 +88,9 @@ pub(crate) fn sprite_replace(
                 load_index as usize,
                 SPR_ORIGINALSHORE_START as usize,
                 SPR_ORIGINALSHORE_END as usize + 1,
-            ) && settings.shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5
+            ) && crate::newgrf::shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5
             {
-                settings.set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_A);
+                crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_A);
             }
         }
     }

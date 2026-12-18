@@ -1765,10 +1765,6 @@ mod tests {
         COMMANDS.load(Ordering::SeqCst)
     }
     #[allow(unsafe_code, reason = "a load of the test's live file")]
-    extern "C" fn grf_file_id(grffile: *const c_void) -> u32 {
-        // SAFETY: each file is the test's live `u32` GRFID.
-        unsafe { grffile.cast::<u32>().read() }
-    }
     static BADGE_READS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn badges(_: *const crate::newgrf_airport::AirportTileSpec) -> BadgeSpan {
         BadgeSpan {
@@ -1803,7 +1799,6 @@ mod tests {
         );
         let shared = Box::leak(Box::new(crate::services::Services {
             station_commands,
-            grf_file_id,
             get_badge_variable_result,
             newgrf_specs: crate::newgrf_specs::airport_tile_test_specs(
                 badges,
@@ -1888,7 +1883,11 @@ mod tests {
         }
         let s = tables();
         let own = 0x3931_2345_u32;
-        let file: *const crate::newgrf::GRFFile = (&raw const own).cast();
+        let record = crate::newgrf::GRFFile {
+            grfid: own,
+            ..crate::newgrf::GRFFile::new()
+        };
+        let file: *const crate::newgrf::GRFFile = &raw const record;
         let st: *mut Station = ptr::dangling_mut();
         let store = |st: *mut Station, file: *const crate::newgrf::GRFFile, pos, value| {
             let scope = AirportScopeResolver::new(TileIndex::INVALID_TILE, st, ptr::null(), 0);
@@ -1955,8 +1954,11 @@ mod tests {
             return;
         }
         let s = tables();
-        let own = 0x3931_2345_u32;
-        let ro = ResolverObject::new((&raw const own).cast(), CallbackID::CBID_NO_CALLBACK, 0, 0);
+        let record = crate::newgrf::GRFFile {
+            grfid: 0x3931_2345,
+            ..crate::newgrf::GRFFile::new()
+        };
+        let ro = ResolverObject::new(&raw const record, CallbackID::CBID_NO_CALLBACK, 0, 0);
         let mut scope = AirportTileScopeResolver {
             st: ptr::dangling_mut(),
             airport_id: 0,

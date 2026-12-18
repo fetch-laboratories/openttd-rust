@@ -94,26 +94,31 @@ extern "C" fn engine_id(record: *const Lifecycle) -> u16 {
 extern "C" fn engine_next(from: u32) -> *const Lifecycle {
     engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
 }
-/// The stand-in `NewGRF` file of every fixture engine, which only [`file_name`] reads.
-pub(super) static FILE: u8 = 0;
-extern "C" fn file_name(file: *const std::ffi::c_void) -> crate::services::ByteSpan {
-    assert_eq!(file, (&raw const FILE).cast());
-    crate::services::ByteSpan {
-        data: b"fixture.grf".as_ptr(),
-        size: 11,
+/// The `NewGRF` file of every fixture engine, named `fixture.grf`, live for the process.
+pub(super) fn file() -> *const crate::newgrf::GRFFile {
+    use std::sync::atomic::{AtomicPtr, Ordering};
+    static FILE: AtomicPtr<crate::newgrf::GRFFile> = AtomicPtr::new(ptr::null_mut());
+    let file = FILE.load(Ordering::SeqCst);
+    if !file.is_null() {
+        return file;
+    }
+    let mut record = crate::newgrf::GRFFile::new();
+    record.filename = crate::industrytype::NativeVec::from_vec(b"fixture.grf".to_vec());
+    let record = Box::into_raw(Box::new(record));
+    // A thread that loses the race leaks its record.
+    match FILE.compare_exchange(ptr::null_mut(), record, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => record,
+        Err(existing) => existing,
     }
 }
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 
-/// The settings `FinaliseEngineArray` reads, the liveries it sets and the handlers'
-/// `has_2CC`, each a cell the catalog points at.
+/// The settings `FinaliseEngineArray` reads, each a cell the catalog points at.
 pub(super) struct Settings {
     climate: Cell<u8>,
     dynamic_engines: Cell<bool>,
-    pub(super) has_2cc: Cell<bool>,
-    used_liveries: Cell<u64>,
 }
 
 /// The loading table over the pool `engines` in the temperate climate without dynamic
@@ -131,19 +136,14 @@ pub(super) fn fixture(
     let values: &'static Settings = Box::leak(Box::new(Settings {
         climate: Cell::new(LandscapeType::Temperate.to_underlying()),
         dynamic_engines: Cell::new(false),
-        has_2cc: Cell::new(false),
-        used_liveries: Cell::new(0),
     }));
     let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         landscape: values.climate.as_ptr(),
         dynamic_engines: values.dynamic_engines.as_ptr(),
-        has_2cc: values.has_2cc.as_ptr(),
-        used_liveries: values.used_liveries.as_ptr(),
         ..crate::settings_type::SettingAddresses::NULL
     }));
     let shared: &'static Shared = Box::leak(Box::new(Shared {
         settings,
-        grf_file_name: file_name,
         ..crate::test_tables::SHARED
     }));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
@@ -192,7 +192,7 @@ fn train(
     e.info.cargo_type = 0;
     e.info.misc_flags = misc_flags.base();
     e.info.variant_id = variant_id;
-    e.bindings.grf_prop.grffile = (&raw const FILE).cast();
+    e.bindings.grf_prop.grffile = file().cast();
     e.vehicle_info.rail = RailVehicleInfo {
         railveh_type: railveh_type.to_underlying(),
         engclass: engclass.to_underlying(),
@@ -311,9 +311,10 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
             0,
         ),
     ] {
-        let (s, values) = fixture(vec![record], [1, 0, 0, 0]);
+        let _features = crate::newgrf::testing::loaded_features();
+        let (s, _) = fixture(vec![record], [1, 0, 0, 0]);
         finalise_engine_array(s);
-        assert_eq!(values.used_liveries.get(), expected);
+        assert_eq!(crate::newgrf::used_liveries(), expected);
     }
     clear_mapping();
 }

@@ -98,8 +98,8 @@ fn store_currency_name(shared: &Shared, curidx: *mut c_void, str: StringID) {
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    reason = "GetNewgrfCurrencyIdConverted's uint8_t parameter, the int8_t price multiplier, \
-              the uint16_t rate, the uint8_t separator byte and symbol_pos, and the int32_t year"
+    reason = "GetNewgrfCurrencyIdConverted's uint8_t parameter, the int8_t price multiplier \
+              and its Price index below PR_END, the uint16_t rate, the uint8_t separator byte and symbol_pos, and the int32_t year"
 )]
 pub(crate) fn global_var_change_info(
     s: &Services,
@@ -188,7 +188,7 @@ pub(crate) fn global_var_change_info(
 
                 if id < u32::from(Price::PR_END.to_underlying()) {
                     grffile.set_price_base_multipliers(
-                        id as usize,
+                        Price::from_underlying(id as u8),
                         (factor - 8).min(MAX_PRICE_MODIFIER) as i8,
                     );
                 } else {

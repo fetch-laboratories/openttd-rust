@@ -599,11 +599,9 @@ mod tests {
     use crate::services::Services as Shared;
     use crate::strings_type::StringID;
     use crate::type_registry::{
-        RailServices, RailTypeMap, RoadServices, RoadTypeMap, Services, TEST_RAIL, TEST_ROAD,
-        exchange_services,
+        RailServices, RoadServices, Services, TEST_RAIL, TEST_ROAD, exchange_services,
     };
-    use std::cell::{Cell, RefCell};
-    use std::ffi::c_void;
+    use std::cell::RefCell;
     use std::ptr;
 
     /// A member of an element, recorded as the store or string mapping that reached it.
@@ -611,9 +609,6 @@ mod tests {
 
     thread_local! {
         static STORES: RefCell<Vec<Store>> = const { RefCell::new(Vec::new()) };
-        static VERSION: Cell<u8> = const { Cell::new(8) };
-        static RAIL_MAP: RefCell<[RailType; 64]> = const { RefCell::new([RailType::from_underlying(1); 64]) };
-        static ROAD_MAP: RefCell<[RoadType; 63]> = const { RefCell::new([RoadType::from_underlying(1); 63]) };
     }
 
     /// The `StringID` members, by the code their fake address carries.
@@ -645,24 +640,6 @@ mod tests {
             let code = (target.addr() - string(0).addr()) / std::mem::size_of::<StringID>();
             record(STRINGS[code], u64::from(source.base()));
         }
-    }
-    extern "C" fn grf_file_id(_: *const c_void) -> u32 {
-        0
-    }
-    extern "C" fn grf_file_version(_: *const c_void) -> u8 {
-        VERSION.with(Cell::get)
-    }
-    extern "C" fn grf_file_railtype_map(_: *mut c_void) -> RailTypeMap {
-        RAIL_MAP.with(|m| RailTypeMap {
-            data: m.borrow_mut().as_mut_ptr(),
-            size: 64,
-        })
-    }
-    extern "C" fn grf_file_roadtype_map(_: *mut c_void) -> RoadTypeMap {
-        ROAD_MAP.with(|m| RoadTypeMap {
-            data: m.borrow_mut().as_mut_ptr(),
-            size: 63,
-        })
     }
     /// The label of type 5 is `ABCD`; every other type is unlabelled.
     extern "C" fn rail_type_label(rti: *const RailTypeInfo) -> u32 {
@@ -728,7 +705,7 @@ mod tests {
 
     /// Install the recording registry, then run `body` over `bytes` for one property of type
     /// 1 at file ID 0, returning the result, the stores and whether every byte was read.
-    #[allow(unsafe_code, reason = "the test's reader and stand-in file")]
+    #[allow(unsafe_code, reason = "the test's reader and file")]
     fn run(
         version: u8,
         bytes: &[u8],
@@ -740,10 +717,6 @@ mod tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             rail_type_label,
-            grf_file_id,
-            grf_file_railtype_map,
-            grf_file_roadtype_map,
-            grf_file_version,
             ..crate::test_tables::SHARED
         }));
         let rail: &'static RailServices = Box::leak(Box::new(RailServices {
@@ -772,13 +745,17 @@ mod tests {
         let s: *const Services = Box::leak(Box::new(crate::type_registry::test_services(
             rail, road, shared,
         )));
-        VERSION.with(|v| v.set(version));
         STORES.with(|s| s.borrow_mut().clear());
         let saved = exchange_services(s);
         // SAFETY: `bytes` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-        // SAFETY: The file is stand-in storage only the stubs above receive.
-        let file = unsafe { GRFFileRef::of(shared, ptr::dangling::<GRFFile>()) };
+        // File ID 0 at `version`, whose rail and road type maps hold type 1 throughout.
+        let mut record = GRFFile::new();
+        record.grf_version = version;
+        record.railtype_map.fill(RailType::from_underlying(1));
+        record.roadtype_map.fill(RoadType::from_underlying(1));
+        // SAFETY: `record` is live for the run, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
         let result = body(file, &mut reader).expect("every row reads its whole property");
         record_mappings();
         exchange_services(saved);

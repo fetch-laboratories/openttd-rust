@@ -46,11 +46,11 @@ impl Label for crate::road_type::RoadTypeLabel {
     unsafe_code,
     reason = "edits of the live files' tables, each ending before the next call"
 )]
-pub(crate) fn load_translation_table<T: Label>(
-    engine_loading: &crate::engine_loading::Services,
+pub(crate) fn load_translation_table<'a, T: Label>(
+    engine_loading: &'a crate::engine_loading::Services,
     buf: &mut ByteReader,
-    file: GRFFileRef<'_>,
-    gettable: fn(GRFFileRef<'_>) -> *mut NativeVec<T>,
+    file: GRFFileRef<'a>,
+    gettable: fn(GRFFileRef<'a>) -> *mut NativeVec<T>,
     first: u32,
     last: u32,
     name: &[u8],

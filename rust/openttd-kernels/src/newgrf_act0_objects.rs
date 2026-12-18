@@ -207,10 +207,8 @@ pub(crate) fn object_change_info(
             0x10 => {
                 let flags = (objects.flags)(spec);
                 store(flags, ObjectFlags::from_base(buf.read_word()?));
-                let has_2cc = shared.settings().has_2cc;
-                store(
-                    has_2cc,
-                    load(has_2cc) | load(flags).test(ObjectFlag::Uses2CC),
+                crate::newgrf::set_has_2cc(
+                    crate::newgrf::has_2cc() | load(flags).test(ObjectFlag::Uses2CC),
                 );
             }
 
