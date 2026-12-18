@@ -303,7 +303,7 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/simulation/house-resolver-console.inc": 45,
+   "tools/simulation/house-resolver-console.inc": 51,
    "tools/simulation/house-spec-fixture.hpp": 13,
    "tools/simulation/towns-console.cpp": 3
   },
