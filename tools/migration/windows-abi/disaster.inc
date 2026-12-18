@@ -36,6 +36,8 @@ static std::string DisasterCoalHeadline()
 	std::snprintf(id, sizeof(id), "%x", static_cast<unsigned>(STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE));
 	return std::string("\xEE\x80\x81") + id + "\x1E" + "\xEE\x80\x82" + "3";
 }
+/* The news table's GetString, which a later probe that formats strings sets; the news table binds once. */
+static void (*AbiNewsGetString)(uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *slots, size_t count, OpenTTDRustStringSink sink, void *target) noexcept = nullptr;
 static void Disasters()
 {
 	using StateOwner = std::unique_ptr<OpenTTDDisasterState, decltype(&openttd_rust_disaster_state_destroy)>;
@@ -99,12 +101,17 @@ static void Disasters()
 	services.industry = &industries;
 	/* The target's type 0 can cause subsidence; Rust reads the spec record. */
 	openttd_rust_industry_specs()[0].behaviour = IndustryBehaviours{IndustryBehaviour::CanSubsidence};
-	/* The news table is process-wide; no other case of this probe binds one. */
+	/* The news table is process-wide and its first binding stays: no other probe binds one,
+	 * and a probe that formats strings through it sets AbiNewsGetString. */
 	static const OpenTTDNewsServices news{
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *args) noexcept {
 			CHECK(args->ref1.index == 1 && args->ref1.value == 65);
 			CHECK(std::string(reinterpret_cast<const char *>(args->headline), args->headline_length) == DisasterCoalHeadline());
 			_disaster_probe->news++;
+		},
+		.get_string = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *slots, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
+			CHECK(AbiNewsGetString != nullptr);
+			AbiNewsGetString(string, args, slots, count, sink, target);
 		},
 		.string_assertions = 0,
 	};

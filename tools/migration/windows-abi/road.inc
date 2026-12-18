@@ -58,7 +58,7 @@ struct RoadAbiProbe {
 static RoadAbiProbe *road_abi_probe;
 static OpenTTDVehicle road_abi_second{}, road_abi_hidden{};
 static OpenTTDEngine *road_abi_engine, *road_abi_new_engine;
-static GRFFile road_abi_grf{};
+static GRFFile road_abi_grf{}, road_abi_new_grf{};
 static uint32_t road_abi_unknown_results = 0;
 static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
@@ -97,8 +97,9 @@ static void RoadBoundary()
 	RoadTestTables t(&services);
 	t.shared.settings = &probe.settings;
 	road_abi_engine->info.cargo_age_period = road_abi_new_engine->info.cargo_age_period = 0;
-	road_abi_engine->bindings.grf_prop.grffile = road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_grf;
-	road_abi_grf.grf_version = 8;
+	road_abi_engine->bindings.grf_prop.grffile = &road_abi_grf;
+	road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_new_grf;
+	road_abi_grf.grf_version = road_abi_new_grf.grf_version = 8;
 	road_abi_engine->vehicle_info.road.visual_effect = road_abi_new_engine->vehicle_info.road.visual_effect = 0x40;
 	t.vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * {
 		return road_abi_probe->engine_replaced ? road_abi_new_engine : road_abi_engine;
@@ -152,11 +153,11 @@ static void RoadBoundary()
 	static NewGRFCache grf_cache{};
 	road_abi_vehicle.grf_cache = road_abi_second.grf_cache = &grf_cache;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
-	/* ErrorUnknownCallbackResult runs in Rust: it finds the engine's config, GRF ID 0, in
-	 * _grfconfig, and formats its two debug lines through the news table's GetString, which
-	 * records the file's name and the callback with its result. */
-	static OpenTTDNewsServices news{};
-	news.get_string = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
+	/* ErrorUnknownCallbackResult runs in Rust: it finds the engine's config by its file's GRF ID
+	 * in _grfconfig, and formats its two debug lines through the news table's GetString, which
+	 * records the file's name and the callback with its result. The disaster probe binds the
+	 * process-wide news table, which forwards GetString here. */
+	AbiNewsGetString = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
 		if (string == STR_NEWGRF_BUGGY) {
 			CHECK(count == 1 && args[0].kind == 2);
 			road_abi_unknown_file.assign(reinterpret_cast<const char *>(args[0].bytes), args[0].length);
@@ -167,10 +168,9 @@ static void RoadBoundary()
 		}
 		sink(target, nullptr, 0);
 	};
-	openttd_rust_news_bind(&news);
 	/* Each engine's file has its own GRF ID and config, so the report's file shows which engine it names. */
-	road_abi_engine->bindings.grf_prop.grfid = 0x52414231;
-	road_abi_new_engine->bindings.grf_prop.grfid = 0x52414232;
+	road_abi_engine->bindings.grf_prop.grfid = road_abi_grf.grfid = 0x52414231;
+	road_abi_new_engine->bindings.grf_prop.grfid = road_abi_new_grf.grfid = 0x52414232;
 	for (auto [name, grfid] : {std::pair<std::string_view, uint32_t>{"road-abi", 0x52414231}, {"road-abi-new", 0x52414232}}) {
 		GRFConfig *config = openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(name.data()), name.size()});
 		config->ident.grfid = grfid;

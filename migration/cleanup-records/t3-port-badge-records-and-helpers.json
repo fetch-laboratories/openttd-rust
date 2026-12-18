@@ -32,12 +32,13 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/migration/windows-abi/road.inc": 20,
+      "tools/migration/windows-abi/disaster.inc": 5,
+      "tools/migration/windows-abi/road.inc": 19,
       "tools/simulation/animation-console.hpp": 4,
       "tools/simulation/grf-file-fixture.hpp": 14,
       "tools/simulation/newgrf-loading-console.cpp": 46
     },
-    "reason": "#1192 PR 5 Evidence: the loading console prints the badge table, the classes, GetBadgeSprite's results and FinaliseBadges' spec badges; grf-file-fixture.hpp stands for GetOrCreateBadge, GetBadgeByLabel, the props' GetSpriteGroup and the label in the candidate, which no longer declares them; the objects console observes ErrorUnknownCallbackResult through DebugPrint, which both roles reach, since Rust callers no longer reach the C++ symbol it wrapped; the road ABI probe gives ErrorUnknownCallbackResult's Rust body a config per engine, with distinct GRF IDs, and records its diagnostic and the file it names through the news table.",
+    "reason": "#1192 PR 5 Evidence: the loading console prints the badge table, the classes, GetBadgeSprite's results and FinaliseBadges' spec badges; grf-file-fixture.hpp stands for GetOrCreateBadge, GetBadgeByLabel, the props' GetSpriteGroup and the label in the candidate, which no longer declares them; the objects console observes ErrorUnknownCallbackResult through DebugPrint, which both roles reach, since Rust callers no longer reach the C++ symbol it wrapped; the road ABI probe gives ErrorUnknownCallbackResult's Rust body a config per engine, with distinct GRF IDs, and records its diagnostic and the file it names through the news table's GetString, which the disaster probe's process-wide table forwards to the road probe.",
     "existing_alternatives": "None: the native loading and objects consoles are the scenarios' only observers of these bodies.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the native consoles."
