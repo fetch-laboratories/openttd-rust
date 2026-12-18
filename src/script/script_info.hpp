@@ -111,11 +111,6 @@ public:
 	const ScriptConfigItemList *GetConfigList() const { return &this->record->config_list; }
 
 	/**
-	 * Get the description of a certain Script config option.
-	 */
-	const ScriptConfigItem *GetConfigItem(std::string_view name) const;
-
-	/**
 	 * Set a setting.
 	 */
 	SQInteger AddSetting(HSQUIRRELVM vm);
@@ -124,11 +119,6 @@ public:
 	 * Add labels for a setting.
 	 */
 	SQInteger AddLabels(HSQUIRRELVM vm);
-
-	/**
-	 * Get the default value for a setting.
-	 */
-	int GetSettingDefaultValue(std::string_view name) const;
 
 protected:
 	class Squirrel *engine = nullptr; ///< Engine used to register for Squirrel.

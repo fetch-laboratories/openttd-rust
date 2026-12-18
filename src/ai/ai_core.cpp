@@ -43,11 +43,7 @@
 	Backup<CompanyID> cur_company(_current_company, company);
 	Company *c = Company::Get(company);
 
-	AIConfig *config = c->ai_config.get();
-	if (config == nullptr) {
-		c->ai_config = std::make_unique<AIConfig>(*AIConfig::GetConfig(company, AIConfig::SSS_FORCE_GAME));
-		config = c->ai_config.get();
-	}
+	AIConfig *config = ScriptConfigView<AIConfig>(openttd_rust_ai_config_start(company.base()));
 
 	AIInfo *info = config->GetInfo();
 	if (info == nullptr) {
@@ -114,7 +110,7 @@
 
 	c->ai_instance.reset();
 	c->ai_info = nullptr;
-	c->ai_config.reset();
+	openttd_rust_ai_config_release(company.base());
 
 	cur_company.Restore();
 
@@ -188,10 +184,7 @@
 		AI::scanner_info.reset();
 		AI::scanner_library.reset();
 
-		for (CompanyID c = CompanyID::Begin(); c < MAX_COMPANIES; ++c) {
-			_settings_game.script_config.ai[c].reset();
-			_settings_newgame.script_config.ai[c].reset();
-		}
+		openttd_rust_ai_config_reset_all();
 	}
 }
 
@@ -201,22 +194,10 @@
 	 *  the AIConfig. If not, remove the AI from the list (which will assign
 	 *  a random new AI on reload). */
 	for (CompanyID c = CompanyID::Begin(); c < MAX_COMPANIES; ++c) {
-		if (_settings_game.script_config.ai[c] != nullptr && _settings_game.script_config.ai[c]->HasScript()) {
-			if (!_settings_game.script_config.ai[c]->ResetInfo(true)) {
-				Debug(script, 0, "After a reload, the AI by the name '{}' was no longer found, and removed from the list.", _settings_game.script_config.ai[c]->GetName());
-				_settings_game.script_config.ai[c]->Change(std::nullopt);
-			}
-		}
+		openttd_rust_ai_config_reset_settings(c.base());
 
-		if (_settings_newgame.script_config.ai[c] != nullptr && _settings_newgame.script_config.ai[c]->HasScript()) {
-			if (!_settings_newgame.script_config.ai[c]->ResetInfo(false)) {
-				Debug(script, 0, "After a reload, the AI by the name '{}' was no longer found, and removed from the list.", _settings_newgame.script_config.ai[c]->GetName());
-				_settings_newgame.script_config.ai[c]->Change(std::nullopt);
-			}
-		}
-
-		if (Company::IsValidAiID(c) && Company::Get(c)->ai_config != nullptr) {
-			AIConfig *config = Company::Get(c)->ai_config.get();
+		AIConfig *config = Company::IsValidAiID(c) ? ScriptConfigView<AIConfig>(openttd_rust_ai_config_running(c.base())) : nullptr;
+		if (config != nullptr) {
 			if (!config->ResetInfo(true)) {
 				/* The code belonging to an already running AI was deleted. We can only do
 				 * one thing here to keep everything sane and that is kill the AI. After
@@ -305,11 +286,6 @@
 	return AI::scanner_info->GetUniqueInfoList();
 }
 
-/* static */ AIInfo *AI::FindInfo(const std::string &name, int version, bool force_exact_match)
-{
-	return AI::scanner_info->FindInfo(name, version, force_exact_match);
-}
-
 /* static */ AILibrary *AI::FindLibrary(const std::string &library, int version)
 {
 	return AI::scanner_library->FindLibrary(library, version);
@@ -321,7 +297,7 @@
 
 	AI::scanner_info->RescanDir();
 	AI::scanner_library->RescanDir();
-	ResetConfig();
+	AI::ResetConfig();
 
 	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
 	SetWindowClassesDirty(WC_SCRIPT_DEBUG);

@@ -232,22 +232,3 @@ SQInteger ScriptInfo::AddLabels(HSQUIRRELVM vm)
 
 	return 0;
 }
-
-const ScriptConfigItem *ScriptInfo::GetConfigItem(std::string_view name) const
-{
-	for (const auto &item : this->record->config_list) {
-		if (RustBytesView(item.name) == name) return &item;
-	}
-	return nullptr;
-}
-
-int ScriptInfo::GetSettingDefaultValue(std::string_view name) const
-{
-	for (const auto &item : this->record->config_list) {
-		if (RustBytesView(item.name) != name) continue;
-		return item.default_value;
-	}
-
-	/* There is no such setting */
-	return -1;
-}

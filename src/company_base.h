@@ -151,7 +151,6 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 
 	std::unique_ptr<class AIInstance> ai_instance{};
 	class AIInfo *ai_info = nullptr;
-	std::unique_ptr<class AIConfig> ai_config{};
 
 	std::array<GroupStatistics, VEH_COMPANY_END> group_all{}; ///< NOSAVE: Statistics for the ALL_GROUP group.
 	std::array<GroupStatistics, VEH_COMPANY_END> group_default{};  ///< NOSAVE: Statistics for the DEFAULT_GROUP group.
