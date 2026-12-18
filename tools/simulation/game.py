@@ -23,6 +23,7 @@ from .models import (
     ROOT,
     RUNTIME_DIRECTORIES,
     Executed,
+    ExitStatus,
     GameArgs,
     GameEnvironment,
     Install,
@@ -325,6 +326,12 @@ def prepare_game(
 def execute_game(plan: Plan) -> Executed:
     """Execute an already prepared game; leave output decoding to read_game."""
     run_dir, command = plan["dir"], plan["command"]
+    # How this folder's game ended, and for which role's build: a reference
+    # stop is proven from the folders of every game a scenario ran (#1241).
+    # The record exists from before the launch, so a launch that raises
+    # leaves a game with no exit, never no game.
+    status = ExitStatus(exit=None, build=str(plan["build"]))
+    (run_dir / EXIT_STATUS).write_text(json.dumps(status))
     with (
         game_slot(),
         open(run_dir / "stdout.log", "wb") as out,
@@ -350,11 +357,8 @@ def execute_game(plan: Plan) -> Executed:
         except subprocess.TimeoutExpired:
             code = "timeout"
         seconds = round(time.monotonic() - started, 3)
-    # How this folder's game ended, and for which role's build: a reference
-    # stop is proven from the folders of every game a scenario ran (#1241).
-    (run_dir / EXIT_STATUS).write_text(
-        json.dumps({"exit": code, "build": str(plan["build"])})
-    )
+    status["exit"] = code
+    (run_dir / EXIT_STATUS).write_text(json.dumps(status))
     return {
         "instructions": plan["instructions"],
         "dir": run_dir,

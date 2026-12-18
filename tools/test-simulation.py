@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise simulation determinism, runtime isolation and semantic speed reports."""
 
-import ast
 import contextlib
 import fcntl
 import gzip
@@ -4153,6 +4152,9 @@ class InputViewportTests(unittest.TestCase):
 class ConsoleSettingTests(unittest.TestCase):
     """A console `setting` line no save holds is refused before any game (#1240)."""
 
+    # setUp replaces it; the scenario inventory test reads the real list.
+    SCENARIO_MODULES = staticmethod(registry.scenario_modules)
+
     TABLES = {
         "gui_settings.ini": (
             "[defaults]\nflags    =\n\n[SDTC_BOOL]\nvar      = gui.smooth_scroll\n"
@@ -4167,6 +4169,10 @@ class ConsoleSettingTests(unittest.TestCase):
         "currency_settings.ini": (
             "[defaults]\nflags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
             "[SDT_VAR]\nvar      = rate\n"
+        ),
+        "company_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::PerCompany\n"
+            "[SDT_BOOL]\nvar      = engine_renew\n"
         ),
         "misc_settings.ini": (
             "[defaults]\nflags    = SettingFlag::NotInSave\n"
@@ -4277,10 +4283,12 @@ class ConsoleSettingTests(unittest.TestCase):
 
     def test_an_unsaved_or_unknown_setting_is_refused_before_any_game(self) -> None:
         for line, why in (
-            ("setting game_creation.map_x 9", "sets a setting no save holds"),
-            ("setting gui.smooth_scroll 0", "sets a setting no save holds"),
-            ("setting rate 2", "sets a setting no save holds"),
-            ("setting savegame_format none", "sets a setting no save holds"),
+            ("setting game_creation.map_x 9", "sets a setting no save's PATS holds"),
+            ("setting gui.smooth_scroll 0", "sets a setting no save's PATS holds"),
+            ("setting rate 2", "sets a setting no save's PATS holds"),
+            ("setting savegame_format none", "sets a setting no save's PATS holds"),
+            ("setting engine_renew 1", "sets a setting no save's PATS holds"),
+            ('"setting" gui.smooth_scroll 0', "sets a setting no save's PATS holds"),
             ("setting disasters 1", "names no setting in full"),
             ("setting difficulty.unknown 1", "names no setting in full"),
         ):
@@ -4300,8 +4308,7 @@ class ConsoleSettingTests(unittest.TestCase):
                         result["problems"],
                         [
                             "harness error: RuntimeError: console: console line"
-                            f" {line!r} {why}"
-                            f"{' (NotInSave)' if 'no save' in why else ''}:"
+                            f" {line!r} {why}:"
                             " set it through the scenario's settings"
                         ],
                     )
@@ -4325,43 +4332,37 @@ class ConsoleSettingTests(unittest.TestCase):
                 "difficulty.disasters": True,
                 "rate": False,
                 "savegame_format": False,
+                "engine_renew": False,
             },
         )
 
     def test_each_console_setting_of_the_scenarios_is_saved(self) -> None:
-        """Each `setting` line in `tools/simulation` names a saved entry in the
-        original's tables; a name built in an f-string matches some saved entry
-        and no unsaved one."""
+        """Each scenario's console, as the scenario list gives it, sets only
+        settings the pinned original saves in `PATS`. Lines a preparation hook
+        writes are refused at their game's launch, which the tests above
+        exercise in a preparation game."""
         tables = migration.REFERENCE / "src/table/settings"
         if not tables.is_dir():
             self.skipTest("the reference worktree is absent")
-        saved = console_settings.saved_settings(tables)
-        names = []
-        for path in sorted((simulate.ROOT / "tools/simulation").glob("*.py")):
-            if path.name == "admin_protocol.py":
-                continue  # Its `setting` lines are rcon commands, not a console.
-            for node in ast.walk(ast.parse(path.read_text())):
-                if isinstance(node, ast.JoinedStr):
-                    text = "".join(
-                        re.escape(part.value)
-                        if isinstance(part, ast.Constant)
-                        and isinstance(part.value, str)
-                        else "[a-z0-9_]+"
-                        for part in node.values
-                    )
-                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    text = re.escape(node.value)
-                else:
-                    continue
-                pattern = text.replace("\\ ", " ")
-                if pattern.startswith("setting ") and " " in pattern[8:]:
-                    names.append(pattern.split(" ")[1])
-        self.assertGreaterEqual(len(names), 58)
-        for name in names:
-            with self.subTest(name=name):
-                matches = [full for full in saved if re.fullmatch(name, full)]
-                self.assertTrue(matches)
-                self.assertTrue(all(saved[full] for full in matches), matches)
+        with patch.object(registry, "scenario_modules", self.SCENARIO_MODULES):
+            scenarios = registry.scenario_list(soak=True)
+        consoles = [(s["name"], s.get("console", [])) for s in scenarios]
+        lines = [
+            line
+            for _, console in consoles
+            for line in console
+            if console_settings.setting_line(line)
+        ]
+        self.assertTrue(lines)
+        for name, console in consoles:
+            with self.subTest(scenario=name):
+                self.assertEqual(console_settings.unsaved_lines(console, tables), [])
+
+    def test_a_saved_setting_in_a_preparation_game_launches(self) -> None:
+        self.prepare_console = None
+        result = self.run_lines(["setting difficulty.disasters 1"], preparation=True)
+        self.assertIn("preparation", self.launched)
+        self.assertNotIn("harness error", "\n".join(result["problems"]))
 
     def test_definition_reload_sets_smooth_scroll_in_the_configuration(self) -> None:
         scenario = cast(
@@ -4569,7 +4570,7 @@ class ReferenceStopTests(unittest.TestCase):
         # which proof and status, and the faults of the other games.
         self.stop: str | None = "final"
         self.proof = "asan"
-        self.proof_status = 1
+        self.proof_status: int | str = 1
         self.candidate_fault: str | None = None
         self.second_fault: str | None = None
         self.preparation = False
@@ -4659,12 +4660,17 @@ class ReferenceStopTests(unittest.TestCase):
             self.report(folder, "report.75306", ASAN_STOP)
         elif self.proof == "assertion":
             out.write(ASSERTION_STOP.encode())
-        return self.proof_status
+        if self.proof_status == "timeout":
+            # The harness kills the game with its proof already written.
+            raise subprocess.TimeoutExpired("openttd", 10)
+        return int(self.proof_status)
 
     def candidate_game(self, folder: Path) -> int:
         """The first pass's candidate, clean unless a fault is set."""
         if self.candidate_fault == "report":
             self.report(folder, "report.1", "==1==ERROR: x")
+        if self.candidate_fault == "launch":
+            raise OSError("exec format error")
         return int(self.candidate_fault == "exit")
 
     def second_game(self, folder: Path, stage: str) -> int:
@@ -4743,9 +4749,17 @@ class ReferenceStopTests(unittest.TestCase):
         self.proof_status, self.proof = 1, "none"
         self.failed("not proven", "reference exited with 1")
         self.proof = "asan"
+        # A timeout is the harness's kill, not the recorded stop.
+        self.proof_status = "timeout"
+        self.failed("not proven", "reference exited with timeout")
+        self.proof_status = 1
         for fault, shown in (
             ("exit", "candidate game snapshots/candidate exited with 1"),
             ("report", "candidate game snapshots/candidate left report.1"),
+            (
+                "launch",
+                "candidate game snapshots/candidate did not complete its launch",
+            ),
         ):
             with self.subTest(fault=fault):
                 self.candidate_fault = fault

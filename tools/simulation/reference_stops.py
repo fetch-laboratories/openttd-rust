@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from .game import EXIT_STATUS
-from .models import CANDIDATE_BOTH, ROLES, Result, Scenario
+from .models import CANDIDATE_BOTH, ROLES, ExitStatus, Result, Scenario, StopRecord
 from .registry import sanitized
 from .sanitizers import REFERENCE_STOPS, ReferenceStop, report_files
 
@@ -25,13 +25,13 @@ SECOND_PASS = "reference-stops"
 
 def games(
     folder: Path, builds: Mapping[str, Path]
-) -> Iterator[tuple[str | None, Path, int | str]]:
-    """Each executed game under `folder`: its role, by the build it ran in,
-    its folder and its exit status."""
+) -> Iterator[tuple[str | None, Path, int | str | None]]:
+    """Each game launched under `folder`: its role, by the build it ran in,
+    its folder and its exit status, None for a launch that did not complete."""
     roles = {str(build): role for role, build in builds.items()}
-    for status in sorted(folder.rglob(EXIT_STATUS)):
-        record = json.loads(status.read_text())
-        yield roles.get(record["build"]), status.parent, record["exit"]
+    for path in sorted(folder.rglob(EXIT_STATUS)):
+        record = cast(ExitStatus, json.loads(path.read_text()))
+        yield roles.get(record["build"]), path.parent, record["exit"]
 
 
 def first_pass_problems(
@@ -43,7 +43,13 @@ def first_pass_problems(
     for role, game, code in games(folder, builds):
         where = game.relative_to(folder)
         if role == "reference":
-            proven = proven or (code != 0 and stop.proven(game))
+            # The game's own failing exit: not a timeout, nor a failed launch.
+            stopped = isinstance(code, int) and code != 0
+            proven = proven or (stopped and stop.proven(game))
+        elif code is None:
+            problems.append(
+                f"reference stop: candidate game {where} did not complete its launch"
+            )
         elif code != 0:
             problems.append(
                 f"reference stop: candidate game {where} exited with {code}"
@@ -56,7 +62,7 @@ def first_pass_problems(
         problems.insert(
             0,
             f"reference stop at {stop.site} not proven: no reference game"
-            " folder holds its proof with a failing status",
+            " folder holds its proof with the game's own failing exit",
         )
     return problems
 
@@ -111,7 +117,7 @@ def run(
         for key in ("original", "candidate_only", "reference_only")
     ):
         second["problems"].append("reference stop second pass: a sanitizer report")
-    second["reference_stop"] = {"site": stop.site, "reason": stop.reason}
+    second["reference_stop"] = StopRecord(site=stop.site, reason=stop.reason)
     second["passed"] = not second["differences"] and not second["problems"]
     if second["passed"]:
         shutil.rmtree(folder, ignore_errors=True)

@@ -2137,6 +2137,34 @@ class ExpectFoldTests(unittest.TestCase):
                 self.assertIn("reviewed suppression at", shown)
                 self.assertEqual(same, 0)
 
+    def test_a_conditional_lint_attribute_keeps_its_condition(self) -> None:
+        """`cfg_attr(unix, allow(X))` becoming `expect` keeps the item's code;
+        a changed condition does not."""
+        source = self.UNSAFE.format().replace(
+            "#[allow(unsafe_code)]", "#[cfg_attr(unix, allow(unsafe_code))]"
+        )
+        site = "rust/x.rs | fn read | allow unsafe_code"
+        converted = f"cfg_attr(unix, expect(unsafe_code, {self.REASON}))"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/x.rs": source})
+            accepted = git("rev-parse", "HEAD", cwd=root).strip()
+            self.assertEqual(POLICY.rust_suppressions("rust/x.rs", source), {site: 1})
+            for name, attribute, same in (
+                ("keyword", converted, 0),
+                (
+                    "condition",
+                    converted.replace("unix", "windows"),
+                    POLICY.ITEM_DIFFERS,
+                ),
+            ):
+                (root / "rust/x.rs").write_text(
+                    source.replace("cfg_attr(unix, allow(unsafe_code))", attribute)
+                )
+                head = commit(root)
+                with self.subTest(change=name):
+                    self.assertEqual(self.same_item(root, site, accepted, head), same)
+
     def test_a_changed_item_or_lint_list_voids_the_acceptance(self) -> None:
         expect = f"expect(unsafe_code, {self.REASON})"
         for name, change in (

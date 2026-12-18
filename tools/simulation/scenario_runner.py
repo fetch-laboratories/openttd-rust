@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+from .console_settings import setting_line
 from .game import prepare_scenario, run_game
 from .instructions import Profiling
 from .models import (
@@ -196,8 +197,8 @@ def run_scenario(
                     if first is None:
                         continue
                     for line in scenario.get("console", []):
-                        if line.startswith("setting "):
-                            _, key, value = line.split()
+                        if found := setting_line(line):
+                            key, value = found
                             chunk = read_save(first)["PATS"]
                             saved = cast(
                                 Row, decode_element(chunk, chunk["elements"][0][1])

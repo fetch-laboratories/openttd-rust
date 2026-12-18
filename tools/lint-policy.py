@@ -404,22 +404,35 @@ def code_tokens(node: Node) -> list[str]:
     return tokens
 
 
+# A lint attribute's call, as `rust_attributes` finds it, at the top of an
+# attribute or inside `cfg_attr`.
+LINT_CALL = re.compile(r"\b(allow|expect)\s*\(([^)]*)\)")
+
+
 def lint_list(node: Node) -> list[str] | None:
-    """An `allow(...)` or `expect(...)` attribute's lint names, else None.
+    """The tokens of an attribute holding `allow(...)` or `expect(...)`, each
+    such call read as its lint list alone; None for any other node.
 
     The keyword and the `reason` are wording, as a comment is: converting an
-    accepted item's `allow` to an `expect` with a reason leaves its code.
+    accepted item's `allow` to an `expect` with a reason leaves its code. The
+    rest of the attribute, such as a `cfg_attr` condition, stays as written.
     """
-    if node.type != "attribute" or node.child_count != 2:
+    if node.type != "attribute":
         return None
-    keyword, arguments = node.children
-    if keyword.text.decode() not in ("allow", "expect") or arguments.type != (
-        "token_tree"
-    ):
+    source = node.text.decode()
+    text = without_comments(source, "x.rs")
+    calls = list(LINT_CALL.finditer(without_comments(source, "x.rs", strings=True)))
+    if not calls:
         return None
-    inner = without_comments(arguments.text.decode(), "x.rs", strings=True)[1:-1]
-    rules = re.sub(r",?\s*reason\s*=.*", "", inner, flags=re.S)
-    return [re.sub(r"\s+", "", rule) for rule in rules.split(",") if rule.strip()]
+    tokens: list[str] = []
+    last = 0
+    for call in calls:
+        tokens += text[last : call.start()].split()
+        rules = re.sub(r",?\s*reason\s*=.*", "", call[2], flags=re.S)
+        names = [re.sub(r"\s+", "", rule) for rule in rules.split(",") if rule.strip()]
+        tokens += ["lints(", *names, ")"]
+        last = call.end()
+    return tokens + text[last:].split()
 
 
 def same_code(path: str, old: str, new: str, scope: str) -> bool:
