@@ -8,9 +8,7 @@ use super::chunks::RustChunkHandler;
 use super::descriptor::{SaveLoad, sle_var};
 use super::header::sl_table_header;
 use super::object::sl_object;
-use super::{
-    ChunkType, OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index,
-};
+use super::{ChunkType, OpenTTDSaveLoadServices, Status, VarTypes, iterate_array, set_array_index};
 use crate::company_type::Owner;
 use crate::random_func::Randomizer;
 use crate::script_object::get_randomizer;

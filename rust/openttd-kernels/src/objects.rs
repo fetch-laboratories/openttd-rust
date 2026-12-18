@@ -1567,7 +1567,9 @@ fn clear_tile_object(
             // No further limitations for the editor.
         } else if map.owner(tile) == Owner::OWNER_NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!
-            if !crate::cheat::magic_bulldozer() && load((s.flags)(spec)).test(ObjectFlag::CannotRemove) {
+            if !crate::cheat::magic_bulldozer()
+                && load((s.flags)(spec)).test(ObjectFlag::CannotRemove)
+            {
                 return cost.error(StringID::INVALID_STRING_ID);
             }
         } else {

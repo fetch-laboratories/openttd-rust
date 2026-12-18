@@ -123,21 +123,45 @@ static CHEATS_SL_COMPAT: [SaveLoadCompat; 22] = [
     slc_var(b"money.value"),
     slc_var(b"crossing_tunnels.been_used"),
     slc_var(b"crossing_tunnels.value"),
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     // Need to be two NULL fields. See Load_CHTS().
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     slc_var(b"no_jetcrash.been_used"),
     slc_var(b"no_jetcrash.value"),
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     // Need to be two NULL fields. See Load_CHTS().
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     slc_var(b"change_date.been_used"),
     slc_var(b"change_date.value"),
     slc_var(b"setup_prod.been_used"),
     slc_var(b"setup_prod.value"),
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     // Need to be two NULL fields. See Load_CHTS().
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_TABLE_CHUNKS),
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_TABLE_CHUNKS,
+    ),
     slc_var(b"edit_max_hl.been_used"),
     slc_var(b"edit_max_hl.value"),
 ];

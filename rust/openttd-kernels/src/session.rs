@@ -386,7 +386,10 @@ pub(crate) fn savegame_id() -> *mut Vec<u8> {
 ///
 /// # Safety
 /// `length` is writable.
-#[expect(unsafe_code, reason = "the serialized savegame ID and the caller's length output")]
+#[expect(
+    unsafe_code,
+    reason = "the serialized savegame ID and the caller's length output"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const u8 {
     // SAFETY: The module's contract serializes the static; the caller's output is writable.
@@ -401,7 +404,10 @@ pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const 
 ///
 /// # Safety
 /// `data` holds `length` readable bytes, or is null when `length` is 0.
-#[expect(unsafe_code, reason = "the serialized savegame ID and the caller's bytes")]
+#[expect(
+    unsafe_code,
+    reason = "the serialized savegame ID and the caller's bytes"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_set_savegame_id(data: *const u8, length: usize) {
     // SAFETY: The module's contract serializes the static; the caller's bytes are readable.

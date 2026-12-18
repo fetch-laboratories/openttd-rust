@@ -19,8 +19,8 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, version_before,
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
+    set_array_index, version_before,
 };
 use crate::game_state::GameState;
 use crate::random_func::Randomizer;
@@ -327,24 +327,52 @@ static DATE_SL_COMPAT: [SaveLoadCompat; 18] = [
 /// Original field order for `_date_check_desc`.
 static DATE_CHECK_SL_COMPAT: [SaveLoadCompat; 20] = [
     slc_var(b"date"),
-    slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // date_fract
-    slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // tick_counter
+    slc_null(
+        2,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // date_fract
+    slc_null(
+        2,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // tick_counter
     slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_157),
     slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_162), // age_cargo_skip_counter
     slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_46),
     slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_6), // cur_tileloop_tile
     slc_null(4, SaveLoadVersion::SLV_6, SaveLoadVersion::SL_MAX_VERSION), // cur_tileloop_tile
-    slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // disaster_delay
+    slc_null(
+        2,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // disaster_delay
     slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_120),
-    slc_null(4, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // random.state[0]
-    slc_null(4, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // random.state[1]
+    slc_null(
+        4,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // random.state[0]
+    slc_null(
+        4,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // random.state[1]
     slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_10),
     slc_null(4, SaveLoadVersion::SLV_10, SaveLoadVersion::SLV_120),
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // cur_company_tick_index
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // cur_company_tick_index
     slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_109), // next_competitor_start
     slc_null(4, SaveLoadVersion::SLV_109, SaveLoadVersion::SL_MAX_VERSION), // next_competitor_start
-    slc_null(1, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SL_MAX_VERSION), // trees_tick_ctr
-    slc_null(1, SaveLoadVersion::SLV_4, SaveLoadVersion::SL_MAX_VERSION), // pause_mode
+    slc_null(
+        1,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ), // trees_tick_ctr
+    slc_null(1, SaveLoadVersion::SLV_4, SaveLoadVersion::SL_MAX_VERSION),   // pause_mode
     slc_null(4, SaveLoadVersion::SLV_11, SaveLoadVersion::SLV_120),
 ];
 

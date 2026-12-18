@@ -1004,7 +1004,9 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
         return;
     }
     let company = (s.current_company)();
-    if !(s.company_valid)(company) || crate::cheat::magic_bulldozer() || flags.test(DoCommandFlag::NoTestTownRating)
+    if !(s.company_valid)(company)
+        || crate::cheat::magic_bulldozer()
+        || flags.test(DoCommandFlag::NoTestTownRating)
     {
         (c.zero)(result);
         return;

@@ -1833,7 +1833,11 @@ unsafe fn calc_rust_string_len(ptr: *const Vec<u8>) -> usize {
 ///
 /// # Safety
 /// `ptr` addresses a live `Vec<u8>` that nothing else borrows for the call.
-unsafe fn rust_string(services: &OpenTTDSaveLoadServices, ptr: *mut Vec<u8>, conv: VarType) -> Status {
+unsafe fn rust_string(
+    services: &OpenTTDSaveLoadServices,
+    ptr: *mut Vec<u8>,
+    conv: VarType,
+) -> Status {
     // SAFETY: The caller's contract; no native call reaches the string.
     let string = unsafe { &mut *ptr };
     match action() {
