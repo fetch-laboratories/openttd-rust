@@ -1818,29 +1818,6 @@ impl RoadStopSpec {
     }
 }
 
-/// `*spec = RoadStopSpec{}`: write the original's defaults into `spec` for a fixture's own
-/// storage, which holds no spec yet.
-///
-/// # Safety
-/// `spec` is writable storage for one spec, which holds no live spec.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "fixture export that writes a spec into its storage")]
-pub unsafe extern "C" fn openttd_test_road_stop_spec_default(spec: *mut RoadStopSpec) {
-    // SAFETY: The caller's contract.
-    unsafe { spec.write(RoadStopSpec::DEFAULT) };
-}
-
-/// Drop a fixture's spec, freeing its vectors.
-///
-/// # Safety
-/// `spec` is a live spec of the fixture's own storage, dropped once.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "fixture export that drops a spec in place")]
-pub unsafe extern "C" fn openttd_test_road_stop_spec_drop(spec: *mut RoadStopSpec) {
-    // SAFETY: The caller's contract.
-    unsafe { ptr::drop_in_place(spec) };
-}
-
 /// `RoadStopView`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1891,6 +1868,38 @@ pub(crate) fn get_clear_cost(spec: *const RoadStopSpec, category: crate::economy
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `RoadStopSpec{}` holds the member initialisers of `newgrf_roadstop.h`: `stop_type`
+    /// `ROADSTOPTYPE_ALL`, `draw_mode` `{Road, Overlay}`, both cost multipliers 16, every
+    /// `bridgeable_info` entry `BridgeableTileInfo{}` (`{0, BRIDGEPILLARFLAGS_ALL}`), and
+    /// `animation` at `AnimationInfo`'s defaults; property 08 alone leaves them so.
+    #[test]
+    fn the_default_spec_holds_the_original_member_initialisers() {
+        let spec = RoadStopSpec::DEFAULT;
+        assert_eq!(spec.stop_type, RoadStopAvailabilityType::ROADSTOPTYPE_ALL);
+        assert!(spec.draw_mode.test(RoadStopDrawMode::Road));
+        assert!(spec.draw_mode.test(RoadStopDrawMode::Overlay));
+        assert!(!spec.draw_mode.test(RoadStopDrawMode::WaypGround));
+        assert_eq!(spec.draw_mode.base(), 0b11);
+        assert_eq!(spec.build_cost_multiplier, 16);
+        assert_eq!(spec.clear_cost_multiplier, 16);
+        for info in spec.bridgeable_info {
+            assert_eq!(info.height, 0);
+            assert_eq!(info.disallowed_pillars.base(), 0xFF);
+        }
+        assert_eq!(spec.animation.frames, 0);
+        assert_eq!(
+            spec.animation.status,
+            crate::newgrf_animation_type::AnimationStatus::NoAnimation
+        );
+        assert_eq!(spec.animation.speed, 2);
+        assert_eq!(spec.animation.triggers, StationAnimationTriggers::EMPTY);
+        assert_eq!(spec.callback_mask, RoadStopCallbackMasks::EMPTY);
+        assert_eq!(spec.flags.base(), 0);
+        assert_eq!(spec.cargo_triggers, CargoTypes::from_base(0));
+        assert!(spec.badges.is_empty());
+        assert!(spec.grf_prop.grffile.is_null());
+    }
 
     /// `assert(st != nullptr)` is `TriggerRoadStopRandomisation`'s first statement.
     #[test]

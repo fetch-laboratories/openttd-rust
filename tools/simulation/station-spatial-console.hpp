@@ -10,6 +10,7 @@ TileArea GetRailTileArea(const BaseStation *, TileIndex, TriggerArea);
 #endif
 #include "vehicle-record-fixture.hpp"
 #include "grf-file-fixture.hpp"
+#include "station-spec-fixture.hpp"
 static void Station602Rebuild()
 {
 #ifdef WITH_RUST
@@ -108,7 +109,7 @@ static void Station602Stops(TileIndex tile, DoCommandFlags exec)
 static void Station602Triggers(Station *st, Axis axis)
 {
 	FixtureGRFFile file; file.grfid = 0x602; file.grf_version = 8;
-	StationSpec spec; spec.grf_prop.grffile = &file; spec.cargo_triggers = 1;
+	FixtureStationSpec spec{}; spec.grf_prop.grffile = &file; spec.cargo_triggers = 1;
 	StationNeed(SpriteGroup::CanAllocateItem(3), __LINE__);
 	auto *result = new CallbackResultSpriteGroup(0);
 	auto *animation = new DeterministicSpriteGroup(); animation->var_scope = VSG_SCOPE_SELF; animation->size = DSG_SIZE_DWORD;
@@ -128,7 +129,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		};
 		auto trigger = mode == 0 ? StationAnimationTrigger::Built : mode == 1 ? StationAnimationTrigger::VehicleArrives : StationAnimationTrigger::NewCargo;
 		spec.animation.triggers = {trigger}; st->cached_anim_triggers = {trigger};
-		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, animation);
+		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, animation);
 		StationNeed(GetStationSpec(middle) == &spec, __LINE__);
 		StationResolverObject program(&spec, st, middle, CBID_STATION_ANIMATION_TRIGGER, 0x12345678, 7);
 		StationNeed(program.root_spritegroup == animation && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
@@ -148,7 +149,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		if (mode == 0) continue;
 		auto rt = mode == 1 ? StationRandomTrigger::VehicleArrives : StationRandomTrigger::NewCargo;
 		random->triggers = 1U << to_underlying(rt); st->cached_cargo_triggers = 1;
-		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, random);
+		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random);
 		StationResolverObject reseed(&spec, st, middle, CBID_RANDOM_TRIGGER);
 		StationNeed(reseed.root_spritegroup == random && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
 		reseed.SetWaitingRandomTriggers(StationRandomTriggers{rt}); reseed.ResolveRerandomisation();

@@ -2526,32 +2526,34 @@ impl Clone for StationLayout {
     }
 }
 
-/// `*spec = StationSpec()`: write the original's defaults into `spec` for a fixture's own
-/// storage, which holds no spec yet.
-///
-/// # Safety
-/// `spec` is writable storage for one spec, which holds no live spec.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "fixture export that writes a spec into its storage")]
-pub unsafe extern "C" fn openttd_test_station_spec_default(spec: *mut StationSpec) {
-    // SAFETY: The caller's contract.
-    unsafe { spec.write(StationSpec::DEFAULT) };
-}
-
-/// Drop a fixture's spec, freeing its vectors.
-///
-/// # Safety
-/// `spec` is a live spec of the fixture's own storage, dropped once.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "fixture export that drops a spec in place")]
-pub unsafe extern "C" fn openttd_test_station_spec_drop(spec: *mut StationSpec) {
-    // SAFETY: The caller's contract.
-    unsafe { ptr::drop_in_place(spec) };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `StationSpec::layouts` is the original's `std::unordered_map<uint16_t,
+    /// std::vector<uint8_t>>`: `layouts[key]` inserts an empty layout for a new key and
+    /// returns the existing one for a known key, which property 0E then assigns (replacing
+    /// its bytes), and `find` answers the last bytes of each key and nothing for a missing
+    /// key (`newgrf_act0_stations.cpp`, property 0E; `RailStationTileLayout`'s constructor).
+    #[test]
+    fn layouts_by_key_insert_replace_and_find_as_the_original_map() {
+        let mut spec = StationSpec::DEFAULT;
+        for (key, bytes) in [(0x0302_u16, &[1_u8, 2, 3][..]), (0x0201, &[4, 5]), (0x0101, &[6])] {
+            let layout = spec.layout_entry(key);
+            assert!(layout.is_empty());
+            *layout = NativeVec::from_vec(bytes.to_vec());
+        }
+        // Replace an existing key by a shorter layout.
+        let layout = spec.layout_entry(0x0302);
+        assert_eq!(layout.as_slice(), [1, 2, 3]);
+        *layout = NativeVec::from_vec(vec![7]);
+
+        assert_eq!(spec.layouts.len(), 3);
+        assert_eq!(spec.find_layout(0x0302), Some(&[7_u8][..]));
+        assert_eq!(spec.find_layout(0x0201), Some(&[4_u8, 5][..]));
+        assert_eq!(spec.find_layout(0x0101), Some(&[6_u8][..]));
+        assert_eq!(spec.find_layout(0x0102), None);
+    }
 
     /// `assert(st != nullptr)` is `TriggerStationAnimation`'s first statement after its table.
     #[test]

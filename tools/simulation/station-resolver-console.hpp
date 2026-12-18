@@ -5,6 +5,7 @@
 #include "newgrf_spritegroup.h"
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
+#include "station-spec-fixture.hpp"
 static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool reloaded = false)
 {
 	Station *st = nullptr; Waypoint *wp = nullptr;
@@ -34,13 +35,13 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 
 	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), st->goods[0].TotalCount(), st->goods[0].GetData().cargo.PeriodsInTransit());
 	FixtureGRFFile file; file.grfid = 0x52533939; file.grf_version = 8;
-	StationSpec spec; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = 19;
+	FixtureStationSpec spec{}; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = 19;
 	StationNeed(SpriteGroup::CanAllocateItem(6), __LINE__);
 	auto *result = new CallbackResultSpriteGroup(0x400);
 	auto *det = new DeterministicSpriteGroup(); det->var_scope = VSG_SCOPE_SELF; det->size = DSG_SIZE_DWORD;
 	det->default_result = {false, result};
-	spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, det);
-	spec.grf_prop.SetSpriteGroup(0, det);
+	FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, det);
+	FixtureSetSpriteGroup(spec, 0, det);
 	StationResolverObject object(&spec, st, tile);
 	StationNeed(object.station_scope.cargo_type == 0, __LINE__);
 	for (uint8_t var : {0x40, 0x41, 0x45, 0x46, 0x47, 0x49}) {
@@ -122,14 +123,14 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	{
 		auto own_adjusts = det->adjusts;
 		det->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x80, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}};
-		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, det);
+		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_PURCHASE, det);
 		struct TownCase { const char *label; BaseStation *base; TileIndex tile; };
 		for (const TownCase &c : {TownCase{"station", st, tile}, TownCase{"tile", nullptr, tile}, TownCase{"none", nullptr, INVALID_TILE}}) {
 			std::array<int32_t, 1> regs{0x5EED};
 			uint16_t res = GetStationCallback(CBID_STATION_AVAILABILITY, 0, 0, &spec, c.base, c.tile, regs);
 			fmt::print(stderr, "STCMD callback-town-{} {} {}\n", c.label, res, regs[0]);
 		}
-		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, nullptr);
+		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_PURCHASE, nullptr);
 		det->adjusts = own_adjusts;
 	}
 
@@ -144,8 +145,8 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	auto *other = new CallbackResultSpriteGroup(0x401);
 	auto *real = new RealSpriteGroup(); real->loading = {result, other}; real->loaded = {other, result};
 	for (auto cargo : {CargoType{1}, CargoType{0}, CargoGRFFileProps::SG_DEFAULT, CargoGRFFileProps::SG_DEFAULT_NA, CargoGRFFileProps::SG_PURCHASE}) {
-		spec.grf_prop.spritegroups.clear(); spec.grf_prop.SetSpriteGroup(cargo, real);
-		if (cargo == 1) spec.grf_prop.SetSpriteGroup(0, other);
+		FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, cargo, real);
+		if (cargo == 1) FixtureSetSpriteGroup(spec, 0, other);
 		for (bool divide : {false, true}) for (uint16_t threshold : {0, 8, 9, 36, 37, 4095, 65535}) {
 			spec.cargo_threshold = threshold; spec.flags.Set(StationSpecFlag::DivByStationSize, divide);
 			StationResolverObject choice(&spec, st, tile);
@@ -159,10 +160,10 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	for (uint8_t empty : {0, 1, 2, 3}) {
 		real->loading = (empty & 1) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{result, other};
 		real->loaded = (empty & 2) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{other, result};
-		spec.grf_prop.spritegroups.clear(); spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, real); spec.flags.Reset(StationSpecFlag::DivByStationSize);
+		FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, real); spec.flags.Reset(StationSpecFlag::DivByStationSize);
 		for (uint16_t threshold : {36, 4095}) { spec.cargo_threshold = threshold; StationResolverObject choice(&spec, st, tile); fmt::print(stderr, "STCMD resolver-real-empty {} {} {}\n", empty, threshold, choice.ResolveCallback({})); }
 	}
-	spec.grf_prop.spritegroups.clear(); spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, det); spec.grf_prop.SetSpriteGroup(0, det);
+	FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, det); FixtureSetSpriteGroup(spec, 0, det);
 	det->adjusts.clear();
 	StationNeed(GetStationCallback(CBID_STATION_LAND_SLOPE_CHECK, 1, 2, &spec, st, tile) == 0x400, __LINE__);
 	det->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}};
@@ -192,7 +193,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	file.grf_version = 8;
 	auto *random = new RandomizedSpriteGroup(); random->var_scope = VSG_SCOPE_SELF;
 	random->triggers = 1; random->lowest_randbit = 0; random->groups = {result, result};
-	spec.grf_prop.spritegroups.clear(); spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, random); spec.cargo_triggers = 1;
+	FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random); spec.cargo_triggers = 1;
 	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 19};
 	uint count = 0;
 	for (TileIndex t : st->train_station) if (st->TileBelongsToRailStation(t)) { SetCustomStationSpecIndex(t, 1); ++count; }
@@ -270,7 +271,7 @@ static void StationDefinitionPartialReads()
 	StationNeed(file.stations[0]->bridgeable_info.size() == 3 && file.stations[0]->bridgeable_info[1].height == 5 && file.stations[0]->bridgeable_info[2].height == 0, __LINE__);
 	StationNeed(read(GSF_STATIONS, 0, 1, 9, {2, 1, 0}) && file.stations[0]->renderdata.size() == 1, __LINE__);
 	StationNeed(read(GSF_STATIONS, 0, 1, 0x1A, {2, 1, 1, 0}) && file.stations[0]->renderdata.size() == 1, __LINE__);
-	StationNeed(read(GSF_STATIONS, 0, 1, 0x0E, {2, 2, 0, 1, 2}) && file.stations[0]->layouts.empty(), __LINE__);
+	StationNeed(read(GSF_STATIONS, 0, 1, 0x0E, {2, 2, 0, 1, 2}) && FixtureStationLayoutCount(*file.stations[0]) == 0, __LINE__);
 	StationNeed(!read(GSF_STATIONS, 1, 2, 0x16, {4, 0}), __LINE__);
 	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x0E, {4, 0}), __LINE__);
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 8, {'D', 'F'}) && file.roadstops[0] != nullptr, __LINE__);
@@ -302,7 +303,7 @@ static void StationDefinitionMissing()
 		}
 		StationNeed(st->cached_anim_triggers.None() && st->cached_cargo_triggers == 0 && st->cached_roadstop_anim_triggers.None() && st->cached_roadstop_cargo_triggers == 0, __LINE__);
 		if (st->name == "Definitions station") {
-			StationSpec spec{};
+			FixtureStationSpec spec{};
 			auto next = AllocateSpecToStation(&spec, st);
 			StationNeed(next.has_value() && *next == 3, __LINE__);
 		}
@@ -345,14 +346,47 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	fmt::print(stderr, "STCMD definitions-malformed real-file read-bounds\n");
 	StationNeed(StationClass::Get(static_cast<StationClassID>(2))->name == STR_UNDEFINED && RoadStopClass::Get(static_cast<RoadStopClassID>(2))->name == STR_UNDEFINED, __LINE__);
 	fmt::print(stderr, "STCMD definitions-registry {} {} {} {} {}\n", rail->class_index, way->class_index, road->class_index, roadway->class_index, StationClass::Get(STAT_CLASS_DFLT)->GetSpecCount());
-	StationNeed(rail->renderdata.size() == 2 && extra->renderdata.empty() && rail->layouts.at(GetStationLayoutKey(1, 2)) == std::vector<uint8_t>{0, 2} && extra->layouts == rail->layouts, __LINE__);
+	StationNeed(rail->renderdata.size() == 2 && extra->renderdata.empty() && std::ranges::equal(FixtureStationLayout(*rail, GetStationLayoutKey(1, 2)), std::vector<uint8_t>{0, 2}) && FixtureStationLayoutsEqual(*extra, *rail), __LINE__);
 	StationNeed(rail->renderdata[0].ground.sprite == 1 && rail->renderdata[0].seq.size() == 1, __LINE__);
 	const auto &sequence = rail->renderdata[0].seq[0];
 	StationNeed(sequence.origin.x == 1 && sequence.origin.y == 2 && sequence.origin.z == 3 && sequence.extent.x == 4 && sequence.extent.y == 5 && sequence.extent.z == 6 && sequence.image.sprite == 2, __LINE__);
 	StationNeed(way->renderdata.size() == 2 && way->renderdata[0].ground.sprite == 1 && way->renderdata[1].ground.sprite == 2, __LINE__);
-	StationNeed(rail->badges.size() == 1 && road->badges == rail->badges && GetBadge(rail->badges[0])->features.Test(GSF_STATIONS) && GetBadge(rail->badges[0])->features.Test(GSF_ROADSTOPS), __LINE__);
+	/* The property badge, then the file's own badge, which FinaliseBadges adds to every spec of the file. */
+	StationNeed(rail->badges.size() == 2 && std::ranges::equal(road->badges, rail->badges) && GetBadge(rail->badges[0])->features.Test(GSF_STATIONS) && GetBadge(rail->badges[0])->features.Test(GSF_ROADSTOPS), __LINE__);
+	const Badge *file_badge = GetBadgeByLabel("newgrf/53343834");
+	StationNeed(file_badge != nullptr && rail->badges[1] == file_badge->index && file_badge->features.Test(GSF_STATIONS) && file_badge->features.Test(GSF_ROADSTOPS), __LINE__);
+	for (const auto &[label, badges] : {std::pair{"rail", std::span<const BadgeID>(rail->badges)}, std::pair{"extra", std::span<const BadgeID>(extra->badges)}, std::pair{"way", std::span<const BadgeID>(way->badges)}, std::pair{"road", std::span<const BadgeID>(road->badges)}, std::pair{"roadway", std::span<const BadgeID>(roadway->badges)}}) {
+		StationNeed(!badges.empty() && badges.back() == file_badge->index, __LINE__);
+		std::string list;
+		for (BadgeID badge : badges) list += fmt::format(" {}", badge.base());
+		fmt::print(stderr, "STCMD definitions-badges {}{}\n", label, list);
+	}
 	StationNeed(rail->bridgeable_info.size() == 3 && rail->bridgeable_info[2].height == 6 && rail->bridgeable_info[1].disallowed_pillars.base() == 2 && road->bridgeable_info[5].height == 6, __LINE__);
 	fmt::print(stderr, "STCMD definitions-layout {} {} {} {} {}\n", rail->renderdata.size(), extra->renderdata.size(), rail->tileflags[0].base(), rail->tileflags[1].base(), rail->bridgeable_info[2].height);
+	/* Property 09's four zero bytes take the original layout of the tile: the second of the rail spec's three. */
+	{
+		const NewGRFSpriteLayout &taken = rail->renderdata[1];
+		const DrawTileSprites *original = GetStationTileLayout(StationType::Rail, 1);
+		const std::span<const DrawTileSeqStruct> sequence = original->GetSequence();
+		StationNeed(taken.consistent_max_offset == UINT16_MAX && taken.ground.sprite == original->ground.sprite && taken.ground.pal == original->ground.pal && !sequence.empty() && taken.seq.size() == sequence.size(), __LINE__);
+		for (size_t i = 0; i < sequence.size(); i++) {
+			const DrawTileSeqStruct &a = taken.seq[i], &b = sequence[i];
+			StationNeed(a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.origin.z == b.origin.z && a.extent.x == b.extent.x && a.extent.y == b.extent.y && a.extent.z == b.extent.z && a.offset.x == b.offset.x && a.offset.y == b.offset.y && a.offset.z == b.offset.z && a.image.sprite == b.image.sprite && a.image.pal == b.image.pal, __LINE__);
+		}
+		fmt::print(stderr, "STCMD definitions-original-layout {} {} {}\n", taken.ground.sprite, taken.ground.pal, taken.seq.size());
+	}
+	/* Property 0A copies each layout whole: the copy's sequence and registers are its own, with the source's modifiers. */
+	{
+		const StationSpec *registered = &*file->stations[3], *copy = &*file->stations[4];
+		StationNeed(registered->renderdata.size() == 2 && copy->renderdata.size() == 2, __LINE__);
+		for (size_t i = 0; i < 2; i++) {
+			const NewGRFSpriteLayout &source = registered->renderdata[i], &copied = copy->renderdata[i];
+			StationNeed(source.registers.size() == 2 && source.registers[1].flags == TLF_SPRITE && source.registers[1].sprite == 0x42, __LINE__);
+			StationNeed(!copied.seq.empty() && !copied.registers.empty() && copied.seq.begin() != source.seq.begin() && copied.registers.begin() != source.registers.begin(), __LINE__);
+			StationNeed(copied.registers.size() == source.registers.size() && copied.registers[1].flags == source.registers[1].flags && copied.registers[1].sprite == source.registers[1].sprite && copied.seq[0].image.sprite == source.seq[0].image.sprite, __LINE__);
+			fmt::print(stderr, "STCMD definitions-copied-layout {} {} {} {}\n", i, copied.seq.size(), copied.registers.size(), copied.consistent_max_offset);
+		}
+	}
 	Station *station = nullptr, *stop = nullptr;
 	Waypoint *waypoint = nullptr, *roadpoint = nullptr;
 	if (!reload) {
@@ -374,6 +408,11 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		auto build_way = [&](DoCommandFlags flags) { return Command<CMD_BUILD_RAIL_WAYPOINT>::Do(flags, at(8, 2), AXIS_X, 1, 1, way->class_index, way->index, NEW_STATION, true); };
 		price = checked("definition-way-test", build_way(test)); StationNeed(price == checked("definition-way-exec", build_way(exec)), __LINE__);
 		waypoint = Waypoint::GetByTile(at(8, 2)); waypoint->name = "Definitions waypoint";
+		/* A two-tile waypoint of the spec's custom layout for two platforms of one tile, whose pieces differ from the default ones (2, 0). */
+		for (uint y : {2, 3}) checked("definition-way-long-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(20, y), RAILTYPE_RAIL, TRACK_X, false));
+		checked("definition-way-long", Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, at(20, 2), AXIS_X, 1, 2, way->class_index, way->index, NEW_STATION, true));
+		StationNeed(GetStationGfx(at(20, 2)) == 0 && GetStationGfx(at(20, 3)) == 6, __LINE__);
+		fmt::print(stderr, "STCMD definitions-way-layout {} {}\n", GetStationGfx(at(20, 2)), GetStationGfx(at(20, 3)));
 		auto build_stop = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_STOP>::Do(flags, at(12, 2), 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, road->class_index, road->index, NEW_STATION, true); };
 		price = checked("definition-road-test", build_stop(test)); StationNeed(price == checked("definition-road-exec", build_stop(exec)), __LINE__);
 		stop = Station::GetByTile(at(12, 2)); stop->name = "Definitions stop";
@@ -419,8 +458,8 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	StationResolverObject rail_query(rail, station, station->train_station.tile);
 	RoadStopResolverObject road_query(road, stop, stop->bus_stops->xy, ROADTYPE_ROAD, StationType::Bus, 0);
 	for (CargoType cargo : {CargoGRFFileProps::SG_DEFAULT, CargoType{0}}) {
-		rail_query.root_spritegroup = rail->grf_prop.GetSpriteGroup(cargo);
-		road_query.root_spritegroup = road->grf_prop.GetSpriteGroup(cargo);
+		rail_query.root_spritegroup = FixtureGetSpriteGroup(*rail, cargo);
+		road_query.root_spritegroup = FixtureGetSpriteGroup(*road, cargo);
 		auto r = rail_query.ResolveCallback({}), b = road_query.ResolveCallback({});
 		StationNeed(r == (cargo == 0 ? 0x402 : 0x400) && r == b, __LINE__);
 		fmt::print(stderr, "STCMD definitions-callbacks {} {} {}\n", cargo, r, b);
