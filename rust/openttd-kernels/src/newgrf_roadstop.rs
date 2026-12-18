@@ -120,6 +120,16 @@ crate::abi::shared_records! {
     }
 }
 
+impl crate::engine::bindings::CargoGrfPropsSpec for RoadStopSpec {
+    fn grf_prop_of(spec: *const Self) -> crate::engine::bindings::GrfPropsRef {
+        crate::engine::bindings::GrfPropsRef(
+            spec.wrapping_byte_add(std::mem::offset_of!(Self, grf_prop))
+                .cast_mut()
+                .cast(),
+        )
+    }
+}
+
 /// The road-stop table, which C++ fills.
 #[repr(C)]
 pub struct Services {
@@ -816,7 +826,8 @@ unsafe fn road_stop_resolver_object_body(
     // SAFETY: The caller's contract.
     let (st, roadstopspec) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).roadstopspec) };
     // `roadstopspec->grf_prop`, whose address every lookup below reads.
-    let grf_prop = RoadStopSpec::grf_prop_of(roadstopspec);
+    let grf_prop =
+        <RoadStopSpec as crate::engine::bindings::CargoGrfPropsSpec>::grf_prop_of(roadstopspec);
 
     if st.is_null() {
         /* No station, so we are in a purchase list */
@@ -1056,10 +1067,6 @@ impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
 /// Helper class for animation control.
 pub(crate) struct RoadStopAnimationBase;
 
-#[expect(
-    unsafe_code,
-    reason = "field reads of a live spec, under the module's contract"
-)]
 impl AnimationBase for RoadStopAnimationBase {
     type Tspec = RoadStopSpec;
     type Tobj = BaseStation;
@@ -1099,23 +1106,47 @@ impl AnimationBase for RoadStopAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_speed(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_frames(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_status(
         spec: *const RoadStopSpec,
     ) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn callback_mask(spec: *const RoadStopSpec) -> RoadStopCallbackMasks {
         read_field!(spec, callback_mask)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grffile(spec: *const RoadStopSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grfid(spec: *const RoadStopSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
@@ -1820,17 +1851,6 @@ impl RoadStopSpec {
         bridgeable_info: [BridgeableTileInfo::DEFAULT; 6],
         badges: NativeVec::new(),
     };
-}
-
-impl RoadStopSpec {
-    /// `&spec->grf_prop` of a live spec.
-    pub(crate) fn grf_prop_of(spec: *const Self) -> crate::engine::bindings::GrfPropsRef {
-        crate::engine::bindings::GrfPropsRef(
-            spec.wrapping_byte_add(std::mem::offset_of!(Self, grf_prop))
-                .cast_mut()
-                .cast(),
-        )
-    }
 }
 
 /// `RoadStopView`.

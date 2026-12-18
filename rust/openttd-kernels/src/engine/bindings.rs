@@ -131,6 +131,12 @@ impl GrfPropsRef {
     }
 }
 
+/// A spec record that holds a `CargoGRFFileProps` as its `grf_prop`: a station or a road stop.
+pub(crate) trait CargoGrfPropsSpec: Sized {
+    /// `&spec->grf_prop` of a live spec.
+    fn grf_prop_of(spec: *const Self) -> GrfPropsRef;
+}
+
 impl GrfPropsRef {
     /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
     pub(crate) fn has_grf_file(self) -> bool {

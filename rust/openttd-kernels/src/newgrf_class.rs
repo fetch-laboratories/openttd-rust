@@ -152,6 +152,7 @@ pub(crate) trait NativeClassSpec: ClassSpec {
 /// Implement [`ClassSpec`]'s spec reads for a [`NativeClassSpec`] over its leaves.
 macro_rules! native_class_spec_reads {
     () => {
+        #[expect(unsafe_code, reason = "the native leaf of a live spec")]
         fn class_index(spec: *const Self) -> Self::Index {
             use crate::newgrf_class::{ClassIndex, NativeClassSpec};
             // SAFETY: The caller's contract.
@@ -159,17 +160,20 @@ macro_rules! native_class_spec_reads {
                 (<Self as NativeClassSpec>::services().class_index)(spec)
             })
         }
+        #[expect(unsafe_code, reason = "the native leaf of a live spec")]
         fn set_index(spec: *mut Self, index: u16) {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The caller's contract.
             unsafe { (<Self as NativeClassSpec>::services().set_index)(spec, index) };
         }
+        #[expect(unsafe_code, reason = "the class table's shared table")]
         fn local_id(spec: *const Self) -> u16 {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The class table names the process-lifetime shared table.
             let shared = unsafe { &*<Self as NativeClassSpec>::services().shared };
             (<Self as NativeClassSpec>::SPEC_SERVICES(shared.specs()).local_id)(spec)
         }
+        #[expect(unsafe_code, reason = "the class table's shared table")]
         fn grfid(spec: *const Self) -> u32 {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The class table names the process-lifetime shared table.

@@ -480,6 +480,16 @@ crate::abi::shared_records! {
     }
 }
 
+impl crate::engine::bindings::CargoGrfPropsSpec for StationSpec {
+    fn grf_prop_of(spec: *const Self) -> crate::engine::bindings::GrfPropsRef {
+        crate::engine::bindings::GrfPropsRef(
+            spec.wrapping_byte_add(std::mem::offset_of!(Self, grf_prop))
+                .cast_mut()
+                .cast(),
+        )
+    }
+}
+
 impl CachedVariable {
     /// `std::nullopt`.
     const NONE: Self = Self {
@@ -1631,7 +1641,8 @@ unsafe fn station_resolver_object_body(
     // SAFETY: The caller's contract.
     let (st, statspec) = unsafe { ((*station_scope).st, (*station_scope).statspec) };
     // `statspec->grf_prop`, whose address every lookup below reads.
-    let grf_prop = StationSpec::grf_prop_of(statspec);
+    let grf_prop =
+        <StationSpec as crate::engine::bindings::CargoGrfPropsSpec>::grf_prop_of(statspec);
 
     if st.is_null() {
         /* No station, so we are in a purchase list */
@@ -1831,10 +1842,6 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
 /// Helper class for animation control.
 pub(crate) struct StationAnimationBase;
 
-#[expect(
-    unsafe_code,
-    reason = "field reads of a live spec, under the module's contract"
-)]
 impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
     type Tspec = StationSpec;
     type Tobj = BaseStation;
@@ -1868,21 +1875,45 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_speed(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_frames(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_status(spec: *const StationSpec) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn callback_mask(spec: *const StationSpec) -> StationCallbackMasks {
         read_field!(spec, callback_mask)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grffile(spec: *const StationSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grfid(spec: *const StationSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
@@ -2487,15 +2518,6 @@ impl StationSpec {
         layouts: NativeVec::new(),
         badges: NativeVec::new(),
     };
-
-    /// `&spec->grf_prop` of a live spec.
-    pub(crate) fn grf_prop_of(spec: *const Self) -> crate::engine::bindings::GrfPropsRef {
-        crate::engine::bindings::GrfPropsRef(
-            spec.wrapping_byte_add(std::mem::offset_of!(Self, grf_prop))
-                .cast_mut()
-                .cast(),
-        )
-    }
 
     /// `layouts.find(key)`: the custom layout of `key`, if there is one.
     pub(crate) fn find_layout(&self, key: u16) -> Option<&[u8]> {
