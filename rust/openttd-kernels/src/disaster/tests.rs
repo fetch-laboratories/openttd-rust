@@ -181,6 +181,8 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
 #[test]
 #[allow(unsafe_code)]
 fn disaster_delay_is_process_wide_across_serialized_threads() {
+    // The delay is process-wide; the save/load tests hold the same lock.
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let address = super::openttd_rust_disaster_delay() as usize;
     // SAFETY: The worker runs after this access and is joined before the next.
     unsafe {

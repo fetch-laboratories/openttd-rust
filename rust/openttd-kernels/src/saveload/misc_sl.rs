@@ -626,7 +626,8 @@ mod tests {
             )
         }
 
-        /// Give every global a distinct nonzero value.
+        /// Give every global but the clock a distinct nonzero value; the clock keeps its
+        /// value, which other tests read.
         #[expect(
             unsafe_code,
             reason = "the test writes the globals the test lock serializes"
@@ -634,9 +635,6 @@ mod tests {
         fn fill() {
             // SAFETY: As `take`; each store writes one global.
             unsafe {
-                clock_storage()
-                    .cast::<[u8; size_of::<ClockState>()]>()
-                    .write([0x5A; size_of::<ClockState>()]);
                 crate::tile_loop::cur_tileloop_tile_storage().write(0x1111);
                 crate::disaster::disaster_delay_storage().write(0x2222);
                 crate::company::cur_company_tick_index_storage().write(3);
@@ -820,11 +818,11 @@ mod tests {
             );
             let after = RustGlobals::take();
             assert_eq!(before.state(), after.state(), "version {version}");
-            // The values `fill` gave, from an independent list.
+            // The values `fill` gave, from an independent list; the clock is unchanged.
             assert_eq!(
                 after.state(),
                 (
-                    vec![0x5A; size_of::<ClockState>()],
+                    before.clock.to_vec(),
                     0x1111,
                     0x2222,
                     3,
