@@ -231,7 +231,7 @@ First wave: three chains with disjoint state. The five owners below have a revie
 
 The five come to 3,990 to 5,200 lines.
 
-State at merge 227: #573 (#1246), #1200 (#1251) and #1242 (#1245, #1250) are merged and closed. #1192 has merged four PRs (#1244, #1248, #1254, #1263) and gains a sixth for the sprite-group records ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7842618479)); #1201 has merged two of three (#1249, #1260); #1194 has merged two (#1247, #1253) and its third is in review (#1264); #1227's first of four is in review (#1265). #1243 is not planned yet.
+State at merge 233: #573 (#1246), #1200 (#1251), #1242 (#1245, #1250) and #1194 (#1247, #1253, #1264) are merged and closed. #1192 has merged five PRs (#1244, #1248, #1254, #1263, #1270) and has a sixth to go, for the sprite-group records ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7842618479)); #1201 has merged two of three (#1249, #1260) and its third is planned; #1227 has merged two of four (#1265, #1268) and its third is planned; #1243's first PR is planned.
 
 The network owners, held for phase 5. Their plans are reviewed and ruled on, and are read again when that phase is planned:
 
@@ -307,57 +307,57 @@ Provisional, for steering 44 to judge:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has its own issue, whose body holds its plan once a planner has written it. Root's status comment on #3 holds the queue's state between commits to this section.
 
-[ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two slots are the standing limit, which the user lifts for a session by their usage: four for the session of 2026-12-18.
-
-The four slots at merge 227 hold **#1194**'s third PR (#1264, in review), **#1227**'s first (#1265, in review), the tools batch **#1261** (#1262, in review) and **#725**'s first PR (YAPF with #971's shared loop, dispatched at 14:26Z on 2026-12-18).
+[ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two slots are the standing limit, which the user lifts for a session by their usage: four for the session of 2026-12-18. At 17:29Z that day the user stopped new implementer starts; every slot had cleared by merge 233, and no implementer or planner is running.
 
 **#1271** (a node-list test of #1267 that fails on macOS arm64, the red of the platform cadence at merge 231) is root's own fix at the user's request, in review as #1272; it takes no slot.
 
-Planned, reviewed and waiting, with root's answers to their open questions on their issues. A phase-3 entry takes the slot its predecessor frees; a phase-2 entry fills a slot phase 3 has no ready entry for ([selection](planning.md#selection)):
+Planned, reviewed and ready now, with root's answers to their open questions on their issues. Phase 3 comes first; a phase-2 entry fills a slot phase 3 has no ready entry for ([selection](planning.md#selection)). Each plan names the base it was written against and is read again at the base it starts from:
 
-1. **#1192's fifth PR** (badges and the `newgrf_commons` helpers, 190 to 270 net lines), after #1265.
-2. **#1227's second PR** (station and road-stop definitions with the shared `NewGRFSpriteLayout`, 145 to 225), after #1265.
-3. **#1201's third PR** (`NGRF`, `AIPL`, `GSDT` and the script save stream, 320 to 380), after #1264; it closes #1201.
-4. **#1243's first PR** (script text encoding with the story button, news and viewport wrappers, 125 to 180), after #1264.
+1. **#1201's third PR** (`NGRF`, `AIPL`, `GSDT` and the script save stream, 320 to 380 net lines); it closes #1201.
+2. **#1227's third PR** (airport and airport-tile definitions, 90 to 135; its implementer reports to root under 100). #634 waits on it.
+3. **#1243's first PR** (script text encoding with the story button, news and viewport wrappers, 125 to 180).
+4. **The tools batch for merges 228 to 239, #1266** (the anchors' identity without manifest bytes, the quiet speed pass, and plan review reports that keep each review); it is dispatched within its interval.
 5. **#906's first PR** (order lists, `ORDR` and `ORDL`, the codec's Rust struct-list handler, 150 to 200). The vehicles wait on it.
-6. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210).
-7. **The tools batch for merges 228 to 239, #1266** (the anchors' identity without manifest bytes, the quiet speed pass, and plan review reports that keep each review); it is dispatched within its interval, after #1262 merges, since it starts from that branch.
+6. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210). #635 and #1227's fourth PR wait on it.
 
-Being planned or still to plan, each when the PR it follows is in review:
+Ready to plan, in this order, one planner at a time while four implementers run:
 
-- **#1192's sixth PR** (sprite-group records and their pool, 150 to 220), after #1227's second.
-- **#1227's third PR** (airports) after its second; its fourth (sounds and the shared spec leaves) waits on #498 in #638's first PR.
-- **#725's second PR** (about 900 lines of fixtures), **#906's second** (order backups, `BKOR`, 170 to 230) and **#638's second to fifth**.
-- **#717** (link graphs) and **#656/#598/#599** (vehicles), when #906's first PR is in review: `LGRP` uses its struct-list handler, and the vehicle record's order fields follow its order list.
-- **#634**, **#635**, **#907** and **#637/#497**, as [the phase-2 plan](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) orders them.
+- **#1192's sixth PR** (sprite-group records and their pool, 150 to 220), its last; #1268 merged the shared `NewGRFSpriteLayout` it follows.
+- **#637/#497** (engines), which followed #1192's fifth PR (#1270, merged).
+- **#725's second PR** (about 900 lines of fixtures).
+- **#638's fourth and fifth PRs** (depot and sign pools; goal, story and league pools), which wait on nothing; #1243's second PR goes before both.
 
-Networking (#730, #1199, #668) is phase 5's ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). The plans cite bodies by file and function and are read again at the base they start from. Root plans the next entry when a dispatch leaves the queue without a planned one ([team](team.md#ready-queue-and-pipelining)); while four implementers run, one planner runs at a time, since every agent root starts counts toward the host's five ([slots](team.md#slots)).
+To plan when the PR each follows is in review:
+
+- **#717** (link graphs) and **#656/#598/#599** (vehicles), after #906's first PR: `LGRP` uses its struct-list handler, and the vehicle record's order fields follow its order list.
+- **#906's second PR** (order backups, `BKOR`, 170 to 230), **#638's second and third**, **#1243's second** and **#1227's fourth** (after #498 in #638's first).
+- **#634** after #1227's third PR and #717; **#635** after #638's first PR (#1265 merged its house definitions); **#907** (companies and groups), which #1264 unblocked, when a slot's chain reaches it.
+
+Networking (#730, #1199, #668) is phase 5's ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Root plans the next entry when a dispatch leaves the queue without a planned one ([team](team.md#ready-queue-and-pipelining)); every agent root starts counts toward the host's five ([slots](team.md#slots)).
 
 Two small porting points from #1000 wait on `residue/1000-porting-points` ([record](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
 
 ## Resume checkpoint
 
-Written at the stocktake after merge 227 (`a503eead70`), at 14:45Z on 2026-12-18, with the session running. The merge queue is empty and no merge is waiting for a rollback. Where GitHub is newer than this table, GitHub is right; root's status comment on #3 holds the state between roadmap commits.
+Written at merge 233 (`81e7d3f95f`), at 21:20Z on 2026-12-18. The user stopped new implementer starts at 17:29Z and the four slots have cleared: no implementer, planner or routine agent is running, and the merge queue is empty. No merge is waiting for a rollback. Where GitHub is newer than this table, GitHub is right.
 
 | Work | Head | Next action | Jobs and CI |
 | --- | --- | --- | --- |
-| #1264, AI and Game orchestration (#1194's third PR) | `74fa006afd`, in a fix round after its first reviews | Its implementer's status comment has it. On merge: #1201's third PR and #1243 can start | Its implementer's |
-| #1265, house definitions (#1227's first PR) | `4e19212b0d`, in review | Its status comment has it. On merge: #1192's fifth PR and #1227's second, both planned | Its implementer's |
-| #1262, tools batch #1261 | `39b5934509`, in review | Its status comment has it. `.local/worktrees/root-893-deep` is its evidence until it merges | Its implementer's |
-| #725's first PR (YAPF templates, #971's shared loop) | branch `t3/yapf-search-loop-rust-port`, no PR yet | Dispatched at 14:26Z; the plan is in #725's body | None yet |
-| Stocktake after merge 227 | this commit | The speed set needs the quiet pass of #1266 before the harness projects again | None running |
+| #1272, root's fix of #1271 (the node-list test that fails on macOS arm64) | `e282d20a73`, behaviour review accepted, Quick and `native` passed | Read the macOS arm64 result of `platform` run 50383030223 (its two macOS jobs got no runner on attempt 1 and are rerun after 21:00Z), then `ci.py enqueue 1272` | Root's own; none after this session |
+| Platform cadence at merge 231 | run 50375221189, attempt 2 | Red on that one macOS test; no merge stop ([judgment](https://github.com/fetch-laboratories/openttd-rust/issues/1134#issuecomment-7852469242)). #1272 clears it | None |
+| The ready queue | | Six planned entries are ready now; dispatch them in the [ready queue](#ready-queue)'s order | None |
 
-On resume, a fresh agent takes over each open PR from its status comment and branch ([spawning](team.md#spawning)), and root fills the other slots from the [ready queue](#ready-queue). After these, in order:
+On resume, root reads #1272's state first, then fills the slots from the ready queue and starts the planners it lists. After these, in order:
 
-1. Dispatch the planned entries as their predecessors merge, and plan #1266, #1243, #1192's sixth PR and the later PRs of #725, #906, #638 and #1227 as the ready queue says.
-2. Plan #717 and #656/#598/#599 when #906's first PR is in review.
-3. Steering 44 compares phase 3's first three ports line by line and judges #1170, #1222 and #1134, with the three unbuilt cadences recorded on #1134.
+1. Dispatch #1266 within its interval; its quiet pass re-anchors the speed set.
+2. The platform cadence is due again after merge 236 and the next stocktake after merge 239.
+3. Steering 44 compares phase 3's first three ports line by line and judges #1170, #1222 and #1134; #1222 holds this session's review counts and #1264's ten-hour timeline, and #1134 the cadences.
 
-The platform cadences after merges 214, 221 and 226 read `unbuilt` (macOS arm64 runners); the catch-up reruns the newest at 22:17Z, 02:17Z and 06:17Z. The next cadence is due after merge 231 and the next stocktake after merge 239. Count a check root runs as one of the host's agents, and a stocktake's profile as an implementer slot ([ADR 0013](adr/0013-stocktake-every-12-merges.md)).
+Merged in the session of 2026-12-18, merges 222 to 233: #1251 (#1200), #1260 (#1201's second PR), #1254 and #1263 and #1270 (#1192's third to fifth), #1253 and #1264 (#1194's second and third, closing #1194), #1250 (closing #1242), #1265 and #1268 (#1227's first and second), #1262 (the tools batch #1261) and #1267 (#725's first PR, closing #971). #893 closed and the cleanup stage exited.
 
 The merge-227 stocktake's counts are in `.local/stocktake-227/` and its profile in locked `.local/worktrees/root-stocktake-227`; the phase-2 plan's counts are in `.local/phase2-plan/`. Earlier: `.local/stocktake-215/` with locked `.local/worktrees/root-stocktake-215`, `.local/stocktake-203/`, `.local/winddown-200/`, `.local/stocktake-191/` with `.local/worktrees/root-profile-merge191`, and steering 43's audits in `.local/steering-43/audits/`.
 
-Root's rulings of the session of 2026-12-18 are on their issues and PRs: #1251 and #1259 (suppression records under `expect`), #1250 and #1252 (the seventh TTO engine field), #1201 and #1194 (the order of their third PRs), #1192 (its fourth, fifth and sixth PRs), #638, #906 with #656 and #736, #1227, and #716 (the phase-2 plan). Those of 2026-12-10/11 are on #1172–#1178, #1190, #1196, #1213, #1216, #893, #669, #1192, #730, #1194, #573, #668 and #1199–#1201. Plan review is capped at two rounds ([planner brief](planner-brief.md#plan-review)).
+Root's rulings of the session of 2026-12-18 are on their issues and PRs: #1251 and #1259 (suppression records under `expect`), #1250 and #1252 (the seventh TTO engine field), #1201 and #1194 (the order of their third PRs), #1192 (its fourth, fifth and sixth PRs), #638, #906 with #656 and #736, #1227, #1266, #1264 (a third records review) and #716 (the phase-2 plan). Those of 2026-12-10/11 are on #1172–#1178, #1190, #1196, #1213, #1216, #893, #669, #1192, #730, #1194, #573, #668 and #1199–#1201. Plan review is capped at two rounds ([planner brief](planner-brief.md#plan-review)).
 
 The standing implementer limit is two ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)); the user raised it to four for the session of 2026-12-18. The [role table](team.md#roles-and-models) gives each role's model and effort.
 
@@ -375,7 +375,7 @@ Flakes and limits carried forward:
 
 Retained state for housekeeping:
 
-- `/` has 3.1 TB free. Keep the locked `.local/worktrees/root-893-deep` with `.local/893/` (31 GB) until #1262 merges, since #1261 reads them as #1241's evidence; then both are free to go. Keep the locked `.local/worktrees/root-profile-merge210` and `.local/speed-pass/20261216-merge210-a9e33ee` (the anchors) until #1266's pass replaces them, the locked `.local/worktrees/root-stocktake-227` with `.local/stocktake-227/` until the next stocktake's profile, and `.local/phase2-plan/` (cited by #716). `.local/worktrees/root-stocktake-215`, `.local/stocktake-215/` and `.local/counts-1228/` are free to go.
+- `/` has 3.1 TB free. The locked `.local/worktrees/root-893-deep` and `.local/893/` (31 GB) are free to go: #893 is closed and #1262 has merged. Keep `.local/worktrees/root-fix-1271` until #1272 merges. Keep the locked `.local/worktrees/root-profile-merge210` and `.local/speed-pass/20261216-merge210-a9e33ee` (the anchors) until #1266's pass replaces them, the locked `.local/worktrees/root-stocktake-227` with `.local/stocktake-227/` until the next stocktake's profile, and `.local/phase2-plan/` (cited by #716). `.local/worktrees/root-stocktake-215`, `.local/stocktake-215/` and `.local/counts-1228/` are free to go.
 - Keep the locked profile checkouts `.local/worktrees/root-profile-merge191`, `.local/worktrees/root-profile-merge179`, and `.local/worktrees/root-profile-merge145` (for #275's clock question); `.local/worktrees/root-profile-merge167`, `-merge155`, `-merge131`, `-merge119` and `root-speed-anchors-179` are free to go. Preserve `.local/speed-pass/` anchors (`20261210-merge179-764d26e`, `20261123-hardware-f80cbaf`), `.local/integration-records/`, frozen runtimes and retained simulation evidence.
 - Keep `.local/stocktake-191/`, `.local/stocktake-203/notes.md`, `.local/winddown-200/` and `.local/phase3-plan/` until phase 3's first-wave owners have merged. `.local/stocktake-179/`, `-167/`, `-155/` and `.local/winddown-166/` are free to go.
 - Keep `.local/steering-43/` (cited by #1170, #1222, #1134, #1223, #1221, #1190), `.local/steering-42/` (cited by #1170, #1134), `.local/steering-41/audits/` and `.local/steering-40/work/` until those cases close. `.local/steering-39/` and `.local/steering-38/` are free to go.
