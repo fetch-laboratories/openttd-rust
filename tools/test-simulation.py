@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise simulation determinism, runtime isolation and semantic speed reports."""
 
+import ast
 import contextlib
 import fcntl
 import gzip
@@ -33,6 +34,7 @@ from simulation import (
     community_ai,
     community_newgrf,
     configuration,
+    console_settings,
     engines,
     legacy_saves,
     newgrf_loading,
@@ -4006,6 +4008,254 @@ class InputViewportTests(unittest.TestCase):
                     root / "run",
                     10,
                 )
+
+
+class ConsoleSettingTests(unittest.TestCase):
+    """A console `setting` line no save holds is refused before any game (#1240)."""
+
+    TABLES = {
+        "gui_settings.ini": (
+            "[defaults]\nflags    =\n\n[SDTC_BOOL]\nvar      = gui.smooth_scroll\n"
+            "flags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+        ),
+        "world_settings.ini": (
+            "[templates]\nSDT_VAR = SDT_VAR($var, $flags)\n[defaults]\nflags    =\n"
+            "[SDT_VAR]\nvar      = game_creation.map_x\n"
+            "flags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+            "[SDT_BOOL]\nvar      = difficulty.disasters\n"
+        ),
+        "currency_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+            "[SDT_VAR]\nvar      = rate\n"
+        ),
+        "misc_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::NotInSave\n"
+            '[SDTG_OMANY]\nname     = ""savegame_format""\nvar      = _savegame_format\n'
+        ),
+    }
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = Path(scratch.name)
+        self.tables = self.out / "reference/src/table/settings"
+        self.tables.mkdir(parents=True)
+        for name, text in self.TABLES.items():
+            (self.tables / name).write_text(text)
+        self.periodic = True
+        self.launched: list[str] = []
+        for target, name, value in (
+            (
+                console_settings,
+                "configuration",
+                lambda: SimpleNamespace(reference=self.out / "reference"),
+            ),
+            (game_module, "sanitized", lambda: False),
+            (game_module, "hook_modules", self.hooks),
+            (registry, "scenario_modules", lambda: []),
+            (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
+            (scenario_runner, "compare_saves", lambda *args: []),
+            (
+                scenario_runner,
+                "read_save",
+                lambda path: {"PATS": {"elements": [(0, b"")]}},
+            ),
+            (scenario_runner, "decode_element", lambda chunk, element: {}),
+            (game_module, "execute_game", self.execute),
+            (game_module, "read_game", self.read),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.prepare_console: list[str] | None = None
+
+    def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
+        """A preparation hook that launches a game with its own console."""
+
+        def prepare(
+            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+        ) -> simulate.Scenario:
+            if self.prepare_console is not None:
+                game_module.run_game(
+                    cast(
+                        simulate.Scenario, dict(scenario, console=self.prepare_console)
+                    ),
+                    binaries["reference"],
+                    self.out,
+                    self.out / "preparation",
+                    10,
+                    {},
+                    False,
+                )
+            return scenario
+
+        return [SimpleNamespace(prepare=prepare)] if hook == "prepare" else []
+
+    def execute(self, plan: simulate.Plan) -> simulate.Executed:
+        self.launched.append(plan["dir"].name)
+        return simulate.Executed(
+            exit=0,
+            dir=plan["dir"],
+            instructions=None,
+            seconds=1.0,
+            command=plan["command"],
+        )
+
+    def read(self, executed: simulate.Executed) -> simulate.Run:
+        folder = executed["dir"]
+        periodic = [folder / "dmp_cmds_1.sav"] if self.periodic else []
+        return simulate.Run(
+            **executed,
+            snapshots=[*periodic, folder / "exit.sav"],
+            log=[],
+            stdout=b"",
+            sanitizer=None,
+        )
+
+    def run_lines(self, console: list[str], *, preparation: bool) -> simulate.Result:
+        if preparation:
+            self.prepare_console, console = console, []
+        else:
+            self.prepare_console = None
+        scenario = {
+            "name": "console",
+            "kind": "play",
+            "seed": 1,
+            "ticks": 74,
+            "short_checkpoint": True,
+            "console": console,
+        }
+        return simulate.run_scenario(
+            cast(simulate.Scenario, scenario),
+            {role: self.out / "bin" / role for role in simulate.ROLES},
+            {role: self.out for role in simulate.ROLES},
+            self.out / "runs",
+            20,
+            10,
+            {},
+        )
+
+    def test_an_unsaved_or_unknown_setting_is_refused_before_any_game(self) -> None:
+        for line, why in (
+            ("setting game_creation.map_x 9", "sets a setting no save holds"),
+            ("setting gui.smooth_scroll 0", "sets a setting no save holds"),
+            ("setting rate 2", "sets a setting no save holds"),
+            ("setting savegame_format none", "sets a setting no save holds"),
+            ("setting disasters 1", "names no setting in full"),
+            ("setting difficulty.unknown 1", "names no setting in full"),
+        ):
+            for periodic, preparation in (
+                (True, False),
+                (False, False),
+                (True, True),
+            ):
+                self.periodic = periodic
+                self.launched.clear()
+                with self.subTest(
+                    line=line, periodic=periodic, preparation=preparation
+                ):
+                    result = self.run_lines([line], preparation=preparation)
+                    self.assertFalse(result["passed"])
+                    self.assertEqual(
+                        result["problems"],
+                        [
+                            "harness error: RuntimeError: console: console line"
+                            f" {line!r} {why}"
+                            f"{' (NotInSave)' if 'no save' in why else ''}:"
+                            " set it through the scenario's settings"
+                        ],
+                    )
+                    self.assertEqual(self.launched, [])
+
+    def test_a_saved_setting_missing_from_the_save_still_fails(self) -> None:
+        result = self.run_lines(["setting difficulty.disasters 1"], preparation=False)
+        self.assertFalse(result["passed"])
+        self.assertIn(
+            "reference: difficulty.disasters is None, not 1, in dmp_cmds_1.sav",
+            result["problems"],
+        )
+        self.assertEqual(len(self.launched), 4)
+
+    def test_the_tables_give_each_entry_its_full_name_and_flag(self) -> None:
+        self.assertEqual(
+            console_settings.saved_settings(self.tables),
+            {
+                "gui.smooth_scroll": False,
+                "game_creation.map_x": False,
+                "difficulty.disasters": True,
+                "rate": False,
+                "savegame_format": False,
+            },
+        )
+
+    def test_each_console_setting_of_the_scenarios_is_saved(self) -> None:
+        """Each `setting` line in `tools/simulation` names a saved entry in the
+        original's tables; a name built in an f-string matches some saved entry
+        and no unsaved one."""
+        tables = migration.REFERENCE / "src/table/settings"
+        if not tables.is_dir():
+            self.skipTest("the reference worktree is absent")
+        saved = console_settings.saved_settings(tables)
+        names = []
+        for path in sorted((simulate.ROOT / "tools/simulation").glob("*.py")):
+            if path.name == "admin_protocol.py":
+                continue  # Its `setting` lines are rcon commands, not a console.
+            for node in ast.walk(ast.parse(path.read_text())):
+                if isinstance(node, ast.JoinedStr):
+                    text = "".join(
+                        re.escape(part.value)
+                        if isinstance(part, ast.Constant)
+                        else "[a-z0-9_]+"
+                        for part in node.values
+                    )
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    text = re.escape(node.value)
+                else:
+                    continue
+                pattern = text.replace("\\ ", " ")
+                if pattern.startswith("setting ") and " " in pattern[8:]:
+                    names.append(pattern.split(" ")[1])
+        self.assertGreaterEqual(len(names), 58)
+        for name in names:
+            with self.subTest(name=name):
+                matches = [full for full in saved if re.fullmatch(name, full)]
+                self.assertTrue(matches)
+                self.assertTrue(all(saved[full] for full in matches), matches)
+
+    def test_definition_reload_sets_smooth_scroll_in_the_configuration(self) -> None:
+        scenario = cast(
+            simulate.Scenario,
+            {"name": "engines-types-definitions", "settings": {"gui": {"x": "1"}}},
+        )
+        run = {
+            "exit": 0,
+            "log": [
+                f"ENGINE types-case definitions-{label} true"
+                for label in engines.DEFINITION_CAPTURE
+            ],
+            "snapshots": [self.out / "exit.sav"],
+        }
+        built: list[simulate.Scenario] = []
+
+        def capture(build: Callable[[str], simulate.Scenario], *args: object) -> object:
+            built.extend(build(role) for role in simulate.ROLES)
+            return {role: run for role in simulate.ROLES}
+
+        with (
+            patch.object(engines.core, "capture_pair", side_effect=capture),
+            patch.object(engines, "compare_saves", return_value=[]),
+        ):
+            reload = engines.definition_reload(
+                scenario, {}, {}, self.out, 10, {}, cast(simulate.Result, {})
+            )
+        for each in [*built, reload]:
+            self.assertEqual(
+                each["settings"], {"gui": {"x": "1", "smooth_scroll": "false"}}
+            )
+            self.assertFalse(
+                [line for line in each["console"] if line.startswith("setting gui.")]
+            )
+            console_settings.refuse_unsaved(each)
 
 
 if __name__ == "__main__":

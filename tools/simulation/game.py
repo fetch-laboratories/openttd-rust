@@ -16,6 +16,7 @@ from typing import IO, Any, Literal, cast
 from validation_execution import file_lock
 
 from .configuration import configuration
+from .console_settings import refuse_unsaved
 from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
     ROLES,
@@ -133,7 +134,12 @@ def install_ai(scenario: Scenario, run_dir: Path, name: str, parameters: str) ->
 
 
 def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
-    """Write a game's configuration, module files and console script."""
+    """Write a game's configuration, module files and console script.
+
+    Every scenario game's folder is made here, so a console line that sets a
+    setting no save holds is refused here, before any game of any mode starts.
+    """
+    refuse_unsaved(scenario)
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     write_config(scenario, build, run_dir)
