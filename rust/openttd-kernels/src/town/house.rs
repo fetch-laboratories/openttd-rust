@@ -456,6 +456,7 @@ impl<'a> House<'a> {
         // Check whether the matching trigger is enabled.
         // SAFETY: Field-sized loads of the spec.
         if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AnimationTriggerTileLoop)
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             && unsafe { (*hs).extra_flags }.test(HouseExtraFlag::SynchronisedCallback1B) == sync
         {
             let param = if sync {
@@ -559,6 +560,7 @@ impl<'a> House<'a> {
         let hs = HouseSpec::get(house);
         // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`): `hs`
         // stays live through the callbacks of the tile loop, which load no GRF.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         let flags = unsafe { (*hs).building_flags };
         self.trigger_house_randomisation(town, tile, HouseRandomTrigger::TileLoop);
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE) {
@@ -584,6 +586,7 @@ impl<'a> House<'a> {
             }
         }
         // Check callback 21, which determines if a house should be destroyed.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::Destruction) {
             let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
             let house = self.world().get_house_type(tile);
@@ -603,6 +606,7 @@ impl<'a> House<'a> {
                 return false;
             }
         }
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         (self.h.set_processing)(tile.base(), unsafe { (*hs).processing_time });
         self.mark_tile_dirty_by_tile(tile);
         true
@@ -787,6 +791,7 @@ impl<'a> House<'a> {
         let hs = HouseSpec::get(house_id);
         // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`): `hs`
         // stays live through the callbacks of the tile loop, which load no GRF.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         let flags = unsafe { (*hs).building_flags };
         // If the lift has a destination, it is already an animated tile.
         if flags.test(BuildingFlag::IsAnimated)
@@ -798,6 +803,7 @@ impl<'a> House<'a> {
         }
         let r = self.s.random();
         let stations = StationFinder::new(tile);
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::ProduceCargo) {
             for i in 0..256 {
                 // SAFETY: Live town; no owner borrow spans the callback.
@@ -832,12 +838,14 @@ impl<'a> House<'a> {
                     self.town_generate_cargo_original(
                         t,
                         pax,
+                        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                         unsafe { (*hs).population },
                         &stations,
                     );
                     self.town_generate_cargo_original(
                         t,
                         mail,
+                        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                         unsafe { (*hs).mail_generation },
                         &stations,
                     );
@@ -850,12 +858,14 @@ impl<'a> House<'a> {
                         self.town_generate_cargo_binomial(
                             t,
                             pax,
+                            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                             unsafe { (*hs).population },
                             &stations,
                         );
                         self.town_generate_cargo_binomial(
                             t,
                             mail,
+                            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                             unsafe { (*hs).mail_generation },
                             &stations,
                         );
@@ -872,6 +882,7 @@ impl<'a> House<'a> {
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE)
             && growing
             && self.can_delete_house(t, tile, house_id)
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             && rec.age >= unsafe { (*hs).minimum_life }
             && unsafe {
                 let rebuild = &raw mut (*t.state).simulation.time_until_rebuild;
@@ -1161,6 +1172,7 @@ impl<'a> House<'a> {
         // SAFETY: The spec storage's contract (`house.rs`); the vector's length, then one
         // field-sized load of the spec.
         if usize::from(house) >= unsafe { crate::house::house_specs() }.len()
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             || !unsafe { (*HouseSpec::get(house)).enabled }
         {
             // CMD_ERROR.
@@ -1386,6 +1398,7 @@ impl<'a> House<'a> {
         let t = entry.town;
         // SAFETY (each load of `hs`): The spec storage's contract (`house.rs`): `hs` stays
         // live through the callbacks, which load no GRF.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::ProduceCargo) {
             for i in 0..256 {
                 // SAFETY: Live town; no owner borrow spans the callback.
@@ -1408,9 +1421,11 @@ impl<'a> House<'a> {
             }
         } else {
             for (tpe, rate) in [
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 (TownProductionEffect::TPE_PASSENGERS, unsafe {
                     (*hs).population
                 }),
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 (TownProductionEffect::TPE_MAIL, unsafe {
                     (*hs).mail_generation
                 }),

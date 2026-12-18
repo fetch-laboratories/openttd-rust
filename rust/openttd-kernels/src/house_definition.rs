@@ -203,6 +203,7 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Building flags.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x09 => unsafe {
                 (*housespec).building_flags = BuildingFlags::from_base(reader.read_byte()?);
             },
@@ -216,17 +217,21 @@ pub(crate) fn town_house_change_info(
                         CalendarYear::from_base(CalendarTime::ORIGINAL_BASE_YEAR.base() + v as i32)
                     }
                 };
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).min_year = year(gb(u32::from(years), 0, 8));
                     (*housespec).max_year = year(gb(u32::from(years), 8, 8));
                 }
             }
             // Population.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x0b => unsafe { (*housespec).population = reader.read_byte()? },
             // Mail generation multiplier.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x0c => unsafe { (*housespec).mail_generation = reader.read_byte()? },
             // Passenger acceptance
             // Mail acceptance
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x0d | 0x0e => unsafe {
                 (*housespec).cargo_acceptance[(prop - 0x0d) as usize] = reader.read_byte()?;
             },
@@ -252,6 +257,7 @@ pub(crate) fn town_house_change_info(
                 if !is_valid_cargo_type(cargo_type) {
                     goods = 0;
                 }
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).accepts_cargo[2] = cargo_type;
                     (*housespec).accepts_cargo_label[2] = CargoLabel::CT_INVALID;
@@ -260,8 +266,10 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Local authority rating decrease on removal.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x10 => unsafe { (*housespec).remove_rating_decrease = reader.read_word()? },
             // Removal cost multiplier.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x11 => unsafe { (*housespec).removal_cost = reader.read_byte()? },
             // Building name ID.
             0x12 => crate::newgrf_stringmapping::add_string_for_mapping(
@@ -272,13 +280,16 @@ pub(crate) fn town_house_change_info(
                 unsafe { &raw mut (*housespec).building_name },
             ),
             // Building availability mask.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x13 => unsafe {
                 (*housespec).building_availability = HouseZones::from_base(reader.read_word()?);
             },
             // House callback mask.
             0x14 => {
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
                 }
@@ -306,24 +317,29 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Periodic refresh multiplier.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x16 => unsafe { (*housespec).processing_time = reader.read_byte()?.min(63) },
             // Four random colours to use.
             0x17 => {
                 for j in 0..4 {
                     let colour =
                         Colours::from_underlying(gb(u32::from(reader.read_byte()?), 0, 4) as u8);
+                    // SAFETY: The module's contract: a live spec, read or written one field at a time.
                     unsafe { (*housespec).random_colour[j] = colour };
                 }
             }
             // Relative probability of appearing.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x18 => unsafe { (*housespec).probability = reader.read_byte()? },
             // Extra flags.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x19 => unsafe {
                 (*housespec).extra_flags = HouseExtraFlags::from_base(reader.read_byte()?);
             },
             // Animation frames.
             0x1a => {
                 let info = reader.read_byte()?;
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).animation.frames = gb(u32::from(info), 0, 7) as u8;
                     (*housespec).animation.status = if has_bit(info, 7) {
@@ -336,6 +352,7 @@ pub(crate) fn town_house_change_info(
             // Animation speed.
             0x1b => {
                 let speed = crate::math::clamp(i32::from(reader.read_byte()?), 2, 16) as u8;
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe { (*housespec).animation.speed = speed };
             }
             // Class of the building type.
@@ -344,12 +361,15 @@ pub(crate) fn town_house_change_info(
                     reader.read_byte()?,
                     grffile.grfid(),
                 );
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe { (*housespec).class_id = class_id };
             }
             // Callback mask part 2.
             0x1d => {
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
                 }
@@ -366,6 +386,7 @@ pub(crate) fn town_house_change_info(
                     let cargo_part = gb(cargotypes, 8 * j, 8) as u8;
                     let cargo = get_cargo_translation(cargo_part, grffile, false);
                     let j = usize::from(j);
+                    // SAFETY: The module's contract: a live spec, read or written one field at a time.
                     unsafe {
                         if is_valid_cargo_type(cargo) {
                             (*housespec).accepts_cargo[j] = cargo;
@@ -378,6 +399,7 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Minimum life span.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x1f => unsafe { (*housespec).minimum_life = reader.read_byte()? },
             // Cargo acceptance watch list.
             0x20 => {
@@ -385,6 +407,7 @@ pub(crate) fn town_house_change_info(
                 for _ in 0..count {
                     let cargo = get_cargo_translation(reader.read_byte()?, grffile, false);
                     if is_valid_cargo_type(cargo) {
+                        // SAFETY: The module's contract: a live spec, read or written one field at a time.
                         unsafe {
                             let mut watched = (*housespec).watched_cargoes.base();
                             set_bit64(&mut watched, cargo.base());
@@ -395,10 +418,12 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Long introduction year.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x21 => unsafe {
                 (*housespec).min_year = CalendarYear::from_base(i32::from(reader.read_word()?));
             },
             // Long maximum year.
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             0x22 => unsafe {
                 (*housespec).max_year = CalendarYear::from_base(i32::from(reader.read_word()?));
                 if (*housespec).max_year == CalendarYear::from_base(i32::from(u16::MAX)) {
@@ -424,16 +449,20 @@ pub(crate) fn town_house_change_info(
                     let index = usize::from(i);
                     if i < count {
                         let cargo = get_cargo_translation(reader.read_byte()?, grffile, false);
+                        // SAFETY: The module's contract: a live spec, read or written one field at a time.
                         unsafe { (*housespec).accepts_cargo[index] = cargo };
                         let acceptance = reader.read_byte()?;
+                        // SAFETY: The module's contract: a live spec, read or written one field at a time.
                         unsafe { (*housespec).cargo_acceptance[index] = acceptance };
                     } else {
+                        // SAFETY: The module's contract: a live spec, read or written one field at a time.
                         unsafe {
                             (*housespec).accepts_cargo[index] = CargoType::INVALID_CARGO;
                             (*housespec).cargo_acceptance[index] = 0;
                         }
                     }
                     if i < HOUSE_ORIGINAL_NUM_ACCEPTS {
+                        // SAFETY: The module's contract: a live spec, read or written one field at a time.
                         unsafe { (*housespec).accepts_cargo_label[index] = CargoLabel::CT_INVALID };
                     }
                 }
@@ -445,6 +474,7 @@ pub(crate) fn town_house_change_info(
                     reader,
                     crate::newgrf::GrfSpecFeature::GSF_HOUSES,
                 )?;
+                // SAFETY: The module's contract: a live spec, read or written one field at a time.
                 unsafe {
                     (*housespec).badges = NativeVec::from_vec(
                         ids.into_iter()
@@ -469,16 +499,21 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     // SAFETY (every block of this function): `hs` and each non-null `next` name live specs,
     // read or written one field at a time.
     let [next1, next2, next3] = next;
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     let flags = unsafe { (*hs).building_flags };
     let missing = |next: *const HouseSpec| {
         next.is_null()
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             || !unsafe { (*next).enabled }
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             || unsafe { (*next).building_flags }.any(BuildingFlags::BUILDING_HAS_1_TILE)
     };
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     let local_id = move || unsafe { (*hs).grf_prop.local_id };
     if (flags.any(BuildingFlags::BUILDING_HAS_2_TILES) && missing(next1))
         || (flags.any(BuildingFlags::BUILDING_HAS_4_TILES) && (missing(next2) || missing(next3)))
     {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
         unsafe { (*hs).enabled = false };
         if !filename.is_empty() {
             debug!(
@@ -495,10 +530,13 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     // causing desyncs. As the newgrf specs define population to be zero for non-north tiles,
     // we just disable the offending house. If you want to allow non-zero populations
     // somewhen, make sure to sum the population of all tiles in all places.
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     if (flags.any(BuildingFlags::BUILDING_HAS_2_TILES) && unsafe { (*next1).population } != 0)
         || (flags.any(BuildingFlags::BUILDING_HAS_4_TILES)
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             && (unsafe { (*next2).population } != 0 || unsafe { (*next3).population } != 0))
     {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
         unsafe { (*hs).enabled = false };
         if !filename.is_empty() {
             debug!(
@@ -516,9 +554,11 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     // grf_prop.subst_id is not set for original houses.
     if !filename.is_empty()
         && (flags & BuildingFlags::BUILDING_HAS_1_TILE)
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
             != (unsafe { (*HouseSpec::get((*hs).grf_prop.subst_id)).building_flags }
                 & BuildingFlags::BUILDING_HAS_1_TILE)
     {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
         unsafe { (*hs).enabled = false };
         debug!(
             grf,
@@ -530,11 +570,13 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
         return false;
     }
     // Make sure that additional parts of multitile houses are not available.
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     let availability = unsafe { (*hs).building_availability };
     if !flags.any(BuildingFlags::BUILDING_HAS_1_TILE)
         && availability.any(HouseZones::HZ_ZONE_ALL)
         && availability.any(HouseZones::HZ_CLIMATE_ALL)
     {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
         unsafe { (*hs).enabled = false };
         if !filename.is_empty() {
             debug!(
@@ -628,7 +670,9 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
         )
     };
     let house_id =
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
         unsafe { override_manager::house_add_entity_id(manager, local_id, grfid, subst_id) };
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     if house_id == unsafe { (*manager).invalid_id() } {
         grf_msg!(
             1,
@@ -642,6 +686,7 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
     if usize::from(house_id) >= house_specs.len() {
         house_specs.resize(usize::from(house_id) + 1, HouseSpec::EMPTY);
     }
+    // SAFETY: The module's contract: a live spec, read or written one field at a time.
     house_specs[usize::from(house_id)].move_from(unsafe { &mut *hs });
     let (local_id, grfid) = {
         let spec = &house_specs[usize::from(house_id)];

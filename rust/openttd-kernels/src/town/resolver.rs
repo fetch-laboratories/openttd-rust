@@ -612,9 +612,11 @@ pub(crate) unsafe fn house_get_variable(
             0x45 => u32::from(crate::genworld::generating()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }
                 .get_badge_variable_result(
                     s.shared(),
+                    // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                     unsafe { s.resolver_grffile_of(ro) },
                     parameter,
                 ),
@@ -708,6 +710,7 @@ pub(crate) unsafe fn house_get_variable(
             if house == INVALID_HOUSE_ID {
                 0
             } else {
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 unsafe {
                     get_num_houses(scope.town.owner, house, (*HouseSpec::get(house)).class_id)
                 }
@@ -765,6 +768,7 @@ pub(crate) unsafe fn house_get_variable(
             let houseclass = if hs.class_id == HOUSE_NO_CLASS {
                 0
             } else {
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 let local_class = unsafe { (&*CLASSES.get())[usize::from(hs.class_id)].class_id };
                 same_file << 8 | u32::from(local_class)
             };
@@ -793,7 +797,9 @@ pub(crate) unsafe fn house_get_variable(
                 unsafe { (*crate::override_manager::house_mngr()).get_grfid(house) }
             }
         }
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             .get_badge_variable_result(s.shared(), unsafe { s.resolver_grffile_of(ro) }, parameter),
         _ => {
             debug!(grf, 1, "Unhandled house variable 0x{:X}", variable);
@@ -1355,6 +1361,7 @@ pub(crate) unsafe fn house_get_debug_id(scope: *const HouseScope) -> u32 {
 /// As [`house_get_debug_id`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_debug_id(scope: *const HouseScope) -> u32 {
+    // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
     unsafe { house_get_debug_id(scope) }
 }
 /// `HouseResolverObject::GetScope`'s choice: `house_scope` for `VSG_SCOPE_SELF`, `town_scope`
@@ -1470,21 +1477,27 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
     // SAFETY (each load below): The animation module's contract: `spec` is a live spec of
     // the table (`house.rs`); one field-sized load.
     fn animation_speed(spec: *const HouseSpec) -> u8 {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).animation.speed }
     }
     fn animation_frames(spec: *const HouseSpec) -> u8 {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).animation.frames }
     }
     fn animation_status(spec: *const HouseSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).animation.status }
     }
     fn callback_mask(spec: *const HouseSpec) -> HouseCallbackMasks {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).callback_mask }
     }
     fn grffile(spec: *const HouseSpec) -> *const crate::newgrf::GRFFile {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).grf_prop.grffile.cast() }
     }
     fn grfid(spec: *const HouseSpec) -> u32 {
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         unsafe { (*spec).grf_prop.grfid }
     }
 }

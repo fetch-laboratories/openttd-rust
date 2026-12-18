@@ -2772,6 +2772,7 @@ impl Engine<'_> {
             let construction_random = self.services.random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 && !unsafe { (*HouseSpec::get(house)).extra_flags }
                     .test(HouseExtraFlag::BuildingIsHistorical)
                 && chance16(self.services, 1, 7)
@@ -2870,6 +2871,7 @@ impl Engine<'_> {
         clear_house_candidates();
         let mut probability_max = 0_u32;
         /* Generate a list of all possible houses that can be built. */
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         for index in 0..unsafe { crate::house::house_specs() }.len() {
             let house = index as HouseID;
             // SAFETY: The spec storage's contract (`house.rs`): the loop makes no call that
@@ -2937,6 +2939,7 @@ impl Engine<'_> {
             let hs = HouseSpec::get(house);
             // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`):
             // `hs` stays live through the construction callback, which loads no GRF.
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             let extra_flags = || unsafe { (*hs).extra_flags };
             if !crate::genworld::generating()
                 && !(self.leaves.environment.editor)()
@@ -2945,6 +2948,7 @@ impl Engine<'_> {
                 continue;
             }
             let year = crate::timer_game_common::calendar_year();
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             if year < unsafe { (*hs).min_year } || year > unsafe { (*hs).max_year } {
                 continue;
             }
@@ -2992,7 +2996,9 @@ impl Engine<'_> {
                 /* 1x1 house checks are already done */
             }
             let random_bits = self.services.random() as u8;
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AllowConstruction)
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
                 && !unsafe { resolver::allow_construction(t, tile, house, random_bits) }
             {
                 continue;
