@@ -79,7 +79,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.remote_messages = []() noexcept { DebugSendRemoteMessages(); },
 		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },
-		.reset_grf = [](bool value) noexcept { ResetGRFConfig(value); },
 		.reset_session_stats = []() noexcept { _game_session_stats.start_time = std::chrono::steady_clock::now(); _game_session_stats.savegame_size = std::nullopt; },
 		.road_gui = []() noexcept { InitializeRoadGUI(); },
 		.scripts_enabled = []() noexcept {

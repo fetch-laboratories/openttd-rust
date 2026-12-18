@@ -7,8 +7,6 @@ add_files(
     newgrf_acte.cpp
     newgrf_actf.cpp
     newgrf_act10.cpp
-    newgrf_act14.cpp
-    newgrf_bytereader.h
     newgrf_internal_vehicle.h
     newgrf_internal.h
 )

@@ -14,7 +14,6 @@
 #include "../newgrf_commons.h"
 #include "../newgrf_config.h"
 #include "../spriteloader/sprite_file_type.hpp"
-#include "newgrf_bytereader.h"
 
 /** Possible return values for the GrfChangeInfoHandler functions */
 enum ChangeInfoResult : uint8_t {
@@ -47,10 +46,5 @@ struct GrfProcessingState {
 };
 
 extern GrfProcessingState _cur_gps;
-
-
-void StaticGRFInfo(ByteReader &buf);
-
-
 
 #endif /* NEWGRF_INTERNAL_H */

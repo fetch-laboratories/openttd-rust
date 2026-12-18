@@ -43,7 +43,7 @@ static uint8_t GetGRFContainerVersion(SpriteFile &file)
  * @param subdir        The sub directory to search this file in.
  * @param palette_remap Whether a palette remap needs to be performed for this file.
  */
-SpriteFile::SpriteFile(const std::string &filename, Subdirectory subdir, bool palette_remap)
+SpriteFile::SpriteFile(std::string_view filename, Subdirectory subdir, bool palette_remap)
 	: RandomAccessFile(filename, subdir), palette_remap(palette_remap)
 {
 	this->container_version = GetGRFContainerVersion(*this);

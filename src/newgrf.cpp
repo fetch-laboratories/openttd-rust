@@ -42,7 +42,6 @@
 #include "vehicle_base.h"
 #include "road.h"
 #include "newgrf_roadstop.h"
-#include "newgrf/newgrf_bytereader.h"
 #include "newgrf/newgrf_internal_vehicle.h"
 #include "newgrf/newgrf_internal.h"
 
@@ -84,7 +83,7 @@ void GrfMsgI(int severity, const std::string &msg)
 	if (_cur_gps.grfconfig == nullptr) {
 		Debug(grf, severity, "{}", msg);
 	} else {
-		Debug(grf, severity, "[{}:{}] {}", _cur_gps.grfconfig->filename, _cur_gps.nfo_line, msg);
+		Debug(grf, severity, "[{}:{}] {}", RustBytesView(_cur_gps.grfconfig->filename), _cur_gps.nfo_line, msg);
 	}
 }
 
@@ -140,20 +139,6 @@ void ResetPersistentNewGRFData()
 	_airporttile_mngr.ResetMapping();
 }
 
-
-/**
- * Load a particular NewGRF.
- * @param config     The configuration of the to be loaded NewGRF.
- * @param stage      The loading stage of the NewGRF.
- * @param subdir     The sub directory to find the NewGRF in.
- * @param temporary  The NewGRF/sprite file is to be loaded temporarily and should be closed immediately,
- *                   contrary to loading the SpriteFile and having it cached by the SpriteCache.
- */
-void LoadNewGRFFile(GRFConfig &config, GrfLoadingStage stage, Subdirectory subdir, bool temporary)
-{
-	std::optional<SpriteFile> temporary_file;
-	openttd_rust_grf_load_file(&GetRustGrfLoadingServices(), &config, stage, subdir, temporary ? &temporary_file : nullptr);
-}
 
 template <typename T>
 void AddBadgeToSpecs(T &specs, GrfSpecFeature feature, Badge &badge)

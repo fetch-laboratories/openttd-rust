@@ -20,11 +20,12 @@
 struct NGRFChunkHandler : ChunkHandler {
 	NGRFChunkHandler() : ChunkHandler('NGRF', CH_TABLE, true) {}
 
-	static inline std::array<uint32_t, GRFConfig::MAX_NUM_PARAMS> param;
+	static inline std::string filename;
+	static inline std::array<uint32_t, GRF_CONFIG_MAX_NUM_PARAMS> param;
 	static inline uint8_t num_params;
 
 	static inline const SaveLoad description[] = {
-		   SLE_SSTR(GRFConfig, filename,         SLE_STR),
+		  SLEG_SSTR("filename", filename,        SLE_STR),
 		    SLE_VAR(GRFConfig, ident.grfid,      SLE_UINT32),
 		    SLE_ARR(GRFConfig, ident.md5sum,     SLE_UINT8,  16),
 		SLE_CONDVAR(GRFConfig, version,          SLE_UINT32, SLV_151, SL_MAX_VERSION),
@@ -35,6 +36,8 @@ struct NGRFChunkHandler : ChunkHandler {
 
 	void SaveParameters(const GRFConfig &config) const
 	{
+		filename = RustBytesView(config.filename);
+
 		/* Transfer config to fixed array, ensure unused entries are blanked. */
 		param.fill(0);
 		num_params = static_cast<uint8_t>(std::size(config.param));
@@ -51,15 +54,16 @@ struct NGRFChunkHandler : ChunkHandler {
 			if (c->flags.Any({GRFConfigFlag::Static, GRFConfigFlag::InitOnly})) continue;
 			this->SaveParameters(*c);
 			SlSetArrayIndex(index++);
-			SlObject(c.get(), description);
+			SlObject(c, description);
 		}
 	}
 
 	void LoadParameters(GRFConfig &config) const
 	{
+		RustBytesAssign(config.filename, filename);
+
 		/* Transfer used part of fixed array to config. */
-		auto last = std::begin(param) + std::min<size_t>(std::size(param), num_params);
-		config.param.assign(std::begin(param), last);
+		SetParams(config, std::span<const uint32_t>(param).first(std::min<size_t>(std::size(param), num_params)));
 	}
 
 	void LoadCommon(GRFConfigList &grfconfig) const
@@ -68,9 +72,11 @@ struct NGRFChunkHandler : ChunkHandler {
 
 		ClearGRFConfigList(grfconfig);
 		while (SlIterateArray() != -1) {
-			auto c = std::make_unique<GRFConfig>();
+			auto c = MakeGRFConfig();
+			/* A table without the field leaves the empty filename of a fresh config. */
+			filename.clear();
 			SlObject(c.get(), slt);
-			if (IsSavegameVersionBefore(SLV_101)) c->SetSuitablePalette();
+			if (IsSavegameVersionBefore(SLV_101)) SetSuitablePalette(*c);
 			this->LoadParameters(*c);
 			AppendToGRFConfigList(grfconfig, std::move(c));
 		}

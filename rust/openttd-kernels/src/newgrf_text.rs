@@ -14,7 +14,8 @@ pub(crate) mod actions;
 mod translation;
 use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
-use crate::newgrf_text_type::{GRFStringID, LanguageMap};
+use crate::industrytype::NativeVec;
+use crate::newgrf_text_type::{GRFStringID, GRFText, GRFTextList, GRFTextWrapper, LanguageMap};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
@@ -145,17 +146,6 @@ impl GRFExtendedLanguages {
     const GRFLX_UNSPECIFIED: Self = Self(0x7F);
 }
 
-/// `GRFText`: a GRF text with an associated language ID.
-pub(crate) struct GRFText {
-    /// The language associated with this `GRFText`.
-    langid: u8,
-    /// The actual (translated) text.
-    text: Vec<u8>,
-}
-
-/// `GRFTextList`: a GRF text with a list of translations.
-type GRFTextList = Vec<GRFText>;
-
 /// Holder of the above structure. Putting both grfid and stringid together allows us to avoid
 /// duplicates, since it is NOT SUPPOSED to happen.
 struct GRFTextEntry {
@@ -185,7 +175,7 @@ fn add_grf_text_to_list(list: &mut GRFTextList, langid: u8, text_to_add: &[u8]) 
     // Loop through all languages and see if we can replace a string
     for text in list.iter_mut() {
         if text.langid == langid {
-            text_to_add.clone_into(&mut text.text);
+            text.text.edit(|text| text_to_add.clone_into(text));
             return;
         }
     }
@@ -193,8 +183,84 @@ fn add_grf_text_to_list(list: &mut GRFTextList, langid: u8, text_to_add: &[u8]) 
     // If a string wasn't replaced, then we must append the new string
     list.push(GRFText {
         langid,
-        text: text_to_add.to_vec(),
+        text: NativeVec::from_vec(text_to_add.to_vec()),
     });
+}
+
+/// `AddGRFTextToList(list, langid, grfid, allow_newlines, text_to_add)`: add a string to a
+/// `GRFText` list, translating all text-codes. `list` is live and nothing else borrows it.
+#[expect(
+    unsafe_code,
+    reason = "a live list the caller names (the module's contract)"
+)]
+pub(crate) fn add_translated_grf_text_to_list(
+    s: &Services,
+    list: *mut GRFTextList,
+    langid: u8,
+    grfid: u32,
+    allow_newlines: bool,
+    text_to_add: &[u8],
+) {
+    let text = translate_ttdpatch_codes(
+        s,
+        grfid,
+        langid,
+        allow_newlines,
+        text_to_add,
+        crate::control_codes::StringControlCode::SCC_NEWGRF_PRINT_WORD_STRING_ID,
+    );
+    // SAFETY: The caller's list is live, and the translation has returned.
+    add_grf_text_to_list(unsafe { &mut *list }, langid, &text);
+}
+
+/// `AddGRFTextToList(GRFTextWrapper &list, langid, grfid, allow_newlines, text_to_add)`: the
+/// wrapper's list, made when there is none, takes the translated string. `list` is live and
+/// nothing else borrows it.
+#[expect(
+    unsafe_code,
+    reason = "a live wrapper the caller names (the module's contract)"
+)]
+pub(crate) fn add_grf_text_to_wrapper(
+    s: &Services,
+    list: *mut GRFTextWrapper,
+    langid: u8,
+    grfid: u32,
+    allow_newlines: bool,
+    text_to_add: &[u8],
+) {
+    // SAFETY: The caller's wrapper is live; the borrow ends with the statement.
+    let list = unsafe { &mut *list }.make_list();
+    add_translated_grf_text_to_list(s, list, langid, grfid, allow_newlines, text_to_add);
+}
+
+/// `GetGRFStringFromGRFText(const GRFTextList &)`: the text of the current language or the
+/// default, borrowed from the list.
+pub(crate) fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[u8]> {
+    get_grf_string_from_grf_text(list.iter().map(|text| text.langid))
+        .map(|index| list[index].text.as_slice())
+}
+
+/// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list.
+/// Any holder of the shared list can add to it, so the text is a raw span, as the original's
+/// `std::optional<std::string_view>`: live until a text is next added to the list or the
+/// list is destroyed, which its reader ensures.
+#[expect(
+    unsafe_code,
+    reason = "a wrapper's live shared list (the module's contract)"
+)]
+pub(crate) fn get_grf_string_from_grf_text_wrapper(text: &GRFTextWrapper) -> Option<ByteSpan> {
+    let list = text.list();
+    if list.is_null() {
+        return None;
+    }
+    // SAFETY: The module's contract: the list is live while the wrapper holds it; the borrow
+    // ends with the statement, and only the raw span leaves it.
+    get_grf_string_from_grf_text_list(unsafe { &*list }).map(ByteSpan::of)
+}
+
+/// A found text as a span, or a null span for none, which an empty text never is.
+fn text_span(text: Option<&[u8]>) -> ByteSpan {
+    text.map_or(ByteSpan::EMPTY, ByteSpan::of)
 }
 
 /// The parameters of `AddGRFString`, in its order.
@@ -378,9 +444,8 @@ fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> 
     // SAFETY: The module's contract; the borrow ends here, and the span it answers lasts
     // until the table next changes.
     let entry = unsafe { &*(*GRF_TEXT.get()).as_ptr().add(index) };
-    let str = get_grf_string_from_grf_text(entry.textholder.iter().map(|text| text.langid));
-    if let Some(str) = str {
-        let text = &entry.textholder[str].text;
+    let str = get_grf_string_from_grf_text_list(&entry.textholder);
+    if let Some(text) = str {
         return Ok(ByteSpan {
             data: text.as_ptr(),
             size: text.len(),
@@ -547,27 +612,71 @@ pub unsafe extern "C" fn openttd_rust_grf_text_get(
     }
 }
 
-/// The prefix of a native `GRFText`, whose `std::string` tail Rust does not read. C++ checks
-/// that `langid` is at offset zero; the list's stride is the native record's size.
-#[repr(C)]
-pub struct NativeGRFText {
-    langid: u8,
+/// `GetGRFStringFromGRFText(const GRFTextList &)` for the C++ facade: the text, or a null
+/// span for none.
+///
+/// # Safety
+/// `list` names a live list.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live list")]
+pub unsafe extern "C" fn openttd_rust_grf_text_list_get(list: *const GRFTextList) -> ByteSpan {
+    // SAFETY: This function's contract.
+    text_span(get_grf_string_from_grf_text_list(unsafe { &*list }))
 }
 
-/// `GetGRFStringFromGRFText` of a native `GRFTextList`: the index of the text, or `SIZE_MAX`.
+/// `GetGRFStringFromGRFText(const GRFTextWrapper &)` for the C++ facade: the text, or a null
+/// span for none.
+///
+/// # Safety
+/// `text` names a live wrapper.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "export over the caller's live native list")]
-pub unsafe extern "C" fn openttd_rust_grf_text_select(
-    text_list: *const NativeGRFText,
-    count: usize,
-    stride: usize,
-) -> usize {
-    get_grf_string_from_grf_text((0..count).map(|text| {
-        // SAFETY: The module's contract: the caller's list is live for the call. Only the
-        // prefix is read, through a raw pointer at the native stride.
-        unsafe { (&raw const (*text_list.byte_add(text * stride)).langid).read() }
-    }))
-    .unwrap_or(usize::MAX)
+#[expect(unsafe_code, reason = "export over the caller's live wrapper")]
+pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_get(
+    text: *const GRFTextWrapper,
+) -> ByteSpan {
+    // SAFETY: This function's contract.
+    get_grf_string_from_grf_text_wrapper(unsafe { &*text }).unwrap_or(ByteSpan::EMPTY)
+}
+
+/// `AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)`: add a text with no
+/// text-codes as a 'default language' text, making the list when there is none.
+///
+/// # Safety
+/// `list` names a live wrapper and `text` live bytes, for the call.
+#[unsafe(no_mangle)]
+#[expect(
+    unsafe_code,
+    reason = "export over the caller's live wrapper and bytes"
+)]
+pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_add_default(
+    list: *mut GRFTextWrapper,
+    text: ByteSpan,
+) {
+    // SAFETY: This function's contract.
+    let list = unsafe { &mut *list }.make_list();
+    // SAFETY: As above: the list is live, and the text is the caller's.
+    add_grf_text_to_list(
+        unsafe { &mut *list },
+        GRFExtendedLanguages::GRFLX_UNSPECIFIED.0,
+        unsafe { text.bytes() },
+    );
+}
+
+/// `GRFTextWrapper::operator=`: `dst` shares `src`'s list.
+///
+/// # Safety
+/// `dst` and `src` name live wrappers.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live wrappers")]
+pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_assign(
+    dst: *mut GRFTextWrapper,
+    src: *const GRFTextWrapper,
+) {
+    // SAFETY: This function's contract; the source is cloned before the destination is
+    // borrowed, so the same wrapper may be both.
+    let shared = unsafe { &*src }.clone();
+    // SAFETY: The module's contract; the access ends with its statement.
+    unsafe { *dst = shared };
 }
 
 /// `SetCurrentGrfLangID` for its C++ caller.
@@ -699,7 +808,7 @@ mod tests {
                     entry.grfid = 123;
                     entry.textholder.push(GRFText {
                         langid: 1,
-                        text: b"assertion".to_vec(),
+                        text: NativeVec::from_vec(b"assertion".to_vec()),
                     });
                     openttd_rust_grf_text_set_language(1);
                 }
@@ -713,11 +822,6 @@ mod tests {
         get_grf_string_from_grf_text(langids.iter().copied())
     }
 
-    #[repr(C)]
-    struct NativeText {
-        language: u8,
-        opaque: [usize; 4],
-    }
     #[test]
     #[allow(
         unsafe_code,
@@ -763,21 +867,25 @@ mod tests {
                 crate::control_codes::StringControlCode::from_underlying(0),
             );
             assert_eq!(inline, b"\xee\x81\xb4\xf0\xa0\x80\x80");
-            let native = [2, 3].map(|language| NativeText {
-                language,
-                opaque: [0; 4],
-            });
-            let ptr = native.as_ptr().cast::<NativeGRFText>();
-            let stride = std::mem::size_of::<NativeText>();
-            assert_eq!(
-                openttd_rust_grf_text_select(ptr, native.len(), stride),
-                usize::MAX
+            let mut list = GRFTextList::new();
+            for language in [2, 3] {
+                add_grf_text_to_list(&mut list, language, &[b'a' + language]);
+            }
+            assert!(
+                openttd_rust_grf_text_list_get(&raw const list)
+                    .data
+                    .is_null()
             );
             openttd_rust_grf_text_set_language(3);
-            assert_eq!(openttd_rust_grf_text_select(ptr, native.len(), stride), 1);
             assert_eq!(
-                openttd_rust_grf_text_select(std::ptr::null(), 0, stride),
-                usize::MAX
+                openttd_rust_grf_text_list_get(&raw const list).bytes(),
+                b"d"
+            );
+            let empty = GRFTextList::new();
+            assert!(
+                openttd_rust_grf_text_list_get(&raw const empty)
+                    .data
+                    .is_null()
             );
             // A language the selection does not pick, beside the replaced English text.
             clean_up_strings();

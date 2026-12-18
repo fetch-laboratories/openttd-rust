@@ -19,6 +19,7 @@
 #include "rust/newgrf_global_ffi.h"
 #endif
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 /** `GetGlobalVariable`: the reference's own body, the candidate's through its Rust export. */
 static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 {
@@ -168,7 +169,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	 * old/new snow scaling, rail-cost selection and native palette preconditions. */
 	extern RailTypeInfo _railtypes[RAILTYPE_END];
 	Backup<uint16_t> normal_cost(_railtypes[RAILTYPE_RAIL].cost_multiplier, 0x1234), electric_cost(_railtypes[RAILTYPE_ELECTRIC].cost_multiplier, 0x5678), mono_cost(_railtypes[RAILTYPE_MONO].cost_multiplier, 0x9ABC), maglev_cost(_railtypes[RAILTYPE_MAGLEV].cost_multiplier, 0xDEF0);
-	_grfconfig.push_back(std::make_unique<GRFConfig>("common-action2")); _grfconfig.back()->ident.grfid = grf.grfid;
+	FixtureAppend(_grfconfig, FixtureMakeGRFConfig("common-action2")); FixtureBack(_grfconfig)->ident.grfid = grf.grfid;
 	for (uint8_t version : {7, 8}) {
 		grf.grf_version = version;
 		for (uint8_t climate : {0, 1, 2, 3}) {
@@ -177,7 +178,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 			Backup<int> pitch(grf.traininfo_vehicle_pitch, climate & 1 ? -12 : 255);
 			Backup<bool> elrails(_settings_game.vehicle.disable_elrails, (climate & 1) != 0);
 			Backup<uint8_t> road_side(_settings_game.vehicle.road_side, climate & 1);
-			_grfconfig.back()->palette = (climate & 1) | GRFP_GRF_ANY | GRFP_BLT_32BPP;
+			FixtureBack(_grfconfig)->palette = (climate & 1) | GRFP_GRF_ANY | GRFP_BLT_32BPP;
 			for (int32_t year : {0, 1900, 1920, 2000, 2090, 2400}) {
 				Backup<TimerGameCalendar::Year> current_year(TimerGameCalendar::year, TimerGameCalendar::Year{year});
 				Backup<TimerGameCalendar::Date> date(TimerGameCalendar::date, TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 1, 28));
@@ -192,7 +193,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 			road_side.Restore(); elrails.Restore(); pitch.Restore(); width.Restore(); landscape.Restore();
 		}
 	}
-	_grfconfig.pop_back();
+	FixturePopBack(_grfconfig);
 	uint32_t version; Require(StorageGlobalVariable(0x21, &version, &grf) && version == _openttd_newgrf_version);
 	arithmetic->adjusts = {Adjust(0x21)}; Require(base.ResolveCallback({}) == (version & 0x7FFF) && base.last_value == version);
 	uint32_t unknown = 417; Require(!StorageGlobalVariable(0xFF, &unknown, &grf) && unknown == 417);

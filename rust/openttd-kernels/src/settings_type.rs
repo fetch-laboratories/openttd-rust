@@ -112,6 +112,7 @@ crate::abi::shared_records! {
         pub never_expire_airports: *const bool,
         pub never_expire_vehicles: *const bool,
         pub new_year: *const bool,
+        pub newgrf_default_palette: *const u8,
         pub no_servicing_if_no_breakdowns: *const bool,
         pub oil_refinery_limit: *const u8,
         pub old_vehicle_warn: *const bool,
@@ -308,6 +309,11 @@ impl SettingAddresses {
     pub(crate) fn loading_indicators(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.loading_indicators.read() }
+    }
+    /// `_settings_client.gui.newgrf_default_palette`; one field-sized load.
+    pub(crate) fn newgrf_default_palette(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.newgrf_default_palette.read() }
     }
     /// `_settings_client.gui.old_vehicle_warn`; one field-sized load.
     pub(crate) fn old_vehicle_warn(&self) -> bool {
@@ -770,6 +776,7 @@ impl SettingAddresses {
         never_expire_airports: std::ptr::null(),
         never_expire_vehicles: std::ptr::null(),
         new_year: std::ptr::null(),
+        newgrf_default_palette: std::ptr::null(),
         no_servicing_if_no_breakdowns: std::ptr::null(),
         oil_refinery_limit: std::ptr::null(),
         old_vehicle_warn: std::ptr::null(),

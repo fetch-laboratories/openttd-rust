@@ -12,12 +12,11 @@
 //! real record.
 use super::*;
 use crate::cargo_type::CargoType;
-use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
+use crate::newgrf_config::{GRFConfig, GRFStatus};
 use crate::newgrf_loading::TEST_TABLE as LOADING_TEST_TABLE;
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjust, TestProductionGroup, construction_table,
 };
-use crate::strings_type::StringID;
 use crate::test_tables::{SHARED, unreachable1, unreachable2};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -59,16 +58,8 @@ impl Node {
 }
 struct World {
     nodes: Vec<Node>,
-    errors: Vec<u32>,
-    error_data: Vec<Vec<u8>>,
-    statuses: Vec<u8>,
 }
-static WORLD: GameState<RefCell<World>> = GameState::new(RefCell::new(World {
-    nodes: Vec::new(),
-    errors: Vec::new(),
-    error_data: Vec::new(),
-    statuses: Vec::new(),
-}));
+static WORLD: GameState<RefCell<World>> = GameState::new(RefCell::new(World { nodes: Vec::new() }));
 
 /// The test's pool, borrowed through its `RefCell`, which refuses a second live borrow.
 #[allow(unsafe_code, reason = "the test's serialized pool")]
@@ -296,29 +287,6 @@ const SERVICES: Services = Services {
     tile_layout_sprite_group_new,
 };
 
-#[allow(unsafe_code, reason = "the recorded error data's live bytes")]
-extern "C" fn set_data(_: *mut GRFError, data: *const u8, length: usize) {
-    // SAFETY: The caller passes `length` readable bytes.
-    let text = unsafe { std::slice::from_raw_parts(data, length) };
-    world().error_data.push(text.to_vec());
-}
-extern "C" fn set_status(_: *mut GRFConfig, status: GRFStatus) {
-    world().statuses.push(status.to_underlying());
-}
-extern "C" fn errors_find(_: *mut GRFConfig, _: u32) -> *mut GRFError {
-    ptr::null_mut()
-}
-extern "C" fn errors_emplace_back(
-    _: *mut GRFConfig,
-    _: StringID,
-    _: u32,
-    message: StringID,
-) -> *mut GRFError {
-    world().errors.push(message.base());
-    std::ptr::dangling_mut()
-}
-extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
-
 /// The loader table and the tables its route to Action 2 reaches, with the current file a
 /// stand-in that only stubs receive.
 struct Fixture {
@@ -327,6 +295,8 @@ struct Fixture {
     engine: crate::engine_loading::Services,
     loading: LoadingServices,
     file: Box<crate::newgrf::GRFFile>,
+    /// The current file's config, whose status and errors the loader writes in place.
+    config: Box<GRFConfig>,
     /// The action `parse` runs: Action 2's `NewSpriteGroup`, or another action a test names.
     action: fn(&LoadingServices, &mut ByteReader) -> Result<(), OTTDByteReaderSignal>,
 }
@@ -344,6 +314,7 @@ impl Fixture {
             engine: crate::engine_loading::TEST_TABLE,
             loading: LOADING_TEST_TABLE,
             file: Box::new(crate::cargo_registry::test_label_file(&[])),
+            config: Box::new(GRFConfig::new(crate::industrytype::NativeVec::new())),
             action: new_sprite_group,
         });
         f.global.shared = &raw const f.shared;
@@ -351,19 +322,12 @@ impl Fixture {
         f.loading.action2 = &SERVICES;
         f.loading.engine = &raw const f.engine;
         f.loading.global = &raw const f.global;
-        f.loading.set_status = set_status;
-        f.loading.errors_find = errors_find;
-        f.loading.errors_emplace_back = errors_emplace_back;
-        f.loading.set_param_value = set_param_value;
-        f.loading.set_data = set_data;
         world().nodes.clear();
-        world().errors.clear();
-        world().error_data.clear();
-        world().statuses.clear();
         // SAFETY: The test holds GLOBAL_LOCK; the borrow ends before any parse.
         unsafe {
             let state = &mut *cur_gps();
             state.grffile = &raw mut *f.file;
+            state.grfconfig = &raw mut *f.config;
             state.nfo_line = 485;
             state.skip_sprites = 0;
             state.spritegroups.fill(ptr::null());
@@ -371,8 +335,20 @@ impl Fixture {
         reset_callbacks(false);
         f
     }
-    #[allow(unsafe_code, reason = "the reader over the test's bytes")]
+    /// Parse one action. The config starts each parse with no errors and an unknown status,
+    /// so that what the parse wrote is all there is to observe.
+    #[allow(
+        unsafe_code,
+        reason = "the reader over the test's bytes and the loader's current config"
+    )]
     fn parse(&self, bytes: &[u8]) -> (bool, usize) {
+        // SAFETY: The test holds GLOBAL_LOCK; the config is the fixture's, and no borrow of it
+        // spans the parse.
+        let config = unsafe { (*cur_gps()).grfconfig };
+        // SAFETY: As above.
+        unsafe { (*config).errors.clear() };
+        // SAFETY: As above.
+        unsafe { (*config).status = GRFStatus::GCS_UNKNOWN };
         // SAFETY: `bytes` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
         let done = (self.action)(&self.loading, &mut reader).is_ok();
@@ -390,6 +366,7 @@ impl Drop for Fixture {
         unsafe {
             let state = &mut *cur_gps();
             state.grffile = ptr::null_mut();
+            state.grfconfig = ptr::null_mut();
             state.nfo_line = 0;
             state.skip_sprites = 0;
             state.spritegroups.fill(ptr::null());
@@ -513,16 +490,16 @@ fn partial_reads_publication_and_interner() {
     // Too many production inputs disables the file with the original's error data.
     assert!(f.parse(&[10, 206, 2, 17]).0);
     assert_eq!(
-        world().error_data.last().unwrap(),
+        f.config.errors.last().unwrap().data.as_slice(),
         b"too many inputs (max 16)"
     );
     assert_eq!(
-        world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
+        f.config.errors.last().map(|error| error.message.base()),
+        Some(STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
     );
     assert_eq!(
-        world().statuses.last(),
-        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+        Some(f.config.status.to_underlying()),
+        Some(GRFStatus::GCS_DISABLED.to_underlying())
     );
     assert!(slot(206).is_null());
     assert_eq!(skip_sprites(), -1);
@@ -531,12 +508,12 @@ fn partial_reads_publication_and_interner() {
     clear_skip_sprites();
     assert!(f.parse(&[9, 209, 0x41, 1, 0, 0, 0, 16, 0]).0);
     assert_eq!(
-        world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.base())
+        f.config.errors.last().map(|error| error.message.base()),
+        Some(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.base())
     );
     assert_eq!(
-        world().statuses.last(),
-        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+        Some(f.config.status.to_underlying()),
+        Some(GRFStatus::GCS_DISABLED.to_underlying())
     );
     assert!(slot(209).is_null());
 }
@@ -551,14 +528,17 @@ fn production_duplicate_and_invalid_cargo() {
 
     // A repeated input cargo disables the file; the group is never published.
     assert!(f.parse(&[10, 207, 2, 2, 0, 9, 0]).0);
-    assert_eq!(world().error_data.last().unwrap(), b"duplicate input cargo");
     assert_eq!(
-        world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
+        f.config.errors.last().unwrap().data.as_slice(),
+        b"duplicate input cargo"
     );
     assert_eq!(
-        world().statuses.last(),
-        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+        f.config.errors.last().map(|error| error.message.base()),
+        Some(STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
+    );
+    assert_eq!(
+        Some(f.config.status.to_underlying()),
+        Some(GRFStatus::GCS_DISABLED.to_underlying())
     );
     assert!(slot(207).is_null());
     assert_eq!(skip_sprites(), -1);

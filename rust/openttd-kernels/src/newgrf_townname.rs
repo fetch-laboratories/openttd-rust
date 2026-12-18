@@ -425,7 +425,7 @@ pub(crate) unsafe fn feature_town_name(
                             ref_id
                         );
                         del_grf_town_name(grfid);
-                        newgrf_loading::disable_grf(s, STR_NEWGRF_ERROR_INVALID_ID, None);
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_INVALID_ID, None);
                         return Ok(());
                     }
                     (*part).id = ref_id;

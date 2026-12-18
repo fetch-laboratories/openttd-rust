@@ -18,16 +18,13 @@
 #include "environment_services.h"
 #include "services_map.h"
 #include "service_table_check.hpp"
+#include "../video/video_driver.hpp"
 /** Each parser catches exactly the DecodeSpecialSprite domain, retaining partial effects. */
 static_assert(GLS_FILESCAN == 0 && GLS_SAFETYSCAN == 1 && GLS_LABELSCAN == 2 && GLS_INIT == 3 && GLS_RESERVE == 4 && GLS_ACTIVATION == 5);
 static_assert(BASESET_DIR == 7 && NEWGRF_DIR == 8);
 static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS_INITIALISED == 3 && GCS_ACTIVATED == 4);
-template <void (*Parser)(ByteReader &)>
-static bool ParseGrfAction(const uint8_t *data, size_t size) noexcept
-{
-	ByteReader reader(data, size);
-	try { Parser(reader); return true; } catch (...) { return false; }
-}
+/** LoadNewGRFFile's local std::optional<SpriteFile> fits the storage Rust keeps for it. */
+static_assert(sizeof(std::optional<SpriteFile>) <= sizeof(TemporarySpriteFile) && alignof(std::optional<SpriteFile>) <= alignof(TemporarySpriteFile));
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
@@ -50,28 +47,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.text = &GetRustGrfTextServices(),
 		.types = &GetRustTypeRegistryServices(),
 
-		.filename = [](const GRFConfig *c) noexcept { return &c->filename; },
-		.flags = [](const GRFConfig *c) noexcept { return c->flags.base(); },
-		.get_name = [](const GRFConfig *c) noexcept { std::string_view name = c->GetNameView(); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
-		.grfid = [](const GRFConfig *c) noexcept { return c->ident.grfid; },
-		.info = [](GRFConfig *c) noexcept { return &c->info; },
-		.md5sum = [](const GRFConfig *c) noexcept -> OpenTTDByteSpan { return {c->ident.md5sum.data(), c->ident.md5sum.size()}; },
-		.name = [](GRFConfig *c) noexcept { return &c->name; },
-		.set_flag = [](GRFConfig *c, GRFConfigFlag flag, bool set) noexcept { c->flags.Set(flag, set); },
-		.set_grfid = [](GRFConfig *c, uint32_t grfid) noexcept { c->ident.grfid = grfid; },
-		.set_status = [](GRFConfig *c, GRFStatus status) noexcept { c->status = status; },
-		.status = [](const GRFConfig *c) noexcept { return c->status; },
-		.version = [](const GRFConfig *c) noexcept { return c->version; },
-
-		.clear_errors = [](GRFConfig *c) noexcept { c->errors.clear(); },
-		.errors_emplace_back = [](GRFConfig *c, StringID severity, uint32_t nfo_line, StringID message) noexcept { return &c->errors.emplace_back(severity, nfo_line, message); },
-		.errors_find = [](GRFConfig *c, uint32_t nfo_line) noexcept -> GRFError * { auto it = std::ranges::find(c->errors, nfo_line, &GRFError::nfo_line); return it == std::end(c->errors) ? nullptr : &*it; },
-		.param_value_size = [](const GRFError *error) noexcept { return error->param_value.size(); },
-		.set_custom_message = [](GRFError *error, const uint8_t *data, size_t size) noexcept { error->custom_message.assign(reinterpret_cast<const char *>(data), size); },
-		.set_data = [](GRFError *error, const uint8_t *data, size_t size) noexcept { error->data.assign(reinterpret_cast<const char *>(data), size); },
-		.set_message = [](GRFError *error, StringID message) noexcept { error->message = message; },
-		.set_param_value = [](GRFError *error, size_t index, uint32_t value) noexcept { error->param_value[index] = value; },
-
 		.dup_sprite = [](SpriteID old_spr, SpriteID new_spr) noexcept { DupSprite(old_spr, new_spr); },
 		.get_container_version = [](const SpriteFile *f) noexcept { return f->GetContainerVersion(); },
 		.get_grf_sprite_offset = [](uint32_t id) noexcept { return GetGRFSpriteOffset(id); },
@@ -87,21 +62,18 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.skip_bytes = [](SpriteFile *f, size_t size) noexcept { f->SkipBytes(size); },
 		.skip_sprite_data = [](SpriteFile *f, uint8_t type, uint16_t size) noexcept { return SkipSpriteData(*f, type, size); },
 
-		.add_grf_text_to_list = [](GRFTextWrapper *list, uint8_t langid, uint32_t grfid, bool allow_newlines, const uint8_t *data, size_t size) noexcept { AddGRFTextToList(*list, langid, grfid, allow_newlines, {reinterpret_cast<const char *>(data), size}); },
-		.config_at = [](size_t i) noexcept { return i < _grfconfig.size() ? _grfconfig[i].get() : nullptr; },
-		.exists = [](const std::string *filename, Subdirectory subdir) noexcept { return FioCheckFileExists(*filename, subdir); },
-		.grfconfig_size = []() noexcept { return _grfconfig.size(); },
-		.open_cached = [](const std::string *filename, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile(*filename, subdir, palette_remap); },
-		.open_temporary = [](const std::string *filename, Subdirectory subdir, bool palette_remap, void *temporary) noexcept { return &static_cast<std::optional<SpriteFile> *>(temporary)->emplace(*filename, subdir, palette_remap); },
-		.param = [](const GRFConfig *config) noexcept { return OpenTTDGRFConfigParams{config->param.data(), config->param.size()}; },
-		.std_string_view = [](const std::string *string) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(string->data()), string->size()}; },
+		.calc_grf_md5sum = [](const uint8_t *filename, size_t size, Subdirectory subdir, MD5Hash *md5sum) noexcept { return CalcGRFMD5Sum({reinterpret_cast<const char *>(filename), size}, subdir, *md5sum); },
+		.close_temporary = [](TemporarySpriteFile *storage) noexcept { std::destroy_at(reinterpret_cast<std::optional<SpriteFile> *>(storage)); },
+		.exists = [](const uint8_t *filename, size_t size, Subdirectory subdir) noexcept { return FioCheckFileExists({reinterpret_cast<const char *>(filename), size}, subdir); },
+		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
+		.open_cached = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile({reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
+		.open_temporary = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap, TemporarySpriteFile *storage) noexcept { return &**std::construct_at(reinterpret_cast<std::optional<SpriteFile> *>(storage), std::in_place, std::string_view{reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
+		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 
 		.display_opt = []() noexcept { return _display_opt; },
 		.set_display_opt = [](uint8_t display_opt) noexcept { _display_opt = display_opt; },
 		.set_tick_counter = RustSetTickCounter,
-
-		.static_grf_info = ParseGrfAction<&StaticGRFInfo>,
 
 		.bind_objects_to_classes = []() noexcept { ObjectSpec::BindToClasses(); },
 		.clean_spritegroups = []() noexcept { _spritegroup_pool.CleanPool(); },

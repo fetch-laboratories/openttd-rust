@@ -3,6 +3,7 @@
 #include "newgrf_airporttiles.h"
 #include "vehicle-record-fixture.hpp"
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 static AirportSpec *AirportFixtureBaseSpec(uint8_t type)
 {
 #ifdef WITH_RUST
@@ -240,20 +241,20 @@ static void AirportDefinitionPartialReads()
 }
 static void AirportDefinitionLoad(std::string_view folder)
 {
-	AirportDefinitionPartialReads(); SetRandomSeed(0x49200001); _grfconfig.clear();
+	AirportDefinitionPartialReads(); SetRandomSeed(0x49200001); ClearGRFConfigList(_grfconfig);
 	_airport_mngr.ResetMapping(); _airporttile_mngr.ResetMapping();
-	auto exhausted = std::make_unique<GRFConfig>(std::string(folder) + "/exhausted.grf");
+	auto exhausted = FixtureMakeGRFConfig(std::string(folder) + "/exhausted.grf");
 	StationNeed(FillGRFDetails(*exhausted, false, NO_DIRECTORY), __LINE__);
-	exhausted->flags.Reset(GRFConfigFlag::InitOnly); _grfconfig.push_back(std::move(exhausted));
+	exhausted->flags.Reset(GRFConfigFlag::InitOnly); FixtureAppend(_grfconfig, std::move(exhausted));
 	ReloadNewGRFData();
 	StationNeed(AirportTileSpec::Get(0)->animation.frames == 19 && AirportTileSpec::Get(0)->grf_prop.local_id == 182 && _airport_mngr.GetID(118, AirportDefinitionID('E')) == AT_INVALID, __LINE__);
 	fmt::print(stderr, "STCMD airport-def-exhaustion narrowed-tile-zero airport-rejected\n");
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	_airport_mngr.ResetMapping(); _airporttile_mngr.ResetMapping();
 	for (const char *name : {"airports", "competing", "broken-airport", "broken-tile"}) {
-		auto config = std::make_unique<GRFConfig>(std::string(folder) + "/" + name + ".grf");
+		auto config = FixtureMakeGRFConfig(std::string(folder) + "/" + name + ".grf");
 		StationNeed(FillGRFDetails(*config, false, NO_DIRECTORY), __LINE__);
-		config->flags.Reset(GRFConfigFlag::InitOnly); _grfconfig.push_back(std::move(config));
+		config->flags.Reset(GRFConfigFlag::InitOnly); FixtureAppend(_grfconfig, std::move(config));
 	}
 	ReloadNewGRFData();
 }

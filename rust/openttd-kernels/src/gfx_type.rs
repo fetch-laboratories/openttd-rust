@@ -7,6 +7,17 @@ pub type SpriteID = u32;
 /// The number of the palette (`gfx_type.h`).
 pub type PaletteID = u32;
 
+/// `PaletteType`: palettes `OpenTTD` supports.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaletteType(u8);
+impl PaletteType {
+    /// Use the DOS palette.
+    pub const PAL_DOS: Self = Self(0);
+    /// Use the Windows palette.
+    pub const PAL_WINDOWS: Self = Self(1);
+}
+
 /// `MILLISECONDS_PER_TICK`.
 pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 

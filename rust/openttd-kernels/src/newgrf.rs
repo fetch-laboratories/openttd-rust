@@ -38,7 +38,6 @@ use crate::timer_game_calendar::{
 };
 use crate::timer_game_common::{calendar_date, calendar_date_fract, calendar_year};
 use crate::type_registry::{RailTypeLabels, RailTypeMap, RoadTypeLabels, RoadTypeMap};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 
 /// `CanalFeature`: list of different canal 'features'. Each feature gets an entry in the canal
@@ -1613,16 +1612,11 @@ fn decide_price_scope(file: GRFFileRef<'_>) {
     }
 }
 
-/// The global-variable table: the C++ global and `GRFConfig` readers `GetGlobalVariable`
-/// reads.
+/// The global-variable table: the C++ global `GetGlobalVariable` reads.
 #[repr(C)]
 pub struct Services {
-    /// `GetGRFConfig(grfid, mask)`.
-    pub(crate) get_grf_config: extern "C" fn(u32, u32) -> *mut c_void,
     /// `_openttd_newgrf_version`.
     openttd_newgrf_version: extern "C" fn() -> u32,
-    /// `GRFConfig::palette` of a non-null config.
-    pub(crate) palette: extern "C" fn(*const c_void) -> u8,
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -1636,7 +1630,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, openttd_newgrf_version, palette, shared };
+    "OpenTTDGlobalVariableServices" ["storage"] => Services { openttd_newgrf_version, shared };
 }
 
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
@@ -1646,7 +1640,12 @@ pub(crate) fn has_grf_misc_bit(bit: GrfMiscBit) -> bool {
 
 /// `GetGlobalVariable`: the value of global variable `param`, or `None` where the original
 /// returns false and leaves `*value` unwritten. Variables `0x0D`, `0x0E`, `0x1E` and `0x20`
-/// dereference `grffile`, as the original does.
+/// dereference `grffile`, as the original does; `0x0D` reads its config, which is live while
+/// the file is.
+#[expect(
+    unsafe_code,
+    reason = "the current file's config (the module's contract)"
+)]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -1711,8 +1710,9 @@ pub(crate) fn get_global_variable(
 
         // TTD Version, 00=DOS, 01=Windows
         0x0D => {
-            let config = (s.get_grf_config)(file().grfid(), u32::MAX);
-            u32::from((s.palette)(config) & GRFPalette::GRFP_USE_MASK.to_underlying())
+            let config = crate::newgrf_config::get_grf_config(file().grfid(), u32::MAX);
+            // SAFETY: The module's contract: the current file's config is live.
+            u32::from(unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying())
         }
 
         // Y-offset for train sprites
@@ -1896,9 +1896,7 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
 /// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    get_grf_config: crate::test_tables::unreachable2,
     openttd_newgrf_version: crate::test_tables::unreachable0,
-    palette: crate::test_tables::unreachable1,
     shared: std::ptr::null(),
 };
 
@@ -2015,5 +2013,45 @@ mod tests {
             Some(u32::from(ambient | local))
         );
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
+    }
+
+    /// Variable `0x0D`, the TTD version: the use bit of the palette of the current file's
+    /// config, which `GetGRFConfig` finds by the file's GRF ID among the current configs.
+    #[test]
+    #[expect(unsafe_code, reason = "a live record the test owns")]
+    fn ttd_version_reads_the_palette_of_the_files_config() {
+        use crate::newgrf_config::{
+            GRFConfig, GRFPalette, append_to_grf_config_list, clear_grf_config_list, grfconfig,
+            new_config,
+        };
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let shared = crate::test_tables::SHARED;
+        let mut global = TEST_TABLE;
+        global.shared = &raw const shared;
+        let mut record = GRFFile::new();
+        record.grfid = 0x0D0D_0D0D;
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+        let config = |grfid: u32, palette: u8| {
+            let mut c = GRFConfig::new(crate::industrytype::NativeVec::new());
+            c.ident.grfid = grfid;
+            c.palette = palette;
+            new_config(c)
+        };
+        let windows = GRFPalette::GRFP_USE_WINDOWS.to_underlying();
+        let dos_grf = GRFPalette::GRFP_GRF_DOS.to_underlying();
+        // Another file's Windows config comes first; the file's own says DOS in its NewGRF
+        // bits but uses Windows, then the reverse.
+        append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
+        append_to_grf_config_list(grfconfig(), config(record.grfid, dos_grf | windows));
+        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(1));
+        clear_grf_config_list(grfconfig());
+        append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
+        append_to_grf_config_list(
+            grfconfig(),
+            config(record.grfid, GRFPalette::GRFP_GRF_WINDOWS.to_underlying()),
+        );
+        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(0));
+        clear_grf_config_list(grfconfig());
     }
 }

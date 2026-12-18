@@ -339,7 +339,7 @@ static void GetTileDesc_Industry(TileIndex tile, TileDesc &td)
 	}
 
 	if (is->grf_prop.HasGrfFile()) {
-		td.grf = GetGRFConfig(is->grf_prop.grfid)->GetName();
+		td.grf = GetName(*GetGRFConfig(is->grf_prop.grfid));
 	}
 }
 
