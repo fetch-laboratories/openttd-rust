@@ -28,6 +28,9 @@ CONSOLE_LOG = "discovery-console.txt"
 SCRIPT = "discovery.scr"
 LISTS = ["list_ai", "list_ai_libs", "list_game", "list_game_libs"]
 STARTS = [
+    # Company 0's current-game configuration is the new-game one `[ai_players]` loaded, as
+    # `MakeNewgameSettingsLive` copied it: an unnamed start runs it with those values.
+    "start_ai",
     "start_ai Twin",
     "start_ai Twin.1",
     "start_ai Settings",
@@ -46,7 +49,8 @@ AFTER_STARTS = ["rescan_ai", "saveconfig"]
 CONFIG_SECTIONS = ("ai_players", "game_scripts")
 GUI = {"ai_developer_tools": "false", "show_date_in_logs": "false"}
 SETTINGS = {
-    # The first AI takes slot 0 of the new game; the second is not found and takes none.
+    # The first AI takes slot 0 of the new game, which the first start runs; the second is
+    # not found and takes none.
     "ai_players": {"Settings": "ranged=3,medium=50,nosuch=1", "NoSuchAI": "ranged=1"},
     "game_scripts": {"DevGS": ""},
     "gui": GUI,
@@ -92,10 +96,12 @@ DISCOVERY = Evidence(
         "Trying to add labels for non-defined setting 'nothing'",
         "The GameScript by the name 'DevGS' was no longer found",
         "The AI by the name 'NoSuchAI' was no longer found, and removed from the list.",
-        "[8] [P] DISC setting flag=0",
-        "[8] [P] DISC setting ranged=-5",
-        "[8] [P] DISC setting medium=12",
-        "[8] [P] DISC setting a_b_c=0",
+        "[0] [P] DISC setting ranged=3",
+        "[0] [P] DISC setting medium=50",
+        "[9] [P] DISC setting flag=0",
+        "[9] [P] DISC setting ranged=-5",
+        "[9] [P] DISC setting medium=12",
+        "[9] [P] DISC setting a_b_c=0",
     ),
     console=(
         "List of AIs:",
@@ -139,8 +145,10 @@ RELOAD = Evidence(
         # Saved as 60 and 70 by version 2; version 3 clamps them as it loads them.
         "DISC reload ingame=50",
         "DISC reload fixed=40",
-        # `rescan_game` after the load found the running script in both slots.
+        # `rescan_game` after the load found the running script in both slots: the stored
+        # value, and an in-game setting's default read through the info the rescan linked.
         "DISC reloadgs level=7",
+        "DISC reloadgs bonus=4",
     ),
     console=(),
     absent_console=(),
@@ -323,8 +331,8 @@ RANDOM_PICKS = (
     "DISC twin v3",
     "DISC twin copy v3",
 )
-# The slot the unnamed start fills, after the seven named starts.
-RANDOM_SLOT = "[7] [P] DISC "
+# The slot the second unnamed start fills, after the first and the seven named starts.
+RANDOM_SLOT = "[8] [P] DISC "
 
 
 def run_problems(log: list[str], stdout: list[str]) -> list[str]:
