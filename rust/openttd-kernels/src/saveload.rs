@@ -1686,18 +1686,26 @@ fn fix_encoded(
     Ok(())
 }
 
-/// `FixSCCEncoded` and `FixSCCEncodedNegative` on a Rust string: the bytes are replaced,
-/// after the native diagnostic logs and assertions, only when the fix applies.
-fn fix_encoded_rust(
+/// `FixSCCEncoded` and `FixSCCEncodedNegative` on the Rust string at `ptr`: the bytes are
+/// replaced, after the native diagnostic logs and assertions, only when the fix applies.
+///
+/// # Safety
+/// As [`rust_string`]. Each borrow of the string ends before the native replay.
+unsafe fn fix_encoded_rust(
     services: &OpenTTDSaveLoadServices,
-    string: &mut Vec<u8>,
+    ptr: *mut Vec<u8>,
     fix: impl FnOnce(&[u8]) -> crate::encoded::Output,
 ) -> Status {
-    let output = fix(string);
+    // SAFETY: The caller's contract; the borrow ends with the fix, which calls no native code.
+    let output = fix(unsafe { (*ptr).as_slice() });
     if output.view().apply == 0 {
         return Ok(());
     }
-    replay_encoded(services, string.as_ptr(), string.len(), &output)?;
+    // SAFETY: As above; only the address and length are taken.
+    let (data, len) = unsafe { ((*ptr).as_ptr(), (*ptr).len()) };
+    replay_encoded(services, data, len, &output)?;
+    // SAFETY: As above; the borrow starts after the native replay returned.
+    let string = unsafe { &mut *ptr };
     string.clear();
     string.extend_from_slice(output.into_bytes().as_slice());
     Ok(())
@@ -1838,47 +1846,62 @@ unsafe fn rust_string(
     ptr: *mut Vec<u8>,
     conv: VarType,
 ) -> Status {
+    // Each borrow of the string ends before the next call that can reach native code (the
+    // filter's refill, the length check, the encoded replay or the native unreachable path),
+    // which can unwind into crash reporting and reenter the codec.
     match action() {
         SaveLoadAction::SLA_SAVE => {
-            // SAFETY: The caller's contract; no native call reaches the string.
-            let string = unsafe { &mut *ptr };
-            let len = string.len();
+            // SAFETY: The caller's contract; only the address and length are taken.
+            let (data, len) = unsafe { ((*ptr).as_mut_ptr(), (*ptr).len()) };
             write_simple_gamma(len);
-            copy_bytes(services, string.as_mut_ptr(), len)?;
+            copy_bytes(services, data, len)?;
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
             let len = read_simple_gamma(services)? as usize;
             if mem_type(conv) == VarTypes::SLE_VAR_NULL {
                 return skip_bytes(services, len);
             }
-            // SAFETY: The caller's contract; no native call reaches the string.
-            let string = unsafe { &mut *ptr };
 
             // `SlReadString`: the capacity check of `std::string::resize`, then the resize
             // before the read. Where the `Vec` cannot hold a length the native check allows,
             // the resize fails through the same native throw, as the original's allocation
             // throws.
             native((services.string_length_check)(len))?;
-            if len > string.len() && string.try_reserve(len - string.len()).is_err() {
+            // SAFETY: The caller's contract; the borrow ends with the reservation.
+            let reserved = unsafe {
+                let string = &mut *ptr;
+                len <= string.len() || string.try_reserve(len - string.len()).is_ok()
+            };
+            if !reserved {
                 native((services.string_length_check)(usize::MAX))?;
             }
-            string.resize(len, 0);
-            copy_bytes(services, string.as_mut_ptr(), len)?;
+            // SAFETY: As above; the borrow ends with the resize, before the read.
+            let data = unsafe {
+                let string = &mut *ptr;
+                string.resize(len, 0);
+                string.as_mut_ptr()
+            };
+            copy_bytes(services, data, len)?;
 
             if conv & VarType::from(VarTypes::SLF_ALLOW_CONTROL) != 0 {
                 if version_before(SaveLoadVersion::SLV_ENCODED_STRING_FORMAT) {
                     let fix_code = version_before(SaveLoadVersion::SLV_169);
-                    fix_encoded_rust(services, string, |src| {
-                        crate::encoded::fix_scc_encoded(src, fix_code)
-                    })?;
+                    let fix = |src: &[u8]| crate::encoded::fix_scc_encoded(src, fix_code);
+                    // SAFETY: The caller's contract.
+                    unsafe { fix_encoded_rust(services, ptr, fix)? };
                 }
                 if version_before(SaveLoadVersion::SLV_FIX_SCC_ENCODED_NEGATIVE) {
-                    fix_encoded_rust(services, string, crate::encoded::fix_scc_encoded_negative)?;
+                    let fix = crate::encoded::fix_scc_encoded_negative;
+                    // SAFETY: The caller's contract.
+                    unsafe { fix_encoded_rust(services, ptr, fix)? };
                 }
             }
             // `StrMakeValidInPlace`, which compacts the string in place.
-            let written = make_valid_in(services, string.as_mut_ptr(), string.len(), conv);
-            string.truncate(written);
+            // SAFETY: The caller's contract; only the address and length are taken.
+            let (data, len) = unsafe { ((*ptr).as_mut_ptr(), (*ptr).len()) };
+            let written = make_valid_in(services, data, len, conv);
+            // SAFETY: As above; the borrow starts after the compaction returned.
+            unsafe { (*ptr).truncate(written) };
         }
         SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => {}
         _ => not_reached(services),

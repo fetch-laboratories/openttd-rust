@@ -24,7 +24,7 @@ use super::{
 };
 use crate::game_state::GameState;
 use crate::random_func::Randomizer;
-use crate::timer_game_calendar::CalendarTime;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::ClockState;
 use crate::zoom_type::ZoomLevel;
 use std::ffi::c_void;
@@ -34,6 +34,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// `_saved_scrollpos_x`, `_saved_scrollpos_y` and `_saved_scrollpos_zoom`: keep track of
     /// current game position.
+    #[derive(Clone, Copy, Debug)]
     "OpenTTDSavedScrollPosition" ["misc_sl"] => pub struct SavedScrollPosition {
         /// `_saved_scrollpos_x`.
         pub x: i32,
@@ -47,6 +48,7 @@ crate::abi::shared_records! {
 /// The addresses of the `DATE` chunk's globals that C++ still stores, filled by
 /// `saveload.cpp`; each lives for the process.
 #[repr(C)]
+#[derive(Debug)]
 pub struct DateAddresses {
     /// `&_new_competitor_timeout.storage.elapsed`.
     pub competitor_elapsed: *mut u32,
@@ -110,19 +112,17 @@ fn date_addresses(services: &OpenTTDSaveLoadServices) -> DateAddresses {
     unsafe { services.date_addresses.read() }
 }
 
-/// The address of the clock's member at `offset`.
-fn clock(offset: usize) -> *mut c_void {
-    crate::timer_game_common::clock_storage()
-        .wrapping_byte_add(offset)
-        .cast()
-}
-
 /// `_date_desc`, over the globals the record `a` addresses and those Rust stores.
 #[expect(
     clippy::too_many_lines,
     reason = "the original's table of 24 entries, one constructor each"
 )]
 fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
+    // Each owner is resolved once; its members' addresses are derived from it.
+    let clock_storage = crate::timer_game_common::clock_storage();
+    let clock = |offset: usize| -> *mut c_void { clock_storage.wrapping_byte_add(offset).cast() };
+    let date = clock(offset_of!(ClockState, calendar_date));
+    let cursor = crate::tile_loop::cur_tileloop_tile_storage().cast();
     let random_state = |i: usize| {
         a.random
             .wrapping_byte_add(offset_of!(Randomizer, state) + i * size_of::<u32>())
@@ -131,14 +131,14 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
     [
         sleg_condvar(
             b"date",
-            clock(offset_of!(ClockState, calendar_date)),
+            date,
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_31,
         ),
         sleg_condvar(
             b"date",
-            clock(offset_of!(ClockState, calendar_date)),
+            date,
             VarTypes::SLE_INT32,
             SaveLoadVersion::SLV_31,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -199,14 +199,14 @@ fn date_desc(a: &DateAddresses) -> [SaveLoad; 24] {
         ),
         sleg_condvar(
             b"cur_tileloop_tile",
-            crate::tile_loop::cur_tileloop_tile_storage().cast(),
+            cursor,
             VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_6,
         ),
         sleg_condvar(
             b"cur_tileloop_tile",
-            crate::tile_loop::cur_tileloop_tile_storage().cast(),
+            cursor,
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_6,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -378,32 +378,36 @@ static DATE_CHECK_SL_COMPAT: [SaveLoadCompat; 20] = [
 
 /// `_view_desc`, over the saved scroll position.
 fn view_desc() -> [SaveLoad; 5] {
-    let member = |offset: usize| SAVED_SCROLLPOS.get().wrapping_byte_add(offset).cast();
+    // The record is resolved once; its members' addresses are derived from it.
+    let position = SAVED_SCROLLPOS.get();
+    let member = |offset: usize| -> *mut c_void { position.wrapping_byte_add(offset).cast() };
+    let x = member(offset_of!(SavedScrollPosition, x));
+    let y = member(offset_of!(SavedScrollPosition, y));
     [
         sleg_condvar(
             b"x",
-            member(offset_of!(SavedScrollPosition, x)),
+            x,
             VarTypes::SLE_FILE_I16.or(VarTypes::SLE_VAR_I32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_6,
         ),
         sleg_condvar(
             b"x",
-            member(offset_of!(SavedScrollPosition, x)),
+            x,
             VarTypes::SLE_INT32,
             SaveLoadVersion::SLV_6,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condvar(
             b"y",
-            member(offset_of!(SavedScrollPosition, y)),
+            y,
             VarTypes::SLE_FILE_I16.or(VarTypes::SLE_VAR_I32),
             SaveLoadVersion::SL_MIN_VERSION,
             SaveLoadVersion::SLV_6,
         ),
         sleg_condvar(
             b"y",
-            member(offset_of!(SavedScrollPosition, y)),
+            y,
             VarTypes::SLE_INT32,
             SaveLoadVersion::SLV_6,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -492,15 +496,12 @@ impl RustChunkHandler for DateChunkHandler {
     reason = "a field-sized update of the previewed date the address record names"
 )]
 fn add_days_till_original_base_year(current_date: *mut i32) {
-    // SAFETY: The record's process-lifetime address of `_load_check_data.current_date`,
-    // serialized by the game-state mutex; no reference is formed.
-    unsafe {
-        current_date.write(
-            current_date
-                .read()
-                .wrapping_add(CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base()),
-        );
-    }
+    let current_date = current_date.cast::<CalendarDate>();
+    // SAFETY: The record's process-lifetime address of `_load_check_data.current_date`, a
+    // `TimerGameCalendar::Date`, serialized by the game-state mutex; no reference is formed.
+    let date = unsafe { current_date.read() };
+    // SAFETY: As above.
+    unsafe { current_date.write(date + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR) };
 }
 
 /// The saved viewport position.
@@ -819,6 +820,22 @@ mod tests {
             );
             let after = RustGlobals::take();
             assert_eq!(before.state(), after.state(), "version {version}");
+            // The values `fill` gave, from an independent list.
+            assert_eq!(
+                after.state(),
+                (
+                    vec![0x5A; size_of::<ClockState>()],
+                    0x1111,
+                    0x2222,
+                    3,
+                    4,
+                    5,
+                    b"id".to_vec(),
+                    6,
+                    (7, 8, 1),
+                ),
+                "version {version}"
+            );
             assert_eq!(
                 (
                     native.competitor_elapsed,
@@ -830,8 +847,6 @@ mod tests {
                 (11, true, 12, [14, 15], 16),
                 "version {version}"
             );
-            std::mem::forget(after);
-            std::mem::forget(before);
         }
     }
 

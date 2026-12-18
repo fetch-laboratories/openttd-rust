@@ -451,11 +451,13 @@ mod tests {
         let row = [gamma(5), b"Hello".to_vec()].concat();
         assert_eq!(bytes[bytes.len() - row.len() - 1..bytes.len() - 1], row);
         // SAFETY: As above.
-        unsafe { STRING.get().write(Vec::new()) };
+        unsafe { *STRING.get() = Vec::new() };
         let loaded = codec.load(&PROBE, &bytes[4..]);
         assert_eq!(loaded.status, Ok(()));
         // SAFETY: As above.
         assert_eq!(unsafe { &*STRING.get() }, b"Hello");
+        // SAFETY: As above.
+        unsafe { *STRING.get() = Vec::new() };
     }
 
     /// The string is resized before it is read, so a stream that ends inside it leaves the
@@ -536,7 +538,7 @@ mod tests {
             let status = load(&codec, &mut string, VarTypes::SLF_ALLOW_CONTROL, &input);
             assert_eq!(status, Ok(()), "version {version}");
             assert_eq!(&string, expected, "version {version}");
-            let replayed = REPLAYED.lock().unwrap().clone();
+            let replayed = std::mem::take(&mut *REPLAYED.lock().unwrap());
             assert_eq!(
                 replayed,
                 if version == 352 {
@@ -565,9 +567,7 @@ mod tests {
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, "\u{E000}777".as_bytes());
-        assert_eq!(
-            REPLAYED.lock().unwrap().first().map(Vec::as_slice),
-            Some(input)
-        );
+        let replayed = std::mem::take(&mut *REPLAYED.lock().unwrap());
+        assert_eq!(replayed.first().map(Vec::as_slice), Some(input));
     }
 }
