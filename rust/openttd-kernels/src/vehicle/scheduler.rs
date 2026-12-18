@@ -1816,34 +1816,26 @@ mod tests {
         extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
             &crate::engine_loading::TEST_TABLE
         }
-        /// `ErrorUnknownCallbackResult`'s reports since the last call, as days: the callback and
-        /// result of each `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT` its debug
-        /// output makes.
-        fn unknown_days() -> Vec<Day> {
+        /// `ErrorUnknownCallbackResult`'s report as a day, recorded when its debug output's
+        /// `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT` runs: the callback and
+        /// result.
+        fn unknown_day(effect: &crate::news_func::testing::Effect) {
             use crate::news_func::testing::{Effect, Parameter};
-            crate::news_func::testing::take()
-                .into_iter()
-                .filter_map(|effect| match effect {
-                    Effect::GetStringParameters(string, params)
-                        if string
-                            == crate::table::strings::STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT
-                                .base() =>
-                    {
-                        match params.as_slice() {
-                            [
-                                Parameter::Empty,
-                                Parameter::Integer(callback),
-                                Parameter::Integer(result),
-                            ] => Some(Day::Unknown(
-                                u16::try_from(*callback).unwrap(),
-                                u16::try_from(*result).unwrap(),
-                            )),
-                            _ => panic!("unexpected parameters {params:?}"),
-                        }
-                    }
-                    _ => None,
-                })
-                .collect()
+            if let Effect::GetStringParameters(string, params) = effect
+                && *string == crate::table::strings::STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base()
+            {
+                match params.as_slice() {
+                    [
+                        Parameter::Empty,
+                        Parameter::Integer(callback),
+                        Parameter::Integer(result),
+                    ] => day(Day::Unknown(
+                        u16::try_from(*callback).unwrap(),
+                        u16::try_from(*result).unwrap(),
+                    )),
+                    _ => panic!("unexpected parameters {params:?}"),
+                }
+            }
         }
         extern "C" fn mark_dirty(v: VehicleRef) {
             day(Day::Dirty(v.0.as_ptr()));
@@ -2034,7 +2026,8 @@ mod tests {
                     crate::industrytype::NativeVec::from_vec(b"engine.grf".to_vec()),
                 )),
             );
-            let _ = unknown_days();
+            crate::news_func::testing::take();
+            crate::news_func::testing::observe(Some(unknown_day));
             let trigger =
                 1 << crate::vehicle_type::VehicleRandomTrigger::Callback32.to_underlying();
             for (answer, expected) in [
@@ -2064,9 +2057,7 @@ mod tests {
             ] {
                 ANSWER.set(answer);
                 run_economy_vehicle_day_proc::<false>(&scheduler);
-                let mut days = take_days();
-                days.extend(unknown_days());
-                assert_eq!(days, expected, "callback result {answer}");
+                assert_eq!(take_days(), expected, "callback result {answer}");
             }
             assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
         }
