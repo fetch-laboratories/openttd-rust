@@ -181,10 +181,11 @@ fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
             }
         };
         if pal != GRFPalette::GRFP_GRF_UNSET {
+            let config = cur_grfconfig();
             // SAFETY: The module's contract; each access ends with its statement.
             unsafe {
-                (*cur_grfconfig()).palette &= !GRFPalette::GRFP_GRF_MASK.to_underlying();
-                (*cur_grfconfig()).palette |= pal.to_underlying();
+                (*config).palette &= !GRFPalette::GRFP_GRF_MASK.to_underlying();
+                (*config).palette |= pal.to_underlying();
             }
         }
     } else {
@@ -216,10 +217,11 @@ fn change_grf_blitter(len: usize, buf: &mut ByteReader) -> Handled {
                 return Ok(true);
             }
         };
+        let config = cur_grfconfig();
         // SAFETY: The module's contract; each access ends with its statement.
         unsafe {
-            (*cur_grfconfig()).palette &= !GRFPalette::GRFP_BLT_MASK.to_underlying();
-            (*cur_grfconfig()).palette |= pal.to_underlying();
+            (*config).palette &= !GRFPalette::GRFP_BLT_MASK.to_underlying();
+            (*config).palette |= pal.to_underlying();
         }
     } else {
         grf_msg!(
@@ -238,10 +240,11 @@ fn change_grf_version(len: usize, buf: &mut ByteReader) -> Handled {
     if len == 4 {
         // Set min_loadable_version as well (default to minimal compatibility)
         let version = buf.read_dword()?;
+        let config = cur_grfconfig();
         // SAFETY: The module's contract; each access ends with its statement.
         unsafe {
-            (*cur_grfconfig()).min_loadable_version = version;
-            (*cur_grfconfig()).version = version;
+            (*config).min_loadable_version = version;
+            (*config).version = version;
         }
     } else {
         grf_msg!(
@@ -371,10 +374,11 @@ fn change_grf_param_limits(len: usize, buf: &mut ByteReader) -> Handled {
         let min_value = buf.read_dword()?;
         let max_value = buf.read_dword()?;
         if min_value <= max_value {
-            // SAFETY: The module's contract; the access ends with its statement.
+            let parameter = cur_parameter();
+            // SAFETY: The module's contract; each access ends with its statement.
             unsafe {
-                (*cur_parameter()).min_value = min_value;
-                (*cur_parameter()).max_value = max_value;
+                (*parameter).min_value = min_value;
+                (*parameter).max_value = max_value;
             }
         } else {
             grf_msg!(

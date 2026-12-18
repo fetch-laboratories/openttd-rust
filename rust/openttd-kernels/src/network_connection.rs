@@ -801,9 +801,8 @@ pub(crate) fn send_newgrf_check(
     for cursor in 0..crate::newgrf_config::list_len(configs) {
         let c = crate::newgrf_config::list_at(configs, cursor);
         if !is_static(c) {
-            // SAFETY: As above.
-            let ident = unsafe { (*c).ident };
-            crate::network_game_info::serialize_grf_identifier(&mut p, &ident);
+            // SAFETY: As above; the borrow ends with the packet writes.
+            crate::network_game_info::serialize_grf_identifier(&mut p, unsafe { &(*c).ident });
         }
     }
 

@@ -73,6 +73,20 @@
   "retirement_condition": "Retires with the native fixture consoles."
  },
  {
+  "kind": "growth",
+  "counter": "callback_slots",
+  "added": {
+   "rust/expanded.rs | newgrf_loading::Services.calc_grf_md5sum": 1,
+   "rust/expanded.rs | newgrf_loading::Services.close_temporary": 1,
+   "rust/expanded.rs | newgrf_loading::Services.game_loop_pause": 1,
+   "rust/expanded.rs | newgrf_loading::Services.update_newgrf_scan_status": 1
+  },
+  "reason": "#1192 PR 4 Decision 8 and 9's leaves, each the original's own statement over code C++ still owns: calc_grf_md5sum is CalcGRFMD5Sum's file read through FioFOpenFile into the vendored Md5; close_temporary destroys the std::optional<SpriteFile> that open_temporary (an existing slot, now taking the filename's bytes and the Rust-owned storage) constructs in place, replacing the planned init_temporary; update_newgrf_scan_status is UpdateNewGRFScanStatus(num, name) for the scan window; game_loop_pause is VideoDriver::GetInstance()->GameLoopPause() in AddFile. The loader table loses 26 slots in the same PR, so the counter falls overall; this record names the leaves Decision 9 asks for.",
+  "existing_alternatives": "None: no table has a leaf for the MD5 file read, the temporary sprite file's lifetime, the scan status window or the game-loop pause.",
+  "retiring_owner": "#3 (phase 4 for calc_grf_md5sum, open_temporary/close_temporary and game_loop_pause with fileio.cpp, SpriteFile and the scan shell; phase 5 for update_newgrf_scan_status with newgrf_gui.cpp)",
+  "retirement_condition": "Each leaf retires when the C++ it calls (FioFOpenFile and Md5, SpriteFile, the video driver, the scan status window) has a Rust owner."
+ },
+ {
   "kind": "suppression",
   "tool": "rust",
   "before": 0,

@@ -240,19 +240,24 @@ pub(crate) fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[
         .map(|index| list[index].text.as_slice())
 }
 
-/// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list.
+/// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list,
+/// read by `read`. Another holder of the shared list may add to it later, so the text is
+/// borrowed only for `read`, which adds no text.
 #[expect(
     unsafe_code,
     reason = "a wrapper's live shared list (the module's contract)"
 )]
-pub(crate) fn get_grf_string_from_grf_text_wrapper(text: &GRFTextWrapper) -> Option<&[u8]> {
+pub(crate) fn with_grf_string_from_grf_text_wrapper<R>(
+    text: &GRFTextWrapper,
+    read: impl FnOnce(Option<&[u8]>) -> R,
+) -> R {
     let list = text.list();
     if list.is_null() {
-        return None;
+        return read(None);
     }
-    // SAFETY: The module's contract: the list is live while the wrapper holds it, and nothing
-    // changes it while the answer is read.
-    get_grf_string_from_grf_text_list(unsafe { &*list })
+    // SAFETY: The module's contract: the list is live while the wrapper holds it, and `read`
+    // adds no text to it.
+    read(get_grf_string_from_grf_text_list(unsafe { &*list }))
 }
 
 /// A found text as a span, or a null span for none, which an empty text never is.
@@ -632,7 +637,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_get(
     text: *const GRFTextWrapper,
 ) -> ByteSpan {
     // SAFETY: This function's contract.
-    text_span(get_grf_string_from_grf_text_wrapper(unsafe { &*text }))
+    with_grf_string_from_grf_text_wrapper(unsafe { &*text }, text_span)
 }
 
 /// `AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)`: add a text with no
@@ -652,7 +657,11 @@ pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_add_default(
     // SAFETY: This function's contract.
     let list = unsafe { &mut *list }.make_list();
     // SAFETY: As above: the list is live, and the text is the caller's.
-    add_grf_text_to_list(unsafe { &mut *list }, 0x7F, unsafe { text.bytes() });
+    add_grf_text_to_list(
+        unsafe { &mut *list },
+        GRFExtendedLanguages::GRFLX_UNSPECIFIED.0,
+        unsafe { text.bytes() },
+    );
 }
 
 /// `GRFTextWrapper::operator=`: `dst` shares `src`'s list.

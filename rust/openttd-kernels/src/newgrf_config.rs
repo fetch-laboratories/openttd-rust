@@ -20,7 +20,7 @@ use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::md5::MD5Hash;
 use crate::newgrf::GrfLoadingStage;
-use crate::newgrf_text::get_grf_string_from_grf_text_wrapper;
+use crate::newgrf_text::with_grf_string_from_grf_text_wrapper;
 use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
@@ -479,13 +479,12 @@ impl GRFConfig {
     }
 
     /// `GetName`: get the name of this grf. In case the name isn't known the filename is
-    /// returned.
-    #[must_use]
-    pub(crate) fn get_name(&self) -> &[u8] {
-        match get_grf_string_from_grf_text_wrapper(&self.name) {
-            Some(name) if !name.is_empty() => name,
-            _ => &self.filename,
-        }
+    /// returned. The name is read by `read`, which changes no text list.
+    pub(crate) fn with_name<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
+        with_grf_string_from_grf_text_wrapper(&self.name, |name| match name {
+            Some(name) if !name.is_empty() => read(name),
+            _ => read(&self.filename),
+        })
     }
 
     /// `GetValue`: get the value of the given user-changeable parameter.
@@ -1126,7 +1125,7 @@ pub unsafe extern "C" fn openttd_rust_grf_config_delete(config: *mut GRFConfig) 
 #[expect(unsafe_code, reason = "export over the caller's live config")]
 pub unsafe extern "C" fn openttd_rust_grf_config_name(config: *const GRFConfig) -> ByteSpan {
     // SAFETY: This function's contract.
-    ByteSpan::of(unsafe { &*config }.get_name())
+    unsafe { &*config }.with_name(ByteSpan::of)
 }
 
 /// `GRFConfig::SetParams`.

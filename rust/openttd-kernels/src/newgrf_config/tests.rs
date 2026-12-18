@@ -168,12 +168,8 @@ fn is_good_grf_config_list_copies_the_scanned_config() {
         GRFListCompatibility::GLC_NOT_FOUND
     );
     let result = configs(list);
-    let get_name = |c: &GRFConfig| {
-        crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.name).map(<[u8]>::to_vec)
-    };
-    let get_info = |c: &GRFConfig| {
-        crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.info).map(<[u8]>::to_vec)
-    };
+    let get_name = |c: &GRFConfig| text_of(&c.name);
+    let get_info = |c: &GRFConfig| text_of(&c.info);
 
     let c = result[0];
     assert_eq!(c.filename.as_slice(), b"00000001-1.grf");
@@ -186,10 +182,7 @@ fn is_good_grf_config_list_copies_the_scanned_config() {
         (7, 2, 3)
     );
     assert!(c.has_param_defaults && c.param_info.len() == 1);
-    assert_eq!(
-        crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.url),
-        Some(&b"own url"[..])
-    );
+    assert_eq!(text_of(&c.url), Some(b"own url".to_vec()));
     assert_eq!(
         (c.status, c.flags, c.param.as_slice()),
         (GRFStatus::GCS_ACTIVATED, GRFConfigFlags::EMPTY, &[42][..])
@@ -434,10 +427,7 @@ fn clone_shares_texts_and_copies_the_rest() {
     let (name, text) = (&raw mut copy.name, ByteSpan::of(b"renamed"));
     // SAFETY: The wrapper and the bytes are live for the call.
     unsafe { crate::newgrf_text::openttd_rust_grf_text_wrapper_add_default(name, text) };
-    assert_eq!(
-        crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.name),
-        Some(&b"renamed"[..])
-    );
+    assert_eq!(text_of(&c.name), Some(b"renamed".to_vec()));
     // Errors, parameter info and parameters are deep.
     copy.errors[0].nfo_line = 5;
     copy.param_info[0].value.max_value = 1;
@@ -452,8 +442,10 @@ fn clone_shares_texts_and_copies_the_rest() {
     );
     // The last holder frees the list.
     drop(c);
-    assert_eq!(
-        crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&copy.name),
-        Some(&b"renamed"[..])
-    );
+    assert_eq!(text_of(&copy.name), Some(b"renamed".to_vec()));
+}
+
+/// A wrapper's selected text, copied out of the shared list.
+fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
+    crate::newgrf_text::with_grf_string_from_grf_text_wrapper(text, |text| text.map(<[u8]>::to_vec))
 }
