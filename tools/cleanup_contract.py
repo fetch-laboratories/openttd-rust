@@ -255,8 +255,44 @@ def acceptances(body: str, where: str) -> list[Acceptance]:
 
 
 def bound(record: dict[str, Any]) -> dict[str, Any]:
-    """The fields that say what a record excepts, without its WORDING."""
-    return {key: value for key, value in record.items() if key not in WORDING}
+    """The fields that say what a record excepts, without its WORDING.
+
+    A suppression's site is folded to `allow`, so an acceptance given under
+    either keyword holds for the record spelled with the other.
+    """
+    fields = {key: value for key, value in record.items() if key not in WORDING}
+    if fields.get("kind") == "suppression" and isinstance(fields.get("site"), str):
+        fields["site"] = folded_site(fields["site"])
+    return fields
+
+
+# The site fields of each Rust record kind lint policy folds.
+FOLDED = {"suppression": ("site",), "carry": ("from", "to")}
+
+
+def folded_site(site: str) -> str:
+    """A Rust suppression site with `expect` spelled `allow`.
+
+    Lint policy counts suppressions; the Clippy ratchet holds the keyword, so a
+    site and its records mean the same item and lint under either spelling.
+    """
+    head, separator, last = site.rpartition(" | ")
+    if separator and last.startswith("expect "):
+        return f"{head} | allow {last.removeprefix('expect ')}"
+    return site
+
+
+def folded_records(records: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rust suppression and carry records with their sites folded to `allow`."""
+    found = []
+    for record in records:
+        if record.get("tool") == "rust" and record.get("kind") in FOLDED:
+            record = dict(record)
+            for key in FOLDED[record["kind"]]:
+                if isinstance(record.get(key), str):
+                    record[key] = folded_site(record[key])
+        found.append(record)
+    return found
 
 
 def rule_name(site: str) -> str:

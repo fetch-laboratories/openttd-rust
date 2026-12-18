@@ -1766,7 +1766,7 @@ class CarryTests(unittest.TestCase):
             reasoned,
             {
                 "rust/x.rs | impl GroupFlag | allow non_upper_case_globals",
-                "rust/x.rs | fn length | expect clippy::cast_possible_truncation",
+                "rust/x.rs | fn length | allow clippy::cast_possible_truncation",
             },
         )
         with patch.object(POLICY, "context", side_effect=AssertionError):
@@ -1986,6 +1986,178 @@ class CarryTests(unittest.TestCase):
                         LINT.reviewed_debt("clippy", {row: [9]}, {}),
                         {row: [9]},
                     )
+
+
+class ExpectFoldTests(unittest.TestCase):
+    """A suppression is one site under `allow` and `expect` (#1259)."""
+
+    REASON = 'reason = "reads the original\'s live record"'
+    UNSAFE = (
+        "#[allow(unsafe_code)]\npub unsafe fn read(p: *const u8) -> u8 {{\n"
+        "    // SAFETY: the caller's live record.\n    unsafe {{ *p }}\n}}\n"
+    )
+
+    @staticmethod
+    def policy(
+        root: Path, base: str, contract: tuple[str, list[object], list[str], str]
+    ) -> tuple[int, str]:
+        output = io.StringIO()
+        with (
+            patch.object(POLICY, "ROOT", root),
+            patch.object(POLICY, "git", partial(git, cwd=root)),
+            patch.object(cleanup_contract, "ROOT", root),
+            patch.object(cleanup_contract, "git", partial(git, cwd=root)),
+            patch.object(POLICY, "context", return_value=contract),
+            patch(
+                "sys.argv",
+                ["lint-policy.py", "--base-ref", base, "--event", "merge_group"],
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            return POLICY.main(), output.getvalue()
+
+    @staticmethod
+    def same_item(root: Path, site: str, accepted: str, head: str) -> int:
+        """`--same-item`'s status, as `ci.py enqueue` asks it."""
+        return subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("lint-policy.py")),
+                "--same-item",
+                site,
+                accepted,
+                head,
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_DIR": str(root / ".git")},
+            check=False,
+        ).returncode
+
+    def test_an_allow_becoming_expect_needs_no_record(self) -> None:
+        allowed = "#[allow(clippy::inline_always)]\n#[inline(always)]\nfn f() {}\n"
+        expected = allowed.replace(
+            "allow(clippy::inline_always)",
+            f"expect(clippy::inline_always, {self.REASON})",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/a.rs": allowed})
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            (root / "rust/a.rs").write_text(expected)
+            head = commit(root)
+            status, shown = self.policy(root, base, ("/impl", [], [], head))
+            self.assertEqual(status, 0, shown)
+            self.assertIn("lint policy: 0 errors", shown)
+
+    def test_a_carry_matches_either_keyword(self) -> None:
+        old = "rust/a.rs | fn before | allow clippy::inline_always"
+        new = "rust/a.rs | fn after | expect clippy::inline_always"
+        before = POLICY.suppressions(
+            {"rust/a.rs": "#[allow(clippy::inline_always)]\nfn before() {}\n"}
+        )
+        after = POLICY.suppressions(
+            {
+                "rust/a.rs": f"#[expect(clippy::inline_always, {self.REASON})]\n"
+                "fn after() {}\n"
+            }
+        )
+        # The counted sites spell both keywords `allow`.
+        self.assertEqual(list(after), [new.replace("expect", "allow")])
+        for spelled in (
+            (old, new),
+            (old, new.replace("expect", "allow")),
+            (old.replace("allow", "expect"), new),
+        ):
+            carry = {
+                "kind": "carry",
+                "tool": "rust",
+                "from": spelled[0],
+                "to": spelled[1],
+            }
+            with (
+                self.subTest(carry=carry),
+                patch.object(
+                    POLICY, "context", return_value=("/impl", [carry], [], "h")
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(POLICY.suppression_errors(before, after), ([], []))
+
+    def accepted_unsafe_code(
+        self, record_keyword: str, change: Mapping[str, str]
+    ) -> tuple[int, str, int]:
+        """Lint policy's status and output, and --same-item's status, for an
+        `unsafe_code` record accepted at one head and checked at a later head
+        whose item `change` rewrites."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/x.rs": "pub fn other() {}\n"})
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            source = self.UNSAFE.format()
+            (root / "rust/x.rs").write_text("pub fn other() {}\n" + source)
+            accepted = commit(root)
+            site = "rust/x.rs | fn read | allow unsafe_code"
+            proposal = {
+                "kind": "suppression",
+                "tool": "rust",
+                "site": site,
+                "before": 0,
+                "after": 1,
+                "operation": "read",
+                "source_contract": "the caller's live record",
+                "reason": "dereferences the original's record",
+                "retiring_owner": "record owner",
+                "retirement_condition": "When the record is owned in Rust",
+            }
+            comment = acceptance_comment(accepted, proposal)
+            for old, new in change.items():
+                source = source.replace(old, new)
+            (root / "rust/x.rs").write_text("pub fn other() {}\n" + source)
+            head = commit(root)
+            # The author may rewrite the record's site to the new keyword.
+            record = dict(proposal, site=site.replace("allow", record_keyword))
+            status, shown = self.policy(
+                root, base, ("/impl", [record], [comment], head)
+            )
+            return status, shown, self.same_item(root, record["site"], accepted, head)
+
+    def test_an_accepted_unsafe_code_item_keeps_its_acceptance_as_expect(
+        self,
+    ) -> None:
+        converted = {"allow(unsafe_code)": f"expect(unsafe_code, {self.REASON})"}
+        for keyword in ("allow", "expect"):
+            with self.subTest(record=keyword):
+                status, shown, same = self.accepted_unsafe_code(keyword, converted)
+                self.assertEqual(status, 0, shown)
+                self.assertIn("reviewed suppression at", shown)
+                self.assertEqual(same, 0)
+
+    def test_a_changed_item_or_lint_list_voids_the_acceptance(self) -> None:
+        expect = f"expect(unsafe_code, {self.REASON})"
+        for name, change in (
+            (
+                "body",
+                {"allow(unsafe_code)": expect, "unsafe { *p }": "unsafe { *p.add(1) }"},
+            ),
+            (
+                "lint list",
+                {
+                    "allow(unsafe_code)": expect.replace(
+                        "unsafe_code,", "unsafe_code, clippy::inline_always,"
+                    )
+                },
+            ),
+        ):
+            with self.subTest(change=name):
+                status, shown, same = self.accepted_unsafe_code("expect", change)
+                self.assertEqual(status, 1, shown)
+                self.assertIn(
+                    "new suppression: rust/x.rs | fn read | allow unsafe_code (1)"
+                    " lacks its reviewer's acceptance",
+                    shown,
+                )
+                self.assertEqual(same, POLICY.ITEM_DIFFERS)
 
 
 class RetiredThresholdTests(unittest.TestCase):

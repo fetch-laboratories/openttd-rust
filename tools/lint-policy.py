@@ -25,6 +25,7 @@ from cleanup_contract import (
     checked_carries,
     context,
     default_event,
+    folded_records,
     pending_fails,
     retire,
     review_state,
@@ -232,7 +233,11 @@ def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
 
 
 def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
-    """Each suppressed rule's site and its attribute's `reason` text."""
+    """Each suppressed rule's site and its attribute's `reason` text.
+
+    A site spells `allow` and `expect` alike as `allow`: the Clippy ratchet
+    holds the keyword, and lint policy counts suppressions.
+    """
     rows = []
     masked = without_comments(text, path, strings=True)
     scopes = attribute_scopes(path, text)
@@ -249,7 +254,8 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
                 scope = "module"
             for rule in rules.split(","):
                 if rule.strip():
-                    site = f"{path} | {scope} | {allow[1]} {rule.strip()}"
+                    # `expect` is spelled `allow`: one key and count for both.
+                    site = f"{path} | {scope} | allow {rule.strip()}"
                     rows.append((site, reason[1].strip() if reason else ""))
     return rows
 
@@ -387,13 +393,33 @@ def code_tokens(node: Node) -> list[str]:
         current = stack.pop()
         if current.type in COMMENTS:
             continue
-        if current.type.endswith("_literal") or current.type == "token_tree":
+        if (names := lint_list(current)) is not None:
+            tokens += names
+        elif current.type.endswith("_literal") or current.type == "token_tree":
             tokens.append(current.text.decode())
         elif current.child_count == 0:
             tokens.append(current.text.decode())
         else:
             stack.extend(reversed(current.children))
     return tokens
+
+
+def lint_list(node: Node) -> list[str] | None:
+    """An `allow(...)` or `expect(...)` attribute's lint names, else None.
+
+    The keyword and the `reason` are wording, as a comment is: converting an
+    accepted item's `allow` to an `expect` with a reason leaves its code.
+    """
+    if node.type != "attribute" or node.child_count != 2:
+        return None
+    keyword, arguments = node.children
+    if keyword.text.decode() not in ("allow", "expect") or arguments.type != (
+        "token_tree"
+    ):
+        return None
+    inner = without_comments(arguments.text.decode(), "x.rs", strings=True)[1:-1]
+    rules = re.sub(r",?\s*reason\s*=.*", "", inner, flags=re.S)
+    return [re.sub(r"\s+", "", rule) for rule in rules.split(",") if rule.strip()]
 
 
 def same_code(path: str, old: str, new: str, scope: str) -> bool:
@@ -449,7 +475,8 @@ def suppression_errors(
     added = {site: n for site, n in (after - before).items() if site not in reasoned}
     if not added:
         return [], []
-    contract = context(base_ref)
+    author, proposals, comments, head = context(base_ref)
+    contract = (author, folded_records(proposals), comments, head)
     errors = []
     ready = []
     for tool, suffix in (("rust", ".rs"), ("python", ".py")):
