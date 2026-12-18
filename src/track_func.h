@@ -313,23 +313,6 @@ inline TrackBits TrackStatusToTrackBits(TrackStatus ts)
 }
 
 /**
- * Maps a trackdir to the trackdir that you will end up on if you go straight
- * ahead.
- *
- * This will be the same trackdir for diagonal trackdirs, but a
- * different (alternating) one for straight trackdirs
- *
- * @param trackdir The given trackdir
- * @return The next Trackdir value of the next tile.
- */
-inline Trackdir NextTrackdir(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	extern const Trackdir _next_trackdir[TRACKDIR_END];
-	return _next_trackdir[trackdir];
-}
-
-/**
  * Maps a trackdir to the (4-way) direction the tile is exited when following
  * that trackdir.
  *
@@ -418,26 +401,6 @@ inline TrackdirBits DiagdirReachesTrackdirs(DiagDirection diagdir)
 inline TrackBits DiagdirReachesTracks(DiagDirection diagdir) { return TrackdirBitsToTrackBits(DiagdirReachesTrackdirs(diagdir)); }
 
 /**
- * Maps a trackdir to all trackdirs that make 90 deg turns with it.
- *
- * For the diagonal tracks this returns the track direction bits
- * of the other axis in both directions, which cannot be joined by
- * the given track direction.
- * For the straight tracks this returns all possible 90 deg turns
- * either on the current tile (which no train can joined) or on the
- * bordering tiles.
- *
- * @param trackdir The track direction
- * @return The TrackdirBits which are (more or less) 90 deg turns.
- */
-inline TrackdirBits TrackdirCrossesTrackdirs(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	extern const TrackdirBits _track_crosses_trackdirs[TRACK_END];
-	return _track_crosses_trackdirs[TrackdirToTrack(trackdir)];
-}
-
-/**
  * Checks if a given Track is diagonal
  *
  * @param track The given track to check
@@ -447,18 +410,6 @@ inline bool IsDiagonalTrack(Track track)
 {
 	assert(IsValidTrack(track));
 	return (track == TRACK_X) || (track == TRACK_Y);
-}
-
-/**
- * Checks if a given Trackdir is diagonal.
- *
- * @param trackdir The given trackdir
- * @return true if the trackdir use a diagonal track
- */
-inline bool IsDiagonalTrackdir(Trackdir trackdir)
-{
-	assert(IsValidTrackdir(trackdir));
-	return IsDiagonalTrack(TrackdirToTrack(trackdir));
 }
 
 
@@ -501,23 +452,6 @@ inline bool IsReversingRoadTrackdir(Trackdir dir)
 {
 	assert(IsValidTrackdirForRoadVehicle(dir));
 	return (dir & 0x07) >= 6;
-}
-
-/**
- * Checks whether a trackdir on a specific slope is going uphill.
- *
- * Valid for rail and road tracks.
- * Valid for tile-slopes (under foundation) and foundation-slopes (on foundation).
- *
- * @param slope The slope of the tile.
- * @param dir The trackdir of interest.
- * @return true iff the track goes upwards.
- */
-inline bool IsUphillTrackdir(Slope slope, Trackdir dir)
-{
-	assert(IsValidTrackdirForRoadVehicle(dir));
-	extern const TrackdirBits _uphill_trackdirs[];
-	return HasBit(_uphill_trackdirs[RemoveHalftileSlope(slope)], dir);
 }
 
 #endif /* TRACK_FUNC_H */

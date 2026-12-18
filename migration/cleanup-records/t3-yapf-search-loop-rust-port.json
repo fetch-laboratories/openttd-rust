@@ -1,0 +1,26 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/rail_yapf.rs | impl<'a, T: Types> CYapfRailT<'a, T> > fn pf_calc_cost | allow clippy::too_many_lines",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/rail_yapf.rs | impl<T: Types> Yapf for CYapfRailT<'_, T> > fn pf_calc_cost | allow clippy::too_many_lines",
+    "tool": "rust"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl<K: NodeKey> NodeList<K> > fn take | allow unsafe_code",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/nodelist.rs | impl<N: YapfNode> NodeList<N> > fn retained | allow unsafe_code",
+    "tool": "rust"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl<K: NodeKey> Drop for CYapfBaseT<'_, K> > fn drop | allow unsafe_code",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/nodelist.rs | impl<N: YapfNode> Drop for NodeList<N> > fn drop | allow unsafe_code",
+    "tool": "rust"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl<'v> Yapf<'v> for YapfShipRegions<'v> > fn pf_follow_node | allow unsafe_code",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/ship_yapf.rs | impl Yapf for YapfShipRegions<'_> > fn pf_follow_node | allow unsafe_code",
+    "tool": "rust"
+  }
+]

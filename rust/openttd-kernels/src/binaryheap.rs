@@ -134,7 +134,7 @@ mod tests {
         for step in 0..2000 {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let id = (random >> 16) as usize % estimates.len();
-            let cost = ((random >> 8) % 7) as i32;
+            let cost = ((random >> 8) % 7).cast_signed();
             if !included[id] {
                 let e = estimates;
                 heap.include(id, |a, b| e[a] < e[b]);
@@ -150,7 +150,7 @@ mod tests {
                 let e = estimates;
                 heap.include(id, |a, b| e[a] < e[b]);
             }
-            let minimum = heap.first().map_or(-1, |i| i as i64);
+            let minimum = heap.first().map_or(-1, |i| i64::try_from(i).unwrap());
             minima.push((format!("step {step}"), minimum.to_string()));
         }
         assert_eq!(crate::oracle::check(&oracle, "heap", minima), 2000);

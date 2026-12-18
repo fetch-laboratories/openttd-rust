@@ -252,12 +252,12 @@ impl TrackNode for CYapfRailNode {
 /// The context is the search's `*segment` reader.
 impl<C: Fn(CachedDataRef) -> CYapfRailSegment + ?Sized> DumpNode<C> for CYapfRailNode {
     /// `Dump`.
-    fn dump(&self, item: usize, dmp: &mut DumpTarget, items: &[Self], segment: &C) {
-        dump_node_base(self, item, dmp, items, segment);
+    fn dump(&self, item: usize, dmp: &mut DumpTarget, items: &[Self], ctx: &C) {
+        dump_node_base(self, item, dmp, items, ctx);
         // `WriteStructT` tests the pointer before it reads the segment.
         let identity = self.segment.identity();
         dmp.write_struct_t::<CYapfRailSegment>("segment", identity, |dmp| {
-            segment(self.segment).dump(dmp, identity.unwrap_or_default());
+            ctx(self.segment).dump(dmp, identity.unwrap_or_default());
         });
         dmp.write_value("num_signals_passed", self.num_signals_passed);
         let yes_no = |flag| if self.flags_u.get(flag) { "Yes" } else { "No" };
@@ -3406,7 +3406,6 @@ mod tests {
         static DUMPS: std::cell::RefCell<Vec<(String, String)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
-    #[allow(unsafe_code, reason = "reads the spans the dump passes")]
     unsafe extern "C" fn record_dumps(dmp1: ByteSpan, dmp2: ByteSpan) {
         // SAFETY: The dump's texts live for the call.
         let text = |span: ByteSpan| String::from_utf8(unsafe { span.bytes() }.to_vec()).unwrap();
@@ -3460,14 +3459,13 @@ mod tests {
     /// scenario reaches the cache mismatch that calls it, nor are the files
     /// written here.
     #[test]
-    #[allow(unsafe_code, reason = "fills the instantiation's global cache")]
     fn dump_state_writes_the_original_dump_of_both_searches_in_one_call() {
+        type T = CYapfAnySafeTileRailNo90;
         let f = fixture();
         let s: &'static Services = Box::leak(Box::new(Services {
             yapf_rail_dump_state: record_dumps,
             ..*f.s
         }));
-        type T = CYapfAnySafeTileRailNo90;
         let mut pf1 = CYapfRailT::<T>::new(s, f.v);
         let mut pf2 = CYapfRailT::<T>::new(s, f.v);
         let local = |index| CachedDataRef {
