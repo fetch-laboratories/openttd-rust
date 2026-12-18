@@ -13,6 +13,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #endif
 #include "language.h"
 #include "house.h"
+#include "house-spec-fixture.hpp"
 #include "newgrf_airport.h"
 #include "newgrf_airporttiles.h"
 #include "newgrf_badge.h"
@@ -151,7 +152,7 @@ static void GrfBindings(const char *phase)
 		Require(p.grfid == file->grfid && p.local_id == 0 && def == 145 && purchase == 146, "binding-standard");
 		fmt::print(stderr, "LOADING binding {} standard {} {:08X} {} {} {}\n", phase, feature, p.grfid, p.local_id, def, purchase);
 	};
-	standard(7, HouseSpec::Get(_house_mngr.GetID(0, file->grfid)));
+	standard(7, GetHouseSpec(_house_mngr.GetID(0, file->grfid)));
 	standard(9, GetIndustryTileSpec(_industile_mngr.GetID(0, file->grfid)));
 	standard(10, GetIndustrySpec(_industry_mngr.GetID(0, file->grfid)));
 	standard(13, AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));

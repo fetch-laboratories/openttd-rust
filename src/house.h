@@ -17,6 +17,9 @@
 #include "newgrf_badge_type.h"
 #include "newgrf_callbacks.h"
 #include "newgrf_commons.h"
+#include "gfx_type.h"
+#include "strings_type.h"
+#include "rust/rust_vector.h"
 
 /**
  * Simple value that indicates the house has reached the final stage of
@@ -95,41 +98,45 @@ enum class HouseExtraFlag : uint8_t {
 };
 using HouseExtraFlags = EnumBitSet<HouseExtraFlag, uint8_t>;
 
-struct HouseSpec {
-	/* Standard properties */
-	TimerGameCalendar::Year min_year;         ///< introduction year of the house
-	TimerGameCalendar::Year max_year;         ///< last year it can be built
-	uint8_t population;                          ///< population (Zero on other tiles in multi tile house.)
-	uint8_t removal_cost;                        ///< cost multiplier for removing it
-	StringID building_name;                   ///< building name
-	uint16_t remove_rating_decrease;            ///< rating decrease if removed
-	uint8_t mail_generation;                     ///< mail generation multiplier (tile based, as the acceptances below)
-	uint8_t cargo_acceptance[HOUSE_NUM_ACCEPTS]; ///< acceptance level for the cargo slots
-	CargoType accepts_cargo[HOUSE_NUM_ACCEPTS]; ///< input cargo slots
-	BuildingFlags building_flags;             ///< some flags that describe the house (size, stadium etc...)
-	HouseZones building_availability;         ///< where can it be built (climates, zones)
-	bool enabled;                             ///< the house is available to build (true by default, but can be disabled by newgrf)
+/* HouseSpec is defined in Rust (house.rs); _house_specs and the empty spec of GetHouseSpec are Rust statics read in place. */
+#include "abi-record-house_spec.h"
 
-	/* NewHouses properties */
-	SubstituteGRFFileProps grf_prop; ///< Properties related the the grf file
-	HouseCallbackMasks callback_mask;                     ///< Bitmask of house callbacks that have to be called
-	Colours random_colour[4];                 ///< 4 "random" colours
-	uint8_t probability;                         ///< Relative probability of appearing (16 is the standard value)
-	HouseExtraFlags extra_flags{};              ///< some more flags
-	HouseClassID class_id;                    ///< defines the class this house has (not grf file based)
-	AnimationInfo<void> animation; ///< information about the animation.
-	uint8_t processing_time;                     ///< Periodic refresh multiplier
-	uint8_t minimum_life;                        ///< The minimum number of years this house will survive before the town rebuilds it
-	CargoTypes watched_cargoes;               ///< Cargo types watched for acceptance.
-	std::vector<BadgeID> badges;
+extern "C" RustVector<HouseSpec> *openttd_rust_house_specs();
+extern "C" HouseSpec *openttd_rust_house_spec_empty();
+inline RustVector<HouseSpec> &_house_specs = *openttd_rust_house_specs();
+inline HouseSpec &_house_spec_empty = *openttd_rust_house_spec_empty();
 
-	CargoLabel accepts_cargo_label[HOUSE_ORIGINAL_NUM_ACCEPTS]; ///< input landscape cargo slots
+/**
+ * Get a reference to all HouseSpecs.
+ * @return Reference to vector of all HouseSpecs.
+ */
+inline RustVector<HouseSpec> &GetHouseSpecs()
+{
+	return _house_specs;
+}
 
-	HouseID Index() const;
+/**
+ * Get the spec for a house ID.
+ * @param house_id The ID of the house.
+ * @return The HouseSpec associated with the ID.
+ */
+inline HouseSpec *GetHouseSpec(size_t house_id)
+{
+	/* Empty house if index is out of range -- this might happen if NewGRFs are changed. */
+	assert(house_id < NUM_HOUSES);
+	if (house_id >= _house_specs.size()) return &_house_spec_empty;
+	return &_house_specs[house_id];
+}
 
-	static std::vector<HouseSpec> &Specs();
-	static HouseSpec *Get(size_t house_id);
-};
+/**
+ * Gets the index of a spec.
+ * @param spec The spec.
+ * @return The index.
+ */
+inline HouseID GetHouseIndex(const HouseSpec *spec)
+{
+	return static_cast<HouseID>(spec - _house_specs.items);
+}
 
 /**
  * Do HouseID translation for NewGRFs.
@@ -138,7 +145,7 @@ struct HouseSpec {
  */
 inline HouseID GetTranslatedHouseID(HouseID hid)
 {
-	const HouseSpec *hs = HouseSpec::Get(hid);
+	const HouseSpec *hs = GetHouseSpec(hid);
 	return hs->grf_prop.override_id == INVALID_HOUSE_ID ? hid : hs->grf_prop.override_id;
 }
 

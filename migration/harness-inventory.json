@@ -788,6 +788,7 @@
   "tools/simulation/grf-config-fixture.hpp",
   "tools/simulation/grf-file-fixture.hpp",
   "tools/simulation/house-resolver-console.inc",
+  "tools/simulation/house-spec-fixture.hpp",
   "tools/simulation/industries-console.cpp",
   "tools/simulation/industry-definitions-console.hpp",
   "tools/simulation/industry-policy-console.hpp",

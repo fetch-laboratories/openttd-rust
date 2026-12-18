@@ -29,7 +29,7 @@ use crate::bitmath_func::{
 };
 use crate::company_type::{MAX_COMPANIES, Owner};
 use crate::direction_type::DiagDirection;
-use crate::house::{HouseExtraFlag, HouseExtraFlags, HouseSpec, NEW_HOUSE_OFFSET};
+use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
 use crate::object_type::ObjectType;
@@ -795,35 +795,28 @@ pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
 }
 
 /// `SLV_PROTECT_PLACED_HOUSES`: we now store house protection status in the map. Set this
-/// based on the house spec flags, read through the town table's house table.
-fn house_protection(s: &Services, houses: &crate::town::house::HouseServices) {
+/// based on the house spec flags.
+#[expect(unsafe_code, reason = "one field-sized load of each spec (`house.rs`)")]
+fn house_protection(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_HOUSE) {
             /* We now store house protection status in the map. Set this based on the house spec flags. */
-            let hs = HouseSpec::get(s, w.get_house_type(t));
+            let hs = HouseSpec::get(w.get_house_type(t));
             w.set_house_protected(
                 t,
-                HouseExtraFlags::from_base((houses.extra_flags)(hs))
-                    .test(HouseExtraFlag::BuildingIsProtected),
+                // SAFETY: The spec storage's contract (`house.rs`).
+                unsafe { (*hs).extra_flags }.test(HouseExtraFlag::BuildingIsProtected),
             );
         }
     }
 }
 
-/// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`, with the town
-/// table that names the house table.
-#[allow(
-    unsafe_code,
-    reason = "a C ABI export that reads the town table's house table pointer"
-)]
+/// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_protection(
-    s: &Services,
-    towns: &crate::town::Leaves,
-) {
-    // SAFETY: The town table names its process-lifetime house table.
-    house_protection(s, unsafe { &*towns.houses });
+pub extern "C" fn openttd_rust_afterload_house_protection(s: &Services) {
+    house_protection(s);
 }
 
 /// `SLV_43`: the industry animation states move from `m1` to `m3`.

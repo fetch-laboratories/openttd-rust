@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 struct AirportSpec; struct AirportTileSpec; struct GRFFile;
-struct HouseSpec; struct ObjectSpec; struct ResolverObject; struct RoadStopSpec; struct SpriteGroup; struct StationSpec;
+struct ObjectSpec; struct ResolverObject; struct RoadStopSpec; struct SpriteGroup; struct StationSpec;
 /* Specs carrying `StandardGRFFileProps`. */
 template <typename Spec> struct OpenTTDStandardSpecServices {
 	bool (*has_sprite_groups)(const Spec *) noexcept OPENTTD_SERVICE_DEFAULT(has_sprite_groups);
@@ -57,12 +57,10 @@ template <typename Spec, typename Triggers> struct OpenTTDSpecServices {
 };
 using OpenTTDAirportSpecServices = OpenTTDSpecServices<AirportSpec, uint8_t>;
 using OpenTTDAirportTileSpecServices = OpenTTDSpecServices<AirportTileSpec, uint8_t>;
-using OpenTTDHouseSpecServices = OpenTTDSpecServices<HouseSpec, uint8_t>;
 using OpenTTDObjectSpecServices = OpenTTDSpecServices<ObjectSpec, uint16_t>;
 using OpenTTDRoadStopSpecServices = OpenTTDSpecServices<RoadStopSpec, uint16_t>;
 using OpenTTDStationSpecServices = OpenTTDSpecServices<StationSpec, uint16_t>;
 using OpenTTDAirportTileSpecAnimated = OpenTTDSpecAnimatedServices<AirportTileSpec>;
-using OpenTTDHouseSpecAnimated = OpenTTDSpecAnimatedServices<HouseSpec>;
 using OpenTTDObjectSpecAnimated = OpenTTDSpecAnimatedServices<ObjectSpec>;
 using OpenTTDRoadStopSpecAnimated = OpenTTDSpecAnimatedServices<RoadStopSpec>;
 using OpenTTDStationSpecAnimated = OpenTTDSpecAnimatedServices<StationSpec>;
@@ -72,15 +70,12 @@ using OpenTTDRoadStopSpecAnimation = OpenTTDSpecAnimationServices<RoadStopSpec, 
 using OpenTTDStationSpecAnimation = OpenTTDSpecAnimationServices<StationSpec, uint16_t>;
 using OpenTTDAirportSpecStandard = OpenTTDStandardSpecServices<AirportSpec>;
 using OpenTTDAirportTileSpecStandard = OpenTTDStandardSpecServices<AirportTileSpec>;
-using OpenTTDHouseSpecStandard = OpenTTDStandardSpecServices<HouseSpec>;
 using OpenTTDObjectSpecStandard = OpenTTDStandardSpecServices<ObjectSpec>;
 using OpenTTDAirportSpecSubstitute = OpenTTDSubstituteSpecServices<AirportSpec>;
 using OpenTTDAirportTileSpecSubstitute = OpenTTDSubstituteSpecServices<AirportTileSpec>;
-using OpenTTDHouseSpecSubstitute = OpenTTDSubstituteSpecServices<HouseSpec>;
 struct OpenTTDNewGRFSpecs {
 	const OpenTTDAirportSpecServices *airport;
 	const OpenTTDAirportTileSpecServices *airport_tile;
-	const OpenTTDHouseSpecServices *house;
 	const OpenTTDObjectSpecServices *object;
 	const OpenTTDRoadStopSpecServices *road_stop;
 	const OpenTTDStationSpecServices *station;

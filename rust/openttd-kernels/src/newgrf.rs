@@ -1199,11 +1199,24 @@ impl<'a> GRFFileRef<'a> {
     }
 }
 
-/// The six spec vectors of a file, each owning C++ specs through the shared table's `new` and
-/// `delete` leaves as the original's `std::vector<std::unique_ptr<Spec>>` does.
+/// The six spec vectors of a file, each owning its specs as the original's
+/// `std::vector<std::unique_ptr<Spec>>` does: through the shared table's `new` and `delete`
+/// leaves for the specs C++ defines, and as Rust boxes for `HouseSpec` (`rust_box`).
+/// `delete spec` of one spec vector: a Rust box, or a C++ spec through the shared table.
+macro_rules! spec_delete {
+    ($file:expr, rust_box, $spec:expr) => {
+        // SAFETY: A non-null slot of the house vector holds a box from `housespec_make_unique`,
+        // owned by that slot alone.
+        drop(unsafe { Box::from_raw($spec) })
+    };
+    ($file:expr, $delete:ident, $spec:expr) => {
+        ($file.shared.$delete)($spec)
+    };
+}
+
 macro_rules! spec_vector {
     ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
-     $shrink:ident, $replace:ident, $delete:ident) => {
+     $shrink:ident, $replace:ident, $delete:tt) => {
         spec_vector!($field, $spec, $name, $size, $resize, $get, $clear, $replace, $delete);
 
         #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
@@ -1212,7 +1225,7 @@ macro_rules! spec_vector {
         }
     };
     ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
-     $replace:ident, $delete:ident) => {
+     $replace:ident, $delete:tt) => {
         #[doc = concat!("`GRFFile::", stringify!($field), ".size()`: the number of `", $name, "` slots of the file.")]
         pub(crate) fn $size(self) -> usize {
             member!(self, $field).len()
@@ -1225,7 +1238,7 @@ macro_rules! spec_vector {
             vector.edit(|vector| vector.resize(size, std::ptr::null_mut()));
             for spec in removed {
                 if !spec.is_null() {
-                    (self.shared.$delete)(spec);
+                    spec_delete!(self, $delete, spec);
                 }
             }
         }
@@ -1241,7 +1254,7 @@ macro_rules! spec_vector {
             for index in 0..count {
                 let spec = member!(self, $field)[index];
                 if !spec.is_null() {
-                    (self.shared.$delete)(spec);
+                    spec_delete!(self, $delete, spec);
                 }
             }
             member_mut!(self, $field).clear();
@@ -1251,7 +1264,7 @@ macro_rules! spec_vector {
         fn $replace(self, id: usize, spec: *mut $spec) -> *mut $spec {
             let old = std::mem::replace(&mut member_mut!(self, $field)[id], spec);
             if !old.is_null() {
-                (self.shared.$delete)(old);
+                spec_delete!(self, $delete, old);
             }
             spec
         }
@@ -1297,7 +1310,7 @@ impl GRFFileRef<'_> {
         housespec_clear,
         housespec_shrink_to_fit,
         housespec_replace,
-        house_spec_delete
+        rust_box
     );
     spec_vector!(
         objectspec,
@@ -1358,12 +1371,18 @@ impl GRFFileRef<'_> {
 
     /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec`
     /// of local ID `id` as a copy of `source`, and return it.
-    pub(crate) fn housespec_make_unique(
+    ///
+    /// # Safety
+    /// `source` is a live spec, read for the copy alone.
+    #[expect(unsafe_code, reason = "copies the source spec")]
+    pub(crate) unsafe fn housespec_make_unique(
         self,
         id: usize,
         source: *const HouseSpec,
     ) -> *mut HouseSpec {
-        self.housespec_replace(id, (self.shared.house_spec_new)(source))
+        // SAFETY: The caller's contract.
+        let spec = Box::into_raw(Box::new(unsafe { (*source).clone() }));
+        self.housespec_replace(id, spec)
     }
 
     /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()`: the new spec.

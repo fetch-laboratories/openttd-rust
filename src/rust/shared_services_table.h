@@ -36,7 +36,6 @@ struct SoundEntry;
 class SpriteFile;
 enum class SoundSource : uint8_t;
 struct AirportTileSpec;
-struct HouseSpec;
 struct StationSpec;
 struct OpenTTDStationService;
 struct OpenTTDNewGRFSpecs;
@@ -66,7 +65,6 @@ struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
 struct BridgeSpec;
-struct HouseSpec;
 struct ObjectSpec;
 struct LanguageMetadata;
 struct OpenTTDPbsServices;
@@ -155,7 +153,6 @@ struct OpenTTDSharedServices {
 	uint8_t *(*station_had_vehicle_of_type_field)(Station *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
 	bool (*waypoint_is_single_tile)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_is_single_tile);
 	/* Towns. */
-	const HouseSpec *(*house_spec_get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_spec_get);
 	OpenTTDTownHandle *(*town_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_by_id);
 	size_t (*town_count)() noexcept OPENTTD_SERVICE_DEFAULT(town_count);
 	uint32_t (*town_next_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_next_id);
@@ -211,9 +208,6 @@ struct OpenTTDSharedServices {
 	uint32_t (*get_or_create_badge)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(get_or_create_badge);
 	SoundEntry *(*get_sound)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sound);
 	bool (*grf_boolean_callback)(const GRFFile *, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_boolean_callback);
-	StringID *(*house_spec_building_name)(HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(house_spec_building_name);
-	void (*house_spec_delete)(HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(house_spec_delete);
-	HouseSpec *(*house_spec_new)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(house_spec_new);
 	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
 	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
 	void (*mark_badge_seen)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_badge_seen);

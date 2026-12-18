@@ -386,8 +386,6 @@ pub struct Services {
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
     // Towns.
-    /// `HouseSpec::Get`.
-    pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
     /// `Town::Get(id)`, as its shell.
     pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
     /// `Town::GetNumItems()`.
@@ -531,14 +529,6 @@ pub struct Services {
     pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
-    /// `&HouseSpec::building_name`, which a string mapping stores to.
-    pub house_spec_building_name:
-        extern "C" fn(*mut crate::house::HouseSpec) -> *mut crate::strings_type::StringID,
-    /// `delete spec` of a `HouseSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub house_spec_delete: extern "C" fn(*mut crate::house::HouseSpec),
-    /// `new HouseSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub house_spec_new:
-        extern "C" fn(*const crate::house::HouseSpec) -> *mut crate::house::HouseSpec,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
     pub language_metadata_get_case_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
@@ -908,7 +898,6 @@ crate::abi::layouts! {
         station_had_vehicle_of_type_field,
         waypoint_is_single_tile,
         // Towns.
-        house_spec_get,
         town_by_id,
         town_count,
         town_next_id,
@@ -964,9 +953,6 @@ crate::abi::layouts! {
         get_or_create_badge,
         get_sound,
         grf_boolean_callback,
-        house_spec_building_name,
-        house_spec_delete,
-        house_spec_new,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
         mark_badge_seen,
@@ -1177,7 +1163,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.
-        house_spec_get: crate::test_tables::unreachable1,
         town_by_id: crate::test_tables::unreachable1,
         town_count: count0,
         town_next_id: word,
@@ -1233,9 +1218,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_or_create_badge: crate::test_tables::unreachable2,
         get_sound: crate::test_tables::unreachable1,
         grf_boolean_callback: crate::test_tables::unreachable3,
-        house_spec_building_name: crate::test_tables::unreachable1,
-        house_spec_delete: crate::test_tables::unreachable1,
-        house_spec_new: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
         mark_badge_seen: crate::test_tables::unreachable2,

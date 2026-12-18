@@ -375,7 +375,7 @@ inline void MakeHouseTile(Tile t, TownID tid, uint8_t counter, uint8_t stage, Ho
 	t.m5() = IsHouseCompleted(t) ? 0 : (stage << 3 | counter);
 	SetHouseProtected(t, house_protected);
 	SetAnimationFrame(t, 0);
-	SetHouseProcessingTime(t, HouseSpec::Get(type)->processing_time);
+	SetHouseProcessingTime(t, GetHouseSpec(type)->processing_time);
 	SB(t.m8(), 12, 4, 0);
 }
 

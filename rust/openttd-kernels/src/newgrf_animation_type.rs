@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared animation statuses from `newgrf_animation_type.h`.
+//! Shared animation statuses and information from `newgrf_animation_type.h`.
 
 /// Native `AnimationStatus`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -18,4 +18,30 @@ impl AnimationStatus {
     pub const Looping: Self = Self(1);
     /// There is no animation.
     pub const NoAnimation: Self = Self(255);
+}
+
+/// `AnimationInfo<void>`: information about the animation of a spec without animation
+/// triggers.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AnimationInfo {
+    /// The number of frames.
+    pub frames: u8,
+    /// Status.
+    pub status: AnimationStatus,
+    /// The speed: time between frames = 2^speed ticks.
+    pub speed: u8,
+}
+impl AnimationInfo {
+    /// `AnimationInfo<void>{}`.
+    pub const DEFAULT: Self = Self {
+        frames: 0,
+        status: AnimationStatus::NoAnimation,
+        speed: 2,
+    };
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "AnimationInfo<void>" ["house_spec"] => AnimationInfo { frames, status, speed };
 }

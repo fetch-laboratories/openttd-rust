@@ -386,7 +386,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.house().name)(spec).write(string.base());
+                                    (*spec).building_name = string;
                                 }
                             }
                         }

@@ -444,6 +444,7 @@ COMMAND_SOURCE = r"""
 #include "vehicle-record-fixture.hpp"
 #include "engine-record-fixture.hpp"
 #include "grf-file-fixture.hpp"
+#include "house-spec-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -954,11 +955,11 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 	std::vector<TileIndex> houses;
 	auto place_house = [&](TileIndex t) {
 		Backup<CompanyID> deity(_current_company, OWNER_DEITY);
-		for (const HouseSpec &spec : HouseSpec::Specs()) {
-			if (spec.Index() >= NEW_HOUSE_OFFSET) break;
+		for (const HouseSpec &spec : GetHouseSpecs()) {
+			if (GetHouseIndex(&spec) >= NEW_HOUSE_OFFSET) break;
 			if (!spec.enabled || !spec.building_flags.Test(BuildingFlag::Size1x1)) continue;
-			if (Command<CMD_PLACE_HOUSE>::Do({}, t, spec.Index(), false, false).Failed()) continue;
-			CommandCost placed = Command<CMD_PLACE_HOUSE>::Do(DoCommandFlag::Execute, t, spec.Index(), false, false);
+			if (Command<CMD_PLACE_HOUSE>::Do({}, t, GetHouseIndex(&spec), false, false).Failed()) continue;
+			CommandCost placed = Command<CMD_PLACE_HOUSE>::Do(DoCommandFlag::Execute, t, GetHouseIndex(&spec), false, false);
 			StationCost("catchment-house", placed);
 			StationNeed(placed.Succeeded() && IsTileType(t, MP_HOUSE), __LINE__);
 			houses.push_back(t);

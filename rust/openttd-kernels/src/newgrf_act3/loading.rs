@@ -324,26 +324,27 @@ trait StandardGrfProps: GetSpec {
     fn set_local_id(s: &Services, spec: *mut Self, local_id: u16);
 }
 
+#[expect(
+    unsafe_code,
+    reason = "a Rust-owned spec of the loader's file, borrowed for one store"
+)]
 impl StandardGrfProps for HouseSpec {
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
-    )]
     fn set_sprite_group(
-        s: &Services,
+        _: &Services,
         spec: *mut Self,
         index: StandardSpriteGroup,
         group: *const SpriteGroup,
     ) {
-        let table = s.shared().specs().house();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
+        // SAFETY: The module's contract: `spec` is a live record of the file's specs.
+        unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
     }
-    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
-        (s.shared().specs().house().set_grf_file)(spec, grffile.as_ptr());
+    fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
     }
-    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
-        (s.shared().specs().house().set_local_id)(spec, local_id);
+    fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.local_id = local_id };
     }
 }
 

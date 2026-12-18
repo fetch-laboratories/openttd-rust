@@ -23,6 +23,7 @@
 #include "town_cmd.h"
 #include "townname_func.h"
 #include "house.h"
+#include "house-spec-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
 #include "strings_func.h"
@@ -234,23 +235,23 @@ static void TownStatueSearch(Town *town, Company *company)
 static void HouseOverridePlacement(TileIndex tile, HouseID house)
 {
 	using Place = Command<CMD_PLACE_HOUSE>;
-	const auto flags = HouseSpec::Get(house)->building_flags;
+	const auto flags = GetHouseSpec(house)->building_flags;
 	std::vector<TileIndex> parts{tile};
 	if (flags.Any(BUILDING_2_TILES_Y)) parts.push_back(TileAddXY(tile, 0, 1));
 	if (flags.Any(BUILDING_2_TILES_X)) parts.push_back(TileAddXY(tile, 1, 0));
 	if (flags.Any(BUILDING_HAS_4_TILES)) parts.push_back(TileAddXY(tile, 1, 1));
-	const HouseID override = static_cast<HouseID>(HouseSpec::Specs().size());
+	const HouseID override = static_cast<HouseID>(GetHouseSpecs().size());
 	assert(override >= NEW_HOUSE_OFFSET);
-	HouseSpec::Specs().resize(override + parts.size());
+	ResizeHouseSpecs(override + parts.size());
 	CallbackResultSpriteGroup frame(7);
 	for (uint mask : {0U, 5U, 15U}) {
 		CommandCost clear = Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile);
 		Cost("house-override-clear", clear);
 		if (clear.Failed()) std::abort();
 		for (size_t i = 0; i < parts.size(); ++i) {
-			auto *source = HouseSpec::Get(house + i);
-			auto *target = HouseSpec::Get(override + i);
-			*target = *source;
+			auto *source = GetHouseSpec(house + i);
+			auto *target = GetHouseSpec(override + i);
+			CopyHouseSpec(target, source);
 			target->callback_mask.Reset();
 			if ((mask & (1U << i)) != 0) target->callback_mask.Set(HouseCallbackMask::AnimationTriggerConstructionStageChanged);
 			target->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &frame);
@@ -274,10 +275,10 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 		}
 		fmt::print(stderr, "\n");
 		for (size_t i = 0; i < parts.size(); ++i) {
-			HouseSpec::Get(house + i)->grf_prop.override_id = INVALID_HOUSE_ID;
+			GetHouseSpec(house + i)->grf_prop.override_id = INVALID_HOUSE_ID;
 		}
 	}
-	HouseSpec::Specs().resize(override);
+	ResizeHouseSpecs(override);
 }
 #include "house-resolver-console.inc"
 /* Every original house through CmdPlaceHouse, replacement, protection,
@@ -292,14 +293,14 @@ static bool HousesScenario(std::span<std::string_view> args)
 	Backup<PlaceHouses> place(_settings_game.economy.place_houses, PH_FORBIDDEN);
 	Cost("house-forbidden", Place::Do(DoCommandFlag::Execute, TileIndex{}, 0, false, false));
 	place.Change(PH_ALLOWED);
-	Cost("house-invalid", Place::Do(DoCommandFlag::Execute, TileIndex{}, static_cast<HouseID>(HouseSpec::Specs().size()), false, false));
+	Cost("house-invalid", Place::Do(DoCommandFlag::Execute, TileIndex{}, static_cast<HouseID>(GetHouseSpecs().size()), false, false));
 	TileIndex centre{};
 	while (centre < Map::Size() && !IsTileType(centre, MP_HOUSE)) ++centre;
 	std::vector<TileIndex> window;
 	for (int dy = -12; dy <= 12; ++dy) for (int dx = -12; dx <= 12; ++dx) if (TileIndex tile = TileAddWrap(centre, dx, dy); tile != INVALID_TILE) window.push_back(tile);
 	std::vector<std::pair<TileIndex, HouseID>> sites;
-	for (const HouseSpec &spec : HouseSpec::Specs()) {
-		HouseID house = spec.Index();
+	for (const HouseSpec &spec : GetHouseSpecs()) {
+		HouseID house = GetHouseIndex(&spec);
 		if (house >= NEW_HOUSE_OFFSET) break;
 		if (!spec.enabled) { Cost("house-disabled", Place::Do(DoCommandFlag::Execute, centre, house, false, false)); continue; }
 		if (!spec.building_flags.Any(BUILDING_HAS_1_TILE)) continue;
@@ -318,10 +319,10 @@ static bool HousesScenario(std::span<std::string_view> args)
 	HouseResolverScenario(sites);
 	BuildingFlags covered;
 	for (const auto &[tile, house] : sites) {
-		const auto size = HouseSpec::Get(house)->building_flags & BUILDING_HAS_1_TILE;
+		const auto size = GetHouseSpec(house)->building_flags & BUILDING_HAS_1_TILE;
 		if (house < 96 && !IsHouseProtected(tile) && !covered.Any(size)) { HouseOverridePlacement(tile, house); covered |= size; }
 	}
-	auto single = std::ranges::find_if(sites, [](const auto &site) { return HouseSpec::Get(site.second)->building_flags.Test(BuildingFlag::Size1x1); });
+	auto single = std::ranges::find_if(sites, [](const auto &site) { return GetHouseSpec(site.second)->building_flags.Test(BuildingFlag::Size1x1); });
 	if (single != sites.end()) {
 		HouseID other = single == sites.begin() ? sites.back().second : sites.front().second;
 		Cost("house-occupied", Place::Do(DoCommandFlag::Execute, single->first, other, false, false));
@@ -646,20 +647,21 @@ static const HouseSpec *DefinitionSpec(uint16_t local, uint32_t grfid = HOUSE_DE
 {
 	HouseID id = _house_mngr.GetID(local, grfid);
 	HouseDefinitionNeed(id != INVALID_HOUSE_ID, "mapped");
-	return HouseSpec::Get(id);
+	return GetHouseSpec(id);
 }
 static void InspectHouseDefinitions()
 {
 	const auto *north = DefinitionSpec(0), *part = DefinitionSpec(1), *properties = DefinitionSpec(2);
-	HouseDefinitionNeed(north->enabled && part->enabled && north->Index() + 1 == part->Index() && north->building_flags == BuildingFlags{BuildingFlag::Size1x2}, "multitile");
+	HouseDefinitionNeed(north->enabled && part->enabled && GetHouseIndex(north) + 1 == GetHouseIndex(part) && north->building_flags == BuildingFlags{BuildingFlag::Size1x2}, "multitile");
 	HouseDefinitionNeed(north->population == 41 && part->population == 0 && part->building_availability.None(), "population-parts");
 	HouseDefinitionNeed(north->grf_prop.subst_id == 7 && north->min_year == CalendarTime::MIN_YEAR && north->max_year == CalendarTime::MAX_YEAR, "substitute-early");
-	HouseDefinitionNeed(HouseSpec::Get(7)->grf_prop.override_id == north->Index() && HouseSpec::Get(0)->grf_prop.override_id == INVALID_HOUSE_ID, "override-first");
+	HouseDefinitionNeed(GetHouseSpec(7)->grf_prop.override_id == GetHouseIndex(north) && GetHouseSpec(0)->grf_prop.override_id == INVALID_HOUSE_ID, "override-first");
 	for (uint16_t local : {3, 5, 7, 9}) HouseDefinitionNeed(_house_mngr.GetID(local, HOUSE_DEFINITION_GRF) == INVALID_HOUSE_ID, "invalid-local");
 	HouseDefinitionNeed(!DefinitionSpec(12)->enabled && DefinitionSpec(12)->building_flags.None() && DefinitionSpec(13)->enabled, "global-gap-flags");
 	HouseDefinitionNeed(DefinitionSpec(10)->cargo_acceptance[2] == 0 && DefinitionSpec(10)->accepts_cargo[2] == INVALID_CARGO && DefinitionSpec(10)->min_year == CalendarTime::MAX_YEAR && DefinitionSpec(10)->max_year == TimerGameCalendar::Year{2070}, "signed-cargo-years");
 	HouseDefinitionNeed(properties->population == 73 && properties->mail_generation == 29 && properties->callback_mask.base() == 0x1234 && properties->processing_time == 63 && properties->animation.speed == 2, "properties");
 	HouseDefinitionNeed(properties->min_year == 2345 && properties->max_year == CalendarTime::MAX_YEAR && properties->watched_cargoes == (CargoTypes{1} << GetCargoTypeByLabel(CT_PASSENGERS) | CargoTypes{1} << GetCargoTypeByLabel(CT_MAIL)), "year-watch");
+	HouseDefinitionNeed(GetString(properties->building_name) == "Definition house", "building-name");
 	HouseDefinitionNeed(properties->cargo_acceptance[0] == 7 && properties->accepts_cargo[0] == GetCargoTypeByLabel(CT_PASSENGERS) && properties->cargo_acceptance[1] == 9 && properties->accepts_cargo[2] == INVALID_CARGO && properties->cargo_acceptance[2] == 0, "variable-cargo");
 	for (auto [grfid, name] : {std::pair{0x37373442U, "partial-colours"}, std::pair{0x37373443U, "partial-cargo"}}) {
 		const auto *config = GetGRFConfig(grfid);
@@ -670,13 +672,15 @@ static void InspectHouseDefinitions()
 	}
 	const auto *badge_spec = DefinitionSpec(0, 0x37373444U);
 	const auto *partial = GetBadgeByLabel("house/partial"), *keep = GetBadgeByLabel("house/keep");
-	HouseDefinitionNeed(GetGRFConfig(0x37373444U)->status == GCS_DISABLED && badge_spec->badges.size() == 1 && badge_spec->badges.front() == keep->index && partial->features.Test(GSF_HOUSES), "partial-badge-seen");
+	HouseDefinitionNeed(GetGRFConfig(0x37373444U)->status == GCS_DISABLED && badge_spec->badges.size() == 1 && badge_spec->badges[0] == keep->index && partial->features.Test(GSF_HOUSES), "partial-badge-seen");
+	const auto *file_badge = GetBadgeByLabel("newgrf/48343737");
+	HouseDefinitionNeed(file_badge != nullptr && file_badge->features.Test(GSF_HOUSES) && north->badges.size() == 1 && north->badges[0] == file_badge->index && properties->badges.size() == 1 && properties->badges[0] == file_badge->index, "file-badge");
 	const auto *oversized = GetGRFConfig(0x3737344cU);
 	HouseDefinitionNeed(oversized->status == GCS_DISABLED && oversized->errors.front().message == STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG && oversized->errors.front().param_value[1] == 0x23 && DefinitionSpec(0, 0x3737344cU)->population == 53, "list-limit");
 	const auto *invalid_id = GetGRFConfig(0x37373449U);
 	HouseDefinitionNeed(invalid_id->status == GCS_DISABLED && invalid_id->errors.size() == 1 && invalid_id->errors.front().message == STR_NEWGRF_ERROR_INVALID_ID && DefinitionSpec(0, 0x37373449U)->population == 54, "invalid-id");
-	for (HouseID id = 0; id < HouseSpec::Specs().size(); ++id) {
-		const auto *spec = HouseSpec::Get(id);
+	for (HouseID id = 0; id < GetHouseSpecs().size(); ++id) {
+		const auto *spec = GetHouseSpec(id);
 		fmt::print(stderr, "TOWN definition-state {} {} {} {} {} {} {} {} {}\n", id, spec->enabled, spec->building_flags.base(), spec->building_availability.base(), spec->population, spec->min_year.base(), spec->max_year.base(), spec->grf_prop.override_id, spec->watched_cargoes);
 		for (uint i = 0; i < HOUSE_NUM_ACCEPTS; ++i) fmt::print(stderr, "TOWN definition-cargo {} {} {} {}\n", id, i, spec->accepts_cargo[i], spec->cargo_acceptance[i]);
 	}
@@ -694,7 +698,7 @@ static size_t OccupiedDefinitionTiles()
 				HouseResolverObject resolver(id, tile, Town::GetByTile(tile));
 				bool available = true;
 				HouseDefinitionNeed(resolver.house_scope.GetVariable(0x67, 0, available) == HOUSE_DEFINITION_GRF && available, "resolver-grfid");
-				const uint32_t count = resolver.house_scope.GetVariable(0x61, HouseSpec::Get(id)->grf_prop.local_id, available);
+				const uint32_t count = resolver.house_scope.GetVariable(0x61, GetHouseSpec(id)->grf_prop.local_id, available);
 				HouseDefinitionNeed((count & 0xFF) == std::min<uint>(255, Town::GetByTile(tile)->cache.building_counts.id_count[id]) && (count & 0xFF) > 0 && available, "resolver-local-id");
 			};
 			check_mapping();
@@ -821,7 +825,7 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	fmt::print(stderr, "TOWN definition-population {} {}\n", population, town->cache.population);
 	HouseID before = _house_mngr.GetID(0, HOUSE_DEFINITION_GRF);
 	ResetNewGRFData();
-	HouseDefinitionNeed(_house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before && HouseSpec::Specs().size() == NEW_HOUSE_OFFSET, "reset-keeps-hids");
+	HouseDefinitionNeed(_house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before && GetHouseSpecs().size() == NEW_HOUSE_OFFSET, "reset-keeps-hids");
 	ReloadNewGRFData();
 	InspectHouseDefinitions();
 	HouseDefinitionNeed(_house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before && OccupiedDefinitionTiles() > 0, "reload-keeps-hids");
@@ -929,9 +933,9 @@ static bool TownsScenario(std::span<std::string_view> args)
 	owner.Change(company->index);
 	Backup<GameMode> mode(_game_mode, GM_EDITOR);
 	const uint expected_id = Town::GetNumItems();
-	std::vector<bool> enabled; for (auto &house : HouseSpec::Specs()) { enabled.push_back(house.enabled); house.enabled = false; }
+	std::vector<bool> enabled; for (size_t i = 0; i < GetHouseSpecs().size(); ++i) { enabled.push_back(HouseSpecAt(i).enabled); HouseSpecAt(i).enabled = false; }
 	Cost("zero-growth", CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_ORIGINAL, true, 0, "Zero town"));
-	for (size_t i = 0; i < enabled.size(); ++i) HouseSpec::Get(i)->enabled = enabled[i];
+	for (size_t i = 0; i < enabled.size(); ++i) GetHouseSpec(i)->enabled = enabled[i];
 	auto [editor, editor_money, editor_id] = CmdFoundTown(DoCommandFlag::Execute, TileIndex{}, TSZ_SMALL, false, TL_3X3_GRID, true, 0, "Editor town");
 	Cost("editor", editor, editor_money, editor_id); fmt::print(stderr, "TOWN reuse {}\n", editor.Succeeded() && editor_id.base() == expected_id);
 	fmt::print(stderr, "TOWN generate {}\n", GenerateTowns(TL_RANDOM, 2));

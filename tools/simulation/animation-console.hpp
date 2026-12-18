@@ -19,6 +19,7 @@ extern std::vector<TileIndex> _animated_tiles;
 #endif
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
+#include "house-spec-fixture.hpp"
 static std::vector<TileIndex> AnimationQueue()
 {
 #ifdef WITH_RUST
@@ -381,7 +382,7 @@ static void AnimationBindingsProbe()
 {
 	const auto tiles = AnimationFixtureTiles();
 	auto frame = [](TileIndex t) { return [t](int value) { if (value >= 0) SetAnimationFrame(t, value); return GetAnimationFrame(t); }; };
-	auto *h = HouseSpec::Get(GetHouseType(tiles[0]));
+	auto *h = GetHouseSpec(GetHouseType(tiles[0]));
 	AnimationBindingProbe("house", tiles[0], h, HouseCallbackMask::AnimationSpeed, HouseCallbackMask::AnimationNextFrame, AnimateNewHouseTile, frame(tiles[0]), [h](bool bits) { h->extra_flags.Set(HouseExtraFlag::Callback1ARandomBits, bits); });
 	auto *i = const_cast<IndustryTileSpec *>(GetIndustryTileSpec(GetIndustryGfx(tiles[1])));
 	AnimationBindingProbe("industry", tiles[1], i, IndustryTileCallbackMask::AnimationSpeed, IndustryTileCallbackMask::AnimationNextFrame, AnimateNewIndustryTile, frame(tiles[1]), [i](bool bits) { i->special_flags.Set(IndustryTileSpecialFlag::NextFrameRandomBits, bits); });
