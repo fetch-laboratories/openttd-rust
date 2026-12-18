@@ -80,10 +80,10 @@ mod tests {
     use crate::company_type::Owner;
     use crate::script_object::get_randomizer;
 
-    /// The header of the chunk and a sparse row for `owner` holding `state`.
-    fn row(owner: usize, state: [u32; 2]) -> Vec<u8> {
+    /// A sparse row at `index` holding `state`.
+    fn row(index: usize, state: [u32; 2]) -> Vec<u8> {
         [
-            gamma(owner),
+            gamma(index),
             state[0].to_be_bytes().to_vec(),
             state[1].to_be_bytes().to_vec(),
         ]

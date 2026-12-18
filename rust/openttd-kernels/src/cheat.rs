@@ -63,12 +63,12 @@ pub extern "C" fn openttd_rust_cheats() -> *mut Cheats {
 pub(crate) struct TestCheats(Cheats);
 
 #[cfg(test)]
-#[expect(
-    unsafe_code,
-    reason = "the serialized static, under the module contract"
-)]
 impl TestCheats {
     /// Set `_cheats` to `cheats` until the guard drops.
+    #[expect(
+        unsafe_code,
+        reason = "the serialized static, under the module contract"
+    )]
     pub(crate) fn set(cheats: Cheats) -> Self {
         // SAFETY: The caller holds the test lock that serializes the static.
         Self(unsafe { std::ptr::replace(self::cheats(), cheats) })

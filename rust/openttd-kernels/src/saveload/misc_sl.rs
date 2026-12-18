@@ -532,10 +532,6 @@ impl RustChunkHandler for ViewChunkHandler {
 }
 
 #[cfg(test)]
-#[expect(
-    unsafe_code,
-    reason = "the tests read and restore the globals the test lock serializes"
-)]
 mod tests {
     use super::super::test_codec::{
         CH_TABLE, FILE_STRING, FILE_U8, FILE_U16, TestCodec, array, field, gamma, riff,
@@ -574,9 +570,9 @@ mod tests {
     /// The Rust globals the two chunks address, copied and restored when the test ends.
     struct RustGlobals {
         clock: [u8; size_of::<ClockState>()],
-        tile: u32,
+        cursor: u32,
         disaster: u16,
-        company: u32,
+        tick_index: u32,
         trees: u8,
         pause: u8,
         id: Vec<u8>,
@@ -585,6 +581,10 @@ mod tests {
     }
 
     impl RustGlobals {
+        #[expect(
+            unsafe_code,
+            reason = "the test reads and restores the globals the test lock serializes"
+        )]
         fn take() -> Self {
             // SAFETY: Each test holds `town::GLOBAL_LOCK`; the reads copy the storage.
             unsafe {
@@ -593,9 +593,9 @@ mod tests {
                     clock: clock_storage()
                         .cast::<[u8; size_of::<ClockState>()]>()
                         .read(),
-                    tile: crate::tile_loop::cur_tileloop_tile_storage().read(),
+                    cursor: crate::tile_loop::cur_tileloop_tile_storage().read(),
                     disaster: crate::disaster::disaster_delay_storage().read(),
-                    company: crate::company::cur_company_tick_index_storage().read(),
+                    tick_index: crate::company::cur_company_tick_index_storage().read(),
                     trees: crate::trees::trees_tick_ctr_storage().read(),
                     pause: crate::session::pause_mode_storage().cast::<u8>().read(),
                     id: (*crate::session::savegame_id()).clone(),
@@ -607,15 +607,19 @@ mod tests {
     }
 
     impl Drop for RustGlobals {
+        #[expect(
+            unsafe_code,
+            reason = "the test reads and restores the globals the test lock serializes"
+        )]
         fn drop(&mut self) {
             // SAFETY: As `take`.
             unsafe {
                 clock_storage()
                     .cast::<[u8; size_of::<ClockState>()]>()
                     .write(self.clock);
-                crate::tile_loop::cur_tileloop_tile_storage().write(self.tile);
+                crate::tile_loop::cur_tileloop_tile_storage().write(self.cursor);
                 crate::disaster::disaster_delay_storage().write(self.disaster);
-                crate::company::cur_company_tick_index_storage().write(self.company);
+                crate::company::cur_company_tick_index_storage().write(self.tick_index);
                 crate::trees::trees_tick_ctr_storage().write(self.trees);
                 crate::session::pause_mode_storage()
                     .cast::<u8>()
@@ -642,6 +646,10 @@ mod tests {
     /// order holds at that version lands in its owner, the cargo age counter and the
     /// competitor's period included, the nulls are skipped and the block is consumed.
     #[test]
+    #[expect(
+        unsafe_code,
+        reason = "the test reads and restores the globals the test lock serializes"
+    )]
     fn old_chunks_load_in_the_compat_order() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
@@ -755,8 +763,13 @@ mod tests {
             let after = RustGlobals::take();
             assert_eq!(before.clock, after.clock);
             assert_eq!(
-                (before.tile, before.disaster, before.company, before.trees),
-                (after.tile, after.disaster, after.company, after.trees)
+                (
+                    before.cursor,
+                    before.disaster,
+                    before.tick_index,
+                    before.trees
+                ),
+                (after.cursor, after.disaster, after.tick_index, after.trees)
             );
             assert_eq!((native.tick_counter, native.random.state), (0, [0, 0]));
             std::mem::forget(after);
@@ -768,6 +781,10 @@ mod tests {
     /// the file's bytes in the static, and a save writes the static's bytes in the row,
     /// before the three competitor fields.
     #[test]
+    #[expect(
+        unsafe_code,
+        reason = "the test reads and restores the globals the test lock serializes"
+    )]
     fn id_is_the_sessions_savegame_id() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _restore = RustGlobals::take();
