@@ -1873,6 +1873,9 @@ def check_definitions(scenario: Scenario, run: core.Run) -> None:
             "occupied",
             "rng",
             "malformed",
+            # The custom sequence each drawing consumer draws through the layout's span.
+            "draw map ",
+            "draw gui ",
         )
     )
     for marker in markers:
