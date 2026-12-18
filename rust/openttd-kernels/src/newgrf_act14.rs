@@ -10,7 +10,7 @@
 //!
 //! A failed read returns `OTTDByteReaderSignal` through every level with the writes already
 //! made. A handler's `false` ends `HandleNodes` at every level and is not an error.
-use crate::debug::{Bytes, SignedHex, grf_msg};
+use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::{
@@ -20,7 +20,6 @@ use crate::newgrf_config::{
 use crate::newgrf_loading::{Services, cur_grfconfig};
 use crate::newgrf_text::{add_grf_text_to_wrapper, add_translated_grf_text_to_list};
 use crate::newgrf_text_type::{GRFTextList, GRFTextWrapper};
-use std::ffi::c_char;
 use std::ptr;
 
 /// A handler's result: whether its node could be handled, or a failed read.
@@ -162,12 +161,6 @@ fn change_grf_num_used_params(len: usize, buf: &mut ByteReader) -> Handled {
     Ok(true)
 }
 
-/// The `char` a handler reads its byte into, printed by `{:02X}` as a signed or unsigned
-/// integer as the platform's `char` is.
-fn char_value(data: u8) -> SignedHex {
-    SignedHex(i32::from(c_char::from_ne_bytes([data])))
-}
-
 /// Callback function for 'INFO'->'PALS' to set the number of valid parameters.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
@@ -181,7 +174,8 @@ fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
                 grf_msg!(
                     2,
                     "StaticGRFInfo: unexpected value '{:02X}' for 'INFO'->'PALS', ignoring this field",
-                    char_value(data)
+                    // fmt prints a `char`'s integer as unsigned, whatever its signedness.
+                    data
                 );
                 GRFPalette::GRFP_GRF_UNSET
             }
@@ -216,7 +210,8 @@ fn change_grf_blitter(len: usize, buf: &mut ByteReader) -> Handled {
                 grf_msg!(
                     2,
                     "StaticGRFInfo: unexpected value '{:02X}' for 'INFO'->'BLTR', ignoring this field",
-                    char_value(data)
+                    // fmt prints a `char`'s integer as unsigned, whatever its signedness.
+                    data
                 );
                 return Ok(true);
             }

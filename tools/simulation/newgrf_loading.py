@@ -1164,6 +1164,7 @@ def prepare(
         )
         sprite_action_observations(run["log"], ("first", "reload"), 2, True)
         comment_observations(run["log"])
+        info_observations(run["log"])
         if (
             run["exit"]
             or not saves[role].is_file()
@@ -1737,6 +1738,8 @@ def info_fixtures(folder: Path) -> None:
                     node_t(b"URL_", 0x7F, b"http://a"),
                     node_t(b"URL_", 1, b"http://a/en"),
                     node_t(b"NAME", 1, b"Alpha EN 2"),
+                    # A value below the default first, so the clamp to 0x80 is seen.
+                    node_b(b"NPAR", b"\x05"),
                     node_b(b"NPAR", b"\x90"),
                     node_b(b"NPAR", b"\x01\x02"),
                     node_b(b"PALS", b"W"),
@@ -1764,6 +1767,9 @@ def info_fixtures(folder: Path) -> None:
                     node_b(b"PALS", b"X"),
                     node_b(b"BLTR", b"Q"),
                     node_b(b"NPAR", b"\x02"),
+                    # The file's only DFLT, of the wrong length: it still sets
+                    # has_param_defaults.
+                    node_c(b"PARA", node_c(dword(0), node_b(b"DFLT", b"\x01\x02"))),
                 )
             ),
             info(b"IB14"),
@@ -1978,10 +1984,12 @@ def compat_fixtures(saved: Path, inspected: Path) -> None:
 def compat_checks(lines: list[str]) -> None:
     """The four configs of the inspecting run: the exact match, the compatible replacement
     with Compatible and original_md5sum set, and the two rejections with GCS_NOT_FOUND."""
+    # The console's columns: phase, index, GRF ID, filename, MD5 sum, original MD5 sum,
+    # version, flags, status, parameters.
     fields = {
-        parts[3]: parts
+        parts[4]: parts
         for parts in (line.split(" ") for line in lines)
-        if parts[:3] == ["LOADING", "grfconfig", "inspect"] and len(parts) >= 10
+        if parts[:3] == ["LOADING", "grfconfig", "inspect"] and len(parts) >= 11
     }
     zero = "0" * 32
     expected = {
@@ -1995,15 +2003,45 @@ def compat_checks(lines: list[str]) -> None:
         parts = fields.get(grfid)
         if parts is None:
             raise RuntimeError("file-loaded GRF reload config missing: " + grfid)
-        flags = int(parts[8], 16)
+        flags = int(parts[9], 16)
         if (
             bool(flags & 0x08) != compatible
-            or (parts[6] != zero) != original
-            or (status is not None and parts[9] != status)
+            or (parts[7] != zero) != original
+            or (status is not None and parts[10] != status)
         ):
             raise RuntimeError(
                 "file-loaded GRF reload config differs: " + " ".join(parts)
             )
+
+
+# Each info file's parameter rows: (index, whether the slot is absent).
+INFO_PARAMS: dict[str, tuple[tuple[int, bool], ...]] = {
+    "info-b": ((0, False),),
+    "info-para": ((0, False), (1, False), (2, False), (3, False)),
+    "info-npar": tuple((i, i < 5) for i in range(6)),
+    "info-mask": ((0, True), (1, False)),
+}
+
+
+def info_observations(log: list[str]) -> None:
+    """Every info file's summary, texts and defaults, and the parameter rows each file
+    defines, with the absent slots, so no observed row can disappear from both roles."""
+    required = [
+        f"LOADING {kind} {name} "
+        for name in INFO_FILES
+        for kind in ("info", "info-text", "info-defaults")
+    ]
+    for name, rows in INFO_PARAMS.items():
+        required += [
+            f"LOADING info-param {name} {index} " + ("absent" if absent else "")
+            for index, absent in rows
+        ]
+    for prefix in required:
+        if not any(line.startswith(prefix) for line in log):
+            raise RuntimeError("file-loaded GRF info observation missing: " + prefix)
+        if not prefix.endswith("absent") and prefix.startswith("LOADING info-param"):
+            if any(line.startswith(prefix + "absent") for line in log):
+                raise RuntimeError("file-loaded GRF info parameter absent: " + prefix)
 
 
 def config_observations(
@@ -2018,8 +2056,7 @@ def config_observations(
     required = [f"LOADING grfconfig {phase} " for phase in phases]
     required += [f"LOADING all-grfs {phase} " for phase in phases]
     if scan:
-        required += [f"LOADING info {name} " for name in INFO_FILES]
-        required += [f"LOADING info-defaults {name} " for name in INFO_FILES]
+        info_observations(log)
         required += ["LOADING all-grfs start "]
     for prefix in required:
         if not any(line.startswith(prefix) for line in lines):
