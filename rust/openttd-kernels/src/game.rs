@@ -197,7 +197,8 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     completed((l.game_initialize)(unwind, host, info))?;
     // SAFETY: As above.
     let data = unsafe { (*config).to_load_data };
-    completed((l.load_on_stack)(unwind, host, data))?;
+    /* The original reads `Game::instance` again after `Initialize`. */
+    completed((l.load_on_stack)(unwind, instance(), data))?;
     // SAFETY: As above.
     unsafe { (*config).clear_load_data() };
 
@@ -436,4 +437,4 @@ pub extern "C" fn openttd_rust_game_reset_instance() {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

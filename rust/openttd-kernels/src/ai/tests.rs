@@ -60,6 +60,9 @@ extern "C" fn company_if_valid(c: CompanyID) -> *mut OpenTTDCompany {
         std::ptr::null_mut()
     }
 }
+extern "C" fn company_valid(c: u8) -> bool {
+    !company_if_valid(CompanyID::from_base(c)).is_null()
+}
 extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
     VALID.with(|v| v.borrow()[usize::from(index_of(c))] == Some(true))
 }
@@ -128,6 +131,7 @@ impl Fixture {
             shared: leak(crate::services::Services {
                 settings,
                 current_company,
+                company_valid,
                 ..crate::test_tables::SHARED
             }),
             network_server,
@@ -170,7 +174,7 @@ impl Drop for Fixture {
 
 /// Make company `index` valid, an AI or not; an AI gets a running instance's host.
 #[expect(unsafe_code, reason = "stores the host in the core")]
-fn company(index: u8, ai: bool) -> *mut Host {
+pub(crate) fn company(index: u8, ai: bool) -> *mut Host {
     VALID.with(|v| v.borrow_mut()[usize::from(index)] = Some(ai));
     if !ai {
         return std::ptr::null_mut();
@@ -202,8 +206,33 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
         assert_eq!(CURRENT.get(), 0x10, "restored");
     }
 
+    // Each tick measures the AI company's element around its frame and marks the human
+    // company's element inactive, in company order.
+    crate::framerate_type::testing::take();
+    take();
+    assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
+    {
+        use crate::framerate_type::testing::Effect;
+        assert_eq!(
+            crate::framerate_type::testing::take(),
+            [
+                Effect::MeasurerBegin(PerformanceElement::ai(CompanyID::from_base(2))),
+                Effect::MeasurerEnd(PerformanceElement::ai(CompanyID::from_base(2))),
+                Effect::MeasurerSetInactive(PerformanceElement::ai(CompanyID::from_base(3))),
+            ]
+        );
+    }
+    let calls =
+        crate::script_instance::tests::CALLS.with(|c| c.borrow_mut().drain(..).collect::<Vec<_>>());
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].0, calls[0].1),
+        ("game_loop", host as usize),
+        "company 2's instance"
+    );
+
     // Counter 0x200 is a collection tick of company 2, but only a started, live script
-    // collects.
+    // collects; 0x300 would be company 3's.
     SPEED.set(4);
     for (started, dead, collects) in [
         (false, false, false),
@@ -258,6 +287,12 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
         crate::script_config::tests::settings_script(40, ScriptInfoKind::AI_INFO, b"Raiser", 1);
     // SAFETY: The running configuration, live until the release.
     unsafe { (*config).info = info };
+    let data = std::ptr::without_provenance_mut(0x40);
+    DELETED_DATA.set(0);
+    // SAFETY: As above; the fixture value is a handle `delete_data` counts.
+    unsafe { (*config).to_load_data = data };
+    // SAFETY: As above.
+    unsafe { (*config).delete_to_load_data = delete_data };
     raise("ai_initialize");
     CURRENT.set(7);
     assert_eq!(
@@ -270,6 +305,13 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     assert_eq!(self::info(CompanyID::from_base(4)), info);
     // SAFETY: As above.
     assert_eq!(unsafe { (*config).info }, info);
+    // SAFETY: As above.
+    assert_eq!(
+        unsafe { (*config).to_load_data },
+        data,
+        "the load data stays"
+    );
+    assert_eq!(DELETED_DATA.get(), 0);
 
     // The tick of company 4 raises: company 5's does not run.
     company(5, true);
@@ -278,7 +320,92 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     assert_eq!(take(), ["game_loop"]);
     assert_eq!(CURRENT.get(), 7);
     openttd_rust_ai_release(CompanyID::from_base(4));
+    assert_eq!(DELETED_DATA.get(), 1, "the release frees the load data");
     crate::script_config::tests::free_info_record(info);
+}
+
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+thread_local! {
+    static DELETED_DATA: Cell<u32> = const { Cell::new(0) };
+}
+/// Count the deletion of the fixture's load data.
+extern "C" fn delete_data(_: *mut crate::script_config::OpenTTDScriptData) {
+    DELETED_DATA.set(DELETED_DATA.get() + 1);
+}
+
+/// Test 4: a running AI whose script the rescan lost is stopped, its slot's settings reset,
+/// and a random AI from the registry started in its place; one whose script was found keeps
+/// running with the info relinked.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "builds the running configuration and reads the core"
+)]
+fn reset_config_restarts_a_lost_running_ai_with_a_random_pick() {
+    let _fixture = Fixture::new();
+    let saved_mode = crate::session::game_mode();
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    let lost = CompanyID::from_base(2);
+    let kept = CompanyID::from_base(3);
+    let old_host = company(2, true);
+    company(3, true);
+    let gone =
+        crate::script_config::tests::settings_script(50, ScriptInfoKind::AI_INFO, b"Gone", 1);
+    let stays =
+        crate::script_config::tests::settings_script(51, ScriptInfoKind::AI_INFO, b"Stays", 1);
+    let fresh =
+        crate::script_config::tests::settings_script(52, ScriptInfoKind::AI_INFO, b"Fresh", 1);
+    // SAFETY: The test's live records.
+    unsafe { (*fresh).use_as_random = true };
+    let registry = crate::script_config::tests::registry(ScriptInfoKind::AI_INFO, &[stays, fresh]);
+    for (c, info, name) in [
+        (lost, gone, &b"Gone"[..]),
+        (kept, std::ptr::null_mut(), b"Stays"),
+    ] {
+        let config = crate::ai_config::start(c);
+        // SAFETY: The running configuration, live until the release.
+        unsafe { (*config).name = crate::industrytype::NativeVec::from_vec(name.to_vec()) };
+        // SAFETY: As above.
+        unsafe { (*config).version = 1 };
+        // SAFETY: As above.
+        unsafe { (*config).info = info };
+        set_info(c, info);
+    }
+    crate::script_instance::tests::on_delete(Some(|| {
+        // `AI::Stop` empties the slot, then deletes the instance.
+        assert!(instance(CompanyID::from_base(2)).is_null());
+    }));
+    assert_eq!(reset_config(std::ptr::null_mut()), Ok(()));
+    crate::script_instance::tests::on_delete(None);
+    let calls =
+        crate::script_instance::tests::CALLS.with(|c| c.borrow_mut().drain(..).collect::<Vec<_>>());
+    let names: Vec<_> = calls.iter().map(|c| c.0).collect();
+    assert_eq!(
+        names,
+        [
+            "instance_delete",
+            "ai_new",
+            "ai_initialize",
+            "load_on_stack"
+        ]
+    );
+    assert_eq!(
+        calls[0].1, old_host as usize,
+        "the lost AI's instance goes first"
+    );
+    assert_eq!(info(lost), fresh, "the random pick runs in its place");
+    // SAFETY: The new running configuration.
+    assert_eq!(
+        unsafe { (*crate::ai_config::running(lost)).name.to_vec() },
+        b"Fresh"
+    );
+    assert_eq!(info(kept), stays, "the found script is relinked");
+    assert_eq!(CURRENT.get(), 0x10);
+    openttd_rust_ai_release(lost);
+    openttd_rust_ai_release(kept);
+    crate::script_config::tests::free(registry, &[stays, fresh]);
+    crate::script_config::tests::free_info_record(gone);
+    crate::session::set_game_mode(saved_mode);
 }
 
 /// Test 6: a client, and a server without an instance, save the empty data.

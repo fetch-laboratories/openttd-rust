@@ -33,4 +33,6 @@ struct OpenTTDScriptInstanceServices {
 	bool (*save_empty)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(save_empty);
 };
 extern "C" void openttd_rust_script_instance_bind(const OpenTTDScriptInstanceServices *services);
+/** The production table, which `script_instance.cpp` binds at startup. */
+const OpenTTDScriptInstanceServices &GetRustScriptInstanceServices() noexcept;
 #endif /* RUST_SCRIPT_INSTANCE_TABLE_H */

@@ -1115,6 +1115,17 @@ mod startup_tests {
     extern "C" fn company_id(_: *mut OpenTTDCompany) -> CompanyID {
         CompanyID::from_base(ID)
     }
+    /// Company 2 is valid once allocated; it is the AI.
+    extern "C" fn company_if_valid(id: CompanyID) -> *mut OpenTTDCompany {
+        if company_valid(id.base()) {
+            handle()
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+    extern "C" fn ai_company(_: *mut OpenTTDCompany) -> bool {
+        true
+    }
     extern "C" fn finances(_: *mut OpenTTDCompany) -> *mut Finances {
         FINANCES.get()
     }
@@ -1344,6 +1355,8 @@ mod startup_tests {
                 ..FLEET_GROUPS
             }),
             company,
+            company_if_valid,
+            is_ai: ai_company,
             next_company: no_company,
             index: company_id,
             finances,
@@ -1510,26 +1523,61 @@ mod startup_tests {
         "legend",
     ];
 
-    /// An AI company's startup creates the new-company events for the AIs and the Game
-    /// Script after `AI::StartNew`, which returns at once in the recording script table's
-    /// network client, and a command's AI startup then announces the company and invalidates
-    /// the script windows. The raise of `AI::StartNew` is `ai.rs`'s test.
+    /// Arm company 2's AI start: the scripts' company table is this test's, and the running
+    /// configuration has an info, so `AI::StartNew` reaches the recording instance leaves.
+    #[expect(unsafe_code, reason = "builds the running configuration")]
+    fn arm_start(s: &'static Services) -> *mut crate::script_info::Info {
+        crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = s);
+        crate::script_instance::tests::POOL_SIZE.set(15);
+        crate::script_instance::tests::take();
+        let config = crate::ai_config::start(CompanyID::from_base(ID));
+        let info = crate::script_config::tests::settings_script(
+            41,
+            crate::script_info::ScriptInfoKind::AI_INFO,
+            b"Starter",
+            1,
+        );
+        // SAFETY: The running configuration, live until the release.
+        unsafe { (*config).info = info };
+        info
+    }
+    /// Release company 2's AI and its info, and restore the scripts' default company table.
+    fn disarm_start(info: *mut crate::script_info::Info) {
+        crate::ai::openttd_rust_ai_release(CompanyID::from_base(ID));
+        crate::script_config::tests::free_info_record(info);
+        crate::script_instance::tests::take();
+        crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
+        crate::script_instance::tests::POOL_SIZE.set(0);
+    }
+
+    /// An AI company's startup runs `AI::StartNew`, whose instance leaves run before its
+    /// script-window invalidation, then creates the new-company events for the AIs and the
+    /// Game Script; a command's AI startup then announces the company and invalidates the
+    /// script windows.
     #[test]
     fn ai_startup_creates_the_events_after_the_start() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             let s = services(false, false);
+            let info = arm_start(s);
             let created = do_startup_new_company(s, std::ptr::null_mut(), true, CompanyID::Invalid);
             assert_eq!(created, Ok(handle()));
+            assert_eq!(
+                crate::script_instance::tests::take(),
+                ["ai_new", "ai_initialize", "load_on_stack"]
+            );
+            assert_eq!(CURRENT.get(), 18, "the start restores the current company");
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
-            expected.extend(["window", "event", "event"].map(str::to_owned));
+            expected.extend(["window", "classes", "event", "event"].map(str::to_owned));
             assert_eq!(traced(), expected);
             assert_eq!(
                 read_field!(FINANCES.get(), money),
                 read_field!(FINANCES.get(), current_loan)
             );
+            disarm_start(info);
 
             let s = services(false, false);
+            let info = arm_start(s);
             control(
                 s,
                 CompanyCtrlAction::CCA_NEW_AI,
@@ -1539,11 +1587,67 @@ mod startup_tests {
             control_expected.extend(STARTED.iter().map(|&e| e.to_owned()));
             control_expected.extend(
                 [
-                    "window", "event", "event", "admin", "classes", "classes", "classes", "zero",
+                    "window", "classes", "event", "event", "admin", "classes", "classes",
+                    "classes", "zero",
                 ]
                 .map(str::to_owned),
             );
             assert_eq!(traced(), control_expected);
+            disarm_start(info);
+            finish();
+        });
+    }
+
+    /// A raise in the AI's initialization leaves the new company in the pool and returns at
+    /// once: no events, and the command skips the admin announcement, the script-window
+    /// invalidations and its cost.
+    #[test]
+    fn a_raised_ai_start_keeps_the_company_and_skips_the_rest() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        colour_scope(|| {
+            let s = services(false, false);
+            let info = arm_start(s);
+            crate::script_instance::tests::raise("ai_initialize");
+            let created = do_startup_new_company(s, std::ptr::null_mut(), true, CompanyID::Invalid);
+            assert_eq!(created, Err(crate::script_instance::Raised));
+            assert_eq!(
+                crate::script_instance::tests::take(),
+                ["ai_new", "ai_initialize"]
+            );
+            assert_eq!(CURRENT.get(), 18, "the backup restores on the raise");
+            let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
+            expected.push("window".to_owned());
+            assert_eq!(traced(), expected);
+            assert!(company_valid(ID), "the company stays");
+            disarm_start(info);
+
+            let s = services(false, false);
+            let info = arm_start(s);
+            crate::script_instance::tests::raise("ai_initialize");
+            assert_eq!(
+                cmd_company_ctrl(
+                    s,
+                    &ownership(),
+                    crate::services::Cost(std::ptr::null_mut(), &COSTS),
+                    std::ptr::null_mut(),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                    CmdCompanyCtrl {
+                        cca: CompanyCtrlAction::CCA_NEW_AI,
+                        company_id: CompanyID::Invalid,
+                        reason: crate::company_type::CompanyRemoveReason::CRR_NONE,
+                        client_id: ClientID::INVALID_CLIENT_ID,
+                    },
+                ),
+                Err(crate::script_instance::Raised)
+            );
+            let mut control_expected = vec!["window".to_owned()];
+            control_expected.extend(STARTED.iter().map(|&e| e.to_owned()));
+            control_expected.push("window".to_owned());
+            assert_eq!(traced(), control_expected);
+            assert!(company_valid(ID), "the company stays");
+            disarm_start(info);
             finish();
         });
     }
@@ -2271,6 +2375,12 @@ mod evidence_tests {
         assert_eq!(read_field!(f, months_of_bankruptcy), 4);
     }
 
+    /// `AI::Stop`'s deletion of company 1's instance, with the current company it sets.
+    fn ai_stopped() {
+        assert_eq!(CURRENT.get(), 1);
+        trace("ai stop 1");
+    }
+
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
         [
@@ -2297,7 +2407,18 @@ mod evidence_tests {
             let s = services();
             AI.set([false, ai, false]);
             write_field!(finances_of(1), bankrupt_value, 12_345);
+            // The scripts read this table, so `AI::Stop` deletes company 1's instance.
+            crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = &raw const s);
+            crate::script_instance::tests::POOL_SIZE.set(3);
+            crate::script_instance::tests::on_delete(Some(ai_stopped));
+            if ai {
+                crate::ai::tests::company(1, true);
+            }
             do_acquire_company(&s, &ownership(), get(&s, 1), hostile);
+            crate::script_instance::tests::on_delete(None);
+            crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
+            crate::script_instance::tests::POOL_SIZE.set(0);
+            assert!(crate::ai::instance(CompanyID::from_base(1)).is_null());
             let (c, other) = (
                 handle(CompanyID::from_base(1)),
                 handle(CompanyID::from_base(0)),
@@ -2339,9 +2460,15 @@ mod evidence_tests {
                     0,
                 ))),
             ];
-            // An AI's `AI::Stop` returns at once in the recording script table's network
-            // client; `ai.rs` observes its body.
             expected.extend(takeover_walk());
+            if ai {
+                expected.push("ai stop 1".to_owned());
+                expected.push(window(W::InvalidateWindowClassesData(
+                    WindowClass::WC_SCRIPT_DEBUG,
+                    -1,
+                    false,
+                )));
+            }
             expected.push("close windows 1".to_owned());
             for class in [
                 WindowClass::WC_TRAINS_LIST,

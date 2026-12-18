@@ -51,6 +51,7 @@ OpenTTDByteSpan OPENTTD_RUST_CALL openttd_rust_script_error_last_string();
 void OPENTTD_RUST_CALL openttd_rust_script_log(int32_t level, const uint8_t *message, size_t size);
 OpenTTDScriptHost *OPENTTD_RUST_CALL openttd_rust_script_host_new(ScriptInstance *);
 void OPENTTD_RUST_CALL openttd_rust_script_host_free(OpenTTDScriptHost *);
+void OPENTTD_RUST_CALL openttd_rust_script_host_release_log(OpenTTDScriptHost *);
 OpenTTDScriptStep OPENTTD_RUST_CALL openttd_rust_script_loop(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
 OpenTTDScriptStep OPENTTD_RUST_CALL openttd_rust_script_callback_done(OpenTTDScriptHost *);
 void OPENTTD_RUST_CALL openttd_rust_script_suspend(OpenTTDScriptHost *, int32_t, ScriptCallback *);

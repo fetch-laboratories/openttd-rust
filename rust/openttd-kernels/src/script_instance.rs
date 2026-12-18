@@ -32,6 +32,7 @@ use crate::game_state::ServiceSlot;
 use crate::script_config::OpenTTDScriptData;
 use crate::script_host::Host;
 use crate::script_info::Info;
+use crate::services_assert::native_assert;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
 pub struct ScriptUnwind {
@@ -239,13 +240,31 @@ impl CompanyBackup {
 
     /// `Change`: change the value of the variable while it is backed up.
     pub(crate) fn change(&self, new_value: CompanyID) {
+        native_assert!(self.valid);
         (self.finance.set_current_company)(new_value.base());
+    }
+
+    /// `Revert`: revert the variable to its original value, but do not mark it restored.
+    fn revert(&self) {
+        native_assert!(self.valid);
+        (self.finance.set_current_company)(self.original_value.base());
+    }
+
+    /// `Trash`: trash the backup; the variable is no longer restored.
+    fn trash(&mut self) {
+        native_assert!(self.valid);
+        self.valid = false;
     }
 
     /// `Restore`: restore the variable.
     pub(crate) fn restore(mut self) {
-        (self.finance.set_current_company)(self.original_value.base());
-        self.valid = false;
+        self.restore_in_place();
+    }
+
+    /// `Restore` on a borrowed backup, for [`Drop`].
+    fn restore_in_place(&mut self) {
+        self.revert();
+        self.trash();
     }
 }
 
@@ -263,8 +282,7 @@ impl Drop for CompanyBackup {
                 self.location.file(),
                 self.location.line()
             );
-            (self.finance.set_current_company)(self.original_value.base());
-            self.valid = false;
+            self.restore_in_place();
         }
     }
 }
@@ -316,12 +334,9 @@ pub(crate) mod tests {
         /// `Company::GetPoolSize()` of the test's company pool.
         pub(crate) static POOL_SIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
-    /// Every company is valid: a handle `AI::StartNew`'s assertion reads and nothing
-    /// dereferences.
-    extern "C" fn valid_company(
-        _: crate::company_type::CompanyID,
-    ) -> *mut crate::company_type::OpenTTDCompany {
-        std::ptr::NonNull::dangling().as_ptr()
+    /// Every company is valid, for `AI::StartNew`'s assertion.
+    extern "C" fn valid_company(_: u8) -> bool {
+        true
     }
     extern "C" fn company_pool_size() -> usize {
         POOL_SIZE.get()
@@ -334,9 +349,9 @@ pub(crate) mod tests {
                 networking: crate::test_tables::const_true0,
                 ..crate::test_tables::FINANCE
             },
-            identity: &crate::company_identity::Services {
-                company_if_valid: valid_company,
-                ..crate::test_tables::COMPANY_IDENTITY
+            shared: &crate::services::Services {
+                company_valid: valid_company,
+                ..crate::test_tables::SHARED
             },
             network_server: crate::test_tables::const_false0,
             ..crate::test_tables::COMPANY

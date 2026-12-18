@@ -319,6 +319,21 @@ pub(crate) fn with_log_data<R>(
     (o.host.root_company, result)
 }
 
+/// The first member destruction of `ScriptStorage::~ScriptStorage`: `log_data`, declared after
+/// `event_queue`, goes before the queue releases its events.
+///
+/// # Safety
+/// `host` is live, and its owner reached by no other borrow during the call.
+#[expect(unsafe_code, reason = "the exported symbol and the host's owner")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_host_release_log(host: *mut Host) {
+    // SAFETY: The caller's contract.
+    let o = unsafe { owner(host) };
+    o.log_data = Vec::new();
+    o.host.log_data = o.log_data.as_mut_ptr();
+    o.host.log_data_size = 0;
+}
+
 /// `ScriptObject::GetLastError`: get the latest stored result of a command.
 #[expect(unsafe_code, reason = "the active instance's host")]
 pub(crate) fn get_last_error() -> ScriptErrorType {

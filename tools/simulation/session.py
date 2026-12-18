@@ -131,12 +131,8 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/session-console.cpp",
         "session",
-        # Game::GameLoop is Rust's in the candidate: its instance frame raises there.
-        wraps=(
-            ("_ZN14ScriptInstance8GameLoopEv",)
-            if link_target(build) == "openttd-rust"
-            else ("_ZN4Game8GameLoopEv",)
-        ),
+        # Game::GameLoop is Rust's in the candidate, whose probe rebinds the instance table.
+        wraps=() if link_target(build) == "openttd-rust" else ("_ZN4Game8GameLoopEv",),
     )
 
 

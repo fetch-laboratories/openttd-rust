@@ -944,8 +944,9 @@ struct ScriptDebugWindow : public Window {
 		for (CompanyID i = CompanyID::Begin(); i < MAX_COMPANIES; ++i) {
 			/* Mark dead/paused AIs by setting the background colour. */
 			bool valid = Company::IsValidAiID(i);
-			bool dead = valid && AI::GetInstance(i)->IsDead();
-			bool paused = valid && AI::GetInstance(i)->IsPaused();
+			AIInstance *instance = valid ? AI::GetInstance(i) : nullptr;
+			bool dead = valid && instance->IsDead();
+			bool paused = valid && instance->IsPaused();
 
 			NWidgetCore *button = this->GetWidget<NWidgetCore>(WID_SCRD_COMPANY_BUTTON_START + i);
 			button->SetDisabled(!valid);

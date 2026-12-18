@@ -8,7 +8,7 @@ use crate::script_instance::tests::{raise, take};
 
 /// Give the core a running instance's host.
 #[expect(unsafe_code, reason = "stores the host in the core")]
-fn running() -> *mut Host {
+pub(crate) fn running() -> *mut Host {
     let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
     // SAFETY: The module's contract, serialized by the fixture's lock.
     unsafe { (*CORE.get()).instance = host };

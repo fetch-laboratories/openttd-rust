@@ -127,6 +127,11 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 };
 [[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);
 
+const OpenTTDScriptInstanceServices &GetRustScriptInstanceServices() noexcept
+{
+	return _rust_script_instance_services;
+}
+
 bool CheckAbi_script_instance() { return AbiServicesComplete(_rust_script_instance_services); }
 
 /**
@@ -144,9 +149,11 @@ void ScriptInstance::HostDeleter::operator()(OpenTTDScriptHost *host) const
 {
 	/* ScriptStorage::~ScriptStorage is defaulted: its ScriptEventQueue releases the events
 	 * still queued in the order the platform's std::queue destructor destroys them, before
-	 * the members declared ahead of it (the command data and callback values). Move the
-	 * events into such a queue, which adds a reference to each, release the reference the
-	 * Rust queue held, let the queue go out of scope, then free the owner. */
+	 * the members declared ahead of it (the command data and callback values), and after
+	 * `log_data`, declared after it. Free the log, move the events into such a queue, which
+	 * adds a reference to each, release the reference the Rust queue held, let the queue go
+	 * out of scope, then free the owner. */
+	openttd_rust_script_host_release_log(host);
 	{
 		std::queue<ScriptObjectRef<ScriptEvent>> event_queue;
 		while (ScriptEvent *event = openttd_rust_script_event_pop(host)) {

@@ -136,7 +136,7 @@ pub extern "C" fn openttd_rust_ai_can_start_new() -> u8 {
 pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
     let l = services();
     let s = l.companies();
-    native_assert!(!(s.identity.company_if_valid)(company).is_null());
+    native_assert!((s.shared.company_valid)(company.base()));
 
     /* Clients shouldn't start AIs */
     if is_client(s) {
@@ -175,7 +175,8 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
     completed((l.ai_initialize)(unwind, host, info))?;
     // SAFETY: As above.
     let data = unsafe { (*config).to_load_data };
-    completed((l.load_on_stack)(unwind, host, data))?;
+    /* The original reads `Company::Get(company)->ai_instance` again after `Initialize`. */
+    completed((l.load_on_stack)(unwind, instance(company), data))?;
     // SAFETY: As above.
     unsafe { (*config).clear_load_data() };
 
@@ -222,8 +223,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
     let cur_company = CompanyBackup::new(s);
     let mut result = Ok(());
-    crate::company_identity::companies(s.identity, |c| {
-        let index = (s.identity.index)(c);
+    crate::company_identity::indexed_companies(s.identity, |c, index| {
         if (s.identity.is_ai)(c) {
             let mut storage = MaybeUninit::uninit();
             // SAFETY: The game loop's thread, under the game-state mutex, which also drops
@@ -367,9 +367,9 @@ pub(crate) fn kill_all() {
         return;
     }
 
-    crate::company_identity::companies(s.identity, |c| {
+    crate::company_identity::indexed_companies(s.identity, |c, index| {
         if (s.identity.is_ai)(c) {
-            stop((s.identity.index)(c));
+            stop(index);
         }
         true
     });

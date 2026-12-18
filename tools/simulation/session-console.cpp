@@ -35,6 +35,7 @@
 #include "rust/clock_native.hpp"
 #include "rust/script_core_ffi.h"
 #include "rust/script_host_ffi.h"
+#include "rust/script_instance_table.h"
 #endif
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
@@ -77,13 +78,19 @@ static void SessionThrow()
 	throw Script_FatalError("session exception fixture");
 }
 #ifdef WITH_RUST
-/* Game::GameLoop is Rust's: the script exception comes from the instance's frame under a
- * stand-in Game Script host, as a running script's raise would. */
-extern "C" void __real__ZN14ScriptInstance8GameLoopEv(void *instance);
-extern "C" void __wrap__ZN14ScriptInstance8GameLoopEv(void *instance)
+/* Game::GameLoop is Rust's: the script exception comes from the instance table's game loop
+ * frame under a stand-in Game Script host, as a running script's raise would. */
+static const OpenTTDScriptInstanceServices &SessionRaisingInstances()
 {
-	if (session_failure == 2) SessionThrow();
-	__real__ZN14ScriptInstance8GameLoopEv(instance);
+	static OpenTTDScriptInstanceServices services = [] {
+		OpenTTDScriptInstanceServices table = GetRustScriptInstanceServices();
+		table.game_loop = [](ScriptUnwind *unwind, OpenTTDScriptHost *) noexcept {
+			try { SessionThrow(); } catch (...) { *reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception(); }
+			return false;
+		};
+		return table;
+	}();
+	return services;
 }
 #else
 extern "C" void __real__ZN4Game8GameLoopEv();
@@ -114,13 +121,17 @@ static void SessionExceptions()
 		auto tick = TimerGameTick::counter;
 		bool caught = false;
 #ifdef WITH_RUST
-		OpenTTDScriptHost *host = phase == 2 ? openttd_rust_script_host_new(reinterpret_cast<ScriptInstance *>(&storage)) : nullptr;
+		OpenTTDScriptHost *host = phase == 2 ? openttd_rust_script_host_new(nullptr) : nullptr;
 		RustGameCore().instance = host;
+		if (host != nullptr) openttd_rust_script_instance_bind(&SessionRaisingInstances());
 #endif
 		try { StateGameLoop(); } catch (const Script_FatalError &) { caught = true; }
 #ifdef WITH_RUST
 		RustGameCore().instance = nullptr;
-		if (host != nullptr) openttd_rust_script_host_free(host);
+		if (host != nullptr) {
+			openttd_rust_script_instance_bind(&GetRustScriptInstanceServices());
+			openttd_rust_script_host_free(host);
+		}
 #endif
 		session_failure = 0;
 		storage.StoreValue(1, 22);
