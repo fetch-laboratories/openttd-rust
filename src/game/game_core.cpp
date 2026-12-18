@@ -171,7 +171,7 @@
 
 	Game::scanner_info->RescanDir();
 	Game::scanner_library->RescanDir();
-	ResetConfig();
+	Game::ResetConfig();
 
 	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
 	SetWindowClassesDirty(WC_SCRIPT_DEBUG);

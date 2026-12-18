@@ -297,7 +297,7 @@
 
 	AI::scanner_info->RescanDir();
 	AI::scanner_library->RescanDir();
-	ResetConfig();
+	AI::ResetConfig();
 
 	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
 	SetWindowClassesDirty(WC_SCRIPT_DEBUG);
