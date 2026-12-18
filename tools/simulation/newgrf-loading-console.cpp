@@ -340,6 +340,22 @@ static void GrfSpriteActions(const char *phase)
 		Require(result != nullptr && _water_feature[feature].grffile == GetFileByGRFID(ID("SP52")), "sprite-set-binding");
 		fmt::print(stderr, "LOADING sprite-set {} {} {} {}\n", phase, feature, result->sprite, result->num_sprites);
 	}
+	/* GetBadgeSprite over BZ52's badges, for an engine feature, another feature and the default,
+	 * with no introduction date and with one on either side of the variational Action 2's. */
+	if (GetGRFConfig(ID("BZ52")) != nullptr) {
+		static constexpr int32_t BADGE_DATE = 700000;
+		using Date = std::optional<TimerGameCalendar::Date>;
+		for (const char *label : {"sprite/a", "sprite/b", "sprite/c", "sprite/d"}) {
+			const Badge *badge = FixtureGetBadgeByLabel(label);
+			Require(badge != nullptr, "badge-sprite-badge");
+			for (GrfSpecFeature feature : {GSF_TRAINS, GSF_ROADVEHICLES, GSF_DEFAULT}) {
+				for (Date date : {Date{}, Date{TimerGameCalendar::Date{BADGE_DATE - 1}}, Date{TimerGameCalendar::Date{BADGE_DATE}}}) {
+					PalSpriteID ps = GetBadgeSprite(*badge, feature, date, 0x1234);
+					fmt::print(stderr, "LOADING badge-sprite {} {} {} {} {} {}\n", phase, label, to_underlying(feature), date.has_value() ? date->base() : -1, ps.sprite, ps.pal);
+				}
+			}
+		}
+	}
 	fmt::print(stderr, "LOADING sound {} count {}\n", phase, GetNumSounds());
 	for (const char *id : {"SA52", "SB52"}) {
 		const GRFFile *file = GetFileByGRFID(ID(id));
@@ -513,6 +529,36 @@ static void Action0Records(const char *phase)
 	for (const char *label : {"t/a", "t/b", "t/c", "t/d", "t/e"}) {
 		const Badge *badge = FixtureGetBadgeByLabel(label);
 		fmt::print(stderr, "LOADING act0 {} badge {} {} {} {}\n", phase, label, badge == nullptr ? -1 : static_cast<int>(badge->index.base()), badge == nullptr ? 0 : badge->flags.base(), badge == nullptr ? 0 : badge->features.base());
+	}
+	/* Every badge in GetBadges() order, after FinaliseBadges: label, index, class index, flags,
+	 * features, whether it has a name, and its sprite information's GRF ID and local ID; then
+	 * the class badges in class order. */
+	for (const Badge &badge : GetBadges()) {
+		fmt::print(stderr, "LOADING badge-table {} {} {} {} {} {} {} {:08X} {}\n", phase, FixtureBadgeLabel(badge), badge.index.base(), badge.class_index.base(), badge.flags.base(), badge.features.base(), badge.name != STR_NULL, badge.grf_prop.grfid, badge.grf_prop.local_id);
+	}
+	std::string classes;
+	for (BadgeID index : GetClassBadges()) classes += fmt::format(" {}", index.base());
+	fmt::print(stderr, "LOADING badge-classes {}{}\n", phase, classes);
+	/* FinaliseBadges over the bindings files: the badges of each C++ spec of BD52, which has
+	 * a file badge, and of BN52, which has none; then BD52's file badge. */
+	if (GetGRFConfig(ID("BD52")) != nullptr) {
+		for (const char *id : {"BD52", "BN52"}) {
+			const GRFFile *file = GetFileByGRFID(ID(id));
+			Require(file != nullptr, "badge-spec-file");
+			auto print = [&](const char *kind, const auto &specs) {
+				for (size_t i = 0; i < std::size(specs); i++) {
+					if (specs[i] != nullptr) fmt::print(stderr, "LOADING badge-spec {} {} {} {}{}\n", phase, id, kind, i, BadgeIDs(specs[i]->badges));
+				}
+			};
+			print("station", file->stations);
+			print("object", file->objectspec);
+			print("airport", file->airportspec);
+			print("airtile", file->airtspec);
+			print("roadstop", file->roadstops);
+		}
+		const Badge *file_badge = FixtureGetBadgeByLabel("newgrf/42443532");
+		Require(file_badge != nullptr, "badge-file");
+		fmt::print(stderr, "LOADING badge-file {} {} {}\n", phase, file_badge->index.base(), file_badge->features.base());
 	}
 	/* A file that defines no object leaves its multiplier of an object price to every file. */
 	fmt::print(stderr, "LOADING act0 {} price {}\n", phase, static_cast<int64_t>(_price[static_cast<Price>(PR_END - 1)]));
