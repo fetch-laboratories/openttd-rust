@@ -405,6 +405,8 @@ fn parameter_values_and_defaults() {
 #[test]
 #[expect(unsafe_code, reason = "the text export over the test's live wrapper")]
 fn clone_shares_texts_and_copies_the_rest() {
+    // The text selector reads the process-wide current language.
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut c = config(1, 1, 3);
     c.flags.set(GRFConfigFlag::Copy);
     c.flags.set(GRFConfigFlag::Static);
@@ -445,7 +447,8 @@ fn clone_shares_texts_and_copies_the_rest() {
     assert_eq!(text_of(&copy.name), Some(b"renamed".to_vec()));
 }
 
-/// A wrapper's selected text, copied out of the shared list before anything adds to it.
+/// A wrapper's selected text, copied out of the shared list before anything adds to it. The
+/// selector reads the current language, so the caller holds `GLOBAL_LOCK`.
 #[expect(unsafe_code, reason = "the selected text's raw span, read at once")]
 fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
     // SAFETY: The span names the list's live text, and nothing adds to the list before the

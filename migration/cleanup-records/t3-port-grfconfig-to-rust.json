@@ -969,7 +969,7 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/newgrf_config/tests.rs | fn clone_shares_texts_and_copies_the_rest | expect unsafe_code",
   "operation": "newgrf_config::tests::clone_shares_texts_and_copies_the_rest",
-  "source_contract": "The test owns the records it passes, and the test lock serializes the process-wide lists",
+  "source_contract": "The test owns the records it passes, and the test lock serializes the process-wide lists and the current language the text selector reads",
   "reason": "#1192 PR 4: a test reaches the Rust config records and the process-wide lists through raw pointers, as the production bodies do.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when the config lists are held by a Rust owner whose handles borrow configs by type rather than by raw pointer."
@@ -1005,7 +1005,7 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/newgrf_config/tests.rs | fn text_of | expect unsafe_code",
   "operation": "newgrf_config::tests::text_of",
-  "source_contract": "The test owns the records it passes, and the test lock serializes the process-wide lists",
+  "source_contract": "The test owns the records it passes, and the test lock serializes the process-wide lists and the current language the text selector reads",
   "reason": "#1192 PR 4's clone test copies a wrapper's selected text out of its raw span, as the exports' callers do.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when the config lists are held by a Rust owner whose handles borrow configs by type rather than by raw pointer."

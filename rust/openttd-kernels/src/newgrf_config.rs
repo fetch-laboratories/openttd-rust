@@ -479,8 +479,8 @@ impl GRFConfig {
     }
 
     /// `GetName`: get the name of this grf. In case the name isn't known the filename is
-    /// returned. A raw span, as the original's `const char *`: live until the name's shared
-    /// list or the filename next changes.
+    /// returned. A raw span, as the original's `std::string`'s view: live until the name's
+    /// shared list or the filename next changes, or their storage is destroyed.
     #[must_use]
     pub(crate) fn get_name(&self) -> ByteSpan {
         match get_grf_string_from_grf_text_wrapper(&self.name) {

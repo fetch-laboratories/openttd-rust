@@ -242,7 +242,8 @@ pub(crate) fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[
 
 /// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list.
 /// Any holder of the shared list can add to it, so the text is a raw span, as the original's
-/// `const char *`: live until a text is next added to the list, which its reader ensures.
+/// `std::optional<std::string_view>`: live until a text is next added to the list or the
+/// list is destroyed, which its reader ensures.
 #[expect(
     unsafe_code,
     reason = "a wrapper's live shared list (the module's contract)"
