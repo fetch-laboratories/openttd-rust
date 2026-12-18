@@ -1140,7 +1140,7 @@
    "generated/abi-layout-script.inc": 1,
    "generated/abi-layout-script_core.inc": 3,
    "generated/abi-layout-script_instance.inc": 1,
-   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 19,
+   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 17,
    "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
   },
   "reason": "Generated layout checks and service visitors of the new script_core records and the instance table, and the scanner table's new leaves (#1194's PR 3 plan, Decisions 1, 2 and 4).",
@@ -1152,7 +1152,7 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/migration/aircraft-range.cpp": 5,
+   "tools/migration/aircraft-range.cpp": 9,
    "tools/simulation/session-console.cpp": 20
   },
   "reason": "The aircraft range probe binds the new event leaves, and a network-client company table that the instance table reaches through the scanner, shared, command-post and command tables (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
