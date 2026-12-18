@@ -70,7 +70,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	std::array<TileIndex, 4> parts{tile, tile + TileDiffXY(0, 1), tile + TileDiffXY(1, 0), tile + TileDiffXY(1, 1)};
 	std::array<HouseID, 4> old_ids;
 	std::array<EntityIDMapping, 4> old_mappings;
-	GRFFile grf, foreign; grf.grfid = 0x40912345; grf.grf_version = 8; foreign.grfid = 0x40954321; foreign.grf_version = 7;
+	FixtureGRFFile grf, foreign; grf.grfid = 0x40912345; grf.grf_version = 8; foreign.grfid = 0x40954321; foreign.grf_version = 7;
 	const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
 	require(IsValidCargoType(cargo)); FixtureAssign(grf.cargo_list, {CT_PASSENGERS});
 	reset_classes();
