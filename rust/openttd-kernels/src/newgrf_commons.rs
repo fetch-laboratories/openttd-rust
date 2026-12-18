@@ -269,7 +269,11 @@ mod convert_tests {
         static REPORTS: RefCell<Vec<(u32, u16, u16)>> = const { RefCell::new(Vec::new()) };
     }
     extern "C" fn record(grfid: u32, cbid: CallbackID, cb_res: u16) {
-        REPORTS.with(|reports| reports.borrow_mut().push((grfid, cbid.to_underlying(), cb_res)));
+        REPORTS.with(|reports| {
+            reports
+                .borrow_mut()
+                .push((grfid, cbid.to_underlying(), cb_res));
+        });
     }
 
     /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and

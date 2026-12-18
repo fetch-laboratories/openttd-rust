@@ -44,8 +44,8 @@ use crate::direction_func::{
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
 use crate::history_type::{HISTORY_RECORDS, LAST_MONTH};
 use crate::house::{
-    BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseSpec, HouseZone,
-    HouseZones, INVALID_HOUSE_ID, NUM_HOUSE_ZONES, NUM_HOUSES, TOWN_HOUSE_COMPLETED,
+    BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseSpec, HouseZone, HouseZones,
+    INVALID_HOUSE_ID, NUM_HOUSE_ZONES, NUM_HOUSES, TOWN_HOUSE_COMPLETED,
 };
 use crate::house_type::{HouseClassID, HouseID};
 use crate::landscape_type::LandscapeType;
@@ -2992,11 +2992,8 @@ impl Engine<'_> {
                 /* 1x1 house checks are already done */
             }
             let random_bits = self.services.random() as u8;
-            if unsafe { (*hs).callback_mask }
-                .test(HouseCallbackMask::AllowConstruction)
-                && !unsafe {
-                    resolver::allow_construction(t, tile, house, random_bits)
-                }
+            if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AllowConstruction)
+                && !unsafe { resolver::allow_construction(t, tile, house, random_bits) }
             {
                 continue;
             }
@@ -4842,8 +4839,9 @@ mod protocol_tests {
     /// Install the fixture's specs again after a change of its house fields.
     fn sync_specs() {
         SPECS.with(|specs| {
-            if let Some(specs) = specs.borrow().as_ref() {
-                specs.replace(fixture_specs());
+            let mut specs = specs.borrow_mut();
+            if specs.take().is_some() {
+                *specs = Some(crate::house::fixture::Specs::install(fixture_specs()));
             }
         });
     }

@@ -393,7 +393,10 @@ pub(crate) mod fixture {
         saved: Option<(NativeVec<HouseSpec>, HouseSpec)>,
         _lock: MutexGuard<'static, ()>,
     }
-    #[expect(unsafe_code, reason = "swaps the process-wide statics under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "swaps the process-wide statics under the fixture's lock"
+    )]
     impl Specs {
         /// Install `specs` as `_house_specs`, with `HouseSpec{}` as the empty spec.
         pub(crate) fn install(specs: Vec<HouseSpec>) -> Self {
@@ -410,13 +413,11 @@ pub(crate) mod fixture {
                 _lock: lock,
             }
         }
-        /// Replace the installed specs with `specs`.
-        pub(crate) fn replace(&self, specs: Vec<HouseSpec>) {
-            // SAFETY: As in `install`; no reference into the vector is live.
-            unsafe { *SPECS.get() = NativeVec::from_vec(specs) };
-        }
     }
-    #[expect(unsafe_code, reason = "restores the process-wide statics under the fixture's lock")]
+    #[expect(
+        unsafe_code,
+        reason = "restores the process-wide statics under the fixture's lock"
+    )]
     impl Drop for Specs {
         fn drop(&mut self) {
             if let Some((specs, empty)) = self.saved.take() {
@@ -496,7 +497,10 @@ mod tests {
         assert_eq!(empty.max_year.base(), 0);
         assert_eq!((empty.population, empty.removal_cost), (0, 0));
         assert_eq!(empty.building_name.base(), 0);
-        assert_eq!((empty.remove_rating_decrease, empty.mail_generation), (0, 0));
+        assert_eq!(
+            (empty.remove_rating_decrease, empty.mail_generation),
+            (0, 0)
+        );
         assert_eq!(empty.cargo_acceptance, [0; 16]);
         assert!(empty.accepts_cargo.iter().all(|cargo| cargo.base() == 0));
         assert_eq!(empty.building_flags.base(), 0);
@@ -512,9 +516,20 @@ mod tests {
             (0, 0, 0, 0)
         );
         assert!(empty.grf_prop.grffile.is_null());
-        assert!(empty.grf_prop.spritegroups.iter().all(|group| group.is_null()));
+        assert!(
+            empty
+                .grf_prop
+                .spritegroups
+                .iter()
+                .all(|group| group.is_null())
+        );
         assert_eq!(empty.callback_mask.base(), 0);
-        assert!(empty.random_colour.iter().all(|colour| colour.to_underlying() == 0));
+        assert!(
+            empty
+                .random_colour
+                .iter()
+                .all(|colour| colour.to_underlying() == 0)
+        );
         assert_eq!(empty.probability, 0);
         assert_eq!(empty.extra_flags.base(), 0);
         assert_eq!(empty.class_id, 0);
@@ -529,7 +544,12 @@ mod tests {
         assert_eq!((empty.processing_time, empty.minimum_life), (0, 0));
         assert_eq!(empty.watched_cargoes.base(), 0);
         assert!(empty.badges.is_empty());
-        assert!(empty.accepts_cargo_label.iter().all(|label| label.base() == 0));
+        assert!(
+            empty
+                .accepts_cargo_label
+                .iter()
+                .all(|label| label.base() == 0)
+        );
     }
 
     #[test]

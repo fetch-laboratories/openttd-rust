@@ -157,10 +157,8 @@ pub(crate) fn town_house_change_info(
                     // SAFETY: An original house, in the canonical vector, copied before any
                     // other access.
                     let housespec = unsafe {
-                        grffile.housespec_make_unique(
-                            id as usize,
-                            HouseSpec::get(u16::from(subs_id)),
-                        )
+                        grffile
+                            .housespec_make_unique(id as usize, HouseSpec::get(u16::from(subs_id)))
                     };
                     // SAFETY: The new box, which only this body reaches.
                     let housespec = unsafe { &mut *housespec };
@@ -229,7 +227,10 @@ pub(crate) fn town_house_change_info(
             0x0c => unsafe { (*housespec).mail_generation = reader.read_byte()? },
             // Passenger acceptance
             // Mail acceptance
-            #[expect(clippy::cast_sign_loss, reason = "cargo_acceptance[prop - 0x0D] of 0x0D or 0x0E")]
+            #[expect(
+                clippy::cast_sign_loss,
+                reason = "cargo_acceptance[prop - 0x0D] of 0x0D or 0x0E"
+            )]
             0x0d | 0x0e => unsafe {
                 (*housespec).cargo_acceptance[(prop - 0x0d) as usize] = reader.read_byte()?;
             },
@@ -260,14 +261,7 @@ pub(crate) fn town_house_change_info(
                     (*housespec).accepts_cargo[2] = cargo_type;
                     (*housespec).accepts_cargo_label[2] = CargoLabel::CT_INVALID;
                     // but we do need positive value here
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "cargo_acceptance[2] = abs(goods) of the int8_t, 128 for -128"
-                    )]
-                    {
-                        (*housespec).cargo_acceptance[2] = i32::from(goods).abs() as u8;
-                    }
+                    (*housespec).cargo_acceptance[2] = goods.unsigned_abs();
                 }
             }
             // Local authority rating decrease on removal.
@@ -290,7 +284,10 @@ pub(crate) fn town_house_change_info(
             0x14 => {
                 let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
-                #[expect(clippy::cast_possible_truncation, reason = "HouseCallbackMasks{mask} of the uint16_t mask")]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "HouseCallbackMasks{mask} of the uint16_t mask"
+                )]
                 unsafe {
                     (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
                 }
@@ -309,7 +306,10 @@ pub(crate) fn town_house_change_info(
                     continue;
                 }
                 // SAFETY: The process-wide manager; no reference to it is live.
-                #[expect(clippy::cast_possible_truncation, reason = "_house_mngr.Add(id, ...) of the uint id")]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "_house_mngr.Add(id, ...) of the uint id"
+                )]
                 unsafe {
                     (*override_manager::house_mngr()).add(
                         id as HouseID,
@@ -323,7 +323,10 @@ pub(crate) fn town_house_change_info(
             // Four random colours to use.
             0x17 => {
                 for j in 0..4 {
-                    #[expect(clippy::cast_possible_truncation, reason = "static_cast<Colours>(GB(buf.ReadByte(), 0, 4))")]
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "static_cast<Colours>(GB(buf.ReadByte(), 0, 4))"
+                    )]
                     let colour =
                         Colours::from_underlying(gb(u32::from(reader.read_byte()?), 0, 4) as u8);
                     unsafe { (*housespec).random_colour[j] = colour };
@@ -338,7 +341,10 @@ pub(crate) fn town_house_change_info(
             // Animation frames.
             0x1a => {
                 let info = reader.read_byte()?;
-                #[expect(clippy::cast_possible_truncation, reason = "animation.frames = GB(info, 0, 7)")]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "animation.frames = GB(info, 0, 7)"
+                )]
                 unsafe {
                     (*housespec).animation.frames = gb(u32::from(info), 0, 7) as u8;
                     (*housespec).animation.status = if has_bit(info, 7) {
@@ -370,7 +376,10 @@ pub(crate) fn town_house_change_info(
             0x1d => {
                 let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
-                #[expect(clippy::cast_possible_truncation, reason = "HouseCallbackMasks{mask} of the uint16_t mask")]
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "HouseCallbackMasks{mask} of the uint16_t mask"
+                )]
                 unsafe {
                     (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
                 }
@@ -384,7 +393,10 @@ pub(crate) fn town_house_change_info(
                 }
                 for j in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
                     // Get the cargo number from the 'list'.
-                    #[expect(clippy::cast_possible_truncation, reason = "uint8_t cargo_part = GB(cargotypes, 8 * j, 8)")]
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "uint8_t cargo_part = GB(cargotypes, 8 * j, 8)"
+                    )]
                     let cargo_part = gb(cargotypes, 8 * j, 8) as u8;
                     let cargo = get_cargo_translation(cargo_part, grffile, false);
                     let j = usize::from(j);
@@ -484,12 +496,11 @@ pub(crate) fn town_house_change_info(
 
 /// `IsHouseSpecValid`: check whether the house spec `hs` is valid, disabling it when not;
 /// `next1` to `next3` are the specs that follow it, or null.
-#[expect(unsafe_code, reason = "reads and disables specs in place under the module's contract")]
-fn is_house_spec_valid(
-    hs: *mut HouseSpec,
-    next: [*const HouseSpec; 3],
-    filename: &[u8],
-) -> bool {
+#[expect(
+    unsafe_code,
+    reason = "reads and disables specs in place under the module's contract"
+)]
+fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename: &[u8]) -> bool {
     // SAFETY (every block of this function): `hs` and each non-null `next` name live specs,
     // read or written one field at a time.
     let [next1, next2, next3] = next;
@@ -577,7 +588,10 @@ fn is_house_spec_valid(
 /// `EnsureEarlyHouse`: make sure there is at least one house available in the year 0 for
 /// the given climate / housezone combination; `bitmask` has exactly one climate bit and one
 /// housezone bit set.
-#[expect(unsafe_code, reason = "reads and writes the canonical specs under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "reads and writes the canonical specs under the module's contract"
+)]
 fn ensure_early_house(bitmask: HouseZones) {
     // SAFETY: Serialized storage; the loops make no call that can reach it.
     let specs = unsafe { crate::house::house_specs() };
@@ -610,7 +624,10 @@ fn ensure_early_house(bitmask: HouseZones) {
 }
 
 /// `ResetHouses`: reset and initialise house specs.
-#[expect(unsafe_code, reason = "fills the canonical specs from the native default table")]
+#[expect(
+    unsafe_code,
+    reason = "fills the canonical specs from the native default table"
+)]
 pub fn reset(s: &Services) {
     // SAFETY: Serialized storage; the borrow ends before the class reset.
     let specs = unsafe { crate::house::house_specs() };
@@ -638,8 +655,13 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
     let manager = override_manager::house_mngr();
     // SAFETY: `hs` is the file's live box; the manager is process-wide, and no reference to
     // either is live.
-    let (local_id, grfid, subst_id) =
-        unsafe { ((*hs).grf_prop.local_id, (*hs).grf_prop.grfid, (*hs).grf_prop.subst_id) };
+    let (local_id, grfid, subst_id) = unsafe {
+        (
+            (*hs).grf_prop.local_id,
+            (*hs).grf_prop.grfid,
+            (*hs).grf_prop.subst_id,
+        )
+    };
     let house_id =
         unsafe { override_manager::house_add_entity_id(manager, local_id, grfid, subst_id) };
     if house_id == unsafe { (*manager).invalid_id() } {
@@ -680,7 +702,10 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
 /// at any time in the GRF file, so we can only add a house spec to the house array after the
 /// file has finished loading. We also need to check the dates, due to the `TTDPatch`
 /// behaviour described below that we need to emulate.
-#[expect(unsafe_code, reason = "validates and completes the specs under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "validates and completes the specs under the module's contract"
+)]
 pub fn finalise(s: &Services) {
     // If there are no houses with start dates before 1930, then all houses with start dates
     // of 1930 have them reset to 0. This is in order to be compatible with TTDPatch, where
@@ -719,9 +744,15 @@ pub fn finalise(s: &Services) {
     let mut i = 0;
     // SAFETY: Serialized storage, read once per pass.
     while i < unsafe { crate::house::house_specs() }.len() {
-        #[expect(clippy::cast_possible_truncation, reason = "HouseSpec::Get(i) of the size_t i, below NUM_HOUSES")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "HouseSpec::Get(i) of the size_t i, below NUM_HOUSES"
+        )]
         let hs = HouseSpec::get(i as HouseID);
-        #[expect(clippy::cast_possible_truncation, reason = "HouseSpec::Get(i + offset) below NUM_HOUSES")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "HouseSpec::Get(i + offset) below NUM_HOUSES"
+        )]
         let next = [1, 2, 3].map(|offset| -> *const HouseSpec {
             if i + offset < usize::from(NUM_HOUSES) {
                 HouseSpec::get((i + offset) as HouseID)
@@ -756,10 +787,13 @@ pub fn finalise(s: &Services) {
         }
         i += 1;
     }
-    let climate_mask = crate::house::get_climate_mask_for_landscape(s.shared().settings().landscape());
+    let climate_mask =
+        crate::house::get_climate_mask_for_landscape(s.shared().settings().landscape());
     for climate in climate_mask.iter() {
         for zone in HouseZones::HZ_ZONE_ALL.iter() {
-            ensure_early_house(HouseZones::from_element(climate).with(HouseZones::from_element(zone)));
+            ensure_early_house(
+                HouseZones::from_element(climate).with(HouseZones::from_element(zone)),
+            );
         }
     }
 }

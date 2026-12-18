@@ -612,11 +612,12 @@ pub(crate) unsafe fn house_get_variable(
             0x45 => u32::from(crate::genworld::generating()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
-            0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }.get_badge_variable_result(
-                s.shared(),
-                unsafe { s.resolver_grffile_of(ro) },
-                parameter,
-            ),
+            0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }
+                .get_badge_variable_result(
+                    s.shared(),
+                    unsafe { s.resolver_grffile_of(ro) },
+                    parameter,
+                ),
             _ => {
                 debug!(grf, 1, "Unhandled house variable 0x{:X}", variable);
                 unsafe { *available = false };
@@ -755,13 +756,16 @@ pub(crate) unsafe fn house_get_variable(
             let hs = unsafe { &*HouseSpec::get(nearby_house_id) };
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
-            let same_file = if hs.grf_prop.grffile == grffile.cast() { 1 } else { 2 };
+            let same_file = if hs.grf_prop.grffile == grffile.cast() {
+                1
+            } else {
+                2
+            };
             // Information about the grf local classid if the house has a class.
             let houseclass = if hs.class_id == HOUSE_NO_CLASS {
                 0
             } else {
-                let local_class =
-                    unsafe { (&*CLASSES.get())[usize::from(hs.class_id)].class_id };
+                let local_class = unsafe { (&*CLASSES.get())[usize::from(hs.class_id)].class_id };
                 same_file << 8 | u32::from(local_class)
             };
             // Old house type or grf-local houseid.
@@ -789,11 +793,8 @@ pub(crate) unsafe fn house_get_variable(
                 unsafe { (*crate::override_manager::house_mngr()).get_grfid(house) }
             }
         }
-        0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }.get_badge_variable_result(
-            s.shared(),
-            unsafe { s.resolver_grffile_of(ro) },
-            parameter,
-        ),
+        0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }
+            .get_badge_variable_result(s.shared(), unsafe { s.resolver_grffile_of(ro) }, parameter),
         _ => {
             debug!(grf, 1, "Unhandled house variable 0x{:X}", variable);
             unsafe { *available = false };

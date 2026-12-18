@@ -21,10 +21,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
-use crate::house::{
-    BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec,
-    NEW_HOUSE_OFFSET,
-};
+use crate::house::{BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
 use crate::map_func::Map;
@@ -210,7 +207,9 @@ impl<'a> House<'a> {
     fn house_grffile(&self, house: HouseID) -> crate::newgrf::GRFFileRef<'_> {
         // SAFETY: A spec's file is live until the loader's next reset, and a house whose
         // callback answered has one; one field-sized load of the spec.
-        unsafe { crate::newgrf::GRFFileRef::of(self.s, (*HouseSpec::get(house)).grf_prop.grffile.cast()) }
+        unsafe {
+            crate::newgrf::GRFFileRef::of(self.s, (*HouseSpec::get(house)).grf_prop.grffile.cast())
+        }
     }
 }
 fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
@@ -231,13 +230,15 @@ pub(super) fn building_flags(house: HouseID) -> BuildingFlags {
     // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
     unsafe { (*HouseSpec::get(house)).building_flags }
 }
+/// `HouseSpec::Get(house)->callback_mask`.
+fn callback_mask(house: HouseID) -> HouseCallbackMasks {
+    // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+    unsafe { (*HouseSpec::get(house)).callback_mask }
+}
 /// Determines if a given `HouseID` is part of a multitile house (`GetHouseNorthPart`).
 /// The given ID is set to the ID of the north tile and the `TileIndexDiff` to the north
 /// tile is returned. Shared by lifecycle and resolver queries.
-pub(super) fn get_house_north_part(
-    house: &mut HouseID,
-    map: Map,
-) -> TileIndexDiff {
+pub(super) fn get_house_north_part(house: &mut HouseID, map: Map) -> TileIndexDiff {
     // House id 0,1,2 MUST be single tile houses, or this code breaks.
     if *house >= 3 {
         let previous_flags = building_flags(*house - 1);
@@ -280,14 +281,6 @@ impl<'a> House<'a> {
         // SAFETY: Static table referenced by the static house table.
         unsafe { &*self.h.authority }
     }
-    fn building_flags(&self, house: HouseID) -> BuildingFlags {
-        building_flags(house)
-    }
-    /// `HouseSpec::Get(house)->callback_mask`.
-    fn callback_mask(&self, house: HouseID) -> HouseCallbackMasks {
-        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-        unsafe { (*HouseSpec::get(house)).callback_mask }
-    }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
         self.world()
@@ -316,10 +309,7 @@ impl<'a> House<'a> {
         house: HouseID,
         first_call: bool,
     ) {
-        if self
-            .callback_mask(house)
-            .test(HouseCallbackMask::AnimationTriggerConstructionStageChanged)
-        {
+        if callback_mask(house).test(HouseCallbackMask::AnimationTriggerConstructionStageChanged) {
             let random = self.s.random();
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
@@ -345,10 +335,7 @@ impl<'a> House<'a> {
         {
             return true;
         }
-        if self
-            .callback_mask(house)
-            .test(HouseCallbackMask::DenyDestruction)
-        {
+        if callback_mask(house).test(HouseCallbackMask::DenyDestruction) {
             let callback = CallbackID::CBID_HOUSE_DENY_DESTRUCTION;
             // SAFETY: The entry resolved the live town; no owner borrow spans resolution.
             let callback_res = unsafe {
@@ -410,7 +397,7 @@ impl<'a> House<'a> {
     fn clear_town_house(&self, town: TownRef, tile: TileIndex, mut house: HouseID) {
         // The northernmost tile of the house is the main house.
         let tile = tile + self.get_house_north_part(&mut house);
-        let flags = self.building_flags(house);
+        let flags = building_flags(house);
         // Remove population from the town if the house is finished.
         if (self.h.completed)(tile.base()) {
             // SAFETY: Live owner; presentation callbacks run after the write.
@@ -653,7 +640,7 @@ impl<'a> House<'a> {
     }
     /// `AdvanceHouseConstruction`: increase the construction stage of a house.
     fn advance_house_construction(&self, town: TownRef, tile: TileIndex, house: HouseID) {
-        let flags = self.building_flags(house);
+        let flags = building_flags(house);
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE) {
             self.advance_single_house_construction(town, self.tile_add_xy(tile, 0, 0));
         }
@@ -842,16 +829,36 @@ impl<'a> House<'a> {
             match TownCargoGenMode::from_underlying((self.h.cargogen_mode)()) {
                 TownCargoGenMode::TCGM_ORIGINAL => {
                     // Original (quadratic) cargo generation algorithm.
-                    self.town_generate_cargo_original(t, pax, unsafe { (*hs).population }, &stations);
-                    self.town_generate_cargo_original(t, mail, unsafe { (*hs).mail_generation }, &stations);
+                    self.town_generate_cargo_original(
+                        t,
+                        pax,
+                        unsafe { (*hs).population },
+                        &stations,
+                    );
+                    self.town_generate_cargo_original(
+                        t,
+                        mail,
+                        unsafe { (*hs).mail_generation },
+                        &stations,
+                    );
                 }
                 TownCargoGenMode::TCGM_BITCOUNT => {
                     // Binomial distribution per tick, by a series of coin flips.
                     // Reduce generation rate to a 1/4, using tile bits to spread out distribution.
                     // As tick counter is incremented by 256 between each call, we ignore the lower 8 bits.
                     if gb((self.s.tick_counter)() as u32, 8, 2) == gb(tile.base(), 0, 2) {
-                        self.town_generate_cargo_binomial(t, pax, unsafe { (*hs).population }, &stations);
-                        self.town_generate_cargo_binomial(t, mail, unsafe { (*hs).mail_generation }, &stations);
+                        self.town_generate_cargo_binomial(
+                            t,
+                            pax,
+                            unsafe { (*hs).population },
+                            &stations,
+                        );
+                        self.town_generate_cargo_binomial(
+                            t,
+                            mail,
+                            unsafe { (*hs).mail_generation },
+                            &stations,
+                        );
                     }
                 }
                 _ => crate::services_assert::not_reached(),
@@ -941,7 +948,7 @@ impl<'a> House<'a> {
         // Not exactly sure when this happens, but probably when a house changes.
         // Before this was just a return...so it'd leak animated tiles..
         // That bug seems to have been here since day 1??
-        if !self.building_flags(house).test(BuildingFlag::IsAnimated) {
+        if !building_flags(house).test(BuildingFlag::IsAnimated) {
             crate::animated_tile::delete_animated_tile(tile, false);
             return;
         }
@@ -1058,11 +1065,7 @@ impl<'a> House<'a> {
          * account for this, as other structures should
          * draw the wall of the foundation in this case.
          */
-        if hid >= NEW_HOUSE_OFFSET
-            && self
-                .callback_mask(hid)
-                .test(HouseCallbackMask::DrawFoundations)
-        {
+        if hid >= NEW_HOUSE_OFFSET && callback_mask(hid).test(HouseCallbackMask::DrawFoundations) {
             let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
             let town = (self.h.town)(tile.base());
             // SAFETY: Live town; no owner borrow spans the callback.
@@ -1096,14 +1099,14 @@ impl<'a> House<'a> {
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);
             // Here we differ from TTDP by checking BuildingFlag::NotSloped.
-            if !self.building_flags(house).test(BuildingFlag::NotSloped)
+            if !building_flags(house).test(BuildingFlag::NotSloped)
                 && !is_steep_slope(tileh_new)
                 && self.world().tile_max_z(tile) == z_new + get_slope_max_z(tileh_new)
             {
                 let mut allow_terraform = true;
                 // Call the autosloping callback per tile, not for the whole building at once.
                 let house = self.world().get_house_type(tile);
-                if self.callback_mask(house).test(HouseCallbackMask::Autoslope) {
+                if callback_mask(house).test(HouseCallbackMask::Autoslope) {
                     let callback = CallbackID::CBID_HOUSE_AUTOSLOPE;
                     let town = (self.h.town)(tile.base());
                     // If the callback fails, allow autoslope.
@@ -1165,7 +1168,7 @@ impl<'a> House<'a> {
             return;
         }
         let maxz = self.world().tile_max_z(tile);
-        let building_flags = self.building_flags(house);
+        let building_flags = building_flags(house);
         let map = self.map();
         // Check each tile of a multi-tile house.
         let mut ta = crate::tilearea::TileArea::new(tile, 1, 1);
@@ -1286,7 +1289,7 @@ impl<'a> House<'a> {
         always_accepted: &mut CargoTypes,
     ) {
         let hs = HouseSpec::get(house);
-        let callback_mask = self.callback_mask(house);
+        let callback_mask = callback_mask(house);
         let not_yet_constructed = tile == TileIndex::INVALID_TILE;
         // Set the initial accepted cargo types.
         // SAFETY: The spec storage's contract (`house.rs`); a copy of the field.
@@ -1405,8 +1408,12 @@ impl<'a> House<'a> {
             }
         } else {
             for (tpe, rate) in [
-                (TownProductionEffect::TPE_PASSENGERS, unsafe { (*hs).population }),
-                (TownProductionEffect::TPE_MAIL, unsafe { (*hs).mail_generation }),
+                (TownProductionEffect::TPE_PASSENGERS, unsafe {
+                    (*hs).population
+                }),
+                (TownProductionEffect::TPE_MAIL, unsafe {
+                    (*hs).mail_generation
+                }),
             ] {
                 if rate == 0 {
                     continue;
@@ -1440,7 +1447,7 @@ impl<'a> House<'a> {
         let map = self.map();
         // Do the callback, start at northern tile.
         let north = tile + self.get_house_north_part(&mut id);
-        let flags = self.building_flags(id);
+        let flags = building_flags(id);
         let town = (self.h.town)(tile.base());
         // `DoTriggerHouseAnimation_WatchedCargoAccepted`: run the callback for a single
         // house tile, with `TileIndexToTileIndexDiffC(origin, tile)`.
@@ -1572,7 +1579,7 @@ impl<'a> House<'a> {
             let north_tile = t + self.get_house_north_part(&mut house_type);
             let id = u32::from(house_type);
             if t == north_tile {
-                let flags = self.building_flags(house_type);
+                let flags = building_flags(house_type);
                 let mut valid_house = true;
                 if flags.test(BuildingFlag::Size2x1) {
                     valid_house &= self.is_house_part(self.tile_diff_xy(t, 1, 0), id + 1);
