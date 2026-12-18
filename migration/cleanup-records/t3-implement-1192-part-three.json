@@ -309,7 +309,7 @@
     "site": "rust/openttd-kernels/src/newgrf.rs | impl<'a> GRFFileRef<'a> | expect unsafe_code",
     "operation": "newgrf::",
     "source_contract": "Every access holds the game-state mutex, a file is live until the loader's next reset, and C++ reads the records in place",
-    "reason": "#1192 PR 3: `GRFFile`, `_grf_files`, `_loaded_newgrf_features`, `_misc_grf_features` and `_water_feature` are Rust records and statics that C++ still reads in place, so the body loads, stores or borrows a member by field-sized access that ends with its statement, and no borrow crosses a call.",
+    "reason": "#1192 PR 3: `GRFFile` is a Rust record that C++ still reads in place, so each method loads, stores or borrows one member in place and no borrow crosses a call. `language_map_entry` holds its borrow of `language_map` through the lookup, a possible value-initialising insertion and the entry's address projection; each setter then stores one field or pushes to one vector through that address.",
     "retiring_owner": "#669",
     "retirement_condition": "Retires when no C++ reads these records in place and a Rust owner hands out borrows checked by type."
   },
