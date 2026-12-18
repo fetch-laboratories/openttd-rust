@@ -7,8 +7,8 @@ struct GRFFile;
 struct OpenTTDHouseResolverServices;
 /** Rust owns the specs; the original table stays native. Calls hold the game-state mutex. */
 struct OpenTTDHouseDefinitionServices {
-	const OpenTTDHouseResolverServices *resolver;
 	const HouseSpec *origin;
+	const OpenTTDHouseResolverServices *resolver;
 };
 const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept;
 extern "C" uint8_t openttd_rust_house_file_badge(const OpenTTDHouseDefinitionServices *, const GRFFile *, uint32_t);

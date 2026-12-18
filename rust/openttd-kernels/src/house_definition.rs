@@ -33,8 +33,8 @@ use crate::{newgrf_loading, override_manager};
 /// installs, and `_original_house_specs`, which it copies.
 #[repr(C)]
 pub struct Services {
-    resolver: *const crate::town::resolver::ResolverServices,
     origin: *const HouseSpec,
+    resolver: *const crate::town::resolver::ResolverServices,
 }
 impl Services {
     /// The shared table.
@@ -46,7 +46,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, origin };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { origin, resolver };
 }
 
 /// Ignore a house property, retaining its original byte consumption.

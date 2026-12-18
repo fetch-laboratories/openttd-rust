@@ -57,8 +57,8 @@ extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
 const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept
 {
 	static const OpenTTDHouseDefinitionServices services{
-		.resolver = &GetHouseResolverServices(),
 		.origin = _original_house_specs,
+		.resolver = &GetHouseResolverServices(),
 	};
 	return services;
 }
