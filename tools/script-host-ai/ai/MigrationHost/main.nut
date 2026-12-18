@@ -44,6 +44,8 @@ class MigrationHost extends AIController {
 		this.Log("slept 5");
 		this.Sleep(0);
 		this.Log("slept 0");
+		/* ScriptLog::Log keeps a message up to its first newline. */
+		print("HOST ai cut before\nHOST ai cut after");
 
 		/* Typed callbacks under a three-tick command delay. */
 		this.phase = "commands";
