@@ -13,7 +13,6 @@
 #include "compat/industry_sl_compat.h"
 
 #include "../industry.h"
-#include "newgrf_sl.h"
 
 #include "../safeguards.h"
 
@@ -311,14 +310,6 @@ struct INDYChunkHandler : ChunkHandler {
 	}
 };
 
-struct IIDSChunkHandler : NewGRFMappingChunkHandler {
-	IIDSChunkHandler() : NewGRFMappingChunkHandler('IIDS', _industry_mngr) {}
-};
-
-struct TIDSChunkHandler : NewGRFMappingChunkHandler {
-	TIDSChunkHandler() : NewGRFMappingChunkHandler('TIDS', _industile_mngr) {}
-};
-
 /** Description of the data to save and load in #IndustryBuildData. */
 static const SaveLoad _industry_builder_desc[] = {
 	SLEG_VAR("wanted_inds", _industry_builder.wanted_inds, SLE_UINT32),
@@ -385,14 +376,10 @@ struct ITBLChunkHandler : ChunkHandler {
 };
 
 static const INDYChunkHandler INDY;
-static const IIDSChunkHandler IIDS;
-static const TIDSChunkHandler TIDS;
 static const IBLDChunkHandler IBLD;
 static const ITBLChunkHandler ITBL;
 static const ChunkHandlerRef industry_chunk_handlers[] = {
 	INDY,
-	IIDS,
-	TIDS,
 	IBLD,
 	ITBL,
 };

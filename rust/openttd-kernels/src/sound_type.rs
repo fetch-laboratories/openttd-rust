@@ -31,9 +31,11 @@ pub struct SoundEntry {
     _private: [u8; 0],
 }
 
-/// Baseset sound effects in TTD/`NewGRF` order. The first two samples in the baseset
-/// occur at position 39 here; enum names identify baseset positions, so names 02
-/// through 28 are off by two (see the original `_sound_idx` translation table).
+/// Baseset sound effects in TTD/`NewGRF` order.
+///
+/// The first two samples in the baseset occur at position 39 here; enum names
+/// identify baseset positions, so names 02 through 28 are off by two (see the
+/// original `_sound_idx` translation table).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SoundFx(u8);

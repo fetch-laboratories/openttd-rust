@@ -16,15 +16,11 @@ struct OpenTTDStationDefinitionServices {
 	void (*sequence_destroy)(OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_destroy);
 	const OpenTTDSharedServices *shared;
 	void (*station_class)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_class);
-	void (*station_name)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_name);
-	void (*station_class_name)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_class_name);
 	void (*station_cargo_triggers)(StationSpec *spec, CargoTypes value) noexcept OPENTTD_SERVICE_DEFAULT(station_cargo_triggers);
 	void (*station_callback_mask)(StationSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_callback_mask);
 	void (*station_flags)(StationSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_flags);
 	void (*station_set_group)(StationSpec *spec, CargoType cargo, const SpriteGroup *group) noexcept OPENTTD_SERVICE_DEFAULT(station_set_group);
 	void (*road_class)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_class);
-	void (*road_name)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_name);
-	void (*road_class_name)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_class_name);
 	void (*road_cargo_triggers)(RoadStopSpec *spec, CargoTypes value) noexcept OPENTTD_SERVICE_DEFAULT(road_cargo_triggers);
 	void (*road_callback_mask)(RoadStopSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_callback_mask);
 	void (*road_flags)(RoadStopSpec *spec, uint32_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
@@ -64,7 +60,5 @@ struct OpenTTDStationDefinitionServices {
 };
 const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept;
 extern "C" {
-void openttd_rust_station_class_set_name(const StationSpec *, StringID);
-void openttd_rust_roadstop_class_set_name(const RoadStopSpec *, StringID);
 }
 #endif

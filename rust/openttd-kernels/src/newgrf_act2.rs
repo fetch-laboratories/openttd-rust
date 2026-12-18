@@ -27,7 +27,7 @@ use crate::industry_type::{
 };
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_commons::{TLR_MAX_VAR10, TileLayoutFlags, TileLayoutRegisters};
 use crate::newgrf_internal::MAX_SPRITEGROUP;
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, PalSpriteID};
@@ -56,9 +56,9 @@ use std::ptr;
 #[repr(C)]
 pub struct PalSpriteStorage {
     /// `&PalSpriteID::sprite`.
-    sprite: *mut SpriteID,
+    pub(crate) sprite: *mut SpriteID,
     /// `&PalSpriteID::pal`.
-    pal: *mut u32,
+    pub(crate) pal: *mut u32,
 }
 
 /// `&dts->ground` and `&dts->consistent_max_offset` of a `NewGRFSpriteLayout`, which
@@ -130,7 +130,7 @@ pub struct Services {
     /// The addresses of a layout's `ground` and `consistent_max_offset`.
     pub(crate) layout_storage: unsafe extern "C" fn(*mut NewGRFSpriteLayout) -> LayoutStorage,
     /// The addresses of a `PalSpriteID`'s `sprite` and `pal`.
-    pal_sprite_storage: unsafe extern "C" fn(*mut PalSpriteID) -> PalSpriteStorage,
+    pub(crate) pal_sprite_storage: unsafe extern "C" fn(*mut PalSpriteID) -> PalSpriteStorage,
     /// `RandomizedSpriteGroup::groups.push_back(group)`.
     randomized_groups_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
     /// `RandomizedSpriteGroup::groups.reserve(count)`.
@@ -229,7 +229,7 @@ const GROUPID_CALCULATED_RESULT: u16 = 0x7FFE;
 /// `MapSpriteMappingRecolour`: map the colour modifiers of `TTDPatch` to those that Open is
 /// using. `grf_sprite` holds the addresses of the structure being modified.
 #[allow(unsafe_code, reason = "stores to the caller's live PalSpriteID")]
-fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
+pub(crate) fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
     // SAFETY: The module's contract: both addresses are of one live `PalSpriteID`, and each
     // access below is a field-sized load or store.
     unsafe {
@@ -260,17 +260,6 @@ fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
             grf_sprite.sprite.write(sprite);
         }
     }
-}
-
-/// `MapSpriteMappingRecolour` for its C++ caller.
-///
-/// # Safety
-/// `grf_sprite` is a live `PalSpriteID`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_action2_recolour(s: &Services, grf_sprite: *mut PalSpriteID) {
-    // SAFETY: The caller's contract.
-    map_sprite_mapping_recolour(&unsafe { (s.pal_sprite_storage)(grf_sprite) });
 }
 
 /// `ReadSpriteLayoutSprite`'s parameters after the reader.
@@ -304,9 +293,9 @@ pub(crate) struct ReadSpriteLayoutSprite<'a> {
     clippy::too_many_lines,
     reason = "one original body, ReadSpriteLayoutSprite (newgrf/newgrf_act2.cpp)"
 )]
-pub(crate) fn read_sprite_layout_sprite<R: Read>(
+pub(crate) fn read_sprite_layout_sprite(
     s: &LoadingServices,
-    buf: &mut R,
+    buf: &mut ByteReader,
     args: ReadSpriteLayoutSprite<'_>,
 ) -> Result<TileLayoutFlags, OTTDByteReaderSignal> {
     let ReadSpriteLayoutSprite {
@@ -434,9 +423,9 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
 /// is a parentsprite with a bounding box, `dts` the sprite layout to insert data into and
 /// `index` the sprite index to process; 0 for ground sprite.
 #[allow(unsafe_code, reason = "stores to a live layout's register element")]
-fn read_sprite_layout_registers<R: Read>(
+fn read_sprite_layout_registers(
     s: &LoadingServices,
-    buf: &mut R,
+    buf: &mut ByteReader,
     flags: TileLayoutFlags,
     is_parent: bool,
     dts: *mut NewGRFSpriteLayout,
@@ -546,9 +535,9 @@ pub(crate) struct ReadSpriteLayout {
     clippy::too_many_lines,
     reason = "one original body, ReadSpriteLayout (newgrf/newgrf_act2.cpp)"
 )]
-pub(crate) fn read_sprite_layout<R: Read>(
+pub(crate) fn read_sprite_layout(
     s: &LoadingServices,
-    buf: &mut R,
+    buf: &mut ByteReader,
     args: ReadSpriteLayout,
 ) -> Result<bool, OTTDByteReaderSignal> {
     let ReadSpriteLayout {

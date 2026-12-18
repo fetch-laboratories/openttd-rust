@@ -379,7 +379,7 @@ static mut PRICE_BASE_MULTIPLIER: [i8; Price::PR_END.to_underlying() as usize] =
 static mut CUR_COMPANY_TICK_INDEX: u32 = 0;
 
 /// `_economy`, for field-sized accesses.
-fn economy() -> *mut Economy {
+pub(crate) fn economy() -> *mut Economy {
     &raw mut ECONOMY
 }
 
@@ -2516,7 +2516,7 @@ pub(crate) fn change_ownership_of_company_items(
     // In all cases clear replace engine rules.
     // Even if it was copied, it could interfere with new owner's rules
     // `RemoveAllEngineReplacementForCompany(c)` is `RemoveAllEngineReplacement(&c->RenewalList())`.
-    // SAFETY: The live company's renewal list; the group table's deletions end with the call.
+    // The live company's renewal list; the group table's deletions end with the call.
     {
         crate::fleet::remove_all_engine_replacement(
             groups,

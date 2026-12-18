@@ -251,7 +251,8 @@ extern "C" fn map_max_y() -> u32 {
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *WATER.get_or_init(|| ptr::from_ref(leak(crate::water::fixture())) as usize) as *const _
+    *WATER.get_or_init(|| ptr::from_ref(leak(crate::water::fixture())) as usize)
+        as *const crate::water::WaterServices
 }
 /// The tile the test's landscape command clears.
 fn clearing() -> TileIndex {

@@ -12,7 +12,7 @@
 //! that ends with its statement, so no borrow of it lives across a leaf.
 use crate::debug::grf_msg;
 use crate::newgrf::{GRFFileRef, GrfLoadingStage};
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
 use crate::newgrf_sound::{SoundEntryRef, allocate_sound, get_num_sounds, get_sound};
 use crate::sound_type::{SOUND_EFFECT_MAX_VOLUME, SoundID, SoundSource};

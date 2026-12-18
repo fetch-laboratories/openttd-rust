@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file session.cpp Canonical native aliases and pause command reentry. */
+/** @file session.cpp Canonical native aliases, pause command reentry and the save/load chunk registry. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/session_ffi.h"
@@ -7,6 +7,7 @@
 #include "../core/backup_type.hpp"
 #include "../rust/session_native.hpp"
 #include "../rust/framerate_ffi.h"
+#include "../saveload/saveload_internal.h"
 #include <thread>
 static uint session_queries;
 /** The flags of an executed command, as CmdPause passes their base. */
@@ -91,4 +92,20 @@ TEST_CASE("Session load - original restoration and callback partial effects")
 TEST_CASE("Session framerate - the game binds the native table")
 {
 	CHECK(openttd_rust_framerate_bind(&GetRustFramerateServices()) == &GetRustFramerateServices());
+}
+TEST_CASE("Save/load registry - the Rust list holds each native chunk record once, in the original's order")
+{
+	/* The records come in the order of the original's tables; the Rust list names every chunk. */
+	std::span<const OpenTTDSaveLoadChunk> records = ChunkHandlers();
+	std::set<uint32_t> ids;
+	std::vector<uint32_t> natives;
+	uint8_t native = 0;
+	for (size_t i = 0;; i++) {
+		uint32_t id = openttd_rust_saveload_chunk_entry(i, &native);
+		if (id == 0) break;
+		CHECK(ids.insert(id).second);
+		if (native != 0) natives.push_back(id);
+	}
+	REQUIRE(natives.size() == records.size());
+	for (size_t i = 0; i < records.size(); i++) CHECK(records[i].id == natives[i]);
 }

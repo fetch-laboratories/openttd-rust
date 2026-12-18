@@ -1,8 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/* Real facades/chunk handlers; malformed loads terminate before any further game work. */
+/* Real facades over the Rust monitoring maps. */
 #include "cargomonitor.h"
 #include "vehicle-record-fixture.hpp"
-#include "saveload-codec-console.hpp"
 /* Monitors change only through final deliveries. The station's loaded catchment
  * supplies the nearby industry and the always-accepted passengers. */
 struct MonitorSite {
@@ -66,26 +65,6 @@ static bool MonitorScenario(std::span<std::string_view> args)
 	auto town = EncodeCargoTownMonitor(company, pax, st->town->index);
 	Source source{st->town->index, SourceType::Town};
 	ClearCargoPickupMonitoring(); ClearCargoDeliveryMonitoring();
-	if (args[1] == "monitors-load") {
-		/* The chunk rows use monitors 1 and 2. */
-		if (town == 1 || town == 2) FixtureAbort(__LINE__);
-		GetPickupAmount(town, true); GetDeliveryAmount(town, true);
-		MonitorDeliver(site, pax, source, 17);
-		last.Restore();
-		auto file = FileHandle::Open(args[2], "rb"); if (!file.has_value()) FixtureAbort(__LINE__);
-#ifdef WITH_RUST
-		ConsoleOpenReader(std::make_shared<FileReader>(std::move(*file))); _sl_version = SAVEGAME_VERSION;
-#else
-		_sl.reader = std::make_unique<ReadBuffer>(std::make_shared<FileReader>(std::move(*file)));
-		_sl.action = SLA_LOAD; _sl_version = SAVEGAME_VERSION; _next_offs = 0;
-#endif
-		bool failed = false;
-		try { SlLoadChunk(*SlFindChunkHandler(args[3] == "CMDL" ? 'CMDL' : 'CMPU')); } catch (const std::exception &) { failed = true; }
-		auto query = args[3] == "CMDL" ? GetDeliveryAmount : GetPickupAmount;
-		bool good = failed == (args[4] != "duplicate") && (!failed || _sl.extra_msg == (args[4] == "header" ? "Field type is different than expected" : "Unexpected end of chunk")) && query(town, false) == (args[4] == "header" ? 17 : 0) && query(1, false) == (args[4] == "header" ? 0 : 11) && query(2, false) == 0;
-		if (!good) FixtureAbort(__LINE__);
-		fmt::print(stderr, "MONITOR load {} {} true\n", args[3], args[4]); std::fflush(stderr); std::_Exit(0);
-	}
 	Industry *i = site.near, *j = site.far;
 	auto town_cargo = EncodeCargoTownMonitor(company, site.accepted, st->town->index);
 	auto industry = EncodeCargoIndustryMonitor(company, site.accepted, i->index), other = EncodeCargoIndustryMonitor(company, site.accepted, j->index);

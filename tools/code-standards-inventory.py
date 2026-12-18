@@ -66,7 +66,30 @@ from typing import Protocol
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST = "rust/openttd-kernels/src"
+RUST_ROOT = "rust"
+TOOL_CRATES = frozenset({"openttd-strgen"})
 COMMENTS = ("comment", "line_comment", "block_comment")
+
+
+def is_crate_source(path: str) -> bool:
+    """Whether path is a Rust source under a game crate (`rust/<crate>/src/**/*.rs`)."""
+    parts = PurePosixPath(path).parts
+    return (
+        len(parts) >= 4
+        and parts[0] == RUST_ROOT
+        and parts[1] not in TOOL_CRATES
+        and parts[2] == "src"
+        and path.endswith(".rs")
+    )
+
+
+def crate_relative(path: str) -> PurePosixPath:
+    """Path relative to its crate's `src/` directory."""
+    parts = PurePosixPath(path).parts
+    if len(parts) >= 4 and parts[0] == RUST_ROOT and parts[2] == "src":
+        return PurePosixPath(*parts[3:])
+    return PurePosixPath(path).relative_to(RUST)
+
 
 try:
     tree_sitter = importlib.import_module("tree_sitter")
@@ -397,12 +420,7 @@ class Matcher:
         for index, function in enumerate(self.rust):
             if index in self.mapped or function.name.startswith("openttd_rust_"):
                 continue
-            family = (
-                PurePosixPath(function.path)
-                .relative_to(RUST)
-                .parts[0]
-                .removesuffix(".rs")
-            )
+            family = crate_relative(function.path).parts[0].removesuffix(".rs")
             stems = (family, ALIASES.get(family))
             candidates = self.original_normalized.get(normalized(function.name), [])
             local = [
@@ -453,11 +471,11 @@ def comment_pairs(
 ) -> list[tuple[Function, Function]]:
     """Rust bodies paired with original ones; test files pair with nothing."""
     baseline = baseline_commit(head)
-    candidate = archive(head, RUST, "src")
+    candidate = archive(head, RUST_ROOT, "src")
     rust = [
         function
         for path, data in sorted(candidate.items())
-        if path.startswith(RUST) and path.endswith(".rs") and path not in (tests or ())
+        if is_crate_source(path) and path not in (tests or ())
         for function in functions(path, data, "rust", tests=False)
     ]
     facades = [
@@ -986,13 +1004,13 @@ def pool_name(node: Node, data: bytes) -> str:
 
 
 def crate_files(revision: str) -> list[str]:
-    """Every tracked Rust file under RUST at revision: the files the gate reads."""
+    """Every tracked Rust game-crate source at revision: the files the gate reads."""
     listed = subprocess.check_output(
-        ["git", "ls-tree", "-r", "-z", "--name-only", revision, "--", RUST],
+        ["git", "ls-tree", "-r", "-z", "--name-only", revision, "--", RUST_ROOT],
         cwd=ROOT,
         text=True,
     )
-    return [path for path in listed.split("\0") if path.endswith(".rs")]
+    return [path for path in listed.split("\0") if is_crate_source(path)]
 
 
 def show(revision: str, path: str) -> str | None:
@@ -1003,7 +1021,7 @@ def show(revision: str, path: str) -> str | None:
     return shown.stdout.decode() if shown.returncode == 0 else None
 
 
-def renamed_from(base: str, head: str, scope: str = RUST) -> dict[str, str]:
+def renamed_from(base: str, head: str, scope: str = RUST_ROOT) -> dict[str, str]:
     """Head path to base path for files under scope that Git sees as renamed."""
     # NUL-delimited, so Git quotes no path: status, then one path or, for a
     # rename or copy, the old path and the new one.
@@ -1073,7 +1091,7 @@ def gate(base_ref: str, head: str) -> int:
     for problem in expired:
         print(problem)
     print(
-        f"Residue gate: {len(files)} Rust files under {RUST}, "
+        f"Residue gate: {len(files)} Rust crate files under {RUST_ROOT}/, "
         f"{len(failures)} new residue sites, {len(expired)} expired kept-fixture calls"
     )
     return int(bool(failures or expired))
@@ -1277,19 +1295,15 @@ def function_rows(path: str, node: Node, data: bytes) -> list[Site]:
 
 
 def hand_built_bit(node: Node, data: bytes) -> bool:
-    """`1 << X.0`, `1 << X.base()` or `1 << X.to_underlying()` outside a set type's own
-    `Self(1 << ...)` constructor."""
-    if not re.fullmatch(
-        r"1\w*\s*<<\s*\(?[\w.:]+\.(?:0|base\(\)|to_underlying\(\))\)?"
-        r"(?:\s+as\s+\w+)?",
-        text(node, data),
-    ):
-        return False
-    call = node.parent.parent if node.parent else None
-    return not (
-        call is not None
-        and call.type == "call_expression"
-        and text(call.child_by_field_name("function"), data) == "Self"
+    """`1 << X.0`, `1 << X.base()` or `1 << X.to_underlying()`, including inside a
+    bitset's own `Self(1 << ...)` constructor (raw shifts abort on out-of-width values in
+    release builds; use `impl_enum_bitset!` or `base_bitset_type` instead)."""
+    return bool(
+        re.fullmatch(
+            r"1\w*\s*<<\s*\(?[\w.:]+\.(?:0|base\(\)|to_underlying\(\))\)?"
+            r"(?:\s+as\s+\w+)?",
+            text(node, data),
+        )
     )
 
 
@@ -1433,9 +1447,7 @@ def measure(
     Shown, it prints each named file's rows as they are found and the
     assertion line before the slow comment pairing.
     """
-    rust = {
-        path: source for path, source in tree.items() if path.startswith(f"{RUST}/")
-    }
+    rust = {path: source for path, source in tree.items() if is_crate_source(path)}
     measured = [path for path in sorted(rust) if selected is None or path in selected]
     tests = test_modules(tree)
     rows = shown and selected is not None
@@ -1513,11 +1525,11 @@ COMPARED = (
 
 
 def allowed_lints(attribute: Node, data: bytes) -> set[str]:
-    """The lints an `allow(...)` attribute names: its argument list's own
-    identifiers, not those inside comments, strings or a `reason`, and not
-    the second half of a tool path such as `clippy::x`."""
+    """The lints an `allow(...)` or `expect(...)` attribute names: its argument
+    list's own identifiers, not those inside comments, strings or a `reason`,
+    and not the second half of a tool path such as `clippy::x`."""
     kinds = [child for child in attribute.named_children if child.type not in COMMENTS]
-    if len(kinds) != 2 or text(kinds[0], data) != "allow":
+    if len(kinds) != 2 or text(kinds[0], data) not in ("allow", "expect"):
         return set()
     names = set()
     for child in kinds[1].children:
@@ -1697,11 +1709,11 @@ def changed_rows(
 def compared_files(
     before: dict[str, str], after: dict[str, str], renames: dict[str, str]
 ) -> list[str]:
-    """Rust files under RUST at head that the base lacks or whose text changed."""
+    """Rust game-crate files at head that the base lacks or whose text changed."""
     return sorted(
         path
         for path, source in after.items()
-        if path.startswith(f"{RUST}/") and before.get(renames.get(path, path)) != source
+        if is_crate_source(path) and before.get(renames.get(path, path)) != source
     )
 
 

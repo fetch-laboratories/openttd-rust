@@ -56,10 +56,11 @@ typedef struct OpenTTDSaveLoadCompatTable {
 	size_t count;
 } OpenTTDSaveLoadCompatTable;
 
-/** One registered chunk handler, flattened once from ChunkHandlers(). */
+/** One native chunk handler, flattened once from ChunkHandlers(). */
 typedef struct OpenTTDSaveLoadChunk {
 	uint32_t id; ///< ChunkHandler::id.
 	ChunkType type; ///< ChunkHandler::type.
+	bool load_check; ///< ChunkHandler::load_check.
 	const struct ChunkHandler *handler;
 } OpenTTDSaveLoadChunk;
 
@@ -78,13 +79,11 @@ void openttd_rust_saveload_dumper_close(void);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_flush(const OpenTTDSaveLoadServices *services, void *writer);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_iterate_array(const OpenTTDSaveLoadServices *services, int32_t *index);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_skip_array(const OpenTTDSaveLoadServices *services);
 void openttd_rust_saveload_set_length(const OpenTTDSaveLoadServices *services, size_t length);
 
 int64_t openttd_rust_saveload_read_value(const OpenTTDSaveLoadServices *services, const void *ptr, uint32_t conv);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_write_value(const OpenTTDSaveLoadServices *services, void *ptr, uint32_t conv, int64_t val);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_copy(const OpenTTDSaveLoadServices *services, void *object, size_t length, uint32_t conv);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_read_string(const OpenTTDSaveLoadServices *services, void *ptr, size_t length);
 void openttd_rust_saveload_set_struct_list_length(const OpenTTDSaveLoadServices *services, size_t length);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_get_struct_list_length(const OpenTTDSaveLoadServices *services, size_t limit, size_t *length);
 void openttd_rust_saveload_set_array_index(uint32_t index);
@@ -99,8 +98,15 @@ OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunks(const OpenTTDSaveLoa
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_check_chunks(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_fix_pointers(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_null_pointers(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunk);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunk);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count, uint32_t id);
+OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count, uint32_t id);
+uint32_t openttd_rust_saveload_chunk_entry(size_t index, uint8_t *native);
+
+void openttd_rust_old_names_initialize(void);
+void openttd_rust_old_names_reset(void);
+uint32_t openttd_rust_old_string_remap(uint32_t s);
+void openttd_rust_old_name_copy(uint32_t id, void *result, void (*assign)(void *result, const uint8_t *data, size_t length));
+void openttd_rust_old_name_store(size_t index, const uint8_t *data, size_t length);
 
 #ifdef __cplusplus
 }

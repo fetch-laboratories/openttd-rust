@@ -469,7 +469,7 @@ pub(crate) struct GrfSpec<T> {
 }
 
 /// The closure Action 0 registers for a class name property: `Get(spec->class_index)->name =
-/// str` once the string is mapped.
+/// str` once the string is mapped, reading `class_index` when it runs.
 /// # Safety
 /// The class table is installed and `spec` is a live native spec.
 #[allow(unsafe_code)]
@@ -477,6 +477,35 @@ pub(crate) unsafe fn set_class_name<T: ClassSpec>(spec: *const T, name: StringID
     // SAFETY: The caller's contracts.
     let class_index = T::Index::from_index(unsafe { (T::services().class_index)(spec) });
     NewGRFClass::<T>::get(class_index).set_name(name);
+}
+
+/// The lambda of [`set_class_name`] for the string mapping, with the spec as its capture.
+#[allow(unsafe_code)]
+fn store_class_name<T: ClassSpec>(
+    _: &crate::services::Services,
+    spec: *mut std::ffi::c_void,
+    name: StringID,
+) {
+    // SAFETY: The string mapping's contract: it holds a live spec until it is finalised, and
+    // the class tables are installed while files load.
+    unsafe { set_class_name(spec.cast_const().cast::<T>(), name) };
+}
+
+/// `AddStringForMapping(source, [spec](StringID str) { Get(spec->class_index)->name = str; })`
+/// of a class name property.
+pub(crate) fn add_class_name_for_mapping<T: ClassSpec>(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    source: crate::newgrf_text_type::GRFStringID,
+    spec: *const T,
+) {
+    crate::newgrf_stringmapping::add_string_for_mapping_func(
+        grffile,
+        source,
+        crate::newgrf_stringmapping::MappingFunc {
+            call: store_class_name::<T>,
+            capture: spec.cast_mut().cast(),
+        },
+    );
 }
 
 /// `NewGRFClass::Reset`.
@@ -510,20 +539,6 @@ pub unsafe extern "C" fn openttd_rust_station_class_assign(
 ) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
-}
-/// `set_class_name`, for the native class name closure.
-/// # Safety
-/// `spec` is a live native spec.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_class_set_name(
-    spec: *const crate::station_cmd::RailSpec,
-    name: u32,
-) {
-    // SAFETY: The caller's spec contract.
-    unsafe {
-        set_class_name(spec, StringID::from_base(name));
-    }
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[allow(unsafe_code)]
@@ -614,20 +629,6 @@ pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
 ) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
-}
-/// `set_class_name`, for the native class name closure.
-/// # Safety
-/// `spec` is a live native spec.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_class_set_name(
-    spec: *const crate::station_cmd::RoadSpec,
-    name: u32,
-) {
-    // SAFETY: The caller's spec contract.
-    unsafe {
-        set_class_name(spec, StringID::from_base(name));
-    }
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[allow(unsafe_code)]

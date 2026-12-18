@@ -9,7 +9,6 @@
 #ifndef RUST_INDUSTRY_FFI_H
 #define RUST_INDUSTRY_FFI_H
 struct GRFFile;
-struct OpenTTDGrfTextServices;
 #include "service_defaults.hpp"
 struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;
@@ -120,7 +119,6 @@ typedef struct OpenTTDIndustryServices {
 	bool (*tile_completed)(void *industry, uint32_t tile) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(tile_completed);
 	void (*harvest)(uint32_t tile) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(harvest);
 	/* Monthly, daily, builder and command entries. */
-	const OpenTTDGrfTextServices *text;
 	void (*set_dirty)(void *industry) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(set_dirty);
 	void (*destroy)(void *industry) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(destroy);
 	void *(*create)(uint8_t type, uint8_t creation) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(create);
@@ -193,7 +191,6 @@ uint8_t openttd_rust_industry_transport_abi(void *industry, OpenTTDIndustry *own
 extern "C++" inline bool openttd_rust_industry_transport(void *a0, OpenTTDIndustry *a1, uint8_t a2, bool a3, const OpenTTDIndustryServices *a4) { return openttd_rust_industry_transport_abi(a0, a1, a2, a3, a4) != 0; }
 void openttd_rust_industry_farm(OpenTTDIndustry *owner, uint16_t id, const OpenTTDIndustryServices *services);
 void openttd_rust_industry_recompute(OpenTTDIndustry *owner);
-void openttd_rust_industry_daily_start(OpenTTDIndustryBuilder *builder, uint32_t map_bits, uint8_t init_counter);
 void openttd_rust_industry_build_type_reset(OpenTTDIndustryBuildFields *fields);
 /** Native stack cost operations consumed by industry policy. */
 #ifdef __cplusplus

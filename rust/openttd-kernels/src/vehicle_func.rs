@@ -1,7 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `vehicle_func.h`: `VEHICLE_PROFIT_MIN_AGE`, the custom sprite numbers, `IsCompanyBuildableVehicleType`,
-//! both `CanVehicleUseStation` overloads (`vehicle.cpp`), `GetNewVehiclePosResult` and
-//! the loops over `VehiclesOnTile` and `VehiclesNearTileXY`.
+//! Shared vehicle helpers from `vehicle_func.h` and `vehicle.cpp`.
+//!
+//! Provides `VEHICLE_PROFIT_MIN_AGE`, the custom sprite numbers, `IsCompanyBuildableVehicleType`,
+//! both `CanVehicleUseStation` overloads (`vehicle.cpp`), `GetNewVehiclePosResult`, and the loops
+//! over `VehiclesOnTile` and `VehiclesNearTileXY`.
 //!
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.

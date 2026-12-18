@@ -168,9 +168,11 @@ TEST_CASE("NewGRF - temporary managers preserve canonical tile owner")
 	file.grf_version = 8;
 	const uint8_t substitute = 0;
 	auto define = [&](uint32_t id) {
-		ByteReader reader(&substitute, 1);
 		AutoRestoreBackup current(_cur_gps.grffile, &file);
-		CHECK(GrfChangeInfoHandler<GSF_INDUSTRYTILES>::Activation(id, id + 1, 8, reader) == CIR_SUCCESS);
+		ChangeInfoResult result{};
+		size_t left = 0;
+		CHECK(openttd_rust_grf_change_info_activation(&GetRustGrfLoadingServices(), GSF_INDUSTRYTILES, id, id + 1, 8, &substitute, 1, &result, &left) != 0);
+		CHECK(result == CIR_SUCCESS);
 		CHECK(_industile_mngr.GetID(id, file.grfid) == NEW_INDUSTRYTILEOFFSET + id);
 	};
 	{

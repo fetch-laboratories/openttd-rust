@@ -7,6 +7,9 @@
 
 //! `strings_type.h` values. `services.cpp` asserts every value.
 
+/// `MAX_LANG`: maximum number of languages supported by the game, and the `NewGRF` specs.
+pub const MAX_LANG: u32 = 0x7F;
+
 /// `BUILTIN_TOWNNAME_GENERATOR_COUNT`: the number of builtin generators for town names.
 pub const BUILTIN_TOWNNAME_GENERATOR_COUNT: u32 = 21;
 
@@ -27,9 +30,9 @@ pub const SPECSTR_ANDCO_NAME: StringID = StringID(0x70E6);
 pub const SPECSTR_PRESIDENT_NAME: StringID = StringID(0x70E7);
 
 /// `TAB_SIZE_BITS`: the number of bits for the string index within a string tab.
-pub const TAB_SIZE_BITS: u32 = 11;
+pub const TAB_SIZE_BITS: u32 = openttd_core::strings_type::TAB_SIZE_BITS;
 /// `TAB_SIZE`: the number of strings per string tab.
-pub const TAB_SIZE: u32 = 1 << TAB_SIZE_BITS;
+pub const TAB_SIZE: u32 = openttd_core::strings_type::TAB_SIZE;
 /// `TAB_SIZE_GAMESCRIPT`: the number of strings for `GameScripts`.
 pub const TAB_SIZE_GAMESCRIPT: u32 = TAB_SIZE * 32;
 /// `TAB_SIZE_NEWGRF`: the number of strings for `NewGRFs`.
@@ -69,7 +72,7 @@ impl TextDirection {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringTab(u8);
-crate::enum_type::impl_underlying!(StringTab, u8; to_underlying);
+crate::enum_type::impl_underlying!(StringTab, u8);
 
 impl StringTab {
     /// Native `TEXT_TAB_TOWN`.
@@ -87,7 +90,7 @@ impl StringTab {
     /// Native `TEXT_TAB_OLD_NEWGRF`.
     pub const TEXT_TAB_OLD_NEWGRF: Self = Self(26);
     /// End of language files.
-    pub const TEXT_TAB_END: Self = Self(32);
+    pub const TEXT_TAB_END: Self = Self(openttd_core::strings_type::TEXT_TAB_END);
     /// Start of `GameScript` supplied strings.
     pub const TEXT_TAB_GAMESCRIPT_START: Self = Self(32);
     /// Start of `NewGRF` supplied strings.

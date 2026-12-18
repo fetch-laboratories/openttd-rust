@@ -33,14 +33,28 @@ struct OpenTTDCargoRegistryServices {
 	uint8_t (*weight)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(weight);
 
 	void (*set_abbrev)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_abbrev);
+	void (*set_bitnum)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_bitnum);
+	void (*set_callback_mask)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_callback_mask);
+	void (*set_classes)(CargoSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_classes);
 	void (*set_current_payment)(CargoSpec *, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_current_payment);
 	void (*set_grffile)(CargoSpec *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(set_grffile);
 	void (*set_group)(CargoSpec *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(set_group);
+	void (*set_initial_payment)(CargoSpec *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_initial_payment);
+	void (*set_is_freight)(CargoSpec *, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_is_freight);
+	void (*set_label)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_label);
+	void (*set_legend_colour)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_legend_colour);
+	void (*set_multiplier)(CargoSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_multiplier);
 	void (*set_name)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
 	void (*set_name_single)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_name_single);
 	void (*set_quantifier)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_quantifier);
+	void (*set_rating_colour)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_rating_colour);
+	void (*set_sprite)(CargoSpec *, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(set_sprite);
+	void (*set_town_acceptance_effect)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town_acceptance_effect);
 	void (*set_town_production_effect)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town_production_effect);
+	void (*set_town_production_multiplier)(CargoSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town_production_multiplier);
+	void (*set_transit_periods)(CargoSpec *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_transit_periods);
 	void (*set_units_volume)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_units_volume);
+	void (*set_weight)(CargoSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_weight);
 
 	void (*set_sorted_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_sorted_cargo_specs);
 	void (*set_sorted_standard_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_sorted_standard_cargo_specs);

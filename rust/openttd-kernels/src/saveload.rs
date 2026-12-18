@@ -32,16 +32,30 @@ use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
+use crate::strings_type::StringID;
 use std::ffi::c_void;
 
+pub(crate) mod airport_sl;
+pub(crate) mod animated_tile_sl;
+pub(crate) mod cargomonitor_sl;
 pub(crate) mod chunks;
 pub(crate) mod containers;
 pub(crate) mod descriptor;
+pub(crate) mod economy_sl;
 pub(crate) mod header;
+pub(crate) mod industry_sl;
+pub(crate) mod labelmaps_sl;
+pub(crate) mod newgrf_sl;
 pub(crate) mod object;
+pub(crate) mod object_sl;
+pub(crate) mod strings_sl;
+#[cfg(test)]
+mod test_codec;
+pub(crate) mod town_sl;
+pub(crate) mod water_regions_sl;
 
 use chunks::{Chunk, ChunkHandler};
-use descriptor::{CompatDescriptor, CompatTable, Descriptor, Table};
+use descriptor::{CompatDescriptor, CompatTable, CompatView, Descriptor, Table, View};
 
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
@@ -155,19 +169,48 @@ impl SaveLoadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SaveLoadVersion(u16);
 impl SaveLoadVersion {
+    /// First savegame version.
+    const SL_MIN_VERSION: Self = Self(0);
     /// 4.0     1
     /// 4.1   122 0.3.3, 0.3.4
     /// 4.2  1222 0.3.5
     /// 4.3  1417
     /// 4.4  1426
     const SLV_4: Self = Self(4);
+    /// 6.0  1721
+    /// 6.1  1768
+    const SLV_6: Self = Self(6);
+    /// 37    7182
+    const SLV_37: Self = Self(37);
+    /// 55    9638
+    const SLV_55: Self = Self(55);
+    /// 65   10210
+    const SLV_65: Self = Self(65);
     /// 69   10319
     const SLV_69: Self = Self(69);
+    /// 70   10541
+    const SLV_70: Self = Self(70);
+    /// 80   11228
+    const SLV_80: Self = Self(80);
+    /// 102   14332
+    const SLV_102: Self = Self(102);
+    /// 126   17433
+    const SLV_126: Self = Self(126);
+    /// 144   20334
+    const SLV_144: Self = Self(144);
     /// 169  23816
     const SLV_169: Self = Self(169);
+    /// 199  PR#6802 Extend cargotypes to 64
+    const SLV_EXTEND_CARGOTYPES: Self = Self(199);
+    /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
+    const SLV_FIX_CARGO_MONITOR: Self = Self(207);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /
     /// `SL_DEQUE` / `SL_REFLIST`.
     const SLV_SAVELOAD_LIST_LENGTH: Self = Self(293);
+    /// 294  PR#9375 Changed many `CH_RIFF` chunks to `CH_ARRAY` chunks.
+    const SLV_RIFF_TO_ARRAY: Self = Self(294);
+    /// 311  PR#10672 Extend entity mapping range.
+    const SLV_EXTEND_ENTITY_MAPPING: Self = Self(311);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
@@ -175,6 +218,8 @@ impl SaveLoadVersion {
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
     /// `SL_MAX_VERSION` (363).
     const SAVEGAME_VERSION: Self = Self(362);
+    /// Highest possible saveload version.
+    const SL_MAX_VERSION: Self = Self(363);
 }
 
 /// `SLRefType` in `saveload.h`. `SlSaveLoadRef` narrows its `VarType` to this byte.
@@ -270,6 +315,8 @@ impl VarTypes {
     const SLE_UINT16: Self = Self::SLE_FILE_U16.or(Self::SLE_VAR_U16);
     const SLE_INT32: Self = Self::SLE_FILE_I32.or(Self::SLE_VAR_I32);
     const SLE_UINT32: Self = Self::SLE_FILE_U32.or(Self::SLE_VAR_U32);
+    const SLE_INT64: Self = Self::SLE_FILE_I64.or(Self::SLE_VAR_I64);
+    const SLE_UINT64: Self = Self::SLE_FILE_U64.or(Self::SLE_VAR_U64);
     const SLE_STRINGID: Self = Self::SLE_FILE_STRINGID.or(Self::SLE_VAR_U32);
     const SLE_STRING: Self = Self::SLE_FILE_STRING.or(Self::SLE_VAR_STR);
 
@@ -384,10 +431,6 @@ pub struct OpenTTDSaveLoadServices {
     pub write: extern "C" fn(filter: *mut c_void, buf: *const u8, len: usize) -> bool,
     /// `SaveFilter::Finish`; false when it threw.
     pub finish: extern "C" fn(filter: *mut c_void) -> bool,
-    /// `RemapOldStringID`.
-    pub remap_old_string: extern "C" fn(id: u32) -> u32,
-    /// `*reinterpret_cast<std::string *>(ptr) = CopyFromOldName(id)`.
-    pub copy_from_old_name: extern "C" fn(ptr: *mut c_void, id: u32) -> bool,
     /// Pool references: `index` returns `obj->index`; `get` returns `T::Get(index)` when
     /// `T::IsValidID(index)`, otherwise null.
     pub cargo_packet_get: extern "C" fn(index: usize) -> *mut c_void,
@@ -422,6 +465,12 @@ pub struct OpenTTDSaveLoadServices {
     ) -> bool,
     /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
     pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
+    /// `std::string::resize(length)`'s `std::length_error` when `length` exceeds `max_size()`;
+    /// false when it threw.
+    pub string_length_check: extern "C" fn(length: usize) -> bool,
+    /// `std::vector<T>::reserve(length)`'s `std::length_error` when `length` exceeds
+    /// `max_size()`, for the integer `T` of `element_size` bytes; false when it threw.
+    pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
 
     /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
     pub chunk_fix_pointers: extern "C" fn(ch: *const ChunkHandler) -> bool,
@@ -444,6 +493,8 @@ pub struct OpenTTDSaveLoadServices {
     pub handler_fix_pointers: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
     pub handler_load: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
     pub handler_load_check: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
+    /// `sld->handler->GetLoadDescription()`, which asserts that the header stored one.
+    pub handler_load_description: extern "C" fn(sld: *const Descriptor, table: *mut Table),
     pub handler_save: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
 
     /* A table header's result, a native `std::vector<SaveLoad>`: an append is false when it
@@ -750,6 +801,31 @@ fn calc_ref_len() -> usize {
     } else {
         4
     }
+}
+
+/// `SlGetFieldLength`: the length of the current object.
+fn get_field_length() -> usize {
+    shared(|s| s.obj_len)
+}
+
+/// The shared native services of `services`.
+fn shared_services(services: &OpenTTDSaveLoadServices) -> &crate::services::Services {
+    // SAFETY: `shared` is the process-wide shared table, live for the whole program.
+    unsafe { &*services.shared }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint32_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U32`.
+fn copy_u32(services: &OpenTTDSaveLoadServices, values: &mut [u32], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
+}
+
+/// `SlCopy(nullptr, length, conv)` of a null variable, whose `conv` has the memory type
+/// `SLE_VAR_NULL`: skip `length` values of `conv`'s file type.
+fn copy_null(services: &OpenTTDSaveLoadServices, length: usize, conv: VarType) -> Status {
+    // SAFETY: A null-variable copy writes nothing.
+    unsafe { copy(services, std::ptr::null_mut(), length, conv) }
 }
 
 /// `SlSetArrayIndex`.
@@ -1087,9 +1163,12 @@ fn write_value(
             VarTypes::SLE_VAR_I64 => ptr.cast::<i64>().write_unaligned(val),
             VarTypes::SLE_VAR_U64 => ptr.cast::<u64>().write_unaligned(val as u64),
             VarTypes::SLE_VAR_NAME => {
-                if !(services.copy_from_old_name)(ptr, val as u32) {
+                let name = strings_sl::copy_from_old_name(StringID::from_base(val as u32));
+                let mut data = std::ptr::null_mut();
+                if !(services.string_resize)(ptr, name.len(), &raw mut data) {
                     return Err(SL_STATUS_NATIVE);
                 }
+                std::ptr::copy_nonoverlapping(name.as_ptr(), data, name.len());
             }
             VarTypes::SLE_VAR_NULL => {}
             _ => not_reached(services),
@@ -1140,9 +1219,12 @@ fn save_load_conv(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: Va
                 VarTypes::SLE_FILE_I32 => i64::from(read_uint32(services)? as i32),
                 VarTypes::SLE_FILE_U32 => i64::from(read_uint32(services)?),
                 VarTypes::SLE_FILE_I64 | VarTypes::SLE_FILE_U64 => read_uint64(services)? as i64,
-                VarTypes::SLE_FILE_STRINGID => i64::from((services.remap_old_string)(u32::from(
-                    read_uint16(services)?,
-                ))),
+                VarTypes::SLE_FILE_STRINGID => i64::from(
+                    strings_sl::remap_old_string_id(StringID::from_base(u32::from(read_uint16(
+                        services,
+                    )?)))
+                    .base(),
+                ),
                 _ => not_reached(services),
             };
             // Write the value to the struct. These ARE endian safe.
@@ -1567,6 +1649,23 @@ fn make_valid(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarTyp
     if length == 0 {
         return Ok(());
     }
+    let written = make_valid_in(services, data, length, conv);
+    // Every string borrow has ended before the native resize.
+    let mut data = std::ptr::null_mut();
+    if !(services.string_resize)(ptr, written, &raw mut data) {
+        return Err(SL_STATUS_NATIVE);
+    }
+    Ok(())
+}
+
+/// The compaction of `StrMakeValidInPlace` with `SlStdString`'s settings for `conv`, over the
+/// `length` bytes at `data`: returns the length of the valid string at its start.
+fn make_valid_in(
+    services: &OpenTTDSaveLoadServices,
+    data: *mut u8,
+    length: usize,
+    conv: VarType,
+) -> usize {
     let settings = validation_settings(conv);
     let mut consumed = 0;
     let mut written = 0;
@@ -1597,12 +1696,7 @@ fn make_valid(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarTyp
             written = write.position;
         }
     }
-    // Every string borrow has ended before the native resize.
-    let mut data = std::ptr::null_mut();
-    if !(services.string_resize)(ptr, written, &raw mut data) {
-        return Err(SL_STATUS_NATIVE);
-    }
-    Ok(())
+    written
 }
 
 /// `SlStdString`: save/load a `std::string`; `conv` must be `SLE_FILE_STRING`.
@@ -1784,14 +1878,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_iterate_array(
     }))
 }
 
-/// `SlSkipArray`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_skip_array(
-    services: &OpenTTDSaveLoadServices,
-) -> OpenTTDRustSaveLoadStatus {
-    status(skip_array(services))
-}
-
 /// `SlSetLength`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_set_length(
@@ -1841,19 +1927,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_copy(
 ) -> OpenTTDRustSaveLoadStatus {
     // SAFETY: The caller's contract.
     status(unsafe { copy(services, object, length, conv) })
-}
-
-/// `SlReadString`.
-///
-/// # Safety
-/// `ptr` points to a `std::string`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_string(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    length: usize,
-) -> OpenTTDRustSaveLoadStatus {
-    status(read_string(services, ptr, length))
 }
 
 /// `SlSetStructListLength`.
@@ -1909,7 +1982,11 @@ pub unsafe extern "C" fn openttd_rust_saveload_object(
     data: *const Descriptor,
     count: usize,
 ) -> OpenTTDRustSaveLoadStatus {
-    status(object::object(services, object, Table { data, count }))
+    status(object::object(
+        services,
+        object,
+        View::Native(Table { data, count }),
+    ))
 }
 
 /// `SlTableHeader`: when loading, `saveloads` (a `std::vector<SaveLoad>`) receives the table
@@ -1928,9 +2005,8 @@ pub unsafe extern "C" fn openttd_rust_saveload_table_header(
 ) -> OpenTTDRustSaveLoadStatus {
     status(header::table_header(
         services,
-        Table { data, count },
-        saveloads,
-        key,
+        View::Native(Table { data, count }),
+        &mut header::Out::Native { saveloads, key },
     ))
 }
 
@@ -1951,13 +2027,12 @@ pub unsafe extern "C" fn openttd_rust_saveload_compat_table_header(
 ) -> OpenTTDRustSaveLoadStatus {
     status(header::compat_table_header(
         services,
-        Table { data, count },
-        CompatTable {
+        View::Native(Table { data, count }),
+        CompatView::Native(CompatTable {
             data: compat,
             count: compat_count,
-        },
-        saveloads,
-        key,
+        }),
+        &mut header::Out::Native { saveloads, key },
     ))
 }
 
@@ -2050,30 +2125,68 @@ pub unsafe extern "C" fn openttd_rust_saveload_null_pointers(
     }))
 }
 
-/// `SlLoadChunk` on one registered chunk, for the native chunk probes alone.
+/// The chunk `id` of the registry over the `count` native records at `chunks`. A probe names
+/// only a registered chunk.
 ///
 /// # Safety
-/// `chunk` is a record of the registry.
+/// As [`registry`].
+unsafe fn registered<'a>(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+    id: u32,
+) -> chunks::Registered<'a> {
+    // SAFETY: The caller's contract.
+    chunks::find_chunk_handler(unsafe { registry(chunks, count) }, id)
+        .unwrap_or_else(|| not_reached(services))
+}
+
+/// `SlLoadChunk` on the registered chunk `id`, for the native chunk probes alone.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_saveload_load_chunk(
     services: &OpenTTDSaveLoadServices,
-    chunk: *const Chunk,
+    chunks: *const Chunk,
+    count: usize,
+    id: u32,
 ) -> OpenTTDRustSaveLoadStatus {
     // SAFETY: The caller's contract.
-    status(chunks::load_chunk(services, unsafe { &*chunk }))
+    status(chunks::load_chunk(services, unsafe {
+        registered(services, chunks, count, id)
+    }))
 }
 
-/// `SlSaveChunk` on one registered chunk, for the native chunk probes alone.
+/// `SlSaveChunk` on the registered chunk `id`, for the native chunk probes alone.
 ///
 /// # Safety
-/// `chunk` is a record of the registry.
+/// `chunks` holds the `count` records of the registry.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_saveload_save_chunk(
     services: &OpenTTDSaveLoadServices,
-    chunk: *const Chunk,
+    chunks: *const Chunk,
+    count: usize,
+    id: u32,
 ) -> OpenTTDRustSaveLoadStatus {
     // SAFETY: The caller's contract.
-    status(chunks::save_chunk(services, unsafe { &*chunk }))
+    status(chunks::save_chunk(services, unsafe {
+        registered(services, chunks, count, id)
+    }))
+}
+
+/// The ID of the registry's entry `index`, 0 past its end, and in `*native` whether the
+/// entry names a native handler; for the native test that holds the registry to the records
+/// of `ChunkHandlers()`.
+///
+/// # Safety
+/// `native` addresses a writable byte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_chunk_entry(index: usize, native: *mut u8) -> u32 {
+    let (id, is_native) = chunks::entry(index);
+    // SAFETY: The caller's contract.
+    unsafe { native.write(u8::from(is_native)) };
+    id
 }
 
 crate::abi::layouts! {
@@ -2099,8 +2212,6 @@ crate::abi::layouts! {
         read,
         write,
         finish,
-        remap_old_string,
-        copy_from_old_name,
         cargo_packet_get,
         cargo_packet_index,
         engine_renew_get,
@@ -2125,6 +2236,8 @@ crate::abi::layouts! {
         string_resize,
         apply_encoded,
         autolength,
+        string_length_check,
+        vector_length_check,
         chunk_fix_pointers,
         chunk_load,
         chunk_load_check,
@@ -2139,6 +2252,7 @@ crate::abi::layouts! {
         handler_fix_pointers,
         handler_load,
         handler_load_check,
+        handler_load_description,
         handler_save,
         header_append,
         header_append_null,
@@ -2152,7 +2266,7 @@ crate::abi::layouts! {
 mod tests {
     use super::*;
 
-    static CODEC_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static CODEC_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     extern "C" fn unused_read(_: *mut c_void, _: *mut u8, _: usize, _: *mut usize) -> bool {
         unreachable!("the test buffer holds every byte");
@@ -2163,10 +2277,13 @@ mod tests {
     extern "C" fn unused_filter(_: *mut c_void) -> bool {
         unreachable!("unused service")
     }
-    extern "C" fn unused_u32(_: u32) -> u32 {
-        unreachable!("unused service")
+    extern "C" fn within_length(_: usize) -> bool {
+        true
     }
-    extern "C" fn unused_ptr_u32(_: *mut c_void, _: u32) -> bool {
+    extern "C" fn within_vector_length(_: usize, _: usize) -> bool {
+        true
+    }
+    extern "C" fn unused_load_description(_: *const Descriptor, _: *mut Table) {
         unreachable!("unused service")
     }
     extern "C" fn unused_get(_: usize) -> *mut c_void {
@@ -2235,13 +2352,11 @@ mod tests {
         unreachable!("unused service")
     }
 
-    const SERVICES: OpenTTDSaveLoadServices = OpenTTDSaveLoadServices {
+    pub(super) const SERVICES: OpenTTDSaveLoadServices = OpenTTDSaveLoadServices {
         shared: std::ptr::null(),
         read: unused_read,
         write: unused_write,
         finish: unused_filter,
-        remap_old_string: unused_u32,
-        copy_from_old_name: unused_ptr_u32,
         cargo_packet_get: unused_get,
         cargo_packet_index: unused_index,
         engine_renew_get: unused_get,
@@ -2266,6 +2381,8 @@ mod tests {
         string_resize: unused_resize,
         apply_encoded: unused_apply,
         autolength: unused_autolength,
+        string_length_check: within_length,
+        vector_length_check: within_vector_length,
         chunk_fix_pointers: unused_chunk,
         chunk_load: unused_chunk,
         chunk_load_check: unused_chunk_len,
@@ -2280,6 +2397,7 @@ mod tests {
         handler_fix_pointers: unused_handler,
         handler_load: unused_handler,
         handler_load_check: unused_handler,
+        handler_load_description: unused_load_description,
         handler_save: unused_handler,
         header_append: unused_append,
         header_append_null: unused_append_null,
@@ -2376,9 +2494,6 @@ mod tests {
         extern "C" fn fail_resize(_: *mut c_void, _: usize, _: *mut *mut u8) -> bool {
             false
         }
-        extern "C" fn fail_name(_: *mut c_void, _: u32) -> bool {
-            false
-        }
         extern "C" fn encoded_data(_: *const c_void, length: *mut usize) -> *const u8 {
             const INPUT: &[u8] = b"\xee\x80\x80";
             // SAFETY: The codec supplies its writable length output.
@@ -2405,7 +2520,6 @@ mod tests {
         shared_services.string_data = encoded_data;
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared_services,
-            copy_from_old_name: fail_name,
             string_resize: fail_resize,
             apply_encoded: fail_apply,
             ..SERVICES
@@ -2414,7 +2528,8 @@ mod tests {
             read_string(&services, std::ptr::null_mut(), 10),
             Err(SL_STATUS_NATIVE)
         );
-        // SAFETY: SLE_VAR_NAME delegates to the failing native frame without dereferencing ptr.
+        // SAFETY: SLE_VAR_NAME delegates to the failing native resize without dereferencing
+        // ptr.
         assert_eq!(
             write_value(
                 &services,
@@ -2457,9 +2572,10 @@ mod tests {
         let chunk = Chunk {
             id: u32::from_be_bytes(*b"SIGN"),
             r#type: ChunkType::CH_TABLE,
+            load_check: false,
             handler: std::ptr::null(),
         };
-        let result = chunks::load_chunk(&SERVICES, &chunk);
+        let result = chunks::load_chunk(&SERVICES, chunks::Registered::Native(&chunk));
         shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
         (result, codec(|c| std::mem::take(&mut c.error)))
     }

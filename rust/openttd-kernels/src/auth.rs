@@ -148,9 +148,13 @@ impl Combined {
     /// The handler the original's combined handler forwards to.
     fn active(&mut self) -> &mut Handler {
         if self.server {
-            self.handlers.last_mut().unwrap()
+            self.handlers
+                .last_mut()
+                .expect("server combined handler has at least one sub-handler")
         } else {
-            &mut self.handlers[self.current.unwrap()]
+            &mut self.handlers[self
+                .current
+                .expect("client combined handler selects a sub-handler before forwarding")]
         }
     }
     /// The forwarded-to handler, if any: the original's null tests.
@@ -195,7 +199,12 @@ impl Handler {
     unsafe fn single(&self) -> &Single {
         match &self.kind {
             Kind::Single(single) => single,
-            Kind::Combined(combined) => unsafe { combined.current().unwrap().single() },
+            Kind::Combined(combined) => unsafe {
+                combined
+                    .current()
+                    .expect("combined handler has an active sub-handler")
+                    .single()
+            },
         }
     }
     unsafe fn active(owner: *mut Self) -> *mut Self {

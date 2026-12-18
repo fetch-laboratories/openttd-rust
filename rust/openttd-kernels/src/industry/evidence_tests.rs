@@ -13,14 +13,13 @@
 //! Rust decisions, the order
 //! of their leaf calls and draws, and the values they write.
 #![deny(unsafe_code)]
-use super::lifecycle::{LifecycleServices, RandomisationSpec};
 use super::*;
 use crate::animated_tile_map::AnimatedTileState;
 use crate::cargo_type::{CargoArray, CargoTypes};
-use crate::industry_type::{IndustryAnimationTrigger, IndustryGfx, IndustryRandomTrigger};
+use crate::industry::tile::add_accepted_cargo_industry;
+use crate::industry_type::IndustryGfx;
 use crate::industrytype::get_industry_tile_spec;
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;

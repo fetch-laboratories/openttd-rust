@@ -64,6 +64,11 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "spritecache.h"
 #include "spriteloader/sprite_file_type.hpp"
 #include "table/sprites.h"
+/* Action 0's badge, bridge, canal, cargo, global variable, object and sound features. */
+#include "bridge.h"
+#include "cargotype.h"
+#include "currency.h"
+#include "economy_func.h"
 
 static uint32_t ID(const char *text)
 {
@@ -379,6 +384,114 @@ static void ChangeInfoCases(const char *phase)
 		Require(config->status == expected.status && message == expected.message && param == expected.param && file->grf_features.base() == expected.features, fmt::format("change-info-{}", expected.id).c_str());
 	}
 }
+/** The Action 0 fixture files, in loading order. */
+static const std::array<const char *, 26> ACT0_FILES = {
+	"act0-badges", "act0-badge-undefined", "act0-badge-unknown", "act0-badge-last", "act0-badge-truncated", "act0-badge-table-start",
+	"act0-bridges", "act0-bridge-last", "act0-bridge-truncated",
+	"act0-canals", "act0-canal-last", "act0-canal-truncated",
+	"act0-cargo", "act0-cargo-table", "act0-cargo-last", "act0-cargo-truncated",
+	"act0-override-target", "act0-global", "act0-global-table-start", "act0-global-truncated",
+	"act0-objects", "act0-object-unknown", "act0-object-last",
+	"act0-sound-none", "act0-sound-last", "act0-sound-truncated",
+};
+static const std::array<const char *, 26> ACT0_IDS = {
+	"A0BD", "A0BU", "A0BK", "A0BL", "A0BT", "A0BW", "A0BR", "A0BX", "A0BY", "A0CA", "A0CL", "A0CT", "A0CR",
+	"A0CB", "A0CX", "A0CZ", "A0OT", "A0GL", "A0GS", "A0GT", "A0OJ", "A0OU", "A0OL", "A0SN", "A0SL", "A0ST",
+};
+static std::string BadgeIDs(const std::vector<BadgeID> &badges)
+{
+	std::string result = "[";
+	for (BadgeID badge : badges) result += fmt::format(" {}", badge.base());
+	return result + " ]";
+}
+template <typename T>
+static std::string Labels(const std::vector<T> &labels)
+{
+	std::string result = "[";
+	for (const T &label : labels) {
+		if constexpr (std::is_integral_v<T>) {
+			result += fmt::format(" {:08X}", label);
+		} else {
+			result += fmt::format(" {:08X}", label.base());
+		}
+	}
+	return result + " ]";
+}
+/** Action 0's records, which saves omit or which outlive a disabled file: each file's status and error, its own tables, and the bridges, cargoes, currencies, objects, badges and sounds the fixtures write. */
+static void Action0Records(const char *phase)
+{
+	for (const char *id : ACT0_IDS) {
+		const GRFConfig *config = GetGRFConfig(ID(id));
+		const GRFFile *file = GetFileByGRFID(ID(id));
+		Require(config != nullptr && file != nullptr, "act0-file");
+		const GRFError *error = config->errors.empty() ? nullptr : &config->errors.front();
+		fmt::print(stderr, "LOADING act0 {} config {} {} {} {} {:X}\n", phase, id, config->status, config->errors.size(), error == nullptr ? STR_NULL : error->message, error == nullptr ? 0 : error->param_value[1]);
+		std::string canals;
+		for (const CanalProperties &cp : file->canal_local_properties) canals += fmt::format(" {}:{}", cp.callback_mask.base(), cp.flags);
+		std::string languages;
+		for (uint8_t lang = 0; lang < MAX_LANG; lang++) {
+			auto it = file->language_map.find(lang);
+			if (it == file->language_map.end()) continue;
+			languages += fmt::format(" {}:{}", lang, it->second.plural_form);
+			for (const auto &map : it->second.gender_map) languages += fmt::format(" g{}/{}", map.newgrf_id, map.openttd_id);
+			for (const auto &map : it->second.case_map) languages += fmt::format(" c{}/{}", map.newgrf_id, map.openttd_id);
+		}
+		std::string badge_map;
+		for (uint16_t tag = 0; tag < 8; tag++) {
+			auto it = file->badge_map.find(tag);
+			if (it != file->badge_map.end()) badge_map += fmt::format(" {}:{}", tag, it->second.base());
+		}
+		fmt::print(stderr, "LOADING act0 {} file {} {} {} {} {} {} {} {} {} {} canals{} languages{} badges{}\n", phase, id, file->price_base_multipliers[70], BadgeIDs(file->badge_list), Labels(file->cargo_list), file->cargo_list_is_fallback, Labels(file->railtype_list), Labels(file->roadtype_list), Labels(file->tramtype_list), file->sound_offset, file->num_sounds, canals, languages, badge_map);
+	}
+	for (uint i = 0; i < 5; i++) {
+		const BridgeSpec &b = _bridge[i];
+		std::string pillars;
+		for (const auto &piece : b.pillar_flags) pillars += fmt::format(" {}/{}", piece[AXIS_X].base(), piece[AXIS_Y].base());
+		std::string tables;
+		for (const auto &piece : b.sprite_table) {
+			uint64_t digest = piece.size();
+			for (const PalSpriteID &sprite : piece) digest = digest * 1000003 + sprite.sprite * 65537 + sprite.pal;
+			tables += fmt::format(" {}:{:X}", piece.size(), digest);
+		}
+		fmt::print(stderr, "LOADING act0 {} bridge {} {} {} {} {} {} {} {} {} {} {} pillars{} tables{}\n", phase, i, b.avail_year, b.min_length, b.max_length, b.price, b.speed, b.material, b.transport_name[0], b.transport_name[1], b.flags, b.ctrl_flags.base(), pillars, tables);
+	}
+	for (uint i = 58; i < NUM_CARGO; i++) {
+		const CargoSpec *cs = CargoSpec::Get(i);
+		fmt::print(stderr, "LOADING act0 {} cargo {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {:08X} {} {} {} {} {} {} {} {}\n", phase, i, cs->bitnum, cs->name, cs->name_single, cs->units_volume, cs->quantifier, cs->abbrev, cs->sprite, cs->weight, cs->transit_periods[0], cs->transit_periods[1], cs->initial_payment, cs->rating_colour.p, cs->legend_colour.p, cs->is_freight, cs->classes.base(), cs->label.base(), cs->town_acceptance_effect, cs->callback_mask.base(), cs->multiplier, cs->town_production_effect, cs->town_production_multiplier, cs->grffile == nullptr ? 0 : cs->grffile->grfid, HasBit(_cargo_mask, i), cs->IsValid());
+	}
+	for (uint i : {12, 20}) {
+		const CurrencySpec &c = _currency_specs[i];
+		fmt::print(stderr, "LOADING act0 {} currency {} {} {} {} {} {} {} {} {}\n", phase, i, c.rate, HexOrDash(c.separator), c.to_euro, HexOrDash(c.prefix), HexOrDash(c.suffix), HexOrDash(c.code), c.symbol_pos, c.name);
+	}
+	for (uint16_t local = 0; local < 2; local++) {
+		const ObjectSpec *spec = nullptr;
+		for (ObjectType type = 0; type < NUM_OBJECTS; type++) {
+			const ObjectSpec *candidate = ObjectSpec::Get(type);
+			if (candidate->grf_prop.grfid == ID("A0OJ") && candidate->grf_prop.local_id == local && candidate->grf_prop.HasGrfFile()) spec = candidate;
+		}
+		Require(spec != nullptr, "act0-object-published");
+		fmt::print(stderr, "LOADING act0 {} object {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, local, ObjectClass::Get(spec->class_index)->global_id, ObjectClass::Get(spec->class_index)->name, spec->name, spec->climate.base(), spec->size, spec->build_cost_multiplier, spec->clear_cost_multiplier, spec->introduction_date, spec->end_of_life_date, spec->flags.base(), spec->animation.frames, to_underlying(spec->animation.status), spec->animation.speed, spec->animation.triggers.base(), spec->callback_mask.base(), spec->height, spec->views, spec->generate_amount, BadgeIDs(spec->badges), _loaded_newgrf_features.has_2CC);
+	}
+	for (const char *label : {"t/a", "t/b", "t/c", "t/d", "t/e"}) {
+		const Badge *badge = GetBadgeByLabel(label);
+		fmt::print(stderr, "LOADING act0 {} badge {} {} {} {}\n", phase, label, badge == nullptr ? -1 : static_cast<int>(badge->index.base()), badge == nullptr ? 0 : badge->flags.base(), badge == nullptr ? 0 : badge->features.base());
+	}
+	/* A file that defines no object leaves its multiplier of an object price to every file. */
+	fmt::print(stderr, "LOADING act0 {} price {}\n", phase, static_cast<int64_t>(_price[static_cast<Price>(PR_END - 1)]));
+	/* A0CA's canal features 2 and 3, published by FinaliseCanals. */
+	for (uint i : {2, 3}) {
+		const WaterFeature &feature = _water_feature[i];
+		fmt::print(stderr, "LOADING act0 {} water {} {:08X} {} {}\n", phase, i, feature.grffile == nullptr ? 0 : feature.grffile->grfid, feature.callback_mask.base(), feature.flags);
+	}
+	/* A0ST's two sounds after its truncated read disabled it. */
+	const GRFFile *truncated = GetFileByGRFID(ID("A0ST"));
+	for (uint i = 0; i < truncated->num_sounds; i++) {
+		const SoundEntry *entry = GetSound(truncated->sound_offset + i);
+		fmt::print(stderr, "LOADING act0 {} sound-entry {} {} {}\n", phase, i, entry->volume, entry->priority);
+	}
+	const SoundEntry *original = GetSound(5);
+	fmt::print(stderr, "LOADING act0 {} sound 5 {} {} {} {} {}\n", phase, original->volume, original->priority, original->file_offset, to_underlying(original->source), original->grf_container_ver);
+}
 /** The skip bodies' reads past the end in the safety scan of static files that are not loaded. */
 static void BoundsScans(std::string_view folder)
 {
@@ -477,7 +590,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
 		_interactive_random.SetSeed(0x61700001);
 		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
-		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); SeasonalSnow("inspect", true); return true;
+		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); SeasonalSnow("inspect", true); return true;
 	}
 	if (args.size() < 3) return false;
 	BaseSetShore();
@@ -490,6 +603,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
 	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
 	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
+	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
 	for (const char *name : files) {
 		auto c = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
@@ -516,6 +630,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfStrings("first");
 	GrfBindings("first");
 	GrfSpriteActions("first");
+	Action0Records("first");
 	ReloadNewGRFData();
 	Inspect(false);
 	ChangeInfoCases("reload");
@@ -523,6 +638,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfStrings("reload");
 	GrfBindings("reload");
 	GrfSpriteActions("reload");
+	Action0Records("reload");
 	SeasonalSnow("reload", true);
 	GrfTownNameTowns();
 	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);

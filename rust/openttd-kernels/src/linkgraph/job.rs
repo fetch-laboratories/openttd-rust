@@ -530,14 +530,14 @@ impl Paths {
 
 impl std::ops::Index<PathRef> for Paths {
     type Output = Path;
-    fn index(&self, id: PathRef) -> &Path {
-        &self.entries[id.0]
+    fn index(&self, index: PathRef) -> &Path {
+        &self.entries[index.0]
     }
 }
 
 impl std::ops::IndexMut<PathRef> for Paths {
-    fn index_mut(&mut self, id: PathRef) -> &mut Path {
-        &mut self.entries[id.0]
+    fn index_mut(&mut self, index: PathRef) -> &mut Path {
+        &mut self.entries[index.0]
     }
 }
 

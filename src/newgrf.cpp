@@ -45,7 +45,6 @@
 #include "newgrf/newgrf_bytereader.h"
 #include "newgrf/newgrf_internal_vehicle.h"
 #include "newgrf/newgrf_internal.h"
-#include "newgrf/newgrf_stringmapping.h"
 
 #include "table/strings.h"
 
@@ -153,16 +152,6 @@ GRFError *DisableGrf(StringID message, GRFConfig *config)
 static bool GetNewGRFOverride(uint32_t source, uint32_t &target)
 {
 	return openttd_rust_engine_override_get(source, &target);
-}
-
-/**
- * Set the override for a NewGRF
- * @param source_grfid The grfID which wants to override another NewGRF.
- * @param target_grfid The grfID which is being overridden.
- */
-void SetNewGRFOverride(uint32_t source_grfid, uint32_t target_grfid)
-{
-	openttd_rust_engine_set_override(source_grfid, target_grfid);
 }
 
 /**

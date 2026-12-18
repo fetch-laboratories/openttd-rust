@@ -285,11 +285,12 @@ DEALINGS IN THE SOFTWARE.
 
 
 ========================================================================
-curve25519-dalek-5.0.0
+curve25519-dalek-5.1.0
 ========================================================================
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -405,14 +406,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-SPDX-License-Identifier: MIT OR Apache-2.0 OR BSD-1-Clause
-
-Fiat Cryptography is licensed under the MIT License <LICENSE-MIT> or
-<http://opensource.org/licenses/MIT>, the Apache License, Version 2.0
-<LICENSE-APACHE> or <http://www.apache.org/licenses/LICENSE-2.0>, or
-the BSD 1-Clause License <LICENSE-BSD-1> or
-<https://spdx.org/licenses/BSD-1-Clause.html>, at your option.
 
 
 ========================================================================

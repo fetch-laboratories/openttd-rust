@@ -2,10 +2,14 @@
 //! Object traversal from `saveload.cpp`: `SlCalcObjLength`, `SlCalcObjMemberLength`,
 //! `SlObjectMember` and `SlObject`.
 //!
-//! A struct member's `SaveLoadHandler` runs in a named native frame; no codec state is
-//! borrowed across it, since the handler reenters the codec through `SlObject`.
+//! A table is native or Rust ([`View`]); both arms read the same scalar members, and differ
+//! in where a vector lives and how a struct member's handler runs. A native struct
+//! member's `SaveLoadHandler` runs in a named native frame; no codec state is borrowed
+//! across it, since the handler reenters the codec through `SlObject`. `SlSkipHandler`,
+//! the handler a header gives a struct the code does not know, runs in Rust for both arms.
 
-use super::descriptor::{self, Sld, Table};
+#![deny(unsafe_code)]
+use super::descriptor::{self, Handler, Member, Table, View};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
     SaveLoadVersion, Status, VarType, VarTypes, action, array, calc_array_len, calc_conv_file_len,
@@ -21,13 +25,13 @@ use std::ffi::c_void;
 fn calc_obj_length(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
-    slt: Table,
+    slt: View<'_>,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
     let mut length: usize = 0;
 
     // Need to determine the length and write a length tag.
-    for sld in slt.entries(services) {
-        length = length.wrapping_add(calc_obj_member_length(services, object, sld)?);
+    for member in slt.entries(services) {
+        length = length.wrapping_add(calc_obj_member_length(services, object, member)?);
     }
     Ok(length)
 }
@@ -36,8 +40,9 @@ fn calc_obj_length(
 fn calc_obj_member_length(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
-    sld: Sld,
+    member: Member<'_>,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    let sld = member.sld();
     native_assert!(action() == SaveLoadAction::SLA_SAVE);
 
     if !descriptor::is_object_valid_in_savegame(sld) {
@@ -62,6 +67,7 @@ fn calc_obj_member_length(
             services,
             descriptor::variable_address(object, sld),
             sld.conv(),
+            matches!(member, Member::Rust(_)),
         )?,
         SaveLoadType::SL_STDSTR => {
             calc_std_string_len(services, descriptor::variable_address(object, sld))
@@ -82,7 +88,7 @@ fn calc_obj_member_length(
 
             // Pretend that we are saving to collect the object size. Other means are
             // difficult, as we don't know the length of the list we are about to store.
-            native((services.handler_save)(sld.0, object))?;
+            handler_save(services, member, object)?;
             let mut length = shared(|s| s.obj_len);
 
             shared(|s| {
@@ -101,8 +107,79 @@ fn calc_obj_member_length(
     })
 }
 
+/// `sld.handler->Save(object)`. `SlSkipHandler::Save` is `NOT_REACHED`.
+fn handler_save(
+    services: &OpenTTDSaveLoadServices,
+    member: Member<'_>,
+    object: *mut c_void,
+) -> Status {
+    match member {
+        Member::Native(sld) => native((services.handler_save)(sld.0, object)),
+        Member::Rust(_) => not_reached(services),
+    }
+}
+
+/// `sld.handler->Load(object)`, and `LoadCheck`, which `SlSkipHandler` makes the same.
+fn handler_load(
+    services: &OpenTTDSaveLoadServices,
+    member: Member<'_>,
+    object: *mut c_void,
+    check: bool,
+) -> Status {
+    match member {
+        Member::Native(sld) if !member.is_skip() => native(if check {
+            (services.handler_load_check)(sld.0, object)
+        } else {
+            (services.handler_load)(sld.0, object)
+        }),
+        _ => skip_load(services, member, object),
+    }
+}
+
+/// `SlSkipHandler::Load`: skip each element of the struct list with the load description
+/// the header built.
+fn skip_load(
+    services: &OpenTTDSaveLoadServices,
+    member: Member<'_>,
+    object: *mut c_void,
+) -> Status {
+    let mut length = get_struct_list_length(services, u32::MAX as usize)?;
+    while length > 0 {
+        self::object(services, object, load_description(services, member))?;
+        length -= 1;
+    }
+    Ok(())
+}
+
+/// `SaveLoadHandler::GetLoadDescription` of a struct member's handler.
+fn load_description<'a>(services: &OpenTTDSaveLoadServices, member: Member<'a>) -> View<'a> {
+    match member {
+        Member::Native(sld) => {
+            let mut table = Table {
+                data: std::ptr::null(),
+                count: 0,
+            };
+            (services.handler_load_description)(sld.0, &raw mut table);
+            View::Native(table)
+        }
+        Member::Rust(sld) => {
+            let Handler::Skip(handler) = &sld.handler else {
+                not_reached(services)
+            };
+            let description = handler.load_description.get();
+            native_assert!(description.is_some());
+            View::Rust(description.map_or(&[], Vec::as_slice))
+        }
+    }
+}
+
 /// `SlObjectMember`: save, load or fix one member of `object`.
-fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: Sld) -> Status {
+fn object_member(
+    services: &OpenTTDSaveLoadServices,
+    object: *mut c_void,
+    member: Member<'_>,
+) -> Status {
+    let sld = member.sld();
     if !descriptor::is_object_valid_in_savegame(sld) {
         return Ok(());
     }
@@ -124,7 +201,9 @@ fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: S
                 SaveLoadType::SL_ARR => array(services, ptr, usize::from(sld.length()), conv)?,
                 SaveLoadType::SL_REFLIST => containers::ref_list(services, ptr, conv)?,
                 SaveLoadType::SL_REFVECTOR => containers::ref_vector(services, ptr, conv)?,
-                SaveLoadType::SL_VECTOR => containers::vector(services, ptr, conv)?,
+                SaveLoadType::SL_VECTOR => {
+                    containers::vector(services, ptr, conv, matches!(member, Member::Rust(_)))?;
+                }
                 SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,
                 _ => not_reached(services),
             }
@@ -177,13 +256,13 @@ fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: S
             SaveLoadAction::SLA_SAVE => {
                 if sld.cmd() == SaveLoadType::SL_STRUCT {
                     // Store in the savegame if this struct was written or not.
-                    let length = calc_obj_member_length(services, object, sld)?;
+                    let length = calc_obj_member_length(services, object, member)?;
                     set_struct_list_length(
                         services,
                         usize::from(length > gamma_length(1) as usize),
                     );
                 }
-                native((services.handler_save)(sld.0, object))?;
+                handler_save(services, member, object)?;
             }
 
             SaveLoadAction::SLA_LOAD_CHECK => {
@@ -192,7 +271,7 @@ fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: S
                 {
                     get_struct_list_length(services, 1)?;
                 }
-                native((services.handler_load_check)(sld.0, object))?;
+                handler_load(services, member, object, true)?;
             }
 
             SaveLoadAction::SLA_LOAD => {
@@ -201,10 +280,14 @@ fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: S
                 {
                     get_struct_list_length(services, 1)?;
                 }
-                native((services.handler_load)(sld.0, object))?;
+                handler_load(services, member, object, false)?;
             }
 
-            SaveLoadAction::SLA_PTRS => native((services.handler_fix_pointers)(sld.0, object))?,
+            // `SlSkipHandler` keeps the base's empty `FixPointers`.
+            SaveLoadAction::SLA_PTRS => match member {
+                Member::Native(sld) => native((services.handler_fix_pointers)(sld.0, object))?,
+                Member::Rust(_) => {}
+            },
 
             SaveLoadAction::SLA_NULL => {}
             _ => not_reached(services),
@@ -219,7 +302,7 @@ fn object_member(services: &OpenTTDSaveLoadServices, object: *mut c_void, sld: S
 pub(super) fn object(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
-    slt: Table,
+    slt: View<'_>,
 ) -> Status {
     // Automatically calculate the length?
     if need_length() != NeedLength::NL_NONE {
@@ -230,8 +313,18 @@ pub(super) fn object(
         }
     }
 
-    for sld in slt.entries(services) {
-        object_member(services, object, sld)?;
+    for member in slt.entries(services) {
+        object_member(services, object, member)?;
     }
     Ok(())
+}
+
+/// `SlObject` over a Rust table: `object` is the address the table's members are relative to,
+/// null for a table of globals.
+pub(super) fn sl_object(
+    services: &OpenTTDSaveLoadServices,
+    object: *mut c_void,
+    slt: &[descriptor::SaveLoad],
+) -> Status {
+    self::object(services, object, View::Rust(slt))
 }

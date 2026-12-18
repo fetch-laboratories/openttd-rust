@@ -3,7 +3,8 @@
 #ifndef RUST_NEWGRF_ACT2_TABLE_H
 #define RUST_NEWGRF_ACT2_TABLE_H
 #include "newgrf_spritegroup_ffi.h"
-#include "newgrf_bytereader_ffi.h"
+#include "service_defaults.hpp"
+#include "../newgrf.h"
 #include "../newgrf_commons.h"
 #include "../newgrf_spritegroup.h"
 struct OpenTTDPalSpriteStorage {
@@ -63,6 +64,5 @@ struct OpenTTDAction2Services {
 };
 const OpenTTDAction2Services &GetRustAction2Services() noexcept;
 extern "C" {
-void openttd_rust_action2_recolour(const OpenTTDAction2Services *, PalSpriteID *);
 }
 #endif

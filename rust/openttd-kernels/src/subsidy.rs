@@ -350,9 +350,9 @@ impl Services {
     /// houses in `TileArea(xy, 1, 1).Expand(SUBSIDY_TOWN_CARGO_RADIUS)` to a fresh
     /// `CargoArray`.
     fn scan(&self, scratch: Cargo, owner: *const town::State, accepted: bool) {
-        // SAFETY: Native outer frame owns one actual CargoArray and exposes its
-        // own data() address. Only immediate scalar accesses cross that view.
         for c in 0..usize::from(CargoType::NUM_CARGO.base()) {
+            // SAFETY: Native outer frame owns one actual CargoArray and exposes its
+            // own data() address. Only immediate scalar accesses cross that view.
             unsafe {
                 scratch.data.add(c).write(0);
             }

@@ -39,7 +39,7 @@ pub struct Services {
     /// `AnimateTile_Town`'s tables.
     pub town: *const Leaves,
 }
-static REGISTRY: GameState<*const Services> = GameState::new(std::ptr::null());
+static REGISTRY: crate::game_state::ServiceSlot<Services> = crate::game_state::ServiceSlot::null();
 /// Install the immutable native table at `InitializeAnimatedTiles`, before play.
 /// Native fixtures temporarily install a stack table and restore its predecessor.
 /// No owner borrow spans installation; the previous table is never dereferenced.
@@ -233,6 +233,18 @@ pub(crate) fn animate_animated_tiles() {
 /// point.
 pub(crate) fn initialize_animated_tiles() {
     with_animated_tiles(Vec::clear);
+}
+
+/// A copy of `_animated_tiles` as tile indices, for the save code's staged table.
+pub(crate) fn animated_tile_indices() -> Vec<u32> {
+    with_animated_tiles(|list| list.iter().map(|tile| tile.base()).collect())
+}
+
+/// `_animated_tiles` becomes `tiles`: [`initialize_animated_tiles`], then each tile appended
+/// in order, for the save code's staged table.
+pub(crate) fn publish_animated_tiles(tiles: &[u32]) {
+    initialize_animated_tiles();
+    with_animated_tiles(|list| list.extend(tiles.iter().map(|&tile| TileIndex::from_base(tile))));
 }
 
 /// [`initialize_animated_tiles`], for the native facade.

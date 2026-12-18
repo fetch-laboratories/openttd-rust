@@ -707,7 +707,7 @@ impl<'a> Ctx<'a> {
         if check_bridge && crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
-        // SAFETY: the native output is a live command slot for this entry.
+        // The native output is a live command slot for this entry.
         self.command.no_vehicle(out.0, tile);
         if out.failed() {
             return;
@@ -1614,7 +1614,7 @@ impl Ctx<'_> {
     /// `reverse`.
     fn set_platform_reservation_at(&self, v: *mut crate::services::Train, reverse: bool, b: bool) {
         let handle = crate::pbs::Pbs::acquire(self.shared).handle(v);
-        // SAFETY: The reached platform update always supplies a live train shell.
+        // The reached platform update always supplies a live train shell.
         let vehicle = handle.vehicle();
         let tile = vehicle.tile();
         if self.is_rail_station_tile(tile) {

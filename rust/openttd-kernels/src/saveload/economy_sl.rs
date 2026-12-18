@@ -1,0 +1,320 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `economy_sl.cpp`: code handling saving and loading of economy data. `ECMY`'s table
+//! addresses `_economy`, a Rust static (`company.rs`), and the industry builder's daily
+//! change counter, which the builder `_industry_builder` holds for the process; the builder
+//! is resolved once per entry. `CAPY` stays native with the cargo payment pool.
+#![deny(unsafe_code)]
+
+use super::chunks::RustChunkHandler;
+use super::descriptor::{
+    SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var, sleg_condvar,
+};
+use super::header::{sl_compat_table_header, sl_table_header};
+use super::object::sl_object;
+use super::{
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_null,
+    corrupt, iterate_array, set_array_index, shared_services, version_before,
+};
+use crate::cargo_type::CargoType;
+use crate::company::Economy;
+use std::mem::offset_of;
+
+/// Prices in pre 126 savegames.
+pub(super) struct PricChunkHandler;
+
+/// The chunk of the old prices.
+pub(super) static PRIC: PricChunkHandler = PricChunkHandler;
+
+impl RustChunkHandler for PricChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"PRIC")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_READONLY
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        /* Old games store 49 base prices, very old games store them as int32_t */
+        let vt = if version_before(SaveLoadVersion::SLV_65) {
+            VarTypes::SLE_FILE_I32
+        } else {
+            VarTypes::SLE_FILE_I64
+        };
+        skip_values(services, 49, vt)
+    }
+}
+
+/// `SlCopy(nullptr, count, vt | SLE_VAR_NULL)`, then `SlCopy(nullptr, count, SLE_FILE_U16 |
+/// SLE_VAR_NULL)`: skip `count` values of `vt` and `count` of `SLE_FILE_U16`.
+fn skip_values(services: &OpenTTDSaveLoadServices, count: usize, vt: VarTypes) -> Status {
+    copy_null(
+        services,
+        count,
+        VarType::from(vt.or(VarTypes::SLE_VAR_NULL)),
+    )?;
+    copy_null(
+        services,
+        count,
+        VarType::from(VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_NULL)),
+    )
+}
+
+/// Cargo payment rates in pre 126 savegames.
+pub(super) struct CaprChunkHandler;
+
+/// The chunk of the old cargo payment rates.
+pub(super) static CAPR: CaprChunkHandler = CaprChunkHandler;
+
+impl RustChunkHandler for CaprChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"CAPR")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_READONLY
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let num_cargo = if version_before(SaveLoadVersion::SLV_55) {
+            12
+        } else if version_before(SaveLoadVersion::SLV_EXTEND_CARGOTYPES) {
+            32
+        } else {
+            usize::from(CargoType::NUM_CARGO.base())
+        };
+        let vt = if version_before(SaveLoadVersion::SLV_65) {
+            VarTypes::SLE_FILE_I32
+        } else {
+            VarTypes::SLE_FILE_I64
+        };
+        skip_values(services, num_cargo, vt)
+    }
+}
+
+/// `_economy_desc`, whose last entry addresses `counter`, the builder's daily change
+/// counter.
+fn economy_desc(counter: *mut u32) -> [SaveLoad; 10] {
+    [
+        sle_condvar(
+            b"old_max_loan_unround",
+            offset_of!(Economy, old_max_loan_unround),
+            VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64),
+            SaveLoadVersion::SL_MIN_VERSION,
+            SaveLoadVersion::SLV_65,
+        ),
+        sle_condvar(
+            b"old_max_loan_unround",
+            offset_of!(Economy, old_max_loan_unround),
+            VarTypes::SLE_INT64,
+            SaveLoadVersion::SLV_65,
+            SaveLoadVersion::SLV_126,
+        ),
+        sle_condvar(
+            b"old_max_loan_unround_fract",
+            offset_of!(Economy, old_max_loan_unround_fract),
+            VarTypes::SLE_UINT16,
+            SaveLoadVersion::SLV_70,
+            SaveLoadVersion::SLV_126,
+        ),
+        sle_condvar(
+            b"inflation_prices",
+            offset_of!(Economy, inflation_prices),
+            VarTypes::SLE_UINT64,
+            SaveLoadVersion::SLV_126,
+            SaveLoadVersion::SL_MAX_VERSION,
+        ),
+        sle_condvar(
+            b"inflation_payment",
+            offset_of!(Economy, inflation_payment),
+            VarTypes::SLE_UINT64,
+            SaveLoadVersion::SLV_126,
+            SaveLoadVersion::SL_MAX_VERSION,
+        ),
+        sle_var(b"fluct", offset_of!(Economy, fluct), VarTypes::SLE_INT16),
+        sle_var(
+            b"interest_rate",
+            offset_of!(Economy, interest_rate),
+            VarTypes::SLE_UINT8,
+        ),
+        sle_var(
+            b"infl_amount",
+            offset_of!(Economy, infl_amount),
+            VarTypes::SLE_UINT8,
+        ),
+        sle_var(
+            b"infl_amount_pr",
+            offset_of!(Economy, infl_amount_pr),
+            VarTypes::SLE_UINT8,
+        ),
+        sleg_condvar(
+            b"industry_daily_change_counter",
+            counter.cast(),
+            VarTypes::SLE_UINT32,
+            SaveLoadVersion::SLV_102,
+            SaveLoadVersion::SL_MAX_VERSION,
+        ),
+    ]
+}
+
+/// Original field order for `_economy_desc`.
+static ECONOMY_SL_COMPAT: [SaveLoadCompat; 11] = [
+    slc_null(4, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_65),
+    slc_null(8, SaveLoadVersion::SLV_65, SaveLoadVersion::SLV_144),
+    slc_var(b"old_max_loan_unround"),
+    slc_var(b"old_max_loan_unround_fract"),
+    slc_var(b"inflation_prices"),
+    slc_var(b"inflation_payment"),
+    slc_var(b"fluct"),
+    slc_var(b"interest_rate"),
+    slc_var(b"infl_amount"),
+    slc_var(b"infl_amount_pr"),
+    slc_var(b"industry_daily_change_counter"),
+];
+
+/// Economy variables.
+pub(super) struct EcmyChunkHandler;
+
+/// The chunk of the economy.
+pub(super) static ECMY: EcmyChunkHandler = EcmyChunkHandler;
+
+/// The industry builder, which `_industry_builder` holds for the process and the economy
+/// chunk reaches through the sprite groups' binding of `RustIndustryBuilderState()`.
+#[allow(
+    unsafe_code,
+    reason = "the native builder leaf and the builder it returns, live for the process"
+)]
+impl EcmyChunkHandler {
+    /// `RustIndustryBuilderState()`.
+    fn industry_builder(services: &OpenTTDSaveLoadServices) -> *mut crate::industry::Builder {
+        // SAFETY: The shared table's process-lifetime sprite group table and its native leaf.
+        unsafe { (shared_services(services).sprite_groups().industry_builder)() }
+    }
+
+    /// `StartupIndustryDailyChanges(init_counter)`.
+    fn startup_industry_daily_changes(
+        services: &OpenTTDSaveLoadServices,
+        builder: *mut crate::industry::Builder,
+        init_counter: bool,
+    ) {
+        let shared = shared_services(services);
+        // SAFETY: The live builder `_industry_builder` holds; the map is allocated.
+        unsafe {
+            crate::industry::startup_industry_daily_changes(
+                builder,
+                shared.map().log_x + shared.map_log_y(),
+                init_counter,
+            );
+        }
+    }
+}
+
+impl RustChunkHandler for EcmyChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"ECMY")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let builder = Self::industry_builder(services);
+        let economy_desc = economy_desc(crate::industry::daily_counter(builder));
+        sl_table_header(services, &economy_desc)?;
+
+        set_array_index(0);
+        sl_object(services, crate::company::economy().cast(), &economy_desc)
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let builder = Self::industry_builder(services);
+        let economy_desc = economy_desc(crate::industry::daily_counter(builder));
+        let slt = sl_compat_table_header(services, &economy_desc, &ECONOMY_SL_COMPAT)?;
+
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
+            return Ok(());
+        }
+        sl_object(services, crate::company::economy().cast(), &slt)?;
+        if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? != -1 {
+            return Err(corrupt("Too many ECMY entries"));
+        }
+
+        // old savegames will need to be initialized
+        Self::startup_industry_daily_changes(
+            services,
+            builder,
+            version_before(SaveLoadVersion::SLV_102),
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::chunks::RustChunkHandler;
+    use super::super::test_codec::{CH_RIFF, CH_TABLE, FILE_I16, TestCodec, array, field};
+    use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
+    use super::{CAPR, ECMY, PRIC};
+
+    /// A `CH_RIFF` chunk holding `length` bytes, then one byte past the chunk.
+    fn riff(length: usize) -> Vec<u8> {
+        let mut bytes = vec![
+            CH_RIFF,
+            (length >> 16) as u8,
+            (length >> 8) as u8,
+            length as u8,
+        ];
+        bytes.resize(4 + length, 0);
+        bytes.push(0xFF);
+        bytes
+    }
+
+    /// `PRIC` reads 49 prices of 4 bytes before `SLV_65` and of 8 from it, then 49 of 2;
+    /// `CAPR` reads 12 rates before `SLV_55`, 32 before `SLV_EXTEND_CARGOTYPES` and
+    /// `NUM_CARGO` (64) from it, each of 4 or 8 bytes by `SLV_65`, then as many of 2. A chunk
+    /// of exactly that size loads and the reader stops at its last byte.
+    #[test]
+    fn old_price_chunks_consume_their_versioned_size() {
+        for (version, prices, rates) in [
+            (54, 49 * 6, 12 * 6),
+            (55, 49 * 6, 32 * 6),
+            (64, 49 * 6, 32 * 6),
+            (65, 49 * 10, 32 * 10),
+            (198, 49 * 10, 32 * 10),
+            (199, 49 * 10, 64 * 10),
+        ] {
+            let codec = TestCodec::new(SaveLoadVersion(version));
+            let handlers: [(&'static dyn RustChunkHandler, usize); 2] =
+                [(&PRIC, prices), (&CAPR, rates)];
+            for (handler, length) in handlers {
+                let loaded = codec.load(handler, &riff(length));
+                assert_eq!(loaded.status, Ok(()), "version {version}");
+                assert_eq!(loaded.unread, 1, "version {version}");
+            }
+        }
+    }
+
+    /// From `SLV_RIFF_TO_ARRAY` the economy table holds one row; a second is corrupt, after
+    /// the first is loaded.
+    #[test]
+    fn economy_rejects_a_second_row() {
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let header = [field(FILE_I16, b"fluct"), vec![0]].concat();
+        let fluct = crate::company::economy_fluct();
+        let loaded = codec.load(
+            &ECMY,
+            &array(CH_TABLE, Some(&header), &[&[0x01, 0x02], &[0x03, 0x04]]),
+        );
+        assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
+        assert_eq!(loaded.error, b"Too many ECMY entries");
+        assert_eq!(crate::company::economy_fluct(), 0x0102);
+        // A single row restores the economy's fluctuation.
+        let restore = codec.load(
+            &ECMY,
+            &array(CH_TABLE, Some(&header), &[&fluct.to_be_bytes()]),
+        );
+        assert_eq!(restore.status, Ok(()));
+        assert_eq!(crate::company::economy_fluct(), fluct);
+    }
+}

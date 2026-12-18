@@ -33,7 +33,6 @@ CompanyScoreParts &GetRustCompanyScores();
 #define _score_part (GetRustCompanyScores())
 
 int UpdateCompanyRatingAndValue(Company *c, bool update);
-void StartupIndustryDailyChanges(bool init_counter);
 
 Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_periods, CargoType cargo_type);
 

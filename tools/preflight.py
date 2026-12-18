@@ -848,6 +848,7 @@ def execute(
     chosen: list[Step],
     logs: Path,
     head: str,
+    base: str | None = None,
 ) -> Verdicts:
     """Run the chosen steps, in workflow order with --jobs 1, under a build
     slot if the run needs one; log a full run with the seconds it waited for
@@ -855,6 +856,8 @@ def execute(
     with slot(options, chosen) as waited:
         # Built inside the slot, so each step's environment names it.
         env = environment()
+        if base is not None:
+            env["OPENTTD_PREFLIGHT_BASE"] = base
         started = time.monotonic()
         if options.jobs == 1:
             verdicts = serial(chosen, env, logs, options.keep_going)
@@ -952,7 +955,7 @@ def check(options: argparse.Namespace) -> int:
         logs.mkdir(parents=True, exist_ok=True)
         chosen = [step for step in steps if step.name in names]
         started = time.monotonic()
-        verdicts = execute(options, chosen, logs, head)
+        verdicts = execute(options, chosen, logs, head, base)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
         if not verdicts.failed:

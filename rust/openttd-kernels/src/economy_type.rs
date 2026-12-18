@@ -331,6 +331,7 @@ pub const MAX_LOAN_LIMIT: i64 = 2_000_000_000;
 
 /// Maximum inflation (including fractional part) without causing overflows in `int64_t` price
 /// computations.
+///
 /// This allows for 32 bit base prices (21 are currently needed).
 /// Considering the sign bit and 16 fractional bits, there are 15 bits left.
 /// 170 years of 4% inflation result in a inflation of about 822, so 10 bits are actually enough.

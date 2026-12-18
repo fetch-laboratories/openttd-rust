@@ -231,7 +231,7 @@ struct GenericCallback {
 static GCL: GameState<[Vec<GenericCallback>; GrfSpecFeature::GSF_END.to_underlying() as usize]> =
     GameState::new([const { Vec::new() }; GrfSpecFeature::GSF_END.to_underlying() as usize]);
 /// The generic callback table, installed by `reset_generic_callbacks`.
-static SERVICES: GameState<*const Services> = GameState::new(ptr::null());
+static SERVICES: crate::game_state::ServiceSlot<Services> = crate::game_state::ServiceSlot::null();
 
 /// The generic callback table.
 #[allow(unsafe_code, reason = "the installed process-lifetime table")]
@@ -434,7 +434,9 @@ pub(crate) unsafe fn get_ai_purchase_callback_result(
         get_generic_callback_result(args.feature, &raw mut object, 0, 0, RegisterSpan::EMPTY)
     };
     if callback.1 != CALLBACK_FAILED {
-        let file = callback.0.unwrap();
+        let file = callback
+            .0
+            .expect("successful generic callback returns answering GRFFile");
         if file.grf_version() < 8 {
             #[allow(
                 clippy::cast_possible_truncation,

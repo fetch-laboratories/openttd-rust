@@ -17,7 +17,6 @@ const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
 		.airport_maintenance = [](AirportSpec *spec, uint16_t value) noexcept -> void { spec->maintenance_cost = value; },
 		.airport_max_year = [](AirportSpec *spec, int32_t value) noexcept -> void { spec->max_year = TimerGameCalendar::Year{value}; },
 		.airport_min_year = [](AirportSpec *spec, int32_t value) noexcept -> void { spec->min_year = TimerGameCalendar::Year{value}; },
-		.airport_name = RustSpecRegisterName<AirportSpec>,
 		.airport_noise = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->noise_level = value; },
 		.airport_publish = [](uint8_t id, AirportSpec *spec) noexcept -> void { *AirportSpec::RustRawSpec(id) = std::move(*spec); },
 		.airport_size_x = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->size_x = value; },

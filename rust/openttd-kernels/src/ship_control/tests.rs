@@ -229,7 +229,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
             v == ship.v && force_update && update_delta,
             "one forced update"
         );
-        // SAFETY: The test's live owner; field-sized reads.
+        // The test's live owner; field-sized reads below via `read_field!`.
         let state = ship.s.as_ptr();
         assert!(
             v.direction() == Direction::DIR_E

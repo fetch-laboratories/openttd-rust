@@ -31,7 +31,7 @@ from pathlib import Path
 
 ABI = "generated-abi/"
 ABI_INPUTS = (
-    "rust/openttd-kernels/src",
+    "rust",
     "src/rust",
     "tools/migration/windows-abi",
     "tools/generate-abi.py",

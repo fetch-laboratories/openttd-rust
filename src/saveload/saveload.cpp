@@ -125,6 +125,8 @@ static SaveLoadParams _sl; ///< Parameters used for/at saveload.
 /** Codec action, length, array, block and header state and buffer cursors, owned by Rust. */
 static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(sizeof(SaveLoadVersion) == sizeof(uint16_t) && SL_MAX_VERSION == 363 && SLV_4 == 4 && SLV_69 == 69 && SLV_169 == 169 && SLV_SAVELOAD_LIST_LENGTH == 293 && SLV_ENCODED_STRING_FORMAT == 350 && SLV_FIX_SCC_ENCODED_NEGATIVE == 353);
+	static_assert(SLV_6 == 6 && SLV_37 == 37 && SLV_55 == 55 && SLV_65 == 65 && SLV_70 == 70 && SLV_80 == 80 && SLV_102 == 102 && SLV_126 == 126 && SLV_144 == 144);
+	static_assert(SLV_EXTEND_CARGOTYPES == 199 && SLV_FIX_CARGO_MONITOR == 207 && SLV_RIFF_TO_ARRAY == 294 && SLV_EXTEND_ENTITY_MAPPING == 311);
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
 	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
 	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
@@ -148,25 +150,14 @@ static bool SlNativeFrame(F &&operation) noexcept
 
 /**
  * Handler that is assigned when there is a struct read in the savegame which
- * is not known to the code. This means we are going to skip it.
+ * is not known to the code. This means we are going to skip it. The codec
+ * recognises its descriptor (SL_STRUCTLIST with SLE_VAR_NULL) and skips the
+ * struct list itself; this class holds the load description.
  */
 class SlSkipHandler : public SaveLoadHandler {
 	void Save(void *) const override
 	{
 		NOT_REACHED();
-	}
-
-	void Load(void *object) const override
-	{
-		size_t length = SlGetStructListLength(UINT32_MAX);
-		for (; length > 0; length--) {
-			SlObject(object, this->GetLoadDescription());
-		}
-	}
-
-	void LoadCheck(void *object) const override
-	{
-		this->Load(object);
 	}
 
 	virtual SaveLoadTable GetDescription() const override
@@ -179,6 +170,13 @@ class SlSkipHandler : public SaveLoadHandler {
 		NOT_REACHED();
 	}
 };
+
+/** Throw as std::vector<T>::reserve(length) does when length exceeds max_size(). */
+template <typename T>
+static void SlCheckVectorLength(size_t length)
+{
+	if (length > std::vector<T>().max_size()) std::vector<T>().reserve(length);
+}
 
 /** std::vector<T>'s operations for the codec. */
 template <typename T>
@@ -255,8 +253,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
 	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
-	.remap_old_string = [](uint32_t id) noexcept -> uint32_t { return RemapOldStringID(static_cast<uint16_t>(id)); },
-	.copy_from_old_name = [](void *ptr, uint32_t id) noexcept { return SlNativeFrame([&] { *reinterpret_cast<std::string *>(ptr) = CopyFromOldName(id); }); },
 	.cargo_packet_get = &RustSaveReferenceGet<CargoPacket>,
 	.cargo_packet_index = &RustSaveReferenceIndex<CargoPacket>,
 	.engine_renew_get = &RustSaveReferenceGet<EngineRenew>,
@@ -294,6 +290,19 @@ static const OpenTTDSaveLoadServices _sl_services = {
 		});
 	},
 	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
+	.string_length_check = [](size_t length) noexcept { return SlNativeFrame([&] { if (length > std::string().max_size()) std::string().resize(length); }); },
+	.vector_length_check = [](size_t element_size, size_t length) noexcept {
+		return SlNativeFrame([&] {
+			switch (element_size) {
+				case 1: SlCheckVectorLength<uint8_t>(length); break;
+				case 2: SlCheckVectorLength<uint16_t>(length); break;
+				case 4: SlCheckVectorLength<uint32_t>(length); break;
+				case 8: SlCheckVectorLength<uint64_t>(length); break;
+				default: NOT_REACHED();
+			}
+		});
+	},
+
 
 	.chunk_fix_pointers = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->FixPointers(); }); },
 	.chunk_load = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Load(); }); },
@@ -321,6 +330,10 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.handler_fix_pointers = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->FixPointers(object); }); },
 	.handler_load = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Load(object); }); },
 	.handler_load_check = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->LoadCheck(object); }); },
+	.handler_load_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table) noexcept {
+		SaveLoadTable slt = SlDescriptor(sld).handler->GetLoadDescription();
+		*table = {slt.data(), slt.size()};
+	},
 	.handler_save = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Save(object); }); },
 
 	.header_append = [](void *saveloads, const OpenTTDSaveLoadDescriptor *sld) noexcept { return SlNativeFrame([&] { static_cast<std::vector<SaveLoad> *>(saveloads)->push_back(SlDescriptor(sld)); }); },
@@ -346,14 +359,16 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	},
 };
 
-/** The registered chunk handlers, in save order. */
-static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
+/**
+ * The records of the native chunk handlers, filled once; the Rust registry holds every chunk's order.
+ * @return The records.
+ */
+std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _map_chunk_handlers;
 	extern const ChunkHandlerTable _misc_chunk_handlers;
-	extern const ChunkHandlerTable _name_chunk_handlers;
 	extern const ChunkHandlerTable _cheat_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
@@ -368,31 +383,25 @@ static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _industry_chunk_handlers;
 	extern const ChunkHandlerTable _economy_chunk_handlers;
 	extern const ChunkHandlerTable _subsidy_chunk_handlers;
-	extern const ChunkHandlerTable _cargomonitor_chunk_handlers;
 	extern const ChunkHandlerTable _goal_chunk_handlers;
 	extern const ChunkHandlerTable _story_page_chunk_handlers;
 	extern const ChunkHandlerTable _league_chunk_handlers;
 	extern const ChunkHandlerTable _ai_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
-	extern const ChunkHandlerTable _animated_tile_chunk_handlers;
 	extern const ChunkHandlerTable _newgrf_chunk_handlers;
 	extern const ChunkHandlerTable _group_chunk_handlers;
 	extern const ChunkHandlerTable _cargopacket_chunk_handlers;
 	extern const ChunkHandlerTable _autoreplace_chunk_handlers;
-	extern const ChunkHandlerTable _labelmaps_chunk_handlers;
 	extern const ChunkHandlerTable _linkgraph_chunk_handlers;
-	extern const ChunkHandlerTable _airport_chunk_handlers;
 	extern const ChunkHandlerTable _object_chunk_handlers;
 	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
-	extern const ChunkHandlerTable _water_region_chunk_handlers;
 	extern const ChunkHandlerTable _randomizer_chunk_handlers;
 
-	/** List of all chunks in a savegame. */
+	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
 		_map_chunk_handlers,
 		_misc_chunk_handlers,
-		_name_chunk_handlers,
 		_cheat_chunk_handlers,
 		_setting_chunk_handlers,
 		_veh_chunk_handlers,
@@ -402,7 +411,6 @@ static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_industry_chunk_handlers,
 		_economy_chunk_handlers,
 		_subsidy_chunk_handlers,
-		_cargomonitor_chunk_handlers,
 		_goal_chunk_handlers,
 		_story_page_chunk_handlers,
 		_league_chunk_handlers,
@@ -413,17 +421,13 @@ static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_company_chunk_handlers,
 		_ai_chunk_handlers,
 		_game_chunk_handlers,
-		_animated_tile_chunk_handlers,
 		_newgrf_chunk_handlers,
 		_group_chunk_handlers,
 		_cargopacket_chunk_handlers,
 		_autoreplace_chunk_handlers,
-		_labelmaps_chunk_handlers,
 		_linkgraph_chunk_handlers,
-		_airport_chunk_handlers,
 		_object_chunk_handlers,
 		_persistent_storage_chunk_handlers,
-		_water_region_chunk_handlers,
 		_randomizer_chunk_handlers,
 	};
 
@@ -432,7 +436,7 @@ static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	if (_chunk_handlers.empty()) {
 		for (auto &chunk_handler_table : _chunk_handler_tables) {
 			for (const ChunkHandler &chunk_handler : chunk_handler_table) {
-				_chunk_handlers.push_back({chunk_handler.id, chunk_handler.type, &chunk_handler});
+				_chunk_handlers.push_back({chunk_handler.id, chunk_handler.type, chunk_handler.load_check, &chunk_handler});
 			}
 		}
 	}
@@ -571,14 +575,6 @@ int SlIterateArray()
 }
 
 /**
- * Skip an array or sparse array
- */
-void SlSkipArray()
-{
-	SlRaise(openttd_rust_saveload_skip_array(&_sl_services));
-}
-
-/**
  * Sets the length of either a RIFF object or the number of items in an array.
  * This lets us load an object or an array of arbitrary size
  * @param length The length of the sought object/array
@@ -616,17 +612,6 @@ int64_t ReadValue(const void *ptr, VarType conv)
 void WriteValue(void *ptr, VarType conv, int64_t val)
 {
 	SlRaise(openttd_rust_saveload_write_value(&_sl_services, ptr, conv, val));
-}
-
-/**
- * Read the given amount of bytes from the buffer into the string.
- * @param str The string to write to.
- * @param length The amount of bytes to read into the string.
- * @note Does not perform any validation on validity of the string.
- */
-void SlReadString(std::string &str, size_t length)
-{
-	SlRaise(openttd_rust_saveload_read_string(&_sl_services, &str, length));
 }
 
 /**
@@ -725,25 +710,6 @@ void SlGlobList(const SaveLoadTable &slt)
 void SlAutolength(AutolengthProc *proc, int arg)
 {
 	SlRaise(openttd_rust_saveload_autolength(&_sl_services, reinterpret_cast<const void *>(proc), arg));
-}
-
-void ChunkHandler::LoadCheck(size_t len) const
-{
-	switch (_codec.block_mode) {
-		case CH_TABLE:
-		case CH_SPARSE_TABLE:
-			SlTableHeader({});
-			[[fallthrough]];
-		case CH_ARRAY:
-		case CH_SPARSE_ARRAY:
-			SlSkipArray();
-			break;
-		case CH_RIFF:
-			SlSkipBytes(len);
-			break;
-		default:
-			NOT_REACHED();
-	}
 }
 
 
