@@ -220,13 +220,12 @@ fn find_badge(label: &[u8]) -> usize {
 fn get_or_create_badge_class(index: BadgeID) -> BadgeClassID {
     // SAFETY: The module's contract; the borrow ends with this body, which makes no call.
     let classes = unsafe { &mut *CLASSES.get() };
-    let it = match classes.as_slice().iter().position(|&c| c == index) {
-        Some(it) => it,
-        None => {
-            let it = classes.len();
-            classes.insert(it, index);
-            it
-        }
+    let it = if let Some(it) = classes.as_slice().iter().position(|&c| c == index) {
+        it
+    } else {
+        let it = classes.len();
+        classes.insert(it, index);
+        it
     };
     BadgeClassID::from_base(it as u32)
 }
@@ -620,7 +619,7 @@ pub(crate) mod testing {
     #[expect(unsafe_code, reason = "field-sized loads of the test's live badges")]
     pub(crate) fn seen() -> Vec<(u32, GrfSpecFeatures)> {
         (0..badges_size())
-            .map(|i| badge_at(i))
+            .map(badge_at)
             .filter(|&b| read_field!(b, features) != GrfSpecFeatures::EMPTY)
             .map(|b| (read_field!(b, index).base(), read_field!(b, features)))
             .collect()

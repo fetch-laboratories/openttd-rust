@@ -1454,11 +1454,14 @@ def badge_spec_rows_differ(
     in a file with no file badge, list their property badge alone. Each spec row: GRF ID,
     kind, local ID, badges; each file row: the file badge's index and features. Returns
     the first rule broken, or ''."""
-    if len(files) != 1 or "prop/a" not in table or "prop/b" not in table:
+    if (
+        len(files) != 1
+        or "prop/a" not in table
+        or "prop/b" not in table
+        or table.get("newgrf/" + b"BD52".hex(), [""])[0] != files[0][0]
+    ):
         return "file badge"
     file_badge, features = files[0][0], int(files[0][1])
-    if table.get("newgrf/" + b"BD52".hex(), [""])[0] != file_badge:
-        return "file badge label"
     kinds = set()
     for row in specs:
         grfid, kind, badges = row[0], row[1], row[3:]

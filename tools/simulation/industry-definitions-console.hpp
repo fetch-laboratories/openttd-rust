@@ -29,7 +29,7 @@ static void DefinitionInspect(bool reused)
 	DefinitionRequire(file != nullptr && GetGRFConfig(main)->status == GCS_ACTIVATED, "main-active");
 #ifdef WITH_RUST
 	/* Rust stages per-file specs; the badge hook finds none once finalisation drops them. */
-	DefinitionRequire(!openttd_rust_industry_file_badge(file, false, BadgeID{}) && !openttd_rust_industry_file_badge(file, true, BadgeID{}), "staging-cleared");
+	DefinitionRequire(openttd_rust_industry_file_badge_abi(file, false, 0) == 0 && openttd_rust_industry_file_badge_abi(file, true, 0) == 0, "staging-cleared");
 #else
 	DefinitionRequire(file->industryspec.empty() && file->indtspec.empty(), "staging-cleared");
 #endif

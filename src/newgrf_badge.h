@@ -25,6 +25,8 @@ struct SpriteGroup;
 
 extern "C" RustVector<Badge> *openttd_rust_badge_specs();
 extern "C" RustVector<BadgeID> *openttd_rust_badge_classes();
+/* GetOrCreateBadge(label).index, for the fixtures that create badges (tools/kept-fixture-exports.txt). */
+extern "C" uint32_t openttd_rust_badge_get_or_create(const uint8_t *label, size_t size);
 
 /** List of known badges. */
 inline RustVector<Badge> &_badge_specs = *openttd_rust_badge_specs();

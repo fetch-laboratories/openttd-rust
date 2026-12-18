@@ -323,7 +323,9 @@ pub(crate) fn get_nearby_tile_information(
         | get_terrain_type(world, tile, TileContext::TCX_NORMAL) << 2
         | u32::from(tile_type == TileType::MP_WATER) << 1) as u8;
     if grf_version8 {
-        z /= TILE_HEIGHT as i32;
+        // The original divides by the unsigned TILE_HEIGHT; a tile's pixel height is never
+        // negative.
+        z /= TILE_HEIGHT.cast_signed();
     }
     u32::from(tile_type.to_underlying()) << 24
         | u32::from(crate::math::clamp_to_u8(i64::from(z))) << 16
@@ -409,9 +411,13 @@ pub extern "C" fn openttd_rust_error_unknown_callback_result(grfid: u32, cbid: u
 }
 
 /// `GetTerrainType`, for the C++ facade the rail type, road type and canal resolvers call.
+///
+/// # Safety
+/// `shared` is the shared table, and the caller holds the game-state mutex with the map in
+/// place.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_terrain_type(
+pub unsafe extern "C" fn openttd_rust_terrain_type(
     shared: *const crate::services::Services,
     tile: u32,
     context: u8,
@@ -426,9 +432,12 @@ pub extern "C" fn openttd_rust_terrain_type(
 }
 
 /// `ConvertBooleanCallback`, for the C++ facade the drawing builders call.
+///
+/// # Safety
+/// `shared` is the shared table and `grffile` a live file.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_convert_boolean_callback(
+pub unsafe extern "C" fn openttd_rust_convert_boolean_callback(
     shared: *const crate::services::Services,
     grffile: *const crate::newgrf::GRFFile,
     cbid: u16,
@@ -445,9 +454,12 @@ pub extern "C" fn openttd_rust_convert_boolean_callback(
 }
 
 /// `Convert8bitBooleanCallback`, for the C++ facade the station and road stop windows call.
+///
+/// # Safety
+/// As `openttd_rust_convert_boolean_callback`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_convert_8bit_boolean_callback(
+pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
     shared: *const crate::services::Services,
     grffile: *const crate::newgrf::GRFFile,
     cbid: u16,
@@ -682,14 +694,14 @@ mod callback_tests {
             // `ConvertBooleanCallback` reads the whole result below version 8.
             assert!(super::convert_boolean_callback(file, callback, 0x0100));
             assert!(!super::convert_boolean_callback(file, callback, 0));
-            assert!(reports().is_empty());
+            assert_eq!(reports(), []);
             record.grf_version = 8;
             // SAFETY: As above.
             let file = unsafe { GRFFileRef::of(shared, &raw const record) };
             let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
             assert!(!convert(0));
             assert!(convert(1));
-            assert!(reports().is_empty());
+            assert_eq!(reports(), []);
             assert!(convert(2));
             assert!(!super::convert_boolean_callback(file, callback, 0));
             assert!(super::convert_boolean_callback(file, callback, 1));
@@ -891,23 +903,25 @@ mod terrain_tests {
         .collect()
     }
 
-    /// `GetTerrainType` in arctic: outside world generation each tile type reads its own snow
-    /// state (the clear and tree arms only from a density of 2, the rail arm's half tile snow
-    /// only with `TCX_UPPER_HALFTILE`), while houses, void and water compare their height with
-    /// the snow line; during world generation the clear, rail, road, tree and tunnel or bridge
-    /// arms compare the height instead, except a bridge asked about `TCX_ON_BRIDGE`, which
-    /// always compares the bridge's height, one above its flat head. Tropic answers the tropic
-    /// zone and temperate 0. The original compares strictly above the snow line.
+    /// The landscapes and the snow line of the tests.
+    static ARCTIC: u8 = 1;
+    static TROPIC: u8 = 2;
+    static TEMPERATE: u8 = 0;
+    static SNOW_LINE: u8 = 2;
+
+    /// `GetTerrainType` in arctic, at and below the snow line: outside world generation each
+    /// tile type reads its own snow state (the clear and tree arms only from a density of 2,
+    /// the rail arm's half tile snow only with `TCX_UPPER_HALFTILE`), while houses, void and
+    /// water compare their height with the snow line, strictly above it; during world
+    /// generation the clear, rail, road, tree and tunnel or bridge arms compare the height
+    /// instead, except a bridge asked about `TCX_ON_BRIDGE`, which always compares the
+    /// bridge's height, one above its flat head.
     #[test]
-    fn get_terrain_type_follows_the_original() {
-        static ARCTIC: u8 = 1;
-        static TROPIC: u8 = 2;
-        static TEMPERATE: u8 = 0;
-        static SNOW_LINE: u8 = 2;
+    fn get_terrain_type_reads_the_snow_state_at_the_snow_line() {
+        assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
         let _guard = crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
         let generating = crate::genworld::generating();
 
         // At the snow line: no height test answers snow, but a bridge one above it does.
@@ -969,6 +983,17 @@ mod terrain_tests {
         crate::genworld::set_generating(false);
         drop(below);
 
+        crate::genworld::set_generating(generating);
+    }
+
+    /// `GetTerrainType` in arctic above the snow line: the height tests answer snow, and the
+    /// snow state is read only outside world generation.
+    #[test]
+    fn get_terrain_type_compares_heights_above_the_snow_line() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let generating = crate::genworld::generating();
         // Above the snow line: the height tests answer snow, and the snow state is read only
         // outside world generation.
         let above = map(3, &ARCTIC, &SNOW_LINE);
@@ -1001,6 +1026,17 @@ mod terrain_tests {
         crate::genworld::set_generating(false);
         drop(above);
 
+        crate::genworld::set_generating(generating);
+    }
+
+    /// `GetTerrainType` in tropic answers the tile's tropic zone, and in temperate 0.
+    #[test]
+    fn get_terrain_type_answers_the_tropic_zone_or_nothing() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let generating = crate::genworld::generating();
+        crate::genworld::set_generating(false);
         // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.
         let mut tropic = map(3, &TROPIC, &SNOW_LINE);
         tropic.tile_mut(TileIndex::from_base(1)).kind |= 1;
@@ -1018,6 +1054,7 @@ mod terrain_tests {
                 .all(|&(_, terrain)| terrain == 0)
         );
         drop(temperate);
+        crate::genworld::set_generating(generating);
         crate::genworld::set_generating(generating);
     }
 }

@@ -38,7 +38,6 @@ inline void FixtureAssign(RustVector<T> &member, const R &values)
 }
 template <typename T>
 inline void FixtureAssign(RustVector<T> &member, std::initializer_list<T> values) { FixtureAssign(member, std::vector<T>(values)); }
-extern "C" uint32_t openttd_rust_badge_get_or_create(const uint8_t *, size_t);
 /** GetOrCreateBadge(label).index: the index of the badge with `label`, created if absent. */
 inline BadgeID FixtureGetOrCreateBadge(std::string_view label) { return BadgeID{openttd_rust_badge_get_or_create(reinterpret_cast<const uint8_t *>(label.data()), label.size())}; }
 /** GetBadgeByLabel: the badge with `label`, or nullptr. */

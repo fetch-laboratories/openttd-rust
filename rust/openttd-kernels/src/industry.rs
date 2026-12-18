@@ -23,9 +23,11 @@ use crate::industrytype::{
     INDUSTRYLIFE_BLACK_HOLE, IndustryBehaviour, IndustryBehaviours, IndustryLifeType,
     IndustryLifeTypes, IndustrySpec, behaviour, callback_mask, get_industry_spec,
 };
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
+use crate::newgrf_commons::convert_boolean_callback;
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::news_func::{add_industry_news_item, add_tile_news_item};
@@ -887,17 +889,10 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             CALLBACK_FAILED
         };
         let act = if cb_res != CALLBACK_FAILED {
-            crate::newgrf_commons::convert_boolean_callback(
-                // SAFETY: The spec's file is live, and the original dereferences it untested.
-                unsafe {
-                    crate::newgrf::GRFFileRef::of(
-                        svc.shared(),
-                        (*spec_of(owner)).grf_prop.grffile.cast(),
-                    )
-                },
-                CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT,
-                cb_res,
-            )
+            // SAFETY: The spec's file is live, and the original dereferences it untested.
+            let file =
+                unsafe { GRFFileRef::of(svc.shared(), (*spec_of(owner)).grf_prop.grffile.cast()) };
+            convert_boolean_callback(file, CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT, cb_res)
         } else if parameter == 0 {
             crate::random_func::chance16(svc.shared(), 1, 8)
         } else {
