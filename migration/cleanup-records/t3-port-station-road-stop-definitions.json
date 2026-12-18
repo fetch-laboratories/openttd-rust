@@ -560,7 +560,7 @@
   "added": {
    "tools/migration/windows-abi/sprite.inc": 11,
    "tools/simulation/animation-console.hpp": 1,
-   "tools/simulation/station-resolver-console.hpp": 52,
+   "tools/simulation/station-resolver-console.hpp": 51,
    "tools/simulation/station-spec-fixture.hpp": 58
   },
   "reason": "#1227 PR 2: the consoles compile against the reference and the candidate, whose station and road-stop specs differ in storage; one header names both roles' spec defaults, sprite-group operations and layout lookups (as house-spec-fixture.hpp does for houses). The definitions fixture observes the original layout of property 09, a copied layout with registers, the waypoint's custom layout and the file badges, which no existing fixture observed; the ABI probe checks the sprite records and the std::span word order the Rust layout of DrawTileSpriteSpan relies on.",
