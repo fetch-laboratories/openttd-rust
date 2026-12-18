@@ -10,12 +10,11 @@
 #include "../../stdafx.h"
 #include "script_error.hpp"
 #include "../../string_func.h"
-#include "../../strings_func.h"
+#include "../../rust/script_host_ffi.h"
 
 #include "../../safeguards.h"
 
-ScriptError::ScriptErrorMap ScriptError::error_map = ScriptError::ScriptErrorMap();
-ScriptError::ScriptErrorMapString ScriptError::error_map_string = ScriptError::ScriptErrorMapString();
+/* The maps and StringToError are Rust's (`script_error.rs`). */
 
 /* static */ ScriptErrorType ScriptError::GetLastError()
 {
@@ -24,46 +23,18 @@ ScriptError::ScriptErrorMapString ScriptError::error_map_string = ScriptError::S
 
 /* static */ std::optional<std::string> ScriptError::GetLastErrorString()
 {
-	auto it = ScriptError::error_map_string.find(ScriptError::GetLastError());
-	assert(it != ScriptError::error_map_string.end());
-	return std::string{it->second};
-}
-
-/* static */ ScriptErrorType ScriptError::StringToError(StringID internal_string_id)
-{
-	StringIndexInTab index = GetStringIndex(internal_string_id);
-	switch (GetStringTab(internal_string_id)) {
-		case TEXT_TAB_NEWGRF_START:
-		case TEXT_TAB_GAMESCRIPT_START:
-			return ERR_NEWGRF_SUPPLIED_ERROR; // NewGRF strings.
-
-		case TEXT_TAB_SPECIAL:
-			if (index < 0xE4) break; // Player name
-			[[fallthrough]];
-
-		case TEXT_TAB_TOWN:
-			if (index < 0xC0) break; // Town name
-			/* These strings are 'random' and have no meaning.
-			 * They actually shouldn't even be returned as error messages. */
-			return ERR_UNKNOWN;
-
-		default:
-			break;
-	}
-
-	ScriptErrorMap::iterator it = error_map.find(internal_string_id);
-	if (it == error_map.end()) return ERR_UNKNOWN;
-	return it->second;
+	OpenTTDByteSpan message = openttd_rust_script_error_last_string();
+	return std::string{reinterpret_cast<const char *>(message.data), message.size};
 }
 
 /* static */ void ScriptError::RegisterErrorMap(StringID internal_string_id, ScriptErrorType ai_error_msg)
 {
-	error_map[internal_string_id] = ai_error_msg;
+	openttd_rust_script_error_register_map(internal_string_id, ai_error_msg);
 }
 
 /* static */ void ScriptError::RegisterErrorMapString(ScriptErrorType ai_error_msg, std::string_view message)
 {
-	error_map_string[ai_error_msg] = message;
+	openttd_rust_script_error_register_map_string(ai_error_msg, {reinterpret_cast<const uint8_t *>(message.data()), message.size()});
 }
 
 /* static */ ScriptError::ErrorCategories ScriptError::GetErrorCategory()

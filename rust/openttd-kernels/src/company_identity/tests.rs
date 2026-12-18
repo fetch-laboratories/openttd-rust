@@ -238,20 +238,12 @@ fn window(effect: &Window) {
 fn news(effect: &News) {
     trace(match effect {
         News::GetString(string, params) => format!("GetString {string} {params:?}"),
-        News::AiBroadcastNewTextEvent(event, name, skip) => format!(
-            "AI {} {} {} {skip}",
+        News::ScriptEventNewText(event, name) => format!(
+            "Event {} {} {}",
             event.r#type.to_underlying(),
             event.company,
             text(name)
         ),
-        News::GameNewTextEvent(event, name) => {
-            format!(
-                "Game {} {} {}",
-                event.r#type.to_underlying(),
-                event.company,
-                text(name)
-            )
-        }
         News::CompanyNewsInformation(title, company, other) => {
             // A handle's company; a null `other` is the invalid company.
             let id = |c: *const OpenTTDCompany| {
@@ -422,8 +414,8 @@ fn rename_president_renames_an_unnamed_company() {
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("GetString {company} [0]"),
-            format!("AI 33 0 S{company}:0 255"),
-            format!("Game 33 0 S{company}:0"),
+            format!("Event 33 0 S{company}:0"),
+            format!("Event 33 0 S{company}:0"),
             format!(
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
@@ -431,8 +423,8 @@ fn rename_president_renames_an_unnamed_company() {
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("GetString {president} [0]"),
-            format!("AI 34 0 S{president}:0 255"),
-            format!("Game 34 0 S{president}:0"),
+            format!("Event 34 0 S{president}:0"),
+            format!("Event 34 0 S{president}:0"),
         ]
     );
     finish();
@@ -462,8 +454,8 @@ fn rename_president_resets_and_refuses_a_taken_name() {
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("GetString {president} [0]"),
-            format!("AI 34 0 S{president}:0 255"),
-            format!("Game 34 0 S{president}:0"),
+            format!("Event 34 0 S{president}:0"),
+            format!("Event 34 0 S{president}:0"),
         ]
     );
     let result = run(s, |out, flags| {
@@ -734,8 +726,8 @@ fn generate_company_name_launches_an_ai_company() {
             format!("name_1 0 {str}"),
             "name_2 0 85".to_owned(),
             "MarkWholeScreenDirty".to_owned(),
-            format!("AI 33 0 S{str}:85 255"),
-            format!("Game 33 0 S{str}:85"),
+            format!("Event 33 0 S{str}:85"),
+            format!("Event 33 0 S{str}:85"),
         ];
         if ai {
             expected.extend([

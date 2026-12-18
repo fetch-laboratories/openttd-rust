@@ -10,6 +10,6 @@
 /// `ScriptErrorType`: the type of the error codes a script reads (`using ScriptErrorType =
 /// uint32_t`). Its values are `ScriptError::ErrorMessages` (`script_error.rs`).
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScriptErrorType(u32);
-crate::strong_typedef_type::impl_base!(ScriptErrorType, u32; from_base);
+crate::strong_typedef_type::impl_base!(ScriptErrorType, u32; from_base, base);

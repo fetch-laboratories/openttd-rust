@@ -75,11 +75,6 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 	return GetStorage().allow_do_command && squirrel.CanSuspend();
 }
 
-/* static */ ScriptLogTypes::LogData &ScriptObject::GetLogData()
-{
-	return GetActiveInstance().log_data;
-}
-
 /* static */ CommandCallbackData *ScriptObject::GetDoCommandCallback()
 {
 	return ScriptObject::GetActiveInstance().GetDoCommandCallback();

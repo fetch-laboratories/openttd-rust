@@ -3,12 +3,10 @@
 #ifndef RUST_SCRIPT_HOST_TABLE_H
 #define RUST_SCRIPT_HOST_TABLE_H
 #include <stdint.h>
-#include "service_defaults.hpp"
 
 struct OpenTTDCommandServices;
 /** The native leaves of the script host; see `script_host.rs` `Services`. */
 struct OpenTTDScriptHostServices {
 	const OpenTTDCommandServices *command;
-	uint32_t (*string_to_error)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(string_to_error);
 };
 #endif /* RUST_SCRIPT_HOST_TABLE_H */

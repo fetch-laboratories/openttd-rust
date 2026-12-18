@@ -40,6 +40,7 @@ private:
 public:
 	friend class ScriptObject;
 	friend class ScriptController;
+	friend struct RustScriptInstanceFrames;
 
 	typedef std::variant<SQInteger, std::string, SQBool, SQSaveLoadType> ScriptDataVariant;
 	typedef std::list<ScriptDataVariant> ScriptData;
@@ -85,7 +86,8 @@ public:
 	void GameLoop();
 
 	/**
-	 * Let the VM collect any garbage.
+	 * Let the VM collect any garbage: the collection of the original's `CollectGarbage`, whose
+	 * test of the script's start and death is Rust's (`script_instance.rs`).
 	 */
 	void CollectGarbage();
 
@@ -97,7 +99,7 @@ public:
 	/**
 	 * Get the log pointer of this script.
 	 */
-	ScriptLogTypes::LogData &GetLogData();
+	ScriptLogTypes::LogData GetLogData();
 
 	/**
 	 * Return a true/false reply for a DoCommand.
@@ -206,13 +208,6 @@ public:
 	bool IsPaused();
 
 	/**
-	 * Resume execution of the script. This function will not actually execute
-	 * the script, but set a flag so that the script is executed my the usual
-	 * mechanism that executes the script.
-	 */
-	void Unpause();
-
-	/**
 	 * Get the number of operations the script can execute before being suspended.
 	 * This function is safe to call from within a function called by the script.
 	 * @return The number of operations to execute.
@@ -229,19 +224,6 @@ public:
 	 * @return true if we handled result.
 	 */
 	bool DoCommandCallback(const CommandCost &result, const CommandDataBuffer &data, CommandDataBuffer result_data, Commands cmd);
-
-	/**
-	 * Insert an event for this script.
-	 * @param event The event to insert.
-	 */
-	void InsertEvent(class ScriptEvent *event);
-
-	/**
-	 * Check if the instance is sleeping, which either happened because the
-	 *  script executed a DoCommand, executed this.Sleep() or it has been
-	 *  paused.
-	 */
-	bool IsSleeping() { return this->host->suspend != 0; }
 
 	size_t GetAllocatedMemory() const;
 
@@ -294,7 +276,6 @@ private:
 	std::unique_ptr<class ScriptController> controller; ///< The script main class.
 	std::unique_ptr<SQObject> instance; ///< Squirrel-pointer to the script main class.
 
-	ScriptLogTypes::LogData log_data; ///< Log data storage.
 	size_t last_allocated_memory = 0; ///< Last known allocated memory value (for display for crashed scripts)
 
 	/**

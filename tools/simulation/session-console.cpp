@@ -33,6 +33,9 @@
 #include "vehicle_type.h"
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
+#include "rust/script_core_ffi.h"
+#include "rust/script_host_ffi.h"
+#include "rust/script_instance_table.h"
 #endif
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
@@ -74,12 +77,29 @@ static void SessionThrow()
 	_current_company = OWNER_DEITY;
 	throw Script_FatalError("session exception fixture");
 }
+#ifdef WITH_RUST
+/* Game::GameLoop is Rust's: the script exception comes from the instance table's game loop
+ * frame under a stand-in Game Script host, as a running script's raise would. */
+static const OpenTTDScriptInstanceServices &SessionRaisingInstances()
+{
+	static OpenTTDScriptInstanceServices services = [] {
+		OpenTTDScriptInstanceServices table = GetRustScriptInstanceServices();
+		table.game_loop = [](ScriptUnwind *unwind, ScriptInstance *) noexcept {
+			try { SessionThrow(); } catch (...) { *reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception(); }
+			return false;
+		};
+		return table;
+	}();
+	return services;
+}
+#else
 extern "C" void __real__ZN4Game8GameLoopEv();
 extern "C" void __wrap__ZN4Game8GameLoopEv()
 {
 	if (session_failure == 2) SessionThrow();
 	__real__ZN4Game8GameLoopEv();
 }
+#endif
 static void SessionExceptions()
 {
 	using C = TimerGameCalendar;
@@ -100,7 +120,19 @@ static void SessionExceptions()
 		auto company = _current_company;
 		auto tick = TimerGameTick::counter;
 		bool caught = false;
+#ifdef WITH_RUST
+		OpenTTDScriptHost *host = phase == 2 ? openttd_rust_script_host_new(nullptr) : nullptr;
+		RustGameCore().instance = host;
+		if (host != nullptr) openttd_rust_script_instance_bind(&SessionRaisingInstances());
+#endif
 		try { StateGameLoop(); } catch (const Script_FatalError &) { caught = true; }
+#ifdef WITH_RUST
+		RustGameCore().instance = nullptr;
+		if (host != nullptr) {
+			openttd_rust_script_instance_bind(&GetRustScriptInstanceServices());
+			openttd_rust_script_host_free(host);
+		}
+#endif
 		session_failure = 0;
 		storage.StoreValue(1, 22);
 		BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);

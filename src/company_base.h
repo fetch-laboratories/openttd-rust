@@ -149,9 +149,6 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	RailTypes avail_railtypes{}; ///< Rail types available to this company.
 	RoadTypes avail_roadtypes{}; ///< Road types available to this company.
 
-	std::unique_ptr<class AIInstance> ai_instance{};
-	class AIInfo *ai_info = nullptr;
-
 	std::array<GroupStatistics, VEH_COMPANY_END> group_all{}; ///< NOSAVE: Statistics for the ALL_GROUP group.
 	std::array<GroupStatistics, VEH_COMPANY_END> group_default{};  ///< NOSAVE: Statistics for the DEFAULT_GROUP group.
 

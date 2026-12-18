@@ -144,10 +144,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.signs = GetRustSignServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.subsidies = RustSubsidyServices,
-		.ai_can_start_new = []() noexcept { return AI::CanStartNew(); },
-		/* AI::Stop resets the instance; ScriptInstance's destructor marks shutdown before
-		 * releasing the VM and the mode objects suppress their errors, so it does not throw. */
-		.ai_stop = [](uint8_t company) noexcept { AI::Stop(CompanyID(company)); },
 		.allocate_company = Co_allocate_company,
 		.allow_list_add = Co_allow_list_add,
 		.allow_list_remove = Co_allow_list_remove,

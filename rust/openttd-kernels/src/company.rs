@@ -16,9 +16,10 @@
 //! station pointer is a live record serialized by the game-state mutex for the synchronous
 //! call; each field access is one field-sized load or store at its observation point and ends
 //! before the next call that can reenter or delete (company deletion, ownership changes, pool
-//! deletion, nested commands, `AI::Stop`). `AI::StartNew` and the `CCA_NEW_AI` `Post` can raise
-//! `Script_FatalError` in ordinary play, so `do_startup_new_company`, `cmd_company_ctrl` and
-//! `on_tick_companies` return to a caller-owned C++ frame before them.
+//! deletion, nested commands, `AI::Stop`). `AI::StartNew` can raise `Script_FatalError` in
+//! ordinary play: `do_startup_new_company` and `cmd_company_ctrl` call it with their caller's
+//! exception slot and return at once when it raises. The `CCA_NEW_AI` `Post` can raise too, so
+//! `on_tick_companies` returns to a caller-owned C++ frame before it.
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
@@ -39,6 +40,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
 use crate::openttd::GameMode;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
+use crate::script_instance::{ScriptUnwind, Unwound};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::sound_type::SoundFx;
@@ -206,10 +208,6 @@ pub struct Services {
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     /// The subsidy table, resolved at the call.
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-    /// `AI::CanStartNew()`.
-    pub ai_can_start_new: extern "C" fn() -> bool,
-    /// `AI::Stop(company)`.
-    pub ai_stop: extern "C" fn(CompanyID),
     /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
     /// `company`.
     pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut OpenTTDCompany,
@@ -951,79 +949,33 @@ pub extern "C" fn openttd_rust_company_check_tile_ownership(
     check_tile_ownership(s, Cost(out, s.cost), tile);
 }
 
-/// `Startup::stage`: the frame has not started.
-pub const STARTUP_BEGIN: u8 = 0;
-/// `Startup::stage`: `AI::StartNew` ran for the new company; its events follow.
-pub const STARTUP_AI_STARTED: u8 = 1;
-/// `Startup::stage`: the startup has ended.
-pub const STARTUP_DONE: u8 = 2;
-
-/// The caller-owned frame of `DoStartupNewCompany(is_ai, company)`. `index` is the new
-/// company's index, or `u32::MAX` when none was created; `created` is its record, or null.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Startup {
-    /// Is an AI company?
-    pub is_ai: bool,
-    /// `CompanyID` to use for the new company.
-    pub company: CompanyID,
-    /// One of the `STARTUP_*` stages.
-    pub stage: u8,
-    /// The index of the company created.
-    pub index: u32,
-    /// The company created, or null: the `Company *` the original returns.
-    pub created: *mut OpenTTDCompany,
-}
-
-impl Startup {
-    /// The frame of `DoStartupNewCompany(is_ai, company)`.
-    pub(crate) const fn new(is_ai: bool, company: CompanyID) -> Self {
-        Self {
-            is_ai,
-            company,
-            stage: STARTUP_BEGIN,
-            index: u32::MAX,
-            created: core::ptr::null_mut(),
-        }
-    }
-}
-
 /// `DoStartupNewCompany`: create a new company and sets all company variables default values.
-/// `true` asks the caller to run `AI::StartNew(frame.index)` and call again with the same
-/// frame; afterwards the frame names the company created, if any.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "The startup frame carries the new company's `CompanyID` widened to `uint32_t`"
-)]
+/// `is_ai` is an AI company?, `company` the `CompanyID` to use for the new company. Returns the
+/// company created, or null; `Err` when `AI::StartNew` raised into `unwind`, with the events
+/// after it unsent.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
-pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool {
-    if frame.stage == STARTUP_AI_STARTED {
-        frame.stage = STARTUP_DONE;
-        let index = CompanyID::from_base(frame.index as u8);
-        crate::ai::broadcast_new_event(&ScriptEvent::company_new(index), index);
-        crate::game::new_event(&ScriptEvent::company_new(index));
-        return false;
-    }
-    frame.stage = STARTUP_DONE;
-
+pub(crate) fn do_startup_new_company(
+    s: &Services,
+    unwind: *mut ScriptUnwind,
+    is_ai: bool,
+    company: CompanyID,
+) -> Unwound<*mut OpenTTDCompany> {
     if !(s.can_allocate_company)() {
-        return false;
+        return Ok(std::ptr::null_mut());
     }
 
     // we have to generate colour before this company is valid
     let colour = crate::company_identity::generate_company_colour(s.identity);
 
-    let c = if frame.company == CompanyID::Invalid {
-        (s.allocate_company)(CompanyID::Invalid, frame.is_ai)
+    let c = if company == CompanyID::Invalid {
+        (s.allocate_company)(CompanyID::Invalid, is_ai)
     } else {
-        if (s.shared.company_valid)(frame.company.base()) {
-            return false;
+        if (s.shared.company_valid)(company.base()) {
+            return Ok(std::ptr::null_mut());
         }
-        (s.allocate_company)(frame.company, frame.is_ai)
+        (s.allocate_company)(company, is_ai)
     };
     let c = CompanyRef::new(s.identity, c);
-    frame.index = u32::from(c.index.base());
-    frame.created = c.company;
 
     (s.identity.set_colour)(c.company, colour);
 
@@ -1059,7 +1011,7 @@ pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool 
     // selected, choose it. Otherwise, use a random face. In a network game, we'll choose the
     // favourite face later in `cmd_company_ctrl` to sync it to all clients.
     let mut randomise_face = true;
-    if !frame.is_ai && !(s.finance.networking)() && (s.parse_company_manager_face)(c.company) {
+    if !is_ai && !(s.finance.networking)() && (s.parse_company_manager_face)(c.company) {
         randomise_face = false;
     }
     if randomise_face {
@@ -1097,22 +1049,29 @@ pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool 
         false,
     );
 
-    if frame.is_ai && (!(s.finance.networking)() || (s.network_server)()) {
-        frame.stage = STARTUP_AI_STARTED;
-        return true;
+    if is_ai && (!(s.finance.networking)() || (s.network_server)()) {
+        crate::ai::start_new(unwind, c.index)?;
     }
 
     crate::ai::broadcast_new_event(&ScriptEvent::company_new(c.index), c.index);
     crate::game::new_event(&ScriptEvent::company_new(c.index));
-    false
+    Ok(c.company)
 }
 
-/// `DoStartupNewCompany`, for the native function's loop around `AI::StartNew`. If that
-/// throws, the frame is simply abandoned.
+/// `DoStartupNewCompany`, for the native function, which rethrows what `AI::StartNew`
+/// raised into `unwind`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
-pub extern "C" fn openttd_rust_company_startup_abi(s: &Services, frame: &mut Startup) -> u8 {
-    u8::from(do_startup_new_company(s, frame))
+#[expect(
+    unsafe_code,
+    reason = "the native export and its conversion of the native arguments"
+)]
+pub extern "C" fn openttd_rust_company_startup(
+    s: &Services,
+    unwind: *mut ScriptUnwind,
+    is_ai: bool,
+    company: CompanyID,
+) -> *mut OpenTTDCompany {
+    do_startup_new_company(s, unwind, is_ai, company).unwrap_or(std::ptr::null_mut())
 }
 
 /// The body of `_new_competitor_timeout`: start a new competitor company if possible. `true`
@@ -1120,7 +1079,7 @@ pub extern "C" fn openttd_rust_company_startup_abi(s: &Services, frame: &mut Sta
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     let settings = s.shared.settings();
-    if crate::session::game_mode() == GameMode::GM_MENU || !(s.ai_can_start_new)() {
+    if crate::session::game_mode() == GameMode::GM_MENU || !crate::ai::can_start_new(s) {
         return false;
     }
     // SAFETY: The catalog's addresses of live settings, here and below.
@@ -1333,7 +1292,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         t.stage = TICK_END;
         if (s.new_competitor_timeout_has_fired)()
             && crate::session::game_mode() != GameMode::GM_MENU
-            && (s.ai_can_start_new)()
+            && crate::ai::can_start_new(s)
         {
             // SAFETY: The catalog's address of a live setting, here and below.
             t.timeout = i32::from(unsafe { settings.competitors_interval.read() })
@@ -1493,63 +1452,25 @@ pub(crate) fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl 
     }
 }
 
-/// `Control::stage`: the command has not started.
-pub const CONTROL_BEGIN: u8 = 0;
-/// `Control::stage`: `CCA_NEW_AI`'s `DoStartupNewCompany` is running in `startup`.
-pub const CONTROL_STARTUP: u8 = 1;
-/// `Control::stage`: the command has ended.
-pub const CONTROL_DONE: u8 = 2;
-
-/// The caller-owned frame of `CmdCompanyCtrl`: its arguments, its `DoCommandFlags` and the
-/// `DoStartupNewCompany` frame of `CCA_NEW_AI`.
-#[repr(C)]
-pub struct Control {
-    /// The command's arguments.
-    pub args: CmdCompanyCtrl,
-    /// `DoCommandFlags` bits.
-    pub flags: u16,
-    /// One of the `CONTROL_*` stages.
-    pub stage: u8,
-    /// `CCA_NEW_AI`'s new company.
-    pub startup: Startup,
-}
-
-impl Control {
-    /// The frame of a command with these flags and arguments.
-    pub(crate) const fn new(flags: DoCommandFlags, args: CmdCompanyCtrl) -> Self {
-        Self {
-            args,
-            flags: flags.base(),
-            stage: CONTROL_BEGIN,
-            startup: Startup::new(true, CompanyID::Invalid),
-        }
-    }
-}
-
-/// `CmdCompanyCtrl`: control the companies: add, delete, etc. `true` asks the caller to run
-/// `AI::StartNew(frame.startup.index)` and call again with the same frame; the command's
-/// result is in `out` once it returns `false`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "The startup frame carries the new company's `CompanyID` widened to `uint32_t`"
-)]
+/// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
+/// `out`; `Err` when `CCA_NEW_AI`'s `AI::StartNew` raised into `unwind`.
 #[allow(clippy::too_many_lines)] // `CmdCompanyCtrl`'s four actions in one body, as the original.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn cmd_company_ctrl(
     s: &Services,
     ownership: &crate::tile_owner::Context,
     out: Cost<'_>,
-    frame: &mut Control,
-) -> bool {
-    if frame.stage == CONTROL_BEGIN {
-        let flags = DoCommandFlags::from_base(frame.flags);
+    unwind: *mut ScriptUnwind,
+    flags: DoCommandFlags,
+    args: CmdCompanyCtrl,
+) -> Unwound {
+    {
         let CmdCompanyCtrl {
             cca,
             company_id,
             reason,
             client_id,
-        } = frame.args;
-        frame.stage = CONTROL_DONE;
+        } = args;
         invalidate_window_data(
             WindowClass::WC_COMPANY_LEAGUE,
             WindowNumber::from_base(0),
@@ -1563,13 +1484,13 @@ pub(crate) fn cmd_company_ctrl(
                 // This command is only executed in a multiplayer game
                 if !(s.finance.networking)() {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 }
 
                 // Has the network client a correct ClientID?
                 if !flags.test(DoCommandFlag::Execute) {
                     out.zero();
-                    return false;
+                    return Ok(());
                 }
 
                 let ci =
@@ -1583,12 +1504,10 @@ pub(crate) fn cmd_company_ctrl(
                     0,
                 );
 
-                // A human company never asks for `AI::StartNew`.
-                let mut startup = Startup::new(false, CompanyID::Invalid);
-                do_startup_new_company(s, &mut startup);
+                let c = do_startup_new_company(s, unwind, false, CompanyID::Invalid)?;
 
                 // A new company could not be created, revert to being a spectator
-                if startup.index == u32::MAX {
+                if c.is_null() {
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
                     if (s.network_server)() && !ci.is_null() {
@@ -1603,8 +1522,7 @@ pub(crate) fn cmd_company_ctrl(
                         (lifecycle.update_client_info)(client_id.to_underlying());
                     }
                 } else {
-                    let index = CompanyID::from_base(startup.index as u8);
-                    let c = startup.created;
+                    let index = (s.identity.index)(c);
                     (s.network_admin_company_new)(c);
                     let f = network_frame(s);
                     // SAFETY: `ci` is null or the pool's record of the client, which the call
@@ -1639,7 +1557,7 @@ pub(crate) fn cmd_company_ctrl(
             CompanyCtrlAction::CCA_NEW_AI => {
                 if company_id != CompanyID::Invalid && company_id >= MAX_COMPANIES {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 }
 
                 // For network games, company deletion is delayed.
@@ -1648,12 +1566,12 @@ pub(crate) fn cmd_company_ctrl(
                     && (s.shared.company_valid)(company_id.base())
                 {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 }
 
                 if !flags.test(DoCommandFlag::Execute) {
                     out.zero();
-                    return false;
+                    return Ok(());
                 }
 
                 // For network game, just assume deletion happened.
@@ -1662,31 +1580,43 @@ pub(crate) fn cmd_company_ctrl(
                         || !(s.shared.company_valid)(company_id.base())
                 );
 
-                frame.startup = Startup::new(true, company_id);
-                frame.stage = CONTROL_STARTUP;
+                let c = do_startup_new_company(s, unwind, true, company_id)?;
+                if !c.is_null() {
+                    (s.network_admin_company_new)(c);
+                    let f = network_frame(s);
+                    // SAFETY: No client: `nullptr`.
+                    unsafe {
+                        crate::network_server::new_company(
+                            f.lifecycle,
+                            f,
+                            c,
+                            crate::network_connection::ClientInfo::NONE,
+                        );
+                    }
+                }
             }
 
             // Delete a company
             CompanyCtrlAction::CCA_DELETE => {
                 if reason >= CompanyRemoveReason::CRR_END {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 }
 
                 // We can't delete the last existing company in singleplayer mode.
                 if !(s.finance.networking)() && (s.company_count)() == 1 {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 }
 
                 let Some(c) = CompanyRef::get_if_valid(s.identity, company_id) else {
                     crate::command_func::cmd_error(out);
-                    return false;
+                    return Ok(());
                 };
 
                 if !flags.test(DoCommandFlag::Execute) {
                     out.zero();
-                    return false;
+                    return Ok(());
                 }
 
                 // Show the bankrupt news
@@ -1701,7 +1631,7 @@ pub(crate) fn cmd_company_ctrl(
                 // Remove the company
                 change_ownership_of_company_items(s, ownership, c.index, Owner::INVALID_OWNER);
                 if (s.identity.is_ai)(c.company) {
-                    (s.ai_stop)(c.index);
+                    crate::ai::stop(c.index);
                 }
 
                 let c_index = c.index;
@@ -1732,28 +1662,7 @@ pub(crate) fn cmd_company_ctrl(
 
             _ => {
                 crate::command_func::cmd_error(out);
-                return false;
-            }
-        }
-    }
-
-    if frame.stage == CONTROL_STARTUP {
-        if do_startup_new_company(s, &mut frame.startup) {
-            return true;
-        }
-        frame.stage = CONTROL_DONE;
-        if frame.startup.index != u32::MAX {
-            let c = frame.startup.created;
-            (s.network_admin_company_new)(c);
-            let f = network_frame(s);
-            // SAFETY: No client: `nullptr`.
-            unsafe {
-                crate::network_server::new_company(
-                    f.lifecycle,
-                    f,
-                    c,
-                    crate::network_connection::ClientInfo::NONE,
-                );
+                return Ok(());
             }
         }
     }
@@ -1763,20 +1672,25 @@ pub(crate) fn cmd_company_ctrl(
     invalidate_window_classes_data(WindowClass::WC_SCRIPT_LIST, 0, false);
 
     out.zero();
-    false
+    Ok(())
 }
 
-/// `CmdCompanyCtrl`, for the native facade's loop around `AI::StartNew`. If that throws, the
-/// frame is simply abandoned.
+/// `CmdCompanyCtrl`, for the native facade, which rethrows what `AI::StartNew` raised into
+/// `unwind`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
-pub extern "C" fn openttd_rust_company_control_abi(
+#[expect(
+    unsafe_code,
+    reason = "the native export and its conversion of the native arguments"
+)]
+pub extern "C" fn openttd_rust_company_control(
     s: &Services,
     ownership: &crate::tile_owner::Context,
     out: *mut CommandCost,
-    frame: &mut Control,
-) -> u8 {
-    u8::from(cmd_company_ctrl(s, ownership, Cost(out, s.cost), frame))
+    unwind: *mut ScriptUnwind,
+    flags: DoCommandFlags,
+    args: &CmdCompanyCtrl,
+) {
+    let _ = cmd_company_ctrl(s, ownership, Cost(out, s.cost), unwind, flags, *args);
 }
 
 /// `ExecuteAllowListCtrlAction`.
@@ -3480,7 +3394,7 @@ fn do_acquire_company(
     change_ownership_of_company_items(s, ownership, ci, current);
 
     if (s.identity.is_ai)(c.company) {
-        (s.ai_stop)(c.index);
+        crate::ai::stop(c.index);
     }
 
     (s.close_company_windows)(ci);
@@ -4002,8 +3916,6 @@ crate::abi::layouts! {
         signs,
         station_lifecycle,
         subsidies,
-        ai_can_start_new,
-        ai_stop,
         allocate_company,
         allow_list_add,
         allow_list_remove,
@@ -4044,19 +3956,6 @@ crate::abi::layouts! {
         sync_company_settings,
         use_free_group,
         use_free_unit,
-    };
-    "OpenTTDCompanyStartup" ["company_economy"] => Startup {
-        is_ai,
-        company,
-        stage,
-        index,
-        created,
-    };
-    "OpenTTDCompanyControl" ["company_economy"] => Control {
-        args,
-        flags,
-        stage,
-        startup,
     };
 }
 

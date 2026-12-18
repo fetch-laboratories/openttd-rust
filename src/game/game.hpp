@@ -16,14 +16,10 @@
 
 /**
  * Main Game class. Contains all functions needed to start, stop, save and load Game Scripts.
+ * The Game Script core is Rust's (`game.rs`); these are its facades for the C++ callers.
  */
 class Game {
 public:
-	/**
-	 * Called every game-tick to let Game do something.
-	 */
-	static void GameLoop();
-
 	/**
 	 * Initialize the Game system.
 	 */
@@ -67,10 +63,9 @@ public:
 	/**
 	 * Get the current GameInfo.
 	 */
-	static class GameInfo *GetInfo() { return Game::info; }
+	static class GameInfo *GetInfo();
 
 	static void Rescan();
-	static void ResetConfig();
 
 	/**
 	 * Save data from a GameScript to a savegame.
@@ -91,7 +86,7 @@ public:
 	/**
 	 * Get the current active instance.
 	 */
-	static class GameInstance *GetInstance() { return Game::instance.get(); }
+	static class GameInstance *GetInstance();
 
 	/**
 	 * Reset the current active instance.
@@ -105,13 +100,6 @@ public:
 	static GameScannerInfo *GetScannerInfo();
 	/** Gets the ScriptScanner instance that is used to find Game Libraries */
 	static GameScannerLibrary *GetScannerLibrary();
-
-private:
-	static uint frame_counter; ///< Tick counter for the Game code.
-	static std::unique_ptr<GameInstance> instance; ///< Instance to the current active Game.
-	static std::unique_ptr<GameScannerInfo> scanner_info; ///< Scanner for Game scripts.
-	static std::unique_ptr<GameScannerLibrary> scanner_library; ///< Scanner for GS Libraries.
-	static GameInfo *info; ///< Current selected GameInfo.
 };
 
 #endif /* GAME_HPP */

@@ -17,7 +17,7 @@
 using ScriptInfoList = RustVector<OpenTTDScriptListEntry>;
 
 /** The leaves of the Rust registry. */
-const OpenTTDScriptScannerServices &GetRustScriptScannerServices();
+const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept;
 
 /** Scanner to help finding scripts. */
 class ScriptScanner : public FileScanner {

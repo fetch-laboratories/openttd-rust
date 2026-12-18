@@ -16,7 +16,7 @@ use crate::openttd::GameMode;
 use crate::script_config::{
     ScriptConfig, ScriptConfigReset, ScriptSettingSource, Slot, reset_slot,
 };
-use crate::script_info::{ScriptInfo, ScriptInfoKind};
+use crate::script_info::{Info, ScriptInfoKind};
 
 /// The owners of the Game Script configurations.
 struct Configs {
@@ -75,33 +75,18 @@ pub extern "C" fn openttd_rust_game_config_get(source: u8) -> *mut ScriptConfig 
 
 /// A settings slot of `Game::ResetConfig`: the current game's, forced to the exact version,
 /// for `SSS_FORCE_GAME`, and the new game's for `SSS_FORCE_NEWGAME`. Returns how the slot
-/// was left, a `ScriptConfigReset`; when the script was found and `found` is not null, it
-/// receives the script's info, `GetInfo()` of the slot, for `Game::info`.
-///
-/// # Safety
-/// `found` is null or writable.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_game_config_reset_settings(
-    source: u8,
-    found: *mut *mut ScriptInfo,
-) -> u8 {
-    let source = ScriptSettingSource::from_base(source);
+/// was left and, when the script was found, its info, `GetInfo()` of the slot.
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn reset_settings(source: ScriptSettingSource) -> (ScriptConfigReset, *mut Info) {
     // SAFETY: The module's contract; the borrow ends with the reset, which calls only the
     // scanner lookup, `Debug` and a load-data release.
     let slot = settings_slot(unsafe { configs() }, source);
-    let (reset, info) = reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME);
-    if reset == ScriptConfigReset::FOUND && !found.is_null() {
-        // SAFETY: A found slot links a live info record; `found` is the caller's.
-        unsafe { *found = (*info).shell };
-    }
-    reset.base()
+    reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME)
 }
 
 /// The configuration part of `Game::Uninitialize(false)`: reset both settings' slots.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_config_reset_all() {
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn reset_all() {
     // SAFETY: The module's contract; a release frees load data through a callback that
     // reaches no configuration.
     let configs = unsafe { configs() };
@@ -121,7 +106,7 @@ pub(crate) fn publish_newgame() {
 /// `_settings_game.script_config.game.reset()` of `MakeNewgameSettingsLive`.
 #[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn reset_game() {
-    // SAFETY: As `openttd_rust_game_config_reset_all`.
+    // SAFETY: As `reset_all`.
     unsafe { configs() }.game.reset();
 }
 
@@ -132,7 +117,7 @@ mod tests {
 
     /// `Game::ResetConfig`'s slots after a rescan replaced the script's info record: both
     /// slots link the new record, and the current game's reset hands it back for
-    /// `Game::info`; the new game's passes no output.
+    /// `Game::info`.
     #[test]
     #[expect(
         unsafe_code,
@@ -140,7 +125,7 @@ mod tests {
     )]
     fn reset_settings_relinks_both_slots_to_the_rescanned_info() {
         let _statics = statics();
-        openttd_rust_game_config_reset_all();
+        reset_all();
         let old = settings_script(7, ScriptInfoKind::GAME_INFO, b"Story", 1);
         let before = registry(ScriptInfoKind::GAME_INFO, &[old]);
         for source in [
@@ -159,26 +144,19 @@ mod tests {
         free(before, &[old]);
         let after = registry(ScriptInfoKind::GAME_INFO, &[new]);
 
-        let mut found: *mut ScriptInfo = std::ptr::null_mut();
         let game = ScriptSettingSource::SSS_FORCE_GAME;
-        // SAFETY: `found` is writable.
-        let reset = unsafe { openttd_rust_game_config_reset_settings(game.base(), &raw mut found) };
-        assert_eq!(reset, ScriptConfigReset::FOUND.base());
-        // SAFETY: The test's live info record.
-        let shell = unsafe { (*new).shell };
-        assert_eq!(found, shell, "Game::info receives the new record's shell");
+        let (reset, found) = reset_settings(game);
+        assert_eq!(reset, ScriptConfigReset::FOUND);
+        assert_eq!(found, new, "Game::info receives the new record");
         // SAFETY: The slot's live record.
         assert_eq!(unsafe { (*get_config(game)).info }, new);
         let newgame = ScriptSettingSource::SSS_FORCE_NEWGAME;
-        // SAFETY: A null `found`.
-        let reset = unsafe {
-            openttd_rust_game_config_reset_settings(newgame.base(), std::ptr::null_mut())
-        };
-        assert_eq!(reset, ScriptConfigReset::FOUND.base());
+        let (reset, _) = reset_settings(newgame);
+        assert_eq!(reset, ScriptConfigReset::FOUND);
         // SAFETY: The slot's live record.
         assert_eq!(unsafe { (*get_config(newgame)).info }, new);
 
-        openttd_rust_game_config_reset_all();
+        reset_all();
         free(after, &[new]);
     }
 }

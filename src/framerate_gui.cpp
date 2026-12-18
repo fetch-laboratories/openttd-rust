@@ -20,6 +20,7 @@
 #include "console_func.h"
 #include "console_type.h"
 #include "company_base.h"
+#include "ai/ai.hpp"
 #include "ai/ai_info.hpp"
 #include "ai/ai_instance.hpp"
 #include "game/game.hpp"
@@ -373,7 +374,7 @@ static const PerformanceElement DISPLAY_ORDER_PFE[PFE_MAX] = {
 static std::string_view GetAIName(int ai_index)
 {
 	if (!Company::IsValidAiID(ai_index)) return {};
-	return Company::Get(ai_index)->ai_info->GetName();
+	return AI::GetInfo(CompanyID(ai_index))->GetName();
 }
 
 /** @hideinitializer */
@@ -594,7 +595,7 @@ struct FramerateWindow : Window {
 			if (skip > 0) {
 				skip--;
 			} else if (e == PFE_GAMESCRIPT || e >= PFE_AI0) {
-				uint64_t value = e == PFE_GAMESCRIPT ? Game::GetInstance()->GetAllocatedMemory() : Company::Get(e - PFE_AI0)->ai_instance->GetAllocatedMemory();
+				uint64_t value = e == PFE_GAMESCRIPT ? Game::GetInstance()->GetAllocatedMemory() : AI::GetInstance(CompanyID(e - PFE_AI0))->GetAllocatedMemory();
 				DrawString(r.left, r.right, y, GetString(STR_FRAMERATE_BYTES_GOOD, value), TC_FROMSTRING, SA_RIGHT | SA_FORCE);
 				y += GetCharacterHeight(FS_NORMAL);
 				drawable--;

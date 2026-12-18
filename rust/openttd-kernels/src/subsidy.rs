@@ -962,8 +962,8 @@ mod tests {
                         Param::N(2)
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(offer, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(offer),
+                Effect::ScriptEventNew(offer),
+                Effect::ScriptEventNew(offer),
             ]
         );
     }
@@ -1001,8 +1001,8 @@ mod tests {
                         Param::N(2),
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(awarded, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(awarded),
+                Effect::ScriptEventNew(awarded),
+                Effect::ScriptEventNew(awarded),
             ]
         );
         assert_eq!(
@@ -1010,5 +1010,61 @@ mod tests {
             (CompanyID::from_base(2), 24)
         );
         unsafe { super::openttd_rust_subsidy_destroy(id.base(), state) };
+    }
+
+    /// The offer reaches the actual queues: one event for every AI company in turn, none for
+    /// the company that is not an AI or the free slot, and a second event for the Game Script,
+    /// with the current company restored after each delivery.
+    #[test]
+    #[expect(unsafe_code, reason = "pops the test hosts' queues")]
+    fn the_offer_reaches_each_ai_queue_and_the_game_script() {
+        let _fixture = crate::ai::tests::Fixture::new();
+        let ais = [
+            crate::ai::tests::company(0, true),
+            crate::ai::tests::company(2, true),
+        ];
+        let human = crate::ai::tests::company(1, false);
+        assert!(
+            human.is_null(),
+            "no instance for a company that is not an AI"
+        );
+        let game = crate::game::tests::running();
+        services().create_subsidy(
+            CargoType::from_base(4),
+            Source::industry(crate::industry_type::IndustryID::from_base(8)),
+            Source::town(crate::town_type::TownID::from_base(9)),
+        );
+        let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(41));
+        let created: Vec<usize> = take()
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| **e == Effect::ScriptEventNew(offer))
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(
+            created.len(),
+            2,
+            "the AI broadcast's event, then the Game Script's"
+        );
+        // SAFETY: The test hosts are live until the fixture drops.
+        let pop = |host| unsafe { crate::script_host::openttd_rust_script_event_pop(host) };
+        // The recording factory returns `16 * (n + 1) + 16` for the effect at index `n`.
+        let address = |n: usize| (n + 1) * 16 + 16;
+        for host in ais {
+            assert_eq!(
+                pop(host).addr(),
+                address(created[0]),
+                "every AI gets the broadcast"
+            );
+            assert!(pop(host).is_null());
+        }
+        assert_eq!(
+            pop(game).addr(),
+            address(created[1]),
+            "the Game Script's own event"
+        );
+        assert!(pop(game).is_null());
+        assert_eq!(crate::ai::tests::CURRENT.get(), 0x10);
+        crate::game::reset_instance();
     }
 }

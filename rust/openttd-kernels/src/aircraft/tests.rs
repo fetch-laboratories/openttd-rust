@@ -256,6 +256,7 @@ fn aircraft_event_handler_general_is_a_fatal_error() {
 /// expectations are the original's events, `STR_NEWS_AIRCRAFT_DEST_TOO_FAR` with the vehicle
 /// as parameter and `AdviceType::AircraftDestinationTooFar`.
 #[test]
+#[expect(unsafe_code, reason = "pops the owners' AI queues")]
 fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
@@ -271,6 +272,14 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
     leaves.shared = Box::leak(Box::new(shared));
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
+    // Both owners run an AI: the event reaches only the aircraft's owner's queue.
+    let _fixture = crate::ai::tests::Fixture::new();
+    let queues = [
+        crate::ai::tests::company(3, true),
+        crate::ai::tests::company(4, true),
+    ];
+    // SAFETY: The fixture's hosts are live until it drops.
+    let pop = |host| unsafe { crate::script_host::openttd_rust_script_event_pop(host) };
     take();
     crate::window_func::testing::take();
     for owner in [3, 4] {
@@ -282,10 +291,9 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
         w.aircraft_handle_dest_too_far(v, true);
         w.aircraft_handle_dest_too_far(v, false);
         w.aircraft_handle_dest_too_far(v, false);
-        let mut expected = vec![Effect::AiNewEvent(
-            owner,
-            ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(17)),
-        )];
+        let mut expected = vec![Effect::ScriptEventNew(ScriptEvent::aircraft_dest_too_far(
+            VehicleID::from_base(17),
+        ))];
         if owner == 3 {
             expected.push(Effect::News {
                 headline: encoded(STR_NEWS_AIRCRAFT_DEST_TOO_FAR.base(), &[Param::N(17)]),
@@ -303,6 +311,14 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
             AdviceType::AircraftDestinationTooFar.to_underlying(),
         ));
         assert_eq!(take(), expected, "owner {owner}");
+        let (own, other) = if owner == 3 {
+            (queues[0], queues[1])
+        } else {
+            (queues[1], queues[0])
+        };
+        assert!(!pop(own).is_null(), "the owner's AI gets the event");
+        assert!(pop(own).is_null(), "once");
+        assert!(pop(other).is_null(), "owner {owner}: no other AI gets it");
         // Each report and each clearance marks the start/stop button of the vehicle's view.
         let start_stop = crate::window_func::testing::Effect::SetWindowWidgetDirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,

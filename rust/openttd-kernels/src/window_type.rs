@@ -144,6 +144,8 @@ impl WindowClass {
     pub const WC_ENGINE_PREVIEW: Self = Self(88);
     /// Game options window.
     pub const WC_GAME_OPTIONS: Self = Self(91);
+    /// Script debug window.
+    pub const WC_SCRIPT_DEBUG: Self = Self(99);
     /// Linkgraph legend.
     pub const WC_LINKGRAPH_LEGEND: Self = Self(102);
 }

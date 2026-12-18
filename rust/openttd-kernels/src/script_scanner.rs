@@ -48,34 +48,68 @@ crate::abi::shared_records! {
         pub info_list: NativeVec<ListEntry> => "RustVector<OpenTTDScriptListEntry>",
         /// The list of all unique script. The best script (highest version) is shown.
         pub info_single_list: NativeVec<ListEntry> => "RustVector<OpenTTDScriptListEntry>",
-        /// `AIScannerInfo::info_dummy`: the dummy AI, owned here, or null.
-        pub info_dummy: *mut ScriptInfo => class,
+        /// `AIScannerInfo::info_dummy`: the dummy AI's record, whose shell is owned here, or
+        /// null.
+        pub info_dummy: *mut Info,
     }
 }
 
-/// The native leaves the registry calls.
+/// Opaque native `ScriptScanner`, the shell of a [`Registry`].
+#[derive(Debug)]
+pub struct ScriptScanner {
+    _private: [u8; 0],
+}
+
+/// The native leaves the registry and the AI and Game cores call.
+#[derive(Debug)]
 #[repr(C)]
 pub struct Services {
     /// The shared table. Only [`Services::shared`] dereferences it.
     pub shared: *const crate::services::Services,
+    /// `std::make_unique<AIScannerInfo>()` stored in the slot, then its `Initialize`.
+    pub ai_scanner_info_new:
+        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
+    /// `std::make_unique<AIScannerLibrary>()` stored in the slot, then its `Initialize`.
+    pub ai_scanner_library_new:
+        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
+    /// `std::make_unique<GameScannerInfo>()` stored in the slot, then its `Initialize`.
+    pub game_scanner_info_new:
+        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
+    /// `std::make_unique<GameScannerLibrary>()` stored in the slot, then its `Initialize`.
+    pub game_scanner_library_new:
+        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut *mut ScriptScanner) -> bool,
     /// `delete info`: destroy a script's shell, which frees its record.
     pub info_delete: extern "C" fn(*mut ScriptInfo),
+    /// `ScriptScanner::RescanDir` of the scanner.
+    pub rescan_dir:
+        extern "C" fn(*mut crate::script_instance::ScriptUnwind, *mut ScriptScanner) -> bool,
+    /// `delete scanner`: destroy a scanner's shell, which frees its registry.
+    pub scanner_delete: extern "C" fn(*mut ScriptScanner),
     /// `ScriptFileChecksumCreator` over a script's files in `dir`: those in its tar, or the
     /// `.nut` files of its main script's directory, combined by exclusive or.
     pub script_checksum: extern "C" fn(Subdirectory, ByteSpan, ByteSpan, *mut MD5Hash),
+    /// `TarScanner::DoScan(modes)`, a scan of the tar files (`fileio.cpp`, phase 4).
+    pub tar_scan: extern "C" fn(crate::fileio_func::TarScannerModes),
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptScannerServices" ["probe"] => Services {
         shared,
+        ai_scanner_info_new,
+        ai_scanner_library_new,
+        game_scanner_info_new,
+        game_scanner_library_new,
         info_delete,
+        rescan_dir,
+        scanner_delete,
         script_checksum,
+        tar_scan,
     };
 }
 impl Services {
     /// The shared table.
     #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    fn shared(&self) -> &crate::services::Services {
+    pub(crate) fn shared(&self) -> &crate::services::Services {
         // SAFETY: C++ fills the field with the process-lifetime shared table.
         unsafe { &*self.shared }
     }
@@ -86,6 +120,13 @@ impl Services {
 /// and `Game::Initialize` construct exactly one scanner of each kind; each registry is here
 /// from its allocation to its release, and null otherwise.
 static REGISTRIES: GameState<[*mut Registry; 4]> = GameState::new([std::ptr::null_mut(); 4]);
+
+/// The registry of the scanner of `kind`, or null while there is none.
+#[expect(unsafe_code, reason = "reads the process-wide scanner registry")]
+pub(crate) fn registry(kind: ScriptInfoKind) -> *mut Registry {
+    // SAFETY: The static's contract; one read of the slot.
+    unsafe { (*REGISTRIES.get())[usize::from(kind.base())] }
+}
 
 /// `AI::FindInfo` and `Game::FindInfo`, as the configs call them: the script of the info
 /// scanner of `kind` matching `name` and `version`, or null. The original reads the
@@ -619,7 +660,7 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_register_script(
 pub unsafe extern "C" fn openttd_rust_script_scanner_set_dummy_ai(
     registry: *mut Registry,
     s: &Services,
-    info: *mut ScriptInfo,
+    info: *mut Info,
 ) {
     // SAFETY: The caller's contract.
     unsafe { crate::ai_scanner::set_dummy_ai(registry, s, info) };
@@ -693,19 +734,6 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_find_library(
     shell(info)
 }
 
-/// `AIScannerInfo::SelectRandomAI`: the shell of a random AI, or of the dummy.
-///
-/// # Safety
-/// `registry` is the AI info scanner's live registry.
-#[allow(unsafe_code, reason = "the exported symbol and the shell's registry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_scanner_select_random_ai(
-    registry: *const Registry,
-) -> *mut ScriptInfo {
-    // SAFETY: The caller's contract.
-    unsafe { crate::ai_scanner::select_random_ai(&*registry) }
-}
-
 /// The shell of a record, or null for none.
 #[allow(unsafe_code, reason = "reads a live record's shell")]
 fn shell(info: *mut Info) -> *mut ScriptInfo {
@@ -769,7 +797,10 @@ mod tests {
                 shell,
                 list: (*registry).info_list.len(),
                 single_list: (*registry).info_single_list.len(),
-                dummy: (*registry).info_dummy,
+                dummy: (*registry)
+                    .info_dummy
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), |d| d.shell),
             }
         };
         DELETED.with(|d| d.borrow_mut().push(deleted));
@@ -808,6 +839,7 @@ mod tests {
     }
 
     fn services() -> Services {
+        use crate::test_tables::{unreachable1, unreachable2};
         let shared = Box::leak(Box::new(crate::services::Services {
             settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
                 ai_developer_tools: DEVELOPER_TOOLS.with(Cell::as_ptr).cast_const(),
@@ -817,8 +849,15 @@ mod tests {
         }));
         Services {
             shared,
+            ai_scanner_info_new: unreachable2,
+            ai_scanner_library_new: unreachable2,
+            game_scanner_info_new: unreachable2,
+            game_scanner_library_new: unreachable2,
             info_delete: delete,
+            rescan_dir: unreachable2,
+            scanner_delete: unreachable1,
             script_checksum: checksum,
+            tar_scan: unreachable1,
         }
     }
 
@@ -975,7 +1014,8 @@ mod tests {
         unsafe { (*state).state = [1, 2] };
 
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
-        registry.info_dummy = shell(9);
+        let dummy = script(9, ScriptInfoKind::AI_INFO, b"Dummy", 1);
+        registry.info_dummy = dummy;
         let info = script(3, ScriptInfoKind::AI_INFO, b"Plain", 1);
         // SAFETY: The record is live and unregistered.
         unsafe { (*info).use_as_random = false };
@@ -983,9 +1023,9 @@ mod tests {
         assert!(unsafe { registry.register_script(&s, info) });
 
         crate::session::set_game_mode(GameMode::GM_MENU);
-        assert_eq!(crate::ai_scanner::select_random_ai(&registry), shell(9));
+        assert_eq!(crate::ai_scanner::select_random_ai(&registry), dummy);
         crate::session::set_game_mode(GameMode::GM_NORMAL);
-        assert_eq!(crate::ai_scanner::select_random_ai(&registry), shell(9));
+        assert_eq!(crate::ai_scanner::select_random_ai(&registry), dummy);
         // SAFETY: As above.
         assert_eq!(unsafe { (*state).state }, [1, 2], "no draw");
 
@@ -999,9 +1039,12 @@ mod tests {
         }
         // `Randomizer::Next` from [1, 2] gives `rotr(1, 3) - 1` = 0x1FFFFFFF: below half of
         // the range, so the first of the two, Alpha.
-        assert_eq!(crate::ai_scanner::select_random_ai(&registry), shell(4));
+        assert_eq!(crate::ai_scanner::select_random_ai(&registry), second);
 
-        registry.info_dummy = std::ptr::null_mut();
+        let registry_ptr = &raw mut registry;
+        OBSERVED.set(registry_ptr);
+        // SAFETY: The registry is live; the dummy's deletion frees its record.
+        unsafe { crate::ai_scanner::set_dummy_ai(registry_ptr, &s, std::ptr::null_mut()) };
         reset(&mut registry, &s);
         crate::session::set_game_mode(saved_mode);
         // SAFETY: As above.
@@ -1052,9 +1095,9 @@ mod tests {
         OBSERVED.set(registry_ptr);
         // SAFETY: The registry is live, and the shells are no registry's.
         unsafe {
-            crate::ai_scanner::set_dummy_ai(registry_ptr, &s, (*first).shell);
-            crate::ai_scanner::set_dummy_ai(registry_ptr, &s, (*second).shell);
-            assert_eq!((*registry_ptr).info_dummy, shell(14));
+            crate::ai_scanner::set_dummy_ai(registry_ptr, &s, first);
+            crate::ai_scanner::set_dummy_ai(registry_ptr, &s, second);
+            assert_eq!((*(*registry_ptr).info_dummy).shell, shell(14));
             crate::ai_scanner::set_dummy_ai(registry_ptr, &s, std::ptr::null_mut());
         }
         // Each replaced dummy goes after the new one is stored.

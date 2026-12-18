@@ -20,12 +20,6 @@ public:
 	void Initialize() override;
 
 	/**
-	 * Select a random AI.
-	 * @return A random AI from the pool.
-	 */
-	class AIInfo *SelectRandomAI() const;
-
-	/**
 	 * Set the Dummy AI.
 	 */
 	void SetDummyAI(std::unique_ptr<class AIInfo> &&info);

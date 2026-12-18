@@ -35,6 +35,8 @@
 #include "../ai/ai_config.hpp"
 #include "../ai/ai_info.hpp"
 #include "../ai/ai_instance.hpp"
+#include "../rust/script_core_ffi.h"
+#include "../rust/owned_bytes.h"
 #include "../game/game.hpp"
 #include "../game/game_config.hpp"
 #include "../game/game_info.hpp"
@@ -180,8 +182,8 @@ struct ScriptListWindow : public Window {
 				Game::StartNew();
 			} else {
 				Company *c = Company::GetIfValid(this->slot);
-				if (c != nullptr && c->ai_instance != nullptr) {
-					c->ai_instance.reset();
+				if (c != nullptr && AI::GetInstance(this->slot) != nullptr) {
+					openttd_rust_ai_instance_release(this->slot.base());
 					AI::StartNew(this->slot);
 				}
 			}
@@ -686,10 +688,10 @@ struct ScriptDebugWindow : public Window {
 	Scrollbar *hscroll = nullptr; ///< Cache of the horizontal scrollbar.
 	FilterState filter{};
 
-	ScriptLogTypes::LogData &GetLogData() const
+	ScriptLogTypes::LogData GetLogData() const
 	{
 		if (this->filter.script_debug_company == OWNER_DEITY) return Game::GetInstance()->GetLogData();
-		return Company::Get(this->filter.script_debug_company)->ai_instance->GetLogData();
+		return AI::GetInstance(this->filter.script_debug_company)->GetLogData();
 	}
 
 	/**
@@ -702,7 +704,7 @@ struct ScriptDebugWindow : public Window {
 			GameInstance *game = Game::GetInstance();
 			return game == nullptr || game->IsDead();
 		}
-		return !Company::IsValidAiID(this->filter.script_debug_company) || Company::Get(this->filter.script_debug_company)->ai_instance->IsDead();
+		return !Company::IsValidAiID(this->filter.script_debug_company) || AI::GetInstance(this->filter.script_debug_company)->IsDead();
 	}
 
 	/**
@@ -816,7 +818,7 @@ struct ScriptDebugWindow : public Window {
 			return {};
 		}
 
-		const AIInfo *info = Company::Get(this->filter.script_debug_company)->ai_info;
+		const AIInfo *info = AI::GetInfo(this->filter.script_debug_company);
 		return GetString(STR_AI_DEBUG_NAME_AND_VERSION, info->GetName(), info->GetVersion());
 	}
 
@@ -857,7 +859,7 @@ struct ScriptDebugWindow : public Window {
 	{
 		if (this->filter.script_debug_company == CompanyID::Invalid()) return;
 
-		const ScriptLogTypes::LogData &log = this->GetLogData();
+		const ScriptLogTypes::LogData log = this->GetLogData();
 		if (log.empty()) return;
 
 		Rect fr = r.Shrink(WidgetDimensions::scaled.framerect);
@@ -894,7 +896,7 @@ struct ScriptDebugWindow : public Window {
 				if (colour == TC_BLACK) colour = TC_WHITE; // Make black text readable by inverting it to white.
 			}
 
-			DrawString(fr, line.text, colour, SA_LEFT | SA_FORCE);
+			DrawString(fr, RustBytesView(line.text), colour, SA_LEFT | SA_FORCE);
 			fr.top += this->resize.step_height;
 		}
 	}
@@ -907,7 +909,7 @@ struct ScriptDebugWindow : public Window {
 		this->SetWidgetsDisabledState(this->filter.script_debug_company == CompanyID::Invalid(), WID_SCRD_VSCROLLBAR, WID_SCRD_HSCROLLBAR);
 		if (this->filter.script_debug_company == CompanyID::Invalid()) return;
 
-		ScriptLogTypes::LogData &log = this->GetLogData();
+		ScriptLogTypes::LogData log = this->GetLogData();
 
 		int scroll_count = static_cast<int>(log.size());
 		if (this->vscroll->GetCount() != scroll_count) {
@@ -942,8 +944,9 @@ struct ScriptDebugWindow : public Window {
 		for (CompanyID i = CompanyID::Begin(); i < MAX_COMPANIES; ++i) {
 			/* Mark dead/paused AIs by setting the background colour. */
 			bool valid = Company::IsValidAiID(i);
-			bool dead = valid && Company::Get(i)->ai_instance->IsDead();
-			bool paused = valid && Company::Get(i)->ai_instance->IsPaused();
+			AIInstance *instance = valid ? AI::GetInstance(i) : nullptr;
+			bool dead = valid && instance->IsDead();
+			bool paused = valid && instance->IsPaused();
 
 			NWidgetCore *button = this->GetWidget<NWidgetCore>(WID_SCRD_COMPANY_BUTTON_START + i);
 			button->SetDisabled(!valid);
@@ -1090,11 +1093,11 @@ struct ScriptDebugWindow : public Window {
 				this->IsValidDebugCompany(this->filter.script_debug_company) &&
 				this->filter.break_check_enabled && !this->break_string_filter.IsEmpty()) {
 			/* Get the log instance of the active company */
-			ScriptLogTypes::LogData &log = this->GetLogData();
+			ScriptLogTypes::LogData log = this->GetLogData();
 
 			if (!log.empty()) {
 				this->break_string_filter.ResetState();
-				this->break_string_filter.AddLine(log.back().text);
+				this->break_string_filter.AddLine(RustBytesView(log.back().text));
 				if (this->break_string_filter.GetState()) {
 					/* Pause execution of script. */
 					if (!this->IsDead()) {
@@ -1123,7 +1126,7 @@ struct ScriptDebugWindow : public Window {
 		uint max_width = 0;
 		if (this->filter.script_debug_company != CompanyID::Invalid()) {
 			for (auto &line : this->GetLogData()) {
-				if (line.width == 0 || data == -1) line.width = GetStringBoundingBox(line.text).width;
+				if (line.width == 0 || data == -1) line.width = GetStringBoundingBox(RustBytesView(line.text)).width;
 				max_width = std::max(max_width, line.width);
 			}
 		}
@@ -1307,7 +1310,7 @@ void ShowScriptDebugWindowIfScriptError()
 	if (_networking && !_network_server) return;
 
 	for (const Company *c : Company::Iterate()) {
-		if (c->is_ai && c->ai_instance->IsDead()) {
+		if (c->is_ai && AI::GetInstance(c->index)->IsDead()) {
 			ShowScriptDebugWindow(c->index);
 			break;
 		}

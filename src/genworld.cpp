@@ -15,6 +15,7 @@
 #include "3rdparty/nlohmann/json.hpp"
 #include "strings_func.h"
 #include "genworld.h"
+#include "command_func.h"
 #include "gfxinit.h"
 #include "window_func.h"
 #include "network/network.h"
@@ -35,7 +36,6 @@
 #include "core/backup_type.hpp"
 #include "progress.h"
 #include "error.h"
-#include "game/game.hpp"
 #include "game/game_instance.hpp"
 #include "newgrf_railtype.h"
 #include "newgrf_roadtype.h"
@@ -89,7 +89,7 @@ struct OpenTTDWorldFrame {
 	std::optional<RustWorldObjectScratch> objects;
 	std::optional<OpenTTDSessionFrame> session;
 };
-/* Game::StartNew/GameLoop, completion callbacks, sprite loading, InitializeGame,
+/* The Game Script core's frames, completion callbacks, sprite loading, InitializeGame,
 	* mode switching and SaveOrLoad may throw. Their native frames outlive Rust. */
 template <typename F>
 static bool WorldException(OpenTTDWorldFrame *frame, F &&operation) noexcept
@@ -131,8 +131,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.random_seed = [](uint32_t value) noexcept { _random.SetSeed(value); },
 		.reset_object = []() noexcept { ResetObjectToPlace(); },
 		.reset_windows = RustResetWindowSystem,
-		.script_exists = []() noexcept { return Game::GetInstance() != nullptr; },
-		.script_sleeping = []() noexcept { return Game::GetInstance()->IsSleeping(); },
 		.scroll = [](uint32_t tile) noexcept { ScrollMainWindowToTile(TileIndex(tile), true); },
 		.set_exit = RustSetExitGame,
 		.set_modal = [](bool value) noexcept { SetModalProgress(value); },
@@ -159,8 +157,7 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
 		.restore_company = [](OpenTTDWorldFrame *f) noexcept { f->company->Restore(); },
 		.save = [](OpenTTDWorldFrame *f) noexcept { return WorldException(f, RustSaveDesyncGame); },
-		.script_loop = [](OpenTTDWorldFrame *f) noexcept { return WorldException(f, [] { Game::GameLoop(); }); },
-		.script_start = [](OpenTTDWorldFrame *f) noexcept { return WorldException(f, [] { Game::StartNew(); }); },
+		.script_unwind = [](OpenTTDWorldFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->cancellation); },
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },
 		.set_progress = [](OpenTTDWorldFrame *f, GenWorldProgress p, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(p, total); }); },

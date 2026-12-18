@@ -147,14 +147,23 @@ impl Services {
 /// `Company::Iterate()`: call `f` with each company in pool order until it returns false;
 /// returns whether the loop ran to the end.
 pub(crate) fn companies(s: &Services, mut f: impl FnMut(*mut OpenTTDCompany) -> bool) -> bool {
+    indexed_companies(s, |c, _| f(c))
+}
+
+/// [`companies`] that also passes each company's `index`, which the iteration reads anyway.
+pub(crate) fn indexed_companies(
+    s: &Services,
+    mut f: impl FnMut(*mut OpenTTDCompany, CompanyID) -> bool,
+) -> bool {
     let mut from = 0;
     loop {
         let c = (s.next_company)(from);
         if c.is_null() {
             return true;
         }
-        from = u32::from((s.index)(c).base()) + 1;
-        if !f(c) {
+        let index = (s.index)(c);
+        from = u32::from(index.base()) + 1;
+        if !f(c, index) {
             return false;
         }
     }

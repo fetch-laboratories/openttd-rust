@@ -229,6 +229,12 @@ impl ScriptConfig {
         }
     }
 
+    /// `SetToLoadData(nullptr)`: free the data held.
+    pub(crate) fn clear_load_data(&mut self) {
+        let delete = self.delete_to_load_data;
+        self.reset_load_data(std::ptr::null_mut(), delete);
+    }
+
     /// `ClearConfigList`: routine that clears the config list.
     fn clear_config_list(&mut self) {
         self.settings.edit(Vec::clear);
@@ -854,7 +860,7 @@ pub(crate) mod tests {
 
     /// Free a test record no registry lists.
     #[expect(unsafe_code, reason = "frees the test's record")]
-    fn free_info(script: *mut Info) {
+    pub(crate) fn free_info_record(script: *mut Info) {
         // SAFETY: The test's record, freed once.
         unsafe { openttd_rust_script_info_free(script) };
     }
@@ -943,7 +949,7 @@ pub(crate) mod tests {
         empty.string_to_settings(b"ranged=2");
         assert!(empty.settings.is_empty(), "no settings without a script");
         drop((config, defaults, empty));
-        free_info(script);
+        free_info_record(script);
     }
 
     /// Test 1: `ResetEditableSettings` removes a value when the setting is editable (the
@@ -1015,7 +1021,7 @@ pub(crate) mod tests {
                 );
             }
         }
-        free_info(script);
+        free_info_record(script);
     }
 
     /// Test 1, continued: a rescan found a newer version that dropped a stored setting, so
@@ -1060,7 +1066,7 @@ pub(crate) mod tests {
         });
         config.reset_editable_settings(&s, true);
         assert!(config.settings.is_empty());
-        free_info(script);
+        free_info_record(script);
     }
 
     /// Test 2: a settings slot's reset after a rescan. A found script stays, forced to its

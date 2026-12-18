@@ -282,6 +282,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ai_disable_veh_roadveh = &_settings_game.ai.ai_disable_veh_roadveh,
 	.ai_disable_veh_ship = &_settings_game.ai.ai_disable_veh_ship,
 	.ai_disable_veh_train = &_settings_game.ai.ai_disable_veh_train,
+	.ai_in_multiplayer = &_settings_game.ai.ai_in_multiplayer,
 	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
 	.allow_town_roads = &_settings_game.economy.allow_town_roads,
 	.ambient = &_settings_client.sound.ambient,
@@ -291,6 +292,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.command_pause_level = reinterpret_cast<const uint8_t *>(&_settings_game.construction.command_pause_level),
 	.commands_per_frame = &_settings_client.network.commands_per_frame,
 	.commands_per_frame_server = &_settings_client.network.commands_per_frame_server,
+	.competitor_speed = &_settings_game.difficulty.competitor_speed,
 	.competitors_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
@@ -407,6 +409,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.road_stop_penalty = &_settings_game.pf.yapf.road_stop_penalty,
 	.roadveh_acceleration_model = &_settings_game.vehicle.roadveh_acceleration_model,
 	.roadveh_queue = &_settings_game.pf.roadveh_queue,
+	.script_max_opcode_till_suspend = &_settings_game.script.script_max_opcode_till_suspend,
 	.se_flat_world_height = &_settings_game.game_creation.se_flat_world_height,
 	.selectgoods = &_settings_game.order.selectgoods,
 	.server_admin_port = &_settings_client.network.server_admin_port,
@@ -1065,11 +1068,12 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 }
 
 static const OpenTTDScriptEventServices _rust_script_event_services{
-	.ai_broadcast = [](const OpenTTDScriptEvent *event, uint8_t skip_company) noexcept { AI::BroadcastNewEvent(RustScriptEvent(*event), CompanyID{skip_company}); },
-	.ai_new = [](uint8_t company, const OpenTTDScriptEvent *event) noexcept { AI::NewEvent(CompanyID{company}, RustScriptEvent(*event)); },
-	.game_new = [](const OpenTTDScriptEvent *event) noexcept { Game::NewEvent(RustScriptEvent(*event)); },
+	.add_ref = [](ScriptEvent *event) noexcept { event->AddRef(); },
+	.create_event = [](const OpenTTDScriptEvent *event) noexcept { ScriptEvent *e = RustScriptEvent(*event); e->AddRef(); return e; },
+	.release_event = [](ScriptEvent *event) noexcept { event->Release(); },
 };
 [[maybe_unused]] static const bool _rust_script_event_bound = (openttd_rust_script_event_bind(&_rust_script_event_services), true);
+const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept { return _rust_script_event_services; }
 #include "abi-visit-OpenTTDScriptEventServices.hpp"
 
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
@@ -1077,6 +1081,7 @@ static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRE
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
 static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
+static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_SCRIPT_DEBUG == 99);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
 static_assert(WC_SMALLMAP == 8 && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
@@ -1099,7 +1104,7 @@ static const OpenTTDWindowServices _rust_window_services{
 };
 [[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
 #include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_ALLSCRIPTS == 12);
+static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
 static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
 static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
 

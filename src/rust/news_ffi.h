@@ -17,6 +17,7 @@
 #include "service_defaults.hpp"
 
 struct Company;
+class ScriptEvent;
 
 /** Storage for one StringParameter, constructed in place on the Rust caller's stack. */
 struct OpenTTDStringParameterSlot {
@@ -44,9 +45,11 @@ struct OpenTTDNewsServices {
 extern "C" void openttd_rust_news_bind(const OpenTTDNewsServices *services);
 
 struct OpenTTDScriptEventServices {
-	void (*ai_broadcast)(const OpenTTDScriptEvent *event, uint8_t skip_company) noexcept OPENTTD_SERVICE_DEFAULT(ai_broadcast);
-	void (*ai_new)(uint8_t company, const OpenTTDScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(ai_new);
-	void (*game_new)(const OpenTTDScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(game_new);
+	void (*add_ref)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(add_ref);
+	ScriptEvent *(*create_event)(const OpenTTDScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(create_event);
+	void (*release_event)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(release_event);
 };
 extern "C" void openttd_rust_script_event_bind(const OpenTTDScriptEventServices *services);
+/** The production table, which `services.cpp` binds at startup. */
+const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept;
 #endif /* RUST_NEWS_FFI_H */

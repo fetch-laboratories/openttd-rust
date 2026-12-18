@@ -14,6 +14,7 @@
 #include "../strings_type.h"
 struct NewGRFScanCallback;
 struct OpenTTDSessionFrame;
+struct ScriptUnwind;
 struct OpenTTDNetworkActionsStorage;
 struct OpenTTDSessionLoad;
 struct OpenTTDNetworkFrameServices;
@@ -58,7 +59,6 @@ struct OpenTTDSessionServices {
 	void (*get_save_load_error_type)(OpenTTDRustStringSink, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_save_load_error_type);
 	bool (*has_gui)() noexcept OPENTTD_SERVICE_DEFAULT(has_gui);
 	void (*joining_social)() noexcept OPENTTD_SERVICE_DEFAULT(joining_social);
-	void (*kill_ai)() noexcept OPENTTD_SERVICE_DEFAULT(kill_ai);
 	void (*leave_survey)() noexcept OPENTTD_SERVICE_DEFAULT(leave_survey);
 	OpenTTDSessionLoadArguments (*load_arguments)(OpenTTDSessionLoad *) noexcept OPENTTD_SERVICE_DEFAULT(load_arguments);
 	void (*load_config)() noexcept OPENTTD_SERVICE_DEFAULT(load_config);
@@ -88,13 +88,11 @@ struct OpenTTDSessionServices {
 	OpenTTDVehicleSchedulerTables (*vehicle_calendar_tables)() noexcept OPENTTD_SERVICE_DEFAULT(vehicle_calendar_tables);
 	void (*window_tick)() noexcept OPENTTD_SERVICE_DEFAULT(window_tick);
 
-	bool (*ai_script)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(ai_script);
 	void (*company_begin)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(company_begin);
 	void (*company_restore)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(company_restore);
 	OpenTTDConsoleException * (*console_exception)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(console_exception);
 	bool (*desync_save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(desync_save);
 	bool (*failed)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(failed);
-	bool (*game_script)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(game_script);
 	bool (*heightmap_screenshot)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(heightmap_screenshot);
 	bool (*iconsole_cmd_exec)(OpenTTDSessionFrame *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(iconsole_cmd_exec);
 	SaveOrLoadResult (*intro_load)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(intro_load);
@@ -106,6 +104,7 @@ struct OpenTTDSessionServices {
 	void (*road_end)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(road_end);
 	SaveOrLoadResult (*save)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
 	bool (*scan)(OpenTTDSessionFrame *, NewGRFScanCallback *) noexcept OPENTTD_SERVICE_DEFAULT(scan);
+	ScriptUnwind *(*script_unwind)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	OpenTTDSessionFrame *(*state_frame_begin)(OpenTTDSessionFrameStorage *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_begin);
 	bool (*state_frame_end)(OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(state_frame_end);
 	bool (*tick_timer)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(tick_timer);

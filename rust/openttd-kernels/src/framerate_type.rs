@@ -49,6 +49,15 @@ impl PerformanceElement {
     pub const PFE_GL_LINKGRAPH: Self = Self(7);
     /// Sum of all GS/AI scripts
     pub const PFE_ALLSCRIPTS: Self = Self(12);
+    /// Game script execution
+    pub const PFE_GAMESCRIPT: Self = Self(13);
+    /// AI execution for player slot 1
+    pub const PFE_AI0: Self = Self(14);
+
+    /// `(PerformanceElement)(PFE_AI0 + company)`: the element of a company's AI.
+    pub(crate) const fn ai(company: crate::company_type::CompanyID) -> Self {
+        Self(Self::PFE_AI0.0.wrapping_add(company.base()))
+    }
 }
 
 /// Storage of a native `PerformanceMeasurer`, checked for size and alignment by C++.

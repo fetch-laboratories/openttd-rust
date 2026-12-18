@@ -18,6 +18,13 @@
 #include "rust/newgrf_vehicle_ffi.h"
 #include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
+#include "rust/company_ffi.h"
+#include "rust/command_post_ffi.h"
+#include "rust/company_identity_ffi.h"
+#include "rust/script_core_ffi.h"
+#include "rust/script_host_ffi.h"
+#include "rust/script_instance_table.h"
+#include "rust/script_scanner_table.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
@@ -101,11 +108,40 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *) noexcept { fixture->messages[2]++; },
 		.delete_vehicle_news = [](uint32_t, uint8_t) noexcept { fixture->messages[3]++; },
 	};
+	/* The reference counts AI::NewEvent. The candidate counts the delivery to a queue: the
+	 * owner, company 0, is the only valid company and runs an AI, so AI::NewEvent passes its
+	 * guards and references the event once for that AI's queue. */
 	static const OpenTTDScriptEventServices events{
-		.ai_new = [](uint8_t, const OpenTTDScriptEvent *) noexcept { fixture->messages[1]++; },
+		.add_ref = [](ScriptEvent *) noexcept { fixture->messages[1]++; },
+		.create_event = [](const OpenTTDScriptEvent *) noexcept { return reinterpret_cast<ScriptEvent *>(&fixture->record); },
+		.release_event = [](ScriptEvent *) noexcept {},
+	};
+	static uint8_t current_company = 0;
+	static char owner_record;
+	static const OpenTTDCompanyFinanceServices server_finance{
+		.set_current_company = [](uint8_t c) noexcept { current_company = c; },
+		.networking = []() noexcept { return false; },
+	};
+	static const OpenTTDCompanyIdentityServices identity{
+		.company_if_valid = [](uint8_t id) noexcept { return id == 0 ? reinterpret_cast<Company *>(&owner_record) : nullptr; },
+		.is_ai = [](const Company *) noexcept { return true; },
+	};
+	static const OpenTTDSharedServices company_shared{.current_company = []() noexcept { return current_company; }};
+	static const OpenTTDCompanyServices client{.finance = &server_finance, .identity = &identity, .shared = &company_shared, .network_server = []() noexcept { return true; }};
+	openttd_rust_ai_core()->companies[0].instance = openttd_rust_script_host_new(nullptr);
+	/* The cores reach the company table through the scanner table's shared table, its command
+	 * post and the command table. */
+	static const OpenTTDCommandServices command{.company = []() noexcept { return &client; }};
+	static const OpenTTDCommandPostServices post{.command = []() noexcept -> const OpenTTDCommandServices & { return command; }};
+	static const OpenTTDSharedServices scripts_shared{.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return post; }};
+	static const OpenTTDScriptScannerServices scanner{.shared = &scripts_shared};
+	static const OpenTTDScriptInstanceServices instances{
+		.scanner = []() noexcept -> const OpenTTDScriptScannerServices & { return scanner; },
+		.company_pool_size = []() noexcept { return size_t{1}; },
 	};
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);
+	openttd_rust_script_instance_bind(&instances);
 	AircraftTestAirportServices().fta = [](const AirportSpec *) noexcept -> const AirportFTAClass * { return reinterpret_cast<const AirportFTAClass *>(&fixture->blocks); };
 	leaves.rotation = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
 	leaves.airport_width = leaves.airport_height = [](const OpenTTDStation *) noexcept { return uint8_t{7}; };

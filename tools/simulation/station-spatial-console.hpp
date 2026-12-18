@@ -238,6 +238,29 @@ static void Station602CrashEvent(uint step, const char *operation, ScriptEvent *
 	StationNeed(std::ranges::equal(_random.state, _station602_crash_rng.state), __LINE__);
 	Station602CrashStep(step, operation);
 }
+#ifdef WITH_RUST
+#include "rust/news_ffi.h"
+/* AI::NewEvent and Game::NewEvent are Rust's: each creates its event through the native event
+ * table just before its dispatch, the AI's first, so the crash's events are observed at their
+ * creation, in that order. */
+static uint _station602_created = 0;
+static const OpenTTDScriptEventServices &Station602Events()
+{
+	static OpenTTDScriptEventServices services = [] {
+		OpenTTDScriptEventServices table = GetRustScriptEventServices();
+		table.create_event = [](const OpenTTDScriptEvent *record) noexcept {
+			ScriptEvent *event = GetRustScriptEventServices().create_event(record);
+			if (_station602_crash != nullptr) {
+				uint step = _station602_created++;
+				Station602CrashEvent(step, step == 0 ? "ai-event" : "game-event", event);
+			}
+			return event;
+		};
+		return table;
+	}();
+	return services;
+}
+#else
 extern "C" void __real__ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent(CompanyID, ScriptEvent *);
 extern "C" void __wrap__ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent(CompanyID company, ScriptEvent *event)
 {
@@ -250,6 +273,7 @@ extern "C" void __wrap__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *event)
 	if (_station602_crash != nullptr) Station602CrashEvent(1, "game-event", event);
 	__real__ZN4Game8NewEventEP11ScriptEvent(event);
 }
+#endif
 extern "C" void Station602RealNews(EncodedString &&, NewsType, NewsStyle, NewsFlags, NewsReference, NewsReference, std::unique_ptr<NewsAllocatedData> &&, AdviceType) asm("__real_STATION602_NEWS_SYMBOL");
 extern "C" void Station602WrapNews(EncodedString &&headline, NewsType type, NewsStyle style, NewsFlags flags, NewsReference ref1, NewsReference ref2, std::unique_ptr<NewsAllocatedData> &&data, AdviceType advice) asm("__wrap_STATION602_NEWS_SYMBOL");
 extern "C" void Station602WrapNews(EncodedString &&headline, NewsType type, NewsStyle style, NewsFlags flags, NewsReference ref1, NewsReference ref2, std::unique_ptr<NewsAllocatedData> &&data, AdviceType advice)
@@ -299,9 +323,12 @@ static void Station602Crash(bool reload)
 	fmt::print(stderr, "STCMD spatial602-crash-input {} {} {} {} {} {}\n", passengers, _station602_crash_victims, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	_station602_crash_step = 0; _station602_other_events = 0; _station602_crash = st;
 #ifdef WITH_RUST
+	_station602_created = 0;
+	openttd_rust_script_event_bind(&Station602Events());
 	/* RoadVehicle::Tick through its kept export, with its own command slot. */
 	OpenTTDRoadCommandSlot slot;
 	StationNeed(openttd_rust_road_tick(RustVehicle(bus), bus->GetRustState(), &GetRustRoadLeaves(), &slot), __LINE__);
+	openttd_rust_script_event_bind(&GetRustScriptEventServices());
 #else
 	StationNeed(bus->Tick(), __LINE__);
 #endif

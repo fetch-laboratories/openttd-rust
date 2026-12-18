@@ -1399,8 +1399,8 @@ mod news_tests {
                         NewsStyle::Normal,
                         None
                     ),
-                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
-                    Effect::GameNewEvent(event),
+                    Effect::ScriptEventNew(event),
+                    Effect::ScriptEventNew(event),
                 ]
             );
         }
@@ -1440,8 +1440,8 @@ mod news_tests {
                         NewsStyle::Company,
                         Some(name.clone())
                     ),
-                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
-                    Effect::GameNewEvent(event),
+                    Effect::ScriptEventNew(event),
+                    Effect::ScriptEventNew(event),
                 ]
             );
         }

@@ -152,7 +152,6 @@ public:
 	std::optional<std::string> GetTextfile(TextfileType type, CompanyID slot) const;
 
 	void SetToLoadData(ScriptInstance::ScriptData *data);
-	ScriptInstance::ScriptData *GetToLoadData() { return reinterpret_cast<ScriptInstance::ScriptData *>(this->to_load_data); }
 };
 
 static_assert(std::is_trivially_copyable_v<ScriptConfig> && std::is_trivially_destructible_v<ScriptConfig>);

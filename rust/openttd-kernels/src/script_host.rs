@@ -92,6 +92,10 @@ crate::abi::shared_records! {
         pub callback_value: *mut i32,
         /// Element count of `callback_value`.
         pub callback_value_size: usize,
+        /// Log data storage: the instance's log lines, oldest first.
+        pub log_data: *mut crate::script_log::LogLine,
+        /// Line count of `log_data`.
+        pub log_data_size: usize,
         /// Costs the script is tracking (`OverflowSafeInt64`).
         pub costs: i64,
         /// Cost of the last command.
@@ -175,15 +179,12 @@ crate::abi::shared_records! {
 pub struct Services {
     /// Shared command, company and result services.
     pub command: &'static CommandServices,
-    /// `ScriptError::StringToError`.
-    pub string_to_error: extern "C" fn(StringID) -> ScriptErrorType,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptHostServices" ["script"] => Services {
         command,
-        string_to_error,
     };
 }
 
@@ -201,6 +202,8 @@ struct Owner {
     callback_value: Vec<i32>,
     /// Event queue for this script.
     event_queue: VecDeque<*mut ScriptEvent>,
+    /// Log data storage, published as `host.log_data`.
+    log_data: Vec<crate::script_log::LogLine>,
 }
 
 impl Owner {
@@ -217,6 +220,8 @@ impl Owner {
                 last_cmd_ret_size: 0,
                 callback_value: std::ptr::null_mut(),
                 callback_value_size: 0,
+                log_data: std::ptr::null_mut(),
+                log_data_size: 0,
                 costs: 0,
                 last_cost: 0,
                 suspend: 0,
@@ -242,6 +247,7 @@ impl Owner {
             last_cmd_ret: Vec::new(),
             callback_value: Vec::new(),
             event_queue: VecDeque::new(),
+            log_data: Vec::new(),
         })
     }
 }
@@ -297,6 +303,56 @@ unsafe fn get_storage_owner<'a>() -> &'a mut Owner {
 pub(crate) fn set_last_error(last_error: ScriptErrorType) {
     // SAFETY: the module's active-instance contract.
     unsafe { (*get_storage()).last_error = last_error };
+}
+
+/// `ScriptLog::Log`'s update of `ScriptObject::GetLogData` of the active instance: drop the
+/// first line when the log holds `max_lines`, append `line`, and publish the lines; returns
+/// the instance's root company.
+#[expect(unsafe_code, reason = "the active instance's host owner")]
+pub(crate) fn append_log_line(line: crate::script_log::LogLine, max_lines: usize) -> CompanyID {
+    // SAFETY: the module's active-instance contract; the borrow ends with this entry.
+    let o = unsafe { get_storage_owner() };
+    if o.log_data.len() >= max_lines {
+        o.log_data.remove(0);
+    }
+    o.log_data.push(line);
+    o.host.log_data = o.log_data.as_mut_ptr();
+    o.host.log_data_size = o.log_data.len();
+    o.host.root_company
+}
+
+/// A copy of the active instance's log lines, for tests: each line's text, type and width.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "the active instance's host owner")]
+pub(crate) fn log_data_snapshot() -> Vec<(Vec<u8>, crate::script_log::ScriptLogType, u32)> {
+    // SAFETY: the module's active-instance contract; the borrow ends with the copy.
+    let o = unsafe { get_storage_owner() };
+    o.log_data
+        .iter()
+        .map(|line| (line.text.to_vec(), line.r#type, line.width))
+        .collect()
+}
+
+/// The first member destruction of `ScriptStorage::~ScriptStorage`: `log_data`, declared after
+/// `event_queue`, goes before the queue releases its events.
+///
+/// # Safety
+/// `host` is live, and its owner reached by no other borrow during the call.
+#[expect(unsafe_code, reason = "the exported symbol and the host's owner")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_host_release_log(host: *mut Host) {
+    // SAFETY: The caller's contract.
+    let o = unsafe { owner(host) };
+    o.log_data = Vec::new();
+    o.host.log_data = o.log_data.as_mut_ptr();
+    o.host.log_data_size = 0;
+}
+
+/// `ScriptObject::GetLastError`: get the latest stored result of a command.
+#[expect(unsafe_code, reason = "the active instance's host")]
+pub(crate) fn get_last_error() -> ScriptErrorType {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).last_error }
 }
 
 /// `ScriptObject::SetLastCost`: set the cost of the last command.
@@ -609,9 +665,9 @@ fn do_command_process_result(
 
     /* We failed; set the error and bail out */
     if !(c.success)(res) {
-        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
-            res,
-        ))));
+        set_last_error(crate::script_error::string_to_error(StringID::from_base(
+            (c.error_message)(res),
+        )));
         return done(Outcome::FAILED, 0);
     }
 
@@ -679,20 +735,15 @@ fn do_command_callback(
         increase_do_command_costs((c.money)(result));
         set_last_cost((c.money)(result));
     } else {
-        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
-            result,
-        ))));
+        set_last_error(crate::script_error::string_to_error(StringID::from_base(
+            (c.error_message)(result),
+        )));
     }
 
     // SAFETY: the module's active-instance contract; the borrow ends at the statement.
     set_last_command(unsafe { get_storage_owner() }, &[], Commands::CMD_END);
 
     true
-}
-
-/// `ScriptEventController::InsertEvent`: insert an event to the queue for the company.
-fn insert_event(o: &mut Owner, event: *mut ScriptEvent) {
-    o.event_queue.push_back(event);
 }
 
 /// `ScriptEventController::GetNextEvent`: get the next event, or null.
@@ -859,14 +910,13 @@ pub unsafe extern "C" fn openttd_rust_script_command_done(
     u8::from(do_command_callback(s, result, data, result_data, args.cmd))
 }
 
-/// `ScriptEventController::InsertEvent`; the caller added the reference the queue holds.
-/// # Safety
-/// `host` is live; `event` holds one native reference transferred to the queue.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_event_push(host: *mut Host, event: *mut ScriptEvent) {
-    // SAFETY: caller contract.
-    insert_event(unsafe { owner(host) }, event);
+/// `ScriptEventController::InsertEvent`'s push on the queue of `host`; the caller added the
+/// reference the queue holds. `ScriptInstance::InsertEvent`'s `ActiveInstance` scope is not
+/// needed: the push names its host and allocates nothing in the VM.
+#[allow(unsafe_code, reason = "the live host's owner")]
+pub(crate) fn insert_event(host: *mut Host, event: *mut ScriptEvent) {
+    // SAFETY: `host` is a running instance's live host; the borrow ends with the push.
+    unsafe { owner(host) }.event_queue.push_back(event);
 }
 
 /// `ScriptEventController::GetNextEvent`, with the queue's reference.

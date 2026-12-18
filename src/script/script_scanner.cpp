@@ -19,8 +19,13 @@
 #include "../network/network_content.h"
 #include "../3rdparty/md5/md5.h"
 #include "../tar_type.h"
+#include "../ai/ai_scanner.hpp"
+#include "../game/game_scanner.hpp"
+#include "../fileio_func.h"
 #include "../rust/script_scanner_table.h"
 #include "../rust/services_ffi.h"
+#include "../rust/service_table_check.hpp"
+#include "abi-visit-OpenTTDScriptScannerServices.hpp"
 
 #include "../safeguards.h"
 
@@ -163,16 +168,56 @@ static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByte
 	std::ranges::copy(checksum.md5sum, *md5sum);
 }
 
-const OpenTTDScriptScannerServices &GetRustScriptScannerServices()
+/**
+ * `std::make_unique<T>()` stored in the slot, then its `Initialize`, which scans: what that
+ * raises goes to the unwind slot, and the published scanner and the scripts registered stay.
+ * @param unwind The caller's exception slot.
+ * @param slot The core's scanner slot.
+ * @return Whether it returned without raising.
+ */
+template <typename T>
+static bool NewScanner(ScriptUnwind *unwind, ScriptScanner **slot) noexcept
+{
+	try {
+		T *scanner = new T();
+		*slot = scanner;
+		scanner->Initialize();
+	} catch (...) {
+		*reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception();
+		return false;
+	}
+	return true;
+}
+
+const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 {
 	static const OpenTTDScriptScannerServices services{
 		.shared = &GetRustSharedServices(),
 
+		.ai_scanner_info_new = NewScanner<AIScannerInfo>,
+		.ai_scanner_library_new = NewScanner<AIScannerLibrary>,
+		.game_scanner_info_new = NewScanner<GameScannerInfo>,
+		.game_scanner_library_new = NewScanner<GameScannerLibrary>,
 		.info_delete = [](ScriptInfo *info) noexcept { delete info; },
+		.rescan_dir = [](ScriptUnwind *unwind, ScriptScanner *scanner) noexcept {
+			try {
+				scanner->RescanDir();
+			} catch (...) {
+				*reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception();
+				return false;
+			}
+			return true;
+		},
+		.scanner_delete = [](ScriptScanner *scanner) noexcept { delete scanner; },
 		.script_checksum = ScriptChecksum,
+		.tar_scan = [](uint8_t modes) noexcept { TarScanner::DoScan(TarScanner::Modes{modes}); },
 	};
 	return services;
 }
+
+bool CheckAbi_script_scanner() { return AbiServicesComplete(GetRustScriptScannerServices()); }
+
+static_assert(to_underlying(TarScanner::Mode::AI) == 2 && to_underlying(TarScanner::Mode::Game) == 4);
 
 bool ScriptScanner::HasScript(const ContentInfo &ci, bool md5sum)
 {

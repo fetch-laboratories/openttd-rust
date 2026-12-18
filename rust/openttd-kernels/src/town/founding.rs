@@ -1122,8 +1122,8 @@ mod news_tests {
                     STR_NEWS_NEW_TOWN_UNSPONSORED.base(),
                     &[Param::N(9)]
                 )),
-                Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(event),
+                Effect::ScriptEventNew(event),
+                Effect::ScriptEventNew(event),
             ]
         );
         found_town_news(
@@ -1140,8 +1140,8 @@ mod news_tests {
                     STR_NEWS_NEW_TOWN.base(),
                     &[Param::S(&name), Param::N(9)]
                 )),
-                Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(event),
+                Effect::ScriptEventNew(event),
+                Effect::ScriptEventNew(event),
             ]
         );
     }

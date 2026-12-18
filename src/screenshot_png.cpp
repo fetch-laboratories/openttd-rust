@@ -19,6 +19,7 @@
 #ifdef PNG_TEXT_SUPPORTED
 #include "rev.h"
 #include "newgrf_config.h"
+#include "ai/ai.hpp"
 #include "ai/ai_info.hpp"
 #include "company_base.h"
 #include "base_media_base.h"
@@ -92,10 +93,11 @@ public:
 		}
 		message += "\nCompanies:\n";
 		for (const Company *c : Company::Iterate()) {
-			if (c->ai_info == nullptr) {
+			const AIInfo *info = AI::GetInfo(c->index);
+			if (info == nullptr) {
 				format_append(message, "{:2d}: Human\n", c->index);
 			} else {
-				format_append(message, "{:2d}: {} (v{})\n", c->index, c->ai_info->GetName(), c->ai_info->GetVersion());
+				format_append(message, "{:2d}: {} (v{})\n", c->index, info->GetName(), info->GetVersion());
 			}
 		}
 		text[1].key = const_cast<char *>("Description");

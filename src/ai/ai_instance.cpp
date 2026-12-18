@@ -112,10 +112,13 @@ void CcAI(Commands cmd, const CommandCost &result, const CommandDataBuffer &data
 	 * when the company does not exist anymore.
 	 */
 	const Company *c = Company::GetIfValid(_current_company);
-	if (c == nullptr || c->ai_instance == nullptr) return;
+	if (c == nullptr) return;
+	AIInstance *instance = AI::GetInstance(c->index);
+	if (instance == nullptr) return;
 
-	if (c->ai_instance->DoCommandCallback(result, data, std::move(result_data), cmd)) {
-		c->ai_instance->Continue();
+	if (instance->DoCommandCallback(result, data, std::move(result_data), cmd)) {
+		/* The callback may replace the instance: read the slot again, as the original does. */
+		AI::GetInstance(c->index)->Continue();
 	}
 }
 

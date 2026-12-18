@@ -4,7 +4,8 @@ Two AIs and a GameScript print ``HOST`` observations that existing AIs and
 successful saves do not establish: start order, Sleep and command-delay
 suspension, the opcode budget, typed command results, costs and errors, test,
 exec, async and company modes, event payloads and FIFO order, a constructor
-failure, a fatal mode release, Break's pause, and Save/Load data on reload.
+failure, a fatal mode release, Break's pause, Save/Load data on reload, and a
+print cut at its first newline.
 The ordinary comparator also compares the full logs, snapshots and exit saves.
 """
 
@@ -28,6 +29,7 @@ RUN = (
     "ai start loaded=none",
     "ai slept 5",
     "ai slept 0",
+    "ai cut before",
     "ai sign",
     "ai groups",
     "ai error",
@@ -51,7 +53,13 @@ RUN = (
     "gs break",
 )
 RELOAD = ("ai load", "ai start loaded=", "ai idle", "gs load", "gs start loaded=")
-ABSENT = ("ai unreachable", "fail unreachable", "fail start", "gs after break")
+ABSENT = (
+    "ai unreachable",
+    "ai cut after",
+    "fail unreachable",
+    "fail start",
+    "gs after break",
+)
 
 
 class Scenario(core.Scenario):
