@@ -3454,11 +3454,11 @@ mod tests {
     #[test]
     fn dump_state_writes_the_original_dump_of_both_searches_in_one_call() {
         type T = CYapfAnySafeTileRailNo90;
-        // Other tests read and write the global caches and the change counter.
-        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         fn at(tile: u32, td: u8) -> (TileIndex, Trackdir) {
             (TileIndex::from_base(tile), Trackdir::from_underlying(td))
         }
+        // Other tests read and write the global caches and the change counter.
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let s: &'static Services = Box::leak(Box::new(Services {
             yapf_rail_dump_state: record_dumps,
@@ -3532,9 +3532,11 @@ mod tests {
         for (name, text) in [("dump1", &dumps[0].0), ("dump2", &dumps[0].1)] {
             // The original's text is its rows, each ending in a line feed.
             let section = &oracle[name];
-            let expected: String = (0..section.len())
-                .map(|i| format!("{}\n", section.case(i).unwrap()))
-                .collect();
+            let mut expected = String::new();
+            for i in 0..section.len() {
+                expected.push_str(section.case(i).unwrap());
+                expected.push('\n');
+            }
             if text.as_bytes() != expected.as_bytes() {
                 crate::oracle::check(
                     &oracle,
