@@ -477,7 +477,7 @@
     "site": "rust/openttd-kernels/src/newgrf_text.rs | impl LanguageMapRef | expect unsafe_code",
     "operation": "newgrf_text::LanguageMapRef",
     "source_contract": "A map returned by `LanguageMap::GetLanguageMap` lives in its file until the loader next changes the file, which no translation does",
-    "reason": "#1192 PR 3: the translator reads a file's `LanguageMap`, a Rust record C++ also reads in place, through a raw handle: `with_map` borrows only the chosen `gender_map` or `case_map` for one lookup that makes no call, and `plural_form` is one field-sized load.",
+    "reason": "#1192 PR 3: the translator reads a file's `LanguageMap`, a Rust record C++ also reads in place, through a raw handle: each lookup borrows only the chosen `gender_map` or `case_map` for a scan that makes no call, and `plural_form` is one field-sized load.",
     "retiring_owner": "#669",
     "retirement_condition": "Retires when no C++ reads these records in place and a Rust owner hands out borrows checked by type."
   }
