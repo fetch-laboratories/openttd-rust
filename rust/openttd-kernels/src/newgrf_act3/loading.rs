@@ -529,20 +529,13 @@ impl<'a, T> CargoTypeMapSpriteGroupHandler<'a, T> {
 
 /// The specs `CargoTypeMapSpriteGroupHandler` maps: `T` with its `GetSpec<T>` and its
 /// `Tclass::Assign`.
-#[expect(
-    unsafe_code,
-    reason = "`Assign` takes a live spec, which the callers guarantee"
-)]
 trait CargoTypeMapSpec {
     /// `GetSpec<T>(grffile, local_id)`: the spec of `local_id`, or null if the file has none.
     fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
     /// `&spec->grf_prop`.
-    fn grf_prop(spec: *mut Self) -> GrfPropsRef;
-    /// `Tclass::Assign(spec)`.
-    ///
-    /// # Safety
-    /// `spec` is a live spec whose class is allocated.
-    unsafe fn assign(spec: *mut Self);
+    fn grf_prop_ref(spec: *mut Self) -> GrfPropsRef;
+    /// `Tclass::Assign(spec)` of a live spec whose class is allocated.
+    fn assign(spec: *mut Self);
 }
 
 impl CargoTypeMapSpec for StationSpec {
@@ -552,12 +545,13 @@ impl CargoTypeMapSpec for StationSpec {
         }
         grffile.stations_get(usize::from(local_id))
     }
-    fn grf_prop(spec: *mut Self) -> GrfPropsRef {
+    fn grf_prop_ref(spec: *mut Self) -> GrfPropsRef {
         StationSpec::grf_prop_of(spec)
     }
     #[expect(unsafe_code, reason = "inserts the live spec into its class")]
-    unsafe fn assign(spec: *mut Self) {
-        // SAFETY: The caller's contract.
+    fn assign(spec: *mut Self) {
+        // SAFETY: A file's spec is live, and property 08 allocated its class before any
+        // Action 3 maps it.
         unsafe { StationClass::assign(spec) };
     }
 }
@@ -569,17 +563,16 @@ impl CargoTypeMapSpec for RoadStopSpec {
         }
         grffile.roadstops_get(usize::from(local_id))
     }
-    fn grf_prop(spec: *mut Self) -> GrfPropsRef {
+    fn grf_prop_ref(spec: *mut Self) -> GrfPropsRef {
         RoadStopSpec::grf_prop_of(spec)
     }
     #[expect(unsafe_code, reason = "inserts the live spec into its class")]
-    unsafe fn assign(spec: *mut Self) {
-        // SAFETY: The caller's contract.
+    fn assign(spec: *mut Self) {
+        // SAFETY: As for stations.
         unsafe { RoadStopClass::assign(spec) };
     }
 }
 
-#[allow(unsafe_code, reason = "the file's live specs, field by field")]
 impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, T> {
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
         let grffile = cur_grffile(self.s);
@@ -593,7 +586,7 @@ impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandl
         if spec.is_null() {
             grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", local_id);
         } else {
-            T::grf_prop(spec).set_sprite_group(cargo_type, group);
+            T::grf_prop_ref(spec).set_sprite_group(cargo_type, group);
         }
     }
 
@@ -602,19 +595,18 @@ impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandl
         let spec = T::get_spec(grffile, local_id);
         if spec.is_null() {
             grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", local_id);
-        } else if T::grf_prop(spec).has_grf_file() {
+        } else if T::grf_prop_ref(spec).has_grf_file() {
             grf_msg!(
                 1,
                 "MapSpriteGroup: {} mapped multiple times, skipping",
                 local_id
             );
         } else {
-            let grf_prop = T::grf_prop(spec);
+            let grf_prop = T::grf_prop_ref(spec);
             grf_prop.set_sprite_group(CargoGRFFileProps::SG_DEFAULT, group);
             grf_prop.set_grf_file(self.s.shared(), grffile.as_ptr());
             grf_prop.set_local_id(local_id);
-            // SAFETY: Property 08 allocated the spec's class before any Action 3 maps it.
-            unsafe { T::assign(spec) };
+            T::assign(spec);
         }
     }
 }

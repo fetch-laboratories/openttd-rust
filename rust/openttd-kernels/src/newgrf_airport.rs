@@ -1697,6 +1697,10 @@ impl crate::newgrf_class::NativeClassSpec for AirportSpec {
         &AIRPORT_SERVICES
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "the native leaves of a live spec and the class table's shared table"
+)]
 impl ClassSpec for AirportSpec {
     type Index = AirportClassID;
     fn registry() -> *mut Registry<Self> {

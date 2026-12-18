@@ -1056,6 +1056,10 @@ impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
 /// Helper class for animation control.
 pub(crate) struct RoadStopAnimationBase;
 
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 impl AnimationBase for RoadStopAnimationBase {
     type Tspec = RoadStopSpec;
     type Tobj = BaseStation;
@@ -1095,47 +1099,23 @@ impl AnimationBase for RoadStopAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_speed(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_frames(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_status(
         spec: *const RoadStopSpec,
     ) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn callback_mask(spec: *const RoadStopSpec) -> RoadStopCallbackMasks {
         read_field!(spec, callback_mask)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn grffile(spec: *const RoadStopSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn grfid(spec: *const RoadStopSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
@@ -1665,28 +1645,28 @@ pub const ROADSTOP_CLASS_LABEL_WAYPOINT: u32 = u32::from_be_bytes(*b"WAYP");
 pub(crate) type RoadStopClass = crate::newgrf_class::NewGRFClass<RoadStopSpec>;
 
 static ROADSTOP_REGISTRY: GameState<Registry<RoadStopSpec>> = GameState::new(Registry::new());
-#[expect(
-    unsafe_code,
-    reason = "field reads and stores of a live spec, under the module's contract"
-)]
 impl ClassSpec for RoadStopSpec {
     type Index = RoadStopClassID;
     fn registry() -> *mut Registry<Self> {
         ROADSTOP_REGISTRY.get()
     }
-    unsafe fn class_index(spec: *const Self) -> RoadStopClassID {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn class_index(spec: *const Self) -> RoadStopClassID {
         // SAFETY: The caller's contract.
         unsafe { (*spec).class_index }
     }
-    unsafe fn set_index(spec: *mut Self, index: u16) {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn set_index(spec: *mut Self, index: u16) {
         // SAFETY: The caller's contract.
         unsafe { (*spec).index = index };
     }
-    unsafe fn local_id(spec: *const Self) -> u16 {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn local_id(spec: *const Self) -> u16 {
         // SAFETY: The caller's contract.
         unsafe { (*spec).grf_prop.local_id }
     }
-    unsafe fn grfid(spec: *const Self) -> u32 {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn grfid(spec: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         unsafe { (*spec).grf_prop.grfid }
     }

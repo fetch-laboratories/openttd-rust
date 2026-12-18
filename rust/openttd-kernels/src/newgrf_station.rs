@@ -1831,6 +1831,10 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
 /// Helper class for animation control.
 pub(crate) struct StationAnimationBase;
 
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
     type Tspec = StationSpec;
     type Tobj = BaseStation;
@@ -1864,45 +1868,21 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_speed(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_frames(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn animation_status(spec: *const StationSpec) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn callback_mask(spec: *const StationSpec) -> StationCallbackMasks {
         read_field!(spec, callback_mask)
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn grffile(spec: *const StationSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
-    #[expect(
-        unsafe_code,
-        reason = "field reads of a live spec, under the module's contract"
-    )]
     fn grfid(spec: *const StationSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
@@ -2349,28 +2329,28 @@ pub const STATION_CLASS_LABEL_DEFAULT: u32 = u32::from_be_bytes(*b"DFLT");
 pub(crate) type StationClass = crate::newgrf_class::NewGRFClass<StationSpec>;
 
 static STATION_REGISTRY: GameState<Registry<StationSpec>> = GameState::new(Registry::new());
-#[expect(
-    unsafe_code,
-    reason = "field reads and stores of a live spec, under the module's contract"
-)]
 impl ClassSpec for StationSpec {
     type Index = StationClassID;
     fn registry() -> *mut Registry<Self> {
         STATION_REGISTRY.get()
     }
-    unsafe fn class_index(spec: *const Self) -> StationClassID {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn class_index(spec: *const Self) -> StationClassID {
         // SAFETY: The caller's contract.
         unsafe { (*spec).class_index }
     }
-    unsafe fn set_index(spec: *mut Self, index: u16) {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn set_index(spec: *mut Self, index: u16) {
         // SAFETY: The caller's contract.
         unsafe { (*spec).index = index };
     }
-    unsafe fn local_id(spec: *const Self) -> u16 {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn local_id(spec: *const Self) -> u16 {
         // SAFETY: The caller's contract.
         unsafe { (*spec).grf_prop.local_id }
     }
-    unsafe fn grfid(spec: *const Self) -> u32 {
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn grfid(spec: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         unsafe { (*spec).grf_prop.grfid }
     }
@@ -2379,7 +2359,7 @@ impl ClassSpec for StationSpec {
         true
     }
     /// `StationClass::InsertDefaults`.
-    #[allow(unsafe_code, reason = "inserts a null spec, which has no store")]
+    #[expect(unsafe_code, reason = "inserts a null spec, which has no store")]
     fn insert_defaults() {
         const MAX: StationClassID = StationClassID::STAT_CLASS_MAX;
         /* Set up initial data */
@@ -2439,7 +2419,7 @@ impl StationSpecFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileFlag(u8);
-#[allow(
+#[expect(
     non_upper_case_globals,
     reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
 )]

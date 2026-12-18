@@ -103,10 +103,6 @@ impl ClassIndex for crate::newgrf_object::ObjectClassID {
 /// The spec type of one `NewGRFClass` instantiation: its `Tindex`, its registry, the reads
 /// of its spec the generic class code makes, and the specialisations the original writes per
 /// instantiation.
-#[expect(
-    unsafe_code,
-    reason = "the spec reads take a live spec, which the callers guarantee"
-)]
 pub(crate) trait ClassSpec: Sized + 'static {
     /// `Tindex`.
     type Index: ClassIndex;
@@ -114,24 +110,20 @@ pub(crate) trait ClassSpec: Sized + 'static {
     fn registry() -> *mut Registry<Self>;
     /// `spec->class_index`.
     ///
-    /// # Safety
-    /// `spec` is a live spec.
-    unsafe fn class_index(spec: *const Self) -> Self::Index;
+    /// `spec` is a live spec, as the module's contract states.
+    fn class_index(spec: *const Self) -> Self::Index;
     /// `spec->index = index`.
     ///
-    /// # Safety
     /// `spec` is a live spec, which no reference reaches during the store.
-    unsafe fn set_index(spec: *mut Self, index: u16);
+    fn set_index(spec: *mut Self, index: u16);
     /// `spec->grf_prop.local_id`.
     ///
-    /// # Safety
-    /// `spec` is a live spec.
-    unsafe fn local_id(spec: *const Self) -> u16;
+    /// `spec` is a live spec, as the module's contract states.
+    fn local_id(spec: *const Self) -> u16;
     /// `spec->grf_prop.grfid`.
     ///
-    /// # Safety
-    /// `spec` is a live spec.
-    unsafe fn grfid(spec: *const Self) -> u32;
+    /// `spec` is a live spec, as the module's contract states.
+    fn grfid(spec: *const Self) -> u32;
     /// `NewGRFClass::IsUIAvailable`: check whether the spec will be available to the user at
     /// some point in time.
     fn is_ui_available(class: ClassRef<Self>, index: u32) -> bool;
@@ -148,7 +140,7 @@ pub(crate) trait NativeClassSpec: ClassSpec {
     fn services_slot() -> &'static GameState<*const Services<Self>>;
     /// The class table C++ installed at the last `Reset`, which every entry but `Reset`
     /// runs after.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "the installed class table")]
     fn services() -> &'static Services<Self> {
         // SAFETY: Every entry runs after the reset that installs the table.
         unsafe { Self::services_slot().table() }
@@ -160,29 +152,25 @@ pub(crate) trait NativeClassSpec: ClassSpec {
 /// Implement [`ClassSpec`]'s spec reads for a [`NativeClassSpec`] over its leaves.
 macro_rules! native_class_spec_reads {
     () => {
-        #[allow(unsafe_code)]
-        unsafe fn class_index(spec: *const Self) -> Self::Index {
+        fn class_index(spec: *const Self) -> Self::Index {
             use crate::newgrf_class::{ClassIndex, NativeClassSpec};
             // SAFETY: The caller's contract.
             Self::Index::from_index(unsafe {
                 (<Self as NativeClassSpec>::services().class_index)(spec)
             })
         }
-        #[allow(unsafe_code)]
-        unsafe fn set_index(spec: *mut Self, index: u16) {
+        fn set_index(spec: *mut Self, index: u16) {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The caller's contract.
             unsafe { (<Self as NativeClassSpec>::services().set_index)(spec, index) };
         }
-        #[allow(unsafe_code)]
-        unsafe fn local_id(spec: *const Self) -> u16 {
+        fn local_id(spec: *const Self) -> u16 {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The class table names the process-lifetime shared table.
             let shared = unsafe { &*<Self as NativeClassSpec>::services().shared };
             (<Self as NativeClassSpec>::SPEC_SERVICES(shared.specs()).local_id)(spec)
         }
-        #[allow(unsafe_code)]
-        unsafe fn grfid(spec: *const Self) -> u32 {
+        fn grfid(spec: *const Self) -> u32 {
             use crate::newgrf_class::NativeClassSpec;
             // SAFETY: The class table names the process-lifetime shared table.
             let shared = unsafe { &*<Self as NativeClassSpec>::services().shared };
@@ -301,8 +289,7 @@ impl<T: ClassSpec> ClassRef<T> {
             ((*members).spec.len() - 1) as u16
         };
         if !spec.is_null() {
-            // SAFETY: The caller's spec contract.
-            unsafe { T::set_index(spec, index) };
+            T::set_index(spec, index);
         }
 
         // The availability is checked at the narrowed index, even after it wraps.
@@ -318,7 +305,7 @@ impl<T: NativeClassSpec> NewGRFClass<T> {
     /// class table `services`.
     /// # Safety
     /// `services` is a process-lifetime class table.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "the caller's table contract")]
     pub(crate) unsafe fn reset_native(services: *const Services<T>) {
         T::services_slot().exchange(services);
         Self::reset();
@@ -421,8 +408,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     /// The class table is installed and `spec` is a live native spec.
     #[allow(unsafe_code)]
     pub(crate) unsafe fn assign(spec: *mut T) {
-        // SAFETY: The caller's contracts.
-        let class_index = unsafe { T::class_index(spec) };
+        let class_index = T::class_index(spec);
         native_assert!(usize::from(class_index.index()) < Self::get_class_count() as usize);
         // SAFETY: The caller's contracts.
         unsafe { Self::get(class_index).insert(spec) };
@@ -513,12 +499,10 @@ impl<T: ClassSpec> NewGRFClass<T> {
                 if spec.is_null() {
                     continue;
                 }
-                // SAFETY: A spec in a class is live.
-                if unsafe { T::local_id(spec) } != local_id {
+                if T::local_id(spec) != local_id {
                     continue;
                 }
-                // SAFETY: As above.
-                if unsafe { T::grfid(spec) } == grfid {
+                if T::grfid(spec) == grfid {
                     return GrfSpec {
                         spec,
                         index: i as u16,
@@ -548,8 +532,7 @@ pub(crate) struct GrfSpec<T> {
 /// The class table is installed and `spec` is a live native spec.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn set_class_name<T: ClassSpec>(spec: *const T, name: StringID) {
-    // SAFETY: The caller's contracts.
-    let class_index = unsafe { T::class_index(spec) };
+    let class_index = T::class_index(spec);
     NewGRFClass::<T>::get(class_index).set_name(name);
 }
 
@@ -583,7 +566,7 @@ pub(crate) fn add_class_name_for_mapping<T: ClassSpec>(
 }
 
 /// `NewGRFClass::Reset`.
-#[expect(unsafe_code, reason = "export")]
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_reset() {
     NewGRFClass::<crate::newgrf_station::StationSpec>::reset();
@@ -668,7 +651,7 @@ pub extern "C" fn openttd_rust_station_class_by_grf(
 }
 
 /// `NewGRFClass::Reset`.
-#[expect(unsafe_code, reason = "export")]
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_reset() {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::reset();

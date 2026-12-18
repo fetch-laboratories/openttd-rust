@@ -219,9 +219,8 @@ fn bridge_sprite_tables(
 fn store_sprite(entry: *mut PalSpriteID, image: SpriteID, pal: PaletteID) {
     // SAFETY: The module's contract: `entry` is a live entry of the table, which nothing
     // resizes before the stores below, each a field-sized store.
-    unsafe {
-        (*entry).sprite = image;
-        (*entry).pal = pal;
-    }
+    unsafe { (*entry).sprite = image };
+    // SAFETY: As above.
+    unsafe { (*entry).pal = pal };
     crate::newgrf_act2::map_sprite_mapping_recolour(entry);
 }

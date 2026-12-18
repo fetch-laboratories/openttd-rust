@@ -110,10 +110,12 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
         if spec.is_null() {
             continue;
         }
+        // SAFETY: A slot's non-null spec is live.
         (s.rail_triggers)(st, unsafe { (*spec).animation.triggers }.base());
         // `cached_cargo_triggers |= spec->cargo_triggers`: the right operand
         // is read before the cached field.
         let resolver = unsafe { &*s.resolver };
+        // SAFETY: As above.
         let cargo = unsafe { (*spec).cargo_triggers };
         let cached = CargoTypes::from_base((resolver.cached_cargo_triggers)(st));
         unsafe {

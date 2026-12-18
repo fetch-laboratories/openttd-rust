@@ -109,6 +109,10 @@ impl crate::newgrf_class::NativeClassSpec for crate::objects::ObjectSpec {
         &OBJECT_SERVICES
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "the native leaves of a live spec and the class table's shared table"
+)]
 impl ClassSpec for crate::objects::ObjectSpec {
     type Index = ObjectClassID;
     fn registry() -> *mut Registry<Self> {

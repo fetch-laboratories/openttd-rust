@@ -1137,6 +1137,7 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 pub unsafe extern "C" fn openttd_test_station_spec_default(
     spec: *mut crate::newgrf_station::StationSpec,
 ) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
     unsafe { spec.write(crate::newgrf_station::StationSpec::DEFAULT) };
 }
 /// The destruction of a fixture's own `StationSpec`, which frees its vectors.
@@ -1144,6 +1145,7 @@ pub unsafe extern "C" fn openttd_test_station_spec_default(
 pub unsafe extern "C" fn openttd_test_station_spec_drop(
     spec: *mut crate::newgrf_station::StationSpec,
 ) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
     unsafe { std::ptr::drop_in_place(spec) };
 }
 /// `*spec = RoadStopSpec{}` for a fixture's own storage, which holds no spec yet.
@@ -1151,6 +1153,7 @@ pub unsafe extern "C" fn openttd_test_station_spec_drop(
 pub unsafe extern "C" fn openttd_test_road_stop_spec_default(
     spec: *mut crate::newgrf_roadstop::RoadStopSpec,
 ) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
     unsafe { spec.write(crate::newgrf_roadstop::RoadStopSpec::DEFAULT) };
 }
 /// The destruction of a fixture's own `RoadStopSpec`, which frees its vectors.
@@ -1158,6 +1161,7 @@ pub unsafe extern "C" fn openttd_test_road_stop_spec_default(
 pub unsafe extern "C" fn openttd_test_road_stop_spec_drop(
     spec: *mut crate::newgrf_roadstop::RoadStopSpec,
 ) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
     unsafe { std::ptr::drop_in_place(spec) };
 }
 /// `grf_prop.SetSpriteGroup(cargo, group)` of a station or road-stop spec's props.
