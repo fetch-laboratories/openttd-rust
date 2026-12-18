@@ -540,21 +540,30 @@ static void Action0Records(const char *phase)
 	for (BadgeID index : GetClassBadges()) classes += fmt::format(" {}", index.base());
 	fmt::print(stderr, "LOADING badge-classes {}{}\n", phase, classes);
 	/* FinaliseBadges over the bindings files: the badges of each C++ spec of BD52, which has
-	 * a file badge, and of BN52, which has none; then BD52's file badge. */
+	 * a file badge, and its train engine 0, and of BN52, which has none; then BD52's file
+	 * badge. */
 	if (GetGRFConfig(ID("BD52")) != nullptr) {
 		for (const char *id : {"BD52", "BN52"}) {
 			const GRFFile *file = GetFileByGRFID(ID(id));
 			Require(file != nullptr, "badge-spec-file");
 			auto print = [&](const char *kind, const auto &specs) {
 				for (size_t i = 0; i < std::size(specs); i++) {
-					if (specs[i] != nullptr) fmt::print(stderr, "LOADING badge-spec {} {} {} {}{}\n", phase, id, kind, i, BadgeIDs(specs[i]->badges));
+					if (specs[i] != nullptr) fmt::print(stderr, "LOADING badge-spec {} {} {} {} {}\n", phase, id, kind, i, BadgeIDs(specs[i]->badges));
 				}
 			};
 			print("station", file->stations);
-			print("object", file->objectspec);
-			print("airport", file->airportspec);
-			print("airtile", file->airtspec);
 			print("roadstop", file->roadstops);
+			/* The file's object, airport and airport tile specs are published, and their vectors emptied, after loading. */
+			for (ObjectType type = 0; type < NUM_OBJECTS; type++) {
+				const ObjectSpec *spec = ObjectSpec::Get(type);
+				if (spec->grf_prop.grfid == file->grfid && spec->grf_prop.local_id == 0 && spec->grf_prop.HasGrfFile()) fmt::print(stderr, "LOADING badge-spec {} {} object 0 {}\n", phase, id, BadgeIDs(spec->badges));
+			}
+			if (std::string_view{id} == "BD52") {
+				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid)))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(AirportTileSpec::Get(_airporttile_mngr.GetID(0, file->grfid))->badges));
+				const Engine *engine = Engine::Get(GetNewEngineID(file, VEH_TRAIN, 0));
+				fmt::print(stderr, "LOADING badge-spec {} {} engine 0 {}\n", phase, id, BadgeIDs(EngineBindings(engine).badges));
+			}
 		}
 		const Badge *file_badge = FixtureGetBadgeByLabel("newgrf/42443532");
 		Require(file_badge != nullptr, "badge-file");
@@ -738,9 +747,9 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	if (strings) Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack");
 	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
-	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
+	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-no-file-badge", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
 	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
-	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
+	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound", "badge-sprites"});
 	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
 	files.insert(files.end(), PRICE_FILES.begin(), PRICE_FILES.end());
 	if (std::filesystem::exists(std::filesystem::path(args[2]) / "compat-same.grf")) files.insert(files.end(), {"compat-same", "compat-new", "compat-minv", "compat-gone"});

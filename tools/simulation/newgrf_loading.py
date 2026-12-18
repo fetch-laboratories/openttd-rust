@@ -1375,52 +1375,119 @@ def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
     return lines
 
 
-def badge_rows_differ(rows: dict[str, list[str]], classes: list[str]) -> str:
+@dataclass(frozen=True)
+class BadgeRow:
+    """A badge-table row: one badge after FinaliseBadges."""
+
+    label: str
+    index: int
+    class_index: int
+    flags: int
+    features: int
+    has_name: bool
+    grfid: str
+    local_id: int
+
+    @classmethod
+    def parse(cls, row: list[str]) -> "BadgeRow":
+        return cls(
+            row[0],
+            int(row[1]),
+            int(row[2]),
+            int(row[3]),
+            int(row[4]),
+            row[5] == "true",
+            row[6],
+            int(row[7]),
+        )
+
+
+@dataclass(frozen=True)
+class BadgeSpriteRow:
+    """A badge-sprite row: GetBadgeSprite of a badge for a feature and a date (-1: none)."""
+
+    label: str
+    feature: int
+    date: int
+    sprite: int
+    pal: int
+
+    @classmethod
+    def parse(cls, row: list[str]) -> "BadgeSpriteRow":
+        return cls(row[0], int(row[1]), int(row[2]), int(row[3]), int(row[4]))
+
+
+@dataclass(frozen=True)
+class BadgeSpecRow:
+    """A badge-spec row: the badges of one spec of a bindings file."""
+
+    grfid: str
+    kind: str
+    local_id: str
+    badges: tuple[int, ...]
+
+    @classmethod
+    def parse(cls, row: list[str]) -> "BadgeSpecRow":
+        # The badges print as "[ 1 2 ]".
+        return cls(
+            row[0],
+            row[1],
+            row[2],
+            tuple(int(badge) for badge in row[3:] if badge not in "[]"),
+        )
+
+
+@dataclass(frozen=True)
+class FileBadgeRow:
+    """The badge-file row: BD52's file badge and its features."""
+
+    index: int
+    features: int
+
+    @classmethod
+    def parse(cls, row: list[str]) -> "FileBadgeRow":
+        return cls(int(row[0]), int(row[1]))
+
+
+def badge_rows_differ(rows: dict[str, BadgeRow], classes: list[int]) -> str:
     """The original's class rules over act0-badges' labels: a member's class badge comes
     first and shares its class index, a label with two separators belongs to the class
     before the first, the class badges are listed in class order, and a class badge whose
-    member has a name gains HasText (bit 5). Each row: index, class index, flags,
-    features, has name, GRF ID and local ID. Returns the first rule broken, or ''."""
-    index = {label: int(row[0]) for label, row in rows.items()}
-    klass = {label: int(row[1]) for label, row in rows.items()}
+    member has a name gains HasText (bit 5). Returns the first rule broken, or ''."""
     for label in ("u", "u/x", "t", "t/f", "v", "v/1", "w", "w/y/z"):
         if label not in rows:
             return "missing badge " + label
     if "w/y" in rows:
         return "a class of two separators"
     for member, cls in (("u/x", "u"), ("t/f", "t"), ("v/1", "v"), ("w/y/z", "w")):
-        if klass[member] != klass[cls] or index[cls] >= index[member]:
+        if (
+            rows[member].class_index != rows[cls].class_index
+            or rows[cls].index >= rows[member].index
+        ):
             return "class of " + member
     for label, row in rows.items():
         if "/" not in label and (
-            int(row[1]) >= len(classes) or classes[int(row[1])] != row[0]
+            row.class_index >= len(classes) or classes[row.class_index] != row.index
         ):
             return "class list at " + label
-    if (
-        rows["u/x"][4] != "true"
-        or rows["u"][4] != "false"
-        or not int(rows["u"][2]) & 32
-    ):
+    if not rows["u/x"].has_name or rows["u"].has_name or not rows["u"].flags & 32:
         return "class text of u"
     return ""
 
 
-def badge_sprite_rows_differ(rows: list[list[str]]) -> str:
+def badge_sprite_rows_differ(rows: list[BadgeSpriteRow]) -> str:
     """GetBadgeSprite: badge sprite/a's GSF_TRAINS group selects one set before BADGE_DATE
     and another from it, every other feature takes its default set, the set of no sprites
     and the badge with no binding give sprite 0, and only sprite/d's UseCompanyColour takes
-    the remap 0x1234 (4660); the others PAL_NONE. Each row: label, feature, date, sprite,
-    palette. Returns the first rule broken, or ''."""
-    found = {
-        (row[0], int(row[1]), int(row[2])): (int(row[3]), int(row[4])) for row in rows
-    }
+    the remap 0x1234 (4660); the others PAL_NONE. Returns the first rule broken, or ''."""
+    found = {(row.label, row.feature, row.date): (row.sprite, row.pal) for row in rows}
     if len(found) != 36 or len(rows) != 36:
         return "rows"
     early = found[("sprite/a", 0, BADGE_DATE - 1)][0]
     late = found[("sprite/a", 0, BADGE_DATE)][0]
     if 0 in (early, late) or early == late:
         return "the two sets"
-    for (label, feature, date), (sprite, pal) in found.items():
+    for (label, feature, date), value in found.items():
         if label == "sprite/a" and feature == 0 and date != -1:
             want = (early if date < BADGE_DATE else late, 0)
         elif label == "sprite/a" and feature != 0:
@@ -1431,50 +1498,59 @@ def badge_sprite_rows_differ(rows: list[list[str]]) -> str:
             want = (early, 4660)
         else:
             continue
-        if (sprite, pal) != want:
+        if value != want:
             return f"{label} {feature} {date}"
     return ""
 
 
-# The feature of each C++ spec kind the console prints the badges of.
+# The feature of each spec kind the console prints the badges of.
 SPEC_FEATURES = {
+    "engine": 0,
     "station": 4,
     "object": 15,
     "airport": 13,
     "airtile": 17,
     "roadstop": 20,
 }
+# The spec rows the console must print: GRF ID, kind and local ID.
+SPEC_ROWS = {("BD52", kind, "0") for kind in SPEC_FEATURES} | {
+    ("BN52", "station", "0"),
+    ("BN52", "object", "0"),
+}
 
 
 def badge_spec_rows_differ(
-    table: dict[str, list[str]], specs: list[list[str]], files: list[list[str]]
+    table: dict[str, BadgeRow], specs: list[BadgeSpecRow], files: list[FileBadgeRow]
 ) -> str:
-    """FinaliseBadges over the bindings files: each spec of BD52 lists its property badge and
-    then the file badge, the file badge has the feature of each such spec, and BN52's specs,
-    in a file with no file badge, list their property badge alone. Each spec row: GRF ID,
-    kind, local ID, badges; each file row: the file badge's index and features. Returns
-    the first rule broken, or ''."""
+    """FinaliseBadges over the bindings files: each spec of BD52, its train engine included,
+    lists its property badge and then the file badge, the file badge has the feature of each
+    such spec, and BN52's specs, in a file with no file badge, list their property badge
+    alone. Returns the first rule broken, or ''."""
+    file_label = "newgrf/" + b"BD52".hex()
     if (
         len(files) != 1
         or "prop/a" not in table
         or "prop/b" not in table
-        or table.get("newgrf/" + b"BD52".hex(), [""])[0] != files[0][0]
+        or file_label not in table
+        or table[file_label].index != files[0].index
     ):
         return "file badge"
-    file_badge, features = files[0][0], int(files[0][1])
-    kinds = set()
+    if sorted((row.grfid, row.kind, row.local_id) for row in specs) != sorted(
+        SPEC_ROWS
+    ):
+        return "spec rows"
+    file_badge = files[0]
     for row in specs:
-        grfid, kind, badges = row[0], row[1], row[3:]
-        if grfid == "BD52":
-            kinds.add(kind)
-            if badges != [table["prop/a"][0], file_badge]:
-                return f"badges of {grfid} {kind}"
-            if not features & 1 << SPEC_FEATURES[kind]:
-                return f"file badge feature of {kind}"
-        elif badges != [table["prop/b"][0]]:
-            return f"badges of {grfid} {kind}"
-    if not {"station", "object", "roadstop"} <= kinds or not features & 1:
-        return "specs"
+        want = (
+            (table["prop/a"].index, file_badge.index)
+            if row.grfid == "BD52"
+            else (table["prop/b"].index,)
+        )
+        if row.badges != want or (
+            row.grfid == "BD52"
+            and not file_badge.features & 1 << SPEC_FEATURES[row.kind]
+        ):
+            return f"badges of {row.grfid} {row.kind}"
     return ""
 
 
@@ -1507,16 +1583,20 @@ def badge_observations(
                 if line.startswith(prefix) or line == prefix.rstrip()
             ]
 
-        table = {row[0]: row[1:] for row in fields("badge-table")}
+        table = {row.label: row for row in map(BadgeRow.parse, fields("badge-table"))}
         classes = fields("badge-classes")
         if len(classes) != 1:
             raise RuntimeError("file-loaded GRF badge classes missing: " + phase)
-        broken = badge_rows_differ(table, classes[0]) or badge_sprite_rows_differ(
-            fields("badge-sprite")
+        broken = badge_rows_differ(
+            table, [int(index) for index in classes[0]]
+        ) or badge_sprite_rows_differ(
+            [BadgeSpriteRow.parse(row) for row in fields("badge-sprite")]
         )
         if bindings and not broken:
             broken = badge_spec_rows_differ(
-                table, fields("badge-spec"), fields("badge-file")
+                table,
+                [BadgeSpecRow.parse(row) for row in fields("badge-spec")],
+                [FileBadgeRow.parse(row) for row in fields("badge-file")],
             )
         if broken:
             raise RuntimeError(f"file-loaded GRF badges differ: {phase}: {broken}")
@@ -2580,6 +2660,9 @@ def binding_fixtures(folder: Path) -> None:
         grf_property(15, 0, 8, b"BN52"),
         grf_property(4, 0, 0x1F, word(1) + word(0)),
         grf_property(15, 0, 0x19, word(1) + word(0)),
+        # Action 3 gives the object its file, without which it is not published.
+        action2(15, 210, [(0x8091, 0, 255)], 0x8091),
+        sprite_binding(15, [0], [], 210),
     ]
     for name, actions in [
         ("bindings-empty", [info(b"BE52"), bytes((3, 0, 128))]),
