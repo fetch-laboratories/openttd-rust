@@ -11,6 +11,7 @@ from typing import Any, cast
 from .game import prepare_scenario, run_game
 from .instructions import Profiling
 from .models import (
+    CANDIDATE_BOTH,
     ROLES,
     Check,
     Mode,
@@ -90,11 +91,15 @@ def run_scenario(
                 scenario, binaries, builds, out, timeout, env, result
             )
         result["requested_ticks"] = scenario["ticks"]
-        # Only a distinct candidate counts branches; timed runs keep counters off.
+        # Only a distinct candidate counts branches, or the candidate role of a
+        # reference stop's second pass; timed runs keep counters off.
         scenario = {
             **scenario,
             "witnesses": not benchmark_repetitions
-            and binaries["candidate"] != binaries["reference"],
+            and (
+                binaries["candidate"] != binaries["reference"]
+                or env.get(CANDIDATE_BOTH) == "1"
+            ),
         }
         modes: tuple[tuple[Mode, bool], ...] = (
             (("plain", False),) * benchmark_repetitions
@@ -300,7 +305,9 @@ def run_scenario(
             result["plain_speed"]["median_candidate_reference_ratio"],
         )
     result["passed"] = not result["differences"] and not result["problems"]
-    if result["passed"] and not benchmark_repetitions:
-        shutil.rmtree(out / name, ignore_errors=True)  # Keep only failing runs.
+    # Keep only failing runs; a reference stop's second pass keeps its folders
+    # for the wrapper to read every game's sanitizer reports.
+    if result["passed"] and not benchmark_repetitions and CANDIDATE_BOTH not in env:
+        shutil.rmtree(out / name, ignore_errors=True)
     result["seconds"] = round(time.monotonic() - started, 3)
     return result

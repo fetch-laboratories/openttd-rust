@@ -35,6 +35,8 @@ from .models import (
 from .registry import hook_modules, sanitized
 from .savegame import viewport_input
 
+# Each executed game's folder records its exit status and build here.
+EXIT_STATUS = "exit-status.json"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
 
@@ -343,6 +345,11 @@ def execute_game(plan: Plan) -> Executed:
         except subprocess.TimeoutExpired:
             code = "timeout"
         seconds = round(time.monotonic() - started, 3)
+    # How this folder's game ended, and for which role's build: a reference
+    # stop is proven from the folders of every game a scenario ran (#1241).
+    (run_dir / EXIT_STATUS).write_text(
+        json.dumps({"exit": code, "build": str(plan["build"])})
+    )
     return {
         "instructions": plan["instructions"],
         "dir": run_dir,

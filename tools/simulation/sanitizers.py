@@ -126,6 +126,84 @@ def file_findings(
 
 
 @dataclass(frozen=True)
+class ReferenceStop:
+    """A sanitized reference that the original's own memory error stops, and
+    how one game folder proves it (#1241). Neither is reported upstream."""
+
+    site: str
+    reason: str
+    # An ASan report's kind, with a frame anywhere in its stack in `function`.
+    kind: str = ""
+    function: str = ""
+    # A line of the game's stdout.log, whole, with the path before `src/` left out.
+    line: str = ""
+
+    def proven(self, folder: Path) -> bool:
+        if self.kind:
+            return any(
+                asan_stop(path.read_text(errors="replace"), self.kind, self.function)
+                for path in sorted((folder / REPORTS).glob("report.*"))
+            )
+        log = folder / "stdout.log"
+        return log.is_file() and any(
+            SOURCE_PATH.sub("src/", line.strip()) == self.line
+            for line in log.read_text(errors="replace").splitlines()
+        )
+
+
+SOURCE_PATH = re.compile(r"(?<= )\S*/src/")
+
+
+def asan_stop(text: str, kind: str, function: str) -> bool:
+    """An ASan report of `kind` whose stack has a frame in `function`: the
+    first frame may be a callee, such as `OrthogonalTileIterator`."""
+    found = ASAN_REPORT.search(text)
+    return (
+        found is not None
+        and found["kind"] == kind
+        and any(
+            (frame := FRAME.match(line)) is not None
+            and re.match(rf"{re.escape(function)}\b", frame["function"]) is not None
+            for line in text[found.end() :].splitlines()
+        )
+    )
+
+
+TREE_GROUP = ReferenceStop(
+    site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
+    reason="a range for over an area returned by reference from an ended temporary",
+    kind="stack-use-after-scope",
+    function="PlaceTreeGroupAroundTile",
+)
+TOWN_DATA = ReferenceStop(
+    site="LoadTownData (src/genworld.cpp)",
+    reason="reads an uninitialized town ID when a spiral lies outside the map",
+    line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
+    " index < this->first_unused",
+)
+# The original's own stops, by scenario; each sanitized run proves them again.
+REFERENCE_STOPS = {
+    "landscape-commands-control": TREE_GROUP,
+    "landscape-commands-reload": TREE_GROUP,
+    "town-data-import": TOWN_DATA,
+    "town-data-import-reload": TOWN_DATA,
+}
+
+
+def report_files(folder: Path) -> list[Path]:
+    """A game folder's sanitizer reports: ASan's files, and UBSan's, which
+    GCC writes to stderr."""
+    found = sorted((folder / REPORTS).glob("report.*"))
+    log = folder / "stderr.log"
+    if log.is_file() and any(
+        UBSAN_REPORT.match(line)
+        for line in log.read_text(errors="replace").splitlines()
+    ):
+        found.append(log)
+    return found
+
+
+@dataclass(frozen=True)
 class Comparison:
     original: list[str]
     candidate_only: list[str]

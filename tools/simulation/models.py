@@ -108,6 +108,12 @@ class PlainSpeed(TypedDict):
     budget: NotRequired[Any]
 
 
+# Set in the environment of a reference stop's second pass, which runs the
+# candidate in both roles (#1241): its adapters link the candidate tree and its
+# candidate role keeps its branch counters, though the binaries are equal.
+CANDIDATE_BOTH = "OPENTTD_HARNESS_CANDIDATE_BOTH"
+
+
 class Result(TypedDict):
     """One scenario's report entry. Mode-, role- and family-specific keys go
     through findings(); a TypedDict names only literal keys."""
@@ -124,6 +130,8 @@ class Result(TypedDict):
     instruction_speed: NotRequired[Any]
     plain_commands: NotRequired[dict[Role, list[str]]]
     sanitizer: NotRequired[dict[str, Any]]
+    # A sanitized scenario whose reference its own memory error stops (#1241).
+    reference_stop: NotRequired[dict[str, str]]
     passed: NotRequired[bool]
     seconds: NotRequired[float]
 

@@ -13,7 +13,7 @@ from typing import Any
 
 from validation_execution import file_lock
 
-from . import configuration, continuation
+from . import configuration, continuation, reference_stops
 from .game import copy_runtime
 from .instructions import Profiling, digest
 from .models import ROOT, Scenario
@@ -248,9 +248,12 @@ def publish(report: Mapping[str, Any], out: Path) -> int:
 
 def summary(report: Mapping[str, Any], out: Path) -> int:
     results = report["results"]
-    passed = sum(r["passed"] for r in results)
+    # A reference stop passed against the candidate itself, not the original.
+    stops = sum(r["passed"] and "reference_stop" in r for r in results)
+    passed = sum(r["passed"] for r in results) - stops
+    shown = f", {stops} reference stops" if stops else ""
     print(
-        f"Simulation: {passed}/{len(results)} scenarios equal, "
+        f"Simulation: {passed}/{len(results)} scenarios equal{shown}, "
         f"{sum(r['snapshots'] for r in results)} snapshots in {report['seconds']} s. Report: {out / 'report.json'}"
     )
     return 0 if report["passed"] else 1
@@ -296,11 +299,19 @@ def sanitizer_summary(
         "original": {},
         "candidate_only": {},
         "reference_only": {},
+        # Scenarios the original's own memory error stops, by site (#1241).
+        "reference_stops": {},
     }
     for result in results:
         for category, keys in summary.items():
+            if category == "reference_stops":
+                continue
             for key in result.get("sanitizer", {}).get(category, []):
                 keys.setdefault(key, []).append(result["scenario"])
+        if stop := result.get("reference_stop"):
+            summary["reference_stops"].setdefault(stop["site"], []).append(
+                result["scenario"]
+            )
     return summary
 
 
@@ -433,6 +444,7 @@ def run_simulation(
         env = migration.environment()
         futures = {
             pool.submit(
+                reference_stops.run,
                 run_scenario,
                 s,
                 binaries,
@@ -511,6 +523,12 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
         f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{known}{speed}",
         flush=True,
     )
+    if stop := result.get("reference_stop"):
+        print(
+            f"     reference stop at {stop['site']}: not compared with the original;"
+            " the candidate ran in both roles",
+            flush=True,
+        )
     for problem in result["problems"]:
         print(f"     {problem}", flush=True)
     for diff in result["differences"][: args.limit]:
