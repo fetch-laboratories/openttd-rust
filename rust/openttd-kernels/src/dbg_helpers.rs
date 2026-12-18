@@ -45,24 +45,42 @@ pub(crate) fn item_at_inv<'a>(
     item_at(idx, t, t_unk)
 }
 
-/// `ComposeName` of an `EnumBitSet`, over its `base()`: helper template
-/// function that returns compound bitfield name that is concatenation of
-/// names of each set bit in the given value or `unknown_name` when index is
-/// out of bounds.
-pub(crate) fn compose_name(mut value: u64, names: &[&str], unknown_name: &str) -> String {
+/// The operations of an `EnumBitSet` that `ComposeName` calls, by the index of
+/// the enumerator.
+pub(crate) trait EnumBitSet: Copy {
+    /// `base() == 0`.
+    fn is_empty(self) -> bool;
+    /// `Test(static_cast<E::EnumType>(i))`.
+    fn test_index(self, i: u8) -> bool;
+    /// `Reset(static_cast<E::EnumType>(i))`.
+    fn reset_index(&mut self, i: u8);
+}
+
+/// `ComposeName` of an `EnumBitSet`: helper template function that returns
+/// compound bitfield name that is concatenation of names of each set bit in
+/// the given value or `unknown_name` when index is out of bounds.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's static_cast<E::EnumType>(i) of a name's index"
+)]
+pub(crate) fn compose_name<E: EnumBitSet>(
+    mut value: E,
+    names: &[&str],
+    unknown_name: &str,
+) -> String {
     let mut out = String::new();
-    if value == 0 {
+    if value.is_empty() {
         out.push_str("<none>");
     } else {
         for (i, name) in names.iter().enumerate() {
-            if value & (1 << i) == 0 {
+            if !value.test_index(i as u8) {
                 continue;
             }
             out.push_str(if out.is_empty() { "" } else { "+" });
             out.push_str(name);
-            value &= !(1 << i);
+            value.reset_index(i as u8);
         }
-        if value != 0 {
+        if !value.is_empty() {
             out.push_str(if out.is_empty() { "" } else { "+" });
             out.push_str(unknown_name);
         }

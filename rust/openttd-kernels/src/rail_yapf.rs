@@ -1947,9 +1947,11 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
             /* Station platform-length penalty. */
             if end_segment_reason.test(EndSegmentReason::Station) {
                 let last_tile = self.get_last_tile(n);
-                native_assert!(self.world.assertions() => !(self.pbs.0.station)(last_tile.base()).is_null());
-                let platform_length = crate::station::get_platform_length_by_tile(
+                let st = crate::base_station_base::get_by_tile(self.s, last_tile);
+                native_assert!(self.world.assertions() => !st.is_null());
+                let platform_length = crate::station::base_station_get_platform_length(
                     &self.world,
+                    st,
                     last_tile,
                     reverse_diag_dir(trackdir_to_exitdir(self.get_last_trackdir(n))),
                 );
@@ -3452,6 +3454,8 @@ mod tests {
     #[test]
     fn dump_state_writes_the_original_dump_of_both_searches_in_one_call() {
         type T = CYapfAnySafeTileRailNo90;
+        // Other tests read and write the global caches and the change counter.
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         fn at(tile: u32, td: u8) -> (TileIndex, Trackdir) {
             (TileIndex::from_base(tile), Trackdir::from_underlying(td))
         }
@@ -3472,7 +3476,8 @@ mod tests {
         l1.last_signal_tile = TileIndex::from_base(229);
         l1.last_signal_td = Trackdir::TRACKDIR_Y_SE;
         pf1.local_cache.push(l1);
-        // SAFETY: Only this test constructs this instantiation's searches.
+        // SAFETY: The statics lock serializes this test with the others that
+        // reach the global caches.
         let g0 = unsafe {
             let heap = &mut (*GLOBAL_CACHES.get())[T::GLOBAL_CACHE].c.heap;
             heap.push(segment(at(200, 8), at(198, 8), 200, 0x0000));

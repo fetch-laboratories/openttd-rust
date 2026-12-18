@@ -1305,9 +1305,21 @@ pub(crate) fn get_platform_length_by_tile(
     tile: TileIndex,
     dir: crate::direction_type::DiagDirection,
 ) -> u32 {
-    // The native leaves resolve `BaseStation::GetByTile` and the virtual
-    // station/waypoint dispatch, preserving native pool identity.
+    // The native leaf resolves `BaseStation::GetByTile`, preserving native pool identity.
     let station = crate::base_station_base::get_by_tile(w.shared, tile);
+    base_station_get_platform_length(w, station, tile, dir)
+}
+
+/// Virtual `BaseStation::GetPlatformLength(TileIndex, DiagDirection)` on a
+/// resolved `station`: a `Station` scans its platform and a `Waypoint`
+/// returns 1 (`waypoint_base.h`).
+pub(crate) fn base_station_get_platform_length(
+    w: &crate::map_func::World<'_>,
+    station: *mut BaseStation,
+    tile: TileIndex,
+    dir: crate::direction_type::DiagDirection,
+) -> u32 {
+    // The native leaf answers the virtual station/waypoint dispatch.
     // SAFETY: These immutable process-lifetime tables contain only operations.
     let catchment = unsafe { &*(w.shared.station_catchment)() };
     // SAFETY: As above.
