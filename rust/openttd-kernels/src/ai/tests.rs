@@ -130,8 +130,8 @@ impl Fixture {
             }),
             shared: leak(crate::services::Services {
                 settings,
-                current_company,
                 company_valid,
+                current_company,
                 ..crate::test_tables::SHARED
             }),
             network_server,
