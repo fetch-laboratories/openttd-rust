@@ -247,6 +247,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 #include "newgrf_roadstop.h"
 #include "newgrf/newgrf_internal.h"
 #include "strings_func.h"
+#include "tunnelbridge_cmd.h"
 static uint32_t StationDefinitionID()
 {
 	return uint32_t('S') | uint32_t('4') << 8 | uint32_t('8') << 16 | uint32_t('4') << 24;

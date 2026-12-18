@@ -621,7 +621,7 @@ pub(crate) fn build_new_grf_rail_station(
     if res.1 != CALLBACK_FAILED {
         let file = res.0.expect("an answering file with the callback's result");
         let found = StationClass::get_by_grf(file.grfid(), res.1);
-        if found.spec.is_null() {
+        if found.is_null() {
             debug!(
                 grf,
                 1,
@@ -631,8 +631,7 @@ pub(crate) fn build_new_grf_rail_station(
         } else {
             /* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
             // SAFETY: `GetByGrf` returned a live spec of the class registry.
-            let (spec_class, spec_index) =
-                unsafe { ((*found.spec).class_index, (*found.spec).index) };
+            let (spec_class, spec_index) = unsafe { ((*found).class_index, (*found).index) };
             spec_plan.write(&CmdBuildRailStation {
                 tile_org: tile,
                 rt: current_rail_type(),

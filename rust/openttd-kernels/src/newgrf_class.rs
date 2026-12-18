@@ -475,14 +475,9 @@ impl<T: ClassSpec> NewGRFClass<T> {
             .count() as u32
     }
 
-    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location. The spec comes with the
-    /// slot the walk found it at in its class, which `Insert` stored as its `index`.
+    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location, or null.
     #[allow(unsafe_code)]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the slot narrows to uint16_t, as Insert's static_cast of the spec's index"
-    )]
-    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> GrfSpec<T> {
+    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> *const T {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vector's header is read.
         let (members, classes) =
@@ -506,27 +501,13 @@ impl<T: ClassSpec> NewGRFClass<T> {
                     continue;
                 }
                 if T::grfid(spec) == grfid {
-                    return GrfSpec {
-                        spec,
-                        index: i as u16,
-                    };
+                    return spec;
                 }
             }
         }
 
-        GrfSpec {
-            spec: ptr::null(),
-            index: 0,
-        }
+        ptr::null()
     }
-}
-
-/// What `NewGRFClass::GetByGrf` found: the spec, or null, and for a spec its slot in the
-/// class it was inserted into, which `Insert` stored as `spec->index`. A later Action 0 can
-/// change `spec->class_index` without moving the spec, so the class is read from the spec.
-pub(crate) struct GrfSpec<T> {
-    pub(crate) spec: *const T,
-    pub(crate) index: u16,
 }
 
 /// The closure Action 0 registers for a class name property: `Get(spec->class_index)->name =
@@ -650,7 +631,7 @@ pub extern "C" fn openttd_rust_station_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::newgrf_station::StationSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 /// `NewGRFClass::Reset`.
@@ -735,7 +716,7 @@ pub extern "C" fn openttd_rust_roadstop_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::newgrf_roadstop::RoadStopSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 /// `NewGRFClass::Reset`.
@@ -887,7 +868,7 @@ pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::objects::ObjectSpec {
-    NewGRFClass::get_by_grf(grfid, local_id).spec
+    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 crate::abi::layouts! {

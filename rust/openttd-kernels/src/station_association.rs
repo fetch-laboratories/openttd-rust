@@ -243,8 +243,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
         let spec = crate::newgrf_station::StationClass::get_by_grf(
             grfid,
             (resolver.speclist_localidx)(st, i),
-        )
-        .spec;
+        );
         unsafe {
             (s.rebind)(st, i, spec);
         }
@@ -258,8 +257,7 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
         let spec = crate::newgrf_roadstop::RoadStopClass::get_by_grf(
             grfid,
             (road.roadstop_speclist_localidx)(st, i),
-        )
-        .spec;
+        );
         (road.set_roadstop_speclist_spec)(st, i, spec);
     }
 }
