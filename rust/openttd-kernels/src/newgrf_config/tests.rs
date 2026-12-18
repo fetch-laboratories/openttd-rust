@@ -54,13 +54,12 @@ fn clear_lists() {
 fn texts(text: &[u8]) -> GRFTextWrapper {
     let mut wrapper = GRFTextWrapper::new();
     let list = wrapper.make_list();
+    let text = GRFText {
+        langid: 0x7F,
+        text: NativeVec::from_vec(text.to_vec()),
+    };
     // SAFETY: The list was just made and nothing else holds it.
-    unsafe {
-        (*list).push(GRFText {
-            langid: 0x7F,
-            text: NativeVec::from_vec(text.to_vec()),
-        });
-    }
+    unsafe { (*list).push(text) };
     wrapper
 }
 
@@ -386,17 +385,20 @@ fn parameter_values_and_defaults() {
     }
 
     // Defaults clear the parameters first, then apply only with has_param_defaults.
-    // SAFETY: The test owns the config, and no body runs during the pushes.
-    unsafe {
-        (*c).param_info.push(OptionalGRFParameterInfo {
+    let infos = [
+        OptionalGRFParameterInfo {
             has_value: true,
             value: bits.clone(),
-        });
-        (*c).param_info.push(OptionalGRFParameterInfo::none());
-        (*c).param_info.push(OptionalGRFParameterInfo {
+        },
+        OptionalGRFParameterInfo::none(),
+        OptionalGRFParameterInfo {
             has_value: true,
             value: past.clone(),
-        });
+        },
+    ];
+    for info in infos {
+        // SAFETY: The test owns the config, and no body runs during the push.
+        unsafe { (*c).param_info.push(info) };
     }
     set_parameter_defaults(c);
     assert_eq!(param(), Vec::<u32>::new());
@@ -429,13 +431,9 @@ fn clone_shares_texts_and_copies_the_rest() {
     assert!(!copy.flags.test(GRFConfigFlag::Copy) && copy.flags.test(GRFConfigFlag::Static));
     // The text list is shared: a text added through either holder is seen by both.
     assert_eq!(copy.name.list(), c.name.list());
+    let (name, text) = (&raw mut copy.name, ByteSpan::of(b"renamed"));
     // SAFETY: The wrapper and the bytes are live for the call.
-    unsafe {
-        crate::newgrf_text::openttd_rust_grf_text_wrapper_add_default(
-            &raw mut copy.name,
-            ByteSpan::of(b"renamed"),
-        );
-    }
+    unsafe { crate::newgrf_text::openttd_rust_grf_text_wrapper_add_default(name, text) };
     assert_eq!(
         crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.name),
         Some(&b"renamed"[..])

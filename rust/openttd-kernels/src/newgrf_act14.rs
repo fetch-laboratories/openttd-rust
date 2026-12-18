@@ -567,7 +567,7 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
         let index = id as usize;
         // SAFETY: As above; the borrow ends with the block, which makes no call, and the
         // vector does not grow again before the parameter's nodes are handled.
-        unsafe {
+        let cur = unsafe {
             let param_info = &mut (*config).param_info;
             if index >= param_info.len() {
                 param_info.resize_with(index + 1, OptionalGRFParameterInfo::none);
@@ -578,8 +578,10 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
                     value: GRFParameterInfo::new(id as u8),
                 };
             }
-            *CUR_PARAMETER.get() = &raw mut (*param_info.as_mut_ptr().add(index)).value;
-        }
+            &raw mut (*param_info.as_mut_ptr().add(index)).value
+        };
+        // SAFETY: The module's static, written under the game-state mutex.
+        unsafe { *CUR_PARAMETER.get() = cur };
         // Read all parameter-data and process each node.
         if !handle_nodes(s, buf, &TAGS_PARAMETERS)? {
             return Ok(false);
