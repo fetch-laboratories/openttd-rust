@@ -31,6 +31,8 @@ struct OpenTTDSaveLoadVector {
 	size_t (*size)(const void *vector);
 };
 
+struct OpenTTDDateAddresses;
+
 /** Rust fills a sub-table: build(context, &vector) with a std::vector<SaveLoad>. */
 typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadSubTableBuild(void *context, void *saveloads);
 
@@ -78,7 +80,7 @@ struct OpenTTDSaveLoadServices {
 	uint32_t (*vehicle_index)(const void *obj);
 	void *(*vehicle_record_get)(size_t index);
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
-	bool (*apply_encoded)(void *ptr, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics);
+	bool (*replay_encoded)(const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics); ///< The native diagnostic logs and assertions of an encoded fix of input.
 	bool (*autolength)(const void *proc, int32_t arg);
 	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
 	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
@@ -93,6 +95,7 @@ struct OpenTTDSaveLoadServices {
 	size_t compat_name;
 	size_t compat_stride;
 	const struct OpenTTDSaveLoadContainers *containers;
+	const struct OpenTTDDateAddresses *date_addresses; ///< The DATE chunk's globals C++ still stores, in misc_sl_table.h.
 	size_t descriptor_name;
 	size_t descriptor_stride;
 

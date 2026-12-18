@@ -38,6 +38,7 @@ use std::ffi::c_void;
 pub(crate) mod airport_sl;
 pub(crate) mod animated_tile_sl;
 pub(crate) mod cargomonitor_sl;
+pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
 pub(crate) mod containers;
 pub(crate) mod descriptor;
@@ -45,9 +46,11 @@ pub(crate) mod economy_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
+pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
 pub(crate) mod object;
 pub(crate) mod object_sl;
+pub(crate) mod randomizer_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
 mod test_codec;
@@ -180,8 +183,17 @@ impl SaveLoadVersion {
     /// 6.0  1721
     /// 6.1  1768
     const SLV_6: Self = Self(6);
+    /// 10.0  2030
+    const SLV_10: Self = Self(10);
+    /// 11.0  2033
+    /// 11.1  2041
+    const SLV_11: Self = Self(11);
+    /// 31    5999
+    const SLV_31: Self = Self(31);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 46    8705
+    const SLV_46: Self = Self(46);
     /// 55    9638
     const SLV_55: Self = Self(55);
     /// 65   10210
@@ -194,10 +206,18 @@ impl SaveLoadVersion {
     const SLV_80: Self = Self(80);
     /// 102   14332
     const SLV_102: Self = Self(102);
+    /// 109   15075
+    const SLV_109: Self = Self(109);
+    /// 120   16439
+    const SLV_120: Self = Self(120);
     /// 126   17433
     const SLV_126: Self = Self(126);
     /// 144   20334
     const SLV_144: Self = Self(144);
+    /// 157   21862
+    const SLV_157: Self = Self(157);
+    /// 162   22713
+    const SLV_162: Self = Self(162);
     /// 169  23816
     const SLV_169: Self = Self(169);
     /// 199  PR#6802 Extend cargotypes to 64
@@ -209,12 +229,28 @@ impl SaveLoadVersion {
     const SLV_SAVELOAD_LIST_LENGTH: Self = Self(293);
     /// 294  PR#9375 Changed many `CH_RIFF` chunks to `CH_ARRAY` chunks.
     const SLV_RIFF_TO_ARRAY: Self = Self(294);
+    /// 295  PR#9322 Introduction of `CH_TABLE` and `CH_SPARSE_TABLE`.
+    const SLV_TABLE_CHUNKS: Self = Self(295);
+    /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
+    const SLV_U64_TICK_COUNTER: Self = Self(300);
+    /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
+    const SLV_AI_START_DATE: Self = Self(309);
     /// 311  PR#10672 Extend entity mapping range.
     const SLV_EXTEND_ENTITY_MAPPING: Self = Self(311);
+    /// 313  PR#10719 Add an unique ID to every savegame (used to deduplicate surveys).
+    const SLV_SAVEGAME_ID: Self = Self(313);
+    /// 320  PR#11346 Add cheat to fix station ratings at 100%.
+    const SLV_STATION_RATING_CHEAT: Self = Self(320);
+    /// 326  PR#10700 Split calendar and economy timers and dates.
+    const SLV_ECONOMY_DATE: Self = Self(326);
+    /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.
+    const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
+    /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.
+    const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
     /// `SL_MAX_VERSION` (363).
     const SAVEGAME_VERSION: Self = Self(362);
@@ -309,6 +345,7 @@ impl VarTypes {
     /* Default combinations of variables. As savegames change, so can variables and thus
      * it is possible that the saved value and internal size do not match and you need to
      * specify custom combo. The defaults are listed here. */
+    const SLE_BOOL: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_BL);
     const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
     const SLE_UINT8: Self = Self::SLE_FILE_U8.or(Self::SLE_VAR_U8);
     const SLE_INT16: Self = Self::SLE_FILE_I16.or(Self::SLE_VAR_I16);
@@ -457,9 +494,11 @@ pub struct OpenTTDSaveLoadServices {
     pub vehicle_record_get: extern "C" fn(index: usize) -> *mut c_void,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
-    /// Replay native diagnostics/assertions and copy the borrowed encoded output into `*str`.
-    pub apply_encoded: extern "C" fn(
-        ptr: *mut c_void,
+    /// Replay the native diagnostic logs and assertions of an encoded fix against the
+    /// `length` bytes of its input at `input`.
+    pub replay_encoded: extern "C" fn(
+        input: *const u8,
+        length: usize,
         view: *const crate::encoded::View,
         diagnostics: *const crate::encoded::Diagnostic,
     ) -> bool,
@@ -483,6 +522,8 @@ pub struct OpenTTDSaveLoadServices {
     pub compat_name: usize,
     pub compat_stride: usize,
     pub containers: *const containers::Containers,
+    /// The addresses of the `DATE` chunk's globals that C++ still stores.
+    pub date_addresses: *const misc_sl::DateAddresses,
     pub descriptor_name: usize,
     pub descriptor_stride: usize,
 
@@ -1602,8 +1643,25 @@ fn read_string(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, length: usi
     copy_bytes(services, data, length)
 }
 
+/// The native diagnostic logs and assertions of `output`, an encoded fix of the `length`
+/// bytes at `input`.
+fn replay_encoded(
+    services: &OpenTTDSaveLoadServices,
+    input: *const u8,
+    length: usize,
+    output: &crate::encoded::Output,
+) -> Status {
+    let view = output.view();
+    native((services.replay_encoded)(
+        input,
+        length,
+        &raw const view,
+        output.diagnostics().as_ptr(),
+    ))
+}
+
 /// `FixSCCEncoded` and `FixSCCEncodedNegative` on the `std::string` at `ptr`: the string is
-/// replaced, with the native diagnostic logs and assertions, only when the fix applies.
+/// replaced, after the native diagnostic logs and assertions, only when the fix applies.
 fn fix_encoded(
     services: &OpenTTDSaveLoadServices,
     ptr: *mut c_void,
@@ -1611,14 +1669,38 @@ fn fix_encoded(
 ) -> Status {
     let mut len = 0;
     let data = (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
-    // SAFETY: `string_data` returns the string's live bytes, unchanged until `apply_encoded`.
+    // SAFETY: `string_data` returns the string's live bytes, unchanged until the resize.
     let output = fix(unsafe { crate::utf8::borrow(data, len) });
-    let view = output.view();
-    if view.apply != 0
-        && !(services.apply_encoded)(ptr, &raw const view, output.diagnostics().as_ptr())
-    {
+    if output.view().apply == 0 {
+        return Ok(());
+    }
+    replay_encoded(services, data, len, &output)?;
+    let bytes = output.into_bytes();
+    let mut data = std::ptr::null_mut();
+    if !(services.string_resize)(ptr, bytes.as_slice().len(), &raw mut data) {
         return Err(SL_STATUS_NATIVE);
     }
+    // SAFETY: The resized string holds the output's length; the output is Rust-owned.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_slice().as_ptr(), data, bytes.as_slice().len());
+    }
+    Ok(())
+}
+
+/// `FixSCCEncoded` and `FixSCCEncodedNegative` on a Rust string: the bytes are replaced,
+/// after the native diagnostic logs and assertions, only when the fix applies.
+fn fix_encoded_rust(
+    services: &OpenTTDSaveLoadServices,
+    string: &mut Vec<u8>,
+    fix: impl FnOnce(&[u8]) -> crate::encoded::Output,
+) -> Status {
+    let output = fix(string);
+    if output.view().apply == 0 {
+        return Ok(());
+    }
+    replay_encoded(services, string.as_ptr(), string.len(), &output)?;
+    string.clear();
+    string.extend_from_slice(output.into_bytes().as_slice());
     Ok(())
 }
 
@@ -1728,6 +1810,69 @@ fn std_string(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarTyp
                 }
             }
             make_valid(services, ptr, conv)?;
+        }
+        SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => {}
+        _ => not_reached(services),
+    }
+    Ok(())
+}
+
+/// `SlCalcStdStringLen` of a Rust table's string: the gross length of the string that it
+/// will occupy in the savegame, including the length that the index will occupy.
+///
+/// # Safety
+/// `ptr` addresses a live `Vec<u8>` that nothing else borrows for the call.
+unsafe fn calc_rust_string_len(ptr: *const Vec<u8>) -> usize {
+    // SAFETY: The caller's contract.
+    let len = unsafe { (*ptr).len() };
+    len + gamma_length(len) as usize
+}
+
+/// `SlStdString` of a Rust table's string, a `Vec<u8>`: save/load it; `conv` must be
+/// `SLE_FILE_STRING`.
+///
+/// # Safety
+/// `ptr` addresses a live `Vec<u8>` that nothing else borrows for the call.
+unsafe fn rust_string(services: &OpenTTDSaveLoadServices, ptr: *mut Vec<u8>, conv: VarType) -> Status {
+    // SAFETY: The caller's contract; no native call reaches the string.
+    let string = unsafe { &mut *ptr };
+    match action() {
+        SaveLoadAction::SLA_SAVE => {
+            let len = string.len();
+            write_simple_gamma(len);
+            copy_bytes(services, string.as_mut_ptr(), len)?;
+        }
+        SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
+            let len = read_simple_gamma(services)? as usize;
+            if mem_type(conv) == VarTypes::SLE_VAR_NULL {
+                return skip_bytes(services, len);
+            }
+
+            // `SlReadString`: the capacity check of `std::string::resize`, then the resize
+            // before the read. Where the `Vec` cannot hold a length the native check allows,
+            // the resize fails through the same native throw, as the original's allocation
+            // throws.
+            native((services.string_length_check)(len))?;
+            if len > string.len() && string.try_reserve(len - string.len()).is_err() {
+                native((services.string_length_check)(usize::MAX))?;
+            }
+            string.resize(len, 0);
+            copy_bytes(services, string.as_mut_ptr(), len)?;
+
+            if conv & VarType::from(VarTypes::SLF_ALLOW_CONTROL) != 0 {
+                if version_before(SaveLoadVersion::SLV_ENCODED_STRING_FORMAT) {
+                    let fix_code = version_before(SaveLoadVersion::SLV_169);
+                    fix_encoded_rust(services, string, |src| {
+                        crate::encoded::fix_scc_encoded(src, fix_code)
+                    })?;
+                }
+                if version_before(SaveLoadVersion::SLV_FIX_SCC_ENCODED_NEGATIVE) {
+                    fix_encoded_rust(services, string, crate::encoded::fix_scc_encoded_negative)?;
+                }
+            }
+            // `StrMakeValidInPlace`, which compacts the string in place.
+            let written = make_valid_in(services, string.as_mut_ptr(), string.len(), conv);
+            string.truncate(written);
         }
         SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => {}
         _ => not_reached(services),
@@ -2234,7 +2379,7 @@ crate::abi::layouts! {
         vehicle_index,
         vehicle_record_get,
         string_resize,
-        apply_encoded,
+        replay_encoded,
         autolength,
         string_length_check,
         vector_length_check,
@@ -2245,6 +2390,7 @@ crate::abi::layouts! {
         compat_name,
         compat_stride,
         containers,
+        date_addresses,
         descriptor_name,
         descriptor_stride,
         handler_compat_description,
@@ -2295,8 +2441,9 @@ mod tests {
     extern "C" fn unused_resize(_: *mut c_void, _: usize, _: *mut *mut u8) -> bool {
         unreachable!("unused service")
     }
-    extern "C" fn unused_apply(
-        _: *mut c_void,
+    extern "C" fn unused_replay(
+        _: *const u8,
+        _: usize,
         _: *const crate::encoded::View,
         _: *const crate::encoded::Diagnostic,
     ) -> bool {
@@ -2379,7 +2526,7 @@ mod tests {
         vehicle_index: unused_index,
         vehicle_record_get: unused_get,
         string_resize: unused_resize,
-        apply_encoded: unused_apply,
+        replay_encoded: unused_replay,
         autolength: unused_autolength,
         string_length_check: within_length,
         vector_length_check: within_vector_length,
@@ -2390,6 +2537,7 @@ mod tests {
         compat_name: 0,
         compat_stride: 0,
         containers: std::ptr::null(),
+        date_addresses: std::ptr::null(),
         descriptor_name: 0,
         descriptor_stride: 0,
         handler_compat_description: unused_compat,
@@ -2500,8 +2648,9 @@ mod tests {
             unsafe { *length = INPUT.len() };
             INPUT.as_ptr()
         }
-        extern "C" fn fail_apply(
-            _: *mut c_void,
+        extern "C" fn fail_replay(
+            _: *const u8,
+            _: usize,
             _: *const crate::encoded::View,
             _: *const crate::encoded::Diagnostic,
         ) -> bool {
@@ -2521,7 +2670,7 @@ mod tests {
         let services = OpenTTDSaveLoadServices {
             shared: &raw const shared_services,
             string_resize: fail_resize,
-            apply_encoded: fail_apply,
+            replay_encoded: fail_replay,
             ..SERVICES
         };
         assert_eq!(

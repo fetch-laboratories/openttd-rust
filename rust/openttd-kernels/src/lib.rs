@@ -386,6 +386,7 @@ mod yapf_costbase;
 mod yapf_node;
 mod yapf_river_builder;
 mod yapf_type;
+mod zoom_type;
 
 // These modules define the original's enumerators and constants whether or not Rust code names
 // each yet; the root exports them so that the unused-item lint does not fire on those not yet

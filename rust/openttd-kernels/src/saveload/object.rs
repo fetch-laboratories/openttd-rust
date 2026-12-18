@@ -21,6 +21,27 @@ use crate::bitmath_func::gb;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 
+/// `SlCalcStdStringLen` of a Rust table's string, whose address names a `Vec<u8>`.
+#[expect(
+    unsafe_code,
+    reason = "a Rust table's string address names a `Vec<u8>` (descriptor storage rule)"
+)]
+fn rust_string_len(ptr: *const Vec<u8>) -> usize {
+    // SAFETY: A Rust table's `SL_STDSTR` address names a live `Vec<u8>` that the codec alone
+    // reaches for the call.
+    unsafe { super::calc_rust_string_len(ptr) }
+}
+
+/// `SlStdString` of a Rust table's string, whose address names a `Vec<u8>`.
+#[expect(
+    unsafe_code,
+    reason = "a Rust table's string address names a `Vec<u8>` (descriptor storage rule)"
+)]
+fn rust_string(services: &OpenTTDSaveLoadServices, ptr: *mut Vec<u8>, conv: VarType) -> Status {
+    // SAFETY: As `rust_string_len`.
+    unsafe { super::rust_string(services, ptr, conv) }
+}
+
 /// `SlCalcObjLength`: calculate the size of an object.
 fn calc_obj_length(
     services: &OpenTTDSaveLoadServices,
@@ -70,7 +91,11 @@ fn calc_obj_member_length(
             matches!(member, Member::Rust(_)),
         )?,
         SaveLoadType::SL_STDSTR => {
-            calc_std_string_len(services, descriptor::variable_address(object, sld))
+            let ptr = descriptor::variable_address(object, sld);
+            match member {
+                Member::Native(_) => calc_std_string_len(services, ptr),
+                Member::Rust(_) => rust_string_len(ptr.cast()),
+            }
         }
         SaveLoadType::SL_SAVEBYTE => 1, // a byte is logically of size 1
         // `uint8_t * uint16_t` cannot overflow the `int` it is computed in.
@@ -204,7 +229,10 @@ fn object_member(
                 SaveLoadType::SL_VECTOR => {
                     containers::vector(services, ptr, conv, matches!(member, Member::Rust(_)))?;
                 }
-                SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,
+                SaveLoadType::SL_STDSTR => match member {
+                    Member::Native(_) => std_string(services, ptr, sld.conv())?,
+                    Member::Rust(_) => rust_string(services, ptr.cast(), sld.conv())?,
+                },
                 _ => not_reached(services),
             }
         }

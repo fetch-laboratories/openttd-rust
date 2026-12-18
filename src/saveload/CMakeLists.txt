@@ -5,7 +5,6 @@ add_files(
     ai_sl.cpp
     autoreplace_sl.cpp
     cargopacket_sl.cpp
-    cheat_sl.cpp
     company_sl.cpp
     depot_sl.cpp
     economy_sl.cpp
@@ -25,7 +24,6 @@ add_files(
     oldloader.h
     oldloader_sl.cpp
     order_sl.cpp
-    randomizer_sl.cpp
     saveload.cpp
     saveload.h
     saveload_filter.h
