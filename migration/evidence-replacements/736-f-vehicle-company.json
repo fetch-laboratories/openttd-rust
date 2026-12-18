@@ -56,8 +56,8 @@
       "Competitor posts return to the caller before each post, the competitor timeout and the company tick cursor": [
         "rust:lib:company::tests::competitor_tests::competitor_posts_return_before_each_post"
       ],
-      "AI startup continuation and abandoned frames; a network client's local switch before the face and settings sync": [
-        "rust:lib:company::tests::startup_tests::ai_startup_continuation_and_abandoned_frames",
+      "An AI company's startup creates its events after AI::StartNew, which the company bodies call directly; a network client's local switch before the face and settings sync": [
+        "rust:lib:company::tests::startup_tests::ai_startup_creates_the_events_after_the_start",
         "rust:lib:company::tests::startup_tests::network_local_switch_precedes_face_and_settings_sync"
       ],
       "A network client never deletes a company bankrupt for a tenth month": [
