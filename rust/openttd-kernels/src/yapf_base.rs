@@ -199,8 +199,12 @@ pub(crate) trait Yapf {
         let mut rtds = tf.new_td_bits;
         while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
             let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
-            let parent_node = self.base().nodes.items[parent];
-            let n = Self::Node::set(Some((parent, &parent_node)), tf.new_tile, td, is_choice);
+            let n = Self::Node::set(
+                Some((parent, &self.base().nodes.items[parent])),
+                tf.new_tile,
+                td,
+                is_choice,
+            );
             self.add_new_node(n, tf);
             rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
         }

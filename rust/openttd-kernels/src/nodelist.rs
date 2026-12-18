@@ -278,15 +278,15 @@ mod tests {
             Some(&TEST_NODES)
         }
     }
-    fn node(tile: u32) -> TestNode {
+    fn node(tile: TileIndex) -> TestNode {
         TestNode(Node::set(
             None,
-            CYapfNodeKeyTrackDir::set(TileIndex::from_base(tile), Trackdir::TRACKDIR_X_NE),
+            CYapfNodeKeyTrackDir::set(tile, Trackdir::TRACKDIR_X_NE),
         ))
     }
     fn fill(nodes: &mut NodeList<TestNode>) {
         for tile in 0..64 {
-            let item = nodes.create_new_node(node(tile));
+            let item = nodes.create_new_node(node(TileIndex::from_base(tile)));
             nodes.insert_open_node(item);
         }
         let first = nodes.items[0].key();
@@ -335,12 +335,15 @@ mod tests {
     #[test]
     fn the_new_node_is_reused_until_inserted_into_the_open_list() {
         let mut nodes = NodeList::<TestNode>::new();
-        let first = nodes.create_new_node(node(1));
-        assert_eq!(nodes.create_new_node(node(2)), first);
+        let first = nodes.create_new_node(node(TileIndex::from_base(1)));
+        assert_eq!(nodes.create_new_node(node(TileIndex::from_base(2))), first);
         assert_eq!(nodes.items.len(), 1);
-        assert!(nodes.items[first].key() == node(2).key());
+        assert!(nodes.items[first].key() == node(TileIndex::from_base(2)).key());
         nodes.insert_open_node(first);
-        assert_eq!(nodes.create_new_node(node(3)), first + 1);
+        assert_eq!(
+            nodes.create_new_node(node(TileIndex::from_base(3))),
+            first + 1
+        );
         assert_eq!(nodes.items.len(), 2);
     }
 
@@ -352,8 +355,8 @@ mod tests {
             return;
         }
         let mut nodes = NodeList::<TestNode>::new();
-        nodes.items.push(node(0));
-        nodes.items.push(node(0));
+        nodes.items.push(node(TileIndex::from_base(0)));
+        nodes.items.push(node(TileIndex::from_base(0)));
         nodes.insert_open_node(0);
         assert_eq!(crate::services_assert::failure_count(), 0);
         nodes.insert_open_node(1);
