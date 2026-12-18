@@ -2014,4 +2014,44 @@ mod tests {
         );
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
     }
+
+    /// Variable `0x0D`, the TTD version: the use bit of the palette of the current file's
+    /// config, which `GetGRFConfig` finds by the file's GRF ID among the current configs.
+    #[test]
+    #[expect(unsafe_code, reason = "a live record the test owns")]
+    fn ttd_version_reads_the_palette_of_the_files_config() {
+        use crate::newgrf_config::{
+            GRFConfig, GRFPalette, append_to_grf_config_list, clear_grf_config_list, grfconfig,
+            new_config,
+        };
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let shared = crate::test_tables::SHARED;
+        let mut global = TEST_TABLE;
+        global.shared = &raw const shared;
+        let mut record = GRFFile::new();
+        record.grfid = 0x0D0D_0D0D;
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
+        let config = |grfid: u32, palette: u8| {
+            let mut c = GRFConfig::new(crate::industrytype::NativeVec::new());
+            c.ident.grfid = grfid;
+            c.palette = palette;
+            new_config(c)
+        };
+        let windows = GRFPalette::GRFP_USE_WINDOWS.to_underlying();
+        let dos_grf = GRFPalette::GRFP_GRF_DOS.to_underlying();
+        // Another file's Windows config comes first; the file's own says DOS in its NewGRF
+        // bits but uses Windows, then the reverse.
+        append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
+        append_to_grf_config_list(grfconfig(), config(record.grfid, dos_grf | windows));
+        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(1));
+        clear_grf_config_list(grfconfig());
+        append_to_grf_config_list(grfconfig(), config(0x0E0E_0E0E, windows));
+        append_to_grf_config_list(
+            grfconfig(),
+            config(record.grfid, GRFPalette::GRFP_GRF_WINDOWS.to_underlying()),
+        );
+        assert_eq!(get_global_variable(&global, 0x0D, Some(file)), Some(0));
+        clear_grf_config_list(grfconfig());
+    }
 }

@@ -68,7 +68,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.exit_game = RustExitGame,
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.open_cached = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile({reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
-		.open_temporary = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap, TemporarySpriteFile *storage) noexcept { return &*std::construct_at(reinterpret_cast<std::optional<SpriteFile> *>(storage), std::in_place, std::string_view{reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
+		.open_temporary = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap, TemporarySpriteFile *storage) noexcept { return &**std::construct_at(reinterpret_cast<std::optional<SpriteFile> *>(storage), std::in_place, std::string_view{reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 

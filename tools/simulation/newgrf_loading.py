@@ -1119,9 +1119,12 @@ def prepare(
     sprite_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     act0_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     price_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
+    info_fixtures(folder / "grfs")
     if mode in ("bindings", "reload"):
         text_fixtures(folder / "grfs")
         binding_fixtures(folder / "grfs")
+    if mode == "reload":
+        compat_fixtures(folder / "grfs", folder / "grfs-inspected")
     scenario = {**scenario, "loading_fixture_dir": str(folder / "grfs")}
     executables = prepared_console(
         "newgrf_loading", adapter, binaries, builds, folder, env
@@ -1179,6 +1182,7 @@ def prepare(
         raise RuntimeError("file-loaded GRF captures differ")
     return {
         **scenario,
+        "loading_fixture_dir": str(folder / "grfs-inspected"),
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "console": ["loading_scenario inspect", "unpause"],
@@ -1645,6 +1649,11 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
     )
     if scenario["newgrf_loading"] != "reload":
         sprite_actions += comment_observations(run["log"])
+    configs = config_observations(
+        run["log"], phases, scenario["newgrf_loading"] != "reload"
+    )
+    if scenario["newgrf_loading"] == "reload":
+        compat_checks(configs)
     names = (
         townname_observations(run["log"], phases)
         + snow
@@ -1653,6 +1662,7 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         + change_info
         + act0
         + sprite_actions
+        + configs
     )
     # Generated name bytes and style lookups are not saved; compare them across roles.
     key = (scenario["name"], mode)
@@ -1676,6 +1686,349 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)
         for path in source.glob("*.grf"):
             (target / path.name).write_bytes(path.read_bytes())
+
+
+def node_t(ident: bytes, lang: int, text: bytes) -> bytes:
+    """An Action 0x14 text node: type, ID, language and the NUL-terminated text."""
+    return b"T" + ident + bytes((lang,)) + text + b"\0"
+
+
+def node_b(ident: bytes, data: bytes, length: int | None = None) -> bytes:
+    """An Action 0x14 binary node, whose length word may claim more than the data."""
+    return b"B" + ident + word(len(data) if length is None else length) + data
+
+
+def node_c(ident: bytes, *children: bytes) -> bytes:
+    """An Action 0x14 branch node and its zero-terminated children."""
+    return b"C" + ident + b"".join(children) + b"\0"
+
+
+def action14(*nodes: bytes) -> bytes:
+    return b"\x14" + b"".join(nodes) + b"\0"
+
+
+INFO_FILES = (
+    "info-a",
+    "info-b",
+    "info-c",
+    "info-para",
+    "info-stop",
+    "info-cut",
+    "info-npar",
+    "info-mask",
+)
+
+
+def info_fixtures(folder: Path) -> None:
+    """Saves keep no Action 0x14 member: each case's config after the file scan is printed.
+
+    Action 0x14 comes before Action 8, which ends the file scan. A handler's false ends the
+    whole sprite, so each such case is a sprite of its own, after the nodes it must not hide.
+    """
+    files: dict[str, list[bytes]] = {
+        "info-a": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_t(b"NAME", 0x7F, b"Alpha"),
+                    node_t(b"NAME", 1, b"Alpha EN"),
+                    node_t(b"DESC", 0x7F, b"Alpha desc"),
+                    node_t(b"DESC", 2, b"Alpha DE"),
+                    node_t(b"URL_", 0x7F, b"http://a"),
+                    node_t(b"URL_", 1, b"http://a/en"),
+                    node_t(b"NAME", 1, b"Alpha EN 2"),
+                    node_b(b"NPAR", b"\x90"),
+                    node_b(b"NPAR", b"\x01\x02"),
+                    node_b(b"PALS", b"W"),
+                    node_b(b"PALS", b"WD"),
+                    node_b(b"BLTR", b"3"),
+                    node_b(b"BLTR", b"38"),
+                    node_b(b"VRSN", dword(20)),
+                    node_b(b"VRSN", b"\x01\x02\x03"),
+                    node_b(b"MINV", dword(30)),
+                    node_b(b"MINV", b"\x01\x02"),
+                )
+            ),
+            info(b"IA14"),
+        ],
+        "info-b": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_b(b"MINV", dword(5)),
+                    node_b(b"VRSN", dword(9)),
+                    node_b(b"MINV", dword(4)),
+                    node_b(b"PALS", b"*"),
+                    node_b(b"BLTR", b"3"),
+                    node_b(b"BLTR", b"8"),
+                    node_b(b"PALS", b"X"),
+                    node_b(b"BLTR", b"Q"),
+                    node_b(b"NPAR", b"\x02"),
+                )
+            ),
+            info(b"IB14"),
+        ],
+        "info-c": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_b(b"PALS", b"A"),
+                    node_b(b"PALS", b"D"),
+                    node_b(b"BLTR", b"3"),
+                    node_b(b"BLTR", b"\xc8"),
+                    node_b(b"PALS", b"\xc8"),
+                    node_b(b"VRSN", dword(0)),
+                    node_b(b"MINV", dword(7)),
+                )
+            ),
+            info(b"IC14"),
+        ],
+        "info-para": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_b(b"NPAR", b"\x04"),
+                    node_c(
+                        b"PARA",
+                        node_c(
+                            dword(0),
+                            node_t(b"NAME", 0x7F, b"P0"),
+                            node_t(b"DESC", 0x7F, b"P0 desc"),
+                            node_b(b"TYPE", b"\x00"),
+                            node_b(b"LIMI", dword(1) + dword(10)),
+                            node_b(b"MASK", b"\x00"),
+                            node_b(b"DFLT", dword(5)),
+                            node_c(
+                                b"VALU",
+                                node_t(dword(1), 0x7F, b"one"),
+                                node_t(dword(3), 0x7F, b"three"),
+                                node_t(dword(0), 0x7F, b"zero"),
+                                node_t(dword(2), 0x7F, b"two"),
+                                node_t(dword(2), 1, b"two en"),
+                                node_t(dword(99), 0x7F, b"big"),
+                                node_b(dword(5), b"\x01"),
+                            ),
+                        ),
+                        node_c(
+                            dword(1),
+                            node_b(b"TYPE", b"\x01"),
+                            node_b(b"LIMI", dword(0) + dword(1)),
+                            node_b(b"MASK", b"\x01\x28\x05"),
+                            node_b(b"DFLT", b"\x01\x02"),
+                            node_b(b"TYPE", b"\x01\x02"),
+                        ),
+                        node_c(
+                            dword(2),
+                            node_b(b"TYPE", b"\x02"),
+                            node_b(b"LIMI", dword(9)),
+                            node_b(b"LIMI", dword(9) + dword(3)),
+                            node_b(b"MASK", b"\x80\x01"),
+                            node_b(b"MASK", b"\x02\x03\x04\x05"),
+                            node_b(b"DFLT", dword(7)),
+                        ),
+                        node_c(
+                            dword(3),
+                            node_b(b"LIMI", dword(0) + dword(2)),
+                            node_b(b"MASK", b"\x03\x08"),
+                            node_c(
+                                b"VALU",
+                                node_t(dword(0), 0x7F, b"a"),
+                                node_t(dword(1), 0x7F, b"b"),
+                                node_t(dword(2), 0x7F, b"c"),
+                            ),
+                        ),
+                        node_c(dword(4), node_t(b"NAME", 0x7F, b"too far")),
+                        node_t(dword(1), 0x7F, b"wrong type"),
+                    ),
+                )
+            ),
+            info(b"IP14"),
+        ],
+        "info-stop": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_t(b"NAME", 0x7F, b"Stop"),
+                    node_t(b"ZZZZ", 1, b"unknown text"),
+                    node_c(
+                        b"ZZZZ",
+                        node_t(b"ABCD", 1, b"x"),
+                        node_b(b"ABCD", b"\x01\x02"),
+                        node_c(b"DEEP", node_b(b"EFGH", b"")),
+                    ),
+                    node_b(b"QQQQ", b"\x01\x02\x03"),
+                    node_b(b"NAME", b"\x01"),
+                    node_b(b"NPAR", b"\x05"),
+                )
+            ),
+            # An unknown type ends the sprite before the name after it.
+            action14(
+                node_c(
+                    b"INFO",
+                    node_t(b"DESC", 0x7F, b"kept"),
+                    b"XWXYZ",
+                    node_t(b"NAME", 0x7F, b"hidden"),
+                )
+            ),
+            # A data node longer than the bytes left ends the sprite without reading it.
+            action14(
+                node_c(
+                    b"INFO",
+                    node_t(b"URL_", 0x7F, b"stop url"),
+                    node_b(b"VRSN", dword(1), 100),
+                    node_t(b"NAME", 0x7F, b"hidden too"),
+                )
+            ),
+            action14(
+                node_c(b"ROOT", node_t(b"NAME", 1, b"x")),
+                node_c(b"INFO", node_b(b"VRSN", dword(3))),
+            ),
+            info(b"IS14"),
+        ],
+        # A text cut before its terminator: the next read fails, the file is disabled and
+        # its Action 8 is never reached.
+        "info-cut": [
+            action14(node_c(b"INFO", node_b(b"NPAR", b"\x05"))),
+            b"\x14CINFOTDESC\x01cut text",
+            info(b"IU14"),
+        ],
+        "info-npar": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_b(b"NPAR", b"\x01\x02\x03"),
+                    node_c(b"PARA", node_c(dword(5), node_b(b"DFLT", dword(1)))),
+                )
+            ),
+            info(b"IN14"),
+        ],
+        "info-mask": [
+            action14(
+                node_c(
+                    b"INFO",
+                    node_b(b"NPAR", b"\x02"),
+                    node_c(
+                        b"PARA",
+                        node_c(dword(2), node_b(b"DFLT", dword(9))),
+                        node_c(
+                            dword(1),
+                            node_b(b"MASK", b"\x01\x05\x02"),
+                            node_b(b"DFLT", dword(3)),
+                        ),
+                    ),
+                )
+            ),
+            info(b"IM14"),
+        ],
+    }
+    assert tuple(files) == INFO_FILES
+    for name, actions in files.items():
+        (folder / f"{name}.grf").write_bytes(grf(actions, 2))
+    # The scan's duplicate test: two byte-identical files under two names, and a third
+    # with the same GRF ID and another body.
+    copy = grf([info(b"SC14")], 2)
+    (folder / "scan-copy-a.grf").write_bytes(copy)
+    (folder / "scan-copy-b.grf").write_bytes(copy)
+    (folder / "scan-variant.grf").write_bytes(
+        grf([action14(node_c(b"INFO", node_b(b"VRSN", dword(2)))), info(b"SC14")], 2)
+    )
+
+
+COMPAT_FILES = ("compat-same", "compat-new", "compat-minv", "compat-gone")
+
+
+def compat_file(
+    ident: bytes, version: int, min_version: int | None, body: int
+) -> bytes:
+    """A file whose Action 0x14 sets its version (and minimum), and a body byte that changes
+    its checksum between builds."""
+    nodes = [node_b(b"VRSN", dword(version))]
+    if min_version is not None:
+        nodes.append(node_b(b"MINV", dword(min_version)))
+    return grf([action14(node_c(b"INFO", *nodes)), info(ident), param(0x40, body)], 2)
+
+
+def compat_fixtures(saved: Path, inspected: Path) -> None:
+    """IsGoodGRFConfigList's outcomes on the production path, which a reload of the save
+    reaches: the saving run loads four files, and the inspecting run's scan finds one
+    unchanged, a changed build that VRSN and MINV keep compatible, a changed build whose
+    MINV is above the saved version, and none of the fourth."""
+    builds = {
+        "compat-same": (
+            compat_file(b"CS14", 1, None, 1),
+            compat_file(b"CS14", 1, None, 1),
+        ),
+        "compat-new": (compat_file(b"CN14", 2, None, 1), compat_file(b"CN14", 3, 2, 2)),
+        "compat-minv": (
+            compat_file(b"CM14", 2, None, 1),
+            compat_file(b"CM14", 5, 3, 2),
+        ),
+        "compat-gone": (compat_file(b"CG14", 1, None, 1), None),
+    }
+    assert tuple(builds) == COMPAT_FILES
+    inspected.mkdir(parents=True, exist_ok=True)
+    for path in saved.glob("*.grf"):
+        (inspected / path.name).write_bytes(path.read_bytes())
+    for name, (first, second) in builds.items():
+        (saved / f"{name}.grf").write_bytes(first)
+        if second is not None:
+            (inspected / f"{name}.grf").write_bytes(second)
+
+
+def compat_checks(lines: list[str]) -> None:
+    """The four configs of the inspecting run: the exact match, the compatible replacement
+    with Compatible and original_md5sum set, and the two rejections with GCS_NOT_FOUND."""
+    fields = {
+        parts[3]: parts
+        for parts in (line.split(" ") for line in lines)
+        if parts[:3] == ["LOADING", "grfconfig", "inspect"] and len(parts) >= 10
+    }
+    zero = "0" * 32
+    expected = {
+        # GRF ID: (flags has Compatible, original checksum set, status)
+        "43533134": (False, False, None),
+        "434E3134": (True, True, None),
+        "434D3134": (False, False, "2"),
+        "43473134": (False, False, "2"),
+    }
+    for grfid, (compatible, original, status) in expected.items():
+        parts = fields.get(grfid)
+        if parts is None:
+            raise RuntimeError("file-loaded GRF reload config missing: " + grfid)
+        flags = int(parts[8], 16)
+        if (
+            bool(flags & 0x08) != compatible
+            or (parts[6] != zero) != original
+            or (status is not None and parts[9] != status)
+        ):
+            raise RuntimeError(
+                "file-loaded GRF reload config differs: " + " ".join(parts)
+            )
+
+
+def config_observations(
+    log: list[str], phases: tuple[str, ...], scan: bool
+) -> list[str]:
+    """Action 0x14's config members and the config lists, which saves omit."""
+    lines = [
+        line
+        for line in log
+        if line.startswith(("LOADING info", "LOADING all-grfs ", "LOADING grfconfig "))
+    ]
+    required = [f"LOADING grfconfig {phase} " for phase in phases]
+    required += [f"LOADING all-grfs {phase} " for phase in phases]
+    if scan:
+        required += [f"LOADING info {name} " for name in INFO_FILES]
+        required += [f"LOADING info-defaults {name} " for name in INFO_FILES]
+        required += ["LOADING all-grfs start "]
+    for prefix in required:
+        if not any(line.startswith(prefix) for line in lines):
+            raise RuntimeError("file-loaded GRF config observation missing: " + prefix)
+    scanned = [line for line in lines if line.startswith("LOADING all-grfs start ")]
+    if scan and sum(" 53433134 " in line for line in scanned) != 2:
+        # SC14's two bodies: the byte-identical copy is not added a second time.
+        raise RuntimeError("file-loaded GRF scan duplicate test missing")
+    return lines
 
 
 def text_fixtures(folder: Path) -> None:

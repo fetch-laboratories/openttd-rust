@@ -21,7 +21,7 @@ class SpriteFile : public RandomAccessFile {
 	uint8_t container_version; ///< Container format of the sprite file.
 	size_t content_begin;   ///< The begin of the content of the sprite file, i.e. after the container metadata.
 public:
-	SpriteFile(const std::string &filename, Subdirectory subdir, bool palette_remap);
+	SpriteFile(std::string_view filename, Subdirectory subdir, bool palette_remap);
 	SpriteFile(const SpriteFile&) = delete;
 	void operator=(const SpriteFile&) = delete;
 

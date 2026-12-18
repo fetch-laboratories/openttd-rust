@@ -165,12 +165,7 @@ fn change_grf_num_used_params(len: usize, buf: &mut ByteReader) -> Handled {
 /// The `char` a handler reads its byte into, printed by `{:02X}` as a signed or unsigned
 /// integer as the platform's `char` is.
 fn char_value(data: u8) -> SignedHex {
-    #[allow(
-        clippy::cast_possible_wrap,
-        clippy::cast_lossless,
-        reason = "`char data = buf.ReadByte()`, whose signedness is the platform's (newgrf_act14.cpp)"
-    )]
-    SignedHex(i32::from(data as c_char))
+    SignedHex(i32::from(c_char::from_ne_bytes([data])))
 }
 
 /// Callback function for 'INFO'->'PALS' to set the number of valid parameters.

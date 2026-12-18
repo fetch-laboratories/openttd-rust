@@ -83,7 +83,7 @@ void GrfMsgI(int severity, const std::string &msg)
 	if (_cur_gps.grfconfig == nullptr) {
 		Debug(grf, severity, "{}", msg);
 	} else {
-		Debug(grf, severity, "[{}:{}] {}", _cur_gps.grfconfig->filename, _cur_gps.nfo_line, msg);
+		Debug(grf, severity, "[{}:{}] {}", RustBytesView(_cur_gps.grfconfig->filename), _cur_gps.nfo_line, msg);
 	}
 }
 
