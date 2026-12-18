@@ -50,6 +50,7 @@
 #include "newgrf_airport.h"
 #include "newgrf_object.h"
 #include "newgrf_act5.h"
+#include "saveload/oldloader.h"
 #include "rust/string_validation_ffi.h"
 #include "rust/town_founding_ffi.h"
 #include "rust/town_ffi.h"

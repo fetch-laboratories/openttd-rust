@@ -12,27 +12,9 @@
 
 #include "saveload.h"
 #include "../tile_type.h"
+#include "../rust/oldloader_ffi.h"
 
 static const uint BUFFER_SIZE = 4096;
-static const uint OLD_MAP_SIZE = 256;
-
-struct LoadgameState {
-	std::optional<FileHandle> file;
-
-	uint chunk_size = 0;
-
-	bool decoding = false;
-	uint8_t decode_char = 0;
-
-	uint buffer_count = 0;
-	uint buffer_cur = 0;
-	std::array<uint8_t, BUFFER_SIZE> buffer{};
-
-	uint total_read = 0;
-
-	uint8_t vehicle_multiplier = 1; ///< TTDPatch vehicle multiplier
-	std::vector<StringID> vehicle_names;
-};
 
 /* OldChunk-Type */
 enum OldChunkType : uint32_t {
@@ -78,36 +60,35 @@ enum OldChunkType : uint32_t {
 
 DECLARE_ENUM_AS_BIT_SET(OldChunkType)
 
-typedef bool OldChunkProc(LoadgameState &ls, int num);
-typedef void *OffsetProc(void *base);
+/** An OC_CHUNK procedure: a native one in its OldChunkFrame, or a Rust export; returns an OPENTTD_RUST_OLD_CHUNK_* status. */
+typedef uint8_t (OPENTTD_RUST_CALL OldChunkProc)(LoadgameState *ls, int num);
+/** An OCL_SVAR entry's member address in its base record; Rust's LoadChunk calls it directly, so it may not throw. */
+typedef void *(OPENTTD_RUST_CALL OffsetProc)(void *base) noexcept;
 
-struct OldChunks {
-	OldChunkType type;   ///< Type of field
-	uint32_t amount;       ///< Amount of fields
+/* LoadgameState (the state of one load, which Rust owns) and OldChunks. */
+#include "abi-record-oldloader.h"
 
-	void *ptr;           ///< Pointer where to save the data (takes precedence over #offset)
-	OffsetProc *offset;  ///< Pointer to function that returns the actual memory address of a member (ignored if #ptr is not nullptr)
-	OldChunkProc *proc;  ///< Pointer to function that is called with OC_CHUNK
-};
+/**
+ * Run a native OC_CHUNK procedure for Rust's LoadChunk, which no exception may cross.
+ * @return Whether the procedure returned true or false, or that it threw.
+ */
+template <bool (*Proc)(LoadgameState &ls, int num)>
+uint8_t OPENTTD_RUST_CALL OldChunkFrame(LoadgameState *ls, int num) noexcept
+{
+	try {
+		return Proc(*ls, num) ? OPENTTD_RUST_OLD_CHUNK_DONE : OPENTTD_RUST_OLD_CHUNK_FAILED;
+	} catch (...) {
+		return OPENTTD_RUST_OLD_CHUNK_THREW;
+	}
+}
 
-extern uint _bump_assert_value;
 uint8_t ReadByte(LoadgameState &ls);
+uint16_t ReadUint16(LoadgameState &ls);
+uint32_t ReadUint32(LoadgameState &ls);
 bool LoadChunk(LoadgameState &ls, void *base, const OldChunks *chunks);
 
 bool LoadTTDMain(LoadgameState &ls);
 bool LoadTTOMain(LoadgameState &ls);
-
-inline uint16_t ReadUint16(LoadgameState &ls)
-{
-	uint8_t x = ReadByte(ls);
-	return x | ReadByte(ls) << 8;
-}
-
-inline uint32_t ReadUint32(LoadgameState &ls)
-{
-	uint16_t x = ReadUint16(ls);
-	return x | ReadUint16(ls) << 16;
-}
 
 /* Help:
  *  - OCL_SVAR: load 'type' to offset 'offset' in a struct of type 'base', which must also
@@ -116,13 +97,15 @@ inline uint32_t ReadUint32(LoadgameState &ls)
  *  - OCL_END: every struct must end with this
  *  - OCL_NULL: read 'amount' of bytes and send them to /dev/null or something
  *  - OCL_CHUNK: load another proc to load a part of the savegame, 'amount' times
+ *  - OCL_RUST_CHUNK: the same with a Rust procedure, which needs no native frame
  *  - OCL_ASSERT: to check if we are really at the place we expect to be.. because old savegames are too binary to be sure ;)
  */
-#define OCL_SVAR(type, base, offset)         { type,                 1, nullptr, [] (void *b) -> void * { return std::addressof(static_cast<base *>(b)->offset); }, nullptr }
+#define OCL_SVAR(type, base, offset)         { type,                 1, nullptr, [] (void *b) noexcept -> void * { return std::addressof(static_cast<base *>(b)->offset); }, nullptr }
 #define OCL_VAR(type, amount, pointer)       { type,            amount, pointer, nullptr, nullptr }
 #define OCL_END()                            { OC_END,               0, nullptr, nullptr, nullptr }
 #define OCL_CNULL(type, amount)              { OC_NULL | type,  amount, nullptr, nullptr, nullptr }
-#define OCL_CCHUNK(type, amount, proc)       { OC_CHUNK | type, amount, nullptr, nullptr, proc }
+#define OCL_CCHUNK(type, amount, proc)       { OC_CHUNK | type, amount, nullptr, nullptr, &OldChunkFrame<proc> }
+#define OCL_RUST_CHUNK(amount, proc)         { OC_CHUNK,        amount, nullptr, nullptr, proc }
 #define OCL_ASSERT(type, size)               { OC_ASSERT | type,     1, (void *)(size_t)size, nullptr, nullptr }
 #define OCL_NULL(amount)        OCL_CNULL((OldChunkType)0, amount)
 #define OCL_CHUNK(amount, proc) OCL_CCHUNK((OldChunkType)0, amount, proc)

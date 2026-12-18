@@ -1,9 +1,10 @@
 """Actual session entry comparisons, unsaved aliases and native exception phases."""
 
+import shutil
 from pathlib import Path
 from typing import NotRequired, cast
 
-from . import core, landscape, legacy_saves
+from . import core, landscape, legacy_saves, old_saves
 from .console_adapter import console_adapter, prepared_console
 
 STATES = (
@@ -98,6 +99,7 @@ class Scenario(core.Scenario):
     session: bool
     partial: NotRequired[str]
     legacy_rejected: NotRequired[list[str]]
+    oldloader: NotRequired[str]
 
 
 class Result(core.Result, total=False):
@@ -115,6 +117,11 @@ def scenarios(soak: bool) -> list[Scenario]:
             "short_checkpoint": True,
         }
     ]
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    """The old loader's positions at every assertion point of its loads."""
+    return ["-d", "oldloader=4"] if scenario.get("session") else []
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -137,6 +144,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         data = Path(partial).read_bytes()
         (run_dir / "partial.sav").write_bytes(data[: len(data) // 2])
     legacy_saves.copy_rejected(scenario, run_dir)
+    if old := scenario.get("oldloader"):
+        shutil.copyfile(old, run_dir / Path(old).name)
 
 
 def entry_observations(lines: list[str]) -> None:
@@ -163,6 +172,21 @@ def entry_observations(lines: list[str]) -> None:
         raise RuntimeError("editor entry advanced simulation clocks")
 
 
+def compare_state(folder: Path, mode: str, state: str, name: str) -> None:
+    """Both games' saves of one session state, which must be equal."""
+    paths = [
+        folder / role / f"states-{mode}" / f"{state}.sav"
+        for role in ("reference", "candidate")
+    ]
+    if not all(path.is_file() for path in paths):
+        raise RuntimeError(f"{mode}: missing {state} session save")
+    differences = core.compare_saves(*paths, name, 10**6, core.empty_stats())
+    if state == old_saves.SESSION_LOAD:
+        differences = old_saves.without_unset_engine_index(differences)
+    if differences:
+        raise RuntimeError(f"{mode}: {state} session state differs: {differences}")
+
+
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -177,13 +201,14 @@ def prepare(
     folder = out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
     # Old saves the original rejects, each loaded after the partial save.
-    rejected = legacy_saves.rejected(folder)
+    rejected = legacy_saves.rejected(folder) + old_saves.rejected(folder)
     # Captures run before core sets "witnesses"; a distinct candidate counts branches.
     scenario = {
         **scenario,
         "save": str(source),
         "partial": str(source),
         "legacy_rejected": [str(path) for path in rejected],
+        "oldloader": str(old_saves.session_load(folder)),
         "witnesses": binaries["candidate"] != binaries["reference"],
     }
     executables = prepared_console("session", adapter, binaries, builds, folder, env)
@@ -211,7 +236,9 @@ def prepare(
             lines = [
                 line
                 for line in capture["log"]
-                if line.startswith(("SESSION ", "dbg: [sl:0] Game load failed"))
+                if line.startswith(
+                    ("SESSION ", "dbg: [sl:0] Game load failed", "dbg: [oldloader:")
+                )
             ]
             captures[f"{mode}-{role}"] = lines
             required = {
@@ -224,6 +251,10 @@ def prepare(
                 "missing-load",
                 "partial-load",
                 *(f"legacy-rejected-{path.stem}" for path in rejected),
+                "old-missing-load",
+                old_saves.SESSION_LOAD,
+                f"{old_saves.SESSION_LOAD}-unpaused",
+                f"{old_saves.SESSION_LOAD}-runs",
                 "landscaping-live-rates",
                 "configured-dimensions-differ",
                 "configured-dimensions-generated",
@@ -242,6 +273,8 @@ def prepare(
                 raise RuntimeError(
                     f"{mode}: {role} incomplete session evidence: exit {capture['exit']}, missing {required - observed}"
                 )
+            if problems := old_saves.session_problems(lines):
+                raise RuntimeError(f"{mode}: {role} old loads: {problems}")
             entry_observations(lines)
             if witness_environment(scenario, role):
                 core.branch_witnesses(
@@ -254,20 +287,10 @@ def prepare(
         for state in (
             *STATES,
             *(f"legacy-rejected-{path.stem}" for path in rejected),
+            "old-missing-load",
+            old_saves.SESSION_LOAD,
         ):
-            paths = [
-                folder / role / f"states-{mode}" / f"{state}.sav"
-                for role in ("reference", "candidate")
-            ]
-            if not all(path.is_file() for path in paths):
-                raise RuntimeError(f"{mode}: missing {state} session save")
-            differences = core.compare_saves(
-                *paths, scenario["name"], 10, core.empty_stats()
-            )
-            if differences:
-                raise RuntimeError(
-                    f"{mode}: {state} session state differs: {differences}"
-                )
+            compare_state(folder, mode, state, scenario["name"])
     result["session_capture"] = captures
     return {
         **scenario,
