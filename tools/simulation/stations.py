@@ -1493,6 +1493,11 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_ZN4Game8NewEventEP11ScriptEvent",
             "_Z16SndPlayVehicleFxtPK7Vehicle",
             news[0],
+            # The definitions check records what the two drawing consumers draw.
+            "_Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb",
+            "_Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb",
+            "_Z10DrawSpritejjiiPK9SubSprite9ZoomLevel",
+            "_Z16DrawGroundSpritejjPK9SubSpriteii",
         ),
         replace_objects=("/src/station_cmd.cpp.o",),
         native_test_support=True,

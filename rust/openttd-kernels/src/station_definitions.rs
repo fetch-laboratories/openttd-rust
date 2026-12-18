@@ -314,17 +314,19 @@ pub(crate) unsafe fn station_change_info(
 
                         // Create entry in layouts and assign the layout to it.
                         let key = crate::newgrf_station::get_station_layout_key(number, length);
-                        (*statspec).layout_entry(key).edit(|layout| {
+                        let layout = (*statspec).layout_entry(key);
+                        layout.edit(|layout| {
                             layout.clear();
                             layout.extend_from_slice(buf_layout);
                         });
+                        // The layout's bytes, which stay in place until the spec changes
+                        // again; no borrow of the spec is live across the log below.
+                        let tiles = layout.as_mut_ptr();
 
                         // Ensure the first bit, axis, is zero. The rest of the value is
                         // validated during rendering, as we don't know the range yet.
                         for index in 0..count {
-                            // Each tile is read, logged and written by its own borrow, which
-                            // ends before the log.
-                            let tile = (*statspec).layout_entry(key)[index];
+                            let tile = tiles.add(index).read();
                             if tile & !1 != tile {
                                 grf_msg!(
                                     1,
@@ -333,7 +335,7 @@ pub(crate) unsafe fn station_change_info(
                                     length,
                                     number
                                 );
-                                (*statspec).layout_entry(key)[index] = tile & !1;
+                                tiles.add(index).write(tile & !1);
                             }
                         }
                     }

@@ -248,6 +248,45 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 #include "newgrf/newgrf_internal.h"
 #include "strings_func.h"
 #include "tunnelbridge_cmd.h"
+/* The two drawing consumers of a station's custom sequence, DrawTile_Station and DrawStationTile, reach it
+ * through DrawCommonTileSeq and DrawCommonTileSeqInGUI with the layout's span. While a check draws, these
+ * record the span and the ground sprite instead of drawing; at any other time each draws as it does. */
+static std::vector<std::string> *_definition_draws = nullptr;
+static std::vector<const DrawTileSeqStruct *> _definition_spans; ///< The start of each recorded sequence.
+extern "C" void __real__Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb(const TileInfo *ti, const DrawTileSprites *dts, TransparencyOption to, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
+extern "C" void __real__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(int x, int y, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
+extern "C" void __real__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub, ZoomLevel zoom);
+extern "C" void __real__Z16DrawGroundSpritejjPK9SubSpriteii(SpriteID image, PaletteID pal, const SubSprite *sub, int extra_offs_x, int extra_offs_y);
+static void RecordDefinitionSequence(const char *consumer, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset)
+{
+	std::string line = fmt::format("{} {} {} {} {} {}", consumer, dts->ground.sprite, dts->ground.pal, orig_offset, newgrf_offset, dts->GetSequence().size());
+	for (const DrawTileSeqStruct &seq : dts->GetSequence()) {
+		line += fmt::format(" [{} {} {} {} {} {} {} {}]", seq.origin.x, seq.origin.y, seq.origin.z, seq.extent.x, seq.extent.y, seq.extent.z, seq.image.sprite, seq.image.pal);
+	}
+	_definition_draws->push_back(std::move(line));
+	_definition_spans.push_back(dts->GetSequence().data());
+}
+extern "C" void __wrap__Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb(const TileInfo *ti, const DrawTileSprites *dts, TransparencyOption to, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned)
+{
+	if (_definition_draws == nullptr) return __real__Z17DrawCommonTileSeqPK8TileInfoPK15DrawTileSprites18TransparencyOptionijjb(ti, dts, to, orig_offset, newgrf_offset, default_palette, child_offset_is_unsigned);
+	RecordDefinitionSequence("map", dts, orig_offset, newgrf_offset);
+}
+extern "C" void __wrap__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(int x, int y, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned)
+{
+	if (_definition_draws == nullptr) return __real__Z22DrawCommonTileSeqInGUIiiPK15DrawTileSpritesijjb(x, y, dts, orig_offset, newgrf_offset, default_palette, child_offset_is_unsigned);
+	RecordDefinitionSequence("gui", dts, orig_offset, newgrf_offset);
+}
+extern "C" void __wrap__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(SpriteID img, PaletteID pal, int x, int y, const SubSprite *sub, ZoomLevel zoom)
+{
+	if (_definition_draws == nullptr) return __real__Z10DrawSpritejjiiPK9SubSprite9ZoomLevel(img, pal, x, y, sub, zoom);
+	_definition_draws->push_back(fmt::format("gui-sprite {} {}", img, pal));
+}
+extern "C" void __wrap__Z16DrawGroundSpritejjPK9SubSpriteii(SpriteID image, PaletteID pal, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
+{
+	if (_definition_draws == nullptr) return __real__Z16DrawGroundSpritejjPK9SubSpriteii(image, pal, sub, extra_offs_x, extra_offs_y);
+	_definition_draws->push_back(fmt::format("map-ground {} {}", image, pal));
+}
+
 static uint32_t StationDefinitionID()
 {
 	return uint32_t('S') | uint32_t('4') << 8 | uint32_t('8') << 16 | uint32_t('4') << 24;
@@ -477,6 +516,33 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		fmt::print(stderr, "STCMD definitions-occupied {} {} {}\n", tile.base(), to_underlying(GetStationType(tile)), HasStationTileRail(tile) ? GetCustomStationSpecIndex(tile) : GetCustomRoadStopSpecIndex(tile));
 	}
 	StationNeed(occupied == 7, __LINE__);
+	/* Both drawing consumers draw the rail spec's custom layout 0: its ground and its one-sprite sequence, through a
+	 * span over the layout's own storage. The map draws tile (2, 2), of gfx 0; the GUI tile 2 is past the spec's two
+	 * layouts, so it takes the layout of its axis. */
+	{
+		const NewGRFSpriteLayout &custom = rail->renderdata[0];
+		const DrawTileSeqStruct *stored = std::to_address(custom.seq.begin());
+		const TileIndex drawn = origin + TileDiffXY(2, 2);
+		StationNeed(GetStationIndex(drawn) == station->index && GetStationGfx(drawn) == 0 && station->speclist[GetCustomStationSpecIndex(drawn)].spec == rail, __LINE__);
+		std::vector<std::string> draws;
+		_definition_spans.clear();
+		_definition_draws = &draws;
+		TileInfo ti{};
+		ti.x = TileX(drawn) * TILE_SIZE; ti.y = TileY(drawn) * TILE_SIZE; ti.z = 0; ti.tileh = GetTileSlope(drawn); ti.tile = drawn;
+		DrawTile_Station(&ti);
+		const bool gui_drawn = DrawStationTile(0, 0, RAILTYPE_RAIL, AXIS_X, rail->class_index, rail->index);
+		_definition_draws = nullptr;
+		/* One sequence from each consumer, each a span over the stored sequence, with the stored sprite. */
+		const std::string sequence = fmt::format(" 1 [1 2 3 4 5 6 {} {}]", custom.seq[0].image.sprite, custom.seq[0].image.pal);
+		std::vector<std::string> sequences;
+		for (const std::string &line : draws) {
+			if (line.starts_with("map ") || line.starts_with("gui ")) sequences.push_back(line);
+			fmt::print(stderr, "STCMD definitions-draw {}\n", line);
+		}
+		StationNeed(gui_drawn && sequences.size() == 2 && sequences[0].starts_with("map ") && sequences[1].starts_with("gui "), __LINE__);
+		StationNeed(sequences[0].ends_with(sequence) && sequences[1].ends_with(sequence), __LINE__);
+		StationNeed(_definition_spans.size() == 2 && _definition_spans[0] == stored && _definition_spans[1] == stored, __LINE__);
+	}
 	StationResolverObject rail_query(rail, station, station->train_station.tile);
 	RoadStopResolverObject road_query(road, stop, stop->bus_stops->xy, ROADTYPE_ROAD, StationType::Bus, 0);
 	for (CargoType cargo : {CargoGRFFileProps::SG_DEFAULT, CargoType{0}}) {
