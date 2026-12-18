@@ -767,37 +767,6 @@ impl<'a> GRFFileRef<'a> {
     const fn record(self) -> *mut GRFFile {
         self.grffile.as_ptr()
     }
-
-    /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
-    pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
-        self.edit_language_map(langid, |map| map.plural_form = plural_form);
-    }
-
-    /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
-    pub(crate) fn language_map_gender_map_push_back(
-        self,
-        langid: u8,
-        newgrf_id: u8,
-        openttd_id: u8,
-    ) {
-        self.edit_language_map(langid, |map| {
-            map.gender_map
-                .push(crate::newgrf_text_type::LanguageMapping {
-                    newgrf_id,
-                    openttd_id,
-                });
-        });
-    }
-
-    /// `GRFFile::language_map[langid].case_map.push_back(map)`.
-    pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
-        self.edit_language_map(langid, |map| {
-            map.case_map.push(crate::newgrf_text_type::LanguageMapping {
-                newgrf_id,
-                openttd_id,
-            });
-        });
-    }
 }
 
 #[expect(
@@ -941,8 +910,9 @@ impl<'a> GRFFileRef<'a> {
         member_mut!(self, price_base_multipliers)[usize::from(price.to_underlying())] = multiplier;
     }
 
-    /// Edit `GRFFile::language_map[langid]`, which value-initialises a missing entry.
-    fn edit_language_map(self, langid: u8, edit: impl FnOnce(&mut LanguageMap)) {
+    /// `&GRFFile::language_map[langid]`, which value-initialises a missing entry: the entry's
+    /// address, live until the loader next changes the file's `language_map`.
+    fn language_map_entry(self, langid: u8) -> *mut LanguageMap {
         let map = member_mut!(self, language_map);
         let at = match map.binary_search_by_key(&langid, |entry| entry.first) {
             Ok(found) => found,
@@ -957,7 +927,43 @@ impl<'a> GRFFileRef<'a> {
                 at
             }
         };
-        edit(&mut map[at].second);
+        std::ptr::addr_of_mut!(map[at].second)
+    }
+
+    /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
+    pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
+        let entry = self.language_map_entry(langid);
+        crate::raw_field::write_field!(entry, plural_form, plural_form);
+    }
+
+    /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
+    pub(crate) fn language_map_gender_map_push_back(
+        self,
+        langid: u8,
+        newgrf_id: u8,
+        openttd_id: u8,
+    ) {
+        let entry = self.language_map_entry(langid);
+        // SAFETY: The entry is live (`language_map_entry`), and the borrow of its one vector ends
+        // with the push, which makes no call.
+        unsafe { &mut *std::ptr::addr_of_mut!((*entry).gender_map) }.push(
+            crate::newgrf_text_type::LanguageMapping {
+                newgrf_id,
+                openttd_id,
+            },
+        );
+    }
+
+    /// `GRFFile::language_map[langid].case_map.push_back(map)`.
+    pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
+        let entry = self.language_map_entry(langid);
+        // SAFETY: As `language_map_gender_map_push_back`.
+        unsafe { &mut *std::ptr::addr_of_mut!((*entry).case_map) }.push(
+            crate::newgrf_text_type::LanguageMapping {
+                newgrf_id,
+                openttd_id,
+            },
+        );
     }
 
     /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
