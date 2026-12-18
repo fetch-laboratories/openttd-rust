@@ -12,9 +12,6 @@
 
 #include "safeguards.h"
 
-/** All the cheats. */
-Cheats _cheats;
-
 /** Reinitialise all the cheats. */
 void InitializeCheats()
 {

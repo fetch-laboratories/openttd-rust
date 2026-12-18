@@ -834,7 +834,6 @@ pub struct HousePlacement {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AuthorityServices {
-    pub bulldozer: extern "C" fn() -> bool,
     pub town_index: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
 }
 impl AuthorityServices {
@@ -1005,7 +1004,9 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
         return;
     }
     let company = (s.current_company)();
-    if !(s.company_valid)(company) || (a.bulldozer)() || flags.test(DoCommandFlag::NoTestTownRating)
+    if !(s.company_valid)(company)
+        || crate::cheat::magic_bulldozer()
+        || flags.test(DoCommandFlag::NoTestTownRating)
     {
         (c.zero)(result);
         return;
@@ -3458,7 +3459,6 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     add: i32,
     maximum: i32,
     flags: u16,
-    bulldozer: bool,
 ) {
     let flags = DoCommandFlags::from_base(flags);
     unsafe {
@@ -3475,7 +3475,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
                 add,
                 maximum,
                 flags,
-                bulldozer,
+                bulldozer: crate::cheat::magic_bulldozer(),
             },
         );
     }
@@ -3503,10 +3503,7 @@ crate::abi::layouts! {
         entry,
         created,
     };
-    "OpenTTDTownAuthorityServices" ["probe"] => AuthorityServices {
-        bulldozer,
-        town_index,
-    };
+    "OpenTTDTownAuthorityServices" ["probe"] => AuthorityServices { town_index };
     "OpenTTDTownRef" ["probe"] => TownRef {
         shell,
         state,
@@ -3744,7 +3741,6 @@ mod policy_tests {
         static DIRTY: Cell<u32> = const { Cell::new(0) };
         static CLOSEST: Cell<u32> = const { Cell::new(0) };
         static COUNCIL: Cell<u8> = const { Cell::new(0) };
-        static CHEAT: Cell<bool> = const { Cell::new(false) };
         static ABSENT: Cell<bool> = const { Cell::new(false) };
         static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
         /// The corpus's 64 by 64 map, whose tile 129 is a house unless the town is absent.
@@ -3763,9 +3759,6 @@ mod policy_tests {
     }
     extern "C" fn company() -> u8 {
         COMPANY.get()
-    }
-    extern "C" fn bulldozer() -> bool {
-        CHEAT.get()
     }
     extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
         17
@@ -4026,6 +4019,7 @@ mod policy_tests {
             } else {
                 &raw mut *self.town
             };
+            let _cheats = crate::cheat::TestCheats::magic_bulldozer(bulldozer);
             // SAFETY: Local owner/tables live throughout; 42 models the single native
             // shell address, deliberately stable across canonical owner replacement.
             unsafe {
@@ -4043,7 +4037,6 @@ mod policy_tests {
                     } else {
                         0
                     },
-                    bulldozer,
                 );
             }
             let mut row = format!(
@@ -4261,13 +4254,10 @@ mod policy_tests {
         let services = shared();
         let leaves = leaves();
         let costs = costs();
-        let authority = AuthorityServices {
-            bulldozer,
-            town_index,
-        };
+        let authority = AuthorityServices { town_index };
         COMPANY.set(company);
         COUNCIL.set(council);
-        CHEAT.set(cheat);
+        let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
         ABSENT.set(absent);
         // SAFETY: Tile 129 of the test's live 64 by 64 map; no reader is live.
         unsafe {
@@ -4296,7 +4286,6 @@ mod policy_tests {
                     -40000,
                     -1000,
                     0,
-                    cheat,
                 );
             }
         }
@@ -4834,7 +4823,7 @@ mod protocol_tests {
     use crate::services::{CommandCost, CommandCostStorage};
     use crate::test_tables::{
         ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
-        LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES, unreachable0,
+        LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES,
     };
     use crate::town_type::TownHandle;
     use crate::window_func::testing::Effect;
@@ -5463,10 +5452,7 @@ mod protocol_tests {
         let mut houses = HOUSES;
         houses.cost = costs;
         houses.commands = commands;
-        houses.authority = leak(AuthorityServices {
-            bulldozer: unreachable0,
-            town_index,
-        });
+        houses.authority = leak(AuthorityServices { town_index });
         houses.entry = house_entry;
         houses.loop_tile = loop_tile;
         houses.completed = completed;

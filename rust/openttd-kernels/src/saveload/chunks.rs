@@ -129,12 +129,12 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     native_entry(*b"MAP7"),
     native_entry(*b"MAP8"),
     // _misc_chunk_handlers
-    native_entry(*b"DATE"),
-    native_entry(*b"VIEW"),
+    Entry::Rust(&super::misc_sl::DATE),
+    Entry::Rust(&super::misc_sl::VIEW),
     // _name_chunk_handlers
     Entry::Rust(&super::strings_sl::NAME),
     // _cheat_chunk_handlers
-    native_entry(*b"CHTS"),
+    Entry::Rust(&super::cheat_sl::CHTS),
     // _setting_chunk_handlers
     native_entry(*b"OPTS"),
     native_entry(*b"PATS"),
@@ -220,7 +220,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _water_region_chunk_handlers
     Entry::Rust(&super::water_regions_sl::WRGN),
     // _randomizer_chunk_handlers
-    native_entry(*b"SRND"),
+    Entry::Rust(&super::randomizer_sl::SRND),
 ];
 
 /// No record for a native entry.
@@ -431,7 +431,10 @@ pub(super) fn load_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'
 }
 
 /// `SlLoadCheckChunk`: load a chunk of data for checking savegames.
-fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'_>) -> Status {
+pub(super) fn load_check_chunk(
+    services: &OpenTTDSaveLoadServices,
+    chunk: Registered<'_>,
+) -> Status {
     let m = read_byte(services)?;
     match begin_load(services, m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {

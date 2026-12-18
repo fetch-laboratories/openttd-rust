@@ -68,7 +68,6 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
-#include "cheat_type.h"
 #include "road_func.h"
 #include "station_layout_type.h"
 
@@ -255,9 +254,6 @@ static const OpenTTDStationServices _rust_station_services = {
 	.is_station = RustStationIsExpected<OpenTTDBaseStation *>,
 	.town_statue = [](OpenTTDBaseStation *handle) noexcept -> bool {
 		return Company::IsValidID(static_cast<BaseStation *>(handle)->owner) && OpenTTDBaseStationTown(static_cast<BaseStation *>(handle))->statues.Test(static_cast<BaseStation *>(handle)->owner);
-	},
-	.rating_cheat = []() noexcept -> bool {
-		return _cheats.station_rating.value;
 	},
 	.packet_available = []() noexcept -> bool {
 		return CargoPacket::CanAllocateItem();

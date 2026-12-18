@@ -862,7 +862,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if self.fta_flags(afc).test(AirportFTAClassFlag::ShortStrip)
                 && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_FAST.to_underlying()
                     != 0
-                && !Self::call(|| (self.ss.no_jetcrash)())
+                && !crate::cheat::no_jetcrash()
             {
                 return;
             }
@@ -2180,7 +2180,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             .fta_flags(Self::airport_get_fta(st))
             .test(AirportFTAClassFlag::ShortStrip)
             && self.engine_subtype(v) & AircraftSubTypeBits::AIR_FAST.to_underlying() != 0
-            && !Self::call(|| (self.ss.no_jetcrash)())
+            && !crate::cheat::no_jetcrash()
         {
             3276
         } else {

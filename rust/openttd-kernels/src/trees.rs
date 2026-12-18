@@ -82,11 +82,16 @@ const DEFAULT_RAINFOREST_TREE_STEPS: u16 = 15000;
 /// Game editor tree generation divisor factor.
 const EDITOR_TREE_DIV: u16 = 5;
 
-/// Stable address of `_trees_tick_ctr` for the unchanged DATE and legacy TTD/TTO save
-/// descriptors. `LoadCheck` does not access this byte.
+/// Stable address of `_trees_tick_ctr` for the DATE and legacy TTD/TTO save descriptors.
+/// `LoadCheck` does not access this byte.
+pub(crate) fn trees_tick_ctr_storage() -> *mut u8 {
+    &raw mut _trees_tick_ctr
+}
+
+/// [`trees_tick_ctr_storage`].
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
-    &raw mut _trees_tick_ctr
+    trees_tick_ctr_storage()
 }
 
 /// `TileLoop_Trees` settings of one tile-loop batch. `ambient` is the client sound setting;
@@ -243,7 +248,7 @@ impl Trees<'_> {
                     add,
                     maximum: max,
                     flags,
-                    bulldozer: (authority.bulldozer)(),
+                    bulldozer: crate::cheat::magic_bulldozer(),
                 },
             );
         }
@@ -1854,9 +1859,6 @@ pub(crate) mod tests {
     extern "C" fn town_index(_: *const TownHandle) -> u16 {
         0
     }
-    extern "C" fn bulldozer() -> bool {
-        false
-    }
     extern "C" fn dirty_authority(town: u32) {
         log(Event::Authority(town));
     }
@@ -1986,10 +1988,7 @@ pub(crate) mod tests {
         Box::leak(Box::new(TreeServices {
             add_count,
             add_growth,
-            authority: Box::leak(Box::new(crate::town::AuthorityServices {
-                bulldozer,
-                town_index,
-            })),
+            authority: Box::leak(Box::new(crate::town::AuthorityServices { town_index })),
             cos: trig,
             make_clear,
             make_tree,

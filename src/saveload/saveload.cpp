@@ -33,7 +33,9 @@
 #include "../core/string_consumer.hpp"
 #include "../vehicle_base.h"
 #include "../company_func.h"
+#include "../timer/timer.h"
 #include "../timer/timer_game_economy.h"
+#include "../timer/timer_game_tick.h"
 #include "../autoreplace_base.h"
 #include "../roadstop_base.h"
 #include "../linkgraph/linkgraph.h"
@@ -51,6 +53,7 @@
 #include "saveload_internal.h"
 #include "saveload_filter.h"
 #include "../rust/encoded_adapter.hpp"
+#include "../rust/misc_sl_table.h"
 #include "../rust/saveload_ffi.h"
 #include "../rust/saveload_table.h"
 #include "../rust/services_saveload.h"
@@ -248,6 +251,18 @@ static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
 	return *static_cast<const SaveLoad *>(sld);
 }
 
+extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
+
+/** The DATE chunk's globals that C++ still stores. */
+static const OpenTTDDateAddresses _sl_date_addresses = {
+	.competitor_elapsed = &_new_competitor_timeout.storage.elapsed,
+	.competitor_fired = &_new_competitor_timeout.fired,
+	.competitor_period = &_new_competitor_timeout.period.value,
+	.load_check_current_date = reinterpret_cast<int32_t *>(&_load_check_data.current_date),
+	.random = &_random,
+	.tick_counter = &TimerGameTick::counter,
+};
+
 static const OpenTTDSaveLoadServices _sl_services = {
 	.shared = &GetRustSharedServices(),
 	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
@@ -281,15 +296,14 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			*data = reinterpret_cast<uint8_t *>(str.data());
 		});
 	},
-	.apply_encoded = [](void *ptr, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics) noexcept {
+	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
+	.replay_encoded = [](const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics) noexcept {
 		return SlNativeFrame([&] {
-			std::string &str = *static_cast<std::string *>(ptr);
+			std::string_view str(reinterpret_cast<const char *>(input), length);
 			for (size_t i = 0; i < view->diagnostic_count; ++i) LogRustEncodedDiagnostic(diagnostics[i], str);
 			AssertRustEncoded(*view, str);
-			str = view->length == 0 ? std::string{} : std::string(reinterpret_cast<const char *>(view->bytes), view->length);
 		});
 	},
-	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 	.string_length_check = [](size_t length) noexcept { return SlNativeFrame([&] { if (length > std::string().max_size()) std::string().resize(length); }); },
 	.vector_length_check = [](size_t element_size, size_t length) noexcept {
 		return SlNativeFrame([&] {
@@ -312,6 +326,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.compat_name = SL_COMPAT_NAME,
 	.compat_stride = sizeof(SaveLoadCompat),
 	.containers = &_sl_containers,
+	.date_addresses = &_sl_date_addresses,
 	.descriptor_name = SL_DESCRIPTOR_NAME,
 	.descriptor_stride = sizeof(SaveLoad),
 
@@ -368,8 +383,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
 	extern const ChunkHandlerTable _map_chunk_handlers;
-	extern const ChunkHandlerTable _misc_chunk_handlers;
-	extern const ChunkHandlerTable _cheat_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
 	extern const ChunkHandlerTable _engine_chunk_handlers;
@@ -395,14 +408,11 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _linkgraph_chunk_handlers;
 	extern const ChunkHandlerTable _object_chunk_handlers;
 	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
-	extern const ChunkHandlerTable _randomizer_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
 		_gamelog_chunk_handlers,
 		_map_chunk_handlers,
-		_misc_chunk_handlers,
-		_cheat_chunk_handlers,
 		_setting_chunk_handlers,
 		_veh_chunk_handlers,
 		_waypoint_chunk_handlers,
@@ -428,7 +438,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_linkgraph_chunk_handlers,
 		_object_chunk_handlers,
 		_persistent_storage_chunk_handlers,
-		_randomizer_chunk_handlers,
 	};
 
 	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;

@@ -260,7 +260,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     cargo_name: unreachable1,
     disaster_sound: unreachable0,
     forbid_90_deg: unreachable0,
-    no_jetcrash: unreachable0,
     plane_crashes: unreachable0,
     plane_speed: unreachable0,
     recession: unreachable0,
@@ -970,7 +969,6 @@ pub(crate) const FACES: crate::company_manager_face::Services =
 
 /// `crate::town::AuthorityServices` with every callback unreachable.
 pub(crate) const TOWN_AUTHORITY: crate::town::AuthorityServices = crate::town::AuthorityServices {
-    bulldozer: unreachable0,
     town_index: unreachable1,
 };
 
@@ -1903,7 +1901,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     facilities: unreachable1,
     is_station: unreachable1,
     town_statue: unreachable1,
-    rating_cheat: unreachable0,
     packet_available: unreachable0,
     rating_redraw: unreachable2,
     delete_station: unreachable1,

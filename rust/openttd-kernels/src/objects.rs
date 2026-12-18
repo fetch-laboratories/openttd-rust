@@ -447,10 +447,6 @@ impl<'a> Ctx<'a> {
     fn current_company(self) -> CompanyID {
         CompanyID::from_base((self.shared.current_company)())
     }
-    /// `_cheats.magic_bulldozer.value`.
-    fn magic_bulldozer(self) -> bool {
-        (self.authority().bulldozer)()
-    }
     /// `Company::Get(index)`.
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
         crate::company::CompanyRef::get(self.company().identity, index)
@@ -1571,7 +1567,9 @@ fn clear_tile_object(
             // No further limitations for the editor.
         } else if map.owner(tile) == Owner::OWNER_NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!
-            if !c.magic_bulldozer() && load((s.flags)(spec)).test(ObjectFlag::CannotRemove) {
+            if !crate::cheat::magic_bulldozer()
+                && load((s.flags)(spec)).test(ObjectFlag::CannotRemove)
+            {
                 return cost.error(StringID::INVALID_STRING_ID);
             }
         } else {
@@ -1583,7 +1581,7 @@ fn clear_tile_object(
                 && !load((s.flags)(spec)).test(ObjectFlag::Autoremove)
             {
                 // In the game editor or with cheats we can remove, otherwise we can't.
-                if !c.magic_bulldozer() {
+                if !crate::cheat::magic_bulldozer() {
                     if r#type == ObjectType::OBJECT_HQ {
                         return cost.error(STR_ERROR_COMPANY_HEADQUARTERS_IN);
                     }

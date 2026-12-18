@@ -116,6 +116,20 @@ impl TestCodec {
         })
     }
 
+    /// `SlLoadCheckChunk` of `handler` over `bytes` with `services`.
+    pub(super) fn load_check_with(
+        services: &OpenTTDSaveLoadServices,
+        handler: &'static dyn RustChunkHandler,
+        bytes: &[u8],
+    ) -> Loaded {
+        Self::read_with(
+            services,
+            SaveLoadAction::SLA_LOAD_CHECK,
+            bytes,
+            |services| chunks::load_check_chunk(services, Registered::Rust(handler)),
+        )
+    }
+
     /// Run `f` reading `bytes` from memory with `action`.
     pub(super) fn read(
         &self,
@@ -164,10 +178,18 @@ impl TestCodec {
 
     /// `SlSaveChunk` of `handler`: its status and the bytes written, from the chunk's ID.
     pub(super) fn save(&self, handler: &'static dyn RustChunkHandler) -> (Status, Vec<u8>) {
+        Self::save_with(&self.services(), handler)
+    }
+
+    /// `SlSaveChunk` of `handler` with `services`: its status and the bytes written, from the
+    /// chunk's ID.
+    pub(super) fn save_with(
+        services: &OpenTTDSaveLoadServices,
+        handler: &'static dyn RustChunkHandler,
+    ) -> (Status, Vec<u8>) {
         dumper_open();
         shared(|s| s.action = SaveLoadAction::SLA_SAVE.0);
-        let services = self.services();
-        let status = chunks::save_chunk(&services, Registered::Rust(handler));
+        let status = chunks::save_chunk(services, Registered::Rust(handler));
         let size = dumper_size();
         let bytes = codec(|c| {
             c.blocks
@@ -215,6 +237,7 @@ pub(super) fn array(chunk_type: u8, header: Option<&[u8]>, rows: &[&[u8]]) -> Ve
 }
 
 /// File types of table header entries.
+pub(super) const FILE_I8: u8 = 1;
 pub(super) const FILE_U8: u8 = 2;
 pub(super) const FILE_I16: u8 = 3;
 pub(super) const FILE_U16: u8 = 4;
@@ -226,3 +249,18 @@ pub(super) const FILE_STRUCT: u8 = 0x0B | 0x10;
 pub(super) const CH_RIFF: u8 = 0;
 pub(super) const CH_ARRAY: u8 = 1;
 pub(super) const CH_TABLE: u8 = 3;
+pub(super) const CH_SPARSE_TABLE: u8 = 4;
+
+/// A `CH_RIFF` chunk after its ID holding `data`, then one byte past the chunk.
+pub(super) fn riff(data: &[u8]) -> Vec<u8> {
+    let length = data.len();
+    let mut bytes = vec![
+        CH_RIFF,
+        (length >> 16) as u8,
+        (length >> 8) as u8,
+        length as u8,
+    ];
+    bytes.extend_from_slice(data);
+    bytes.push(0xFF);
+    bytes
+}

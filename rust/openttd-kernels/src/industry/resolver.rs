@@ -2076,10 +2076,7 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         // `TownScope::new` reads the town's owner and index through the house table.
-        let authority = Box::leak(Box::new(crate::town::AuthorityServices {
-            town_index,
-            ..crate::test_tables::TOWN_AUTHORITY
-        }));
+        let authority = Box::leak(Box::new(crate::town::AuthorityServices { town_index }));
         let houses = Box::leak(Box::new(crate::town::house::HouseServices {
             authority,
             ..crate::test_tables::HOUSES

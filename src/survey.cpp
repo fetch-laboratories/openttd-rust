@@ -241,7 +241,7 @@ void SurveyOpenTTD(nlohmann::json &survey)
  */
 void SurveyGameSession(nlohmann::json &survey)
 {
-	survey["id"] = _game_session_stats.savegame_id;
+	survey["id"] = GetSavegameId();
 	survey["seconds"] = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _game_session_stats.start_time).count();
 	if (_game_session_stats.savegame_size.has_value()) {
 		survey["savegame_size"] = _game_session_stats.savegame_size.value();

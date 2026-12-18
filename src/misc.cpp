@@ -83,7 +83,7 @@ std::string GenerateUid(std::string_view subject)
  */
 void GenerateSavegameId()
 {
-	_game_session_stats.savegame_id = GenerateUid("OpenTTD Savegame ID");
+	SetSavegameId(GenerateUid("OpenTTD Savegame ID"));
 }
 
 void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settings)

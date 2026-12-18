@@ -505,11 +505,17 @@ pub struct ClockState {
 static CLOCK: GameState<std::mem::MaybeUninit<ClockState>> =
     GameState::new(std::mem::MaybeUninit::zeroed());
 
-/// The storage C++ placement-constructs and binds its aliases to.
+/// The storage C++ placement-constructs and binds its aliases to, whose members the save
+/// descriptors address in place.
+pub(crate) fn clock_storage() -> *mut ClockState {
+    CLOCK.get().cast()
+}
+
+/// [`clock_storage`].
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_clock_storage() -> *mut ClockState {
-    CLOCK.get().cast()
+    clock_storage()
 }
 
 /// One member of [`ClockState`]: a place in the storage, loaded and stored field by field.

@@ -2,7 +2,7 @@
 //! Shared settings records from `settings_type.h`.
 //! Canonical native allocations survive settings assignment. Raw field accesses are serialized by
 //! the game-state mutex and end before callbacks; values are reloaded at each source observation.
-//! Each `SettingAddresses` address names that canonical setting or cheat for the process.
+//! Each `SettingAddresses` address names that canonical setting for the process.
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::linkgraph_type::DistributionType;
 /// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
@@ -29,8 +29,7 @@ crate::abi::shared_records! {
         pub build_object_per_64k_frames: u32,
         pub build_object_frame_burst: u16,
     }
-    /// Process-lifetime addresses of canonical settings and the cheats Rust reads, shared by
-    /// simulation owners.
+    /// Process-lifetime addresses of canonical settings, shared by simulation owners.
     "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
         pub ai_developer_tools: *const bool,
         pub ai_disable_veh_aircraft: *const bool,
@@ -48,7 +47,6 @@ crate::abi::shared_records! {
         pub commands_per_frame_server: *const u16,
         pub competitors_interval: *const u16,
         pub construction_cost: *const u8,
-        pub crossing_tunnels: *const bool,
         pub custom_industry_number: *const u16,
         pub custom_sea_level: *const u8,
         pub custom_terrain_type: *const u8,
@@ -371,11 +369,6 @@ impl SettingAddresses {
     pub(crate) fn max_bridge_height(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.max_bridge_height.read() }
-    }
-    /// `_cheats.crossing_tunnels.value`; one field-sized load.
-    pub(crate) fn crossing_tunnels(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.crossing_tunnels.read() }
     }
     /// `_settings_game.construction.max_bridge_length`; one field-sized load.
     pub(crate) fn max_bridge_length(&self) -> u16 {
@@ -741,7 +734,6 @@ impl SettingAddresses {
         commands_per_frame_server: std::ptr::null(),
         competitors_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
-        crossing_tunnels: std::ptr::null(),
         custom_industry_number: std::ptr::null(),
         custom_sea_level: std::ptr::null(),
         custom_terrain_type: std::ptr::null(),
