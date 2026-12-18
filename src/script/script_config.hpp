@@ -172,7 +172,11 @@ T *ScriptConfigView(OpenTTDScriptConfig *record)
 	static_assert(std::is_base_of_v<OpenTTDScriptConfig, T> && std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>);
 	static_assert(sizeof(T) == sizeof(OpenTTDScriptConfig) && alignof(T) == alignof(OpenTTDScriptConfig));
 	if (record == nullptr) return nullptr;
+	/* The one call of std::memmove that safeguards.h, included before this header by some files, would refuse. */
+#pragma push_macro("memmove")
+#undef memmove
 	return std::launder(static_cast<T *>(std::memmove(record, record, sizeof(T))));
+#pragma pop_macro("memmove")
 }
 
 #endif /* SCRIPT_CONFIG_HPP */
