@@ -33,7 +33,7 @@ fn fix_old_map_array(ls: State, w: &World<'_>) {
 }
 
 /// `FixTTDMapArray`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "FixTTDMapArray's uint8_t m4 takes Random()"
 )]
@@ -211,10 +211,6 @@ fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
 }
 
 /// `FixTTOMapArray`'s body for one tile: false at a type TTO does not have.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "FixTTOMapArray's uint8_t m3 takes the house's int m2 expression"
-)]
 fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
     let m = &w.types;
     let byte = World::byte;
@@ -305,7 +301,7 @@ fn clear_old_map3(w: &World<'_>, t: TileIndex) {
 }
 
 /// `ReadTTDPatchFlags`.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "ReadTTDPatchFlags' uint _bump_assert_value takes the int expression"
 )]
@@ -452,7 +448,7 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
 ///
 /// # Safety
 /// `ls` is the live state of the running load.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_read_ttdpatch_flags(ls: *mut LoadgameState) {
     read_ttdpatch_flags(State(ls));
@@ -462,7 +458,7 @@ pub unsafe extern "C" fn openttd_rust_oldloader_read_ttdpatch_flags(ls: *mut Loa
 ///
 /// # Safety
 /// `ls` is the live state of the running load.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_fix_ttd_map_array(ls: *mut LoadgameState) {
     fix_ttd_map_array(State(ls));
@@ -472,14 +468,14 @@ pub unsafe extern "C" fn openttd_rust_oldloader_fix_ttd_map_array(ls: *mut Loadg
 ///
 /// # Safety
 /// `ls` is the live state of the running load.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_fix_tto_map_array(ls: *mut LoadgameState) -> u8 {
     u8::from(fix_tto_map_array(State(ls)))
 }
 
 /// `LoadOldMapPart1`, the `main_chunk` procedure.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_oldloader_load_old_map_part1(
     ls: *mut LoadgameState,
@@ -489,7 +485,7 @@ pub extern "C" fn openttd_rust_oldloader_load_old_map_part1(
 }
 
 /// `LoadOldMapPart2`, the `main_chunk` procedure.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
     ls: *mut LoadgameState,

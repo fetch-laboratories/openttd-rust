@@ -208,7 +208,7 @@ unsafe extern "C" {
 const SEEK_SET: c_int = 0;
 
 /// `fread(buffer, 1, length, file)`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a C runtime call on the native facade's open file"
 )]
@@ -219,7 +219,7 @@ fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
 }
 
 /// `ftell(file)`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a C runtime call on the native facade's open file"
 )]
@@ -229,7 +229,7 @@ fn tell_file(file: *mut c_void) -> c_long {
 }
 
 /// `fseek(file, offset, SEEK_SET)`, through `_fseeki64` where `stdafx.h` redefines it.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a C runtime call on the native facade's open file"
 )]
@@ -247,7 +247,7 @@ fn seek_file(file: *mut c_void, offset: c_long) -> c_int {
 #[derive(Clone, Copy)]
 pub(crate) struct State(pub(crate) *mut LoadgameState);
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "field-sized loads and stores of the state native procedures share"
 )]
@@ -340,7 +340,7 @@ impl State {
 
     /// `ReadByteFromFile`: reads a byte from a file (do not call yourself, use
     /// [`read_byte`]).
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
@@ -363,9 +363,7 @@ impl State {
                     return Err(Threw);
                 }
 
-                {
-                    (*ls).buffer_count = count as u32;
-                }
+                (*ls).buffer_count = count as u32;
                 (*ls).buffer_cur = 0;
             }
 
@@ -376,7 +374,7 @@ impl State {
     }
 
     /// `ReadByte`: reads a byte from the buffer and decompress if needed.
-    #[allow(
+    #[expect(
         clippy::cast_sign_loss,
         reason = "the uint chunk_size takes ReadByte's int expressions"
     )]
@@ -430,7 +428,7 @@ fn read_uint32(ls: State) -> Result<u32, Threw> {
 }
 
 /// One `OCL_SIMPLE` value read from the file, by its file type.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "the (intN_t) casts of LoadChunk, then the uint64_t res"
@@ -448,8 +446,8 @@ fn read_value(ls: State, kind: OldChunkType) -> Result<u64, Threw> {
 }
 
 /// Write the data: `res` stored at `ptr` by the variable type.
-#[allow(unsafe_code, reason = "a store through the table's member address")]
-#[allow(
+#[expect(unsafe_code, reason = "a store through the table's member address")]
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "the narrowing stores of GB(res, 0, N) and res in LoadChunk"
@@ -473,11 +471,11 @@ fn write_value(ptr: *mut u8, kind: OldChunkType, res: u64) {
 }
 
 /// `LoadChunk`: loads a chunk from the old savegame.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "LoadChunk passes the uint i as the procedure's int num"
 )]
-#[allow(unsafe_code, reason = "reads of a native OldChunks table")]
+#[expect(unsafe_code, reason = "reads of a native OldChunks table")]
 pub(crate) fn load_chunk(
     ls: State,
     base: *mut c_void,
@@ -574,7 +572,7 @@ pub(crate) fn load_chunk(
 
 /// `VerifyOldNameChecksum`: verifies the title has a valid checksum. `title` holds the
 /// title and checksum; `len` is the length of the title to read/checksum.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "VerifyOldNameChecksum's uint16_t sum and sum2 take the promoted char"
 )]
@@ -582,9 +580,7 @@ fn verify_old_name_checksum(title: &[c_char], len: usize) -> bool {
     let mut sum: u16 = 0;
     for &c in &title[..len - HEADER_CHECKSUM_SIZE] {
         // `sum += title[i]` adds the promoted `char`, which sign-extends where it is signed.
-        {
-            sum = (i32::from(sum) + i32::from(c)) as u16;
-        }
+        sum = (i32::from(sum) + i32::from(c)) as u16;
         sum = sum.rotate_left(1);
     }
 
@@ -615,7 +611,7 @@ fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
 }
 
 /// `DetermineOldSavegameTypeAndName`.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "pos plus the int header sizes in DetermineOldSavegameTypeAndName"
 )]
@@ -714,7 +710,7 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
 /// # Safety
 /// `file` is null or an open `FILE *` and `name` holds `name_length` bytes; the call holds
 /// the game-state mutex.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_load(
     services: &OldLoaderServices,
@@ -731,7 +727,7 @@ pub unsafe extern "C" fn openttd_rust_oldloader_load(
 ///
 /// # Safety
 /// `file` is an open `FILE *`; `sink` takes `target` and the bytes during the call.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
     file: *mut c_void,
@@ -746,7 +742,7 @@ pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
 ///
 /// # Safety
 /// `ls` is the live state of the running load and `byte` is writable.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
     ls: *mut LoadgameState,
@@ -768,7 +764,7 @@ pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
 /// # Safety
 /// `ls` is the live state of the running load, `chunks` a table that ends with `OC_END`,
 /// and `base` the record its member offsets address, or null.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_load_chunk(
     ls: *mut LoadgameState,
