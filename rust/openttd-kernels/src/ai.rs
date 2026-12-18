@@ -163,11 +163,9 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
     // SAFETY: As above.
     unsafe { (*config).anchor_unchangeable_settings() };
 
-    // SAFETY: The module's contract; field-sized writes and reads.
-    unsafe {
-        (*slot(company)).info = info;
-        native_assert!((*slot(company)).instance.is_null());
-    }
+    // SAFETY: The module's contract; a field-sized write.
+    unsafe { (*slot(company)).info = info };
+    native_assert!(instance(company).is_null());
     let host = (l.ai_new)(unwind);
     if host.is_null() {
         return Err(Raised);
@@ -388,6 +386,7 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
 
     // SAFETY: As above.
     unsafe { (*core).frame_counter = 0 };
+    // SAFETY: As above.
     if unsafe { (*core).scanner_info.is_null() } {
         let sc = services().scanner();
         (sc.tar_scan)(TarScannerModes::from_element(TarScannerMode::AI));

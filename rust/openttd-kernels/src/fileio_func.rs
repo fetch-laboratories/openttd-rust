@@ -12,7 +12,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TarScannerMode(u8);
 crate::enum_type::impl_underlying!(TarScannerMode, u8; to_underlying);
-#[allow(non_upper_case_globals, reason = "the original's enumerator names")]
+#[expect(non_upper_case_globals, reason = "the original's enumerator names")]
 impl TarScannerMode {
     /// Scan for AIs and its libraries.
     pub const AI: Self = Self(2);

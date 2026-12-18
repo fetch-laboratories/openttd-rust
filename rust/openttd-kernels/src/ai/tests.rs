@@ -210,12 +210,12 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
         (true, true, false),
         (true, false, true),
     ] {
-        // SAFETY: Serialized by the fixture; the test's live host.
-        unsafe {
-            (*CORE.get()).frame_counter = 0x1FF;
-            (*host).is_started = started;
-            (*host).is_dead = dead;
-        }
+        // SAFETY: Serialized by the fixture.
+        unsafe { (*CORE.get()).frame_counter = 0x1FF };
+        // SAFETY: The test's live host.
+        unsafe { (*host).is_started = started };
+        // SAFETY: As above.
+        unsafe { (*host).is_dead = dead };
         assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
         let expected: &[&str] = if collects {
             &["game_loop", "collect_garbage"]
@@ -364,6 +364,7 @@ fn events_are_queued_after_the_guards() {
     let hosts = [company(0, true), company(1, true), company(2, true)];
     company(3, false);
     let event = crate::script_event_types::ScriptEvent::company_new(CompanyID::from_base(9));
+    // SAFETY: The test hosts are live until the fixture drops.
     let pop = |host| unsafe { crate::script_host::openttd_rust_script_event_pop(host) };
 
     NETWORKING.set(true);

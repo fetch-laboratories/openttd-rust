@@ -129,6 +129,7 @@ pub(crate) fn initialize(unwind: *mut ScriptUnwind) -> Unwound {
     // SAFETY: The module's contract; field-sized reads and writes, each before its leaf.
     unsafe { (*core).frame_counter = 0 };
 
+    // SAFETY: As above.
     if unsafe { (*core).scanner_info.is_null() } {
         let sc = services().scanner();
         (sc.tar_scan)(TarScannerModes::from_element(TarScannerMode::Game));
