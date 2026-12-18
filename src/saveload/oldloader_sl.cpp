@@ -44,65 +44,6 @@
 
 #include "../safeguards.h"
 
-static bool _read_ttdpatch_flags;    ///< Have we (tried to) read TTDPatch extra flags?
-static uint16_t _old_extra_chunk_nums; ///< Number of extra TTDPatch chunks
-
-void FixOldMapArray()
-{
-	/* TTO/TTD/TTDP savegames could have buoys at tile 0
-	 * (without assigned station struct) */
-	MakeSea(0);
-}
-
-static void FixTTDMapArray()
-{
-	for (auto tile : Map::Iterate()) {
-		switch (GetTileType(tile)) {
-			case MP_STATION:
-				tile.m4() = 0; // We do not understand this TTDP station mapping (yet)
-				switch (tile.m5()) {
-					/* We have drive through stops at a totally different place */
-					case 0x53: case 0x54: tile.m5() += 170 - 0x53; break; // Bus drive through
-					case 0x57: case 0x58: tile.m5() += 168 - 0x57; break; // Truck drive through
-					case 0x55: case 0x56: tile.m5() += 170 - 0x55; break; // Bus tram stop
-					case 0x59: case 0x5A: tile.m5() += 168 - 0x59; break; // Truck tram stop
-					default: break;
-				}
-				break;
-
-			case MP_RAILWAY:
-				/* We save presignals different from TTDPatch, convert them */
-				if (GB(tile.m5(), 6, 2) == 1) { // RailTileType::Signals
-					/* This byte is always zero in TTD for this type of tile */
-					if (tile.m4()) { // Convert the presignals to our own format
-						tile.m4() = (tile.m4() >> 1) & 7;
-					}
-				}
-				/* TTDPatch stores PBS things in L6 and all elsewhere; so we'll just
-				 * clear it for ourselves and let OTTD's rebuild PBS itself */
-				tile.m4() &= 0xF; // Only keep the lower four bits; upper four is PBS
-				break;
-
-			case MP_WATER:
-				/* if water class == 3, make river there */
-				if (GB(tile.m3(), 0, 2) == 3) {
-					SetTileType(tile, MP_WATER);
-					SetTileOwner(tile, OWNER_WATER);
-					tile.m2() = 0;
-					tile.m3() = 2; // WaterClass::River
-					tile.m4() = Random();
-					tile.m5() = 0;
-				}
-				break;
-
-			default:
-				break;
-		}
-	}
-
-	FixOldMapArray();
-}
-
 static void FixTTDDepots()
 {
 	for (const Depot *d : Depot::Iterate(252)) {
@@ -213,134 +154,6 @@ void FixOldVehicles(LoadgameState &ls)
 
 		/* Shared orders are fixed in AfterLoadVehicles now */
 	}
-}
-
-static bool FixTTOMapArray()
-{
-	for (auto tile : Map::Iterate()) {
-		TileType tt = GetTileType(tile);
-		if (tt == 11) {
-			/* TTO has a different way of storing monorail.
-			 * Instead of using bits in m3 it uses a different tile type. */
-			tile.m3() = 1; // rail type = monorail (in TTD)
-			SetTileType(tile, MP_RAILWAY);
-			tile.m2() = 1; // set monorail ground to RailGroundType::Grass
-			tt = MP_RAILWAY;
-		}
-
-		switch (tt) {
-			case MP_CLEAR:
-				break;
-
-			case MP_RAILWAY:
-				switch (GB(tile.m5(), 6, 2)) {
-					case 0: // RailTileType::Normal
-						break;
-					case 1: // RailTileType::Signals
-						tile.m4() = (~tile.m5() & 1) << 2;        // signal variant (present only in OTTD)
-						SB(tile.m2(), 6, 2, GB(tile.m5(), 3, 2)); // signal status
-						tile.m3() |= 0xC0;                       // both signals are present
-						tile.m5() = HasBit(tile.m5(), 5) ? 2 : 1; // track direction (only X or Y)
-						tile.m5() |= 0x40;                       // RailTileType::Signals
-						break;
-					case 3: // RailTileType::Depot
-						tile.m2() = 0;
-						break;
-					default:
-						return false;
-				}
-				break;
-
-			case MP_ROAD: // road (depot) or level crossing
-				switch (GB(tile.m5(), 4, 4)) {
-					case 0: // RoadTileType::Normal
-						if (tile.m2() == 4) tile.m2() = 5; // 'small trees' -> Roadside::Trees
-						break;
-					case 1: // RoadTileType::Crossing (there aren't monorail crossings in TTO)
-						tile.m3() = tile.m1(); // set owner of road = owner of rail
-						break;
-					case 2: // RoadTileType::Depot
-						break;
-					default:
-						return false;
-				}
-				break;
-
-			case MP_HOUSE:
-				tile.m3() = tile.m2() & 0xC0;    // construction stage
-				tile.m2() &= 0x3F;               // building type
-				if (tile.m2() >= 5) tile.m2()++; // skip "large office block on snow"
-				break;
-
-			case MP_TREES:
-				tile.m3() = GB(tile.m5(), 3, 3); // type of trees
-				tile.m5() &= 0xC7;               // number of trees and growth status
-				break;
-
-			case MP_STATION:
-				tile.m3() = (tile.m5() >= 0x08 && tile.m5() <= 0x0F) ? 1 : 0; // monorail -> 1, others 0 (rail, road, airport, dock)
-				if (tile.m5() >= 8) tile.m5() -= 8; // shift for monorail
-				if (tile.m5() >= 0x42) tile.m5()++; // skip heliport
-				break;
-
-			case MP_WATER:
-				tile.m3() = tile.m2() = 0;
-				break;
-
-			case MP_VOID:
-				tile.m2() = tile.m3() = tile.m5() = 0;
-				break;
-
-			case MP_INDUSTRY:
-				tile.m3() = 0;
-				switch (tile.m5()) {
-					case 0x24: // farm silo
-						tile.m5() = 0x25;
-						break;
-					case 0x25: case 0x27: // farm
-					case 0x28: case 0x29: case 0x2A: case 0x2B: // factory
-						tile.m5()--;
-						break;
-					default:
-						if (tile.m5() >= 0x2C) tile.m5() += 3; // iron ore mine, steel mill or bank
-						break;
-				}
-				break;
-
-			case MP_TUNNELBRIDGE:
-				if (HasBit(tile.m5(), 7)) { // bridge
-					uint8_t m5 = tile.m5();
-					tile.m5() = m5 & 0xE1; // copy bits 7..5, 1
-					if (GB(m5, 1, 2) == 1) tile.m5() |= 0x02; // road bridge
-					if (GB(m5, 1, 2) == 3) tile.m2() |= 0xA0; // monorail bridge -> tubular, steel bridge
-					if (!HasBit(m5, 6)) { // bridge head
-						tile.m3() = (GB(m5, 1, 2) == 3) ? 1 : 0; // track subtype (1 for monorail, 0 for others)
-					} else { // middle bridge part
-						tile.m3() = HasBit(m5, 2) ? 0x10 : 0;  // track subtype on bridge
-						if (GB(m5, 3, 2) == 3) tile.m3() |= 1; // track subtype under bridge
-						if (GB(m5, 3, 2) == 1) tile.m5() |= 0x08; // set for road/water under (0 for rail/clear)
-					}
-				} else { // tunnel entrance/exit
-					tile.m2() = 0;
-					tile.m3() = HasBit(tile.m5(), 3); // monorail
-					tile.m5() &= HasBit(tile.m5(), 3) ? 0x03 : 0x07 ; // direction, transport type (== 0 for rail)
-				}
-				break;
-
-			case MP_OBJECT:
-				tile.m2() = 0;
-				tile.m3() = 0;
-				break;
-
-			default:
-				return false;
-
-		}
-	}
-
-	FixOldMapArray();
-
-	return true;
 }
 
 static Engine *_old_engines;
@@ -505,13 +318,6 @@ static uint32_t _old_town_index;
 static uint16_t _old_string_id;
 static uint16_t _old_string_id_2;
 
-static void ClearOldMap3(TileIndex t)
-{
-	Tile tile(t);
-	tile.m3() = 0;
-	tile.m4() = 0;
-}
-
 static Town *RemapTown(TileIndex fallback)
 {
 	/* In some cases depots, industries and stations could refer to a missing town. */
@@ -523,64 +329,6 @@ static Town *RemapTown(TileIndex fallback)
 		t = CalcClosestTownFromTile(fallback);
 	}
 	return t;
-}
-
-static void ReadTTDPatchFlags(LoadgameState &ls)
-{
-	if (_read_ttdpatch_flags) return;
-
-	_read_ttdpatch_flags = true;
-
-	/* Set default values */
-	ls.vehicle_multiplier = 1;
-	_ttdp_version = 0;
-	_old_extra_chunk_nums = 0;
-	_bump_assert_value = 0;
-
-	if (_savegame_type == SGT_TTO) {
-		ls.vehicle_names.resize(800);
-		return;
-	}
-
-	/* TTDPatch misuses old map3 (now m3/m4) for flags.. read them! */
-	ls.vehicle_multiplier = Tile(0).m3();
-	/* Somehow.... there was an error in some savegames, so 0 becomes 1
-	 * and 1 becomes 2. The rest of the values are okay */
-	if (ls.vehicle_multiplier < 2) ls.vehicle_multiplier++;
-
-	ls.vehicle_names.resize(ls.vehicle_multiplier * 850);
-
-	/* TTDPatch increases the Vehicle-part in the middle of the game,
-	 * so if the multiplier is anything else but 1, the assert fails..
-	 * bump the assert value so it doesn't!
-	 * (1 multiplier == 850 vehicles
-	 * 1 vehicle   == 128 bytes */
-	_bump_assert_value = (ls.vehicle_multiplier - 1) * 850 * 128;
-
-	/* The first 17 bytes are used by TTDP1, which translates to the first 9 m3s and first 8 m4s. */
-	for (TileIndex i{}; i <= 8; i++) { // check tile 0, too
-		Tile tile(i);
-		if (tile.m3() != 0 || (i != 8 && tile.m4() != 0)) _savegame_type = SGT_TTDP1;
-	}
-
-	/* Check if we have a modern TTDPatch savegame (has extra data all around) */
-	Tile ttdp2_header_first(Map::Size() - 3);
-	Tile ttdp2_header_second(Map::Size() - 2);
-	if (ttdp2_header_first.m3() == 'T' && ttdp2_header_first.m4() == 'T' &&
-		ttdp2_header_second.m3() == 'D' && ttdp2_header_second.m4() == 'p') {
-		_savegame_type = SGT_TTDP2;
-	}
-
-	Tile extra_chunk_tile = Tile(_savegame_type == SGT_TTDP2 ? Map::Size() - 1 : 1);
-	_old_extra_chunk_nums = extra_chunk_tile.m3() | extra_chunk_tile.m4() << 8;
-
-	/* Clean the misused places */
-	for (TileIndex i{}; i < 9; i++) ClearOldMap3(i);
-	for (TileIndex i = TileXY(0, Map::MaxY()); i < Map::Size(); i++) ClearOldMap3(i);
-
-	if (_savegame_type == SGT_TTDP2) Debug(oldloader, 2, "Found TTDPatch game");
-
-	Debug(oldloader, 3, "Vehicle-multiplier is set to {} ({} vehicles)", ls.vehicle_multiplier, ls.vehicle_multiplier * 850);
 }
 
 static std::array<Town::SuppliedHistory, 2> _old_pass_supplied{};
@@ -1082,9 +830,9 @@ static uint16_t _old_next_ptr;
 static typename VehicleID::BaseType _current_vehicle_id;
 
 static const OldChunks vehicle_train_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->track; }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->force_proceed; }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->crash_anim_pos; }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->track; }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->force_proceed; }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->crash_anim_pos; }, nullptr },
 	OCL_NULL( 1 ), // railtype
 
 	OCL_NULL( 5 ), ///< Junk
@@ -1093,13 +841,13 @@ static const OldChunks vehicle_train_chunk[] = {
 };
 
 static const OldChunks vehicle_road_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::State(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::Frame(); }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::BlockedCounter(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::Overtaking(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::OvertakingCounter(); }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::CrashedCounter(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::ReverseCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::Frame(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::BlockedCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::Overtaking(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::OvertakingCounter(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::CrashedCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::ReverseCounter(); }, nullptr },
 
 	OCL_NULL( 1 ), ///< Junk
 
@@ -1107,7 +855,7 @@ static const OldChunks vehicle_road_chunk[] = {
 };
 
 static const OldChunks vehicle_ship_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &ShipStateScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &ShipStateScope::State(); }, nullptr },
 
 	OCL_NULL( 9 ), ///< Junk
 
@@ -1126,8 +874,8 @@ static const OldChunks vehicle_air_chunk[] = {
 };
 
 static const OldChunks vehicle_effect_chunk[] = {
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &EffectVehicleAnimationScope::State(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &EffectVehicleAnimationScope::Substate(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &EffectVehicleAnimationScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &EffectVehicleAnimationScope::Substate(); }, nullptr },
 
 	OCL_NULL( 7 ), // Junk
 
@@ -1293,7 +1041,7 @@ static const OldChunks vehicle_chunk[] = {
 bool LoadOldVehicle(LoadgameState &ls, int num)
 {
 	/* Read the TTDPatch flags, because we need some info from it */
-	ReadTTDPatchFlags(ls);
+	openttd_rust_oldloader_read_ttdpatch_flags(&ls);
 
 	for (uint i = 0; i < ls.vehicle_multiplier; i++) {
 		_current_vehicle_id = num * ls.vehicle_multiplier + i;
@@ -1557,55 +1305,13 @@ static bool LoadOldGameDifficulty(LoadgameState &ls, int)
 	return ret;
 }
 
-
-static bool LoadOldMapPart1(LoadgameState &ls, int)
-{
-	if (_savegame_type == SGT_TTO) {
-		Map::Allocate(OLD_MAP_SIZE, OLD_MAP_SIZE);
-	}
-
-	for (auto t : Map::Iterate()) {
-		t.m1() = ReadByte(ls);
-	}
-	for (auto t : Map::Iterate()) {
-		t.m2() = ReadByte(ls);
-	}
-
-	if (_savegame_type != SGT_TTO) {
-		/* old map3 is split into to m3 and m4 */
-		for (auto t : Map::Iterate()) {
-			t.m3() = ReadByte(ls);
-			t.m4() = ReadByte(ls);
-		}
-		auto range = Map::Iterate();
-		for (auto it = range.begin(); it != range.end(); /* nothing. */) {
-			uint8_t b = ReadByte(ls);
-			for (int i = 0; i < 8; i += 2, ++it) (*it).m6() = GB(b, i, 2);
-		}
-	}
-
-	return true;
-}
-
-static bool LoadOldMapPart2(LoadgameState &ls, int)
-{
-	for (auto t : Map::Iterate()) {
-		t.type() = ReadByte(ls);
-	}
-	for (auto t : Map::Iterate()) {
-		t.m5() = ReadByte(ls);
-	}
-
-	return true;
-}
-
 static bool LoadTTDPatchExtraChunks(LoadgameState &ls, int)
 {
-	ReadTTDPatchFlags(ls);
+	openttd_rust_oldloader_read_ttdpatch_flags(&ls);
 
-	Debug(oldloader, 2, "Found {} extra chunk(s)", _old_extra_chunk_nums);
+	Debug(oldloader, 2, "Found {} extra chunk(s)", ls.old_extra_chunk_nums);
 
-	for (int i = 0; i != _old_extra_chunk_nums; i++) {
+	for (int i = 0; i != ls.old_extra_chunk_nums; i++) {
 		uint16_t id = ReadUint16(ls);
 		uint32_t len = ReadUint32(ls);
 
@@ -1712,7 +1418,7 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTD, 0x4CBA ),
 	OCL_ASSERT( OC_TTO, 0x3BA6 ),
 
-	OCL_CHUNK( 1, LoadOldMapPart1 ),
+	OCL_RUST_CHUNK( 1, openttd_rust_oldloader_load_old_map_part1 ),
 
 	OCL_ASSERT( OC_TTD, 0x48CBA ),
 	OCL_ASSERT( OC_TTO, 0x23BA6 ),
@@ -1816,7 +1522,7 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTD, 0x77179 ),
 	OCL_ASSERT( OC_TTO, 0x4971D ),
 
-	OCL_CHUNK( 1, LoadOldMapPart2 ),
+	OCL_RUST_CHUNK( 1, openttd_rust_oldloader_load_old_map_part2 ),
 
 	OCL_ASSERT( OC_TTD, 0x97179 ),
 	OCL_ASSERT( OC_TTO, 0x6971D ),
@@ -1831,8 +1537,6 @@ bool LoadTTDMain(LoadgameState &ls)
 {
 	Debug(oldloader, 3, "Reading main chunk...");
 
-	_read_ttdpatch_flags = false;
-
 	/* Load the biggest chunk */
 	if (!LoadChunk(ls, nullptr, main_chunk)) {
 		Debug(oldloader, 0, "Loading failed");
@@ -1841,7 +1545,7 @@ bool LoadTTDMain(LoadgameState &ls)
 
 	Debug(oldloader, 3, "Done, converting game data...");
 
-	FixTTDMapArray();
+	openttd_rust_oldloader_fix_ttd_map_array(&ls);
 	FixTTDDepots();
 
 	/* Fix some general stuff */
@@ -1864,7 +1568,6 @@ bool LoadTTOMain(LoadgameState &ls)
 {
 	Debug(oldloader, 3, "Reading main chunk...");
 
-	_read_ttdpatch_flags = false;
 	/* The original raw prototypes have no native resources. Rust owners require
 	 * construction and one destruction path on success and every failed load. */
 	std::array<Engine, 103> engines;
@@ -1882,7 +1585,7 @@ bool LoadTTOMain(LoadgameState &ls)
 	_settings_game.game_creation.landscape = LandscapeType::Temperate;
 	_trees_tick_ctr = 0xFF;
 
-	if (!FixTTOMapArray() || !FixTTOEngines()) {
+	if (openttd_rust_oldloader_fix_tto_map_array(&ls) == 0 || !FixTTOEngines()) {
 		Debug(oldloader, 0, "Conversion failed");
 		return false;
 	}

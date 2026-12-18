@@ -74,9 +74,7 @@ struct OpenTTDSessionServices {
 	void (*publish_settings)() noexcept OPENTTD_SERVICE_DEFAULT(publish_settings);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*remote_messages)() noexcept OPENTTD_SERVICE_DEFAULT(remote_messages);
-	void (*reset_ai_config)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(reset_ai_config);
 	void (*reset_file_mode)() noexcept OPENTTD_SERVICE_DEFAULT(reset_file_mode);
-	void (*reset_game_config)() noexcept OPENTTD_SERVICE_DEFAULT(reset_game_config);
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);

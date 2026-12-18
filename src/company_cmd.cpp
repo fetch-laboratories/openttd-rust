@@ -22,7 +22,7 @@
 #include "network/network_admin.h"
 #include "ai/ai.hpp"
 #include "ai/ai_instance.hpp"
-#include "ai/ai_config.hpp"
+#include "rust/script_info_ffi.h"
 #include "company_manager_face.h"
 #include "window_func.h"
 #include "strings_func.h"
@@ -86,9 +86,10 @@ Company::Company(StringID name_1, bool is_ai)
 /** Destructor. */
 Company::~Company()
 {
-	if (CleaningPool()) return;
+	if (!CleaningPool()) CloseCompanyWindows(this->index);
 
-	CloseCompanyWindows(this->index);
+	/* Release the configuration of the company's running AI: after the window work, and before the AI instance is destroyed. */
+	openttd_rust_ai_config_release(this->index.base());
 }
 
 /**

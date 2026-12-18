@@ -181,12 +181,8 @@ pub struct Services {
     pub rail_gui: extern "C" fn(),
     /// `DebugSendRemoteMessages()`.
     pub remote_messages: extern "C" fn(),
-    /// `_settings_game.script_config.ai[c].reset()`.
-    pub reset_ai_config: extern "C" fn(u8),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
     pub reset_file_mode: extern "C" fn(),
-    /// `_settings_game.script_config.game.reset()`.
-    pub reset_game_config: extern "C" fn(),
     /// `_game_session_stats.start_time = std::chrono::steady_clock::now()` and
     /// `_game_session_stats.savegame_size = std::nullopt`.
     pub reset_session_stats: extern "C" fn(),
@@ -586,14 +582,16 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 pub(crate) fn make_newgame_settings_live(s: &Services) {
     let mut c = CompanyID::Begin;
     while c < MAX_COMPANIES {
-        (s.reset_ai_config)(c.base());
+        crate::ai_config::reset_game(c);
         c.increment();
     }
-    (s.reset_game_config)();
+    crate::game_config::reset_game();
 
     /* Copy newgame settings to active settings.
      * Also initialise old settings needed for savegame conversion. */
     (s.publish_settings)();
+    crate::ai_config::publish_newgame();
+    crate::game_config::publish_newgame();
     (s.publish_old_settings)();
 }
 /// [`make_newgame_settings_live`] for `MakeNewgameSettingsLive`.
@@ -1683,9 +1681,7 @@ crate::abi::layouts! {
         publish_settings,
         rail_gui,
         remote_messages,
-        reset_ai_config,
         reset_file_mode,
-        reset_game_config,
         reset_session_stats,
         road_gui,
         scripts_enabled,

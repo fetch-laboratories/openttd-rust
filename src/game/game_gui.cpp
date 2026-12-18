@@ -192,7 +192,7 @@ struct GSConfigWindow : public Window {
 				const auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->visible_settings);
 				for (auto it = first; it != last; ++it) {
 					const ScriptConfigItem &config_item = **it;
-					int current_value = this->gs_config->GetSetting(std::string{RustBytesView(config_item.name)});
+					int current_value = this->gs_config->GetSetting(RustBytesView(config_item.name));
 					bool editable = this->IsEditableItem(config_item);
 
 					if (ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::Boolean)) {
@@ -273,7 +273,7 @@ struct GSConfigWindow : public Window {
 				if (_current_text_dir == TD_RTL) x = r.Width() - 1 - x;
 
 				/* One of the arrows is clicked (or green/red rect in case of bool value) */
-				int old_val = this->gs_config->GetSetting(std::string{RustBytesView(config_item.name)});
+				int old_val = this->gs_config->GetSetting(RustBytesView(config_item.name));
 				if (!bool_item && IsInsideMM(x, 0, SETTING_BUTTON_WIDTH) && config_item.complete_labels) {
 					if (this->clicked_dropdown) {
 						/* unclick the dropdown */

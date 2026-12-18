@@ -8,5 +8,9 @@ class ReloadInfo extends AIInfo {
 	function GetAPIVersion() { return "15"; }
 	function GetDate() { return "2026-12-17"; }
 	function CreateInstance() { return "Discovery"; }
+	function GetSettings() {
+		AddSetting({name = "ingame", description = "Changes in game", min_value = 0, max_value = 100, default_value = 10, flags = CONFIG_INGAME});
+		AddSetting({name = "fixed", description = "Fixed in game", min_value = 0, max_value = 100, default_value = 20, flags = CONFIG_NONE});
+	}
 }
 RegisterAI(ReloadInfo());
