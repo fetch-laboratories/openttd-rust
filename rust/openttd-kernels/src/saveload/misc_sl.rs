@@ -421,13 +421,13 @@ static VIEW_SL_COMPAT: [SaveLoadCompat; 3] = [slc_var(b"x"), slc_var(b"y"), slc_
 
 /// `DATEChunkHandler::LoadCommon`, whose body `VIEWChunkHandler::Load` repeats, error message
 /// included: the one row of globals of `slt`, read through the description the compat
-/// header builds from `slct`.
+/// header builds from `compat`.
 fn load_common(
     services: &OpenTTDSaveLoadServices,
     slt: &[SaveLoad],
-    slct: &[SaveLoadCompat],
+    compat: &[SaveLoadCompat],
 ) -> Status {
-    let oslt = sl_compat_table_header(services, slt, slct)?;
+    let oslt = sl_compat_table_header(services, slt, compat)?;
 
     if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array(services)? == -1 {
         return Ok(());

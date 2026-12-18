@@ -31,7 +31,7 @@ crate::abi::shared_records! {
         /// Setup raw-material production in game.
         pub setup_prod: Cheat,
         /// Edit the maximum heightlevel; this is a cheat because of the fact that it needs to
-        /// reset NewGRF game state and doing so as a simple configuration breaks the
+        /// reset `NewGRF` game state and doing so as a simple configuration breaks the
         /// expectation of many.
         pub edit_max_hl: Cheat,
         /// Fix station ratings at 100%.

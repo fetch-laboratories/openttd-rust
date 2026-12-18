@@ -219,6 +219,7 @@ fn object_member(
         | SaveLoadType::SL_VECTOR
         | SaveLoadType::SL_STDSTR => {
             let ptr = descriptor::variable_address(object, sld);
+            let rust = matches!(member, Member::Rust(_));
 
             match sld.cmd() {
                 SaveLoadType::SL_VAR => save_load_conv(services, ptr, conv)?,
@@ -226,13 +227,9 @@ fn object_member(
                 SaveLoadType::SL_ARR => array(services, ptr, usize::from(sld.length()), conv)?,
                 SaveLoadType::SL_REFLIST => containers::ref_list(services, ptr, conv)?,
                 SaveLoadType::SL_REFVECTOR => containers::ref_vector(services, ptr, conv)?,
-                SaveLoadType::SL_VECTOR => {
-                    containers::vector(services, ptr, conv, matches!(member, Member::Rust(_)))?;
-                }
-                SaveLoadType::SL_STDSTR => match member {
-                    Member::Native(_) => std_string(services, ptr, sld.conv())?,
-                    Member::Rust(_) => rust_string(services, ptr.cast(), sld.conv())?,
-                },
+                SaveLoadType::SL_VECTOR => containers::vector(services, ptr, conv, rust)?,
+                SaveLoadType::SL_STDSTR if rust => rust_string(services, ptr.cast(), sld.conv())?,
+                SaveLoadType::SL_STDSTR => std_string(services, ptr, sld.conv())?,
                 _ => not_reached(services),
             }
         }
@@ -474,7 +471,7 @@ mod tests {
             &codec,
             &mut string,
             VarTypes(0),
-            &[&gamma(5)[..], b"ab"].concat(),
+            &[gamma(5).as_slice(), b"ab"].concat(),
         );
         assert_eq!(status, Err(SL_STATUS_CORRUPT));
         assert_eq!(string.len(), 5);
@@ -484,7 +481,7 @@ mod tests {
             &codec,
             &mut string,
             VarTypes(0),
-            &[&gamma(4)[..], b"a\x01b\xFF"].concat(),
+            &[gamma(4).as_slice(), b"a\x01b\xFF"].concat(),
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, b"a?b");
@@ -502,7 +499,7 @@ mod tests {
             &codec,
             &mut string,
             VarTypes::SLF_ALLOW_CONTROL,
-            &[&gamma(input.len())[..], input].concat(),
+            &[gamma(input.len()).as_slice(), input].concat(),
         );
         assert_eq!(status, Ok(()));
         assert_eq!(string, "\u{E000}777".as_bytes());
