@@ -311,6 +311,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 
 The four slots at merge 227 hold **#1194**'s third PR (#1264, in review), **#1227**'s first (#1265, in review), the tools batch **#1261** (#1262, in review) and **#725**'s first PR (YAPF with #971's shared loop, dispatched at 14:26Z on 2026-12-18).
 
+**#1271** (a node-list test of #1267 that fails on macOS arm64, the red of the platform cadence at merge 231) is root's own fix at the user's request, in review as #1272; it takes no slot.
+
 Planned, reviewed and waiting, with root's answers to their open questions on their issues. A phase-3 entry takes the slot its predecessor frees; a phase-2 entry fills a slot phase 3 has no ready entry for ([selection](planning.md#selection)):
 
 1. **#1192's fifth PR** (badges and the `newgrf_commons` helpers, 190 to 270 net lines), after #1265.
