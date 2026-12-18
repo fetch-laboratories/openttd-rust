@@ -11,7 +11,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::services::Services as Shared;
 
 /// `CF_END`, as an array length.
-const CF_END: usize = CanalFeature::CF_END.to_underlying() as usize;
+use crate::newgrf::NUM_CANAL_FEATURES as CF_END;
 
 crate::abi::shared_records! {
     fn abi_record;

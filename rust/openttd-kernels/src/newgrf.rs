@@ -280,7 +280,7 @@ impl std::ops::BitAnd for GrfSpecFeatures {
 pub const INVALID_GRFID: u32 = 0xFFFF_FFFF;
 
 /// `CF_END`, as an array length.
-const NUM_CANAL_FEATURES: usize = CanalFeature::CF_END.0 as usize;
+pub(crate) const NUM_CANAL_FEATURES: usize = CanalFeature::CF_END.0 as usize;
 /// `NUM_CARGO`, as an array length.
 const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
 /// `RAILTYPE_END`, as an array length.
@@ -1471,9 +1471,12 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
         }
     }
 
+    // Apply fallback prices for grf version < 8
     for i in 0..num_grfs {
         apply_fallback_prices(file(i));
     }
+
+    // Decide local/global scope of price base multipliers
     for i in 0..num_grfs {
         decide_price_scope(file(i));
     }
