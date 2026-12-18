@@ -463,8 +463,7 @@ pub struct Services {
         *mut crate::bridge::BridgeSpec,
         usize,
         usize,
-    )
-        -> *mut crate::newgrf_layout::PalSpriteID,
+    ) -> *mut crate::gfx_type::PalSpriteID,
     /// `BridgeSpec::sprite_table[piece].resize(size)`.
     pub bridge_spec_sprite_table_piece_resize:
         extern "C" fn(*mut crate::bridge::BridgeSpec, usize, usize),
@@ -547,10 +546,6 @@ pub struct Services {
     pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u8),
     /// Store `ObjectSpec::class_index` of a live spec.
     pub object_spec_set_class_index: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
-    /// `delete spec` of a `RoadStopSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub road_stop_spec_delete: extern "C" fn(*mut crate::station_cmd::RoadSpec),
-    /// `new RoadStopSpec()` for a `GRFFile` (`std::make_unique`).
-    pub road_stop_spec_new: extern "C" fn() -> *mut crate::station_cmd::RoadSpec,
     /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
     pub sound_entry_assign: extern "C" fn(
         *mut crate::sound_type::SoundEntry,
@@ -578,10 +573,6 @@ pub struct Services {
     pub sound_entry_set_volume: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
-    /// `delete spec` of a `StationSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub station_spec_delete: extern "C" fn(*mut crate::station_cmd::RailSpec),
-    /// `new StationSpec()` for a `GRFFile` (`std::make_unique`).
-    pub station_spec_new: extern "C" fn() -> *mut crate::station_cmd::RailSpec,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
     // Native library operations.
@@ -961,8 +952,6 @@ crate::abi::layouts! {
         object_spec_new,
         object_spec_set_callback_mask,
         object_spec_set_class_index,
-        road_stop_spec_delete,
-        road_stop_spec_new,
         sound_entry_assign,
         sound_entry_set_file,
         sound_entry_set_file_offset,
@@ -971,8 +960,6 @@ crate::abi::layouts! {
         sound_entry_set_source,
         sound_entry_set_volume,
         sprite_groups,
-        station_spec_delete,
-        station_spec_new,
         terrain_type,
         // Native library operations.
         kdtree_partition,
@@ -1226,8 +1213,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         object_spec_new: crate::test_tables::unreachable0,
         object_spec_set_callback_mask: crate::test_tables::unreachable2,
         object_spec_set_class_index: crate::test_tables::unreachable2,
-        road_stop_spec_delete: crate::test_tables::unreachable1,
-        road_stop_spec_new: crate::test_tables::unreachable0,
         sound_entry_assign: crate::test_tables::unreachable3,
         sound_entry_set_file: crate::test_tables::unreachable3,
         sound_entry_set_file_offset: crate::test_tables::unreachable3,
@@ -1236,8 +1221,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         sound_entry_set_source: crate::test_tables::unreachable3,
         sound_entry_set_volume: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
-        station_spec_delete: crate::test_tables::unreachable1,
-        station_spec_new: crate::test_tables::unreachable0,
         terrain_type: crate::test_tables::unreachable1,
         // Native library operations.
         kdtree_partition: crate::test_tables::unreachable2,

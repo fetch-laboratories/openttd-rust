@@ -1084,3 +1084,46 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
     // SAFETY: The module's contract: the wrapper is live for the call.
     unsafe { &*text }.list().cast_const()
 }
+
+/// `*spec = StationSpec()` for a fixture's own storage, which holds no spec yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_station_spec_default(
+    spec: *mut crate::newgrf_station::StationSpec,
+) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
+    unsafe { spec.write(crate::newgrf_station::StationSpec::DEFAULT) };
+}
+/// The destruction of a fixture's own `StationSpec`, which frees its vectors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_station_spec_drop(
+    spec: *mut crate::newgrf_station::StationSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
+/// `*spec = RoadStopSpec{}` for a fixture's own storage, which holds no spec yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_road_stop_spec_default(
+    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
+) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
+    unsafe { spec.write(crate::newgrf_roadstop::RoadStopSpec::DEFAULT) };
+}
+/// The destruction of a fixture's own `RoadStopSpec`, which frees its vectors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_road_stop_spec_drop(
+    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
+/// `grf_prop.SetSpriteGroup(cargo, group)` of a station or road-stop spec's props.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_grf_props_sprite(
+    props: *mut crate::engine::bindings::GrfProps,
+    cargo: u8,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+) {
+    crate::engine::bindings::GrfPropsRef(props)
+        .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
+}

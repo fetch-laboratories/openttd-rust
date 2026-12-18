@@ -20,6 +20,7 @@ extern std::vector<TileIndex> _animated_tiles;
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
 #include "house-spec-fixture.hpp"
+#include "station-spec-fixture.hpp"
 static std::vector<TileIndex> AnimationQueue()
 {
 #ifdef WITH_RUST
@@ -184,8 +185,8 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	FixtureGRFFile file; file.grf_version = 7; file.grfid = 0x385;
 	SpriteGroup::CanAllocateItem(); auto group = std::make_unique<AnimationGroup>();
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid;
-	if constexpr (std::is_base_of_v<CargoGRFFileProps, std::remove_cvref_t<decltype(spec->grf_prop)>>) {
-		spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT, group.get());
+	if constexpr (std::is_same_v<Spec, StationSpec> || std::is_same_v<Spec, RoadStopSpec>) {
+		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT, group.get());
 	} else {
 		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, group.get());
 	}
@@ -312,6 +313,8 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 			SetAnimationFrame(t, f); SetAnimatedTileState(t, flags);
 		}
 		group->observation = {};
+		/* The backup restores the spec's other members; the groups the probe bound are freed here. */
+		FixtureClearSpriteGroups(*spec);
 	}
 	if constexpr (std::is_same_v<Spec, AirportTileSpec>) {
 		auto *st = Station::GetByTile(tile);
@@ -386,18 +389,18 @@ static void AnimationBindingsProbe()
 	AnimationBindingProbe("house", tiles[0], h, HouseCallbackMask::AnimationSpeed, HouseCallbackMask::AnimationNextFrame, AnimateNewHouseTile, frame(tiles[0]), [h](bool bits) { h->extra_flags.Set(HouseExtraFlag::Callback1ARandomBits, bits); });
 	auto *i = const_cast<IndustryTileSpec *>(GetIndustryTileSpec(GetIndustryGfx(tiles[1])));
 	AnimationBindingProbe("industry", tiles[1], i, IndustryTileCallbackMask::AnimationSpeed, IndustryTileCallbackMask::AnimationNextFrame, AnimateNewIndustryTile, frame(tiles[1]), [i](bool bits) { i->special_flags.Set(IndustryTileSpecialFlag::NextFrameRandomBits, bits); });
-	auto *st = BaseStation::GetByTile(tiles[2]); StationSpec rail{};
+	auto *st = BaseStation::GetByTile(tiles[2]); FixtureStationSpec rail{};
 	Backup<std::vector<SpecMapping<StationSpec>>> rail_specs(st->speclist);
 	const auto rail_index = GetCustomStationSpecIndex(tiles[2]); st->speclist.resize(2); st->speclist[1].spec = &rail; SetCustomStationSpecIndex(tiles[2], 1);
-	AnimationBindingProbe("station", tiles[2], &rail, StationCallbackMask::AnimationSpeed, StationCallbackMask::AnimationNextFrame, AnimateStationTile, frame(tiles[2]), [&rail](bool bits) { rail.flags.Set(StationSpecFlag::Cb141RandomBits, bits); });
+	AnimationBindingProbe("station", tiles[2], static_cast<StationSpec *>(&rail), StationCallbackMask::AnimationSpeed, StationCallbackMask::AnimationNextFrame, AnimateStationTile, frame(tiles[2]), [&rail](bool bits) { rail.flags.Set(StationSpecFlag::Cb141RandomBits, bits); });
 	SetCustomStationSpecIndex(tiles[2], rail_index);
 	auto *a = const_cast<AirportTileSpec *>(AirportTileSpec::GetByTile(tiles[3]));
 	AnimationBindingProbe("airport", tiles[3], a, AirportTileCallbackMask::AnimationSpeed, AirportTileCallbackMask::AnimationNextFrame, AnimateAirportTile, frame(tiles[3]), [a](bool bits) { AssignBit(a->animation_special_flags, 0, bits); });
-	auto *rs = BaseStation::GetByTile(tiles[4]); RoadStopSpec road{};
+	auto *rs = BaseStation::GetByTile(tiles[4]); FixtureRoadStopSpec road{};
 	Backup<std::vector<SpecMapping<RoadStopSpec>>> road_specs(rs->roadstop_speclist);
 	Backup<std::vector<RoadStopTileData>> road_data(rs->custom_roadstop_tile_data);
 	const auto road_index = GetCustomRoadStopSpecIndex(tiles[4]); rs->roadstop_speclist.resize(2); rs->roadstop_speclist[1].spec = &road; SetCustomRoadStopSpecIndex(tiles[4], 1);
-	AnimationBindingProbe("roadstop", tiles[4], &road, RoadStopCallbackMask::AnimationSpeed, RoadStopCallbackMask::AnimationNextFrame, AnimateRoadStopTile, [rs, t = tiles[4]](int value) { if (value >= 0) rs->SetRoadStopAnimationFrame(t, value); return rs->GetRoadStopAnimationFrame(t); }, [&road](bool bits) { road.flags.Set(RoadStopSpecFlag::Cb141RandomBits, bits); });
+	AnimationBindingProbe("roadstop", tiles[4], static_cast<RoadStopSpec *>(&road), RoadStopCallbackMask::AnimationSpeed, RoadStopCallbackMask::AnimationNextFrame, AnimateRoadStopTile, [rs, t = tiles[4]](int value) { if (value >= 0) rs->SetRoadStopAnimationFrame(t, value); return rs->GetRoadStopAnimationFrame(t); }, [&road](bool bits) { road.flags.Set(RoadStopSpecFlag::Cb141RandomBits, bits); });
 	const auto zero_queue = AnimationQueue(); const auto zero_state = GetAnimatedTileState(tiles[4]);
 	rs->custom_roadstop_tile_data.clear();
 	fmt::print(stderr, "OBJECT animation-road-zero {}", rs->GetRoadStopAnimationFrame(tiles[4]));

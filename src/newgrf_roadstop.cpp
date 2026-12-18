@@ -278,19 +278,13 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 {
 	static_assert(CargoGRFFileProps::SG_DEFAULT_NA == NUM_CARGO + 2);
 	static const OpenTTDRoadStopResolverServices services{
-		.animation_triggers = RustRoadStopAnimationTriggers,
-		.build_cost_multiplier = [](const RoadStopSpec *s) noexcept { return s->build_cost_multiplier; },
 		.cached_roadstop_anim_triggers = RustRoadStopCachedAnimTriggers,
 		.cached_roadstop_cargo_triggers = RustRoadStopCachedCargoTriggers,
-		.cargo_triggers = RustRoadStopCargoTriggers,
-		.clear_cost_multiplier = [](const RoadStopSpec *s) noexcept { return s->clear_cost_multiplier; },
 		.custom_roadstop_tile_data_size = RustRoadStopTileDataCount,
 		.custom_roadstop_tile_data_tile = RustRoadStopDataTile,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<RoadStopResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.flags = [](const RoadStopSpec *s) noexcept { return s->flags.base(); },
 		.get_road_stop_animation_frame = RustRoadStopAnimationFrame,
 		.get_road_stop_random_bits = RustRoadStopRandomBits,
-		.grf_prop = [](const RoadStopSpec *s) noexcept { return &s->grf_prop; },
 		.is_custom_road_stop_spec_index = RustCustomRoadStopSpecIndex,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.roadstop_speclist_clear = RustRoadStopSpecClear,

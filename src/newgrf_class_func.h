@@ -29,7 +29,12 @@ const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServi
 template <typename Tspec, typename Tindex, Tindex Tmax>
 void NewGRFClass<Tspec, Tindex, Tmax>::Reset()
 {
-	Ops::reset(&NewGRFClass::GetServices());
+	/* The station and road-stop classes read their Rust specs' fields and take no table. */
+	if constexpr (requires { Ops::reset(); }) {
+		Ops::reset();
+	} else {
+		Ops::reset(&NewGRFClass::GetServices());
+	}
 }
 
 template <typename Tspec, typename Tindex, Tindex Tmax>

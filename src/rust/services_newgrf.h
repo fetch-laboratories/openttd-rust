@@ -51,8 +51,6 @@ inline uint32_t *RustSpecName(Spec *spec) noexcept
 	else if constexpr (requires { spec->building_name; }) return &spec->building_name;
 	else return nullptr;
 }
-template <typename Spec>
-inline void RustSpecSetCargoGroup(Spec *spec, CargoType cargo, const SpriteGroup *group) noexcept { spec->grf_prop.SetSpriteGroup(cargo, group); }
 template <typename Spec> inline bool RustSpecEnabled(const Spec *spec) noexcept { return spec->enabled; }
 template <typename Spec> inline void RustSpecSetEnabled(Spec *spec, bool value) noexcept { spec->enabled = value; }
 template <typename Spec> inline void RustSpecSetOverride(Spec *spec, uint16_t value) noexcept { spec->grf_prop.override_id = value; }
@@ -90,16 +88,12 @@ template <typename Spec> inline uint32_t RustSpecGRFID(const Spec *spec) noexcep
 template <typename Spec> inline uint16_t RustSpecLocalID(const Spec *spec) noexcept { return spec->grf_prop.local_id; }
 template <typename Spec> inline const SpriteGroup *RustSpecSpriteGroup(const Spec *spec, bool live) noexcept { return spec->grf_prop.GetSpriteGroup(live); }
 
-inline size_t RustCargoGRFFilePropsSpritegroupsSize(const CargoGRFFileProps *props) noexcept { return props->spritegroups.size(); }
-inline uint8_t RustCargoGRFFilePropsSpritegroupsCargo(const CargoGRFFileProps *props, size_t index) noexcept { return props->spritegroups[index].first; }
-inline const SpriteGroup *RustCargoGRFFilePropsGetSpriteGroup(const CargoGRFFileProps *props, uint8_t cargo) noexcept { return props->GetSpriteGroup(cargo); }
 
 /* Borrowed GRF files remain native and live for the synchronous conversion.
  * A town shell is live for resolution (or null for a prototype); no Rust
  * owner borrow spans it. No C++ exception crosses Rust; environmental
  * failures terminate. */
 inline bool OpenTTDConvertBooleanCallback(const GRFFile *grf, uint16_t callback, uint16_t result) noexcept { return ConvertBooleanCallback(grf, callback, result); }
-inline bool OpenTTDConvert8bitBooleanCallback(const GRFFile *grf, uint16_t callback, uint16_t result) noexcept { return Convert8bitBooleanCallback(grf, callback, result); }
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 /* Typed adapters retain the existing per-component table signatures. */
 inline void RustUnknownCallbackResult(uint32_t grfid, uint16_t callback, uint16_t result) noexcept { ErrorUnknownCallbackResult(grfid, callback, result); }

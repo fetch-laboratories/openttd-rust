@@ -85,10 +85,15 @@ use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 pub(crate) mod waypoint;
+use crate::bridge_type::BridgeableTileInfo;
 use crate::map_func::Map;
+use crate::newgrf_callbacks::StationCallbackMask;
 use crate::newgrf_roadstop::RoadStopAvailabilityType;
-use crate::newgrf_station::station_spec::{TileFlag, TileFlags};
+use crate::newgrf_roadstop::RoadStopSpec;
+use crate::newgrf_station::StationSpec;
+use crate::newgrf_station::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
+use crate::raw_field::read_field;
 use crate::road_stop::{
     RoadStopServices, Stop, clear_drive_through, get_by_tile as road_stop_by_tile,
     make_drive_through,
@@ -101,7 +106,6 @@ use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OF
 use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
 use crate::town::AuthorityServices;
-use waypoint::WaypointLayout;
 
 /// Native station naming classes local to `station_cmd.cpp`.
 #[repr(transparent)]
@@ -155,43 +159,55 @@ impl CommandServicesTable {
 pub struct Industry {
     _private: [u8; 0],
 }
-#[repr(C)]
-pub struct RailSpec {
-    _private: [u8; 0],
+/// `RailStationTileLayout::RailStationTileLayout`'s layout: the custom layout `spec` defines for
+/// `platforms` by `length`, or an empty span for a null spec or a size it defines none for. The
+/// span views the spec's vector, which does not change between GRF loads.
+pub(crate) fn rail_station_tile_layout(
+    spec: *const StationSpec,
+    platforms: u8,
+    length: u8,
+) -> crate::services::ByteSpan {
+    if spec.is_null() {
+        return crate::services::ByteSpan::EMPTY;
+    }
+    /* Look for a predefined layout for the required size. */
+    let key = crate::newgrf_station::get_station_layout_key(platforms, length);
+    // SAFETY: The module's contract: a non-null spec is live; the borrow ends at the return.
+    unsafe { (*spec).find_layout(key) }.map_or(
+        crate::services::ByteSpan::EMPTY,
+        crate::services::ByteSpan::of,
+    )
 }
-#[repr(C)]
-pub struct RoadSpec {
-    _private: [u8; 0],
+
+/// `statspec->tileflags.size()` of a live spec.
+fn tile_flag_count(statspec: *const StationSpec) -> usize {
+    // SAFETY: The module's contract: the spec is live; the borrow ends at the return.
+    unsafe { (*statspec).tileflags.len() }
 }
-#[repr(C)]
-pub struct BridgeInfo {
-    pub height: u8,
-    pub pillars: u8,
-}
+
+/// `GetStationBridgeableTileInfo`'s constant span of a station type without a custom spec.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct BridgeSpan {
-    pub data: *const BridgeInfo,
+    pub data: *const BridgeableTileInfo,
     pub size: usize,
+}
+impl BridgeSpan {
+    /// The span's entries, which are constant tables of `table/station_land.h`.
+    #[expect(unsafe_code, reason = "views the process-lifetime constant table")]
+    fn as_slice(self) -> &'static [BridgeableTileInfo] {
+        if self.size == 0 {
+            return &[];
+        }
+        // SAFETY: `default_bridge_info` returns a span of a process-lifetime constant table.
+        unsafe { std::slice::from_raw_parts(self.data, self.size) }
+    }
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SpecIndex {
     pub value: u8,
     pub valid: bool,
-}
-#[repr(C)]
-pub struct RailSpecInfo {
-    pub platforms: u8,
-    pub lengths: u8,
-    pub slope_callback: bool,
-    pub availability_callback: bool,
-}
-#[repr(C)]
-pub struct RoadSpecInfo {
-    pub stop_type: u8,
-    pub drive_only: bool,
-    pub availability_callback: bool,
 }
 #[repr(C)]
 pub struct AirportSpec {
@@ -226,10 +242,8 @@ pub struct CommandServicesTable {
     pub authority: *const AuthorityServices,
     pub spread: extern "C" fn() -> u8,
     pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
-    pub rail_bridge_info: unsafe extern "C" fn(*const RailSpec) -> BridgeSpan,
-    pub road_bridge_info: unsafe extern "C" fn(*const RoadSpec) -> BridgeSpan,
     pub tile_area: extern "C" fn(*const BaseStation, u8) -> TileArea,
-    pub rail_spec: extern "C" fn(u32) -> *const RailSpec,
+    pub rail_spec: extern "C" fn(u32) -> *const StationSpec,
     pub links: *const crate::station_service::Links,
     pub base_move_sign: extern "C" fn(*mut BaseStation, u32),
     pub waypoint_move_sign: extern "C" fn(*mut BaseStation, u32),
@@ -247,9 +261,6 @@ pub struct CommandServicesTable {
     pub flip_airport_closed: extern "C" fn(*mut BaseStation),
     pub distant_join: extern "C" fn() -> bool,
     pub rail_association: *const crate::station_association::Services,
-    pub rail_spec_info: extern "C" fn(*const RailSpec) -> RailSpecInfo,
-    pub rail_layout: extern "C" fn(*const RailSpec, u16) -> crate::services::ByteSpan,
-    pub rail_boolean: extern "C" fn(*const RailSpec, u16, u16) -> bool,
     pub set_train_area: extern "C" fn(*mut BaseStation, TileArea),
     pub last_train:
         unsafe extern "C" fn(*mut crate::services::Train) -> *mut crate::services::Train,
@@ -260,17 +271,13 @@ pub struct CommandServicesTable {
     pub set_custom_rail_index: extern "C" fn(u32, u8),
     pub set_random_bits: extern "C" fn(u32, u8),
 
-    pub tile_flag_count: extern "C" fn(*const RailSpec) -> usize,
-    pub tile_flags: extern "C" fn(*const RailSpec, u8) -> u8,
     pub set_tile_flags: extern "C" fn(u32, bool, bool, bool),
     pub reset_facilities: extern "C" fn(*mut BaseStation, u8),
     pub orders_dirty: extern "C" fn(),
     pub vehicle: *const crate::vehicle::VehicleServices,
     pub stop_on_town_road: extern "C" fn() -> bool,
     pub stop_on_competitor_road: extern "C" fn() -> bool,
-    pub road_spec_info: extern "C" fn(*const RoadSpec) -> RoadSpecInfo,
     pub stops_available: extern "C" fn(usize) -> bool,
-    pub road_boolean: extern "C" fn(*const RoadSpec, u16) -> bool,
     pub new_stop: extern "C" fn(u32) -> *mut Stop,
     pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut Stop),
     pub set_stop_next: extern "C" fn(*mut Stop, *mut Stop),
@@ -353,8 +360,6 @@ pub struct CommandServicesTable {
     pub string_id: extern "C" fn(*mut BaseStation) -> u32,
     pub waypoint_available: extern "C" fn() -> bool,
     pub waypoint_default_name: extern "C" fn(*mut BaseStation),
-    pub waypoint_layout_gfx: extern "C" fn(*mut WaypointLayout, bool) -> u8,
-    pub waypoint_layout_init: extern "C" fn(*mut WaypointLayout, *const RailSpec, u8),
     pub waypoint_view_invalidate: extern "C" fn(*mut BaseStation),
 }
 // Call-local helper contexts contain the original inputs and live native result
@@ -366,7 +371,8 @@ struct StationBridgeCheck<'a> {
     out: Cost<'a>,
     /// Tile to test.
     tile: TileIndex,
-    bridgeable_info: BridgeSpan,
+    /// Bridgeable info of the station or road stop spec, or of its type's default.
+    bridgeable_info: &'a [BridgeableTileInfo],
     /// Type of station.
     station_type: StationType,
     /// Layout piece of road station to test.
@@ -471,7 +477,7 @@ struct RoadStopLandCheck<'a> {
     /// Height allowed for the tile; set to this tile's height if negative.
     allowed_z: &'a mut i32,
     /// Spec of road stop to be built.
-    spec: *const RoadSpec,
+    spec: *const RoadStopSpec,
     flags: DoCommandFlags,
     /// Prohibited directions.
     invalid_dirs: DiagDirections,
@@ -499,7 +505,7 @@ struct RoadStopCost<'a> {
     /// Station type (bus, truck or road waypoint).
     station_type: StationType,
     /// Spec of road stop being built.
-    roadstopspec: *const RoadSpec,
+    roadstopspec: *const RoadStopSpec,
     /// Axis of a drive-through road stop.
     axis: Axis,
     /// Entrance direction for normal stops.
@@ -755,14 +761,9 @@ impl<'a> Ctx<'a> {
             bridge_height,
             disallowed_msg,
         } = context;
-        let height = if usize::from(layout.base()) < bridgeable_info.size {
-            // SAFETY: native immutable span, checked index; no references survive.
-            unsafe {
-                (&raw const (*bridgeable_info.data.add(usize::from(layout.base()))).height).read()
-            }
-        } else {
-            0
-        };
+        let height = bridgeable_info
+            .get(usize::from(layout.base()))
+            .map_or(0, |info| info.height);
         if height == 0 {
             if disallowed_msg != StringID::INVALID_STRING_ID {
                 return out.error(disallowed_msg);
@@ -807,7 +808,7 @@ impl<'a> Ctx<'a> {
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
             tile,
-            bridgeable_info: (self.s.default_bridge_info)(station_type.to_underlying()),
+            bridgeable_info: (self.s.default_bridge_info)(station_type.to_underlying()).as_slice(),
             station_type,
             layout,
             bridge_height: world.get_bridge_height(rampsouth),
@@ -1731,7 +1732,8 @@ impl Ctx<'_> {
         } = context;
         let invalid_dirs = crate::direction_func::axis_to_diag_dirs(axis);
         let statspec = StationClass::get(spec_class).get_spec(u32::from(spec_index));
-        let slope_cb = !statspec.is_null() && (self.s.rail_spec_info)(statspec).slope_callback;
+        let slope_cb = !statspec.is_null()
+            && read_field!(statspec, callback_mask).test(StationCallbackMask::SlopeCheck);
         self.check_buildable(ret, tile_cur, invalid_dirs, allowed_z, false, false);
         if ret.failed() {
             return cost.take(ret);
@@ -1849,20 +1851,21 @@ impl Ctx<'_> {
         }
     }
     /// `GetStationTileFlags`: get station tile flags for the given `StationGfx`.
-    fn get_station_tile_flags(&self, gfx: StationGfx, statspec: *const RailSpec) -> TileFlags {
+    fn get_station_tile_flags(gfx: StationGfx, statspec: *const StationSpec) -> TileFlags {
         /* Default stations do not draw pylons under roofs (gfx >= 4) */
-        if statspec.is_null() || usize::from(gfx.base()) >= (self.s.tile_flag_count)(statspec) {
+        if statspec.is_null() || usize::from(gfx.base()) >= tile_flag_count(statspec) {
             return if gfx.base() < 4 {
                 TileFlags::from_element(TileFlag::Pylons)
             } else {
                 TileFlags::EMPTY
             };
         }
-        TileFlags::from_base((self.s.tile_flags)(statspec, gfx.base()))
+        // SAFETY: The module's contract: the spec is live, and `gfx` is below the count.
+        unsafe { (&(*statspec).tileflags)[usize::from(gfx.base())] }
     }
     /// `SetRailStationTileFlags`: set rail station tile flags for the given tile.
-    fn set_rail_station_tile_flags(&self, tile: TileIndex, statspec: *const RailSpec) {
-        let flags = self.get_station_tile_flags(
+    fn set_rail_station_tile_flags(&self, tile: TileIndex, statspec: *const StationSpec) {
+        let flags = Self::get_station_tile_flags(
             crate::map_func::World::new(self.shared).get_station_gfx(tile),
             statspec,
         );
@@ -1918,7 +1921,7 @@ impl Ctx<'_> {
         &self,
         out: Cost<'_>,
         tile: TileIndex,
-        spec: *const RailSpec,
+        spec: *const StationSpec,
         station_type: StationType,
         layout: StationGfx,
     ) {
@@ -1928,9 +1931,11 @@ impl Ctx<'_> {
         }
         let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
-            (self.s.default_bridge_info)(station_type.to_underlying())
+            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice()
         } else {
-            unsafe { (self.s.rail_bridge_info)(spec) }
+            // SAFETY: The module's contract: a non-null spec is live, and its vector does not
+            // change while the check reads it.
+            unsafe { (*spec).bridgeable_info.as_slice() }
         };
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
@@ -2120,10 +2125,7 @@ impl Ctx<'_> {
         let statspec = StationClass::get(spec_class).get_spec(u32::from(spec_index));
         let tile_delta = self.map().offs_by_axis(axis).cast_unsigned(); // offset to go to the next platform tile
         let track_delta = self.map().offs_by_axis(other_axis(axis)).cast_unsigned(); // offset to go to the next track
-        let layout = (self.s.rail_layout)(
-            statspec,
-            crate::newgrf_station::get_station_layout_key(numtracks, plat_len),
-        );
+        let layout = rail_station_tile_layout(statspec, numtracks, plat_len);
         for i in 0..numtracks {
             let tile_track = tile_org + u32::from(i).wrapping_mul(track_delta);
             for j in 0..plat_len {
@@ -2177,16 +2179,22 @@ impl Ctx<'_> {
         }
         if !statspec.is_null() {
             /* Perform NewStation checks */
-            let info = (self.s.rail_spec_info)(statspec);
+
             /* Check if the station size is permitted */
-            if has_bit(info.platforms, (numtracks - 1).min(7)) {
+            if has_bit(
+                read_field!(statspec, disallowed_platforms),
+                (numtracks - 1).min(7),
+            ) {
                 return cost.error(STR_ERROR_STATION_DISALLOWED_NUMBER_TRACKS);
             }
-            if has_bit(info.lengths, (plat_len - 1).min(7)) {
+            if has_bit(
+                read_field!(statspec, disallowed_lengths),
+                (plat_len - 1).min(7),
+            ) {
                 return cost.error(STR_ERROR_STATION_DISALLOWED_LENGTH);
             }
             /* Check if the station is buildable */
-            if info.availability_callback {
+            if read_field!(statspec, callback_mask).test(StationCallbackMask::Avail) {
                 let cb_res = crate::newgrf_station::get_station_callback(
                     CallbackID::CBID_STATION_AVAILABILITY,
                     0,
@@ -2197,9 +2205,16 @@ impl Ctx<'_> {
                     crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
                 if cb_res != CALLBACK_FAILED
-                    && !(self.s.rail_boolean)(
-                        statspec,
-                        CallbackID::CBID_STATION_AVAILABILITY.to_underlying(),
+                    && !crate::newgrf_commons::convert_8bit_boolean_callback(
+                        // SAFETY: A spec's file is live while the spec is, and the original
+                        // dereferences it.
+                        unsafe {
+                            crate::newgrf::GRFFileRef::of(
+                                self.shared,
+                                (*statspec).grf_prop.grffile.cast(),
+                            )
+                        },
+                        CallbackID::CBID_STATION_AVAILABILITY,
                         cb_res,
                     )
                 {
@@ -2231,7 +2246,10 @@ impl Ctx<'_> {
         if !statspec.is_null() {
             /* Include this station spec's animation trigger bitmask
              * in the station's cached copy. */
-            (unsafe { &*self.s.rail_association }.rail_triggers)(st, statspec);
+            (unsafe { &*self.s.rail_association }.rail_triggers)(
+                st,
+                read_field!(statspec, animation.triggers).base(),
+            );
         }
         let track = crate::track_func::axis_to_track(axis);
         let owner = CompanyID::from_base((self.world().station_owner)(st));
@@ -2336,7 +2354,7 @@ impl Ctx<'_> {
                             );
                         } else {
                             (self.shared.error_unknown_callback_result)(
-                                (self.shared.specs().station().grfid)(statspec),
+                                read_field!(statspec, grf_prop.grfid),
                                 CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                                 callback,
                             );
@@ -2420,7 +2438,7 @@ pub unsafe extern "C" fn openttd_rust_station_build_rail(
 pub unsafe extern "C" fn openttd_rust_station_set_rail_flags(
     s: *const CommandServicesTable,
     tile: u32,
-    spec: *const RailSpec,
+    spec: *const StationSpec,
 ) {
     unsafe { Ctx::new(s) }.set_rail_station_tile_flags(TileIndex::from_base(tile), spec);
 }
@@ -2893,7 +2911,7 @@ impl Ctx<'_> {
         &self,
         out: Cost<'_>,
         tile: TileIndex,
-        spec: *const RoadSpec,
+        spec: *const RoadStopSpec,
         station_type: StationType,
         layout: StationGfx,
     ) {
@@ -2903,9 +2921,10 @@ impl Ctx<'_> {
         }
         let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
-            (self.s.default_bridge_info)(station_type.to_underlying())
+            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice()
         } else {
-            unsafe { (self.s.road_bridge_info)(spec) }
+            // SAFETY: The module's contract: a non-null spec is live.
+            unsafe { (*spec).bridgeable_info.as_slice() }
         };
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
@@ -2920,18 +2939,21 @@ impl Ctx<'_> {
     /// `CheckBuildAbove_Station`.
     fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
         let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
-        let mut bridgeable_info = (self.s.default_bridge_info)(station_type.to_underlying());
+        let mut bridgeable_info =
+            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice();
         match station_type {
             StationType::Rail | StationType::RailWaypoint => {
                 let spec = (self.s.rail_spec)(tile.base());
                 if !spec.is_null() {
-                    bridgeable_info = unsafe { (self.s.rail_bridge_info)(spec) };
+                    // SAFETY: The module's contract: a non-null spec is live.
+                    bridgeable_info = unsafe { (*spec).bridgeable_info.as_slice() };
                 }
             }
             StationType::Bus | StationType::Truck | StationType::RoadWaypoint => {
                 let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
                 if !spec.is_null() {
-                    bridgeable_info = unsafe { (self.s.road_bridge_info)(spec) };
+                    // SAFETY: The module's contract: a non-null spec is live.
+                    bridgeable_info = unsafe { (*spec).bridgeable_info.as_slice() };
                 }
             }
             _ => (),
@@ -3289,13 +3311,11 @@ impl Ctx<'_> {
     /// `CmdBuildRoadStop`'s checks of a custom road stop spec against the stop
     /// type and drive-through flag.
     fn road_stop_spec_allows(
-        &self,
-        roadstopspec: *const RoadSpec,
+        roadstopspec: *const RoadStopSpec,
         stop_type: RoadStopType,
         is_drive_through: bool,
     ) -> bool {
-        let info = (self.s.road_spec_info)(roadstopspec);
-        let spec_type = RoadStopAvailabilityType::from_underlying(info.stop_type);
+        let spec_type = read_field!(roadstopspec, stop_type);
         if stop_type == RoadStopType::Truck
             && spec_type != RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT
             && spec_type != RoadStopAvailabilityType::ROADSTOPTYPE_ALL
@@ -3308,7 +3328,9 @@ impl Ctx<'_> {
         {
             return false;
         }
-        is_drive_through || !info.drive_only
+        is_drive_through
+            || !read_field!(roadstopspec, flags)
+                .test(crate::newgrf_roadstop::RoadStopSpecFlag::DriveThroughOnly)
     }
     /// `CmdBuildRoadStop`: build a bus or truck stop.
     fn cmd_build_road_stop(
@@ -3358,7 +3380,7 @@ impl Ctx<'_> {
         }
         let roadstopspec = cls.get_spec(u32::from(spec_index));
         if !roadstopspec.is_null()
-            && !self.road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
+            && !Self::road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -3469,7 +3491,10 @@ impl Ctx<'_> {
         };
         /* Perform NewGRF checks */
         /* Check if the road stop is buildable */
-        if !roadstopspec.is_null() && (self.s.road_spec_info)(roadstopspec).availability_callback {
+        if !roadstopspec.is_null()
+            && read_field!(roadstopspec, callback_mask)
+                .test(crate::newgrf_callbacks::RoadStopCallbackMask::Avail)
+        {
             let cb_res = crate::newgrf_roadstop::get_road_stop_callback(
                 &crate::newgrf_roadstop::RoadStopCallbackArgs {
                     callback: CallbackID::CBID_STATION_AVAILABILITY,
@@ -3484,7 +3509,20 @@ impl Ctx<'_> {
                 },
                 crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
-            if cb_res != CALLBACK_FAILED && !(self.s.road_boolean)(roadstopspec, cb_res) {
+            if cb_res != CALLBACK_FAILED
+                && !crate::newgrf_commons::convert_8bit_boolean_callback(
+                    // SAFETY: A spec's file is live while the spec is, and the original
+                    // dereferences it.
+                    unsafe {
+                        crate::newgrf::GRFFileRef::of(
+                            self.shared,
+                            (*roadstopspec).grf_prop.grffile.cast(),
+                        )
+                    },
+                    CallbackID::CBID_STATION_AVAILABILITY,
+                    cb_res,
+                )
+            {
                 return crate::command_func::cmd_error(cost);
             }
         }
@@ -3511,7 +3549,7 @@ impl Ctx<'_> {
                     st,
                     roadstops
                         .cached_roadstop_anim_triggers(st)
-                        .with(roadstops.animation_triggers(roadstopspec)),
+                        .with(read_field!(roadstopspec, animation.triggers)),
                 );
             }
             let road_stop = (self.s.new_stop)(cur_tile.base());
@@ -6189,8 +6227,6 @@ crate::abi::layouts! {
         authority,
         spread,
         default_bridge_info,
-        rail_bridge_info,
-        road_bridge_info,
         tile_area,
         rail_spec,
         links,
@@ -6210,9 +6246,6 @@ crate::abi::layouts! {
         flip_airport_closed,
         distant_join,
         rail_association,
-        rail_spec_info,
-        rail_layout,
-        rail_boolean,
         set_train_area,
         last_train,
         train,
@@ -6222,17 +6255,13 @@ crate::abi::layouts! {
         set_custom_rail_index,
         set_random_bits,
 
-        tile_flag_count,
-        tile_flags,
         set_tile_flags,
         reset_facilities,
         orders_dirty,
         vehicle,
         stop_on_town_road,
         stop_on_competitor_road,
-        road_spec_info,
         stops_available,
-        road_boolean,
         new_stop,
         set_stop_head,
         set_stop_next,
@@ -6308,18 +6337,12 @@ crate::abi::layouts! {
         string_id,
         waypoint_available,
         waypoint_default_name,
-        waypoint_layout_gfx,
-        waypoint_layout_init,
         waypoint_view_invalidate,
     };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,
         w,
         h,
-    };
-    "BridgeableTileInfo" ["probe"] => BridgeInfo {
-        height,
-        pillars => disallowed_pillars,
     };
     "OpenTTDStationBridgeInfo" ["probe"] => BridgeSpan {
         data,
@@ -6328,17 +6351,6 @@ crate::abi::layouts! {
     "OpenTTDStationSpecIndex" ["probe"] => SpecIndex {
         value,
         valid,
-    };
-    "OpenTTDRailStationSpecInfo" ["probe"] => RailSpecInfo {
-        platforms,
-        lengths,
-        slope_callback,
-        availability_callback,
-    };
-    "OpenTTDRoadStationSpecInfo" ["probe"] => RoadSpecInfo {
-        stop_type,
-        drive_only,
-        availability_callback,
     };
     "OpenTTDAirportSize" ["probe"] => AirportSize {
         w,

@@ -2810,28 +2810,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/house.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house_definition.rs | fn finalise | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house_definition.rs | fn publish | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/house_definition.rs | fn reset | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house_definition.rs | fn town_house_change_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/house_definition.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/house_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5723,9 +5701,6 @@
     "rust/openttd-kernels/src/newgrf_act3/loading.rs | impl StandardGrfProps for AirportTileSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_act3/loading.rs | impl StandardGrfProps for HouseSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_act3/loading.rs | impl StandardGrfProps for ObjectSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5733,8 +5708,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_act3/loading.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -6069,12 +6042,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_class.rs | trait ClassSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_class.rs | trait ClassSpec | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_commons.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -6089,7 +6056,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_commons.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_config.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6123,9 +6089,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_layout.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn after_load_grfs | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
@@ -6200,8 +6163,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -6285,13 +6246,10 @@
     "rust/openttd-kernels/src/newgrf_roadstop.rs | fn road_stop_resolver_object_body | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl AnimationBase for RoadStopAnimationBase | allow_attributes | 4a33eacd5fa65f2b2e28": [
+    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadStopSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
+    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadStopSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_roadstop.rs | impl RoadStopResolverObject | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6479,10 +6437,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_station.rs | impl ClassSpec for crate : : station_cmd : : RailSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_station.rs | impl ClassSpec for crate : : station_cmd : : RailSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
+    "rust/openttd-kernels/src/newgrf_station.rs | impl ClassSpec for StationSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_station.rs | impl RandomTriggersBase for StationRandomTriggers | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6499,9 +6454,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_station.rs | impl StationResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_station.rs | mod station_spec | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_station.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -9543,10 +9495,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn check_build_above_station | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn check_build_over_road | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9622,12 +9570,6 @@
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn get_airport_noise_level_for_distance | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn is_rail_station_bridge_above_ok | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn is_road_station_bridge_above_ok | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn links | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9739,11 +9681,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | fn openttd_rust_waypoint_build_buoy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9792,34 +9729,6 @@
       1
     ],
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn reset_delete_counter | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd/waypoint.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn road_stop_change_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn roadstop_map_default | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn roadstop_map_specific | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn station_change_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn station_map_default | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | fn station_map_specific | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_definitions.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -10826,9 +10735,6 @@
     "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn town_tick_handler | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn try_build_town_house | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn update_town_rating | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10846,7 +10752,6 @@
       1
     ],
     "rust/openttd-kernels/src/town.rs | mod protocol_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn check_bound_growth | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
@@ -10884,8 +10789,6 @@
       1
     ],
     "rust/openttd-kernels/src/town.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -11171,12 +11074,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/town/import.rs | fn openttd_rust_load_town_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11262,11 +11159,7 @@
     "rust/openttd-kernels/src/town/resolver.rs | fn allocate_house_class_id | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/resolver.rs | fn allow_construction | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/resolver.rs | fn get_distance_from_nearby_house | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | fn get_num_houses | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11291,10 +11184,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | fn initialize_building_counts | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11304,9 +11193,6 @@
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | fn initialize_counts | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/resolver.rs | fn openttd_rust_house_debug_id | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | fn openttd_rust_house_random_bits | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [

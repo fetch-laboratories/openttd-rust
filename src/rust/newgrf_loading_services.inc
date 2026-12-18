@@ -8,6 +8,7 @@
 #include "company_adapter.h"
 #include "newgrf_act2_table.h"
 #include "house_definition_table.h"
+#include "station_definition_table.h"
 #include "industry_definition_ffi.h"
 #include "airport_definitions_ffi.h"
 #include "type_registry_ffi.h"
@@ -42,8 +43,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.houses = &GetHouseDefinitionServices(),
 		.industry = &GetIndustryDefinitionServices(),
 		.object_classes = &ObjectClass::GetServices(),
-		.roadstop_classes = &RoadStopClass::GetServices(),
-		.station_classes = &StationClass::GetServices(),
 		.stations = &GetStationDefinitionServices(),
 		.text = &GetRustGrfTextServices(),
 		.types = &GetRustTypeRegistryServices(),
@@ -96,12 +95,10 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
 #include "abi-visit-OpenTTDAction2Services.hpp"
-#include "abi-visit-OpenTTDStationClassServices.hpp"
-#include "abi-visit-OpenTTDRoadStopClassServices.hpp"
 #include "abi-visit-OpenTTDAirportClassServices.hpp"
 #include "abi-visit-OpenTTDObjectClassServices.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.station_classes) && AbiServicesComplete(*s.roadstop_classes) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
+	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
 }

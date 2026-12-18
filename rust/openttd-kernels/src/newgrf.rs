@@ -23,6 +23,8 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
 use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
+use crate::newgrf_roadstop::RoadStopSpec;
+use crate::newgrf_station::StationSpec;
 use crate::newgrf_text_type::LanguageMap;
 use crate::objects::ObjectSpec;
 use crate::rail::get_rail_type_info;
@@ -31,7 +33,7 @@ use crate::road_type::{RoadType, RoadTypeLabel};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
-use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
+use crate::station_cmd::AirportSpec;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -337,7 +339,7 @@ crate::abi::shared_records! {
         /// The number of the file's sounds.
         pub num_sounds: u16,
         /// The file's station specs, by local ID.
-        pub stations: NativeVec<*mut RailSpec> => "RustVector<StationSpec *>",
+        pub stations: NativeVec<*mut StationSpec> => "RustVector<StationSpec *>",
         /// The file's house specs, by local ID.
         pub housespec: NativeVec<*mut HouseSpec> => "RustVector<HouseSpec *>",
         /// The file's object specs, by local ID.
@@ -347,7 +349,7 @@ crate::abi::shared_records! {
         /// The file's airport tile specs, by local ID.
         pub airtspec: NativeVec<*mut AirportTileSpec> => "RustVector<AirportTileSpec *>",
         /// The file's road stop specs, by local ID.
-        pub roadstops: NativeVec<*mut RoadSpec> => "RustVector<RoadStopSpec *>",
+        pub roadstops: NativeVec<*mut RoadStopSpec> => "RustVector<RoadStopSpec *>",
         /// The file's parameters.
         pub param: NativeVec<u32> => "RustVector<uint32_t>",
         /// Cargo translation table (local ID -> label)
@@ -1201,11 +1203,12 @@ impl<'a> GRFFileRef<'a> {
 
 /// The six spec vectors of a file, each owning its specs as the original's
 /// `std::vector<std::unique_ptr<Spec>>` does: through the shared table's `new` and `delete`
-/// leaves for the specs C++ defines, and as Rust boxes for `HouseSpec` (`rust_box`).
+/// leaves for the specs C++ defines, and as Rust boxes for the specs Rust defines
+/// (`rust_box`): `HouseSpec`, `StationSpec` and `RoadStopSpec`.
 /// `delete spec` of one spec vector: a Rust box, or a C++ spec through the shared table.
 macro_rules! spec_delete {
     ($file:expr, rust_box, $spec:expr) => {
-        // SAFETY: A non-null slot of the house vector holds a box from `housespec_make_unique`,
+        // SAFETY: A non-null slot of a `rust_box` vector holds a box from its `make_unique`,
         // owned by that slot alone.
         drop(unsafe { Box::from_raw($spec) })
     };
@@ -1326,25 +1329,25 @@ impl GRFFileRef<'_> {
     );
     spec_vector!(
         roadstops,
-        RoadSpec,
+        RoadStopSpec,
         "RoadStopSpec",
         roadstops_size,
         roadstops_resize,
         roadstops_get,
         roadstops_clear,
         roadstops_replace,
-        road_stop_spec_delete
+        rust_box
     );
     spec_vector!(
         stations,
-        RailSpec,
+        StationSpec,
         "StationSpec",
         stations_size,
         stations_resize,
         stations_get,
         stations_clear,
         stations_replace,
-        station_spec_delete
+        rust_box
     );
 }
 
@@ -1392,14 +1395,14 @@ impl GRFFileRef<'_> {
 
     /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the `RoadStopSpec`
     /// of local ID `id`, and return it.
-    pub(crate) fn roadstops_make_unique(self, id: usize) -> *mut RoadSpec {
-        self.roadstops_replace(id, (self.shared.road_stop_spec_new)())
+    pub(crate) fn roadstops_make_unique(self, id: usize) -> *mut RoadStopSpec {
+        self.roadstops_replace(id, Box::into_raw(Box::new(RoadStopSpec::DEFAULT)))
     }
 
     /// `GRFFile::stations[id] = std::make_unique<StationSpec>()`: define the `StationSpec` of
     /// local ID `id`, and return it.
-    pub(crate) fn stations_make_unique(self, id: usize) -> *mut RailSpec {
-        self.stations_replace(id, (self.shared.station_spec_new)())
+    pub(crate) fn stations_make_unique(self, id: usize) -> *mut StationSpec {
+        self.stations_replace(id, Box::into_raw(Box::new(StationSpec::DEFAULT)))
     }
 }
 

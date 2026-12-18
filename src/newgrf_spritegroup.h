@@ -241,6 +241,7 @@ protected:
  */
 struct TileLayoutSpriteGroup : SpriteGroup {
 	TileLayoutSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Layout)) {}
+	~TileLayoutSpriteGroup() { openttd_rust_sprite_layout_drop(&this->dts); }
 
 	NewGRFSpriteLayout dts{};
 

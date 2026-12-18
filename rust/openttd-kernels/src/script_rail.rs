@@ -22,7 +22,6 @@ use crate::industry_type::IndustryType;
 use crate::map_func::World;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
-use crate::newgrf_class::{ClassIndex, ClassSpec};
 use crate::newgrf_generic::{
     AIConstructionEvent, AiPurchaseCallback, get_ai_purchase_callback_result,
 };
@@ -45,7 +44,7 @@ use crate::script_tile::{self, TransportType};
 use crate::signal_type::SignalVariant;
 use crate::station_cmd::waypoint::CmdBuildRailWaypoint;
 use crate::station_cmd::{
-    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint, RailSpec,
+    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
 };
 use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
@@ -622,7 +621,7 @@ pub(crate) fn build_new_grf_rail_station(
     if res.1 != CALLBACK_FAILED {
         let file = res.0.expect("an answering file with the callback's result");
         let found = StationClass::get_by_grf(file.grfid(), res.1);
-        if found.spec.is_null() {
+        if found.is_null() {
             debug!(
                 grf,
                 1,
@@ -631,15 +630,8 @@ pub(crate) fn build_new_grf_rail_station(
             );
         } else {
             /* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
-            // SAFETY: `GetByGrf` returned a live spec of the class registry, and the class
-            // table lives until the next reset. `spec->index` is the slot `GetByGrf` found the
-            // spec at, which `Insert` stored.
-            let (spec_class, spec_index) = (
-                StationClassID::from_index(unsafe {
-                    (RailSpec::services().class_index)(found.spec)
-                }),
-                found.index,
-            );
+            // SAFETY: `GetByGrf` returned a live spec of the class registry.
+            let (spec_class, spec_index) = unsafe { ((*found).class_index, (*found).index) };
             spec_plan.write(&CmdBuildRailStation {
                 tile_org: tile,
                 rt: current_rail_type(),

@@ -34,7 +34,6 @@
 #include "company_gui.h"
 #include "waypoint_cmd.h"
 #include "landscape_cmd.h"
-#include "station_layout_type.h"
 
 #include "widgets/misc_widget.h"
 
@@ -42,7 +41,6 @@
 
 #include "rust/command_services.h"
 #include "rust/waypoint_command_ffi.h"
-#include "rust/waypoint_layout.h"
 
 #include "safeguards.h"
 
@@ -116,8 +114,7 @@ Axis GetAxisForNewRoadWaypoint(TileIndex tile)
 CommandCost CmdBuildRailWaypoint(DoCommandFlags flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
 {
 	CommandCost cost, ret;
-	OpenTTDWaypointLayout layout;
-	openttd_rust_waypoint_build_rail(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), &layout, flags.base(), start_tile.base(), axis, width, height, spec_class, spec_index, station_to_join.base(), adjacent);
+	openttd_rust_waypoint_build_rail(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), start_tile.base(), axis, width, height, spec_class, spec_index, station_to_join.base(), adjacent);
 	return cost;
 }
 

@@ -23,13 +23,14 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Sorted cargo key and borrowed sprite group.
     #[derive(Clone, Copy)]
-    "OpenTTDEngineCargoBinding" ["engine"] => pub struct CargoBinding {
+    "OpenTTDEngineCargoBinding" ["grf_props"] => pub struct CargoBinding {
         pub cargo: u8 => "CargoType",
         pub group: *const crate::newgrf_spritegroup::SpriteGroup => "const SpriteGroup *",
     }
-    /// Engine-local GRF identity and sorted bindings.
+    /// `CargoGRFFileProps`: the GRF identity and sorted cargo bindings of an engine, a
+    /// station or a road stop.
     #[derive(Clone, Default)]
-    "OpenTTDEngineGRFProps" ["engine"] => pub struct GrfProps {
+    "OpenTTDEngineGRFProps" ["grf_props"] => pub struct GrfProps {
         pub local_id: u16,
         pub grfid: u32,
         pub grffile: *const c_void => "const GRFFile *",
@@ -45,7 +46,7 @@ crate::abi::shared_records! {
     /// Engine-owned containers; native readers borrow the generated layout.
     #[derive(Clone, Default)]
     "OpenTTDEngineBindings" ["engine"] => pub struct Bindings {
-        pub grf_prop: GrfProps,
+        pub grf_prop: GrfProps => "OpenTTDEngineGRFProps",
         pub overrides: NativeVec<WagonOverride> => "RustVector<OpenTTDEngineWagonOverride>",
         pub badges: NativeVec<u32> => "RustVector<BadgeID>",
     }
@@ -59,15 +60,20 @@ impl Drop for Bindings {
     }
 }
 
-/// `Engine::grf_prop` (`CargoGRFFileProps`) of a live engine, under [`EngineRef`]'s
-/// contract.
+/// The `CargoGRFFileProps` of a live engine, station or road stop: `Engine::grf_prop`, under
+/// [`EngineRef`]'s contract, or a spec's `grf_prop`, under its module's contract.
 #[derive(Clone, Copy)]
-pub(crate) struct GrfPropsRef(pub(super) *mut GrfProps);
+pub(crate) struct GrfPropsRef(pub(crate) *mut GrfProps);
 #[allow(unsafe_code)] // Field-sized loads and stores, and the sprite group vector, of the live record.
 impl GrfPropsRef {
     /// `GRFFilePropsBase::local_id`: id defined by the grf file for this entity.
     pub(crate) fn local_id(self) -> u16 {
         read_field!(self.0, local_id)
+    }
+
+    /// Store `GRFFilePropsBase::local_id`.
+    pub(crate) fn set_local_id(self, local_id: u16) {
+        write_field!(self.0, local_id, local_id);
     }
 
     /// `GRFFilePropsBase::grfid`: grfid that introduced this entity.
@@ -123,6 +129,12 @@ impl GrfPropsRef {
             }
         });
     }
+}
+
+/// A spec record that holds a `CargoGRFFileProps` as its `grf_prop`: a station or a road stop.
+pub(crate) trait CargoGrfPropsSpec: Sized {
+    /// `&spec->grf_prop` of a live spec.
+    fn grf_prop_of(spec: *const Self) -> GrfPropsRef;
 }
 
 impl GrfPropsRef {

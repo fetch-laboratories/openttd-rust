@@ -192,7 +192,6 @@ mod newgrf_engine;
 mod newgrf_generic;
 mod newgrf_industries;
 pub mod newgrf_internal;
-mod newgrf_layout;
 mod newgrf_loading;
 pub mod newgrf_object;
 mod newgrf_properties;
@@ -295,6 +294,7 @@ mod snow_line;
 mod sound_type;
 pub mod source_type;
 mod spiral;
+mod sprite;
 mod sprite_file_type;
 mod sprites;
 mod squirrel;
@@ -417,7 +417,8 @@ pub use newgrf_roadstop::{
 };
 pub use newgrf_spritegroup::SpriteGroupID;
 pub use newgrf_station::{
-    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, station_spec,
+    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, TileFlag,
+    TileFlags,
 };
 pub use newgrf_storage::PersistentStorageID;
 pub use settings_type::IndustryDensity;
