@@ -73,7 +73,6 @@ CLIPPY_DEBT_LINTS = (
     "disallowed_macros",
     "unwrap_used",
     "missing_debug_implementations",
-    "semicolon_outside_block",
     "allow_attributes_without_reason",
     "undocumented_unsafe_blocks",
     "allow_attributes",

@@ -62,7 +62,7 @@ jobs:
       run: |
         cargo fmt --all -- --check
         cargo check --workspace --all-targets --locked --target aarch64-apple-darwin
-        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target aarch64-apple-darwin -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::semicolon_outside_block --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
+        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target aarch64-apple-darwin -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
         cargo test --workspace --locked --target aarch64-apple-darwin
 
     - name: Setup vcpkg
