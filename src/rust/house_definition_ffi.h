@@ -15,8 +15,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*clear_specs)() noexcept OPENTTD_SERVICE_DEFAULT(clear_specs);
 	void (*reserve_specs)(size_t count) noexcept OPENTTD_SERVICE_DEFAULT(reserve_specs);
 	void (*append_default)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(append_default);
-	size_t (*file_count)() noexcept OPENTTD_SERVICE_DEFAULT(file_count);
-	GRFFile *(*file_at)(size_t index) noexcept OPENTTD_SERVICE_DEFAULT(file_at);
 	OpenTTDHouseDefinitionValidity (*validity)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(validity);
 	OpenTTDHouseDefinitionPart (*part)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(part);
 	uint8_t (*flags)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(flags);

@@ -201,8 +201,6 @@ pub struct Result {
 /// The generic callback table.
 #[repr(C)]
 pub struct Services {
-    /// The global-variable table.
-    global: *const crate::newgrf::Services,
     /// The shared table.
     shared: *const Shared,
 }
@@ -211,12 +209,6 @@ impl Services {
     fn shared(&self) -> &Shared {
         // SAFETY: Both tables are process-lifetime.
         unsafe { &*self.shared }
-    }
-    /// The global-variable table.
-    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn global(&self) -> &crate::newgrf::Services {
-        // SAFETY: Both tables are process-lifetime.
-        unsafe { &*self.global }
     }
 }
 
@@ -568,7 +560,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGenericResult" ["probe"] => Result { file, result };
     "OpenTTDGenericServices" ["probe"] => Services {
-        global,
         shared,
     };
 }

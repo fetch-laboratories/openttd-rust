@@ -19,17 +19,14 @@ enum CanalFeatureFlag : uint8_t {
 	CFF_HAS_FLAT_SPRITE = 0, ///< Additional flat ground sprite in the beginning.
 };
 
-/** Information about a water feature. */
-struct WaterFeature {
-	const SpriteGroup *group = nullptr; ///< Sprite group to start resolving.
-	const GRFFile *grffile = nullptr; ///< NewGRF where 'group' belongs to.
-	CanalCallbackMasks callback_mask = {}; ///< Bitmask of canal callbacks that have to be called.
-	uint8_t flags = 0; ///< Flags controlling display.
-};
+/* WaterFeature, the information about a water feature, is defined in Rust (newgrf_canal.rs). */
+struct SpriteGroup;
+#include "abi-record-newgrf_canal.h"
 
+extern "C" WaterFeature *openttd_rust_water_feature();
 
-/** Table of canal 'feature' sprite groups */
-extern std::array<WaterFeature, CF_END> _water_feature;
+/** Table of canal 'feature' sprite groups, the first of CF_END water features. */
+inline std::array<WaterFeature, CF_END> &_water_feature = *reinterpret_cast<std::array<WaterFeature, CF_END> *>(openttd_rust_water_feature());
 
 
 SpriteID GetCanalSprite(CanalFeature feature, TileIndex tile);

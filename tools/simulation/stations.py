@@ -443,6 +443,7 @@ COMMAND_SOURCE = r"""
 #include "console_internal.h"
 #include "vehicle-record-fixture.hpp"
 #include "engine-record-fixture.hpp"
+#include "grf-file-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -534,7 +535,7 @@ static TileIndex StationPatch()
  * Synthetic GRF groups are process-local; reload first checks missing specs,
  * then explicitly reattaches them. This does not test external GRF loading. */
 struct RoadResolverFixture {
-	GRFFile file;
+	FixtureGRFFile file;
 	std::array<RoadStopSpec, 64> specs;
 	std::array<uint16_t, 64> indices;
 	RoadStopClassID cls;
@@ -543,7 +544,7 @@ struct RoadResolverFixture {
 	RoadResolverFixture(bool waypoint)
 	{
 		file.grfid = waypoint ? 0x41000002 : 0x41000001; file.grf_version = 8;
-		for (CargoType cargo = 0; cargo < NUM_CARGO; cargo++) { file.cargo_map[cargo] = cargo; file.cargo_list.push_back(CargoSpec::Get(cargo)->label); }
+		std::vector<CargoLabel> labels; for (CargoType cargo = 0; cargo < NUM_CARGO; cargo++) { file.cargo_map[cargo] = cargo; labels.push_back(CargoSpec::Get(cargo)->label); } FixtureAssign(file.cargo_list, labels);
 		cls = waypoint ? ROADSTOP_CLASS_WAYP : ROADSTOP_CLASS_DFLT;
 		SpriteGroup::CanAllocateItem(5);
 		one = new CallbackResultSpriteGroup(1); empty = new CallbackResultSpriteGroup(13); cargo0 = new CallbackResultSpriteGroup(17); cargo1 = new CallbackResultSpriteGroup(23);

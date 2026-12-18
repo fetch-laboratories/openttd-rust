@@ -1088,14 +1088,6 @@ mod tests {
     extern "C" fn resolver_common() -> *const crate::newgrf_spritegroup::Services {
         leak(crate::newgrf_spritegroup::native_table(resolve_callback))
     }
-    extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
-        assert_eq!(
-            index,
-            u32::from(crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.to_underlying())
-        );
-        read("shift");
-        0
-    }
     #[derive(Clone, Copy)]
     struct Price {
         factor: u16,
@@ -1245,7 +1237,6 @@ mod tests {
                     infinite_money: SETTINGS.with(|s| s.infinite.as_ptr()),
                     ..crate::settings_type::SettingAddresses::NULL
                 }),
-                grf_price_shift,
                 local_company,
                 ..SHARED
             });
@@ -1482,9 +1473,9 @@ mod tests {
                 },
             };
             engine.company_avail = 1;
-            // A `NewGRF` engine, so `GetPrice` reads its price shift; the stand-in file
-            // reaches only the recording `grf_price_shift`.
-            engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(0_u8))).cast();
+            // A `NewGRF` engine, so `GetPrice` reads its file's price shift, 0.
+            engine.bindings.grf_prop.grffile =
+                std::ptr::from_ref(Box::leak(Box::new(crate::newgrf::GRFFile::new()))).cast();
             let engine = Box::into_raw(engine);
             newgrf_vehicle::give_test_group(engine);
             ENGINE.set(engine);
@@ -1706,12 +1697,11 @@ mod tests {
     }
 
     /// Every company, money and price read of a funded replacement, in the original's order.
-    const FULL: [&str; 7] = [
+    const FULL: [&str; 6] = [
         "reserve",
         "company_id",
         "finances",
         "price",
-        "shift",
         "company_id",
         "finances",
     ];
@@ -1822,7 +1812,7 @@ mod tests {
         });
         let (due, seen) = servicing(&f);
         assert!(due);
-        assert_eq!(seen, full[..6]);
+        assert_eq!(seen, full[..5]);
         // Infinite money from the start reads no money at all.
         PRICE.set(Price {
             factor: 17,
@@ -1830,10 +1820,7 @@ mod tests {
         });
         let (due, seen) = servicing(&f);
         assert!(due);
-        assert_eq!(
-            seen,
-            ["reserve", "company_id", "price", "shift", "company_id"]
-        );
+        assert_eq!(seen, ["reserve", "company_id", "price", "company_id"]);
         // An invalid company has `INT64_MAX`.
         owner(|o| {
             o.id = CompanyID::COMPANY_SPECTATOR;

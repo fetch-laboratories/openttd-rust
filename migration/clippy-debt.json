@@ -762,9 +762,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_registry.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | fn check_cargo_capacity | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -1585,13 +1582,9 @@
       1,
       1,
       1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/company.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -2052,12 +2045,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/economy_func.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/economy_func.rs | mod tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/economy_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2319,8 +2306,6 @@
       1
     ],
     "rust/openttd-kernels/src/engine_loading.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -4771,9 +4756,6 @@
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_clean_up_road_bits | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_engine_badges_assign | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_engine_bindings_drop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5617,18 +5599,7 @@
     "rust/openttd-kernels/src/newgrf.rs | fn get_active_cargo_label | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf.rs | impl < ' a > GRFFileRef < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/newgrf.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf.rs | mod tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5638,10 +5609,6 @@
     ],
     "rust/openttd-kernels/src/newgrf.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_act0.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_act0.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5948,9 +5915,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_canal.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_class.rs | impl < T : ClassSpec > ClassRef < T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6157,7 +6121,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_generic.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_generic.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6279,11 +6242,9 @@
     "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1,
       1,
@@ -6322,7 +6283,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1,
       1,
@@ -6762,7 +6722,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_text_type.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_townname.rs | fn add_grf_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -6832,12 +6791,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_translation.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1
@@ -8691,8 +8644,6 @@
       1,
       1,
       1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/script_roadtypelist.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8833,7 +8784,6 @@
       1
     ],
     "rust/openttd-kernels/src/services.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1,
       1,
@@ -9385,10 +9335,6 @@
     "rust/openttd-kernels/src/station.rs | fn tile_is_in_catchment | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station.rs | impl < ' a > Ctx < ' a >::fn new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station.rs | impl StationRect | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9422,8 +9368,6 @@
       1
     ],
     "rust/openttd-kernels/src/station.rs | module | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -11486,16 +11430,9 @@
     ],
     "rust/openttd-kernels/src/town/resolver.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | mod tests::fn store_psa_and_read_go_to_the_storage_of_the_grfid | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/spatial.rs | fn calc_closest_town_from_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/spatial.rs | fn closest_town_from_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/spatial.rs | fn coordinate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11746,9 +11683,6 @@
       1
     ],
     "rust/openttd-kernels/src/type_availability.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/type_definitions.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/type_definitions.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [

@@ -407,11 +407,9 @@ pub(crate) fn rail_vehicle_change_info(
             // Miscellaneous flags
             0x27 => {
                 ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
-                let has_2cc = s.shared().settings().has_2cc;
-                // SAFETY: The module's contract.
-                unsafe {
-                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
-                }
+                crate::newgrf::set_has_2cc(
+                    crate::newgrf::has_2cc() | ei.misc_flags().test(EngineMiscFlag::Uses2CC),
+                );
             }
 
             // Cargo classes allowed
@@ -727,11 +725,9 @@ pub(crate) fn road_vehicle_change_info(
             // Miscellaneous flags
             0x1C => {
                 ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
-                let has_2cc = s.shared().settings().has_2cc;
-                // SAFETY: The module's contract.
-                unsafe {
-                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
-                }
+                crate::newgrf::set_has_2cc(
+                    crate::newgrf::has_2cc() | ei.misc_flags().test(EngineMiscFlag::Uses2CC),
+                );
             }
 
             // Cargo classes allowed
@@ -1016,11 +1012,9 @@ pub(crate) fn ship_vehicle_change_info(
             // Miscellaneous flags
             0x17 => {
                 ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
-                let has_2cc = s.shared().settings().has_2cc;
-                // SAFETY: The module's contract.
-                unsafe {
-                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
-                }
+                crate::newgrf::set_has_2cc(
+                    crate::newgrf::has_2cc() | ei.misc_flags().test(EngineMiscFlag::Uses2CC),
+                );
             }
 
             // Cargo classes allowed
@@ -1297,11 +1291,9 @@ pub(crate) fn aircraft_vehicle_change_info(
             // Miscellaneous flags
             0x17 => {
                 ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
-                let has_2cc = s.shared().settings().has_2cc;
-                // SAFETY: The module's contract.
-                unsafe {
-                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
-                }
+                crate::newgrf::set_has_2cc(
+                    crate::newgrf::has_2cc() | ei.misc_flags().test(EngineMiscFlag::Uses2CC),
+                );
             }
 
             // Cargo classes allowed

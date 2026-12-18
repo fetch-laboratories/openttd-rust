@@ -348,7 +348,6 @@ fn tables() -> Tables {
     shared.play_sound = play_sound;
     shared.industry_gfx = gfx;
     shared.sprite_groups = resolver_table;
-    crate::cargo_registry::stub_test_label_file(&mut shared);
     shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;
@@ -860,12 +859,8 @@ fn builtin_animation_matches_original() {
     assert_eq!(oracle::check(&sections, "builtin", cases), 400_224);
 }
 
-/// A stand-in `GRFFile` for the tile spec, which the label fixture's `GRFFile` stubs answer
-/// for without reading it (`GRFFileRef::of`'s stand-in case).
-static STAND_IN_FILE: u8 = 0;
-
-/// One acceptance case on tile 2, spec 2: `[flags, pattern]` select the spec's flags,
-/// masks and accepted cargoes, `[accept, amounts]` the two callback results.
+/// One acceptance case on tile 2, spec 2, whose file is `file`: `[flags, pattern]` select the
+/// spec's flags, masks and accepted cargoes, `[accept, amounts]` the two callback results.
 #[allow(
     unsafe_code,
     reason = "fills the industry owner's accepted list and the tile spec and runs the acceptance entry"
@@ -873,6 +868,7 @@ static STAND_IN_FILE: u8 = 0;
 fn acceptance_case(
     tiles: &TileServices,
     owner: *mut Industry,
+    file: *const crate::newgrf::GRFFile,
     [flags, pattern]: [u8; 2],
     [accept, amounts]: [u16; 2],
     amount: i8,
@@ -911,7 +907,7 @@ fn acceptance_case(
             };
             (*spec).acceptance[usize::from(n)] = amount;
         }
-        (*spec).grf_prop.grffile = (&raw const STAND_IN_FILE).cast();
+        (*spec).grf_prop.grffile = file.cast();
     }
     let initial = u32::MAX - 4;
     let mut acceptance: CargoArray = [initial; 64];
@@ -980,6 +976,8 @@ fn tile_acceptance_matches_original() {
         .map(|&label| u8::try_from(label - 1).unwrap())
         .collect();
     crate::cargo_registry::install_test_labels(&LABELS, &cargos);
+    // The tile spec's file: the fixture's cargo list at version 8.
+    let file = crate::cargo_registry::test_label_file(&LABELS);
     let owner = openttd_rust_industry_new();
     with(|w| w.owner = owner as usize);
     let spec = get_industry_tile_spec(IndustryGfx::from_base(2));
@@ -1003,6 +1001,7 @@ fn tile_acceptance_matches_original() {
                             let output = acceptance_case(
                                 t.tiles,
                                 owner,
+                                &raw const file,
                                 [flags, pattern],
                                 [accept, amounts],
                                 amount,

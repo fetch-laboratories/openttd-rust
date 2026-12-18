@@ -113,8 +113,7 @@
 		Game::scanner_info.reset();
 		Game::scanner_library.reset();
 
-		_settings_game.script_config.game.reset();
-		_settings_newgame.script_config.game.reset();
+		openttd_rust_game_config_reset_all();
 	}
 }
 
@@ -157,21 +156,14 @@
 {
 	/* Check for both newgame as current game if we can reload the GameInfo inside
 	 *  the GameConfig. If not, remove the Game from the list. */
-	if (_settings_game.script_config.game != nullptr && _settings_game.script_config.game->HasScript()) {
-		if (!_settings_game.script_config.game->ResetInfo(true)) {
-			Debug(script, 0, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_game.script_config.game->GetName());
-			_settings_game.script_config.game->Change(std::nullopt);
-			if (Game::instance != nullptr) Game::ResetInstance();
-		} else if (Game::instance != nullptr) {
-			Game::info = _settings_game.script_config.game->GetInfo();
-		}
+	ScriptInfo *found = nullptr;
+	ScriptConfigReset reset = openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_GAME, &found);
+	if (reset == ScriptConfigReset::Lost) {
+		if (Game::instance != nullptr) Game::ResetInstance();
+	} else if (reset == ScriptConfigReset::Found && Game::instance != nullptr) {
+		Game::info = static_cast<GameInfo *>(found);
 	}
-	if (_settings_newgame.script_config.game != nullptr && _settings_newgame.script_config.game->HasScript()) {
-		if (!_settings_newgame.script_config.game->ResetInfo(false)) {
-			Debug(script, 0, "After a reload, the GameScript by the name '{}' was no longer found, and removed from the list.", _settings_newgame.script_config.game->GetName());
-			_settings_newgame.script_config.game->Change(std::nullopt);
-		}
-	}
+	openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_NEWGAME, nullptr);
 }
 
 /* static */ void Game::Rescan()
@@ -180,7 +172,7 @@
 
 	Game::scanner_info->RescanDir();
 	Game::scanner_library->RescanDir();
-	ResetConfig();
+	Game::ResetConfig();
 
 	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
 	SetWindowClassesDirty(WC_SCRIPT_DEBUG);
@@ -218,11 +210,6 @@
 /* static */ const ScriptInfoList *Game::GetUniqueInfoList()
 {
 	return Game::scanner_info->GetUniqueInfoList();
-}
-
-/* static */ GameInfo *Game::FindInfo(const std::string &name, int version, bool force_exact_match)
-{
-	return Game::scanner_info->FindInfo(name, version, force_exact_match);
 }
 
 /* static */ GameLibrary *Game::FindLibrary(const std::string &library, int version)

@@ -62,8 +62,6 @@ pub struct Services {
     clear_specs: extern "C" fn(),
     reserve_specs: extern "C" fn(usize),
     append_default: extern "C" fn(u16),
-    file_count: extern "C" fn() -> usize,
-    file_at: extern "C" fn(usize) -> *mut crate::newgrf::GRFFile,
     validity: extern "C" fn(Spec) -> Validity,
     part: extern "C" fn(Spec) -> Part,
     flags: extern "C" fn(Spec) -> u8,
@@ -107,7 +105,7 @@ crate::abi::layouts! {
     "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
     "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
     "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
@@ -674,9 +672,9 @@ pub fn finalise(s: &Services) {
     // TTDPatch pretends a pre-1930 date is 1930 when no houses start before then.
     // Rather than hard-code 1930, reset houses with the lowest introduction date
     // to year 0; leave later dates alone when earlier houses have been defined.
-    for index in 0..(s.file_count)() {
+    for index in 0..crate::newgrf::grf_files_size() {
         // SAFETY: A loaded file, live until the loader's next reset.
-        let file = unsafe { GRFFileRef::of(s.shared(), (s.file_at)(index)) };
+        let file = unsafe { GRFFileRef::of(s.shared(), crate::newgrf::grf_file_at(index)) };
         if file.housespec_size() == 0 {
             continue;
         }

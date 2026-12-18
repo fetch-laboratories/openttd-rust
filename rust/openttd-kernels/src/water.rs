@@ -787,10 +787,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
 pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
     let tile_type = c.world.kind(tile);
     let ambient = tile_type == TileType::MP_WATER
-        && crate::newgrf::has_grf_misc_bit(
-            crate::newgrf_generic::services().global(),
-            crate::newgrf::GrfMiscBit::AmbientSoundCallback,
-        );
+        && crate::newgrf::has_grf_misc_bit(crate::newgrf::GrfMiscBit::AmbientSoundCallback);
     tile_loop_water(c, tile, tile_type, ambient);
 }
 

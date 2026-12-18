@@ -6,12 +6,8 @@
 #include "../newgrf_text_type.h"
 #include "service_table_check.hpp"
 struct OpenTTDGrfTextServices {
-	const LanguageMap *(*get_language_map)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language_map);
-	int32_t (*get_mapping)(const LanguageMap *, int32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(get_mapping);
-	int32_t (*get_reverse_mapping)(const LanguageMap *, int32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(get_reverse_mapping);
 	uint8_t (*num_cases)() noexcept OPENTTD_SERVICE_DEFAULT(num_cases);
 	uint8_t (*num_genders)() noexcept OPENTTD_SERVICE_DEFAULT(num_genders);
-	int32_t (*plural_form)(const LanguageMap *) noexcept OPENTTD_SERVICE_DEFAULT(plural_form);
 };
 const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept;
 struct OpenTTDSharedServices;

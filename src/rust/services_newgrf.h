@@ -49,12 +49,6 @@ inline uint16_t RustTownHouseClass(uint16_t house) noexcept { return RustTownHou
 
 /* These synchronous field reads borrow live native objects. Callers retain
  * the original non-null resolver/file preconditions; nothing is cached. */
-inline uint32_t RustGRFFileID(const GRFFile *file) noexcept { return file->grfid; }
-inline OpenTTDByteSpan RustGRFFileName(const GRFFile *file) noexcept { return {reinterpret_cast<const uint8_t *>(file->filename.data()), file->filename.size()}; }
-inline size_t RustGRFFileCount() noexcept { return GetAllGRFFiles().size(); }
-inline GRFFile *RustGRFFileAt(size_t index) noexcept { return const_cast<GRFFile *>(&GetAllGRFFiles()[index]); }
-inline GRFFile *RustGRFFileAtOrNull(size_t index) noexcept { return index < RustGRFFileCount() ? RustGRFFileAt(index) : nullptr; }
-inline uint8_t RustGRFFileVersion(const GRFFile *file) noexcept { return file->grf_version; }
 template <typename Spec>
 inline const GRFFile *RustSpecGRFFile(const Spec *spec) noexcept { return spec->grf_prop.grffile; }
 template <typename Spec>
@@ -88,10 +82,6 @@ inline const GRFFile *RustHouseGrf(uint16_t house) noexcept { return RustSpecGRF
 template <typename Spec>
 inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
 
-inline uint32_t RustGRFParameter(const GRFFile *file, uint32_t parameter) noexcept { return file->GetParam(parameter); }
-inline int32_t RustGRFTrainPitch(const GRFFile *file) noexcept { return file->traininfo_vehicle_pitch; }
-inline uint32_t RustGRFTrainWidth(const GRFFile *file) noexcept { return file->traininfo_vehicle_width; }
-inline uint8_t RustGRFMiscBits() noexcept { extern GrfMiscBits _misc_grf_features; return _misc_grf_features.base(); }
 inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 
 inline uint32_t RustNearbyTileInformation(uint32_t tile, bool version8) noexcept { return GetNearbyTileInformation(TileIndex(tile), version8); }

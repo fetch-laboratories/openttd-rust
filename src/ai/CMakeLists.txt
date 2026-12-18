@@ -1,6 +1,5 @@
 add_files(
     ai.hpp
-    ai_config.cpp
     ai_config.hpp
     ai_core.cpp
     ai_gui.cpp

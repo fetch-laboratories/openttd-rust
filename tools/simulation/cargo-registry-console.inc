@@ -12,6 +12,7 @@
 #include "change-info-fixture.hpp"
 #include "economy_func.h"
 #include "newgrf_profiling.h"
+#include "grf-file-fixture.hpp"
 
 static void CargoRequire(bool good, int line) { if (!good) { fmt::print(stderr, "CARGO failure {}\n", line); std::abort(); } }
 #define CARGO_REQUIRE(good) CargoRequire(good, __LINE__)
@@ -48,7 +49,7 @@ static bool CargoRegistryScenario(std::span<std::string_view> args)
 		SetupCargoForClimate(climate);
 		CargoFixtureFinalise(); InitializeSortedCargoSpecs();
 		CargoSnapshot("climate");
-		GRFFile file;
+		FixtureGRFFile file;
 		_cur_gps.grffile = &file;
 		for (uint8_t version : {6, 7, 8}) {
 			file.grf_version = version;
@@ -86,11 +87,11 @@ static bool CargoRegistryScenario(std::span<std::string_view> args)
 		std::array<uint8_t, 4> wide{'W', 'I', 'D', 'E'};
 		ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 40, 41, 0x17, wide);
 		CARGO_REQUIRE(file.cargo_list.size() == 41 && file.cargo_list[40] == CargoLabel{0x57494445});
-		file.cargo_list.assign(300, CT_INVALID); file.cargo_list[257] = original.label; file.cargo_list[258] = original.label;
+		FixtureAssign(file.cargo_list, std::vector<CargoLabel>(300, CT_INVALID)); file.cargo_list[257] = original.label; file.cargo_list[258] = original.label;
 		file.cargo_list_is_fallback = false; file.grf_version = 8;
 		CargoFixtureBuildInverse(); CARGO_REQUIRE(file.cargo_map[20] == 1);
 		CARGO_REQUIRE(GetCargoTranslation(1, &file) == INVALID_CARGO);
-		file.cargo_list = {original.label, original.label};
+		FixtureAssign(file.cargo_list, {original.label, original.label});
 		for (uint8_t version : {6, 7, 8}) {
 			file.grf_version = version;
 			CargoFixtureBuildInverse();
@@ -124,7 +125,7 @@ static void CargoProfitFixture()
 	CARGO_REQUIRE(cargo != INVALID_CARGO);
 	CargoSpec *cs = CargoSpec::Get(cargo);
 	CargoSpec saved = *cs;
-	GRFFile file; file.grf_version = 8;
+	FixtureGRFFile file; file.grf_version = 8;
 	CallbackResultSpriteGroup result(0x4001);
 	DeterministicSpriteGroup program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
 	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };
@@ -185,7 +186,7 @@ static void CargoRatingFixture()
 {
 	CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
 	CargoSpec *cs = CargoSpec::Get(cargo); CargoSpec saved = *cs;
-	GRFFile file; file.grf_version = 8;
+	FixtureGRFFile file; file.grf_version = 8;
 	CallbackResultSpriteGroup result(255);
 	DeterministicSpriteGroup program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
 	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };

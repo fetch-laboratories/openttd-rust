@@ -66,20 +66,6 @@
  * of help at #tycoon. Also thanks to Michael Blunck for his GRF files which
  * served as subject to the initial testing of this codec. */
 
-/** List of all loaded GRF files */
-static std::vector<GRFFile> _grf_files;
-
-std::span<const GRFFile> GetAllGRFFiles()
-{
-	return _grf_files;
-}
-
-/** Miscellaneous GRF features, set by Action 0x0D, parameter 0x9E */
-GrfMiscBits _misc_grf_features{};
-
-/** Indicates which are the newgrf features currently loaded ingame */
-GRFLoadedFeatures _loaded_newgrf_features;
-
 GrfProcessingState _cur_gps;
 
 
@@ -100,58 +86,6 @@ void GrfMsgI(int severity, const std::string &msg)
 	} else {
 		Debug(grf, severity, "[{}:{}] {}", _cur_gps.grfconfig->filename, _cur_gps.nfo_line, msg);
 	}
-}
-
-/**
- * Obtain a NewGRF file by its grfID
- * @param grfid The grfID to obtain the file for
- * @return The file.
- */
-GRFFile *GetFileByGRFID(uint32_t grfid)
-{
-	auto it = std::ranges::find(_grf_files, grfid, &GRFFile::grfid);
-	if (it != std::end(_grf_files)) return &*it;
-	return nullptr;
-}
-
-/**
- * Obtain a NewGRF file by its filename
- * @param filename The filename to obtain the file for.
- * @return The file.
- */
-static GRFFile *GetFileByFilename(const std::string &filename)
-{
-	auto it = std::ranges::find(_grf_files, filename, &GRFFile::filename);
-	if (it != std::end(_grf_files)) return &*it;
-	return nullptr;
-}
-
-
-/**
- * Disable a GRF
- * @param message Error message or STR_NULL.
- * @param config GRFConfig to disable, nullptr for current.
- * @return Error message of the GRF for further customisation.
- */
-GRFError *DisableGrf(StringID message, GRFConfig *config)
-{
-	return openttd_rust_grf_disable(&GetRustGrfLoadingServices(), message, config);
-}
-
-/**
- * Disable a static NewGRF when it is influencing another (non-static)
- * NewGRF as this could cause desyncs.
- *
- * We could just tell the NewGRF querying that the file doesn't exist,
- * but that might give unwanted results. Disabling the NewGRF gives the
- * best result as no NewGRF author can complain about that.
- * @param c The NewGRF to disable.
- */
-
-
-static bool GetNewGRFOverride(uint32_t source, uint32_t &target)
-{
-	return openttd_rust_engine_override_get(source, &target);
 }
 
 /**
@@ -185,25 +119,6 @@ EngineID GetNewEngineID(const GRFFile *file, VehicleType type, uint16_t internal
 
 
 /**
- * Get the language map associated with a given NewGRF and language.
- * @param grfid       The NewGRF to get the map for.
- * @param language_id The (NewGRF) language ID to get the map for.
- * @return The LanguageMap, or nullptr if it couldn't be found.
- */
-/* static */ const LanguageMap *LanguageMap::GetLanguageMap(uint32_t grfid, uint8_t language_id)
-{
-	/* LanguageID "MAX_LANG", i.e. 7F is any. This language can't have a gender/case mapping, but has to be handled gracefully. */
-	const GRFFile *grffile = GetFileByGRFID(grfid);
-	if (grffile == nullptr) return nullptr;
-
-	auto it = grffile->language_map.find(language_id);
-	if (it == std::end(grffile->language_map)) return nullptr;
-
-	return &it->second;
-}
-
-
-/**
  * Reset all NewGRF loaded data
  */
 void ResetNewGRFData()
@@ -227,99 +142,6 @@ void ResetPersistentNewGRFData()
 
 
 /**
- * Prepare loading a NewGRF file with its config
- * @param config The NewGRF configuration struct with name, id, parameters and alike.
- */
-static void InitNewGRFFile(const GRFConfig &config)
-{
-	GRFFile *newfile = GetFileByFilename(config.filename);
-	if (newfile != nullptr) {
-		/* We already loaded it once. */
-		_cur_gps.grffile = newfile;
-		return;
-	}
-
-	assert(_grf_files.size() < _grf_files.capacity()); // We must not invalidate pointers.
-	_cur_gps.grffile = &_grf_files.emplace_back(config);
-}
-
-/**
- * Constructor for GRFFile
- * @param config GRFConfig to copy name, grfid and parameters from.
- */
-GRFFile::GRFFile(const GRFConfig &config)
-{
-	this->filename = config.filename;
-	this->grfid = config.ident.grfid;
-
-	/* Initialise local settings to defaults */
-	this->traininfo_vehicle_pitch = 0;
-	this->traininfo_vehicle_width = TRAININFO_DEFAULT_VEHICLE_WIDTH;
-
-	/* Mark price_base_multipliers as 'not set' */
-	this->price_base_multipliers.fill(INVALID_PRICE_MODIFIER);
-
-	/* Initialise rail type map with default rail types */
-	this->railtype_map.fill(INVALID_RAILTYPE);
-	this->railtype_map[0] = RAILTYPE_RAIL;
-	this->railtype_map[1] = RAILTYPE_ELECTRIC;
-	this->railtype_map[2] = RAILTYPE_MONO;
-	this->railtype_map[3] = RAILTYPE_MAGLEV;
-
-	/* Initialise road type map with default road types */
-	this->roadtype_map.fill(INVALID_ROADTYPE);
-	this->roadtype_map[0] = ROADTYPE_ROAD;
-
-	/* Initialise tram type map with default tram types */
-	this->tramtype_map.fill(INVALID_ROADTYPE);
-	this->tramtype_map[0] = ROADTYPE_TRAM;
-
-	/* Copy the initial parameter list */
-	this->param = config.param;
-}
-
-/* Some compilers get confused about vectors of unique_ptrs. */
-GRFFile::GRFFile() = default;
-GRFFile::GRFFile(GRFFile &&other) = default;
-GRFFile::~GRFFile() = default;
-
-
-/** Set to use the correct action0 properties for each canal feature */
-static void FinaliseCanals()
-{
-	for (uint i = 0; i < CF_END; i++) {
-		if (_water_feature[i].grffile != nullptr) {
-			_water_feature[i].callback_mask = _water_feature[i].grffile->canal_local_properties[i].callback_mask;
-			_water_feature[i].flags = _water_feature[i].grffile->canal_local_properties[i].flags;
-		}
-	}
-}
-
-
-/**
- * Add all new objects to the object array. Object properties can be set at any
- * time in the GRF file, so we can only add an object spec to the object array
- * after the file has finished loading.
- */
-static void FinaliseObjectsArray()
-{
-	for (auto &file : _grf_files) {
-		for (auto &objectspec : file.objectspec) {
-			if (objectspec != nullptr && objectspec->grf_prop.HasGrfFile() && objectspec->IsEnabled()) {
-				_object_mngr.SetEntitySpec(std::move(*objectspec));
-			}
-		}
-
-		/* Won't be used again */
-		file.objectspec.clear();
-		file.objectspec.shrink_to_fit();
-	}
-
-	ObjectSpec::BindToClasses();
-}
-
-
-/**
  * Load a particular NewGRF.
  * @param config     The configuration of the to be loaded NewGRF.
  * @param stage      The loading stage of the NewGRF.
@@ -331,121 +153,6 @@ void LoadNewGRFFile(GRFConfig &config, GrfLoadingStage stage, Subdirectory subdi
 {
 	std::optional<SpriteFile> temporary_file;
 	openttd_rust_grf_load_file(&GetRustGrfLoadingServices(), &config, stage, subdir, temporary ? &temporary_file : nullptr);
-}
-
-/**
- * Decide whether price base multipliers of grfs shall apply globally or only to the grf specifying them
- */
-static void FinalisePriceBaseMultipliers()
-{
-	extern const PriceBaseSpec _price_base_specs[];
-	/** Features, to which '_grf_id_overrides' applies. Currently vehicle features only. */
-	static constexpr GrfSpecFeatures override_features{GSF_TRAINS, GSF_ROADVEHICLES, GSF_SHIPS, GSF_AIRCRAFT};
-
-	/* Evaluate grf overrides */
-	int num_grfs = (uint)_grf_files.size();
-	std::vector<int> grf_overrides(num_grfs, -1);
-	for (int i = 0; i < num_grfs; i++) {
-		GRFFile &source = _grf_files[i];
-		uint32_t override_grfid;
-		if (!GetNewGRFOverride(source.grfid, override_grfid)) continue;
-
-		auto dest = std::ranges::find(_grf_files, override_grfid, &GRFFile::grfid);
-		if (dest == std::end(_grf_files)) continue;
-
-		grf_overrides[i] = static_cast<int>(std::ranges::distance(std::begin(_grf_files), dest));
-		assert(grf_overrides[i] >= 0);
-	}
-
-	/* Override features and price base multipliers of earlier loaded grfs */
-	for (int i = 0; i < num_grfs; i++) {
-		if (grf_overrides[i] < 0 || grf_overrides[i] >= i) continue;
-		GRFFile &source = _grf_files[i];
-		GRFFile &dest = _grf_files[grf_overrides[i]];
-
-		GrfSpecFeatures features = (source.grf_features | dest.grf_features) & override_features;
-		source.grf_features.Set(features);
-		dest.grf_features.Set(features);
-
-		for (Price p = PR_BEGIN; p < PR_END; p++) {
-			/* No price defined -> nothing to do */
-			if (!features.Test(_price_base_specs[p].grf_feature) || source.price_base_multipliers[p] == INVALID_PRICE_MODIFIER) continue;
-			Debug(grf, 3, "'{}' overrides price base multiplier {} of '{}'", source.filename, p, dest.filename);
-			dest.price_base_multipliers[p] = source.price_base_multipliers[p];
-		}
-	}
-
-	/* Propagate features and price base multipliers of afterwards loaded grfs, if none is present yet */
-	for (int i = num_grfs - 1; i >= 0; i--) {
-		if (grf_overrides[i] < 0 || grf_overrides[i] <= i) continue;
-		GRFFile &source = _grf_files[i];
-		GRFFile &dest = _grf_files[grf_overrides[i]];
-
-		GrfSpecFeatures features = (source.grf_features | dest.grf_features) & override_features;
-		source.grf_features.Set(features);
-		dest.grf_features.Set(features);
-
-		for (Price p = PR_BEGIN; p < PR_END; p++) {
-			/* Already a price defined -> nothing to do */
-			if (!features.Test(_price_base_specs[p].grf_feature) || dest.price_base_multipliers[p] != INVALID_PRICE_MODIFIER) continue;
-			Debug(grf, 3, "Price base multiplier {} from '{}' propagated to '{}'", p, source.filename, dest.filename);
-			dest.price_base_multipliers[p] = source.price_base_multipliers[p];
-		}
-	}
-
-	/* The 'master grf' now have the correct multipliers. Assign them to the 'addon grfs' to make everything consistent. */
-	for (int i = 0; i < num_grfs; i++) {
-		if (grf_overrides[i] < 0) continue;
-		GRFFile &source = _grf_files[i];
-		GRFFile &dest = _grf_files[grf_overrides[i]];
-
-		GrfSpecFeatures features = (source.grf_features | dest.grf_features) & override_features;
-		source.grf_features.Set(features);
-		dest.grf_features.Set(features);
-
-		for (Price p = PR_BEGIN; p < PR_END; p++) {
-			if (!features.Test(_price_base_specs[p].grf_feature)) continue;
-			if (source.price_base_multipliers[p] != dest.price_base_multipliers[p]) {
-				Debug(grf, 3, "Price base multiplier {} from '{}' propagated to '{}'", p, dest.filename, source.filename);
-			}
-			source.price_base_multipliers[p] = dest.price_base_multipliers[p];
-		}
-	}
-
-	/* Apply fallback prices for grf version < 8 */
-	for (auto &file : _grf_files) {
-		if (file.grf_version >= 8) continue;
-		PriceMultipliers &price_base_multipliers = file.price_base_multipliers;
-		for (Price p = PR_BEGIN; p < PR_END; p++) {
-			Price fallback_price = _price_base_specs[p].fallback_price;
-			if (fallback_price != INVALID_PRICE && price_base_multipliers[p] == INVALID_PRICE_MODIFIER) {
-				/* No price multiplier has been set.
-				 * So copy the multiplier from the fallback price, maybe a multiplier was set there. */
-				price_base_multipliers[p] = price_base_multipliers[fallback_price];
-			}
-		}
-	}
-
-	/* Decide local/global scope of price base multipliers */
-	for (auto &file : _grf_files) {
-		PriceMultipliers &price_base_multipliers = file.price_base_multipliers;
-		for (Price p = PR_BEGIN; p < PR_END; p++) {
-			if (price_base_multipliers[p] == INVALID_PRICE_MODIFIER) {
-				/* No multiplier was set; set it to a neutral value */
-				price_base_multipliers[p] = 0;
-			} else {
-				if (!file.grf_features.Test(_price_base_specs[p].grf_feature)) {
-					/* The grf does not define any objects of the feature,
-					 * so it must be a difficulty setting. Apply it globally */
-					Debug(grf, 3, "'{}' sets global price base multiplier {}", file.filename, p);
-					SetPriceBaseMultiplier(p, price_base_multipliers[p]);
-					price_base_multipliers[p] = 0;
-				} else {
-					Debug(grf, 3, "'{}' sets local price base multiplier {}", file.filename, p);
-				}
-			}
-		}
-	}
 }
 
 template <typename T>
@@ -461,7 +168,7 @@ void AddBadgeToSpecs(T &specs, GrfSpecFeature feature, Badge &badge)
 /** Finish up applying badges to things */
 static void FinaliseBadges()
 {
-	for (const auto &file : _grf_files) {
+	for (const auto &file : GetAllGRFFiles()) {
 		Badge *badge = GetBadgeByLabel(fmt::format("newgrf/{:08x}", std::byteswap(file.grfid)));
 		if (badge == nullptr) continue;
 

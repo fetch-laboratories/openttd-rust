@@ -11,36 +11,20 @@
 #define GAME_CONFIG_HPP
 
 #include "../script/script_config.hpp"
+#include "game_info.hpp"
 
+/** The configuration of the Game Script: a view of a Rust record, as #ScriptConfig. */
 class GameConfig : public ScriptConfig {
 public:
 	/**
 	 * Get the config of a company.
 	 */
-	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT);
+	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT) { return ScriptConfigView<GameConfig>(openttd_rust_game_config_get(source)); }
 
-	GameConfig() :
-		ScriptConfig()
-	{}
-
-	GameConfig(const GameConfig &config) :
-		ScriptConfig(config)
-	{}
-
-	class GameInfo *GetInfo() const;
-
-	/**
-	 * When ever the Game Scanner is reloaded, all infos become invalid. This
-	 *  function tells GameConfig about this.
-	 * @param force_exact_match If true try to find the exact same version
-	 *   as specified. If false any version is ok.
-	 * @return \c true if the reset was successful, \c false if the Game was no longer
-	 *  found.
-	 */
-	bool ResetInfo(bool force_exact_match);
-
-protected:
-	ScriptInfo *FindInfo(const std::string &name, int version, bool force_exact_match) override;
+	class GameInfo *GetInfo() const { return static_cast<class GameInfo *>(ScriptConfig::GetInfo()); }
 };
+
+static_assert(std::is_trivially_copyable_v<GameConfig> && std::is_trivially_destructible_v<GameConfig>);
+static_assert(sizeof(GameConfig) == sizeof(OpenTTDScriptConfig) && alignof(GameConfig) == alignof(OpenTTDScriptConfig));
 
 #endif /* GAME_CONFIG_HPP */

@@ -85,8 +85,6 @@ public:
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for GameScanner::GetUniqueInfoList */
 	static const ScriptInfoList *GetUniqueInfoList();
-	/** Wrapper function for GameScannerInfo::FindInfo */
-	static class GameInfo *FindInfo(const std::string &name, int version, bool force_exact_match);
 	/** Wrapper function for GameScanner::FindLibrary */
 	static class GameLibrary *FindLibrary(const std::string &library, int version);
 

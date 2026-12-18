@@ -128,8 +128,7 @@ struct AIPLChunkHandler : ChunkHandler {
 			/* Load the AI saved data */
 			SlObject(nullptr, _ai_running_desc);
 
-			Company::Get(index)->ai_config = std::make_unique<AIConfig>();
-			config = Company::Get(index)->ai_config.get();
+			config = ScriptConfigView<AIConfig>(openttd_rust_ai_config_load_running(index.base()));
 			config->Change(_ai_saveload_name, _ai_saveload_version, false);
 			if (!config->HasScript()) {
 				/* No version of the AI available that can load the data. Try to load the

@@ -23,7 +23,6 @@ add_files(
     object_land.h
     palette_convert.h
     palettes.h
-    pricebase.h
     railtypes.h
     road_land.h
     roadtypes.h

@@ -960,53 +960,26 @@ crate::abi::layouts! {
     };
 }
 
-/// Test-only: the labels [`install_test_labels`] installed, which [`stub_test_label_file`]'s
-/// `GRFFile` stubs report for any file.
+/// Test-only: a file at version 8 with no fallback whose cargo list is `labels`.
 #[cfg(test)]
-static TEST_LABELS: (
-    std::sync::atomic::AtomicPtr<u32>,
-    std::sync::atomic::AtomicUsize,
-) = (
-    std::sync::atomic::AtomicPtr::new(ptr::null_mut()),
-    std::sync::atomic::AtomicUsize::new(0),
-);
-
-/// Test-only: `shared`'s `GRFFile` readers report any file at version 8 with no fallback and
-/// the labels [`install_test_labels`] installed as its cargo list. No stub reads the file.
-#[cfg(test)]
-pub(crate) fn stub_test_label_file(shared: &mut crate::services::Services) {
-    use std::sync::atomic::Ordering;
-    extern "C" fn cargo_list(_: Handle) -> Labels {
-        Labels {
-            data: TEST_LABELS.0.load(Ordering::Relaxed).cast_const().cast(),
-            size: TEST_LABELS.1.load(Ordering::Relaxed),
-        }
-    }
-    extern "C" fn cargo_list_is_fallback(_: Handle) -> bool {
-        false
-    }
-    extern "C" fn grf_file_version(_: Handle) -> u8 {
-        8
-    }
-    shared.grf_file_cargo_list = cargo_list;
-    shared.grf_file_cargo_list_is_fallback = cargo_list_is_fallback;
-    shared.grf_file_version = grf_file_version;
+pub(crate) fn test_label_file(labels: &[u32]) -> crate::newgrf::GRFFile {
+    let mut file = crate::newgrf::GRFFile::new();
+    file.grf_version = 8;
+    file.cargo_list = crate::industrytype::NativeVec::from_vec(
+        labels
+            .iter()
+            .map(|&label| CargoLabel::from_base(label))
+            .collect(),
+    );
+    file
 }
 
-/// Test-only: a file reports `labels` as its cargo list at version 8 with no fallback, through
-/// the registry's shared table and any table [`stub_test_label_file`] stubs, and each label
-/// maps to its cargo. Forget it with [`clear_test_labels`].
+/// Test-only: each of `labels` maps to its cargo in `cargos`; a file with these labels is
+/// [`test_label_file`]'s. Forget it with [`clear_test_labels`].
 #[cfg(test)]
 pub(crate) fn install_test_labels(labels: &'static [u32], cargos: &[u8]) {
-    use std::sync::atomic::Ordering;
-    TEST_LABELS
-        .0
-        .store(labels.as_ptr().cast_mut(), Ordering::Relaxed);
-    TEST_LABELS.1.store(labels.len(), Ordering::Relaxed);
-    let mut shared = crate::test_tables::SHARED;
-    stub_test_label_file(&mut shared);
     let mut table = TEST_TABLE;
-    table.shared = Box::leak(Box::new(shared));
+    table.shared = Box::leak(Box::new(crate::test_tables::SHARED));
     let table: &'static Services = Box::leak(Box::new(table));
     with_registry(|r| {
         r.services = table;

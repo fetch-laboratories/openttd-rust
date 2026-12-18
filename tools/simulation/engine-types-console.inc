@@ -17,6 +17,7 @@
 #include "rust/engine_loading_ffi.h"
 #endif
 #include "clock-fixture.hpp"
+#include "grf-file-fixture.hpp"
 extern RailTypeInfo _railtypes[RAILTYPE_END];
 extern RoadTypeInfo _roadtypes[ROADTYPE_END];
 #ifdef WITH_RUST
@@ -254,15 +255,15 @@ static void DefinitionReadFailures()
 	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x0f, compatible)) == 1 && GetRailTypeInfo(file->railtype_map[1])->powered_railtypes.Test(GetRailTypeByLabel(0x52344444)) && GetRailTypeInfo(file->railtype_map[1])->compatible_railtypes.Test(GetRailTypeByLabel(0x52344444)), "definitions-partial-compatible");
 	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_ACTIVATION, 0, 1, 0x0f, powered)) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->powered_roadtypes.Test(GetRoadTypeByLabel(0x44344444)), "definitions-partial-powered");
 	const BadgeID old_badge = GetOrCreateBadge("type/old").index, new_badge = GetOrCreateBadge("type/new").index;
-	file->badge_list = {new_badge}; _railtypes[file->railtype_map[1]].badges = {old_badge}; _roadtypes[file->roadtype_map[0]].badges = {old_badge};
+	FixtureAssign(file->badge_list, {new_badge}); _railtypes[file->railtype_map[1]].badges = {old_badge}; _roadtypes[file->roadtype_map[0]].badges = {old_badge};
 	const std::array<uint8_t, 5> badges{2, 0, 0, 0, 0};
 	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x1e, badges)) == 1 && GetRailTypeInfo(file->railtype_map[1])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_RAILTYPES), "definitions-partial-rail-badges");
 	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_ACTIVATION, 0, 1, 0x1e, badges)) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_ROADTYPES), "definitions-partial-road-badges");
 	TypeRequire(failed(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 2, 0x12, rail_label)) == 1 && file->railtype_list == std::vector<RailTypeLabel>{0x50344141}, "definitions-partial-table");
-	file->railtype_list.assign(257, 0x4d495353); file->railtype_list.back() = 0x52344141;
-	file->roadtype_list.assign(257, 0x4d495353); file->roadtype_list.back() = 0x44344141;
+	FixtureAssign(file->railtype_list, std::vector<RailTypeLabel>(257, 0x4d495353)); file->railtype_list[256] = 0x52344141;
+	FixtureAssign(file->roadtype_list, std::vector<RoadTypeLabel>(257, 0x4d495353)); file->roadtype_list[256] = 0x44344141;
 	TypeRequire(GetReverseRailTypeTranslation(file->railtype_map[1], file) == 0 && GetReverseRoadTypeTranslation(file->roadtype_map[0], file) == 0, "definitions-reverse-narrowing");
-	GRFFile empty;
+	FixtureGRFFile empty;
 	TypeRequire(GetRailTypeTranslation(RAILTYPE_RAIL, nullptr) == RAILTYPE_RAIL && GetRailTypeTranslation(RAILTYPE_RAIL, &empty) == RAILTYPE_RAIL && GetRoadTypeTranslation(RTT_ROAD, 0, &empty) == INVALID_ROADTYPE && GetReverseRailTypeTranslation(RAILTYPE_RAIL, &empty) == RAILTYPE_RAIL && GetReverseRoadTypeTranslation(ROADTYPE_TRAM, &empty) == ROADTYPE_TRAM, "definitions-no-table");
 	auto *overridden = GetFileByGRFID(0x42373454);
 #ifdef WITH_RUST
@@ -272,7 +273,7 @@ static void DefinitionReadFailures()
 #endif
 	auto table_copy = [&](int prop, auto &source, auto &target) {
 		using Label = typename std::remove_reference_t<decltype(source)>::value_type;
-		target = {Label{0x4d495353}};
+		FixtureAssign(target, std::vector<Label>{Label{0x4d495353}});
 		TypeRequire(failed(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 2, prop, rail_label)) == 1 && source == std::vector<Label>{Label{0x50344141}} && target == std::vector<Label>{Label{0x4d495353}}, "definitions-override-partial");
 		const std::array<uint8_t, 4> complete{'O', '4', 'V', 'R'};
 		TypeRequire(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 1, prop, complete).result == CIR_SUCCESS && source == std::vector<Label>{Label{0x4f345652}} && target == source, "definitions-override-table");

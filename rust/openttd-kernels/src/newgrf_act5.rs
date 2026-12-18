@@ -367,7 +367,6 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
     clr_bit8(&mut r#type, 7); // Clear the high bit as that only indicates whether there is an offset.
 
     let gps = cur_gps();
-    let settings = s.shared().settings();
     // SAFETY: The module's contract; each access to `_cur_gps` ends with its statement.
     if r#type == 0x0D
         && num == 10
@@ -391,8 +390,8 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
             };
             (s.load_next_sprite)(SPR_SHORE_BASE + sprite, file, nfo_line);
         }
-        if settings.shore() == ShoreReplacement::SHORE_REPLACE_NONE {
-            settings.set_shore(ShoreReplacement::SHORE_REPLACE_ONLY_NEW);
+        if crate::newgrf::shore() == ShoreReplacement::SHORE_REPLACE_NONE {
+            crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_ONLY_NEW);
         }
         return Ok(());
     }
@@ -466,7 +465,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
     );
 
     if r#type == 0x0D {
-        settings.set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_5);
+        crate::newgrf::set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_5);
     }
 
     if r#type == 0x0B {
@@ -474,10 +473,10 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         let depot_no_track_offset: SpriteID = SPR_TRAMWAY_DEPOT_NO_TRACK - SPR_TRAMWAY_BASE;
         let end = u32::from(offset) + u32::from(num);
         if u32::from(offset) <= depot_with_track_offset && end > depot_with_track_offset {
-            settings.set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK);
+            crate::newgrf::set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK);
         }
         if u32::from(offset) <= depot_no_track_offset && end > depot_no_track_offset {
-            settings.set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_NO_TRACK);
+            crate::newgrf::set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_NO_TRACK);
         }
     }
 

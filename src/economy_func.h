@@ -19,8 +19,6 @@
 #include "source_type.h"
 #include "core/random_func.hpp"
 
-void ResetPriceBaseMultipliers();
-void SetPriceBaseMultiplier(Price price, int factor);
 
 extern const ScoreInfo _score_info[];
 #include "rust/company_ffi.h"

@@ -2,22 +2,36 @@
 //! `newgrf.h`: base for the `NewGRF` implementation, with `GetGlobalVariable`
 //! (`newgrf/newgrf_act0_globalvar.cpp`) and `GetActiveCargoLabel` (`newgrf.cpp`).
 //!
-//! `GRFFile` stays a C++ record in `_grf_files` until its port (#669). Rust reads its members
-//! through a [`GRFFileRef`], whose methods call the shared table's member readers.
+//! `GRFFile` and `GRFLoadedFeatures` are defined here and viewed in place by C++ through
+//! their generated declarations, with `_grf_files`, `_loaded_newgrf_features` and
+//! `_misc_grf_features`; `GRFFile`'s constructors, `GetParam`, `GetFileByGRFID` and
+//! `GetFileByFilename` (`newgrf.cpp`) run here. Rust reaches a file's members through a
+//! [`GRFFileRef`]. Every access holds the game-state mutex.
 use crate::base_bitset_type;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::{Labels, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
+use crate::debug::{Bytes, debug};
+use crate::economy_type::{INVALID_PRICE_MODIFIER, Price, PriceCategory};
+use crate::game_state::GameState;
+use crate::house::HouseSpec;
+use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::math::clamp;
+use crate::newgrf_airport::AirportTileSpec;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
-use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
+use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
+use crate::newgrf_text_type::LanguageMap;
+use crate::objects::ObjectSpec;
 use crate::rail::get_rail_type_info;
-use crate::rail_type::RailType;
+use crate::rail_type::{RailType, RailTypeLabel};
+use crate::road_type::{RoadType, RoadTypeLabel};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
+use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -228,42 +242,542 @@ impl GrfSpecFeatures {
     pub const fn set(&mut self, element: GrfSpecFeature) {
         self.0 = base_bitset_type::set_u32(self.0, element.0);
     }
+    /// `BaseBitSet::Set(other)`: set every feature of `other`.
+    pub const fn set_all(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+    /// `BaseBitSet::Test`: whether the feature is set.
+    #[must_use]
+    pub const fn test(self, element: GrfSpecFeature) -> bool {
+        base_bitset_type::test(self.0 as u64, element.0)
+    }
+    /// `EnumBitSet(std::initializer_list<const Tenum>)`.
+    #[must_use]
+    pub const fn from_elements(elements: &[GrfSpecFeature]) -> Self {
+        let mut set = Self::EMPTY;
+        let mut index = 0;
+        while index < elements.len() {
+            set.set(elements[index]);
+            index += 1;
+        }
+        set
+    }
+}
+impl std::ops::BitOr for GrfSpecFeatures {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+impl std::ops::BitAnd for GrfSpecFeatures {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
 }
 
 /// `INVALID_GRFID`.
 pub const INVALID_GRFID: u32 = 0xFFFF_FFFF;
 
-/// `GRFFile`: dynamic data of a loaded `NewGRF`; opaque, and read through a [`GRFFileRef`].
-#[repr(C)]
-pub struct GRFFile {
-    _private: [u8; 0],
+/// `CF_END`, as an array length.
+pub(crate) const NUM_CANAL_FEATURES: usize = CanalFeature::CF_END.0 as usize;
+/// `NUM_CARGO`, as an array length.
+const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
+/// `RAILTYPE_END`, as an array length.
+const RAILTYPE_END: usize = RailType::RAILTYPE_END.to_underlying() as usize;
+/// `ROADTYPE_END`, as an array length.
+const ROADTYPE_END: usize = RoadType::ROADTYPE_END.to_underlying() as usize;
+/// `PR_END`, as an array length.
+const PR_END: usize = Price::PR_END.to_underlying() as usize;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `CanalProperties`: canal properties local to the `NewGRF`.
+    #[derive(Clone, Copy, Debug)]
+    "CanalProperties" ["newgrf_file"] => pub struct CanalProperties {
+        /// Bitmask of canal callbacks that have to be called.
+        pub callback_mask: CanalCallbackMasks => "CanalCallbackMasks",
+        /// Flags controlling display.
+        pub flags: u8,
+    }
+    /// An entry of `GRFFile::badge_map`, the original's `std::unordered_map<uint16_t,
+    /// BadgeID>`: the file's local badge ID and its global ID.
+    #[derive(Clone, Copy, Debug)]
+    "GRFFileBadgeMapping" ["newgrf_file"] => pub struct GRFFileBadgeMapping {
+        /// The local ID.
+        pub first: u16,
+        /// The global ID.
+        pub second: BadgeID => "BadgeID",
+    }
+    /// An entry of `GRFFile::language_map`, the original's `std::unordered_map<uint8_t,
+    /// LanguageMap>`: a `NewGRF` language ID and its mappings.
+    #[derive(Debug)]
+    "GRFFileLanguageMapping" ["newgrf_file"] => pub struct GRFFileLanguageMapping {
+        /// The `NewGRF` language ID.
+        pub first: u8,
+        /// The language's mappings.
+        pub second: LanguageMap => "LanguageMap",
+    }
+    /// `GRFFile`: dynamic data of a loaded `NewGRF`.
+    ///
+    /// `badge_map` and `language_map` hold the original's unordered maps as vectors sorted by
+    /// key, found by binary search: nothing iterates either map. The six spec vectors own
+    /// their C++ specs as the original's `std::unique_ptr`s do, through the shared table's
+    /// `*_spec_new` and `*_spec_delete`; the record has no `Drop` of its own, so the owner
+    /// of a vector of files deletes their specs before it drops them ([`grf_files_clear`]).
+    #[derive(Debug)]
+    "GRFFile" ["newgrf_file"] => pub struct GRFFile {
+        /// The file's name, as its config names it.
+        pub filename: NativeVec<u8> => "RustVector<uint8_t>",
+        /// The file's GRF ID.
+        pub grfid: u32,
+        /// The file's GRF version.
+        pub grf_version: u8,
+        /// The first sound ID of the file's sounds.
+        pub sound_offset: u32 => "uint",
+        /// The number of the file's sounds.
+        pub num_sounds: u16,
+        /// The file's station specs, by local ID.
+        pub stations: NativeVec<*mut RailSpec> => "RustVector<StationSpec *>",
+        /// The file's house specs, by local ID.
+        pub housespec: NativeVec<*mut HouseSpec> => "RustVector<HouseSpec *>",
+        /// The file's object specs, by local ID.
+        pub objectspec: NativeVec<*mut ObjectSpec> => "RustVector<ObjectSpec *>",
+        /// The file's airport specs, by local ID.
+        pub airportspec: NativeVec<*mut AirportSpec> => "RustVector<AirportSpec *>",
+        /// The file's airport tile specs, by local ID.
+        pub airtspec: NativeVec<*mut AirportTileSpec> => "RustVector<AirportTileSpec *>",
+        /// The file's road stop specs, by local ID.
+        pub roadstops: NativeVec<*mut RoadSpec> => "RustVector<RoadStopSpec *>",
+        /// The file's parameters.
+        pub param: NativeVec<u32> => "RustVector<uint32_t>",
+        /// Cargo translation table (local ID -> label)
+        pub cargo_list: NativeVec<CargoLabel> => "RustVector<CargoLabel>",
+        /// Inverse cargo translation table (`CargoType` -> local ID)
+        pub cargo_map: [u8; NUM_CARGO] => "std::array<uint8_t, NUM_CARGO>",
+        /// Badge translation table (local index -> global index)
+        pub badge_list: NativeVec<BadgeID> => "RustVector<BadgeID>",
+        /// Badge translation table (local ID -> global index), sorted by local ID
+        pub badge_map: NativeVec<GRFFileBadgeMapping> => "RustVector<GRFFileBadgeMapping>",
+        /// Railtype translation table
+        pub railtype_list: NativeVec<RailTypeLabel> => "RustVector<RailTypeLabel>",
+        /// Inverse railtype translation table
+        pub railtype_map: [RailType; RAILTYPE_END] => "std::array<RailType, RAILTYPE_END>",
+        /// Roadtype translation table (road)
+        pub roadtype_list: NativeVec<RoadTypeLabel> => "RustVector<RoadTypeLabel>",
+        /// Inverse roadtype translation table (road)
+        pub roadtype_map: [RoadType; ROADTYPE_END] => "std::array<RoadType, ROADTYPE_END>",
+        /// Roadtype translation table (tram)
+        pub tramtype_list: NativeVec<RoadTypeLabel> => "RustVector<RoadTypeLabel>",
+        /// Inverse roadtype translation table (tram)
+        pub tramtype_map: [RoadType; ROADTYPE_END] => "std::array<RoadType, ROADTYPE_END>",
+        /// Canal properties as set by this `NewGRF`
+        pub canal_local_properties: [CanalProperties; NUM_CANAL_FEATURES] => "std::array<CanalProperties, CF_END>",
+        /// Mappings related to the languages.
+        pub language_map: NativeVec<GRFFileLanguageMapping> => "RustVector<GRFFileLanguageMapping>",
+        /// Vertical offset for drawing train images in depot GUI and vehicle details
+        pub traininfo_vehicle_pitch: i32 => "int",
+        /// Width (in pixels) of a 8/8 train vehicle in depot GUI and vehicle details
+        pub traininfo_vehicle_width: u32 => "uint",
+        /// Set if cargo types have been created but a cargo list has not been installed
+        pub cargo_list_is_fallback: bool,
+        /// Bitset of `GrfSpecFeature` the grf uses
+        pub grf_features: GrfSpecFeatures => "GrfSpecFeatures",
+        /// Price base multipliers as set by the grf.
+        pub price_base_multipliers: [i8; PR_END] => "PriceMultipliers",
+    }
+    /// `GetAllGRFFiles()`'s `std::span<const GRFFile>`: the files and their number.
+    #[derive(Debug)]
+    "OpenTTDGRFFiles" ["newgrf_file"] => pub struct GRFFiles {
+        /// The first file.
+        pub data: *const GRFFile => "const GRFFile *",
+        /// The number of files.
+        pub size: usize,
+    }
+    /// `GRFLoadedFeatures`.
+    #[derive(Debug)]
+    "GRFLoadedFeatures" ["newgrf_file"] => pub struct GRFLoadedFeatures {
+        /// Set if any vehicle is loaded which uses 2cc (two company colours).
+        pub has_2cc: bool,
+        /// Bitmask of `LiveryScheme` used by the defined engines.
+        pub used_liveries: u64,
+        /// In which way shore sprites were replaced.
+        pub shore: ShoreReplacement => "ShoreReplacement",
+        /// In which way tram depots were replaced.
+        pub tram: TramReplacement => "TramReplacement",
+    }
 }
 
-/// A `const GRFFile *` the original dereferences, with the shared table whose member readers
-/// its methods call.
+impl GRFFile {
+    /// `GRFFile()`: every member value-initialised.
+    pub(crate) const fn new() -> Self {
+        Self {
+            filename: NativeVec::new(),
+            grfid: 0,
+            grf_version: 0,
+            sound_offset: 0,
+            num_sounds: 0,
+            stations: NativeVec::new(),
+            housespec: NativeVec::new(),
+            objectspec: NativeVec::new(),
+            airportspec: NativeVec::new(),
+            airtspec: NativeVec::new(),
+            roadstops: NativeVec::new(),
+            param: NativeVec::new(),
+            cargo_list: NativeVec::new(),
+            cargo_map: [0; NUM_CARGO],
+            badge_list: NativeVec::new(),
+            badge_map: NativeVec::new(),
+            railtype_list: NativeVec::new(),
+            railtype_map: [RailType::from_underlying(0); RAILTYPE_END],
+            roadtype_list: NativeVec::new(),
+            roadtype_map: [RoadType::from_underlying(0); ROADTYPE_END],
+            tramtype_list: NativeVec::new(),
+            tramtype_map: [RoadType::from_underlying(0); ROADTYPE_END],
+            canal_local_properties: [CanalProperties {
+                callback_mask: CanalCallbackMasks::from_base(0),
+                flags: 0,
+            }; NUM_CANAL_FEATURES],
+            language_map: NativeVec::new(),
+            traininfo_vehicle_pitch: 0,
+            traininfo_vehicle_width: 0,
+            cargo_list_is_fallback: false,
+            grf_features: GrfSpecFeatures::EMPTY,
+            price_base_multipliers: [0; PR_END],
+        }
+    }
+
+    /// `GRFFile(const GRFConfig &config)`: copy name, grfid and parameters from the config's
+    /// `filename`, `ident.grfid` and `param`.
+    pub(crate) fn from_config(filename: Vec<u8>, grfid: u32, param: &[u32]) -> Self {
+        let mut file = Self::new();
+        file.filename = NativeVec::from_vec(filename);
+        file.grfid = grfid;
+
+        // Initialise local settings to defaults
+        file.traininfo_vehicle_pitch = 0;
+        file.traininfo_vehicle_width = TRAININFO_DEFAULT_VEHICLE_WIDTH;
+
+        // Mark price_base_multipliers as 'not set'
+        file.price_base_multipliers.fill(INVALID_PRICE_MODIFIER);
+
+        // Initialise rail type map with default rail types
+        file.railtype_map.fill(RailType::INVALID_RAILTYPE);
+        file.railtype_map[0] = RailType::RAILTYPE_RAIL;
+        file.railtype_map[1] = RailType::RAILTYPE_ELECTRIC;
+        file.railtype_map[2] = RailType::RAILTYPE_MONO;
+        file.railtype_map[3] = RailType::RAILTYPE_MAGLEV;
+
+        // Initialise road type map with default road types
+        file.roadtype_map.fill(RoadType::INVALID_ROADTYPE);
+        file.roadtype_map[0] = RoadType::ROADTYPE_ROAD;
+
+        // Initialise tram type map with default tram types
+        file.tramtype_map.fill(RoadType::INVALID_ROADTYPE);
+        file.tramtype_map[0] = RoadType::ROADTYPE_TRAM;
+
+        // Copy the initial parameter list
+        file.param = NativeVec::from_vec(param.to_vec());
+        file
+    }
+}
+
+impl Default for GRFFile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `_grf_files`: list of all loaded GRF files. Specs and resolvers keep pointers into it, so
+/// only [`init_new_grf_file`]'s `push` within the reserved capacity adds to it, and a borrow of
+/// the vector ends before any call that could reach a file.
+static GRF_FILES: GameState<GRFFileVector> = GameState::new(Vec::new());
+
+/// `std::vector<GRFFile>`, the type of the original's process-wide `_grf_files`: the files'
+/// one store, not a scratch container.
+type GRFFileVector = Vec<GRFFile>;
+
+/// The base and length of `_grf_files`.
+#[expect(unsafe_code, reason = "reads the serialized vector's base and length")]
+fn grf_files() -> (*mut GRFFile, usize) {
+    // SAFETY: The game-state mutex is held; the borrow ends with this statement.
+    let files = unsafe { &mut *GRF_FILES.get() };
+    (files.as_mut_ptr(), files.len())
+}
+
+/// `_grf_files.size()`.
+pub(crate) fn grf_files_size() -> usize {
+    grf_files().1
+}
+
+/// `&_grf_files[index]`, for an `index` below [`grf_files_size`].
+pub(crate) fn grf_file_at(index: usize) -> *mut GRFFile {
+    grf_files().0.wrapping_add(index)
+}
+
+/// `GetFileByGRFID`: obtain a `NewGRF` file by its grfID, or null.
+#[expect(unsafe_code, reason = "a load of each live file's grfid")]
+pub(crate) fn get_file_by_grfid(grfid: u32) -> *mut GRFFile {
+    let (files, len) = grf_files();
+    for index in 0..len {
+        let file = files.wrapping_add(index);
+        if crate::raw_field::read_field!(file, grfid) == grfid {
+            return file;
+        }
+    }
+    std::ptr::null_mut()
+}
+
+/// `LanguageMap::GetLanguageMap`: get the language map associated with a given `NewGRF` and
+/// language, or null. The map is live until the loader next resets or adds to its file's
+/// `language_map`.
+#[expect(
+    unsafe_code,
+    reason = "a borrow of a live file's language map for one lookup"
+)]
+pub(crate) fn get_language_map(grfid: u32, language_id: u8) -> *const LanguageMap {
+    // LanguageID "MAX_LANG", i.e. 7F is any. This language can't have a gender/case mapping,
+    // but has to be handled gracefully.
+    let grffile = get_file_by_grfid(grfid);
+    if grffile.is_null() {
+        return std::ptr::null();
+    }
+
+    // SAFETY: The file is live, and the borrow ends with the lookup, which makes no call.
+    let map = unsafe { &*std::ptr::addr_of!((*grffile).language_map) };
+    map.binary_search_by_key(&language_id, |entry| entry.first)
+        .map_or(std::ptr::null(), |found| {
+            std::ptr::from_ref(&map[found].second)
+        })
+}
+
+/// `GetFileByFilename`: obtain a `NewGRF` file by its filename, or null.
+#[expect(
+    unsafe_code,
+    reason = "a borrow of each live file's name for one comparison"
+)]
+pub(crate) fn get_file_by_filename(filename: &[u8]) -> *mut GRFFile {
+    let (files, len) = grf_files();
+    for index in 0..len {
+        let file = files.wrapping_add(index);
+        // SAFETY: The file is live, and the borrow ends with the comparison, which makes no
+        // call.
+        if unsafe { (*std::ptr::addr_of!((*file).filename)).as_slice() } == filename {
+            return file;
+        }
+    }
+    std::ptr::null_mut()
+}
+
+/// `_grf_files.emplace_back(file)`, within the reserved capacity, and the new file's address.
+#[expect(unsafe_code, reason = "the serialized vector")]
+pub(crate) fn grf_files_emplace_back(file: GRFFile) -> *mut GRFFile {
+    // SAFETY: The game-state mutex is held, and the borrow ends with this body, which makes no
+    // call.
+    let files = unsafe { &mut *GRF_FILES.get() };
+    let index = files.len();
+    files.push(file);
+    // The new file's address, formed without a reference to it or to the earlier files, whose
+    // addresses specs keep.
+    files.as_mut_ptr().wrapping_add(index)
+}
+
+/// `_grf_files.size() < _grf_files.capacity()`: whether a file can be added without moving the
+/// others.
+#[expect(unsafe_code, reason = "the serialized vector")]
+pub(crate) fn grf_files_have_room() -> bool {
+    // SAFETY: As `grf_files`.
+    let files = unsafe { &*GRF_FILES.get() };
+    files.len() < files.capacity()
+}
+
+/// `_grf_files.reserve(size)`.
+#[expect(unsafe_code, reason = "the serialized vector")]
+pub(crate) fn grf_files_reserve(size: usize) {
+    // SAFETY: As `grf_files`.
+    let files = unsafe { &mut *GRF_FILES.get() };
+    files.reserve_exact(size.saturating_sub(files.len()));
+}
+
+/// `_grf_files.clear()`: each file's `std::unique_ptr` specs are deleted through the shared
+/// table before the files are dropped.
+#[expect(unsafe_code, reason = "the serialized vector")]
+pub(crate) fn grf_files_clear(shared: &Shared) {
+    let (files, len) = grf_files();
+    for index in 0..len {
+        // SAFETY: The file is live (`grf_files`), and only its handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared, files.wrapping_add(index)) };
+        file.stations_clear();
+        file.housespec_clear();
+        file.objectspec_clear();
+        file.airportspec_clear();
+        file.airtspec_clear();
+        file.roadstops_clear();
+    }
+    // SAFETY: As `grf_files`; no handle outlives the loop above.
+    unsafe { &mut *GRF_FILES.get() }.clear();
+}
+
+/// `GetAllGRFFiles` for C++, valid until the loader next resets or adds a file.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_grf_files() -> GRFFiles {
+    let (data, size) = grf_files();
+    GRFFiles { data, size }
+}
+
+/// `_loaded_newgrf_features`: indicates which are the newgrf features currently loaded ingame.
+static LOADED_NEWGRF_FEATURES: GameState<GRFLoadedFeatures> = GameState::new(GRFLoadedFeatures {
+    has_2cc: false,
+    used_liveries: 0,
+    shore: ShoreReplacement::SHORE_REPLACE_NONE,
+    tram: TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE,
+});
+
+/// The storage C++ aliases as `_loaded_newgrf_features`.
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_loaded_newgrf_features() -> *mut GRFLoadedFeatures {
+    LOADED_NEWGRF_FEATURES.get()
+}
+
+/// `_misc_grf_features`: miscellaneous GRF features, set by Action 0x0D, parameter 0x9E.
+static MISC_GRF_FEATURES: GameState<GrfMiscBits> = GameState::new(GrfMiscBits(0));
+
+/// The storage C++ aliases as `_misc_grf_features`.
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_misc_grf_features() -> *mut GrfMiscBits {
+    MISC_GRF_FEATURES.get()
+}
+
+/// `_misc_grf_features`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn misc_grf_features() -> GrfMiscBits {
+    // SAFETY: The game-state mutex is held.
+    unsafe { MISC_GRF_FEATURES.get().read() }
+}
+
+/// `_misc_grf_features = bits`; one field-sized store.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_misc_grf_features(bits: GrfMiscBits) {
+    // SAFETY: The game-state mutex is held.
+    unsafe { MISC_GRF_FEATURES.get().write(bits) }
+}
+
+/// `_loaded_newgrf_features.has_2CC`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn has_2cc() -> bool {
+    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), has_2cc)
+}
+
+/// `_loaded_newgrf_features.has_2CC = value`; one field-sized store.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_has_2cc(value: bool) {
+    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), has_2cc, value);
+}
+
+/// `_loaded_newgrf_features.used_liveries`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn used_liveries() -> u64 {
+    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), used_liveries)
+}
+
+/// `_loaded_newgrf_features.used_liveries = value`; one field-sized store.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_used_liveries(value: u64) {
+    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), used_liveries, value);
+}
+
+/// `_loaded_newgrf_features.shore`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn shore() -> ShoreReplacement {
+    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), shore)
+}
+
+/// `_loaded_newgrf_features.shore = shore`; one field-sized store.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_shore(shore: ShoreReplacement) {
+    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), shore, shore);
+}
+
+/// `_loaded_newgrf_features.tram`; one field-sized load.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
+pub(crate) fn tram() -> TramReplacement {
+    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), tram)
+}
+
+/// `_loaded_newgrf_features.tram = tram`; one field-sized store.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_tram(tram: TramReplacement) {
+    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), tram, tram);
+}
+
+/// A `const GRFFile *` the original dereferences, with the shared table that allocates and
+/// deletes its specs.
 ///
-/// The records live in C++'s `_grf_files` and are destroyed only by the loader's reset
-/// (`ResetNewGRFData`'s `_grf_files.clear()`), which runs during `NewGRF` loading, outside
-/// the game loop and command execution. A handle is a call-time value: it is formed in the
-/// current entry from the loader's current file, a spec's `grf_prop.grffile`, a resolver's
-/// `grffile` or a registry the same reset clears (`_gcl`), is never stored, and neither it
-/// nor anything borrowed from it is used after a call that can run that reset. A record or
-/// registry that keeps a file holds `*const GRFFile`.
+/// The records live in `_grf_files` ([`GRF_FILES`]) and are destroyed only by the loader's
+/// reset ([`grf_files_clear`]), which runs during `NewGRF` loading, outside the game loop and
+/// command execution. A handle is a call-time value: it is formed in the current entry from the
+/// loader's current file, a spec's `grf_prop.grffile`, a resolver's `grffile` or a registry the
+/// same reset clears (`_gcl`), is never stored, and neither it nor anything borrowed from it is
+/// used after a call that can run that reset. A record or registry that keeps a file holds
+/// `*const GRFFile`.
+///
+/// Each method loads or stores one member in place, or borrows one member for an operation
+/// that makes no call: no method forms a reference to the whole record, which C++ reads in
+/// place too.
 #[derive(Clone, Copy)]
 pub(crate) struct GRFFileRef<'a> {
     shared: &'a Shared,
     grffile: NonNull<GRFFile>,
 }
 
+/// The member `$field` of the handle's record, borrowed mutably for one operation that makes
+/// no call.
+macro_rules! member_mut {
+    ($handle:expr, $field:ident) => {
+        // SAFETY: The record is live for the handle's interval (the type's contract), and the
+        // borrow of this one member ends with the caller's statement, which makes no call.
+        unsafe { &mut *std::ptr::addr_of_mut!((*$handle.record()).$field) }
+    };
+}
+
+/// The member `$field` of the handle's record, borrowed for one operation that makes no call.
+macro_rules! member {
+    ($handle:expr, $field:ident) => {
+        // SAFETY: As `member_mut!`.
+        unsafe { &*std::ptr::addr_of!((*$handle.record()).$field) }
+    };
+}
+
+impl<'a> GRFFileRef<'a> {
+    /// The shared table the handle carries.
+    pub(crate) const fn shared(self) -> &'a Shared {
+        self.shared
+    }
+
+    /// The record itself, for a service that takes the file.
+    pub(crate) fn as_ptr(self) -> *const GRFFile {
+        self.grffile.as_ptr()
+    }
+
+    /// The record, for a member load or store. The loader writes the file it is loading
+    /// (`_cur_gps.grffile`, a `GRFFile *`).
+    const fn record(self) -> *mut GRFFile {
+        self.grffile.as_ptr()
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "the members of the live record the handle names, loaded, stored or borrowed in place"
+)]
 impl<'a> GRFFileRef<'a> {
     /// The handle of a file the original dereferences without a test.
     ///
     /// # Safety
-    /// `grffile` is a live record, as the type states. In a test, it may instead be live
-    /// stand-in storage when every use of the pointer, through the handle's readers or
-    /// forwarded by `as_ptr()` to any table, reaches only stubs that receive the address and
-    /// never read its bytes.
-    #[allow(unsafe_code, reason = "declares the caller's liveness contract")]
+    /// `grffile` is a live record, as the type states.
     pub(crate) unsafe fn of(shared: &'a Shared, grffile: *const GRFFile) -> Self {
         // A null file is a broken caller contract, as the native dereference would be.
         Self {
@@ -277,97 +791,84 @@ impl<'a> GRFFileRef<'a> {
     ///
     /// # Safety
     /// A non-null `grffile` is a live record, as the type states.
-    #[allow(unsafe_code, reason = "declares the caller's liveness contract")]
     pub(crate) unsafe fn new(shared: &'a Shared, grffile: *const GRFFile) -> Option<Self> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
     }
 
-    /// The shared table the handle's readers and writers call.
-    pub(crate) const fn shared(self) -> &'a Shared {
-        self.shared
-    }
-
-    /// The record itself, for a service that takes the file.
-    pub(crate) fn as_ptr(self) -> *const GRFFile {
-        self.grffile.as_ptr()
-    }
-
-    fn file(self) -> *const c_void {
-        self.grffile.as_ptr().cast()
-    }
-
-    /// The record, for a member writer. The loader writes the file it is loading
-    /// (`_cur_gps.grffile`, a `GRFFile *`).
-    fn file_mut(self) -> *mut c_void {
-        self.grffile.as_ptr().cast()
-    }
-
     /// `GRFFile::grfid`.
     pub(crate) fn grfid(self) -> u32 {
-        (self.shared.grf_file_id)(self.file())
+        crate::raw_field::read_field!(self.record(), grfid)
     }
 
     /// Store `GRFFile::grfid`.
     pub(crate) fn set_grfid(self, grfid: u32) {
-        (self.shared.grf_file_set_grfid)(self.grffile.as_ptr(), grfid);
+        crate::raw_field::write_field!(self.record(), grfid, grfid);
     }
 
     /// `GRFFile::grf_version`.
     pub(crate) fn grf_version(self) -> u8 {
-        (self.shared.grf_file_version)(self.file())
+        crate::raw_field::read_field!(self.record(), grf_version)
     }
 
     /// Store `GRFFile::grf_version`.
     pub(crate) fn set_grf_version(self, grf_version: u8) {
-        (self.shared.grf_file_set_grf_version)(self.grffile.as_ptr(), grf_version);
+        crate::raw_field::write_field!(self.record(), grf_version, grf_version);
     }
 
     /// `GRFFile::filename`, borrowed from this handle.
-    #[allow(unsafe_code, reason = "the record's live std::string bytes")]
     pub(crate) fn filename(&self) -> &[u8] {
-        // SAFETY: The record is live for the handle's interval (the type's contract), and the
-        // returned slice borrows the handle.
-        unsafe { (self.shared.grf_file_name)(self.file()).bytes() }
+        // SAFETY: The record is live for the handle's interval (the type's contract), nothing
+        // writes a file's name after its construction, and the returned slice borrows the
+        // handle.
+        unsafe { (*std::ptr::addr_of!((*self.record()).filename)).as_slice() }
     }
 
     /// `std::size(GRFFile::badge_list)`.
     pub(crate) fn badge_list_size(self) -> usize {
-        (self.shared.grf_file_badge_list_size)(self.as_ptr())
+        member!(self, badge_list).len()
     }
 
     /// `GRFFile::badge_list[index]`: the global ID of the file's local badge `index`.
-    pub(crate) fn badge_list(self, index: usize) -> crate::newgrf_badge_type::BadgeID {
-        crate::newgrf_badge_type::BadgeID::from_base((self.shared.grf_file_badge_list)(
-            self.as_ptr(),
-            index,
-        ))
+    pub(crate) fn badge_list(self, index: usize) -> BadgeID {
+        member!(self, badge_list)[index]
     }
 
     /// `GRFFile::badge_map.find(id)`: the badge the file's local ID maps to, if any.
-    pub(crate) fn badge_map_find(self, id: u16) -> Option<crate::newgrf_badge_type::BadgeID> {
-        let mut badge = 0;
-        (self.shared.grf_file_badge_map_find)(self.as_ptr(), id, &raw mut badge)
-            .then_some(crate::newgrf_badge_type::BadgeID::from_base(badge))
+    pub(crate) fn badge_map_find(self, id: u16) -> Option<BadgeID> {
+        let map = member!(self, badge_map);
+        map.binary_search_by_key(&id, |entry| entry.first)
+            .ok()
+            .map(|found| map[found].second)
     }
 
     /// `GRFFile::badge_list.clear()`.
     pub(crate) fn badge_list_clear(self) {
-        (self.shared.grf_file_badge_list_clear)(self.grffile.as_ptr());
+        member_mut!(self, badge_list).clear();
     }
 
     /// `GRFFile::badge_list.reserve(size)`.
     pub(crate) fn badge_list_reserve(self, size: usize) {
-        (self.shared.grf_file_badge_list_reserve)(self.grffile.as_ptr(), size);
+        member_mut!(self, badge_list).reserve(size);
     }
 
     /// `GRFFile::badge_list.push_back(index)`.
-    pub(crate) fn badge_list_push_back(self, index: crate::newgrf_badge_type::BadgeID) {
-        (self.shared.grf_file_badge_list_push_back)(self.grffile.as_ptr(), index.base());
+    pub(crate) fn badge_list_push_back(self, index: BadgeID) {
+        member_mut!(self, badge_list).push(index);
     }
 
     /// `GRFFile::badge_map[id] = index`.
-    pub(crate) fn set_badge_map(self, id: u16, index: crate::newgrf_badge_type::BadgeID) {
-        (self.shared.grf_file_set_badge_map)(self.grffile.as_ptr(), id, index.base());
+    pub(crate) fn set_badge_map(self, id: u16, index: BadgeID) {
+        let map = member_mut!(self, badge_map);
+        match map.binary_search_by_key(&id, |entry| entry.first) {
+            Ok(found) => map[found].second = index,
+            Err(at) => map.insert(
+                at,
+                GRFFileBadgeMapping {
+                    first: id,
+                    second: index,
+                },
+            ),
+        }
     }
 
     /// Store `GRFFile::canal_local_properties[id].callback_mask`.
@@ -376,32 +877,63 @@ impl<'a> GRFFileRef<'a> {
         id: usize,
         callback_mask: CanalCallbackMasks,
     ) {
-        (self
-            .shared
-            .grf_file_set_canal_local_properties_callback_mask)(
-            self.grffile.as_ptr(),
-            id,
-            callback_mask.base(),
-        );
+        member_mut!(self, canal_local_properties)[id].callback_mask = callback_mask;
     }
 
     /// Store `GRFFile::canal_local_properties[id].flags`.
     pub(crate) fn set_canal_local_properties_flags(self, id: usize, flags: u8) {
-        (self.shared.grf_file_set_canal_local_properties_flags)(self.grffile.as_ptr(), id, flags);
+        member_mut!(self, canal_local_properties)[id].flags = flags;
     }
 
-    /// Store `GRFFile::price_base_multipliers[id]`.
-    pub(crate) fn set_price_base_multipliers(self, id: usize, multiplier: i8) {
-        (self.shared.grf_file_set_price_base_multipliers)(self.grffile.as_ptr(), id, multiplier);
+    /// `GRFFile::canal_local_properties[id].callback_mask`.
+    pub(crate) fn canal_local_properties_callback_mask(self, id: usize) -> CanalCallbackMasks {
+        // SAFETY: The record is live for the handle's interval (the type's contract); the load
+        // forms no reference.
+        unsafe {
+            std::ptr::addr_of!((*self.record()).canal_local_properties[id].callback_mask).read()
+        }
+    }
+
+    /// `GRFFile::canal_local_properties[id].flags`.
+    pub(crate) fn canal_local_properties_flags(self, id: usize) -> u8 {
+        // SAFETY: As `canal_local_properties_callback_mask`.
+        unsafe { std::ptr::addr_of!((*self.record()).canal_local_properties[id].flags).read() }
+    }
+
+    /// `GRFFile::price_base_multipliers[price]`.
+    pub(crate) fn price_base_multipliers(self, price: Price) -> i8 {
+        member!(self, price_base_multipliers)[usize::from(price.to_underlying())]
+    }
+
+    /// Store `GRFFile::price_base_multipliers[price]`.
+    pub(crate) fn set_price_base_multipliers(self, price: Price, multiplier: i8) {
+        member_mut!(self, price_base_multipliers)[usize::from(price.to_underlying())] = multiplier;
+    }
+
+    /// `&GRFFile::language_map[langid]`, which value-initialises a missing entry: the entry's
+    /// address, live until the loader next changes the file's `language_map`.
+    fn language_map_entry(self, langid: u8) -> *mut LanguageMap {
+        let map = member_mut!(self, language_map);
+        let at = match map.binary_search_by_key(&langid, |entry| entry.first) {
+            Ok(found) => found,
+            Err(at) => {
+                map.insert(
+                    at,
+                    GRFFileLanguageMapping {
+                        first: langid,
+                        second: LanguageMap::default(),
+                    },
+                );
+                at
+            }
+        };
+        std::ptr::addr_of_mut!(map[at].second)
     }
 
     /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
     pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
-        (self.shared.grf_file_language_map_set_plural_form)(
-            self.grffile.as_ptr(),
-            langid,
-            plural_form,
-        );
+        let entry = self.language_map_entry(langid);
+        crate::raw_field::write_field!(entry, plural_form, plural_form);
     }
 
     /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
@@ -411,369 +943,686 @@ impl<'a> GRFFileRef<'a> {
         newgrf_id: u8,
         openttd_id: u8,
     ) {
-        (self.shared.grf_file_language_map_gender_map_push_back)(
-            self.grffile.as_ptr(),
-            langid,
-            newgrf_id,
-            openttd_id,
+        let entry = self.language_map_entry(langid);
+        // SAFETY: The entry is live (`language_map_entry`), and the borrow of its one vector ends
+        // with the push, which makes no call.
+        unsafe { &mut *std::ptr::addr_of_mut!((*entry).gender_map) }.push(
+            crate::newgrf_text_type::LanguageMapping {
+                newgrf_id,
+                openttd_id,
+            },
         );
     }
 
     /// `GRFFile::language_map[langid].case_map.push_back(map)`.
     pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
-        (self.shared.grf_file_language_map_case_map_push_back)(
-            self.grffile.as_ptr(),
-            langid,
-            newgrf_id,
-            openttd_id,
+        let entry = self.language_map_entry(langid);
+        // SAFETY: As `language_map_gender_map_push_back`.
+        unsafe { &mut *std::ptr::addr_of_mut!((*entry).case_map) }.push(
+            crate::newgrf_text_type::LanguageMapping {
+                newgrf_id,
+                openttd_id,
+            },
         );
+    }
+
+    /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
+    pub(crate) fn grf_features(self) -> GrfSpecFeatures {
+        crate::raw_field::read_field!(self.record(), grf_features)
+    }
+
+    /// `GRFFile::grf_features.Set(features)`: mark the features as used by the file.
+    pub(crate) fn grf_features_set_all(self, features: GrfSpecFeatures) {
+        member_mut!(self, grf_features).set_all(features);
     }
 
     /// `GRFFile::grf_features.Set(feature)`: mark the feature as used by the file.
     pub(crate) fn grf_features_set(self, feature: GrfSpecFeature) {
-        (self.shared.grf_file_grf_features_set)(self.grffile.as_ptr(), feature.0);
+        member_mut!(self, grf_features).set(feature);
     }
 
     /// `GRFFile::cargo_map`: inverse cargo translation table (`CargoType` -> local ID).
     pub(crate) fn cargo_map(self, cargo: CargoType) -> u8 {
-        (self.shared.grf_cargo_map)(self.file(), cargo.base())
+        member!(self, cargo_map)[usize::from(cargo.base())]
     }
 
     /// `GRFFile::cargo_list`: cargo translation table (local ID -> label), live until the
     /// next write to it.
     pub(crate) fn cargo_list(self) -> Labels {
-        (self.shared.grf_file_cargo_list)(self.file())
+        let list = member!(self, cargo_list);
+        Labels {
+            data: list.as_mut_ptr(),
+            size: list.len(),
+        }
     }
 
     /// `GRFFile::cargo_list.assign(labels.begin(), labels.end())`.
     pub(crate) fn cargo_list_assign(self, labels: Labels) {
-        (self.shared.grf_file_cargo_list_assign)(self.file_mut(), labels);
+        member_mut!(self, cargo_list).edit(|list| {
+            list.clear();
+            list.extend_from_slice(labels.as_slice());
+        });
     }
 
     /// `GRFFile::cargo_list.resize(size, label)`.
     pub(crate) fn cargo_list_resize(self, size: usize, label: CargoLabel) {
-        (self.shared.grf_file_cargo_list_resize)(self.file_mut(), size, label.base());
+        member_mut!(self, cargo_list).resize(size, label);
     }
 
     /// Store `GRFFile::cargo_list[id]`.
     pub(crate) fn set_cargo_list(self, id: u32, label: CargoLabel) {
-        (self.shared.grf_file_set_cargo_list)(self.file_mut(), id, label.base());
+        member_mut!(self, cargo_list)[id as usize] = label;
     }
 
     /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
     /// list has not been installed.
     pub(crate) fn cargo_list_is_fallback(self) -> bool {
-        (self.shared.grf_file_cargo_list_is_fallback)(self.file())
+        crate::raw_field::read_field!(self.record(), cargo_list_is_fallback)
     }
 
     /// Store `GRFFile::cargo_list_is_fallback`.
     pub(crate) fn set_cargo_list_is_fallback(self, cargo_list_is_fallback: bool) {
-        (self.shared.grf_file_set_cargo_list_is_fallback)(self.file_mut(), cargo_list_is_fallback);
+        crate::raw_field::write_field!(
+            self.record(),
+            cargo_list_is_fallback,
+            cargo_list_is_fallback
+        );
     }
 
     /// `GRFFile::cargo_map.fill(value)`.
     pub(crate) fn cargo_map_fill(self, value: u8) {
-        (self.shared.grf_file_cargo_map_fill)(self.file_mut(), value);
+        member_mut!(self, cargo_map).fill(value);
     }
 
     /// Store `GRFFile::cargo_map[cargo]`.
     pub(crate) fn set_cargo_map(self, cargo: CargoType, value: u8) {
-        (self.shared.grf_file_set_cargo_map)(self.file_mut(), cargo.base(), value);
+        member_mut!(self, cargo_map)[usize::from(cargo.base())] = value;
+    }
+
+    /// `GRFFile::cargo_list`, the table Action 0's cargo translation table loads.
+    pub(crate) fn cargo_list_table(self) -> *mut NativeVec<CargoLabel> {
+        // SAFETY: The record is live (the type's contract); no reference is formed.
+        unsafe { std::ptr::addr_of_mut!((*self.record()).cargo_list) }
+    }
+
+    /// `GRFFile::railtype_list`, the table Action 0's rail type translation table loads.
+    pub(crate) fn railtype_list_table(self) -> *mut NativeVec<RailTypeLabel> {
+        // SAFETY: The record is live (the type's contract); no reference is formed.
+        unsafe { std::ptr::addr_of_mut!((*self.record()).railtype_list) }
+    }
+
+    /// `GRFFile::roadtype_list`, the table Action 0's road type translation table loads.
+    pub(crate) fn roadtype_list_table(self) -> *mut NativeVec<RoadTypeLabel> {
+        // SAFETY: As `railtype_list_table`.
+        unsafe { std::ptr::addr_of_mut!((*self.record()).roadtype_list) }
+    }
+
+    /// `GRFFile::tramtype_list`, the table Action 0's tram type translation table loads.
+    pub(crate) fn tramtype_list_table(self) -> *mut NativeVec<RoadTypeLabel> {
+        // SAFETY: As `railtype_list_table`.
+        unsafe { std::ptr::addr_of_mut!((*self.record()).tramtype_list) }
     }
 
     /// `GRFFile::railtype_list`: railtype translation table, live until the next write to it.
     pub(crate) fn railtype_list(self) -> RailTypeLabels {
-        (self.shared.grf_file_railtype_list)(self.file())
+        let list = member!(self, railtype_list);
+        RailTypeLabels {
+            data: list.as_mut_ptr(),
+            size: list.len(),
+        }
     }
 
     /// `GRFFile::roadtype_list`: roadtype translation table (road), live until the next write
     /// to it.
     pub(crate) fn roadtype_list(self) -> RoadTypeLabels {
-        (self.shared.grf_file_roadtype_list)(self.file())
+        let list = member!(self, roadtype_list);
+        RoadTypeLabels {
+            data: list.as_mut_ptr(),
+            size: list.len(),
+        }
     }
 
     /// `GRFFile::tramtype_list`: roadtype translation table (tram), live until the next write
     /// to it.
     pub(crate) fn tramtype_list(self) -> RoadTypeLabels {
-        (self.shared.grf_file_tramtype_list)(self.file())
+        let list = member!(self, tramtype_list);
+        RoadTypeLabels {
+            data: list.as_mut_ptr(),
+            size: list.len(),
+        }
     }
 
     /// `GRFFile::railtype_map`: the file's rail type IDs, read and written in place. The loader
     /// writes the file it is loading.
     pub(crate) fn railtype_map(self) -> RailTypeMap {
-        (self.shared.grf_file_railtype_map)(self.file_mut())
+        RailTypeMap {
+            // SAFETY: The record is live (the type's contract); no reference is formed.
+            data: unsafe { std::ptr::addr_of_mut!((*self.record()).railtype_map) }.cast(),
+            size: RAILTYPE_END,
+        }
     }
 
     /// `GRFFile::roadtype_map`: the file's road type IDs, read and written in place. The loader
     /// writes the file it is loading.
     pub(crate) fn roadtype_map(self) -> RoadTypeMap {
-        (self.shared.grf_file_roadtype_map)(self.file_mut())
+        RoadTypeMap {
+            // SAFETY: As `railtype_map`.
+            data: unsafe { std::ptr::addr_of_mut!((*self.record()).roadtype_map) }.cast(),
+            size: ROADTYPE_END,
+        }
     }
 
     /// `GRFFile::tramtype_map`: the file's tram type IDs, read and written in place. The loader
     /// writes the file it is loading.
     pub(crate) fn tramtype_map(self) -> RoadTypeMap {
-        (self.shared.grf_file_tramtype_map)(self.file_mut())
+        RoadTypeMap {
+            // SAFETY: As `railtype_map`.
+            data: unsafe { std::ptr::addr_of_mut!((*self.record()).tramtype_map) }.cast(),
+            size: ROADTYPE_END,
+        }
     }
 
     /// `GRFFile::GetParam`: get GRF Parameter with range checking.
     pub(crate) fn get_param(self, number: u32) -> u32 {
         // Note: We implicitly test for number < this->param.size() and return 0 for invalid
         // parameters. In fact this is the more important test, as param is zeroed anyway.
-        (self.shared.grf_parameter)(self.file(), number)
+        let param = member!(self, param);
+        if (number as usize) < param.len() {
+            param[number as usize]
+        } else {
+            0
+        }
     }
 
     /// `GRFFile::sound_offset`.
     pub(crate) fn sound_offset(self) -> u32 {
-        (self.shared.grf_file_sound_offset)(self.as_ptr())
+        crate::raw_field::read_field!(self.record(), sound_offset)
     }
 
     /// Store `GRFFile::sound_offset`.
     pub(crate) fn set_sound_offset(self, sound_offset: u32) {
-        (self.shared.grf_file_set_sound_offset)(self.grffile.as_ptr(), sound_offset);
+        crate::raw_field::write_field!(self.record(), sound_offset, sound_offset);
     }
 
     /// `GRFFile::num_sounds`.
     pub(crate) fn num_sounds(self) -> u16 {
-        (self.shared.grf_file_num_sounds)(self.as_ptr())
+        crate::raw_field::read_field!(self.record(), num_sounds)
     }
 
     /// Store `GRFFile::num_sounds`.
     pub(crate) fn set_num_sounds(self, num_sounds: u16) {
-        (self.shared.grf_file_set_num_sounds)(self.grffile.as_ptr(), num_sounds);
+        crate::raw_field::write_field!(self.record(), num_sounds, num_sounds);
     }
 
     /// `GRFFile::param.size()`.
     pub(crate) fn param_size(self) -> usize {
-        (self.shared.grf_file_param_size)(self.as_ptr())
+        member!(self, param).len()
     }
 
     /// `GRFFile::param.resize(size)`, filling with zeroes.
     pub(crate) fn param_resize(self, size: usize) {
-        (self.shared.grf_file_param_resize)(self.grffile.as_ptr(), size);
+        member_mut!(self, param).resize(size, 0);
     }
 
     /// Store `GRFFile::param[index]`.
     pub(crate) fn set_param(self, index: usize, value: u32) {
-        (self.shared.grf_file_set_param)(self.grffile.as_ptr(), index, value);
+        member_mut!(self, param)[index] = value;
     }
 
     /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
     /// GUI and vehicle details.
     pub(crate) fn traininfo_vehicle_pitch(self) -> i32 {
-        (self.shared.grf_file_traininfo_vehicle_pitch)(self.file())
+        crate::raw_field::read_field!(self.record(), traininfo_vehicle_pitch)
     }
 
     /// Store `GRFFile::traininfo_vehicle_pitch`.
     pub(crate) fn set_traininfo_vehicle_pitch(self, traininfo_vehicle_pitch: i32) {
-        (self.shared.grf_file_set_traininfo_vehicle_pitch)(
-            self.grffile.as_ptr(),
+        crate::raw_field::write_field!(
+            self.record(),
             traininfo_vehicle_pitch,
+            traininfo_vehicle_pitch
         );
     }
 
     /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
     /// GUI and vehicle details.
     pub(crate) fn traininfo_vehicle_width(self) -> u32 {
-        (self.shared.grf_file_traininfo_vehicle_width)(self.file())
+        crate::raw_field::read_field!(self.record(), traininfo_vehicle_width)
     }
 
     /// Store `GRFFile::traininfo_vehicle_width`.
     pub(crate) fn set_traininfo_vehicle_width(self, traininfo_vehicle_width: u32) {
-        (self.shared.grf_file_set_traininfo_vehicle_width)(
-            self.grffile.as_ptr(),
+        crate::raw_field::write_field!(
+            self.record(),
             traininfo_vehicle_width,
+            traininfo_vehicle_width
         );
-    }
-
-    /// `GRFFile::airportspec.size()`: the number of `AirportSpec` slots of the file.
-    pub(crate) fn airportspec_size(self) -> usize {
-        (self.shared.grf_file_airportspec_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::airportspec.resize(size)`.
-    pub(crate) fn airportspec_resize(self, size: usize) {
-        (self.shared.grf_file_airportspec_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::airportspec[id].get()`: the `AirportSpec` of local ID `id`, or null where none is
-    /// defined. As the original, the index is not tested against the size.
-    pub(crate) fn airportspec_get(self, id: usize) -> *mut crate::station_cmd::AirportSpec {
-        (self.shared.grf_file_airportspec_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)`: define the `AirportSpec` of local
-    /// ID `id` as a copy of `source`, and return it.
-    pub(crate) fn airportspec_make_unique(
-        self,
-        id: usize,
-        source: *const crate::station_cmd::AirportSpec,
-    ) -> *mut crate::station_cmd::AirportSpec {
-        (self.shared.grf_file_airportspec_make_unique)(self.grffile.as_ptr(), id, source)
-    }
-
-    /// `GRFFile::airportspec.clear()`.
-    pub(crate) fn airportspec_clear(self) {
-        (self.shared.grf_file_airportspec_clear)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::airportspec.shrink_to_fit()`.
-    pub(crate) fn airportspec_shrink_to_fit(self) {
-        (self.shared.grf_file_airportspec_shrink_to_fit)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::airtspec.size()`: the number of `AirportTileSpec` slots of the file.
-    pub(crate) fn airtspec_size(self) -> usize {
-        (self.shared.grf_file_airtspec_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::airtspec.resize(size)`.
-    pub(crate) fn airtspec_resize(self, size: usize) {
-        (self.shared.grf_file_airtspec_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::airtspec[id].get()`: the `AirportTileSpec` of local ID `id`, or null where none is
-    /// defined. As the original, the index is not tested against the size.
-    pub(crate) fn airtspec_get(self, id: usize) -> *mut crate::newgrf_airport::AirportTileSpec {
-        (self.shared.grf_file_airtspec_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)`: define the `AirportTileSpec` of local
-    /// ID `id` as a copy of `source`, and return it.
-    pub(crate) fn airtspec_make_unique(
-        self,
-        id: usize,
-        source: *const crate::newgrf_airport::AirportTileSpec,
-    ) -> *mut crate::newgrf_airport::AirportTileSpec {
-        (self.shared.grf_file_airtspec_make_unique)(self.grffile.as_ptr(), id, source)
-    }
-
-    /// `GRFFile::airtspec.clear()`.
-    pub(crate) fn airtspec_clear(self) {
-        (self.shared.grf_file_airtspec_clear)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::airtspec.shrink_to_fit()`.
-    pub(crate) fn airtspec_shrink_to_fit(self) {
-        (self.shared.grf_file_airtspec_shrink_to_fit)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::housespec.size()`: the number of `HouseSpec` slots of the file.
-    pub(crate) fn housespec_size(self) -> usize {
-        (self.shared.grf_file_housespec_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::housespec.resize(size)`.
-    pub(crate) fn housespec_resize(self, size: usize) {
-        (self.shared.grf_file_housespec_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::housespec[id].get()`: the `HouseSpec` of local ID `id`, or null where none is
-    /// defined. As the original, the index is not tested against the size.
-    pub(crate) fn housespec_get(self, id: usize) -> *mut crate::house::HouseSpec {
-        (self.shared.grf_file_housespec_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec` of
-    /// local ID `id` as a copy of `source`, and return it.
-    pub(crate) fn housespec_make_unique(
-        self,
-        id: usize,
-        source: *const crate::house::HouseSpec,
-    ) -> *mut crate::house::HouseSpec {
-        (self.shared.grf_file_housespec_make_unique)(self.grffile.as_ptr(), id, source)
-    }
-
-    /// `GRFFile::housespec.clear()`.
-    pub(crate) fn housespec_clear(self) {
-        (self.shared.grf_file_housespec_clear)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::housespec.shrink_to_fit()`.
-    pub(crate) fn housespec_shrink_to_fit(self) {
-        (self.shared.grf_file_housespec_shrink_to_fit)(self.grffile.as_ptr());
-    }
-
-    /// `GRFFile::objectspec.resize(size)`.
-    pub(crate) fn objectspec_resize(self, size: usize) {
-        (self.shared.grf_file_objectspec_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()`: the new spec.
-    pub(crate) fn objectspec_make_unique(self, id: usize) -> *mut crate::objects::ObjectSpec {
-        (self.shared.grf_file_objectspec_make_unique)(self.grffile.as_ptr(), id)
-    }
-
-    /// `GRFFile::objectspec.size()`: the number of `ObjectSpec` slots of the file.
-    pub(crate) fn objectspec_size(self) -> usize {
-        (self.shared.grf_file_objectspec_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::objectspec[id].get()`: the `ObjectSpec` of local ID `id`, or null where none
-    /// is defined. As the original, the index is not tested against the size.
-    pub(crate) fn objectspec_get(self, id: usize) -> *mut crate::objects::ObjectSpec {
-        (self.shared.grf_file_objectspec_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::stations.size()`: the number of `StationSpec` slots of the file.
-    pub(crate) fn stations_size(self) -> usize {
-        (self.shared.grf_file_stations_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::stations.resize(size)`.
-    pub(crate) fn stations_resize(self, size: usize) {
-        (self.shared.grf_file_stations_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::stations[id].get()`: the `StationSpec` of local ID `id`, or null where none is defined. As
-    /// the original, the index is not tested against the size.
-    pub(crate) fn stations_get(self, id: usize) -> *mut crate::station_cmd::RailSpec {
-        (self.shared.grf_file_stations_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()`: define the `StationSpec` of local ID `id`, and
-    /// return it.
-    pub(crate) fn stations_make_unique(self, id: usize) -> *mut crate::station_cmd::RailSpec {
-        (self.shared.grf_file_stations_make_unique)(self.grffile.as_ptr(), id)
-    }
-
-    /// `GRFFile::roadstops.size()`: the number of `RoadStopSpec` slots of the file.
-    pub(crate) fn roadstops_size(self) -> usize {
-        (self.shared.grf_file_roadstops_size)(self.as_ptr())
-    }
-
-    /// `GRFFile::roadstops.resize(size)`.
-    pub(crate) fn roadstops_resize(self, size: usize) {
-        (self.shared.grf_file_roadstops_resize)(self.grffile.as_ptr(), size);
-    }
-
-    /// `GRFFile::roadstops[id].get()`: the `RoadStopSpec` of local ID `id`, or null where none is defined. As
-    /// the original, the index is not tested against the size.
-    pub(crate) fn roadstops_get(self, id: usize) -> *mut crate::station_cmd::RoadSpec {
-        (self.shared.grf_file_roadstops_get)(self.as_ptr(), id)
-    }
-
-    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the `RoadStopSpec` of local ID `id`, and
-    /// return it.
-    pub(crate) fn roadstops_make_unique(self, id: usize) -> *mut crate::station_cmd::RoadSpec {
-        (self.shared.grf_file_roadstops_make_unique)(self.grffile.as_ptr(), id)
     }
 }
 
-/// The global-variable table: the C++ globals and `GRFConfig` readers `GetGlobalVariable`
-/// and `HasGrfMiscBit` read.
+/// The six spec vectors of a file, each owning C++ specs through the shared table's `new` and
+/// `delete` leaves as the original's `std::vector<std::unique_ptr<Spec>>` does.
+macro_rules! spec_vector {
+    ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
+     $shrink:ident, $replace:ident, $delete:ident) => {
+        spec_vector!($field, $spec, $name, $size, $resize, $get, $clear, $replace, $delete);
+
+        #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
+        pub(crate) fn $shrink(self) {
+            member_mut!(self, $field).shrink_to_fit();
+        }
+    };
+    ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
+     $replace:ident, $delete:ident) => {
+        #[doc = concat!("`GRFFile::", stringify!($field), ".size()`: the number of `", $name, "` slots of the file.")]
+        pub(crate) fn $size(self) -> usize {
+            member!(self, $field).len()
+        }
+
+        #[doc = concat!("`GRFFile::", stringify!($field), ".resize(size)`: new slots are null, and the specs of removed slots are deleted.")]
+        pub(crate) fn $resize(self, size: usize) {
+            let vector = member_mut!(self, $field);
+            let removed: Vec<*mut $spec> = vector.get(size..).map_or_else(Vec::new, <[_]>::to_vec);
+            vector.edit(|vector| vector.resize(size, std::ptr::null_mut()));
+            for spec in removed {
+                if !spec.is_null() {
+                    (self.shared.$delete)(spec);
+                }
+            }
+        }
+
+        #[doc = concat!("`GRFFile::", stringify!($field), "[id].get()`: the `", $name, "` of local ID `id`, or null where none is defined.")]
+        pub(crate) fn $get(self, id: usize) -> *mut $spec {
+            member!(self, $field)[id]
+        }
+
+        #[doc = concat!("`GRFFile::", stringify!($field), ".clear()`: delete each `", $name, "` and empty the vector, keeping its storage.")]
+        pub(crate) fn $clear(self) {
+            let count = member!(self, $field).len();
+            for index in 0..count {
+                let spec = member!(self, $field)[index];
+                if !spec.is_null() {
+                    (self.shared.$delete)(spec);
+                }
+            }
+            member_mut!(self, $field).clear();
+        }
+
+        #[doc = concat!("`GRFFile::", stringify!($field), "[id] = std::unique_ptr<", $name, ">(spec)`: store the new spec, then delete the old one, in `std::unique_ptr`'s assignment order.")]
+        fn $replace(self, id: usize, spec: *mut $spec) -> *mut $spec {
+            let old = std::mem::replace(&mut member_mut!(self, $field)[id], spec);
+            if !old.is_null() {
+                (self.shared.$delete)(old);
+            }
+            spec
+        }
+    };
+}
+
+#[expect(
+    unsafe_code,
+    reason = "the spec vectors of the live record the handle names, each borrowed in place for one operation"
+)]
+impl GRFFileRef<'_> {
+    spec_vector!(
+        airportspec,
+        AirportSpec,
+        "AirportSpec",
+        airportspec_size,
+        airportspec_resize,
+        airportspec_get,
+        airportspec_clear,
+        airportspec_shrink_to_fit,
+        airportspec_replace,
+        airport_spec_delete
+    );
+    spec_vector!(
+        airtspec,
+        AirportTileSpec,
+        "AirportTileSpec",
+        airtspec_size,
+        airtspec_resize,
+        airtspec_get,
+        airtspec_clear,
+        airtspec_shrink_to_fit,
+        airtspec_replace,
+        airport_tile_spec_delete
+    );
+    spec_vector!(
+        housespec,
+        HouseSpec,
+        "HouseSpec",
+        housespec_size,
+        housespec_resize,
+        housespec_get,
+        housespec_clear,
+        housespec_shrink_to_fit,
+        housespec_replace,
+        house_spec_delete
+    );
+    spec_vector!(
+        objectspec,
+        ObjectSpec,
+        "ObjectSpec",
+        objectspec_size,
+        objectspec_resize,
+        objectspec_get,
+        objectspec_clear,
+        objectspec_shrink_to_fit,
+        objectspec_replace,
+        object_spec_delete
+    );
+    spec_vector!(
+        roadstops,
+        RoadSpec,
+        "RoadStopSpec",
+        roadstops_size,
+        roadstops_resize,
+        roadstops_get,
+        roadstops_clear,
+        roadstops_replace,
+        road_stop_spec_delete
+    );
+    spec_vector!(
+        stations,
+        RailSpec,
+        "StationSpec",
+        stations_size,
+        stations_resize,
+        stations_get,
+        stations_clear,
+        stations_replace,
+        station_spec_delete
+    );
+}
+
+impl GRFFileRef<'_> {
+    /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)`: define the
+    /// `AirportSpec` of local ID `id` as a copy of `source`, and return it.
+    pub(crate) fn airportspec_make_unique(
+        self,
+        id: usize,
+        source: *const AirportSpec,
+    ) -> *mut AirportSpec {
+        self.airportspec_replace(id, (self.shared.airport_spec_new)(source))
+    }
+
+    /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)`: define the
+    /// `AirportTileSpec` of local ID `id` as a copy of `source`, and return it.
+    pub(crate) fn airtspec_make_unique(
+        self,
+        id: usize,
+        source: *const AirportTileSpec,
+    ) -> *mut AirportTileSpec {
+        self.airtspec_replace(id, (self.shared.airport_tile_spec_new)(source))
+    }
+
+    /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec`
+    /// of local ID `id` as a copy of `source`, and return it.
+    pub(crate) fn housespec_make_unique(
+        self,
+        id: usize,
+        source: *const HouseSpec,
+    ) -> *mut HouseSpec {
+        self.housespec_replace(id, (self.shared.house_spec_new)(source))
+    }
+
+    /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()`: the new spec.
+    pub(crate) fn objectspec_make_unique(self, id: usize) -> *mut ObjectSpec {
+        self.objectspec_replace(id, (self.shared.object_spec_new)())
+    }
+
+    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the `RoadStopSpec`
+    /// of local ID `id`, and return it.
+    pub(crate) fn roadstops_make_unique(self, id: usize) -> *mut RoadSpec {
+        self.roadstops_replace(id, (self.shared.road_stop_spec_new)())
+    }
+
+    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()`: define the `StationSpec` of
+    /// local ID `id`, and return it.
+    pub(crate) fn stations_make_unique(self, id: usize) -> *mut RailSpec {
+        self.stations_replace(id, (self.shared.station_spec_new)())
+    }
+}
+
+/// `PriceBaseSpec`: describes properties of price bases.
+#[derive(Clone, Copy)]
+pub(crate) struct PriceBaseSpec {
+    /// Default value at game start, before adding multipliers.
+    pub(crate) start_price: i64,
+    /// Price is affected by certain difficulty settings.
+    pub(crate) category: PriceCategory,
+    /// GRF Feature that decides whether price multipliers apply locally or globally, `GSF_END`
+    /// if none.
+    pub(crate) grf_feature: GrfSpecFeature,
+    /// Fallback price multiplier for new prices but old grfs.
+    pub(crate) fallback_price: Price,
+}
+
+/// `FinalisePriceBaseMultipliers`: decide whether price base multipliers of grfs shall apply
+/// globally or only to the grf specifying them.
+///
+/// Source and target of an override may be one file (the third pass), so each member is
+/// loaded or stored through a handle and never borrowed across two of them.
+#[expect(unsafe_code, reason = "the handles of the loaded files")]
+pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
+    // SAFETY: Every index below `grf_files_size()` is a live file, and the loader adds or
+    // removes none while this runs.
+    let file = |index: usize| unsafe { GRFFileRef::of(shared, grf_file_at(index)) };
+    let num_grfs = num_grfs();
+    let at = |i: i32| file(i.cast_unsigned() as usize);
+
+    // Evaluate grf overrides
+    let mut grf_overrides: Vec<i32> = vec![-1; num_grfs.max(0).cast_unsigned() as usize];
+    for i in 0..num_grfs {
+        let Some(override_grfid) = crate::engine_loading::find_grf_id_override(at(i).grfid())
+        else {
+            continue;
+        };
+        let Some(dest) = (0..grf_files_size()).find(|&dest| file(dest).grfid() == override_grfid)
+        else {
+            continue;
+        };
+        let slot = i.cast_unsigned() as usize;
+        grf_overrides[slot] = distance_as_int(dest);
+        native_assert!(grf_overrides[slot] >= 0);
+    }
+    let target = |i: i32| grf_overrides[i.cast_unsigned() as usize];
+
+    // Override features and price base multipliers of earlier loaded grfs
+    for i in 0..num_grfs {
+        if target(i) < 0 || target(i) >= i {
+            continue;
+        }
+        let (source, dest) = (at(i), at(target(i)));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            // No price defined -> nothing to do
+            if !features.test(price_base_spec(p).grf_feature)
+                || source.price_base_multipliers(p) == INVALID_PRICE_MODIFIER
+            {
+                continue;
+            }
+            debug!(
+                grf,
+                3,
+                "'{}' overrides price base multiplier {} of '{}'",
+                Bytes(source.filename()),
+                p.to_underlying(),
+                Bytes(dest.filename())
+            );
+            dest.set_price_base_multipliers(p, source.price_base_multipliers(p));
+        }
+    }
+
+    // Propagate features and price base multipliers of afterwards loaded grfs, if none is
+    // present yet
+    for i in (0..num_grfs).rev() {
+        if target(i) < 0 || target(i) <= i {
+            continue;
+        }
+        let (source, dest) = (at(i), at(target(i)));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            // Already a price defined -> nothing to do
+            if !features.test(price_base_spec(p).grf_feature)
+                || dest.price_base_multipliers(p) != INVALID_PRICE_MODIFIER
+            {
+                continue;
+            }
+            debug!(
+                grf,
+                3,
+                "Price base multiplier {} from '{}' propagated to '{}'",
+                p.to_underlying(),
+                Bytes(source.filename()),
+                Bytes(dest.filename())
+            );
+            dest.set_price_base_multipliers(p, source.price_base_multipliers(p));
+        }
+    }
+
+    // The 'master grf' now have the correct multipliers. Assign them to the 'addon grfs' to
+    // make everything consistent.
+    for i in 0..num_grfs {
+        if target(i) < 0 {
+            continue;
+        }
+        let (source, dest) = (at(i), at(target(i)));
+        let features = join_override_features(source, dest);
+        for p in prices() {
+            if !features.test(price_base_spec(p).grf_feature) {
+                continue;
+            }
+            if source.price_base_multipliers(p) != dest.price_base_multipliers(p) {
+                debug!(
+                    grf,
+                    3,
+                    "Price base multiplier {} from '{}' propagated to '{}'",
+                    p.to_underlying(),
+                    Bytes(dest.filename()),
+                    Bytes(source.filename())
+                );
+            }
+            source.set_price_base_multipliers(p, dest.price_base_multipliers(p));
+        }
+    }
+
+    // Apply fallback prices for grf version < 8
+    for i in 0..grf_files_size() {
+        apply_fallback_prices(file(i));
+    }
+
+    // Decide local/global scope of price base multipliers
+    for i in 0..grf_files_size() {
+        decide_price_scope(file(i));
+    }
+}
+
+/// `FinalisePriceBaseMultipliers`' `int num_grfs = (uint)_grf_files.size()`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`int num_grfs = (uint)_grf_files.size()` (newgrf.cpp FinalisePriceBaseMultipliers)"
+)]
+fn num_grfs() -> i32 {
+    (grf_files_size() as u32).cast_signed()
+}
+
+/// `FinalisePriceBaseMultipliers`' `static_cast<int>(std::ranges::distance(std::begin(_grf_files), dest))`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`static_cast<int>(std::ranges::distance(std::begin(_grf_files), dest))` (newgrf.cpp FinalisePriceBaseMultipliers)"
+)]
+fn distance_as_int(distance: usize) -> i32 {
+    distance as i32
+}
+
+/// `PR_BEGIN` to `PR_END`, in order.
+fn prices() -> impl Iterator<Item = Price> {
+    (Price::PR_BEGIN.to_underlying()..Price::PR_END.to_underlying()).map(Price::from_underlying)
+}
+
+/// `_price_base_specs[p]`.
+fn price_base_spec(p: Price) -> &'static PriceBaseSpec {
+    &crate::table::pricebase::PRICE_BASE_SPECS[usize::from(p.to_underlying())]
+}
+
+/// `FinalisePriceBaseMultipliers`'s features of an override: the vehicle features of either
+/// file, which both files gain.
+fn join_override_features(source: GRFFileRef<'_>, dest: GRFFileRef<'_>) -> GrfSpecFeatures {
+    // Features, to which '_grf_id_overrides' applies. Currently vehicle features only.
+    let override_features = GrfSpecFeatures::from_elements(&[
+        GrfSpecFeature::GSF_TRAINS,
+        GrfSpecFeature::GSF_ROADVEHICLES,
+        GrfSpecFeature::GSF_SHIPS,
+        GrfSpecFeature::GSF_AIRCRAFT,
+    ]);
+    let features = (source.grf_features() | dest.grf_features()) & override_features;
+    source.grf_features_set_all(features);
+    dest.grf_features_set_all(features);
+    features
+}
+
+/// `FinalisePriceBaseMultipliers`: apply fallback prices for grf version < 8. A fallback is
+/// read as earlier prices of the same pass left it.
+fn apply_fallback_prices(file: GRFFileRef<'_>) {
+    if file.grf_version() >= 8 {
+        return;
+    }
+    for p in prices() {
+        let fallback_price = price_base_spec(p).fallback_price;
+        if fallback_price != Price::INVALID_PRICE
+            && file.price_base_multipliers(p) == INVALID_PRICE_MODIFIER
+        {
+            // No price multiplier has been set.
+            // So copy the multiplier from the fallback price, maybe a multiplier was set
+            // there.
+            file.set_price_base_multipliers(p, file.price_base_multipliers(fallback_price));
+        }
+    }
+}
+
+/// `FinalisePriceBaseMultipliers`: decide local/global scope of price base multipliers.
+fn decide_price_scope(file: GRFFileRef<'_>) {
+    for p in prices() {
+        if file.price_base_multipliers(p) == INVALID_PRICE_MODIFIER {
+            // No multiplier was set; set it to a neutral value
+            file.set_price_base_multipliers(p, 0);
+        } else if !file.grf_features().test(price_base_spec(p).grf_feature) {
+            // The grf does not define any objects of the feature, so it must be a difficulty
+            // setting. Apply it globally
+            debug!(
+                grf,
+                3,
+                "'{}' sets global price base multiplier {}",
+                Bytes(file.filename()),
+                p.to_underlying()
+            );
+            crate::company::set_price_base_multiplier(p, i32::from(file.price_base_multipliers(p)));
+            file.set_price_base_multipliers(p, 0);
+        } else {
+            debug!(
+                grf,
+                3,
+                "'{}' sets local price base multiplier {}",
+                Bytes(file.filename()),
+                p.to_underlying()
+            );
+        }
+    }
+}
+
+/// The global-variable table: the C++ global and `GRFConfig` readers `GetGlobalVariable`
+/// reads.
 #[repr(C)]
 pub struct Services {
     /// `GetGRFConfig(grfid, mask)`.
     pub(crate) get_grf_config: extern "C" fn(u32, u32) -> *mut c_void,
-    /// `_misc_grf_features`.
-    pub(crate) misc_grf_features: extern "C" fn() -> u8,
     /// `_openttd_newgrf_version`.
     openttd_newgrf_version: extern "C" fn() -> u32,
     /// `GRFConfig::palette` of a non-null config.
     pub(crate) palette: extern "C" fn(*const c_void) -> u8,
-    /// Store `_misc_grf_features`.
-    pub(crate) set_misc_grf_features: extern "C" fn(u8),
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -787,12 +1636,12 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, misc_grf_features, openttd_newgrf_version, palette, set_misc_grf_features, shared };
+    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, openttd_newgrf_version, palette, shared };
 }
 
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
-pub(crate) fn has_grf_misc_bit(s: &Services, bit: GrfMiscBit) -> bool {
-    GrfMiscBits((s.misc_grf_features)()).test(bit)
+pub(crate) fn has_grf_misc_bit(bit: GrfMiscBit) -> bool {
+    misc_grf_features().test(bit)
 }
 
 /// `GetGlobalVariable`: the value of global variable `param`, or `None` where the original
@@ -918,7 +1767,7 @@ pub(crate) fn get_global_variable(
 
         // Miscellaneous GRF features
         0x1E => {
-            let mut bits = GrfMiscBits((s.misc_grf_features)());
+            let mut bits = misc_grf_features();
 
             // Add the local flags
             native_assert!(!bits.test(GrfMiscBit::TrainWidth32Pixels));
@@ -1048,29 +1897,82 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
     get_grf_config: crate::test_tables::unreachable2,
-    misc_grf_features: crate::test_tables::unreachable0,
     openttd_newgrf_version: crate::test_tables::unreachable0,
     palette: crate::test_tables::unreachable1,
-    set_misc_grf_features: crate::test_tables::unreachable1,
     shared: std::ptr::null(),
 };
 
+/// Test access to `_grf_files` and `_loaded_newgrf_features`.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{GRF_FILES, GRFFile};
+    use std::sync::{Mutex, MutexGuard};
+
+    /// Serializes the tests that install files.
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    /// `_grf_files` holds a test's files until the guard drops, which restores the files
+    /// before them; it holds a lock that serializes such tests.
+    pub(crate) struct Files {
+        previous: Vec<GRFFile>,
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    /// Serializes the tests that read `_loaded_newgrf_features`.
+    static FEATURES: Mutex<()> = Mutex::new(());
+
+    /// `_loaded_newgrf_features` as `ResetNewGRFData` leaves it, but with no livery used, for
+    /// the test that holds the guard.
+    pub(crate) fn loaded_features() -> MutexGuard<'static, ()> {
+        let lock = FEATURES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        super::set_has_2cc(false);
+        super::set_used_liveries(0);
+        super::set_shore(super::ShoreReplacement::SHORE_REPLACE_NONE);
+        super::set_tram(super::TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
+        lock
+    }
+
+    /// Install `files` as `_grf_files`, with room for `capacity` files in all.
+    #[expect(unsafe_code, reason = "the serialized test vector")]
+    pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
+        let lock = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut files = files;
+        files.reserve_exact(capacity.saturating_sub(files.len()));
+        // SAFETY: The lock serializes the tests that reach the vector, and no borrow of it is
+        // live.
+        let previous = std::mem::replace(unsafe { &mut *GRF_FILES.get() }, files);
+        Files {
+            previous,
+            _lock: lock,
+        }
+    }
+
+    impl Drop for Files {
+        #[expect(unsafe_code, reason = "the serialized test vector")]
+        fn drop(&mut self) {
+            // SAFETY: As `install`; the test's files hold no spec.
+            drop(std::mem::replace(
+                unsafe { &mut *GRF_FILES.get() },
+                std::mem::take(&mut self.previous),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable};
-    use std::ffi::c_void;
-    use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+    use super::{
+        GRFFile, GRFFileRef, GrfMiscBit, GrfMiscBits, TEST_TABLE, get_global_variable,
+        set_misc_grf_features,
+    };
+    use std::sync::atomic::{AtomicU32, Ordering};
 
-    static MISC_GRF_FEATURES: AtomicU8 = AtomicU8::new(0);
-    static TRAININFO_VEHICLE_WIDTH: AtomicU32 = AtomicU32::new(0);
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
 
-    extern "C" fn misc_grf_features() -> u8 {
-        MISC_GRF_FEATURES.load(Ordering::Relaxed)
-    }
-    extern "C" fn traininfo_vehicle_width(_: *const c_void) -> u32 {
-        TRAININFO_VEHICLE_WIDTH.load(Ordering::Relaxed)
-    }
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
     }
@@ -1078,7 +1980,7 @@ mod tests {
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.
     #[test]
-    #[allow(unsafe_code)] // A live stand-in record that only the width stub receives.
+    #[expect(unsafe_code, reason = "a live record the test owns")]
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
         if crate::services_assert::isolate_test_check(
             "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",
@@ -1086,33 +1988,28 @@ mod tests {
         ) {
             return;
         }
-        let mut shared = crate::test_tables::SHARED;
-        shared.grf_file_traininfo_vehicle_width = traininfo_vehicle_width;
+        let shared = crate::test_tables::SHARED;
         let mut global = TEST_TABLE;
-        global.misc_grf_features = misc_grf_features;
         global.shared = &raw const shared;
-        // The record the installed stubs stand for: only the width stub receives its address.
-        let record = 0_u8;
-        // SAFETY: `record` is live for the test, the body neither forwards the pointer nor
-        // reaches a `GRFFile` reader of `shared` but the width stub, which does not read it
-        // (`GRFFileRef::of`'s stand-in case).
-        let file = unsafe { GRFFileRef::of(&shared, (&raw const record).cast()) };
+        let record = GRFFile::new();
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(&shared, &raw const record) };
         let local = GrfMiscBits(1 << GrfMiscBit::TrainWidth32Pixels.0).0;
         let ambient = GrfMiscBits(1 << GrfMiscBit::AmbientSoundCallback.0).0;
 
         // A stored local bit fails the assertion, and the body goes on as the original's does.
-        MISC_GRF_FEATURES.store(ambient | local, Ordering::Relaxed);
-        TRAININFO_VEHICLE_WIDTH.store(29, Ordering::Relaxed);
+        set_misc_grf_features(GrfMiscBits(ambient | local));
+        file.set_traininfo_vehicle_width(29);
         let value = get_global_variable(&global, 0x1E, Some(file));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
         assert_eq!(value, Some(u32::from(ambient | local)));
 
-        MISC_GRF_FEATURES.store(ambient, Ordering::Relaxed);
+        set_misc_grf_features(GrfMiscBits(ambient));
         assert_eq!(
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient))
         );
-        TRAININFO_VEHICLE_WIDTH.store(32, Ordering::Relaxed);
+        file.set_traininfo_vehicle_width(32);
         assert_eq!(
             get_global_variable(&global, 0x1E, Some(file)),
             Some(u32::from(ambient | local))

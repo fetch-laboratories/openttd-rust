@@ -8,8 +8,8 @@
 //! recording leaves in place of the native pool, through the loader table's route to Action
 //! 2's table and the sprite-group table, so these tests prove its decisions and stores, not
 //! the pool or `SpriteGroup` internals. The file-loaded graph and resolver consumers stay
-//! native; `install_test_labels` and `stub_test_label_file` stand in for the cargo table and
-//! the file's cargo list.
+//! native; `install_test_labels` stands in for the cargo table, and the fixture's file is a
+//! real record.
 use super::*;
 use crate::cargo_type::CargoType;
 use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
@@ -21,7 +21,6 @@ use crate::strings_type::StringID;
 use crate::test_tables::{SHARED, unreachable1, unreachable2};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 /// A test's `DeterministicSpriteGroup`: the members Action 2 builds, each in its own cell, so
 /// that a leaf's borrow of one leaves the address of another valid, as the members of the C++
@@ -70,7 +69,6 @@ static WORLD: GameState<RefCell<World>> = GameState::new(RefCell::new(World {
     error_data: Vec::new(),
     statuses: Vec::new(),
 }));
-static VERSION: AtomicU8 = AtomicU8::new(8);
 
 /// The test's pool, borrowed through its `RefCell`, which refuses a second live borrow.
 #[allow(unsafe_code, reason = "the test's serialized pool")]
@@ -320,9 +318,6 @@ extern "C" fn errors_emplace_back(
     std::ptr::dangling_mut()
 }
 extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
-extern "C" fn grf_file_version(_: *const std::ffi::c_void) -> u8 {
-    VERSION.load(Ordering::SeqCst)
-}
 
 /// The loader table and the tables its route to Action 2 reaches, with the current file a
 /// stand-in that only stubs receive.
@@ -331,7 +326,7 @@ struct Fixture {
     global: crate::newgrf::Services,
     engine: crate::engine_loading::Services,
     loading: LoadingServices,
-    file: Box<u8>,
+    file: Box<crate::newgrf::GRFFile>,
     /// The action `parse` runs: Action 2's `NewSpriteGroup`, or another action a test names.
     action: fn(&LoadingServices, &mut ByteReader) -> Result<(), OTTDByteReaderSignal>,
 }
@@ -342,15 +337,13 @@ impl Fixture {
     )]
     fn new() -> Box<Self> {
         let mut shared = SHARED;
-        crate::cargo_registry::stub_test_label_file(&mut shared);
-        shared.grf_file_version = grf_file_version;
         shared.sprite_groups = common;
         let mut f = Box::new(Self {
             shared,
             global: crate::newgrf::TEST_TABLE,
             engine: crate::engine_loading::TEST_TABLE,
             loading: LOADING_TEST_TABLE,
-            file: Box::new(0),
+            file: Box::new(crate::cargo_registry::test_label_file(&[])),
             action: new_sprite_group,
         });
         f.global.shared = &raw const f.shared;
@@ -367,11 +360,10 @@ impl Fixture {
         world().errors.clear();
         world().error_data.clear();
         world().statuses.clear();
-        VERSION.store(8, Ordering::SeqCst);
         // SAFETY: The test holds GLOBAL_LOCK; the borrow ends before any parse.
         unsafe {
             let state = &mut *cur_gps();
-            state.grffile = (&raw mut *f.file).cast();
+            state.grffile = &raw mut *f.file;
             state.nfo_line = 485;
             state.skip_sprites = 0;
             state.spritegroups.fill(ptr::null());
@@ -436,7 +428,7 @@ fn count() -> usize {
 #[test]
 fn partial_reads_publication_and_interner() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let f = Fixture::new();
+    let mut f = Fixture::new();
 
     // First publication of a deterministic group with one callback range.
     assert!(
@@ -488,7 +480,7 @@ fn partial_reads_publication_and_interner() {
     assert!(slot(200).is_null());
 
     // Before GRF version 8 the callback high byte FF is masked off; afterwards only bit 15.
-    VERSION.store(7, Ordering::SeqCst);
+    f.file.grf_version = 7;
     assert!(
         f.parse(&[1, 203, 0x81, 0x0C, 0, 255, 1, 3, 255, 0, 255, 255, 127])
             .0
@@ -497,7 +489,7 @@ fn partial_reads_publication_and_interner() {
         callback_of(deterministic_of(slot(203)).ranges.borrow()[0].result.group),
         3
     );
-    VERSION.store(8, Ordering::SeqCst);
+    f.file.grf_version = 8;
     assert!(
         f.parse(&[1, 204, 0x81, 0x0C, 0, 255, 1, 3, 255, 0, 255, 255, 127])
             .0
@@ -554,7 +546,8 @@ fn production_duplicate_and_invalid_cargo() {
     static LABELS: [u32; 1] = [0x4C49_414D];
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     crate::cargo_registry::install_test_labels(&LABELS, &[0]);
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    *f.file = crate::cargo_registry::test_label_file(&LABELS);
 
     // A repeated input cargo disables the file; the group is never published.
     assert!(f.parse(&[10, 207, 2, 2, 0, 9, 0]).0);
@@ -609,10 +602,8 @@ fn callback_interner_crosses_serialized_threads() {
 
 #[cfg(test)]
 thread_local! {
-    /// `ParamSet`'s source parameter 5, the native divisions it asked for, and its stores.
-    static PARAM_5: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The native divisions `ParamSet` asked for.
     static DIVISIONS: RefCell<Vec<(&'static str, i32, i32)>> = const { RefCell::new(Vec::new()) };
-    static STORES: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) };
 }
 /// What the recording division slots return in place of the native trap.
 const QUOTIENT: i32 = 0x5EED;
@@ -630,16 +621,6 @@ const DIVISION_TABLE: newgrf_spritegroup::Services =
 extern "C" fn division_table() -> *const newgrf_spritegroup::Services {
     &DIVISION_TABLE
 }
-extern "C" fn grf_parameter(_: *const std::ffi::c_void, number: u32) -> u32 {
-    assert_eq!(number, 5);
-    PARAM_5.get()
-}
-extern "C" fn param_size(_: *const crate::newgrf::GRFFile) -> usize {
-    16
-}
-extern "C" fn set_param(_: *mut crate::newgrf::GRFFile, index: usize, value: u32) {
-    STORES.with_borrow_mut(|stores| stores.push((index, value)));
-}
 
 /// Action D (`ParamSet`) stores `INT32_MIN / -1` and `INT32_MIN % -1` (operations `0x0A` and
 /// `0x0C`, source 1 the data dword, source 2 the file's parameter 5) as the native division's
@@ -650,9 +631,6 @@ fn param_set_stores_the_native_division_of_int32_min_by_minus_one() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut f = Fixture::new();
     f.shared.sprite_groups = division_table;
-    f.shared.grf_parameter = grf_parameter;
-    f.shared.grf_file_param_size = param_size;
-    f.shared.grf_file_set_param = set_param;
     f.action = crate::newgrf_loading::param_set;
     let min = i32::MIN.cast_unsigned();
     for (oper, divisor, stored, divisions) in [
@@ -673,9 +651,13 @@ fn param_set_stores_the_native_division_of_int32_min_by_minus_one() {
         (0x0A, 1, min, vec![]),
         (0x0C, 1, 0, vec![]),
     ] {
-        PARAM_5.set(divisor);
+        // The file's 16 parameters: parameter 5 the divisor, parameter 1 a marker the store
+        // replaces.
+        let mut param = vec![0; 16];
+        param[1] = 0xDEAD_BEEF;
+        param[5] = divisor;
+        f.file.param = crate::industrytype::NativeVec::from_vec(param);
         DIVISIONS.with_borrow_mut(Vec::clear);
-        STORES.with_borrow_mut(Vec::clear);
         // Target parameter 1, the operation, source 1 the data dword, source 2 parameter 5.
         let mut bytes = vec![1, oper, 0xFF, 5];
         bytes.extend_from_slice(&min.to_le_bytes());
@@ -686,8 +668,8 @@ fn param_set_stores_the_native_division_of_int32_min_by_minus_one() {
             "oper {oper:#x} by {divisor}"
         );
         assert_eq!(
-            STORES.with_borrow_mut(std::mem::take),
-            [(1, stored)],
+            f.file.param.as_slice(),
+            [0, stored, 0, 0, 0, divisor, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             "oper {oper:#x} by {divisor}"
         );
     }

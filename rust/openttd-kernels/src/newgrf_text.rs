@@ -20,47 +20,27 @@ use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
 use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
-use std::ptr::NonNull;
 #[cfg(test)]
 pub(crate) use translation::tests::services as test_services;
 pub(crate) use translation::translate_ttdpatch_codes;
 
-/// The text table's leaves: the members of a file's `LanguageMap`, the current language pack's
-/// counts and the unported mapping of original string IDs.
+/// The text table's leaves: the current language pack's counts.
 #[repr(C)]
 pub struct Services {
-    /// `LanguageMap::GetLanguageMap(grfid, language_id)`; null where the file has no mapping.
-    get_language_map: extern "C" fn(u32, u8) -> *const LanguageMap,
-    /// `LanguageMap::GetMapping(newgrf_id, gender)` of a non-null map.
-    get_mapping: extern "C" fn(*const LanguageMap, i32, bool) -> i32,
-    /// `LanguageMap::GetReverseMapping(openttd_id, gender)` of a non-null map.
-    get_reverse_mapping: extern "C" fn(*const LanguageMap, i32, bool) -> i32,
     /// `_current_language->num_cases`.
     num_cases: extern "C" fn() -> u8,
     /// `_current_language->num_genders`.
     num_genders: extern "C" fn() -> u8,
-    /// `LanguageMap::plural_form` of a non-null map.
-    plural_form: extern "C" fn(*const LanguageMap) -> i32,
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGrfTextServices" ["grf_loading"] => Services {
-        get_language_map,
-        get_mapping,
-        get_reverse_mapping,
         num_cases,
         num_genders,
-        plural_form,
     };
 }
 
 impl Services {
-    /// `LanguageMap::GetLanguageMap(grfid, language_id)`.
-    fn get_language_map(&self, grfid: u32, language_id: u8) -> Option<LanguageMapRef<'_>> {
-        NonNull::new((self.get_language_map)(grfid, language_id).cast_mut())
-            .map(|lm| LanguageMapRef { s: self, lm })
-    }
-
     /// `_current_language->num_cases`.
     fn num_cases(&self) -> u8 {
         (self.num_cases)()
@@ -72,27 +52,69 @@ impl Services {
     }
 }
 
-/// A file's `LanguageMap`, which `LanguageMap::GetLanguageMap` returned non-null.
-#[derive(Clone, Copy)]
-struct LanguageMapRef<'a> {
-    s: &'a Services,
-    lm: NonNull<LanguageMap>,
+/// `LanguageMap::GetLanguageMap(grfid, language_id)`: the map of a file, or `None`.
+fn get_language_map(grfid: u32, language_id: u8) -> Option<LanguageMapRef> {
+    std::ptr::NonNull::new(crate::newgrf::get_language_map(grfid, language_id).cast_mut())
+        .map(LanguageMapRef)
 }
 
-impl LanguageMapRef<'_> {
-    /// `LanguageMap::GetMapping`.
+/// A `const LanguageMap *` that `LanguageMap::GetLanguageMap` returned non-null. The map lives in
+/// its file until the loader next changes the file, which no translation does; each read borrows
+/// it for that read alone.
+#[derive(Clone, Copy)]
+struct LanguageMapRef(std::ptr::NonNull<LanguageMap>);
+
+#[expect(
+    unsafe_code,
+    reason = "a member of a live file's language map, loaded or borrowed in place"
+)]
+impl LanguageMapRef {
+    /// `LanguageMap::GetMapping`: get the mapping from the `NewGRF` supplied ID to `OpenTTD`'s
+    /// internal ID. `gender` says whether to map genders or cases. Returns the, to `OpenTTD`'s
+    /// internal ID, mapped index, or -1 if there is no mapping.
     fn get_mapping(self, newgrf_id: i32, gender: bool) -> i32 {
-        (self.s.get_mapping)(self.lm.as_ptr(), newgrf_id, gender)
+        let lm = self.0.as_ptr();
+        // SAFETY: The type's contract; the borrow of the one vector ends with this scan, which
+        // makes no call.
+        let map = unsafe {
+            if gender {
+                &*std::ptr::addr_of!((*lm).gender_map)
+            } else {
+                &*std::ptr::addr_of!((*lm).case_map)
+            }
+        };
+        for m in map {
+            if i32::from(m.newgrf_id) == newgrf_id {
+                return i32::from(m.openttd_id);
+            }
+        }
+        -1
     }
 
-    /// `LanguageMap::GetReverseMapping`.
+    /// `LanguageMap::GetReverseMapping`: get the mapping from `OpenTTD`'s internal ID to the
+    /// `NewGRF` supplied ID. `gender` says whether to map genders or cases. Returns the, to
+    /// the `NewGRF` supplied ID, mapped index, or -1 if there is no mapping.
     fn get_reverse_mapping(self, openttd_id: i32, gender: bool) -> i32 {
-        (self.s.get_reverse_mapping)(self.lm.as_ptr(), openttd_id, gender)
+        let lm = self.0.as_ptr();
+        // SAFETY: As `get_mapping`.
+        let map = unsafe {
+            if gender {
+                &*std::ptr::addr_of!((*lm).gender_map)
+            } else {
+                &*std::ptr::addr_of!((*lm).case_map)
+            }
+        };
+        for m in map {
+            if i32::from(m.openttd_id) == openttd_id {
+                return i32::from(m.newgrf_id);
+            }
+        }
+        -1
     }
 
-    /// `LanguageMap::plural_form`.
+    /// `LanguageMap::plural_form`; one field-sized load.
     fn plural_form(self) -> i32 {
-        (self.s.plural_form)(self.lm.as_ptr())
+        crate::raw_field::read_field!(self.0.as_ptr(), plural_form)
     }
 }
 

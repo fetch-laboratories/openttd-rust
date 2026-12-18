@@ -12,7 +12,9 @@
 //! and keeps two name lists, sorted as `CaseInsensitiveComparator` sorts the original's
 //! `std::map`s, whose entries point at the shells' records. The native GUI and settings read
 //! the lists in place; a list's address is fixed for the scanner's life, and its contents
-//! change only in a rescan.
+//! change only in a rescan. A process-wide slot per kind also holds each registry for its
+//! life, so the configurations find their scanner as `AI::FindInfo` and `Game::FindInfo`
+//! do.
 //!
 //! Every entry runs under the game-state mutex or during a scan, which holds it. The only
 //! callback that reaches back is `info_delete`, whose shell destructor frees its record: no
@@ -22,6 +24,7 @@ use std::ffi::c_void;
 
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::Subdirectory;
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::md5::{MD5_HASH_BYTES, MD5Hash};
 use crate::script_info::{Info, ScriptInfo, ScriptInfoKind};
@@ -75,6 +78,30 @@ impl Services {
     fn shared(&self) -> &crate::services::Services {
         // SAFETY: C++ fills the field with the process-lifetime shared table.
         unsafe { &*self.shared }
+    }
+}
+
+/// The registry of each kind's one scanner, by [`ScriptInfoKind`]: `AI::scanner_info`,
+/// `Game::scanner_info`, `AI::scanner_library` and `Game::scanner_library`. `AI::Initialize`
+/// and `Game::Initialize` construct exactly one scanner of each kind; each registry is here
+/// from its allocation to its release, and null otherwise.
+static REGISTRIES: GameState<[*mut Registry; 4]> = GameState::new([std::ptr::null_mut(); 4]);
+
+/// `AI::FindInfo` and `Game::FindInfo`, as the configs call them: the script of the info
+/// scanner of `kind` matching `name` and `version`, or null. The original reads the
+/// scanner without a check: a configuration changes only while its scanner exists.
+#[expect(unsafe_code, reason = "reads the process-wide scanner registry")]
+pub(crate) fn find_info(
+    kind: ScriptInfoKind,
+    name: &[u8],
+    version: i32,
+    force_exact_match: bool,
+) -> *mut Info {
+    // SAFETY: The static's contract; the slot is read once, and the registry is live while
+    // it is set. No entry changes the registry during the lookup.
+    unsafe {
+        let registry = (*REGISTRIES.get())[usize::from(kind.base())];
+        (*registry).find_info(name, version, force_exact_match)
     }
 }
 
@@ -530,10 +557,16 @@ fn compute_width(s: &[u8]) -> usize {
 }
 
 /// The shell's allocation of its registry.
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(
+    unsafe_code,
+    reason = "the exported symbol and the process-wide registry slot"
+)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_scanner_new(kind: u8) -> *mut Registry {
-    Box::into_raw(Box::new(Registry::new(ScriptInfoKind::from_base(kind))))
+    let registry = Box::into_raw(Box::new(Registry::new(ScriptInfoKind::from_base(kind))));
+    // SAFETY: The static's contract; one store of the slot.
+    unsafe { (*REGISTRIES.get())[usize::from(kind)] = registry };
+    registry
 }
 
 /// The shell's release of its registry, after its destructors emptied it.
@@ -543,8 +576,11 @@ pub extern "C" fn openttd_rust_script_scanner_new(kind: u8) -> *mut Registry {
 #[allow(unsafe_code, reason = "the exported symbol and the shell's allocation")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_scanner_free(registry: *mut Registry) {
-    // SAFETY: The caller's contract.
-    drop(unsafe { Box::from_raw(registry) });
+    // SAFETY: The caller's contract and the static's; one store of the slot.
+    unsafe {
+        (*REGISTRIES.get())[usize::from((*registry).kind.base())] = std::ptr::null_mut();
+        drop(Box::from_raw(registry));
+    }
 }
 
 /// [`Registry::reset`] for `ScriptScanner::Reset`.
@@ -638,24 +674,6 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_find_main_script(
 ) -> *const Info {
     // SAFETY: The caller's contract; the checksum leaf reaches neither.
     unsafe { (*registry).find_same_script(s, ContentKey::of(ci), md5sum, dir) }
-}
-
-/// `AIScannerInfo::FindInfo` and `GameScannerInfo::FindInfo`: the shell of the script
-/// matching `name` and `version`, or null.
-///
-/// # Safety
-/// `registry` is the shell's live registry and `name` readable for the call.
-#[allow(unsafe_code, reason = "the exported symbol and the shell's registry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_scanner_find_info(
-    registry: *const Registry,
-    name: ByteSpan,
-    version: i32,
-    force_exact_match: bool,
-) -> *mut ScriptInfo {
-    // SAFETY: The caller's contract.
-    let info = unsafe { (*registry).find_info(name.bytes(), version, force_exact_match) };
-    shell(info)
 }
 
 /// `AIScannerLibrary::FindLibrary` and `GameScannerLibrary::FindLibrary`: the shell of the

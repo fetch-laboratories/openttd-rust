@@ -58,7 +58,6 @@
 #include "timer/timer_game_economy.h"
 
 #include "table/strings.h"
-#include "table/pricebase.h"
 
 #include "rust/services_industry.h"
 #include "rust/cargo_registry_ffi.h"
@@ -198,26 +197,6 @@ void RecomputePrices()
 	openttd_rust_economy_recompute_prices(&GetRustCompanyServices());
 }
 
-
-/**
- * Reset changes to the price base multipliers.
- */
-void ResetPriceBaseMultipliers()
-{
-	openttd_rust_economy_reset_price_multipliers();
-}
-
-/**
- * Change a price base by the given factor.
- * The price base is altered by factors of two.
- * NewBaseCost = OldBaseCost * 2^n
- * @param price Index of price base to change.
- * @param factor Amount to change by.
- */
-void SetPriceBaseMultiplier(Price price, int factor)
-{
-	openttd_rust_economy_set_price_multiplier(price, factor);
-}
 
 
 /**

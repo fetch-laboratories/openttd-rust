@@ -622,10 +622,7 @@ impl MapSpriteGroupHandler for CanalMapSpriteGroupHandler<'_> {
                 local_id
             );
         } else {
-            let wf = water_feature(
-                self.s.shared(),
-                CanalFeature::from_underlying(local_id as u8),
-            );
+            let wf = water_feature(CanalFeature::from_underlying(local_id as u8));
             wf.set_grffile(cur_grffile(self.s).as_ptr());
             wf.set_group(group);
         }

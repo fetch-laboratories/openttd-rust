@@ -31,7 +31,7 @@ pub struct ScriptInfo {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptInfoKind(u8);
-crate::strong_typedef_type::impl_base!(ScriptInfoKind, u8; #[cfg(test)] base, from_base);
+crate::strong_typedef_type::impl_base!(ScriptInfoKind, u8);
 impl ScriptInfoKind {
     /// `AIInfo`, found by `AIScannerInfo`.
     pub const AI_INFO: Self = Self(0);
@@ -137,6 +137,25 @@ impl ScriptConfigItemKeys {
 }
 
 impl Info {
+    /// `GetConfigItem`: get the description of a certain Script config option: the first
+    /// setting named `name`, or null if there is no such setting.
+    pub(crate) fn get_config_item(&self, name: &[u8]) -> *const ScriptConfigItem {
+        self.config_list
+            .iter()
+            .find(|item| item.name.as_slice() == name)
+            .map_or(std::ptr::null(), std::ptr::from_ref)
+    }
+
+    /// `GetSettingDefaultValue`: get the default value for a setting, or -1 if there is no
+    /// such setting.
+    pub(crate) fn get_setting_default_value(&self, name: &[u8]) -> i32 {
+        self.config_list
+            .iter()
+            .find(|item| item.name.as_slice() == name)
+            /* There is no such setting */
+            .map_or(-1, |item| item.default_value)
+    }
+
     /// A record of `kind` with the members' initial values.
     fn new(shell: *mut ScriptInfo, kind: ScriptInfoKind) -> Self {
         Self {

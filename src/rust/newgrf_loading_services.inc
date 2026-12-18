@@ -90,13 +90,10 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.add_grf_text_to_list = [](GRFTextWrapper *list, uint8_t langid, uint32_t grfid, bool allow_newlines, const uint8_t *data, size_t size) noexcept { AddGRFTextToList(*list, langid, grfid, allow_newlines, {reinterpret_cast<const char *>(data), size}); },
 		.config_at = [](size_t i) noexcept { return i < _grfconfig.size() ? _grfconfig[i].get() : nullptr; },
 		.exists = [](const std::string *filename, Subdirectory subdir) noexcept { return FioCheckFileExists(*filename, subdir); },
-		.get_file_by_filename = [](const std::string *filename) noexcept { return GetFileByFilename(*filename); },
-		.grf_files_clear = []() noexcept { _grf_files.clear(); },
-		.grf_files_reserve = [](size_t size) noexcept { _grf_files.reserve(size); },
 		.grfconfig_size = []() noexcept { return _grfconfig.size(); },
-		.init_file = [](const GRFConfig *c) noexcept { InitNewGRFFile(*c); },
 		.open_cached = [](const std::string *filename, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile(*filename, subdir, palette_remap); },
 		.open_temporary = [](const std::string *filename, Subdirectory subdir, bool palette_remap, void *temporary) noexcept { return &static_cast<std::optional<SpriteFile> *>(temporary)->emplace(*filename, subdir, palette_remap); },
+		.param = [](const GRFConfig *config) noexcept { return OpenTTDGRFConfigParams{config->param.data(), config->param.size()}; },
 		.std_string_view = [](const std::string *string) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(string->data()), string->size()}; },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 
@@ -106,11 +103,9 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 
 		.static_grf_info = ParseGrfAction<&StaticGRFInfo>,
 
+		.bind_objects_to_classes = []() noexcept { ObjectSpec::BindToClasses(); },
 		.clean_spritegroups = []() noexcept { _spritegroup_pool.CleanPool(); },
 		.finalise_badges = []() noexcept { FinaliseBadges(); },
-		.finalise_canals = []() noexcept { FinaliseCanals(); },
-		.finalise_objects = []() noexcept { FinaliseObjectsArray(); },
-		.finalise_prices = []() noexcept { FinalisePriceBaseMultipliers(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.initialize_sounds = []() noexcept { InitializeSoundPool(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
@@ -119,8 +114,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.reset_currencies = []() noexcept { ResetCurrencies(); },
 		.reset_faces = []() noexcept { ResetFaces(); },
 		.reset_objects = []() noexcept { ResetObjects(); },
-		.reset_prices = []() noexcept { ResetPriceBaseMultipliers(); },
-		.reset_water_features = []() noexcept { _water_feature.fill({}); },
+		.set_object_entity_spec = [](ObjectSpec *spec) noexcept { _object_mngr.SetEntitySpec(std::move(*spec)); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};
 	return services;

@@ -254,10 +254,15 @@ def prepare_game(
         # An input whose main viewport is off its map makes both games' exit
         # saves depend on host timing (#1216): launch a copy moved onto the map.
         source = build / scenario["save"]  # The game's working directory.
-        save = viewport_input(
-            source,
-            run_dir / "input-viewport.sav",
-            PROFILED_SCREEN if instructions else DEFAULT_SCREEN,
+        # An old TTO or TTD save (`old_saves.py`) is written with its viewport on its map.
+        save = (
+            source
+            if source.suffix == ".sv1"
+            else viewport_input(
+                source,
+                run_dir / "input-viewport.sav",
+                PROFILED_SCREEN if instructions else DEFAULT_SCREEN,
+            )
         )
         # A saved AI or GameScript missing from the runtime is replaced by the
         # idle dummy AI or dropped; the logs show it in both runs.

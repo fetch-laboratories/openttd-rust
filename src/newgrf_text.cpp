@@ -52,12 +52,8 @@ static_assert(SCC_UP_ARROW == 0xE2A0 && SCC_WHITE == 0xE04E && SCC_YELLOW == 0xE
 const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept
 {
 	static const OpenTTDGrfTextServices services{
-		.get_language_map = [](uint32_t grfid, uint8_t language_id) noexcept { return LanguageMap::GetLanguageMap(grfid, language_id); },
-		.get_mapping = [](const LanguageMap *lm, int32_t newgrf_id, bool gender) noexcept { return lm->GetMapping(newgrf_id, gender); },
-		.get_reverse_mapping = [](const LanguageMap *lm, int32_t openttd_id, bool gender) noexcept { return lm->GetReverseMapping(openttd_id, gender); },
 		.num_cases = []() noexcept { return _current_language->num_cases; },
 		.num_genders = []() noexcept { return _current_language->num_genders; },
-		.plural_form = [](const LanguageMap *lm) noexcept { return lm->plural_form; },
 	};
 	return services;
 }
@@ -75,36 +71,6 @@ StringID MapGRFStringID(uint32_t grfid, GRFStringID str)
 }
 
 static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288 && LANGUAGE_MAX_PLURAL_FORMS == 5 && LANGUAGE_MAX_PLURAL == 15);
-
-/**
- * Get the mapping from the NewGRF supplied ID to OpenTTD's internal ID.
- * @param newgrf_id The NewGRF ID to map.
- * @param gender    Whether to map genders or cases.
- * @return The, to OpenTTD's internal ID, mapped index, or -1 if there is no mapping.
- */
-int LanguageMap::GetMapping(int newgrf_id, bool gender) const
-{
-	const std::vector<Mapping> &map = gender ? this->gender_map : this->case_map;
-	for (const Mapping &m : map) {
-		if (m.newgrf_id == newgrf_id) return m.openttd_id;
-	}
-	return -1;
-}
-
-/**
- * Get the mapping from OpenTTD's internal ID to the NewGRF supplied ID.
- * @param openttd_id The OpenTTD ID to map.
- * @param gender     Whether to map genders or cases.
- * @return The, to the NewGRF supplied ID, mapped index, or -1 if there is no mapping.
- */
-int LanguageMap::GetReverseMapping(int openttd_id, bool gender) const
-{
-	const std::vector<Mapping> &map = gender ? this->gender_map : this->case_map;
-	for (const Mapping &m : map) {
-		if (m.openttd_id == openttd_id) return m.newgrf_id;
-	}
-	return -1;
-}
 
 std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool allow_newlines, std::string_view str, StringControlCode byte80)
 {

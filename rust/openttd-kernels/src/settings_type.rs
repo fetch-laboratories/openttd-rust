@@ -66,7 +66,6 @@ crate::abi::shared_records! {
         pub generation_seed: *const u32,
         pub give_money: *const bool,
         pub gradual_loading: *const bool,
-        pub has_2cc: *mut bool,
         pub heightmap_height: *const u8,
         pub heightmap_rotation: *const u8,
         pub improved_load: *const bool,
@@ -168,7 +167,6 @@ crate::abi::shared_records! {
         pub server_port: *const u16,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
-        pub shore: *mut u8,
         pub show_finances: *const bool,
         pub smoke_amount: *const u8,
         pub snow_coverage: *const u8,
@@ -185,9 +183,7 @@ crate::abi::shared_records! {
         pub town_growth_rate: *const u8,
         pub train_acceleration_model: *const u8,
         pub train_signal_side: *const u8,
-        pub tram: *mut u8,
         pub tree_placer: *const u8,
-        pub used_liveries: *mut u64,
         pub variety: *const u8,
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
@@ -477,31 +473,6 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour_secondary.read() })
     }
-    /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
-    pub(crate) fn used_liveries(&self) -> u64 {
-        // SAFETY: As `road_side`.
-        unsafe { self.used_liveries.read() }
-    }
-    /// `_loaded_newgrf_features.shore`; one field-sized load.
-    pub(crate) fn shore(&self) -> crate::newgrf::ShoreReplacement {
-        // SAFETY: As `road_side`.
-        crate::newgrf::ShoreReplacement::from_underlying(unsafe { self.shore.read() })
-    }
-    /// `_loaded_newgrf_features.shore = shore`; one field-sized store.
-    pub(crate) fn set_shore(&self, shore: crate::newgrf::ShoreReplacement) {
-        // SAFETY: As `road_side`; no reference to the field is live.
-        unsafe { self.shore.write(shore.to_underlying()) }
-    }
-    /// `_loaded_newgrf_features.tram`; one field-sized load.
-    pub(crate) fn tram(&self) -> crate::newgrf::TramReplacement {
-        // SAFETY: As `road_side`.
-        crate::newgrf::TramReplacement::from_underlying(unsafe { self.tram.read() })
-    }
-    /// `_loaded_newgrf_features.tram = tram`; one field-sized store.
-    pub(crate) fn set_tram(&self, tram: crate::newgrf::TramReplacement) {
-        // SAFETY: As `road_side`; no reference to the field is live.
-        unsafe { self.tram.write(tram.to_underlying()) }
-    }
     /// `_settings_client.network.reload_cfg`; one field-sized load.
     pub(crate) fn reload_cfg(&self) -> bool {
         // SAFETY: As `road_side`.
@@ -753,7 +724,6 @@ impl SettingAddresses {
         generation_seed: std::ptr::null(),
         give_money: std::ptr::null(),
         gradual_loading: std::ptr::null(),
-        has_2cc: std::ptr::null_mut(),
         heightmap_height: std::ptr::null(),
         heightmap_rotation: std::ptr::null(),
         improved_load: std::ptr::null(),
@@ -855,7 +825,6 @@ impl SettingAddresses {
         server_port: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
-        shore: std::ptr::null_mut(),
         show_finances: std::ptr::null(),
         smoke_amount: std::ptr::null(),
         snow_coverage: std::ptr::null(),
@@ -872,9 +841,7 @@ impl SettingAddresses {
         town_growth_rate: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         train_signal_side: std::ptr::null(),
-        tram: std::ptr::null_mut(),
         tree_placer: std::ptr::null(),
-        used_liveries: std::ptr::null_mut(),
         variety: std::ptr::null(),
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),

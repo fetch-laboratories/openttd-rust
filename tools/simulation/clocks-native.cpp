@@ -22,12 +22,12 @@
 	std::abort();
 }
 
+#ifndef WITH_RUST
 // Clock probes use no script configuration; native settings own empty config pointers.
 class AIConfig {};
 class GameConfig {};
 ScriptConfigSettings::ScriptConfigSettings() = default;
 ScriptConfigSettings::~ScriptConfigSettings() = default;
-#ifndef WITH_RUST
 GameMode _game_mode = GM_NORMAL;
 #endif
 GameSettings _settings_game{}, _settings_newgame{};

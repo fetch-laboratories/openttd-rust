@@ -625,7 +625,6 @@ bool UsesOriginalEconomy(const IndustrySpec *spec)
 const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcept
 {
 	static const OpenTTDIndustryDefinitionServices services{
-		.shared = &GetRustSharedServices(),
 		.origin = _origin_industry_specs,
 		.origin_tiles = _origin_industry_tile_specs,
 	};
