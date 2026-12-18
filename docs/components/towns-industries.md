@@ -21,7 +21,7 @@
 ## Town founding, generation and names
 
 - Rust owns: custom-name bytes, founding, placement/coastal/grid search, initial growth, generation counts/retries, layout, rename and name uniqueness.
-- C++ keeps: map/pool shells, house specs, rendering/NewGRF resolvers, noise/news services, save decoding and presentation name cache.
+- C++ keeps: map/pool shells, rendering/NewGRF resolvers, noise/news services, save decoding and presentation name cache.
 - Checks: `python3 tools/migration.py simulate town-founding- --jobs 2`; module-owned adapters compare cancellation, full-width count clamps/RNG and otherwise unreachable name bytes.
 - Limits: Gaps remain in real NewGRFs, historical saves, GUI threading or the final 10,000-attempt fallback (#156).
 - PRs: #258.
@@ -44,10 +44,11 @@
 
 ## House definition loading and publication (#477)
 
-- Rust owns: property decoding, substitute allocation, multitile validation, publication, earliest-year repair and reset.
-- C++ keeps: `HouseSpec` shells/defaults, GRF/sprite graphs, strings and badges.
+- Rust owns: `HouseSpec` as a shared record (`house.rs`), `_house_specs` and `HouseSpec::Get`'s empty spec as statics, each file's house specs as boxes, property decoding, substitute allocation, multitile validation, publication, earliest-year repair, reset and the file badges. Every Rust reader reads spec fields in place.
+- C++ keeps: `_original_house_specs` (`table/town_land.h`), which reset copies, until #635; `_house_mngr`'s shell until this owner's fourth PR (#1227); the inline accessors `GetHouseSpec`, `GetHouseSpecs` and `GetHouseIndex` (`house.h`) for the GUI, drawing and debug readers (phase 5).
+- Checks: `town-house-definitions` scenarios, `house.rs`'s empty-spec test and `newgrf_commons.rs`'s `Convert8bitBooleanCallback` test.
 - Limits: Gaps remain in historical HIDS, other climates, and unreached property branches (#156).
-- PRs: #486.
+- PRs: #486, #1227's first PR.
 
 ## House and shared-town NewGRF resolution (#409)
 
