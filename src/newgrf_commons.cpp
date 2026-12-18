@@ -33,6 +33,13 @@
 #include "table/strings.h"
 
 #include "rust/industry_definition_ffi.h"
+#include "rust/services_ffi.h"
+
+/* GetTerrainType, ErrorUnknownCallbackResult and the two boolean converters are defined in Rust (newgrf_commons.rs). */
+extern "C" uint32_t openttd_rust_terrain_type(const OpenTTDSharedServices *, uint32_t, uint8_t);
+extern "C" void openttd_rust_error_unknown_callback_result(uint32_t, uint16_t, uint16_t);
+extern "C" uint8_t openttd_rust_convert_boolean_callback(const OpenTTDSharedServices *, const GRFFile *, uint16_t, uint16_t);
+extern "C" uint8_t openttd_rust_convert_8bit_boolean_callback(const OpenTTDSharedServices *, const GRFFile *, uint16_t, uint16_t);
 
 #include "safeguards.h"
 
@@ -252,93 +259,7 @@ void ObjectOverrideManager::SetEntitySpec(ObjectSpec &&spec)
  */
 uint32_t GetTerrainType(TileIndex tile, TileContext context)
 {
-	switch (_settings_game.game_creation.landscape) {
-		case LandscapeType::Tropic: return GetTropicZone(tile);
-		case LandscapeType::Arctic: {
-			bool has_snow;
-			switch (GetTileType(tile)) {
-				case MP_CLEAR:
-					/* During map generation the snowstate may not be valid yet, as the tileloop may not have run yet. */
-					if (_generating_world) goto genworld;
-					has_snow = IsSnowTile(tile) && GetClearDensity(tile) >= 2;
-					break;
-
-				case MP_RAILWAY: {
-					/* During map generation the snowstate may not be valid yet, as the tileloop may not have run yet. */
-					if (_generating_world) goto genworld; // we do not care about foundations here
-					RailGroundType ground = GetRailGroundType(tile);
-					has_snow = (ground == RailGroundType::SnowOrDesert || (context == TCX_UPPER_HALFTILE && ground == RailGroundType::HalfTileSnow));
-					break;
-				}
-
-				case MP_ROAD:
-					/* During map generation the snowstate may not be valid yet, as the tileloop may not have run yet. */
-					if (_generating_world) goto genworld; // we do not care about foundations here
-					has_snow = IsOnSnowOrDesert(tile);
-					break;
-
-				case MP_TREES: {
-					/* During map generation the snowstate may not be valid yet, as the tileloop may not have run yet. */
-					if (_generating_world) goto genworld;
-					TreeGround ground = GetTreeGround(tile);
-					has_snow = (ground == TREE_GROUND_SNOW_DESERT || ground == TREE_GROUND_ROUGH_SNOW) && GetTreeDensity(tile) >= 2;
-					break;
-				}
-
-				case MP_TUNNELBRIDGE:
-					if (context == TCX_ON_BRIDGE) {
-						has_snow = (GetBridgeHeight(tile) > GetSnowLine());
-					} else {
-						/* During map generation the snowstate may not be valid yet, as the tileloop may not have run yet. */
-						if (_generating_world) goto genworld; // we do not care about foundations here
-						has_snow = HasTunnelBridgeSnowOrDesert(tile);
-					}
-					break;
-
-				case MP_STATION:
-				case MP_HOUSE:
-				case MP_INDUSTRY:
-				case MP_OBJECT:
-					/* These tiles usually have a levelling foundation. So use max Z */
-					has_snow = (GetTileMaxZ(tile) > GetSnowLine());
-					break;
-
-				case MP_VOID:
-				case MP_WATER:
-				genworld:
-					has_snow = (GetTileZ(tile) > GetSnowLine());
-					break;
-
-				default: NOT_REACHED();
-			}
-			return has_snow ? 4 : 0;
-		}
-		default:        return 0;
-	}
-}
-
-/**
- * Common part of station var 0x67, house var 0x62, indtile var 0x60, industry var 0x62.
- *
- * @param tile the tile of interest.
- * @param grf_version8 True, if we are dealing with a new NewGRF which uses GRF version >= 8.
- * @return 0czzbbss: c = TileType; zz = TileZ; bb: 7-3 zero, 4-2 TerrainType, 1 water/shore, 0 zero; ss = TileSlope
- */
-uint32_t GetNearbyTileInformation(TileIndex tile, bool grf_version8)
-{
-	TileType tile_type = GetTileType(tile);
-
-	/* Fake tile type for trees on shore */
-	if (IsTileType(tile, MP_TREES) && GetTreeGround(tile) == TREE_GROUND_SHORE) tile_type = MP_WATER;
-
-	/* Fake tile type for road waypoints */
-	if (IsRoadWaypointTile(tile)) tile_type = MP_ROAD;
-
-	auto [tileh, z] = GetTilePixelSlope(tile);
-	/* Return 0 if the tile is a land tile */
-	uint8_t terrain_type = (HasTileWaterClass(tile) ? (to_underlying(GetWaterClass(tile)) + 1) & 3 : 0) << 5 | GetTerrainType(tile) << 2 | (tile_type == MP_WATER ? 1 : 0) << 1;
-	if (grf_version8) z /= TILE_HEIGHT;
-	return tile_type << 24 | ClampTo<uint8_t>(z) << 16 | terrain_type << 8 | tileh;
+	return openttd_rust_terrain_type(&GetRustSharedServices(), tile.base(), context);
 }
 
 /**
@@ -409,19 +330,7 @@ CommandCost GetErrorMessageFromLocationCallbackResult(uint16_t cb_res, std::span
  */
 void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res)
 {
-	GRFConfig *grfconfig = GetGRFConfig(grfid);
-
-	if (grfconfig->grf_bugs.Test(GRFBug::UnknownCbResult)) {
-		grfconfig->grf_bugs.Set(GRFBug::UnknownCbResult);
-		ShowErrorMessage(GetEncodedString(STR_NEWGRF_BUGGY, GetName(*grfconfig)),
-			GetEncodedString(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, std::monostate{}, cbid, cb_res),
-			WL_CRITICAL);
-	}
-
-	/* debug output */
-	Debug(grf, 0, "{}", StrMakeValid(GetString(STR_NEWGRF_BUGGY, GetName(*grfconfig))));
-
-	Debug(grf, 0, "{}", StrMakeValid(GetString(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, std::monostate{}, cbid, cb_res)));
+	openttd_rust_error_unknown_callback_result(grfid, cbid, cb_res);
 }
 
 /**
@@ -435,12 +344,7 @@ void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res)
  */
 bool ConvertBooleanCallback(const GRFFile *grffile, uint16_t cbid, uint16_t cb_res)
 {
-	assert(cb_res != CALLBACK_FAILED); // We do not know what to return
-
-	if (grffile->grf_version < 8) return cb_res != 0;
-
-	if (cb_res > 1) ErrorUnknownCallbackResult(grffile->grfid, cbid, cb_res);
-	return cb_res != 0;
+	return openttd_rust_convert_boolean_callback(&GetRustSharedServices(), grffile, cbid, cb_res) != 0;
 }
 
 /**
@@ -454,12 +358,7 @@ bool ConvertBooleanCallback(const GRFFile *grffile, uint16_t cbid, uint16_t cb_r
  */
 bool Convert8bitBooleanCallback(const GRFFile *grffile, uint16_t cbid, uint16_t cb_res)
 {
-	assert(cb_res != CALLBACK_FAILED); // We do not know what to return
-
-	if (grffile->grf_version < 8) return GB(cb_res, 0, 8) != 0;
-
-	if (cb_res > 1) ErrorUnknownCallbackResult(grffile->grfid, cbid, cb_res);
-	return cb_res != 0;
+	return openttd_rust_convert_8bit_boolean_callback(&GetRustSharedServices(), grffile, cbid, cb_res) != 0;
 }
 
 /**

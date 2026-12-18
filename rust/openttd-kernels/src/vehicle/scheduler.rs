@@ -1813,18 +1813,38 @@ mod tests {
                 day(Day::Trigger(waiting));
             }
         }
-        extern "C" fn unknown_callback_result(grfid: u32, callback: CallbackID, result: u16) {
-            assert_eq!(grfid, 0); // The test's engine has no GRF file.
-            day(Day::Unknown(callback.to_underlying(), result));
-        }
         extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
             &crate::engine_loading::TEST_TABLE
         }
-        /// The shared table that reports unknown callback results to the day's record.
-        const UNKNOWN_SHARED: crate::services::Services = crate::services::Services {
-            error_unknown_callback_result: unknown_callback_result,
-            ..crate::test_tables::SHARED
-        };
+        /// `ErrorUnknownCallbackResult`'s reports since the last call, as days: the callback and
+        /// result of each `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT` its debug
+        /// output makes.
+        fn unknown_days() -> Vec<Day> {
+            use crate::news_func::testing::{Effect, Parameter};
+            crate::news_func::testing::take()
+                .into_iter()
+                .filter_map(|effect| match effect {
+                    Effect::GetStringParameters(string, params)
+                        if string
+                            == crate::table::strings::STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT
+                                .base() =>
+                    {
+                        match params.as_slice() {
+                            [
+                                Parameter::Empty,
+                                Parameter::Integer(callback),
+                                Parameter::Integer(result),
+                            ] => Some(Day::Unknown(
+                                u16::try_from(*callback).unwrap(),
+                                u16::try_from(*result).unwrap(),
+                            )),
+                            _ => panic!("unexpected parameters {params:?}"),
+                        }
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
         extern "C" fn mark_dirty(v: VehicleRef) {
             day(Day::Dirty(v.0.as_ptr()));
         }
@@ -1836,7 +1856,7 @@ mod tests {
             const CAPABILITIES: crate::engine_capabilities::Services =
                 (crate::engine_capabilities::test_table_with_loading_and_shared(
                     engine_loading,
-                    &UNKNOWN_SHARED,
+                    &crate::test_tables::SHARED,
                 ))
                 .with_engine(engine_by_id);
             thread_local! {
@@ -2006,6 +2026,15 @@ mod tests {
             // SAFETY: The fresh records; the front lives for the isolated child.
             unsafe { (*part).first = front };
             let scheduler = day_scheduler(callback_vehicles());
+            // `ErrorUnknownCallbackResult` finds the config of the engine's GRF ID, 0, since
+            // the test's engine has no GRF file.
+            crate::newgrf_config::append_to_grf_config_list(
+                crate::newgrf_config::grfconfig(),
+                crate::newgrf_config::new_config(crate::newgrf_config::GRFConfig::new(
+                    crate::industrytype::NativeVec::from_vec(b"engine.grf".to_vec()),
+                )),
+            );
+            let _ = unknown_days();
             let trigger =
                 1 << crate::vehicle_type::VehicleRandomTrigger::Callback32.to_underlying();
             for (answer, expected) in [
@@ -2035,7 +2064,9 @@ mod tests {
             ] {
                 ANSWER.set(answer);
                 run_economy_vehicle_day_proc::<false>(&scheduler);
-                assert_eq!(take_days(), expected, "callback result {answer}");
+                let mut days = take_days();
+                days.extend(unknown_days());
+                assert_eq!(days, expected, "callback result {answer}");
             }
             assert_eq!(FAILURES.load(Ordering::Relaxed), 0);
         }

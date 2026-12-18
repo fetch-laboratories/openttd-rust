@@ -498,9 +498,6 @@ pub struct Services {
     pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
     /// Store `_currency_specs[index].to_euro`.
     pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
-    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
-    /// unknown/invalid callback result.
-    pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
     /// `GetBadge(index)`: the badge of a global ID, or null.
     pub get_badge: extern "C" fn(u32) -> *mut crate::newgrf_badge::Badge,
     /// `GetBadgeVariableResult` for a non-null file and a badge list.
@@ -527,8 +524,6 @@ pub struct Services {
     pub get_or_create_badge: extern "C" fn(*const u8, usize) -> u32,
     /// `GetSound(sound_id)` (`newgrf_sound.cpp`): the entry, or null past the end.
     pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
-    /// `ConvertBooleanCallback` for a non-null file.
-    pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
     pub language_metadata_get_case_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
@@ -537,8 +532,6 @@ pub struct Services {
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
     /// `MarkBadgeSeen(index, feature)` (`newgrf_badge.cpp`).
     pub mark_badge_seen: extern "C" fn(u32, u8),
-    /// `GetNearbyTileInformation`.
-    pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
     /// `delete spec` of a `ObjectSpec` a `GRFFile` owns (`~unique_ptr`).
     pub object_spec_delete: extern "C" fn(*mut crate::objects::ObjectSpec),
     /// `new ObjectSpec()` for a `GRFFile` (`std::make_unique`).
@@ -582,8 +575,6 @@ pub struct Services {
     pub station_spec_delete: extern "C" fn(*mut crate::station_cmd::RailSpec),
     /// `new StationSpec()` for a `GRFFile` (`std::make_unique`).
     pub station_spec_new: extern "C" fn() -> *mut crate::station_cmd::RailSpec,
-    /// `GetTerrainType`.
-    pub terrain_type: extern "C" fn(u32) -> u32,
     // Native library operations.
     /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
     pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
@@ -943,7 +934,6 @@ crate::abi::layouts! {
         currency_spec_set_suffix,
         currency_spec_set_symbol_pos,
         currency_spec_set_to_euro,
-        error_unknown_callback_result,
         get_badge,
         get_badge_variable_result,
         get_company_info,
@@ -952,11 +942,9 @@ crate::abi::layouts! {
         get_num_sounds,
         get_or_create_badge,
         get_sound,
-        grf_boolean_callback,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
         mark_badge_seen,
-        nearby_tile_information,
         object_spec_delete,
         object_spec_new,
         object_spec_set_callback_mask,
@@ -973,7 +961,6 @@ crate::abi::layouts! {
         sprite_groups,
         station_spec_delete,
         station_spec_new,
-        terrain_type,
         // Native library operations.
         kdtree_partition,
         network_client_info,
@@ -1208,7 +1195,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         currency_spec_set_suffix: crate::test_tables::unreachable3,
         currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
         currency_spec_set_to_euro: crate::test_tables::unreachable2,
-        error_unknown_callback_result: crate::test_tables::unreachable3,
         get_badge: crate::test_tables::unreachable1,
         get_badge_variable_result: crate::test_tables::unreachable4,
         get_company_info: crate::test_tables::unreachable2,
@@ -1217,11 +1203,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_num_sounds: crate::test_tables::unreachable0,
         get_or_create_badge: crate::test_tables::unreachable2,
         get_sound: crate::test_tables::unreachable1,
-        grf_boolean_callback: crate::test_tables::unreachable3,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
         mark_badge_seen: crate::test_tables::unreachable2,
-        nearby_tile_information: crate::test_tables::unreachable2,
         object_spec_delete: crate::test_tables::unreachable1,
         object_spec_new: crate::test_tables::unreachable0,
         object_spec_set_callback_mask: crate::test_tables::unreachable2,
@@ -1238,7 +1222,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         sprite_groups: crate::test_tables::unreachable0,
         station_spec_delete: crate::test_tables::unreachable1,
         station_spec_new: crate::test_tables::unreachable0,
-        terrain_type: crate::test_tables::unreachable1,
         // Native library operations.
         kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,

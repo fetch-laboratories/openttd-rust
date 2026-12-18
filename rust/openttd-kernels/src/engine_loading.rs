@@ -1231,8 +1231,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                             ei.set_refit_mask(refit_mask);
                         }
 
-                        _ => crate::engine_capabilities::error_unknown_callback_result(
-                            s.capabilities,
+                        _ => crate::newgrf_commons::error_unknown_callback_result(
                             file.grfid(),
                             CallbackID::CBID_VEHICLE_CUSTOM_REFIT,
                             callback,

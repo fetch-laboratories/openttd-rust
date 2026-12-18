@@ -198,7 +198,6 @@ struct OpenTTDSharedServices {
 	void (*currency_spec_set_suffix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_suffix);
 	void (*currency_spec_set_symbol_pos)(size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_symbol_pos);
 	void (*currency_spec_set_to_euro)(size_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_to_euro);
-	void (*error_unknown_callback_result)(uint32_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(error_unknown_callback_result);
 	Badge *(*get_badge)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge);
 	uint32_t (*get_badge_variable_result)(const GRFFile *, const BadgeID *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge_variable_result);
 	uint32_t (*get_company_info)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(get_company_info);
@@ -207,11 +206,9 @@ struct OpenTTDSharedServices {
 	uint32_t (*get_num_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(get_num_sounds);
 	uint32_t (*get_or_create_badge)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(get_or_create_badge);
 	SoundEntry *(*get_sound)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sound);
-	bool (*grf_boolean_callback)(const GRFFile *, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_boolean_callback);
 	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
 	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
 	void (*mark_badge_seen)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_badge_seen);
-	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
 	void (*object_spec_delete)(ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_delete);
 	ObjectSpec *(*object_spec_new)() noexcept OPENTTD_SERVICE_DEFAULT(object_spec_new);
 	void (*object_spec_set_callback_mask)(ObjectSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_callback_mask);
@@ -228,7 +225,6 @@ struct OpenTTDSharedServices {
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	void (*station_spec_delete)(StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(station_spec_delete);
 	StationSpec *(*station_spec_new)() noexcept OPENTTD_SERVICE_DEFAULT(station_spec_new);
-	uint32_t (*terrain_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_type);
 	/* Native library operations. */
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);

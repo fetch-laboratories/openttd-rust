@@ -415,6 +415,9 @@ pub(crate) mod testing {
         DeleteIndustryNews(u16),
         /// `GetString(string, args...)`: the string and its numeric parameters.
         GetString(u32, Vec<u64>),
+        /// `GetString(string, args...)` with a string or empty parameter: the string and its
+        /// parameters.
+        GetStringParameters(u32, Vec<Parameter>),
         /// `IConsolePrint(colour_code, string)`.
         IConsolePrint(u16, Vec<u8>),
         /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`.
@@ -611,18 +614,40 @@ pub(crate) mod testing {
         sink: Sink,
         target: *mut c_void,
     ) {
-        let params: Vec<u64> = copied(args, count)
+        let descriptors = copied(args, count);
+        if descriptors.iter().all(|d| d.kind == 1) {
+            let params: Vec<u64> = descriptors.iter().map(|d| d.value).collect();
+            let text = formatted(string, &params);
+            push(Effect::GetString(string, params));
+            sink(target, text.as_ptr(), text.len());
+            return;
+        }
+        // A string or empty parameter: the text is `S<string>:` and each parameter, a number
+        // in decimal, the bytes of a string, or `_` for `std::monostate`.
+        let params: Vec<Parameter> = descriptors
             .iter()
-            .map(|d| {
-                assert_eq!(
-                    d.kind, 1,
-                    "the recording GetString takes numeric parameters"
-                );
-                d.value
+            .map(|d| match d.kind {
+                0 => Parameter::Empty,
+                1 => Parameter::Integer(d.value),
+                _ => Parameter::String(if d.length == 0 {
+                    Vec::new()
+                } else {
+                    copied(d.bytes, d.length)
+                }),
             })
             .collect();
-        let text = formatted(string, &params);
-        push(Effect::GetString(string, params));
+        let mut text = format!("S{string}:").into_bytes();
+        for (i, param) in params.iter().enumerate() {
+            if i != 0 {
+                text.push(b',');
+            }
+            match param {
+                Parameter::Empty => text.push(b'_'),
+                Parameter::Integer(value) => text.extend(value.to_string().bytes()),
+                Parameter::String(bytes) => text.extend_from_slice(bytes),
+            }
+        }
+        push(Effect::GetStringParameters(string, params));
         sink(target, text.as_ptr(), text.len());
     }
     /// The bytes a recorded span denotes, copied.
@@ -791,6 +816,7 @@ pub(crate) mod testing {
         for param in params {
             out.push(0x1E);
             match param {
+                Param::E => {}
                 Param::N(value) => {
                     out.extend("\u{E002}".bytes());
                     out.extend(format!("{value:x}").bytes());
@@ -805,6 +831,8 @@ pub(crate) mod testing {
     }
     /// One parameter of [`encoded`].
     pub(crate) enum Param<'a> {
+        /// `std::monostate`: the separator alone.
+        E,
         N(u64),
         S(&'a [u8]),
     }

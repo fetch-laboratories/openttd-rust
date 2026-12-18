@@ -272,7 +272,7 @@ fn get_nearby_industry_tile_information(
         );
     }
     let is_same_industry = s.tile_belongs_to_industry(tile, index);
-    (s.shared().nearby_tile_information)(tile.base(), grf_version8)
+    crate::newgrf_commons::get_nearby_tile_information(&World::new(s.shared()), tile, grf_version8)
         | (u32::from(is_same_industry) << 8)
 }
 /// `GetRelativePosition`: the position of `tile` relative to `ind_tile`, the northernmost tile
@@ -471,7 +471,7 @@ pub(crate) fn industries_get_variable(
             // Number of the layout
             0x86 => return u32::from(unsafe { (*i).metadata.selected_layout }),
             // Ground type
-            0x87 => return (s.shared().terrain_type)(c.tile().base()),
+            0x87 => return crate::newgrf_commons::get_terrain_type(&crate::map_func::World::new(s.shared()), c.tile(), crate::newgrf_commons::TileContext::TCX_NORMAL),
             // Town zone
             0x88 => {
                 return u32::from(
@@ -845,7 +845,7 @@ pub(crate) fn industry_tile_get_variable(
             }
         }
         // Terrain type
-        0x41 => (s.shared().terrain_type)(c.tile().base()),
+        0x41 => crate::newgrf_commons::get_terrain_type(&crate::map_func::World::new(s.shared()), c.tile(), crate::newgrf_commons::TileContext::TCX_NORMAL),
         // Current town zone of the tile in the nearest town
         0x42 => {
             let town = crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX);
@@ -1842,7 +1842,7 @@ pub(crate) fn get_industry_probability_callback(
                 default_prob = u32::from(res);
             } else if res > 0x100 {
                 unsafe {
-                    (s.shared().error_unknown_callback_result)(
+                    crate::newgrf_commons::error_unknown_callback_result(
                         (*indspec).grf_prop.grfid,
                         CallbackID::CBID_INDUSTRY_PROBABILITY,
                         res,
@@ -1912,11 +1912,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
             RegisterSpan::EMPTY,
         );
         if res != CALLBACK_FAILED {
-            return !(s.shared().grf_boolean_callback)(
-                grffile.as_ptr().cast(),
-                CallbackID::CBID_INDUSTRY_REFUSE_CARGO.to_underlying(),
-                res,
-            );
+            return !crate::newgrf_commons::convert_boolean_callback(grffile, CallbackID::CBID_INDUSTRY_REFUSE_CARGO, res);
         }
     }
     false

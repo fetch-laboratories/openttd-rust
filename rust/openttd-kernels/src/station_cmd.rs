@@ -249,7 +249,6 @@ pub struct CommandServicesTable {
     pub rail_association: *const crate::station_association::Services,
     pub rail_spec_info: extern "C" fn(*const RailSpec) -> RailSpecInfo,
     pub rail_layout: extern "C" fn(*const RailSpec, u16) -> crate::services::ByteSpan,
-    pub rail_boolean: extern "C" fn(*const RailSpec, u16, u16) -> bool,
     pub set_train_area: extern "C" fn(*mut BaseStation, TileArea),
     pub last_train:
         unsafe extern "C" fn(*mut crate::services::Train) -> *mut crate::services::Train,
@@ -270,7 +269,6 @@ pub struct CommandServicesTable {
     pub stop_on_competitor_road: extern "C" fn() -> bool,
     pub road_spec_info: extern "C" fn(*const RoadSpec) -> RoadSpecInfo,
     pub stops_available: extern "C" fn(usize) -> bool,
-    pub road_boolean: extern "C" fn(*const RoadSpec, u16) -> bool,
     pub new_stop: extern "C" fn(u32) -> *mut Stop,
     pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut Stop),
     pub set_stop_next: extern "C" fn(*mut Stop, *mut Stop),
@@ -2197,9 +2195,16 @@ impl Ctx<'_> {
                     crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
                 if cb_res != CALLBACK_FAILED
-                    && !(self.s.rail_boolean)(
-                        statspec,
-                        CallbackID::CBID_STATION_AVAILABILITY.to_underlying(),
+                    && !crate::newgrf_commons::convert_8bit_boolean_callback(
+                        // SAFETY: The spec's file is live, and the original dereferences it
+                        // untested.
+                        unsafe {
+                            crate::newgrf::GRFFileRef::of(
+                                self.shared,
+                                (self.shared.specs().station().grffile)(statspec),
+                            )
+                        },
+                        CallbackID::CBID_STATION_AVAILABILITY,
                         cb_res,
                     )
                 {
@@ -2335,7 +2340,7 @@ impl Ctx<'_> {
                                 ),
                             );
                         } else {
-                            (self.shared.error_unknown_callback_result)(
+                            crate::newgrf_commons::error_unknown_callback_result(
                                 (self.shared.specs().station().grfid)(statspec),
                                 CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                                 callback,
@@ -3484,7 +3489,20 @@ impl Ctx<'_> {
                 },
                 crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
-            if cb_res != CALLBACK_FAILED && !(self.s.road_boolean)(roadstopspec, cb_res) {
+            if cb_res != CALLBACK_FAILED
+                && !crate::newgrf_commons::convert_8bit_boolean_callback(
+                    // SAFETY: The spec's file is live, and the original dereferences it
+                    // untested.
+                    unsafe {
+                        crate::newgrf::GRFFileRef::of(
+                            self.shared,
+                            (self.shared.specs().road_stop().grffile)(roadstopspec),
+                        )
+                    },
+                    CallbackID::CBID_STATION_AVAILABILITY,
+                    cb_res,
+                )
+            {
                 return crate::command_func::cmd_error(cost);
             }
         }
@@ -6212,7 +6230,6 @@ crate::abi::layouts! {
         rail_association,
         rail_spec_info,
         rail_layout,
-        rail_boolean,
         set_train_area,
         last_train,
         train,
@@ -6232,7 +6249,6 @@ crate::abi::layouts! {
         stop_on_competitor_road,
         road_spec_info,
         stops_available,
-        road_boolean,
         new_stop,
         set_stop_head,
         set_stop_next,

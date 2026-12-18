@@ -514,7 +514,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     let param1_v7 = tile_type() << 28
         | (clamp(crate::tile_map::tile_height_in(&map, tile) as i32, 0, 15) as u32) << 24
         | gb(r, 16, 8) << 16
-        | (shared.terrain_type)(tile.base());
+        | crate::newgrf_commons::get_terrain_type(&map, tile, crate::newgrf_commons::TileContext::TCX_NORMAL);
     let param1_v8 = tile_type() << 24
         | (map.tile_z(tile) as u32) << 16
         | gb(r, 16, 8) << 8
@@ -523,7 +523,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
         } else {
             0
         }) << 3
-        | (shared.terrain_type)(tile.base());
+        | crate::newgrf_commons::get_terrain_type(&map, tile, crate::newgrf_commons::TileContext::TCX_NORMAL);
 
     // Run callback.
     // SAFETY: The object is this frame's local.

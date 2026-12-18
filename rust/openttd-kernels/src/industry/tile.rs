@@ -909,10 +909,10 @@ pub(crate) fn get_foundation_industry(
             let callback_res =
                 tile_procs.tile_callback(tile, gfx, CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS);
             if callback_res != CALLBACK_FAILED
-                && !(shared.grf_boolean_callback)(
-                    // SAFETY: As above.
-                    unsafe { (*indts).grf_prop.grffile },
-                    CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS.to_underlying(),
+                && !crate::newgrf_commons::convert_boolean_callback(
+                    // SAFETY: As above; the original dereferences the file untested.
+                    unsafe { crate::newgrf::GRFFileRef::of(shared, (*indts).grf_prop.grffile.cast()) },
+                    CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
                     callback_res,
                 )
             {
@@ -959,9 +959,11 @@ pub(crate) unsafe fn terraform_tile_industry(
                 // If the callback fails, allow autoslope.
                 let res = t.tile_callback(tile, gfx, CallbackID::CBID_INDTILE_AUTOSLOPE);
                 res == CALLBACK_FAILED
-                    || !(shared.grf_boolean_callback)(
-                        unsafe { (*itspec).grf_prop.grffile },
-                        CallbackID::CBID_INDTILE_AUTOSLOPE.to_underlying(),
+                    || !crate::newgrf_commons::convert_boolean_callback(
+                        // SAFETY: The spec's file is live, and the original dereferences it
+                        // untested.
+                        unsafe { crate::newgrf::GRFFileRef::of(shared, (*itspec).grf_prop.grffile.cast()) },
+                        CallbackID::CBID_INDTILE_AUTOSLOPE,
                         res,
                     )
             } else {

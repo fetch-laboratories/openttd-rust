@@ -353,13 +353,13 @@ pub(crate) fn is_house_tile(w: &World<'_>, tile: TileIndex) -> bool {
 }
 
 /// `ScriptTile::GetTerrainType`: get the type of terrain regardless of buildings or
-/// infrastructure, through the `NewGRF` `GetTerrainType` service.
+/// infrastructure, through the `NewGRF` `GetTerrainType`.
 pub(crate) fn get_terrain_type(w: &World<'_>, tile: TileIndex) -> TerrainType {
     if !w.is_valid_tile(tile) {
         return TerrainType::TERRAIN_NORMAL;
     }
 
-    match (w.shared.terrain_type)(tile.base()) {
+    match crate::newgrf_commons::get_terrain_type(w, tile, crate::newgrf_commons::TileContext::TCX_NORMAL) {
         1 => TerrainType::TERRAIN_DESERT,
         2 => TerrainType::TERRAIN_RAINFOREST,
         4 => TerrainType::TERRAIN_SNOW,

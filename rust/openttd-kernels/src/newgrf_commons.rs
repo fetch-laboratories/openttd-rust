@@ -3,9 +3,30 @@
 //! fixed-property helpers.
 use crate::bitmath_func::gb;
 use crate::cargo_type::CargoType;
+use crate::debug::{Bytes, debug};
 use crate::direction_type::Axis;
+use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
-use crate::tile_type::TileIndex;
+use crate::newgrf_callbacks::CallbackID;
+use crate::rail_map::RailGroundType;
+use crate::strings_type::StringParameterData;
+use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
+use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
+use crate::tree_map::TreeGround;
+
+/// `TileContext`: context for tile accesses.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileContext(u8);
+crate::enum_type::impl_underlying!(TileContext, u8; from_underlying);
+impl TileContext {
+    /// Nothing special.
+    pub const TCX_NORMAL: Self = Self(0);
+    /// Querying information about the upper part of a tile with halftile foundation.
+    pub const TCX_UPPER_HALFTILE: Self = Self(1);
+    /// Querying information about stuff on the bridge (via some bridgehead).
+    pub const TCX_ON_BRIDGE: Self = Self(2);
+}
 
 /// `TileLayoutFlags`: flags to enable register usage in sprite layouts.
 #[repr(transparent)]
@@ -174,6 +195,260 @@ pub(crate) fn get_nearby_tile(
     )
 }
 
+/// `GetTerrainType`: function used by houses (and soon industries) to get information on
+/// type of "terrain" the tile it is queries sits on. `context` is the context of the tile.
+/// The value corresponds to the grf expected format: terrain type 0 normal, 1 desert, 2
+/// rainforest, 4 on or above snowline.
+pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: TileContext) -> u32 {
+    let shared = world.shared;
+    match shared.settings().landscape() {
+        LandscapeType::Tropic => u32::from(
+            world
+                .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
+                .to_underlying(),
+        ),
+        LandscapeType::Arctic => {
+            let snow_line = || i32::from(crate::snow_line::get_snow_line(shared));
+            // During map generation the snowstate may not be valid yet, as the tileloop may
+            // not have run yet: the arms that read it go to the height test of `MP_VOID` and
+            // `MP_WATER`, the original's `genworld` label.
+            let genworld = || world.tile_z(tile) > snow_line();
+            let has_snow = match world.kind(tile) {
+                TileType::MP_CLEAR => {
+                    if crate::genworld::generating() {
+                        genworld()
+                    } else {
+                        let clear = crate::clear_map::ClearTile::new(world, tile);
+                        clear.is_snow_tile() && clear.get_clear_density() >= 2
+                    }
+                }
+
+                TileType::MP_RAILWAY => {
+                    // We do not care about foundations here.
+                    if crate::genworld::generating() {
+                        genworld()
+                    } else {
+                        let ground = world.get_rail_ground_type(tile);
+                        ground == RailGroundType::SnowOrDesert
+                            || (context == TileContext::TCX_UPPER_HALFTILE
+                                && ground == RailGroundType::HalfTileSnow)
+                    }
+                }
+
+                TileType::MP_ROAD => {
+                    // We do not care about foundations here.
+                    if crate::genworld::generating() {
+                        genworld()
+                    } else {
+                        world.is_on_snow_or_desert(tile)
+                    }
+                }
+
+                TileType::MP_TREES => {
+                    if crate::genworld::generating() {
+                        genworld()
+                    } else {
+                        let ground = world.asserted(move |m| crate::tree_map::get_tree_ground(m, tile));
+                        (ground == TreeGround::TREE_GROUND_SNOW_DESERT
+                            || ground == TreeGround::TREE_GROUND_ROUGH_SNOW)
+                            && world.asserted(move |m| crate::tree_map::get_tree_density(m, tile))
+                                >= 2
+                    }
+                }
+
+                TileType::MP_TUNNELBRIDGE => {
+                    if context == TileContext::TCX_ON_BRIDGE {
+                        world.get_bridge_height(tile) > snow_line()
+                    } else if crate::genworld::generating() {
+                        // We do not care about foundations here.
+                        genworld()
+                    } else {
+                        world.has_tunnel_bridge_snow_or_desert(tile)
+                    }
+                }
+
+                // These tiles usually have a levelling foundation. So use max Z.
+                TileType::MP_STATION
+                | TileType::MP_HOUSE
+                | TileType::MP_INDUSTRY
+                | TileType::MP_OBJECT => world.tile_max_z(tile) > snow_line(),
+
+                TileType::MP_VOID | TileType::MP_WATER => genworld(),
+
+                _ => crate::services_assert::not_reached(),
+            };
+            if has_snow { 4 } else { 0 }
+        }
+        _ => 0,
+    }
+}
+
+/// `GetNearbyTileInformation`: common part of station var 0x67, house var 0x62, indtile var
+/// 0x60, industry var 0x62. `grf_version8` is whether we are dealing with a new `NewGRF`
+/// which uses GRF version >= 8. The result is `0czzbbss`: c = `TileType`; zz = `TileZ`; bb:
+/// 7-3 zero, 4-2 `TerrainType`, 1 water/shore, 0 zero; ss = `TileSlope`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the uint8_t terrain_type keeps the low byte of the original's int expression"
+)]
+pub(crate) fn get_nearby_tile_information(
+    world: &World<'_>,
+    tile: TileIndex,
+    grf_version8: bool,
+) -> u32 {
+    let mut tile_type = world.kind(tile);
+
+    // Fake tile type for trees on shore.
+    if world.is_tile_type(tile, TileType::MP_TREES)
+        && world.asserted(move |m| crate::tree_map::get_tree_ground(m, tile))
+            == TreeGround::TREE_GROUND_SHORE
+    {
+        tile_type = TileType::MP_WATER;
+    }
+
+    // Fake tile type for road waypoints.
+    if world.is_road_waypoint_tile(tile) {
+        tile_type = TileType::MP_ROAD;
+    }
+
+    let (tileh, mut z) = world.tile_pixel_slope(tile);
+    // Return 0 if the tile is a land tile.
+    let water_class = if world.has_tile_water_class(tile) {
+        (u32::from(world.get_water_class(tile).to_underlying()) + 1) & 3
+    } else {
+        0
+    };
+    let terrain_type = (water_class << 5
+        | get_terrain_type(world, tile, TileContext::TCX_NORMAL) << 2
+        | u32::from(tile_type == TileType::MP_WATER) << 1) as u8;
+    if grf_version8 {
+        z /= TILE_HEIGHT as i32;
+    }
+    u32::from(tile_type.to_underlying()) << 24
+        | u32::from(crate::math::clamp_to_u8(i64::from(z))) << 16
+        | u32::from(terrain_type) << 8
+        | u32::from(tileh.to_underlying())
+}
+
+/// `ErrorUnknownCallbackResult`: record that a `NewGRF` returned an unknown/invalid callback
+/// result, and show an error to the user. `grfid` is the ID of the `NewGRF` causing the
+/// problem, `cbid` the callback causing the problem and `cb_res` the invalid result returned
+/// by the callback.
+///
+/// The error box shows only when the config already has `GRFBug::UnknownCbResult`, as the
+/// original tests the bug, not its absence; the two debug lines always print.
+#[allow(
+    unsafe_code,
+    reason = "the current config, which the original dereferences untested"
+)]
+pub(crate) fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) {
+    use crate::newgrf_config::GRFBug;
+    use StringParameterData::{Empty, Integer, String};
+    let grfconfig = crate::newgrf_config::get_grf_config(grfid, u32::MAX);
+    // `GetName(*grfconfig)`: a view of the config's name, live while the config is.
+    // SAFETY: The config is live (the original dereferences it untested), and the view ends
+    // with each call that reads it.
+    let name = move || unsafe { (*grfconfig).get_name().bytes() };
+
+    // SAFETY: As above; a field-sized load and store of the live config.
+    if unsafe { (*grfconfig).grf_bugs }.test(GRFBug::UnknownCbResult) {
+        // SAFETY: As above.
+        unsafe { (*grfconfig).grf_bugs = (*grfconfig).grf_bugs.set(GRFBug::UnknownCbResult) };
+        crate::error::show_error_message(
+            &crate::strings_func::get_encoded_string(STR_NEWGRF_BUGGY, &[String(name())]),
+            &crate::strings_func::get_encoded_string(
+                STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT,
+                &[
+                    Empty,
+                    Integer(u64::from(cbid.to_underlying())),
+                    Integer(u64::from(cb_res)),
+                ],
+            ),
+            crate::error::WarningLevel::WL_CRITICAL,
+            0,
+            0,
+            &crate::strings_type::EncodedString::default(),
+            crate::company_type::CompanyID::Invalid,
+        );
+    }
+
+    // debug output
+    debug!(
+        grf,
+        0,
+        "{}",
+        Bytes(&crate::string_validation::str_make_valid(
+            &crate::strings_func::get_string(STR_NEWGRF_BUGGY, [String(name())])
+        ))
+    );
+
+    debug!(
+        grf,
+        0,
+        "{}",
+        Bytes(&crate::string_validation::str_make_valid(
+            &crate::strings_func::get_string(
+                STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT,
+                [
+                    Empty,
+                    Integer(u64::from(cbid.to_underlying())),
+                    Integer(u64::from(cb_res))
+                ]
+            )
+        ))
+    );
+}
+
+/// `ErrorUnknownCallbackResult`, for the C++ facade the windows, `town_cmd.cpp` and
+/// `newgrf_airport.cpp` call.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_error_unknown_callback_result(grfid: u32, cbid: u16, cb_res: u16) {
+    error_unknown_callback_result(grfid, CallbackID::from_underlying(cbid), cb_res);
+}
+
+/// `GetTerrainType`, for the C++ facade the rail type, road type and canal resolvers call.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_terrain_type(
+    shared: *const crate::services::Services,
+    tile: u32,
+    context: u8,
+) -> u32 {
+    // SAFETY: The facade passes the shared table, and a game-state entry holds the map.
+    let world = World::new(unsafe { &*shared });
+    get_terrain_type(&world, TileIndex::from_base(tile), TileContext::from_underlying(context))
+}
+
+/// `ConvertBooleanCallback`, for the C++ facade the drawing builders call.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_convert_boolean_callback(
+    shared: *const crate::services::Services,
+    grffile: *const crate::newgrf::GRFFile,
+    cbid: u16,
+    cb_res: u16,
+) -> u8 {
+    // SAFETY: The facade passes the shared table and the callback's live file, which the
+    // original dereferences untested.
+    let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
+    u8::from(convert_boolean_callback(grffile, CallbackID::from_underlying(cbid), cb_res))
+}
+
+/// `Convert8bitBooleanCallback`, for the C++ facade the station and road stop windows call.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_convert_8bit_boolean_callback(
+    shared: *const crate::services::Services,
+    grffile: *const crate::newgrf::GRFFile,
+    cbid: u16,
+    cb_res: u16,
+) -> u8 {
+    // SAFETY: As `openttd_rust_convert_boolean_callback`.
+    let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
+    u8::from(convert_8bit_boolean_callback(grffile, CallbackID::from_underlying(cbid), cb_res))
+}
+
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
 /// `owner` is the owner of the entity, and `l` its livery, or null to use the owner's default
 /// livery.
@@ -199,7 +474,7 @@ pub(crate) fn convert_boolean_callback(
         return cb_res != 0;
     }
     if cb_res > 1 {
-        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+        error_unknown_callback_result(grffile.grfid(), cbid, cb_res);
     }
     cb_res != 0
 }
@@ -218,7 +493,7 @@ pub(crate) fn convert_8bit_boolean_callback(
         return gb(u32::from(cb_res), 0, 8) != 0;
     }
     if cb_res > 1 {
-        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+        error_unknown_callback_result(grffile.grfid(), cbid, cb_res);
     }
     cb_res != 0
 }
@@ -278,67 +553,169 @@ pub struct LabelObject<T> {
 }
 
 #[cfg(test)]
-mod convert_tests {
+mod callback_tests {
+    use crate::industrytype::NativeVec;
     use crate::newgrf::{GRFFile, GRFFileRef};
     use crate::newgrf_callbacks::CallbackID;
-    use std::cell::RefCell;
+    use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
+    use crate::news_func::testing::{Effect, Parameter, encoded, take, Param};
+    use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
 
-    thread_local! {
-        /// The `ErrorUnknownCallbackResult` reports: GRF ID, callback and result.
-        static REPORTS: RefCell<Vec<(u32, u16, u16)>> = const { RefCell::new(Vec::new()) };
+    /// Run `f` with the current config list holding one config of `grfid`, named by its
+    /// file `grf-<grfid in hex>`, with `bugs`; the config's bugs after `f`.
+    #[expect(unsafe_code, reason = "the test's own live config")]
+    fn with_config(grfid: u32, bugs: GRFBugs, f: impl FnOnce()) -> GRFBugs {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let list = crate::newgrf_config::grfconfig();
+        crate::newgrf_config::clear_grf_config_list(list);
+        let mut config = GRFConfig::new(NativeVec::from_vec(format!("grf-{grfid:x}").into_bytes()));
+        config.ident.grfid = grfid;
+        config.grf_bugs = bugs;
+        let config = crate::newgrf_config::new_config(config);
+        crate::newgrf_config::append_to_grf_config_list(list, config);
+        take();
+        crate::debug::tests::take();
+        f();
+        // SAFETY: The config is live until the list is cleared below.
+        let bugs = unsafe { (*config).grf_bugs };
+        crate::newgrf_config::clear_grf_config_list(list);
+        bugs
     }
-    extern "C" fn record(grfid: u32, cbid: CallbackID, cb_res: u16) {
-        REPORTS.with(|reports| {
-            reports
-                .borrow_mut()
-                .push((grfid, cbid.to_underlying(), cb_res));
-        });
+
+    /// The callback and result of each `ErrorUnknownCallbackResult` report, read from its
+    /// second debug line's `GetString` of `STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT`.
+    fn reports() -> Vec<(u64, u64)> {
+        take()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::GetStringParameters(string, params)
+                    if string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base() =>
+                {
+                    match params.as_slice() {
+                        [Parameter::Empty, Parameter::Integer(cbid), Parameter::Integer(res)] => {
+                            Some((*cbid, *res))
+                        }
+                        _ => panic!("unexpected parameters {params:?}"),
+                    }
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
     /// reports nothing; a version-8 file takes 0 and 1 silently, and reports a larger result
-    /// once, with the file's GRF ID, the callback and the result, before reading it as true.
+    /// once, with the callback and the result, before reading it as true.
     /// `ConvertBooleanCallback` reads the whole result of a version-7 file and reports as the
     /// 8-bit form does for version 8.
     #[test]
     #[expect(unsafe_code, reason = "a handle over the test's own file record")]
     fn boolean_callbacks_follow_the_grf_version() {
-        let shared: &'static crate::services::Services =
-            Box::leak(Box::new(crate::services::Services {
-                error_unknown_callback_result: record,
-                ..crate::test_tables::SHARED
-            }));
+        let shared = &crate::test_tables::SHARED;
         let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
-        let mut record = GRFFile::new();
-        record.grfid = 0x1234_5678;
-        record.grf_version = 7;
-        // SAFETY: `record` is live for the test, and only the handle reaches it.
-        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
-        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
-        assert!(!convert(0x0100));
-        assert!(convert(0x0101));
-        // `ConvertBooleanCallback` reads the whole result below version 8.
-        assert!(super::convert_boolean_callback(file, callback, 0x0100));
-        assert!(!super::convert_boolean_callback(file, callback, 0));
-        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
-        record.grf_version = 8;
-        // SAFETY: As above.
-        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
-        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
-        assert!(!convert(0));
-        assert!(convert(1));
-        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
-        assert!(convert(2));
-        assert!(!super::convert_boolean_callback(file, callback, 0));
-        assert!(super::convert_boolean_callback(file, callback, 1));
-        assert!(super::convert_boolean_callback(file, callback, 3));
-        assert_eq!(
-            REPORTS.with(|reports| reports.borrow().clone()),
-            [
-                (0x1234_5678, callback.to_underlying(), 2),
-                (0x1234_5678, callback.to_underlying(), 3)
-            ]
+        let cbid = u64::from(callback.to_underlying());
+        with_config(0x1234_5678, GRFBugs::EMPTY, || {
+            let mut record = GRFFile::new();
+            record.grfid = 0x1234_5678;
+            record.grf_version = 7;
+            // SAFETY: `record` is live for the test, and only the handle reaches it.
+            let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+            let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+            assert!(!convert(0x0100));
+            assert!(convert(0x0101));
+            // `ConvertBooleanCallback` reads the whole result below version 8.
+            assert!(super::convert_boolean_callback(file, callback, 0x0100));
+            assert!(!super::convert_boolean_callback(file, callback, 0));
+            assert!(reports().is_empty());
+            record.grf_version = 8;
+            // SAFETY: As above.
+            let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+            let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+            assert!(!convert(0));
+            assert!(convert(1));
+            assert!(reports().is_empty());
+            assert!(convert(2));
+            assert!(!super::convert_boolean_callback(file, callback, 0));
+            assert!(super::convert_boolean_callback(file, callback, 1));
+            assert!(super::convert_boolean_callback(file, callback, 3));
+            assert_eq!(reports(), [(cbid, 2), (cbid, 3)]);
+        });
+    }
+
+    /// `ErrorUnknownCallbackResult` finds the config by its GRF ID and prints two debug lines,
+    /// the config's name and the callback with its result, whatever the config's bugs. The
+    /// error box shows only when `GRFBug::UnknownCbResult` is already set, as the original
+    /// tests the bug rather than its absence; it shows the same two strings, encoded, as a
+    /// critical message, and the bug stays set. With the bug clear no box shows and the bug
+    /// stays clear.
+    #[test]
+    fn error_unknown_callback_result_shows_the_box_only_for_a_set_bug() {
+        let callback = CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD;
+        let cbid = callback.to_underlying();
+        let name = b"grf-a1b2c3d4".to_vec();
+        let debug_lines = || {
+            let lines: Vec<Vec<u8>> = crate::debug::tests::take()
+                .into_iter()
+                .map(|(category, level, message)| {
+                    assert_eq!((category.as_str(), level), ("grf", 0));
+                    message
+                })
+                .collect();
+            lines
+        };
+        let expected_lines = [
+            format!("S{}:grf-a1b2c3d4", STR_NEWGRF_BUGGY.base()).into_bytes(),
+            format!("S{}:_,{cbid},{}", STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(), 0x1FF)
+                .into_bytes(),
+        ];
+
+        let mut clear = (Vec::new(), Vec::new());
+        let bugs = with_config(0xA1B2_C3D4, GRFBugs::EMPTY, || {
+            super::error_unknown_callback_result(0xA1B2_C3D4, callback, 0x1FF);
+            clear = (take(), debug_lines());
+        });
+        assert!(!bugs.test(GRFBug::UnknownCbResult));
+        assert!(
+            !clear
+                .0
+                .iter()
+                .any(|e| matches!(e, Effect::ShowErrorMessage { .. }))
         );
+        assert_eq!(clear.1, expected_lines);
+
+        let mut set = (Vec::new(), Vec::new());
+        let bugs = with_config(
+            0xA1B2_C3D4,
+            GRFBugs::EMPTY.set(GRFBug::UnknownCbResult),
+            || {
+                super::error_unknown_callback_result(0xA1B2_C3D4, callback, 0x1FF);
+                set = (take(), debug_lines());
+            },
+        );
+        assert!(bugs.test(GRFBug::UnknownCbResult));
+        let boxes: Vec<&Effect> = set
+            .0
+            .iter()
+            .filter(|e| matches!(e, Effect::ShowErrorMessage { .. }))
+            .collect();
+        assert_eq!(
+            boxes,
+            [&Effect::ShowErrorMessage {
+                summary_msg: encoded(STR_NEWGRF_BUGGY.base(), &[Param::S(&name)]),
+                detailed_msg: encoded(
+                    STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(),
+                    &[Param::E, Param::N(u64::from(cbid)), Param::N(0x1FF)]
+                ),
+                wl: crate::error::WarningLevel::WL_CRITICAL.to_underlying(),
+                x: 0,
+                y: 0,
+                extra_msg: Vec::new(),
+                company: crate::company_type::CompanyID::Invalid.base(),
+            }]
+        );
+        assert_eq!(set.1, expected_lines);
     }
 }
 

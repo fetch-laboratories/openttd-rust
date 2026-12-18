@@ -887,9 +887,15 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             CALLBACK_FAILED
         };
         let act = if cb_res != CALLBACK_FAILED {
-            (svc.shared().grf_boolean_callback)(
-                unsafe { (*spec_of(owner)).grf_prop.grffile },
-                CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT.to_underlying(),
+            crate::newgrf_commons::convert_boolean_callback(
+                // SAFETY: The spec's file is live, and the original dereferences it untested.
+                unsafe {
+                    crate::newgrf::GRFFileRef::of(
+                        svc.shared(),
+                        (*spec_of(owner)).grf_prop.grffile.cast(),
+                    )
+                },
+                CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT,
                 cb_res,
             )
         } else if parameter == 0 {

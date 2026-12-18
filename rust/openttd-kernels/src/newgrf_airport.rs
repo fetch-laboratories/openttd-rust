@@ -909,7 +909,7 @@ fn get_nearby_airport_tile_information(
         && world.is_airport(tile)
         && world.get_station_index(tile) == index;
 
-    (world.shared.nearby_tile_information)(tile.base(), grf_version8)
+    crate::newgrf_commons::get_nearby_tile_information(world, tile, grf_version8)
         | u32::from(is_same_airport) << 8
 }
 
@@ -1025,7 +1025,7 @@ impl AirportTileScopeResolver {
         let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
         match variable {
             /* Terrain type */
-            0x41 => (shared.terrain_type)(this_tile.base()),
+            0x41 => crate::newgrf_commons::get_terrain_type(&world(), this_tile, crate::newgrf_commons::TileContext::TCX_NORMAL),
 
             /* Current town zone of the tile in the nearest town */
             0x42 => {
