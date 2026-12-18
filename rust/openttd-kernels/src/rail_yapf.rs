@@ -3409,16 +3409,16 @@ mod tests {
     }
     /// A segment keyed by `tile` and `td`, ending on `last_tile` and `last_td`.
     fn segment(
-        tile: u32,
-        td: u8,
-        last_tile: u32,
-        last_td: u8,
+        (tile, td): (TileIndex, Trackdir),
+        (last_tile, last_td): (TileIndex, Trackdir),
         cost: i32,
         reasons: u16,
     ) -> CYapfRailSegment {
-        let mut segment = CYapfRailSegment::new(CYapfRailSegmentKey((tile << 4) | u32::from(td)));
-        segment.last_tile = TileIndex::from_base(last_tile);
-        segment.last_td = Trackdir::from_underlying(last_td);
+        let mut segment = CYapfRailSegment::new(CYapfRailSegmentKey::new(
+            CYapfNodeKeyTrackDir::set(tile, td),
+        ));
+        segment.last_tile = last_tile;
+        segment.last_td = last_td;
         segment.cost = cost;
         segment.end_segment_reason = crate::yapf_type::EndSegmentReasons::from_base(reasons);
         segment
@@ -3426,19 +3426,14 @@ mod tests {
     /// A node set on `tile` and `td` below `parent`, with its costs and segment.
     fn rail_node<T: Types>(
         pf: &CYapfRailT<'_, T>,
-        tile: u32,
-        td: u8,
+        (tile, td): (TileIndex, Trackdir),
         parent: Option<usize>,
         (cost, estimate): (i32, i32),
         segment: CachedDataRef,
     ) -> CYapfRailNode {
         let parent = parent.map(|p| (p, pf.base.nodes.items[p]));
-        let mut n = CYapfRailNode::set(
-            parent.as_ref().map(|(p, node)| (*p, node)),
-            TileIndex::from_base(tile),
-            Trackdir::from_underlying(td),
-            false,
-        );
+        let mut n =
+            CYapfRailNode::set(parent.as_ref().map(|(p, node)| (*p, node)), tile, td, false);
         n.cost = cost;
         n.estimate = estimate;
         n.segment = segment;
@@ -3457,6 +3452,9 @@ mod tests {
     #[test]
     fn dump_state_writes_the_original_dump_of_both_searches_in_one_call() {
         type T = CYapfAnySafeTileRailNo90;
+        fn at(tile: u32, td: u8) -> (TileIndex, Trackdir) {
+            (TileIndex::from_base(tile), Trackdir::from_underlying(td))
+        }
         let f = fixture();
         let s: &'static Services = Box::leak(Box::new(Services {
             yapf_rail_dump_state: record_dumps,
@@ -3468,38 +3466,38 @@ mod tests {
             global: false,
             index,
         };
-        pf1.local_cache.push(segment(100, 0, 99, 0, 100, 0x0010));
-        let mut l1 = segment(165, 1, 229, 1, 300, 0x4081);
+        pf1.local_cache
+            .push(segment(at(100, 0), at(99, 0), 100, 0x0010));
+        let mut l1 = segment(at(165, 1), at(229, 1), 300, 0x4081);
         l1.last_signal_tile = TileIndex::from_base(229);
         l1.last_signal_td = Trackdir::TRACKDIR_Y_SE;
         pf1.local_cache.push(l1);
         // SAFETY: Only this test constructs this instantiation's searches.
         let g0 = unsafe {
             let heap = &mut (*GLOBAL_CACHES.get())[T::GLOBAL_CACHE].c.heap;
-            heap.push(segment(200, 8, 198, 8, 200, 0x0000));
+            heap.push(segment(at(200, 8), at(198, 8), 200, 0x0000));
             CachedDataRef {
                 global: true,
                 index: super::index_u32(heap.len() - 1),
             }
         };
-        let root = rail_node(&pf1, 100, 0, None, (0, 500), local(0));
+        let root = rail_node(&pf1, at(100, 0), None, (0, 500), local(0));
         pf1.base.nodes.items.push(root);
-        let mut child = rail_node(&pf1, 99, 0, Some(0), (100, 450), g0);
+        let mut child = rail_node(&pf1, at(99, 0), Some(0), (100, 450), g0);
         child.num_signals_passed = 2;
         child.last_signal_type = SignalType::SIGTYPE_PBS_ONEWAY;
         pf1.base.nodes.items.push(child);
-        let late_child = rail_node(&pf1, 98, 8, None, (0, 0), g0);
+        let late_child = rail_node(&pf1, at(98, 8), None, (0, 0), g0);
         pf1.base.nodes.items.push(late_child);
         let bare = rail_node(
             &pf1,
-            TileIndex::INVALID_TILE.base(),
-            Trackdir::INVALID_TRACKDIR.to_underlying(),
+            (TileIndex::INVALID_TILE, Trackdir::INVALID_TRACKDIR),
             Some(1),
             (150, 460),
             CachedDataRef::NULL,
         );
         pf1.base.nodes.items.push(bare);
-        let mut flagged = rail_node(&pf1, 165, 1, Some(0), (300, 410), local(1));
+        let mut flagged = rail_node(&pf1, at(165, 1), Some(0), (300, 410), local(1));
         flagged.flags_u = CYapfRailNodeFlags(
             CYapfRailNodeFlags::TARGET_SEEN
                 | CYapfRailNodeFlags::CHOICE_SEEN
@@ -3511,12 +3509,13 @@ mod tests {
         late_child.parent = Some(4);
         late_child.cost = 400;
         late_child.estimate = 420;
-        let rejected = rail_node(&pf1, 166, 13, Some(2), (480, 520), local(1));
+        let rejected = rail_node(&pf1, at(166, 13), Some(2), (480, 520), local(1));
         pf1.base.nodes.items.push(rejected);
         pf1.base.num_steps = 7;
 
-        pf2.local_cache.push(segment(100, 0, 99, 0, 100, 0x0010));
-        let root = rail_node(&pf2, 100, 0, None, (0, 0), local(0));
+        pf2.local_cache
+            .push(segment(at(100, 0), at(99, 0), 100, 0x0010));
+        let root = rail_node(&pf2, at(100, 0), None, (0, 0), local(0));
         pf2.base.nodes.items.push(root);
         pf2.base.num_steps = 1;
 
