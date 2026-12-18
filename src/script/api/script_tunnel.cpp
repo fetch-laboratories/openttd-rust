@@ -24,7 +24,7 @@
  */
 static void _DoCommandReturnBuildTunnel2(class ScriptInstance &instance)
 {
-	if (!ScriptTunnel::_BuildTunnelRoad2()) {
+	if (!ScriptObject::DoPlanned<CMD_BUILD_ROAD>(nullptr, &openttd_rust_script_tunnel_build_tunnel_road2)) {
 		ScriptInstance::DoCommandReturn(instance);
 		return;
 	}
@@ -40,7 +40,7 @@ static void _DoCommandReturnBuildTunnel2(class ScriptInstance &instance)
  */
 static void _DoCommandReturnBuildTunnel1(class ScriptInstance &instance)
 {
-	if (!ScriptTunnel::_BuildTunnelRoad1()) {
+	if (!ScriptObject::DoPlanned<CMD_BUILD_ROAD>(&::_DoCommandReturnBuildTunnel2, &openttd_rust_script_tunnel_build_tunnel_road1)) {
 		ScriptInstance::DoCommandReturn(instance);
 		return;
 	}
@@ -52,46 +52,10 @@ static void _DoCommandReturnBuildTunnel1(class ScriptInstance &instance)
 
 /* static */ bool ScriptTunnel::BuildTunnel(ScriptVehicle::VehicleType vehicle_type, TileIndex start)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	if (!openttd_rust_script_tunnel_build(&GetRustScriptHostServices(), static_cast<uint32_t>(vehicle_type), start.base())) return false;
-
-	if (vehicle_type == ScriptVehicle::VT_RAIL) {
-		/* For rail we do nothing special */
-		return ScriptObject::Command<CMD_BUILD_TUNNEL>::Do(start, TRANSPORT_RAIL, ScriptRail::GetCurrentRailType());
-	} else {
-		ScriptObject::SetCallbackVariable(0, start.base());
-		return ScriptObject::Command<CMD_BUILD_TUNNEL>::Do(&::_DoCommandReturnBuildTunnel1, start, TRANSPORT_ROAD, ScriptRoad::GetCurrentRoadType());
-	}
-}
-
-/* static */ bool ScriptTunnel::_BuildTunnelRoad1()
-{
-	EnforceDeityOrCompanyModeValid(false);
-
-	/* Build the piece of road on the 'start' side of the tunnel */
-	TileIndex end(ScriptObject::GetCallbackVariable(0));
-	uint8_t road_bits = 0;
-	TileIndex road_tile(openttd_rust_script_tunnel_build_tunnel_road1(&GetRustScriptHostServices(), end.base(), &road_bits));
-
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(&::_DoCommandReturnBuildTunnel2, road_tile, static_cast<RoadBits>(road_bits), ScriptRoad::GetRoadType(), DRD_NONE, TownID::Invalid());
-}
-
-/* static */ bool ScriptTunnel::_BuildTunnelRoad2()
-{
-	EnforceDeityOrCompanyModeValid(false);
-
-	/* Build the piece of road on the 'end' side of the tunnel */
-	TileIndex end(ScriptObject::GetCallbackVariable(0));
-	uint8_t road_bits = 0;
-	TileIndex road_tile(openttd_rust_script_tunnel_build_tunnel_road2(&GetRustScriptHostServices(), end.base(), &road_bits));
-
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(road_tile, static_cast<RoadBits>(road_bits), ScriptRoad::GetRoadType(), DRD_NONE, TownID::Invalid());
+	return ScriptObject::DoPlanned<CMD_BUILD_TUNNEL>(&::_DoCommandReturnBuildTunnel1, &openttd_rust_script_tunnel_build_tunnel, static_cast<uint32_t>(vehicle_type), start.base());
 }
 
 /* static */ bool ScriptTunnel::RemoveTunnel(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsTunnelTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_tunnel_remove_tunnel, tile.base());
 }

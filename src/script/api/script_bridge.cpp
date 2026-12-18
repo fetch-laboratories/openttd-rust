@@ -28,7 +28,7 @@
  */
 static void _DoCommandReturnBuildBridge2(class ScriptInstance &instance)
 {
-	if (!ScriptBridge::_BuildBridgeRoad2()) {
+	if (!ScriptObject::DoPlanned<CMD_BUILD_ROAD>(nullptr, &openttd_rust_script_bridge_build_bridge_road2)) {
 		ScriptInstance::DoCommandReturn(instance);
 		return;
 	}
@@ -44,7 +44,7 @@ static void _DoCommandReturnBuildBridge2(class ScriptInstance &instance)
  */
 static void _DoCommandReturnBuildBridge1(class ScriptInstance &instance)
 {
-	if (!ScriptBridge::_BuildBridgeRoad1()) {
+	if (!ScriptObject::DoPlanned<CMD_BUILD_ROAD>(&::_DoCommandReturnBuildBridge2, &openttd_rust_script_bridge_build_bridge_road1)) {
 		ScriptInstance::DoCommandReturn(instance);
 		return;
 	}
@@ -56,53 +56,12 @@ static void _DoCommandReturnBuildBridge1(class ScriptInstance &instance)
 
 /* static */ bool ScriptBridge::BuildBridge(ScriptVehicle::VehicleType vehicle_type, BridgeType bridge_type, TileIndex start, TileIndex end)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	if (!openttd_rust_script_bridge_build(&GetRustScriptHostServices(), static_cast<uint32_t>(vehicle_type), start.base(), end.base())) return false;
-
-	switch (vehicle_type) {
-		case ScriptVehicle::VT_ROAD:
-			ScriptObject::SetCallbackVariable(0, start.base());
-			ScriptObject::SetCallbackVariable(1, end.base());
-			return ScriptObject::Command<CMD_BUILD_BRIDGE>::Do(&::_DoCommandReturnBuildBridge1, end, start, TRANSPORT_ROAD, bridge_type, ScriptRoad::GetCurrentRoadType());
-		case ScriptVehicle::VT_RAIL:
-			return ScriptObject::Command<CMD_BUILD_BRIDGE>::Do(end, start, TRANSPORT_RAIL, bridge_type, ScriptRail::GetCurrentRailType());
-		case ScriptVehicle::VT_WATER:
-			return ScriptObject::Command<CMD_BUILD_BRIDGE>::Do(end, start, TRANSPORT_WATER, bridge_type, 0);
-		default: NOT_REACHED();
-	}
-}
-
-/* static */ bool ScriptBridge::_BuildBridgeRoad1()
-{
-	EnforceDeityOrCompanyModeValid(false);
-
-	/* Build the piece of road on the 'start' side of the bridge */
-	TileIndex end(ScriptObject::GetCallbackVariable(0));
-	TileIndex start(ScriptObject::GetCallbackVariable(1));
-	uint8_t road_bits = 0;
-	TileIndex road_tile(openttd_rust_script_bridge_build_bridge_road1(&GetRustScriptHostServices(), end.base(), start.base(), &road_bits));
-
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(&::_DoCommandReturnBuildBridge2, road_tile, static_cast<RoadBits>(road_bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
-}
-
-/* static */ bool ScriptBridge::_BuildBridgeRoad2()
-{
-	EnforceDeityOrCompanyModeValid(false);
-
-	/* Build the piece of road on the 'end' side of the bridge */
-	TileIndex end(ScriptObject::GetCallbackVariable(0));
-	TileIndex start(ScriptObject::GetCallbackVariable(1));
-	uint8_t road_bits = 0;
-	TileIndex road_tile(openttd_rust_script_bridge_build_bridge_road2(&GetRustScriptHostServices(), end.base(), start.base(), &road_bits));
-
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(road_tile, static_cast<RoadBits>(road_bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
+	return ScriptObject::DoPlanned<CMD_BUILD_BRIDGE>(&::_DoCommandReturnBuildBridge1, &openttd_rust_script_bridge_build_bridge, static_cast<uint32_t>(vehicle_type), bridge_type, start.base(), end.base());
 }
 
 /* static */ bool ScriptBridge::RemoveBridge(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, IsBridgeTile(tile));
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_bridge_remove_bridge, tile.base());
 }
 
 /* static */ std::optional<std::string> ScriptBridge::GetName(BridgeType bridge_type, ScriptVehicle::VehicleType vehicle_type)

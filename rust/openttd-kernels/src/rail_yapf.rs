@@ -5,12 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The rail pathfinding (`pathfinder/yapf/yapf_rail.cpp`), with its cost
-//! (`yapf_costrail.hpp`, `yapf_costbase.hpp`), destinations (`yapf_destrail.hpp`),
-//! segment cost cache (`yapf_costcache.hpp`), node (`yapf_node_rail.hpp`),
-//! two-way origin (`yapf_common.hpp`), main loop (`yapf_base.hpp`) and node
-//! list (`nodelist.hpp`). Lookup maps are never iterated. Heap ties follow
-//! `CBinaryHeapT`.
+//! Rail YAPF pathfinding (`pathfinder/yapf/yapf_rail.cpp`) and supporting components.
+//!
+//! Includes cost calculation (`yapf_costrail.hpp`, `yapf_costbase.hpp`), destinations
+//! (`yapf_destrail.hpp`), segment cost cache (`yapf_costcache.hpp`), node
+//! (`yapf_node_rail.hpp`), two-way origin (`yapf_common.hpp`), main loop
+//! (`yapf_base.hpp`) and node list (`nodelist.hpp`). Lookup maps are never iterated.
+//! Heap ties follow `CBinaryHeapT`.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor once, at entry: no service it calls loads, resets or

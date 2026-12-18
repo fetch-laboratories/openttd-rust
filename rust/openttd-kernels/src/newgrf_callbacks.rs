@@ -7,8 +7,6 @@
 
 //! `newgrf_callbacks.h`: callbacks that `NewGRFs` could implement.
 
-use crate::base_bitset_type;
-
 /// List of implemented `NewGRF` callbacks. Most of these callbacks are only triggered when the corresponding bit is set in the callback flags/trigger for a vehicle, house, industry, etc. Names are formatted as `CBID_<CLASS>_<CALLBACK>`
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -589,15 +587,14 @@ impl AirportTileCallbackMask {
 /// (the single-element constructor), `BaseBitSet::Test` and the union `Set(const Timpl &)`.
 /// The bracketed list names the `base()` accessors its callers use, as `impl_base!`'s does.
 macro_rules! callback_mask_set {
-    (@accessors $set:ident, $storage:ty, []) => {};
-    (@accessors $set:ident, $storage:ty, [$($accessor:tt)+]) => {
+    (@accessors $set:ident, $storage:ident, []) => {};
+    (@accessors $set:ident, $storage:ident, [$($accessor:tt)+]) => {
         crate::strong_typedef_type::impl_base!($set, $storage; $($accessor)+);
     };
     (
         $set:ident,
         $element:ident,
-        $storage:ty,
-        $set_storage:ident,
+        $storage:ident,
         $doc:literal,
         [$($accessor:tt)*]
     ) => {
@@ -606,35 +603,11 @@ macro_rules! callback_mask_set {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $set($storage);
         callback_mask_set!(@accessors $set, $storage, [$($accessor)*]);
-
-        impl $set {
-            /// Empty bit set.
-            pub const EMPTY: Self = Self(0);
-            /// `EnumBitSet(Tenum value)`: the set holding one element, through `BaseBitSet::Set`.
-            #[must_use]
-            pub const fn from_element(element: $element) -> Self {
-                Self(base_bitset_type::$set_storage(0, element.0))
-            }
-            /// `BaseBitSet::Test`: whether the element is set.
-            #[must_use]
-            pub const fn test(self, element: $element) -> bool {
-                base_bitset_type::test(self.0 as u64, element.0)
-            }
-            /// `BaseBitSet::Set(const Timpl &other)`: the union with another set.
-            #[must_use]
-            pub const fn with(self, other: Self) -> Self {
-                Self(self.0 | other.0)
-            }
-        }
-
-        crate::base_bitset_type::impl_bitset_ops!($set);
-
-        impl base_bitset_type::BaseBitSet for $set {
-            type Element = $element;
-            fn test(self, value: $element) -> bool {
-                <$set>::test(self, value)
-            }
-        }
+        crate::base_bitset_type::impl_enum_bitset!(
+            $set, $element, $storage;
+            EMPTY, from_element, test, with;
+            BaseBitSet, bitset_ops
+        );
     };
 }
 
@@ -642,7 +615,6 @@ callback_mask_set!(
     VehicleCallbackMasks,
     VehicleCallbackMask,
     u16,
-    set_u16,
     "`VehicleCallbackMasks`, `EnumBitSet<VehicleCallbackMask, uint16_t>`.",
     [base, from_base]
 );
@@ -650,7 +622,6 @@ callback_mask_set!(
     StationCallbackMasks,
     StationCallbackMask,
     u16,
-    set_u16,
     "`StationCallbackMasks`, `EnumBitSet<StationCallbackMask, uint16_t>`.",
     [from_base]
 );
@@ -658,7 +629,6 @@ callback_mask_set!(
     RoadStopCallbackMasks,
     RoadStopCallbackMask,
     u8,
-    set_u8,
     "`RoadStopCallbackMasks`, `EnumBitSet<RoadStopCallbackMask, uint8_t>`.",
     [
         #[cfg(test)]
@@ -670,7 +640,6 @@ callback_mask_set!(
     HouseCallbackMasks,
     HouseCallbackMask,
     u16,
-    set_u16,
     "`HouseCallbackMasks`, `EnumBitSet<HouseCallbackMask, uint16_t>`.",
     [base, from_base]
 );
@@ -678,27 +647,20 @@ callback_mask_set!(
     CanalCallbackMasks,
     CanalCallbackMask,
     u8,
-    set_u8,
     "`CanalCallbackMasks`, `EnumBitSet<CanalCallbackMask, uint8_t>`.",
-    []
+    [base, from_base]
 );
 callback_mask_set!(
     CargoCallbackMasks,
     CargoCallbackMask,
     u8,
-    set_u8,
     "`CargoCallbackMasks`, `EnumBitSet<CargoCallbackMask, uint8_t>`.",
-    [
-        #[cfg(test)]
-        base,
-        from_base
-    ]
+    [base, from_base]
 );
 callback_mask_set!(
     IndustryCallbackMasks,
     IndustryCallbackMask,
     u16,
-    set_u16,
     "`IndustryCallbackMasks`, `EnumBitSet<IndustryCallbackMask, uint16_t>`.",
     [from_base]
 );
@@ -706,7 +668,6 @@ callback_mask_set!(
     IndustryTileCallbackMasks,
     IndustryTileCallbackMask,
     u8,
-    set_u8,
     "`IndustryTileCallbackMasks`, `EnumBitSet<IndustryTileCallbackMask, uint8_t>`.",
     [from_base]
 );
@@ -714,15 +675,13 @@ callback_mask_set!(
     ObjectCallbackMasks,
     ObjectCallbackMask,
     u8,
-    set_u8,
     "`ObjectCallbackMasks`, `EnumBitSet<ObjectCallbackMask, uint8_t>`.",
-    [from_base]
+    [base, from_base]
 );
 callback_mask_set!(
     AirportTileCallbackMasks,
     AirportTileCallbackMask,
     u8,
-    set_u8,
     "`AirportTileCallbackMasks`, `EnumBitSet<AirportTileCallbackMask, uint8_t>`.",
     [from_base]
 );

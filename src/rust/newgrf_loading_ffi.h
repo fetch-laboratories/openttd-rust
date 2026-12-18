@@ -15,8 +15,6 @@ class SpriteFile;
 enum GrfLoadingStage : uint8_t;
 enum GrfSpecFeature : uint8_t;
 enum ChangeInfoResult : uint8_t;
-class ByteReader;
-struct OpenTTDByteReaderServices;
 struct OpenTTDGrfProcessingState {
 	GrfLoadingStage stage;
 	SpriteID spriteid;
@@ -43,8 +41,8 @@ GRFError *openttd_rust_grf_disable(const OpenTTDGrfLoadingServices *, StringID, 
 void openttd_rust_grf_load(const OpenTTDGrfLoadingServices *, SpriteID, uint32_t);
 void openttd_rust_grf_reset(const OpenTTDGrfLoadingServices *);
 void openttd_rust_grf_load_file(const OpenTTDGrfLoadingServices *, GRFConfig *, GrfLoadingStage, Subdirectory, void *);
-uint8_t openttd_rust_grf_change_info_reserve(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *);
-uint8_t openttd_rust_grf_change_info_activation(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *);
+uint8_t openttd_rust_grf_change_info_reserve(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, const uint8_t *, size_t, ChangeInfoResult *, size_t *);
+uint8_t openttd_rust_grf_change_info_activation(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, const uint8_t *, size_t, ChangeInfoResult *, size_t *);
 }
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept;
 #endif

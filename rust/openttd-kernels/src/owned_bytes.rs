@@ -77,13 +77,7 @@ mod tests {
         }
         // SAFETY: `bytes` is live and an empty span may be null.
         unsafe {
-            openttd_rust_owned_bytes_assign(
-                &raw mut bytes,
-                ByteSpan {
-                    data: std::ptr::null(),
-                    size: 0,
-                },
-            );
+            openttd_rust_owned_bytes_assign(&raw mut bytes, ByteSpan::EMPTY);
         };
         assert!(bytes.is_empty());
     }

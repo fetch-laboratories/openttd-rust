@@ -104,7 +104,7 @@ impl World<'_> {
 #[cfg(test)]
 mod tests {
     use crate::direction_type::DiagDirection;
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::fixture::TestMap;
     use crate::tile_type::TileIndex;
 
     /// Tile (x, y) of the 8x8 fixture map.
@@ -124,34 +124,27 @@ mod tests {
     ///
     /// A tile's height is the lowest of its corners, the tile's own height and those of the
     /// tiles one further in X and in Y, so rows 2 and 6 repeat rows 1 and 5.
-    fn map() -> World<'static> {
-        let mut base: Box<[BaseTileLayout]> = (0..64)
-            .map(|_| BaseTileLayout {
-                kind: 0x00,
-                height: 1,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
+    fn map() -> TestMap {
+        let mut map = TestMap::new(3, 3);
+        for index in 0..64 {
+            map.tile_mut(TileIndex::from_base(index)).height = 1;
+        }
         for y in 0..8 {
-            base[xy(0, y).base() as usize].kind = 0x60;
+            map.tile_mut(xy(0, y)).kind = 0x60;
         }
         for y in [1, 2] {
             for x in 2..=6 {
-                base[xy(x, y).base() as usize].height = 2;
+                map.tile_mut(xy(x, y)).height = 2;
             }
         }
         for y in [5, 6] {
             for x in 2..=3 {
-                base[xy(x, y).base() as usize].height = 2;
+                map.tile_mut(xy(x, y)).height = 2;
             }
         }
         for y in [4, 5] {
             for x in 5..=6 {
-                base[xy(x, y).base() as usize].height = 2;
+                map.tile_mut(xy(x, y)).height = 2;
             }
         }
         for (t, m5) in [
@@ -162,29 +155,10 @@ mod tests {
             (xy(5, 3), 0x01),
             (xy(5, 5), 0x03),
         ] {
-            base[t.base() as usize].kind = 0x90;
-            base[t.base() as usize].m5 = m5;
+            map.tile_mut(t).kind = 0x90;
+            map.tile_mut(t).m5 = m5;
         }
-        let extended: Box<[ExtendedTileLayout]> = (0..64)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 64,
-                assertions: true,
-            },
-            3,
-        );
-        World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        })))
+        map
     }
 
     /// `IsTunnelInWayDir` walks back from the tile against the search direction while the
@@ -192,7 +166,8 @@ mod tests {
     /// a portal at that height facing the search direction.
     #[test]
     fn tunnel_in_way_follows_the_search_direction() {
-        let w = map();
+        let map = map();
+        let w = map.world();
         assert_eq!(w.tile_z(xy(1, 1)), 1);
         assert_eq!(w.tile_z(xy(4, 1)), 2);
         assert_eq!(w.tile_z(xy(6, 1)), 1);

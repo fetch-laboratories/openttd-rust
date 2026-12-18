@@ -13,6 +13,9 @@
 #include "genworld.h"
 #include "core/random_func.hpp"
 #include "type-reserve-fixture.hpp"
+#ifdef WITH_RUST
+#include "rust/engine_loading_ffi.h"
+#endif
 #include "clock-fixture.hpp"
 extern RailTypeInfo _railtypes[RAILTYPE_END];
 extern RoadTypeInfo _roadtypes[ROADTYPE_END];
@@ -239,37 +242,40 @@ static void DefinitionReadFailures()
 {
 	auto *file = GetFileByGRFID(0x41373454);
 	Backup<GRFFile *> current(_cur_gps.grffile, file);
-	auto failed = [](auto parse, std::span<const uint8_t> input) {
-		ByteReader reader(input.data(), input.size());
-		try { parse(reader); } catch (const OTTDByteReaderSignal &) { return reader.Remaining(); }
-		FixtureAbort(__LINE__);
+	auto failed = [](ChangeInfoFixtureResult read) {
+		if (!read.bounds) FixtureAbort(__LINE__);
+		return read.remaining;
 	};
 	const std::array<uint8_t, 5> rail_label{'P', '4', 'A', 'A', 0}, road_label{'Q', '4', 'A', 'A', 0};
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_RAILTYPES>::Reserve(60, 62, 8, reader); }, rail_label) == 1 && file->railtype_map[60] == GetRailTypeByLabel(0x50344141), "definitions-partial-rail-label");
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_ROADTYPES>::Reserve(60, 62, 8, reader); }, road_label) == 1 && file->roadtype_map[60] == GetRoadTypeByLabel(0x51344141), "definitions-partial-road-label");
+	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_RESERVE, 60, 62, 8, rail_label)) == 1 && file->railtype_map[60] == GetRailTypeByLabel(0x50344141), "definitions-partial-rail-label");
+	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_RESERVE, 60, 62, 8, road_label)) == 1 && file->roadtype_map[60] == GetRoadTypeByLabel(0x51344141), "definitions-partial-road-label");
 	const std::array<uint8_t, 6> alternate{2, 'J', '4', 'A', 'A', 0}, compatible{2, 'R', '4', 'D', 'D', 0}, powered{2, 'D', '4', 'D', 'D', 0};
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_RAILTYPES>::Reserve(1, 2, 0x1d, reader); }, alternate) == 1 && GetRailTypeByLabel(0x4a344141) == file->railtype_map[1], "definitions-partial-alternate");
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_RAILTYPES>::Activation(1, 2, 0x0f, reader); }, compatible) == 1 && GetRailTypeInfo(file->railtype_map[1])->powered_railtypes.Test(GetRailTypeByLabel(0x52344444)) && GetRailTypeInfo(file->railtype_map[1])->compatible_railtypes.Test(GetRailTypeByLabel(0x52344444)), "definitions-partial-compatible");
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_ROADTYPES>::Activation(0, 1, 0x0f, reader); }, powered) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->powered_roadtypes.Test(GetRoadTypeByLabel(0x44344444)), "definitions-partial-powered");
+	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_RESERVE, 1, 2, 0x1d, alternate)) == 1 && GetRailTypeByLabel(0x4a344141) == file->railtype_map[1], "definitions-partial-alternate");
+	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x0f, compatible)) == 1 && GetRailTypeInfo(file->railtype_map[1])->powered_railtypes.Test(GetRailTypeByLabel(0x52344444)) && GetRailTypeInfo(file->railtype_map[1])->compatible_railtypes.Test(GetRailTypeByLabel(0x52344444)), "definitions-partial-compatible");
+	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_ACTIVATION, 0, 1, 0x0f, powered)) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->powered_roadtypes.Test(GetRoadTypeByLabel(0x44344444)), "definitions-partial-powered");
 	const BadgeID old_badge = GetOrCreateBadge("type/old").index, new_badge = GetOrCreateBadge("type/new").index;
 	file->badge_list = {new_badge}; _railtypes[file->railtype_map[1]].badges = {old_badge}; _roadtypes[file->roadtype_map[0]].badges = {old_badge};
 	const std::array<uint8_t, 5> badges{2, 0, 0, 0, 0};
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_RAILTYPES>::Activation(1, 2, 0x1e, reader); }, badges) == 1 && GetRailTypeInfo(file->railtype_map[1])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_RAILTYPES), "definitions-partial-rail-badges");
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_ROADTYPES>::Activation(0, 1, 0x1e, reader); }, badges) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_ROADTYPES), "definitions-partial-road-badges");
-	TypeRequire(failed([](ByteReader &reader) { GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve(0, 2, 0x12, reader); }, rail_label) == 1 && file->railtype_list == std::vector<RailTypeLabel>{0x50344141}, "definitions-partial-table");
+	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x1e, badges)) == 1 && GetRailTypeInfo(file->railtype_map[1])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_RAILTYPES), "definitions-partial-rail-badges");
+	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_ACTIVATION, 0, 1, 0x1e, badges)) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_ROADTYPES), "definitions-partial-road-badges");
+	TypeRequire(failed(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 2, 0x12, rail_label)) == 1 && file->railtype_list == std::vector<RailTypeLabel>{0x50344141}, "definitions-partial-table");
 	file->railtype_list.assign(257, 0x4d495353); file->railtype_list.back() = 0x52344141;
 	file->roadtype_list.assign(257, 0x4d495353); file->roadtype_list.back() = 0x44344141;
 	TypeRequire(GetReverseRailTypeTranslation(file->railtype_map[1], file) == 0 && GetReverseRoadTypeTranslation(file->roadtype_map[0], file) == 0, "definitions-reverse-narrowing");
 	GRFFile empty;
 	TypeRequire(GetRailTypeTranslation(RAILTYPE_RAIL, nullptr) == RAILTYPE_RAIL && GetRailTypeTranslation(RAILTYPE_RAIL, &empty) == RAILTYPE_RAIL && GetRoadTypeTranslation(RTT_ROAD, 0, &empty) == INVALID_ROADTYPE && GetReverseRailTypeTranslation(RAILTYPE_RAIL, &empty) == RAILTYPE_RAIL && GetReverseRoadTypeTranslation(ROADTYPE_TRAM, &empty) == ROADTYPE_TRAM, "definitions-no-table");
 	auto *overridden = GetFileByGRFID(0x42373454);
+#ifdef WITH_RUST
+	openttd_rust_engine_set_override(file->grfid, overridden->grfid);
+#else
 	SetNewGRFOverride(file->grfid, overridden->grfid);
+#endif
 	auto table_copy = [&](int prop, auto &source, auto &target) {
 		using Label = typename std::remove_reference_t<decltype(source)>::value_type;
 		target = {Label{0x4d495353}};
-		TypeRequire(failed([&](ByteReader &reader) { GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve(0, 2, prop, reader); }, rail_label) == 1 && source == std::vector<Label>{Label{0x50344141}} && target == std::vector<Label>{Label{0x4d495353}}, "definitions-override-partial");
-		const std::array<uint8_t, 4> complete{'O', '4', 'V', 'R'}; ByteReader reader(complete.data(), complete.size());
-		TypeRequire(GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve(0, 1, prop, reader) == CIR_SUCCESS && source == std::vector<Label>{Label{0x4f345652}} && target == source, "definitions-override-table");
+		TypeRequire(failed(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 2, prop, rail_label)) == 1 && source == std::vector<Label>{Label{0x50344141}} && target == std::vector<Label>{Label{0x4d495353}}, "definitions-override-partial");
+		const std::array<uint8_t, 4> complete{'O', '4', 'V', 'R'};
+		TypeRequire(ChangeInfoFixture<GSF_GLOBALVAR>(GLS_RESERVE, 0, 1, prop, complete).result == CIR_SUCCESS && source == std::vector<Label>{Label{0x4f345652}} && target == source, "definitions-override-table");
 	};
 	table_copy(0x09, file->cargo_list, overridden->cargo_list); table_copy(0x12, file->railtype_list, overridden->railtype_list);
 	table_copy(0x16, file->roadtype_list, overridden->roadtype_list); table_copy(0x17, file->tramtype_list, overridden->tramtype_list);

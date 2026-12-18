@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0058
 may change: agents
 ---
 # The lint check enforces only parameter count, safety documentation and production assertions

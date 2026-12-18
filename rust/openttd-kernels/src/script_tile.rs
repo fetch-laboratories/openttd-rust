@@ -17,19 +17,32 @@
 //! The script enums cross as the bits of their C++ value (`uint32_t`) and truncate where the
 //! original casts to the in-game `uint8_t` enum.
 
+use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
+use crate::landscape_cmd::{CmdLandscapeClear, CmdLevelLand, CmdTerraformLand};
 use crate::map_func::World;
+use crate::map_type::LevelMode;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
+use crate::script_cargo::is_valid_cargo;
 use crate::script_company::{self, CompanyID};
-use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
+use crate::script_error::{
+    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
+};
 use crate::script_host::{self, Services};
 use crate::script_map;
+use crate::script_object::CommandPlan;
+use crate::slope_type::Slope as GameSlope;
+use crate::station::{Ctx, acceptance_around_tiles, production_around_tiles};
+use crate::station_type::CA_UNMODIFIED;
 use crate::tile_type::{TileIndex, TileType};
+use crate::town_type::{TownHandle, TownID};
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
+use crate::tree_map::TreeType;
+use crate::trees::PlantTreeArgs;
 
 /// `ScriptTile::Slope`: enumeration for the slope-type.
 #[repr(transparent)]
@@ -470,29 +483,148 @@ pub(crate) fn has_transport_type(
     }
 }
 
-/// `ScriptTile::PlantTreeRectangle`'s preconditions after the native company-mode check:
-/// the end tile the command takes, or `INVALID_TILE` when a precondition fails.
+/// `ScriptTile::RaiseTile`: raise the given corners of the tile.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::RaiseTile's (::Slope)slope"
+)]
+pub(crate) fn raise_tile(
+    w: &World<'_>,
+    tile: TileIndex,
+    slope: Slope,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdTerraformLand {
+        tile,
+        slope: GameSlope::from_underlying(slope.0 as u8),
+        dir_up: true,
+    });
+    true
+}
+
+/// `ScriptTile::LowerTile`: lower the given corners of the tile.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::LowerTile's (::Slope)slope"
+)]
+pub(crate) fn lower_tile(
+    w: &World<'_>,
+    tile: TileIndex,
+    slope: Slope,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdTerraformLand {
+        tile,
+        slope: GameSlope::from_underlying(slope.0 as u8),
+        dir_up: false,
+    });
+    true
+}
+
+/// `ScriptTile::LevelTiles`: level all tiles in the rectangle between `start_tile` and
+/// `end_tile` so they are at the same height.
+pub(crate) fn level_tiles(
+    w: &World<'_>,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(start_tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(end_tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdLevelLand {
+        tile: end_tile,
+        start_tile,
+        diagonal: false,
+        lm: LevelMode::LM_LEVEL,
+    });
+    true
+}
+
+/// `ScriptTile::DemolishTile`: destroy everything on the given tile.
+pub(crate) fn demolish_tile(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptTile::PlantTree`: create a random tree on a tile.
+pub(crate) fn plant_tree(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&PlantTreeArgs {
+        tile: tile.base(),
+        start_tile: tile.base(),
+        tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
+        diagonal: false,
+    });
+    true
+}
+
+/// `ScriptTile::PlantTreeRectangle`: create a random tree on a rectangle of tiles.
 pub(crate) fn plant_tree_rectangle(
     w: &World<'_>,
     tile: TileIndex,
     width: i64,
     height: i64,
-) -> TileIndex {
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     if !enforce_precondition((1..=20).contains(&width)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     if !enforce_precondition((1..=20).contains(&height)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     let end_tile = tile_add_wrap(w, tile, width - 1, height - 1);
     if !enforce_precondition(w.is_valid_tile(end_tile)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
 
-    end_tile
+    plan.write(&PlantTreeArgs {
+        tile: tile.base(),
+        start_tile: end_tile.base(),
+        tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
+        diagonal: false,
+    });
+    true
 }
 
 /// `TileAddWrap(tile, addx, addy)`, with `construction.freeform_edges` read at the call; the
@@ -526,6 +658,122 @@ pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: Bui
         BuildType::BT_CLEAR_WATER => price(Price::PR_CLEAR_WATER),
         _ => -1,
     }
+}
+
+/// `ScriptTile::GetCargoAcceptance`: check how much cargo this tile accepts.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "GetCargoAcceptance passes SQInteger extents and (int)CA_UNMODIFIED to GetAcceptanceAroundTiles' int parameters"
+)]
+pub(crate) fn get_cargo_acceptance(
+    w: &World<'_>,
+    tile: TileIndex,
+    cargo_type: CargoType,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    if !w.is_valid_tile(tile)
+        || width <= 0
+        || height <= 0
+        || radius < 0
+        || !is_valid_cargo(cargo_type)
+    {
+        return -1;
+    }
+
+    let c = Ctx::from_world(w);
+    let acceptance = acceptance_around_tiles(
+        tile,
+        width as i32,
+        height as i32,
+        if (c.c.modified_catchment)() {
+            radius as i32
+        } else {
+            CA_UNMODIFIED as i32
+        },
+        std::ptr::null_mut(),
+        &c,
+        w,
+    );
+    i64::from(acceptance[usize::from(cargo_type.base())])
+}
+
+/// `ScriptTile::GetCargoProduction`: checks how many producers in the radius produces this
+/// cargo.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "GetCargoProduction passes SQInteger extents and (int)CA_UNMODIFIED to GetProductionAroundTiles' int parameters"
+)]
+pub(crate) fn get_cargo_production(
+    w: &World<'_>,
+    tile: TileIndex,
+    cargo_type: CargoType,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    if !w.is_valid_tile(tile)
+        || width <= 0
+        || height <= 0
+        || radius < 0
+        || !is_valid_cargo(cargo_type)
+    {
+        return -1;
+    }
+
+    let c = Ctx::from_world(w);
+    let produced = production_around_tiles(
+        tile,
+        width as i32,
+        height as i32,
+        if (c.c.modified_catchment)() {
+            radius as i32
+        } else {
+            CA_UNMODIFIED as i32
+        },
+        &c,
+        w,
+    );
+    i64::from(produced[usize::from(cargo_type.base())])
+}
+
+/// `t->index` of a town `ClosestTownFromTile` returned, or `TownID::Invalid()`.
+#[expect(unsafe_code, reason = "the process-lifetime station command table")]
+fn town_index(shared: &crate::services::Services, town: *const TownHandle) -> TownID {
+    if town.is_null() {
+        return TownID::Invalid;
+    }
+
+    // SAFETY: The station command table and its authority table live for the process.
+    let authority = unsafe { &*(*(shared.station_commands)()).authority };
+    authority.index(town)
+}
+
+/// `ScriptTile::GetTownAuthority`: find out which town has the local authority of a tile.
+pub(crate) fn get_town_authority(w: &World<'_>, tile: TileIndex) -> TownID {
+    if !w.is_valid_tile(tile) {
+        return TownID::Invalid;
+    }
+
+    let town = crate::town::spatial::closest_town_from_tile_in(
+        w,
+        tile,
+        u32::from(crate::town::authority_distance(w.shared)),
+    );
+    town_index(w.shared, town)
+}
+
+/// `ScriptTile::GetClosestTown`: find the town that is closest to a tile.
+pub(crate) fn get_closest_town(w: &World<'_>, tile: TileIndex) -> TownID {
+    if !w.is_valid_tile(tile) {
+        return TownID::Invalid;
+    }
+
+    let town = crate::town::spatial::closest_town_from_tile_in(w, tile, u32::MAX);
+    town_index(w.shared, town)
 }
 
 // The exports below are the native `ScriptTile` facade's shims: each builds the entry's
@@ -729,14 +977,140 @@ pub extern "C" fn openttd_rust_script_tile_build_cost(s: &Services, build_type: 
     get_build_cost(s.command.shared, build_type)
 }
 
-/// `ScriptTile::PlantTreeRectangle`'s preconditions; the end tile, or `INVALID_TILE`.
+/// `ScriptTile::RaiseTile`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_raise_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    slope: Slope,
+) -> u8 {
+    u8::from(raise_tile(&script_host::world(s), tile, slope, plan))
+}
+
+/// `ScriptTile::LowerTile`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_lower_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    slope: Slope,
+) -> u8 {
+    u8::from(lower_tile(&script_host::world(s), tile, slope, plan))
+}
+
+/// `ScriptTile::LevelTiles`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_level_tiles(
+    plan: &mut CommandPlan,
+    s: &Services,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+) -> u8 {
+    u8::from(level_tiles(
+        &script_host::world(s),
+        start_tile,
+        end_tile,
+        plan,
+    ))
+}
+
+/// `ScriptTile::DemolishTile`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_demolish_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(demolish_tile(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptTile::PlantTree`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_plant_tree(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(plant_tree(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptTile::PlantTreeRectangle`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     width: i64,
     height: i64,
-) -> u32 {
-    plant_tree_rectangle(&script_host::world(s), tile, width, height).base()
+) -> u8 {
+    u8::from(plant_tree_rectangle(
+        &script_host::world(s),
+        tile,
+        width,
+        height,
+        plan,
+    ))
+}
+
+/// `ScriptTile::GetCargoAcceptance`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_cargo_acceptance(
+    s: &Services,
+    tile: TileIndex,
+    cargo_type: u8,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    get_cargo_acceptance(
+        &script_host::world(s),
+        tile,
+        CargoType::from_base(cargo_type),
+        width,
+        height,
+        radius,
+    )
+}
+
+/// `ScriptTile::GetCargoProduction`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_cargo_production(
+    s: &Services,
+    tile: TileIndex,
+    cargo_type: u8,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    get_cargo_production(
+        &script_host::world(s),
+        tile,
+        CargoType::from_base(cargo_type),
+        width,
+        height,
+        radius,
+    )
+}
+
+/// `ScriptTile::GetTownAuthority`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_town_authority(s: &Services, tile: TileIndex) -> u16 {
+    get_town_authority(&script_host::world(s), tile).base()
+}
+
+/// `ScriptTile::GetClosestTown`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_closest_town(s: &Services, tile: TileIndex) -> u16 {
+    get_closest_town(&script_host::world(s), tile).base()
 }

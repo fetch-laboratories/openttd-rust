@@ -654,7 +654,7 @@ mod tests {
     mod post_tick {
         use super::super::*;
         use crate::newgrf_sound::VehicleSoundEvent;
-        use crate::vehicle_base::{VehStates, VehicleRecord};
+        use crate::vehicle_base::VehicleRecord;
         use std::cell::RefCell;
         use std::ptr::{null, null_mut};
 
@@ -980,7 +980,7 @@ mod tests {
                 observed(|o| o.sound_changes = change);
                 pair.run();
                 // The changed tick counter of change 3 skips the periodic sound.
-                let expected = if change == 2 { Some(false) } else { None };
+                let expected = (change == 2).then_some(false);
                 assert_eq!(observed(|o| o.running), expected);
             }
             let mut pair = Pair::new(SHIP, SHIP);

@@ -21,11 +21,13 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{is_valid_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LOCK_DEPOT_TILE_FACTOR, Price};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiffC;
 use crate::math::is_inside_mm;
 use crate::openttd::GameMode;
 use crate::rail_cmd::RailCommandServices;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{
     get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
@@ -97,6 +99,31 @@ pub(crate) struct CmdBuildCanal {
     pub wc: WaterClass,
     /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
     pub diagonal: bool,
+}
+
+impl PackCommand for CmdBuildShipDepot {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.axis.to_underlying());
+    }
+}
+
+impl PackCommand for CmdBuildLock {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base());
+    }
+}
+
+impl PackCommand for CmdBuildCanal {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u32(self.start_tile.base())
+            .write_u8(self.wc.to_underlying())
+            .write_bool(self.diagonal);
+    }
 }
 
 /// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
@@ -1250,4 +1277,42 @@ crate::abi::layouts! {
         shared,
         water,
     };
+}
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildShipDepot(flags, TileIndex tile, Axis axis)
+        assert_eq!(
+            packed(&CmdBuildShipDepot {
+                tile: TileIndex::from_base(0x1413_1211),
+                axis: crate::direction_type::Axis::from_underlying(0x15),
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15]
+        );
+        // CmdBuildLock(flags, TileIndex tile)
+        assert_eq!(
+            packed(&CmdBuildLock {
+                tile: TileIndex::from_base(0x1918_1716),
+            }),
+            [0x16, 0x17, 0x18, 0x19]
+        );
+        // CmdBuildCanal(flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
+        assert_eq!(
+            packed(&CmdBuildCanal {
+                tile: TileIndex::from_base(0x1D1C_1B1A),
+                start_tile: TileIndex::from_base(0x2120_1F1E),
+                wc: crate::water_map::WaterClass::from_underlying(0x22),
+                diagonal: false,
+            }),
+            [0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x00]
+        );
+    }
 }

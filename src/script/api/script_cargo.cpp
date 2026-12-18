@@ -18,9 +18,11 @@
 
 #include "../../safeguards.h"
 
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_cargo_is_valid_cargo(uint8_t);
+
 /* static */ bool ScriptCargo::IsValidCargo(CargoType cargo_type)
 {
-	return (cargo_type < NUM_CARGO && ::CargoSpec::Get(cargo_type)->IsValid());
+	return openttd_rust_script_cargo_is_valid_cargo(cargo_type) != 0;
 }
 
 /* static */ bool ScriptCargo::IsValidTownEffect(TownEffect towneffect_type)

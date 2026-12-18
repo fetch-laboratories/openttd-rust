@@ -99,8 +99,11 @@ impl BinaryHeap {
             .data
             .iter()
             .position(|&candidate| candidate == item)
-            .unwrap();
-        let last = self.data.pop().unwrap();
+            .expect("item being removed is present in the heap");
+        let last = self
+            .data
+            .pop()
+            .expect("heap is non-empty because item was found");
         if index < self.data.len() {
             // at position index we have a gap now
             // Fix binary tree up and downwards

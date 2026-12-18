@@ -225,7 +225,7 @@ impl CargoList {
         }
     }
     fn node(&self, token: usize) -> Node {
-        self.nodes[token].unwrap()
+        self.nodes[token].expect("live list token refers to an occupied node")
     }
     fn front(&self) -> Option<Node> {
         self.first.map(|token| self.node(token))
@@ -256,12 +256,18 @@ impl CargoList {
             next,
         });
         if let Some(previous) = previous {
-            self.nodes[previous].as_mut().unwrap().next = Some(token);
+            self.nodes[previous]
+                .as_mut()
+                .expect("previous token refers to an occupied node")
+                .next = Some(token);
         } else {
             self.first = Some(token);
         }
         if let Some(next) = next {
-            self.nodes[next].as_mut().unwrap().previous = Some(token);
+            self.nodes[next]
+                .as_mut()
+                .expect("next token refers to an occupied node")
+                .previous = Some(token);
         } else {
             self.last = Some(token);
         }
@@ -269,14 +275,22 @@ impl CargoList {
     }
     /// Unlinks the node at `token` and frees its slot.
     fn unlink(&mut self, token: usize) -> Node {
-        let removed = self.nodes[token].take().unwrap();
+        let removed = self.nodes[token]
+            .take()
+            .expect("unlinked token refers to an occupied node");
         if let Some(previous) = removed.previous {
-            self.nodes[previous].as_mut().unwrap().next = removed.next;
+            self.nodes[previous]
+                .as_mut()
+                .expect("previous token refers to an occupied node")
+                .next = removed.next;
         } else {
             self.first = removed.next;
         }
         if let Some(next) = removed.next {
-            self.nodes[next].as_mut().unwrap().previous = removed.previous;
+            self.nodes[next]
+                .as_mut()
+                .expect("next token refers to an occupied node")
+                .previous = removed.previous;
         } else {
             self.last = removed.previous;
         }
@@ -399,7 +413,8 @@ impl CargoList {
         } else {
             // SAFETY: A list with cargo has a live front packet.
             StationID::from_base(unsafe {
-                (*(s.packet)(self.front().unwrap().shell)).first_station
+                (*(s.packet)(self.front().expect("non-empty list has a front node").shell))
+                    .first_station
             })
         }
     }
@@ -1238,7 +1253,9 @@ impl VehicleCargoList {
             let cp = unsafe { (*this).0.node(it) }.shell;
             if unsafe { action.call(cp) } {
                 if it != begin {
-                    let previous = unsafe { (*this).0.node(it) }.previous.unwrap();
+                    let previous = unsafe { (*this).0.node(it) }
+                        .previous
+                        .expect("node after begin has a previous node");
                     unsafe { (*this).erase(it) };
                     it = previous;
                 } else {
@@ -1383,11 +1400,12 @@ impl VehicleCargoList {
         let mut it = unsafe { (*this).0.first };
         let mut sum = 0_u32;
         let flows = (s.flow_map)(args.ge);
-        // SAFETY: The entry's flows, which nothing in the loop changes.
         let flows = if flows.is_null() {
             None
         } else {
-            Some(unsafe { &*flows })
+            // SAFETY: The entry's flows, which nothing in the loop changes.
+            let flows = unsafe { &*flows };
+            Some(flows)
         };
         let force_keep = args.unload_type == OrderUnloadType::NoUnload;
         let force_unload = args.unload_type == OrderUnloadType::Unload;
@@ -1395,7 +1413,11 @@ impl VehicleCargoList {
             || args.unload_type == OrderUnloadType::Unload;
         native_assert!(unsafe { (*this).0.fields.count } > 0 || it.is_none());
         while sum < unsafe { (*this).0.fields.count } {
-            let current = unsafe { (*this).0.node(it.unwrap()) };
+            let current = unsafe {
+                (*this)
+                    .0
+                    .node(it.expect("list has nodes while sum < count"))
+            };
             it = current.next;
             unsafe { (*this).erase(current.token) };
             let cp = current.shell;
@@ -1456,7 +1478,9 @@ impl VehicleCargoList {
                 if restricted && action == MoveToAction::MTA_TRANSFER {
                     // If the flow is restricted we can't transfer to it. Choose an unrestricted
                     // one instead.
-                    cargo_next = flow_it.unwrap().get_via(|limit| s.random_range(limit));
+                    cargo_next = flow_it
+                        .expect("restricted is only set when flow_it is Some")
+                        .get_via(|limit| s.random_range(limit));
                     action = Self::choose_action(
                         unsafe { &*cp_state },
                         cargo_next,
@@ -1545,7 +1569,11 @@ impl VehicleCargoList {
             let mut sum = 0_u32;
             let mut it = unsafe { (*this).0.first };
             while sum < transfer.wrapping_add(max_move) {
-                let current = unsafe { (*this).0.node(it.unwrap()) };
+                let current = unsafe {
+                    (*this)
+                        .0
+                        .node(it.expect("list has nodes while sum < transfer + max_move"))
+                };
                 it = current.next;
                 let cp = CargoPacket::of(s, current.shell);
                 sum = sum.wrapping_add(u32::from(unsafe { (*cp).count() }));
@@ -1857,16 +1885,23 @@ impl StationCargoList {
     fn erase(&mut self, it: usize) {
         let l = &mut self.0;
         let removed = l.unlink(it);
-        let ends = l.destinations.get_mut(&removed.key).unwrap();
+        let ends = l
+            .destinations
+            .get_mut(&removed.key)
+            .expect("erased node key is tracked in destinations");
         if ends.first == it && ends.last == it {
             l.destinations.remove(&removed.key);
             l.keys.remove(&removed.key);
         } else {
             if ends.first == it {
-                ends.first = removed.next.unwrap();
+                ends.first = removed
+                    .next
+                    .expect("non-singleton destination range has a next node");
             }
             if ends.last == it {
-                ends.last = removed.previous.unwrap();
+                ends.last = removed
+                    .previous
+                    .expect("non-singleton destination range has a previous node");
             }
         }
     }
@@ -1947,14 +1982,15 @@ impl StationCargoList {
         include_invalid: bool,
     ) -> u32 {
         let max_move = action.max_move();
-        // SAFETY: The module's contract.
         for &station in next.iter().rev() {
+            // SAFETY: The module's contract.
             unsafe { Self::shift_cargo_next(this, &mut action, station) };
             if action.max_move() == 0 {
                 break;
             }
         }
         if include_invalid && action.max_move() > 0 {
+            // SAFETY: The module's contract.
             unsafe { Self::shift_cargo_next(this, &mut action, StationID::Invalid) };
         }
         max_move - action.max_move()
@@ -2211,7 +2247,7 @@ impl StationCargoList {
 fn add_amount(map: &mut Option<&mut StationCargoAmountMap>, cp: &CargoPacket, amount: u32) {
     let entry = map
         .as_mut()
-        .unwrap()
+        .expect("caller passes Some map when counting by source")
         .entry(cp.get_first_station())
         .or_insert(0);
     *entry = entry.wrapping_add(amount);
@@ -2220,7 +2256,7 @@ fn add_amount(map: &mut Option<&mut StationCargoAmountMap>, cp: &CargoPacket, am
 fn sub_amount(map: &mut Option<&mut StationCargoAmountMap>, cp: &CargoPacket, amount: u32) {
     let entry = map
         .as_mut()
-        .unwrap()
+        .expect("caller passes Some map when counting by source")
         .entry(cp.get_first_station())
         .or_insert(0);
     *entry = entry.wrapping_sub(amount);
@@ -3406,7 +3442,7 @@ pub(crate) mod tests {
     /// leaves saw.
     mod payment {
         use super::*;
-        use crate::cargo_payment::{CargoPayment, NativePayment};
+        use crate::cargo_payment::CargoPayment;
         thread_local! {
             /// The list whose total the income callback reads.
             pub(super) static LIST: Cell<*mut CargoList> = const { Cell::new(std::ptr::null_mut()) };

@@ -12,7 +12,11 @@ openttd_rust_effect_run | src/tests/effect_protocol.hpp | #656
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #736
+openttd_rust_engine_set_override | tools/simulation/engine-types-console.inc | #736
 openttd_rust_generic_reset | tools/simulation/landscape-console.hpp | #565
+openttd_rust_grf_change_info_activation | src/tests/industry.cpp | #736
+openttd_rust_grf_change_info_activation | tools/simulation/change-info-fixture.hpp | #736
+openttd_rust_grf_change_info_reserve | tools/simulation/change-info-fixture.hpp | #736
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #906
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #736

@@ -19,11 +19,11 @@
 
 #include "../../safeguards.h"
 
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_station_is_valid_station(const OpenTTDScriptHostServices *, uint16_t);
+
 /* static */ bool ScriptStation::IsValidStation(StationID station_id)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	const Station *st = ::Station::GetIfValid(station_id);
-	return st != nullptr && (st->owner == ScriptObject::GetCompany() || ScriptCompanyMode::IsDeity() || st->owner == OWNER_NONE);
+	return openttd_rust_script_station_is_valid_station(&GetRustScriptHostServices(), station_id.base()) != 0;
 }
 
 /* static */ StationID ScriptStation::GetStationID(TileIndex tile)

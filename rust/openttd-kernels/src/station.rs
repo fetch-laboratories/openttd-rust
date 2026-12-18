@@ -464,13 +464,34 @@ impl<'a> Ctx<'a> {
     /// `c` and its nested tables are the live immutable native tables.
     #[must_use]
     pub unsafe fn new(c: *const CatchmentServices) -> Self {
+        // SAFETY: The caller's contract.
+        unsafe { Self::entry(c) }.0
+    }
+    /// The tables of one native entry, with the entry's map view; the facades that scan
+    /// the map pass both on so the dimensions are read once.
+    /// # Safety
+    /// `c` and its nested tables are the live immutable native tables.
+    #[must_use]
+    pub(crate) unsafe fn entry(c: *const CatchmentServices) -> (Self, crate::map_func::World<'a>) {
+        // SAFETY: The caller's contract: `c` and its shared table are live and immutable.
         let c = unsafe { &*c };
-        let s = unsafe { &*c.shared };
+        // SAFETY: As above, for the nested shared table.
+        let world = crate::map_func::World::new(unsafe { &*c.shared });
+        (Self::over(c, &world), world)
+    }
+    /// The catchment table reachable from the entry's map view, with the view's dimensions.
+    #[must_use]
+    pub(crate) fn from_world(world: &crate::map_func::World<'a>) -> Self {
+        // SAFETY: The shared table returns the live immutable catchment table.
+        Self::over(unsafe { &*(world.shared.station_catchment)() }, world)
+    }
+    /// `c` with the dimensions of the entry's map view.
+    fn over(c: &'a CatchmentServices, world: &crate::map_func::World<'a>) -> Self {
         Self {
             c,
-            s,
-            map: s.map(),
-            size_y: crate::map_func::World::new(s).size_y(),
+            s: world.shared,
+            map: world.dimensions,
+            size_y: world.size_y(),
         }
     }
     /// The catchment table reachable from the shared services.
@@ -951,6 +972,7 @@ pub(crate) fn production_around_tiles(
     h: i32,
     rad: i32,
     c: &Ctx<'_>,
+    world: &crate::map_func::World<'_>,
 ) -> CargoArray {
     let mut produced = [0_u32; CargoType::NUM_CARGO.base() as usize];
     let mut industries = Vec::new();
@@ -961,14 +983,13 @@ pub(crate) fn production_around_tiles(
         h: h as u16,
     };
     ta.expand(rad, c.map, c.size_y);
-    let world = crate::map_func::World::new(c.s);
     // Loop over all tiles to get the produced cargo of
     // everything except industries.
     for tile in ta.tiles(c.map) {
         if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
             flat_insert(&mut industries, world.get_industry_index(tile));
         }
-        crate::tile_cmd::add_produced_cargo(&world, tile, &mut produced, c);
+        crate::tile_cmd::add_produced_cargo(world, tile, &mut produced, c);
     }
     // Loop over the seen industries. They produce cargo for
     // anything that is within 'rad' of any one of their tiles.
@@ -996,6 +1017,7 @@ pub(crate) fn acceptance_around_tiles(
     rad: i32,
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
+    world: &crate::map_func::World<'_>,
 ) -> CargoArray {
     let mut acceptance = [0_u32; CargoType::NUM_CARGO.base() as usize];
     // SAFETY: Null or the caller's writable mask.
@@ -1009,16 +1031,15 @@ pub(crate) fn acceptance_around_tiles(
         h: h as u16,
     };
     ta.expand(rad, c.map, c.size_y);
-    let world = crate::map_func::World::new(c.s);
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile)).is_null()
+            && !(c.c.industry_neutral)(c.industry_by_tile(world, tile)).is_null()
         {
             continue;
         }
-        crate::tile_cmd::add_accepted_cargo(&world, tile, &mut acceptance, always_accepted, c);
+        crate::tile_cmd::add_accepted_cargo(world, tile, &mut acceptance, always_accepted, c);
     }
     acceptance
 }
@@ -1213,9 +1234,9 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     c: *const CatchmentServices,
 ) {
-    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &unsafe {
-        Ctx::new(c)
-    });
+    // SAFETY: The native caller passes the live immutable catchment table.
+    let (c, world) = unsafe { Ctx::entry(c) };
+    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &c, &world);
     unsafe { *out = produced };
 }
 /// Native `GetAcceptanceAroundTiles`, writing the caller's `CargoArray`.
@@ -1231,13 +1252,16 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     always: *mut u64,
     c: *const CatchmentServices,
 ) {
+    // SAFETY: The native caller passes the live immutable catchment table.
+    let (c, world) = unsafe { Ctx::entry(c) };
     let acceptance = acceptance_around_tiles(
         TileIndex::from_base(tile),
         w,
         h,
         rad,
         always.cast(),
-        &unsafe { Ctx::new(c) },
+        &c,
+        &world,
     );
     unsafe { *out = acceptance };
 }

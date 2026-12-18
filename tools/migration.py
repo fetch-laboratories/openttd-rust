@@ -61,13 +61,25 @@ REFERENCE_BUILD = COMMON_LOCAL / f"build-reference{SANITIZED}"
 CANDIDATE_BUILD = ROOT / f"build-rust{SANITIZED}"
 # Cargo output shared by driver runs and `env` shells, whatever the sanitizer.
 CARGO_TARGET_DIR = ROOT / "build-rust/cargo"
-# The lints whose debt tools/lint-ratchet.py counts. The gate's Clippy run
-# force-warns them and the ratchet repeats that exact command, so Cargo replays
-# the gate's result instead of checking the crate a second time. Function
-# length, nesting and cognitive complexity are not collected: a faithful port
-# keeps the original's function structure (steering 33). disallowed_macros
-# counts production assertion macros (#891, #892) from the non-test build only.
-CLIPPY_DEBT_LINTS = ("too_many_arguments", "missing_safety_doc", "disallowed_macros")
+# The lints whose debt tools/lint-ratchet.py counts (ADR 0058). The gate's
+# Clippy run force-warns them and the ratchet repeats that exact command, so
+# Cargo replays the gate's result instead of checking the crate a second time.
+# Function length, nesting and cognitive complexity are not collected: a
+# faithful port keeps the original's function structure. disallowed_macros and
+# unwrap_used count production sites from the non-test build only.
+CLIPPY_DEBT_LINTS = (
+    "too_many_arguments",
+    "missing_safety_doc",
+    "disallowed_macros",
+    "unwrap_used",
+    "missing_debug_implementations",
+    "semicolon_outside_block",
+    "allow_attributes_without_reason",
+    "undocumented_unsafe_blocks",
+    "allow_attributes",
+)
+# Rustc lints in CLIPPY_DEBT_LINTS that take no `clippy::` prefix.
+RUSTC_DEBT_LINTS = frozenset({"missing_debug_implementations"})
 CLIPPY_CONFIGURATION = "migration/lints"
 # Stable rustc accepts -Z flags only under RUSTC_BOOTSTRAP; the precompiled std
 # stays uninstrumented. -Zub-checks turns on std's unsafe precondition checks in
@@ -116,7 +128,10 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         *(
             part
             for lint in CLIPPY_DEBT_LINTS
-            for part in ("--force-warn", "clippy::" + lint)
+            for part in (
+                "--force-warn",
+                lint if lint in RUSTC_DEBT_LINTS else "clippy::" + lint,
+            )
         ),
     ]
 

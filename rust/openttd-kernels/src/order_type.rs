@@ -267,8 +267,8 @@ impl From<crate::station_type::StationID> for DestinationID {
 
 /// `DestinationID::operator ==(const StationID &station)`.
 impl PartialEq<crate::station_type::StationID> for DestinationID {
-    fn eq(&self, station: &crate::station_type::StationID) -> bool {
-        self.0 == station.base()
+    fn eq(&self, other: &crate::station_type::StationID) -> bool {
+        self.0 == other.base()
     }
 }
 

@@ -289,6 +289,7 @@ mod tests {
                 f"{INVENTORY.RUST}/a.rs",
                 f"{INVENTORY.RUST}/deep/b.rs",
                 f"{INVENTORY.RUST}/notes.txt",
+                "rust/openttd-core/src/c.rs",
                 "rust/openttd-kernels/build.rs",
                 "rust/openttd-strgen/src/main.rs",
             ):
@@ -310,7 +311,11 @@ mod tests {
             with patch.object(INVENTORY, "ROOT", root):
                 self.assertEqual(
                     INVENTORY.crate_files("HEAD"),
-                    [f"{INVENTORY.RUST}/a.rs", f"{INVENTORY.RUST}/deep/b.rs"],
+                    [
+                        "rust/openttd-core/src/c.rs",
+                        f"{INVENTORY.RUST}/a.rs",
+                        f"{INVENTORY.RUST}/deep/b.rs",
+                    ],
                 )
 
     def kept_gate(
@@ -424,7 +429,7 @@ FLAGS = """
 pub struct AirportFTAClassFlags(u8);
 impl AirportFTAClassFlags {
     pub const fn from_flag(bit: AirportFTAClassFlag) -> Self {
-        Self(1 << bit.0)
+        Self(crate::base_bitset_type::set_u8(0, bit.0))
     }
 }
 pub struct Shell {
@@ -548,6 +553,10 @@ class CandidateTests(unittest.TestCase):
         self.assertIn(
             ("hand-built flag bit", "1 << b.base()"),
             self.rows("fn f(b: Bit) -> u8 { 1 << b.base() }\n"),
+        )
+        self.assertIn(
+            ("hand-built flag bit", "1 << bit.0"),
+            self.rows("impl S { fn from(bit: B) -> Self { Self(1 << bit.0) } }\n"),
         )
         self.assertIn(("hand-built flag bit", "1 << flag.0"), self.rows(FLAGS))
 
@@ -786,8 +795,10 @@ class TestCodeTests(unittest.TestCase):
             run(["git", "add", "-A"])
             run([*commit, "--quiet", "-m", "Move: test"])
             with patch.object(INVENTORY, "ROOT", root):
-                self.assertEqual(INVENTORY.renamed_from("HEAD~1", "HEAD"), {})
-                renames = INVENTORY.renamed_from("HEAD~1", "HEAD", "rust")
+                self.assertEqual(
+                    INVENTORY.renamed_from("HEAD~1", "HEAD", INVENTORY.RUST), {}
+                )
+                renames = INVENTORY.renamed_from("HEAD~1", "HEAD")
             self.assertEqual(
                 renames, {"rust/demo/src/t\u00e9st.rs": "rust/demo/src/lib.rs"}
             )

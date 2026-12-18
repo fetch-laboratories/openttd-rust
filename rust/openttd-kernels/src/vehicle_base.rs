@@ -70,54 +70,10 @@ impl VehState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehStates(u8);
 crate::strong_typedef_type::impl_base!(VehStates, u8; base, #[cfg(test)] from_base);
-
-impl VehStates {
-    /// Set containing the named state (the element is a bit position).
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)] // Native uint8_t storage truncates the 64-bit mask.
-    pub const fn from_element(element: VehState) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native bit-set removal.
-    #[must_use]
-    pub const fn without(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
-    /// Native `EnumBitSet::Test`: is the named state set?
-    #[must_use]
-    pub const fn test(self, element: VehState) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-    /// Native `EnumBitSet::Set`: set the named state.
-    #[must_use]
-    pub const fn set(self, element: VehState) -> Self {
-        self.with(Self::from_element(element))
-    }
-    /// Native `EnumBitSet::Reset`: reset the named state.
-    #[must_use]
-    pub const fn reset(self, element: VehState) -> Self {
-        self.without(Self::from_element(element))
-    }
-    /// Native `EnumBitSet::Flip`: flip the named state.
-    #[must_use]
-    pub const fn flip(self, element: VehState) -> Self {
-        if self.test(element) {
-            self.reset(element)
-        } else {
-            self.set(element)
-        }
-    }
-    /// Native `BaseBitSet::Any`: is any state of `other` set?
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    VehStates, VehState, u8;
+    from_element, with, without, test, set, reset, flip, any
+);
 
 /// Bit numbers indicating which `NewGRFCache` values are valid.
 #[repr(transparent)]
@@ -670,7 +626,8 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::First`: get the first vehicle of this vehicle chain.
     pub(crate) fn first(self) -> Self {
         // The original dereferences `this->first` unchecked; every live record has one.
-        self.first_link().unwrap()
+        self.first_link()
+            .expect("live vehicle record has a first link")
     }
     /// `Vehicle::First` as stored: the `first` link, `None` where a broken cache holds null.
     pub(crate) fn first_link(self) -> Option<Self> {
@@ -795,7 +752,7 @@ impl crate::vehicle::VehicleRef {
         while v.is_articulated_part() {
             // The original dereferences `Previous()` unchecked; an articulated part
             // always follows its engine.
-            v = v.previous().unwrap();
+            v = v.previous().expect("articulated part follows an engine");
         }
         v
     }
@@ -804,7 +761,9 @@ impl crate::vehicle::VehicleRef {
         let mut v = self;
         while v.has_articulated_part() {
             // `HasArticulatedPart()` has just found `Next()`.
-            v = v.get_next_articulated_part().unwrap();
+            v = v
+                .get_next_articulated_part()
+                .expect("has_articulated_part guarantees a next part");
         }
         v
     }
@@ -814,7 +773,9 @@ impl crate::vehicle::VehicleRef {
         let mut v = self;
         while v.has_articulated_part() {
             // `HasArticulatedPart()` has just found `Next()`.
-            v = v.get_next_articulated_part().unwrap();
+            v = v
+                .get_next_articulated_part()
+                .expect("has_articulated_part guarantees a next part");
         }
 
         // v now contains the last articulated part in the engine.

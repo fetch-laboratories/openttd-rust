@@ -16,17 +16,26 @@
 
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
+use crate::landscape_cmd::CmdLandscapeClear;
 use crate::map_func::World;
+use crate::newgrf_roadstop::RoadStopClassID;
+use crate::road_cmd::{CmdBuildLongRoad, CmdBuildRoadDepot, CmdConvertRoad, CmdRemoveLongRoad};
 use crate::road_map::RoadTileType;
 use crate::road_type::{
     DisallowedRoadDirections, RoadBits, RoadTramType, RoadType as GameRoadType,
 };
-use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
+use crate::script_error::{
+    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
+};
 use crate::script_host::{self, Services};
 use crate::script_map;
+use crate::script_object::CommandPlan;
+use crate::script_station::{STATION_JOIN_ADJACENT, STATION_NEW, is_valid_station};
 use crate::script_tile;
 use crate::slope_type::Slope;
+use crate::station_cmd::{CmdBuildRoadStop, CmdRemoveRoadStop};
 use crate::station_type::RoadStopType;
+use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
 
 /// `ScriptRoad::RoadType`: types of road known to the game, over the enum's signed `int` (it
@@ -73,8 +82,13 @@ impl BuildType {
     clippy::cast_sign_loss,
     reason = "script_road.cpp's (::RoadType) and ::RoadType() casts of the script RoadType"
 )]
-fn game_road_type(road_type: RoadType) -> GameRoadType {
+pub(crate) fn game_road_type(road_type: RoadType) -> GameRoadType {
     GameRoadType::from_underlying(road_type.0 as u8)
+}
+
+/// The script `RoadType`'s integer, where the original uses it as an index.
+pub(crate) fn road_type_index(road_type: RoadType) -> i32 {
+    road_type.0
 }
 
 /// `ScriptRoad::IsRoadTile`: checks whether the given tile is actually a tile with road that
@@ -258,20 +272,35 @@ pub(crate) fn are_road_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileInd
             })
 }
 
-/// `ScriptRoad::ConvertRoadType`'s preconditions after the native company-mode check.
+/// `ScriptRoad::ConvertRoadType`: convert the road on all tiles within a rectangle to another
+/// `RoadType`.
 pub(crate) fn convert_road_type(
     w: &World<'_>,
     start_tile: TileIndex,
     end_tile: TileIndex,
     road_type: RoadType,
+    plan: &mut CommandPlan,
 ) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(start_tile)) {
         return false;
     }
     if !enforce_precondition(w.is_valid_tile(end_tile)) {
         return false;
     }
-    enforce_precondition(is_road_type_available(w.shared, road_type))
+    if !enforce_precondition(is_road_type_available(w.shared, road_type)) {
+        return false;
+    }
+
+    plan.write(&CmdConvertRoad {
+        tile: start_tile,
+        area_start: end_tile,
+        to_type: game_road_type(road_type),
+        diagonal: false,
+    });
+    true
 }
 
 /* Helper functions for ScriptRoad::CanBuildConnectedRoadParts(). */
@@ -770,65 +799,158 @@ pub(crate) fn get_drive_through_back_tile(w: &World<'_>, station: TileIndex) -> 
             .offs_by_axis(w.get_drive_through_stop_axis(station))
 }
 
-/// `ScriptRoad::_BuildRoadInternal`'s preconditions after the native mode check: the axis the
-/// command takes, or `INVALID_AXIS` when a precondition fails.
+/// `ScriptRoad::_BuildRoadInternal`: internal function used by `Build(OneWay)Road(Full)`.
 pub(crate) fn _build_road_internal(
     w: &World<'_>,
     start: TileIndex,
     end: TileIndex,
     one_way: bool,
-) -> Axis {
+    full: bool,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(start != end) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(start)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(end)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(m.tile_x(start) == m.tile_x(end) || m.tile_y(start) == m.tile_y(end)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(
         !one_way || crate::road::availability::road_type_is_road(script_host::get_road_type()),
     ) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(is_road_type_available(w.shared, get_current_road_type())) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
 
-    if m.tile_y(start) == m.tile_y(end) {
+    let axis = if m.tile_y(start) == m.tile_y(end) {
         Axis::AXIS_X
     } else {
         Axis::AXIS_Y
-    }
+    };
+    plan.write(&CmdBuildLongRoad {
+        end_tile: end,
+        start_tile: start,
+        rt: script_host::get_road_type(),
+        axis,
+        drd: if one_way {
+            DisallowedRoadDirections::DRD_NORTHBOUND
+        } else {
+            DisallowedRoadDirections::DRD_NONE
+        },
+        // The original's `(start < end) == !full` and `(start < end) != !full`.
+        start_half: (start < end) != full,
+        end_half: (start < end) == full,
+        is_ai: true,
+    });
+    true
 }
 
-/// `ScriptRoad::BuildRoadDepot`'s preconditions after the native company-mode check: the
-/// entrance direction the command takes, or `INVALID_DIAGDIR` when a precondition fails.
-pub(crate) fn build_road_depot(w: &World<'_>, tile: TileIndex, front: TileIndex) -> DiagDirection {
+/// `ScriptRoad::BuildRoad`: builds a road from the center of tile start to the center of tile
+/// end.
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
+pub(crate) fn build_road(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    _build_road_internal(w, start, end, false, false, plan)
+}
+
+/// `ScriptRoad::BuildOneWayRoad`: builds a one-way road from the center of tile start to the
+/// center of tile end.
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
+pub(crate) fn build_one_way_road(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    _build_road_internal(w, start, end, true, false, plan)
+}
+
+/// `ScriptRoad::BuildRoadFull`: builds a road from the edge of tile start to the edge of tile
+/// end (both included).
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
+pub(crate) fn build_road_full(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    _build_road_internal(w, start, end, false, true, plan)
+}
+
+/// `ScriptRoad::BuildOneWayRoadFull`: builds a one-way road from the edge of tile start to the
+/// edge of tile end (both included).
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
+pub(crate) fn build_one_way_road_full(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    _build_road_internal(w, start, end, true, true, plan)
+}
+
+/// `ScriptRoad::BuildRoadDepot`: builds a road depot.
+pub(crate) fn build_road_depot(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(tile != front) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(front)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(m.tile_x(tile) == m.tile_x(front) || m.tile_y(tile) == m.tile_y(front))
     {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(is_road_type_available(w.shared, get_current_road_type())) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
 
-    match m.tile_x(tile).cmp(&m.tile_x(front)) {
+    let entrance_dir = match m.tile_x(tile).cmp(&m.tile_x(front)) {
         std::cmp::Ordering::Equal => {
             if m.tile_y(tile) < m.tile_y(front) {
                 DiagDirection::DIAGDIR_SE
@@ -838,58 +960,131 @@ pub(crate) fn build_road_depot(w: &World<'_>, tile: TileIndex, front: TileIndex)
         }
         std::cmp::Ordering::Less => DiagDirection::DIAGDIR_SW,
         std::cmp::Ordering::Greater => DiagDirection::DIAGDIR_NE,
-    }
+    };
+
+    plan.write(&CmdBuildRoadDepot {
+        tile,
+        rt: script_host::get_road_type(),
+        dir: entrance_dir,
+    });
+    true
 }
 
-/// `ScriptRoad::_BuildRoadStationInternal`'s preconditions after the native company-mode
-/// check: the entrance direction the command takes, or `INVALID_DIAGDIR` when a precondition
-/// fails; `DiagdirBetweenTiles` of two distinct tiles in one row or column is never invalid.
-///
-/// `station_id_valid` is the original's `station_id == ScriptStation::STATION_NEW ||
-/// station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(
-/// station_id)`, which the native wrapper evaluates (`ScriptStation` is native) before this
-/// call. It only reads, and after the native company-mode check nothing before its original
-/// position writes what it reads: the four preconditions before it only record an error and
-/// return. It is enforced here at that position.
+/// `ScriptRoad::_BuildRoadStationInternal`: internal function used by
+/// `Build(DriveThrough)RoadStation`.
 pub(crate) fn _build_road_station_internal(
     w: &World<'_>,
     tile: TileIndex,
     front: TileIndex,
     road_veh_type: RoadVehicleType,
-    station_id_valid: bool,
-) -> DiagDirection {
+    drive_through: bool,
+    station_id: StationID,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(tile != front) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(front)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(m.tile_x(tile) == m.tile_x(front) || m.tile_y(tile) == m.tile_y(front))
     {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
-    if !enforce_precondition(station_id_valid) {
-        return DiagDirection::INVALID_DIAGDIR;
+    if !enforce_precondition(
+        station_id == STATION_NEW
+            || station_id == STATION_JOIN_ADJACENT
+            || is_valid_station(w.shared, station_id),
+    ) {
+        return false;
     }
     if !enforce_precondition(
         road_veh_type == RoadVehicleType::ROADVEHTYPE_BUS
             || road_veh_type == RoadVehicleType::ROADVEHTYPE_TRUCK,
     ) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(is_road_type_available(w.shared, get_current_road_type())) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
 
-    m.diagdir_between_tiles(tile, front)
+    let entrance_dir = m.diagdir_between_tiles(tile, front);
+    let stop_type = if road_veh_type == RoadVehicleType::ROADVEHTYPE_TRUCK {
+        RoadStopType::Truck
+    } else {
+        RoadStopType::Bus
+    };
+    let to_join = if is_valid_station(w.shared, station_id) {
+        station_id
+    } else {
+        StationID::Invalid
+    };
+    plan.write(&CmdBuildRoadStop {
+        tile,
+        width: 1,
+        length: 1,
+        stop_type,
+        is_drive_through: drive_through,
+        ddir: entrance_dir,
+        rt: script_host::get_road_type(),
+        spec_class: RoadStopClassID::ROADSTOP_CLASS_DFLT,
+        spec_index: 0,
+        station_to_join: to_join,
+        adjacent: station_id != STATION_JOIN_ADJACENT,
+    });
+    true
 }
 
-/// `ScriptRoad::RemoveRoad`'s preconditions after the native company-mode check.
-pub(crate) fn remove_road(w: &World<'_>, start: TileIndex, end: TileIndex) -> bool {
+/// `ScriptRoad::BuildRoadStation`: builds a road bus or truck station.
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadStationInternal`"
+)]
+pub(crate) fn build_road_station(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    road_veh_type: RoadVehicleType,
+    station_id: StationID,
+    plan: &mut CommandPlan,
+) -> bool {
+    _build_road_station_internal(w, tile, front, road_veh_type, false, station_id, plan)
+}
+
+/// `ScriptRoad::BuildDriveThroughRoadStation`: builds a drive-through road bus or truck
+/// station.
+#[expect(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadStationInternal`"
+)]
+pub(crate) fn build_drive_through_road_station(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    road_veh_type: RoadVehicleType,
+    station_id: StationID,
+    plan: &mut CommandPlan,
+) -> bool {
+    _build_road_station_internal(w, tile, front, road_veh_type, true, station_id, plan)
+}
+
+/// `ScriptRoad::RemoveRoad`: removes a road from one tile to another.
+pub(crate) fn remove_road(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(start != end) {
         return false;
@@ -903,11 +1098,35 @@ pub(crate) fn remove_road(w: &World<'_>, start: TileIndex, end: TileIndex) -> bo
     if !enforce_precondition(m.tile_x(start) == m.tile_x(end) || m.tile_y(start) == m.tile_y(end)) {
         return false;
     }
-    enforce_precondition(is_road_type_available(w.shared, get_current_road_type()))
+    if !enforce_precondition(is_road_type_available(w.shared, get_current_road_type())) {
+        return false;
+    }
+
+    plan.write(&CmdRemoveLongRoad {
+        end_tile: end,
+        start_tile: start,
+        rt: script_host::get_road_type(),
+        axis: if m.tile_y(start) == m.tile_y(end) {
+            Axis::AXIS_X
+        } else {
+            Axis::AXIS_Y
+        },
+        start_half: start < end,
+        end_half: start >= end,
+    });
+    true
 }
 
-/// `ScriptRoad::RemoveRoadFull`'s preconditions after the native company-mode check.
-pub(crate) fn remove_road_full(w: &World<'_>, start: TileIndex, end: TileIndex) -> bool {
+/// `ScriptRoad::RemoveRoadFull`: removes a road from one tile to another, including the edges of the end tiles.
+pub(crate) fn remove_road_full(
+    w: &World<'_>,
+    start: TileIndex,
+    end: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(start != end) {
         return false;
@@ -921,36 +1140,68 @@ pub(crate) fn remove_road_full(w: &World<'_>, start: TileIndex, end: TileIndex) 
     if !enforce_precondition(m.tile_x(start) == m.tile_x(end) || m.tile_y(start) == m.tile_y(end)) {
         return false;
     }
-    enforce_precondition(is_road_type_available(w.shared, get_current_road_type()))
+    if !enforce_precondition(is_road_type_available(w.shared, get_current_road_type())) {
+        return false;
+    }
+
+    plan.write(&CmdRemoveLongRoad {
+        end_tile: end,
+        start_tile: start,
+        rt: script_host::get_road_type(),
+        axis: if m.tile_y(start) == m.tile_y(end) {
+            Axis::AXIS_X
+        } else {
+            Axis::AXIS_Y
+        },
+        start_half: start >= end,
+        end_half: start < end,
+    });
+    true
 }
 
-/// `ScriptRoad::RemoveRoadDepot`'s preconditions after the native company-mode check.
-pub(crate) fn remove_road_depot(w: &World<'_>, tile: TileIndex) -> bool {
+/// `ScriptRoad::RemoveRoadDepot`: removes a road depot.
+pub(crate) fn remove_road_depot(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
         return false;
     }
     if !enforce_precondition(w.is_tile_type(tile, TileType::MP_ROAD)) {
         return false;
     }
-    enforce_precondition(w.get_road_tile_type(tile) == RoadTileType::Depot)
+    if !enforce_precondition(w.get_road_tile_type(tile) == RoadTileType::Depot) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
 }
 
-/// `ScriptRoad::RemoveRoadStation`'s preconditions after the native company-mode check: the
-/// `GetRoadStopType(tile)` the command takes, or `RoadStopType::End` when a precondition
-/// fails, which `GetRoadStopType` never returns.
-pub(crate) fn remove_road_station(w: &World<'_>, tile: TileIndex) -> RoadStopType {
+/// `ScriptRoad::RemoveRoadStation`: removes a road bus or truck station.
+pub(crate) fn remove_road_station(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return RoadStopType::End;
+        return false;
     }
     if !enforce_precondition(w.is_tile_type(tile, TileType::MP_STATION)) {
-        return RoadStopType::End;
+        return false;
     }
     if !enforce_precondition(w.asserted(move |m| crate::station_map::is_station_road_stop(m, tile)))
     {
-        return RoadStopType::End;
+        return false;
     }
 
-    w.get_road_stop_type(tile)
+    plan.write(&CmdRemoveRoadStop {
+        tile,
+        width: 1,
+        height: 1,
+        stop_type: w.get_road_stop_type(tile),
+        remove_road: false,
+    });
+    true
 }
 
 /// `ScriptRoad::GetBuildCost`: get the baseprice of building a road-related object.
@@ -983,6 +1234,33 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, road_type: RoadT
     i64::from((crate::movement::table(shared).road_type_speed)(
         game_road_type(road_type),
     ))
+}
+
+/// `ScriptRoad::GetRoadTramType`: get the `RoadTramType` of the given `RoadType`.
+pub(crate) fn get_road_tram_type(roadtype: RoadType) -> RoadTramTypes {
+    RoadTramTypes(
+        1 << u8::from(
+            crate::road::availability::get_road_tram_type(game_road_type(roadtype)).to_underlying(),
+        ),
+    )
+}
+
+/// `ScriptRoad::GetMaintenanceCostFactor`: get the maintenance cost factor of a road type.
+pub(crate) fn get_maintenance_cost_factor(
+    shared: &crate::services::Services,
+    roadtype: RoadType,
+) -> i64 {
+    if !is_road_type_available(shared, roadtype) {
+        return 0;
+    }
+
+    i64::from(
+        crate::road::get_road_type_info(
+            crate::type_availability::services(shared),
+            game_road_type(roadtype),
+        )
+        .maintenance_multiplier(),
+    )
 }
 
 // The exports below are the native `ScriptRoad` facade's shims: each builds the entry's
@@ -1085,10 +1363,11 @@ pub extern "C" fn openttd_rust_script_road_tiles_connected(
     u8::from(are_road_tiles_connected(&script_host::world(s), t1, t2))
 }
 
-/// `ScriptRoad::ConvertRoadType`'s preconditions, as a C byte.
+/// `ScriptRoad::ConvertRoadType`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_convert(
+pub extern "C" fn openttd_rust_script_road_convert_road_type(
+    plan: &mut CommandPlan,
     s: &Services,
     start_tile: TileIndex,
     end_tile: TileIndex,
@@ -1099,6 +1378,7 @@ pub extern "C" fn openttd_rust_script_road_convert(
         start_tile,
         end_tile,
         road_type,
+        plan,
     ))
 }
 
@@ -1173,95 +1453,157 @@ pub extern "C" fn openttd_rust_script_road_drive_through_back_tile(
     get_drive_through_back_tile(&script_host::world(s), station).base()
 }
 
-/// `ScriptRoad::_BuildRoadInternal`'s preconditions; the axis, or `INVALID_AXIS`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[allow(
-    clippy::used_underscore_items,
-    reason = "the original's `_BuildRoadInternal`"
-)]
+/// `ScriptRoad::BuildRoad`.
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_build(
+pub extern "C" fn openttd_rust_script_road_build_road(
+    plan: &mut CommandPlan,
     s: &Services,
     start: TileIndex,
     end: TileIndex,
-    one_way: u8,
-) -> Axis {
-    _build_road_internal(&script_host::world(s), start, end, one_way != 0)
+) -> u8 {
+    u8::from(build_road(&script_host::world(s), start, end, plan))
 }
 
-/// `ScriptRoad::BuildRoadDepot`'s preconditions; the entrance direction, or
-/// `INVALID_DIAGDIR`.
+/// `ScriptRoad::BuildOneWayRoad`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_depot(
+pub extern "C" fn openttd_rust_script_road_build_one_way_road(
+    plan: &mut CommandPlan,
+    s: &Services,
+    start: TileIndex,
+    end: TileIndex,
+) -> u8 {
+    u8::from(build_one_way_road(&script_host::world(s), start, end, plan))
+}
+
+/// `ScriptRoad::BuildRoadFull`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_build_road_full(
+    plan: &mut CommandPlan,
+    s: &Services,
+    start: TileIndex,
+    end: TileIndex,
+) -> u8 {
+    u8::from(build_road_full(&script_host::world(s), start, end, plan))
+}
+
+/// `ScriptRoad::BuildOneWayRoadFull`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_build_one_way_road_full(
+    plan: &mut CommandPlan,
+    s: &Services,
+    start: TileIndex,
+    end: TileIndex,
+) -> u8 {
+    u8::from(build_one_way_road_full(
+        &script_host::world(s),
+        start,
+        end,
+        plan,
+    ))
+}
+
+/// `ScriptRoad::BuildRoadDepot`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_build_road_depot(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
-) -> DiagDirection {
-    build_road_depot(&script_host::world(s), tile, front)
+) -> u8 {
+    u8::from(build_road_depot(&script_host::world(s), tile, front, plan))
 }
 
-/// `ScriptRoad::_BuildRoadStationInternal`'s preconditions; the entrance direction, or
-/// `INVALID_DIAGDIR`.
+/// `ScriptRoad::BuildRoadStation`.
 #[allow(unsafe_code, reason = "the native facade's export")]
-#[allow(
-    clippy::used_underscore_items,
-    reason = "the original's `_BuildRoadStationInternal`"
-)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_station(
+pub extern "C" fn openttd_rust_script_road_build_road_station(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
     road_veh_type: RoadVehicleType,
-    station_id_valid: u8,
-) -> DiagDirection {
-    _build_road_station_internal(
+    station_id: u16,
+) -> u8 {
+    u8::from(build_road_station(
         &script_host::world(s),
         tile,
         front,
         road_veh_type,
-        station_id_valid != 0,
-    )
+        StationID::from_base(station_id),
+        plan,
+    ))
 }
 
-/// `ScriptRoad::RemoveRoad`'s preconditions, as a C byte.
+/// `ScriptRoad::BuildDriveThroughRoadStation`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_build_drive_through_road_station(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    front: TileIndex,
+    road_veh_type: RoadVehicleType,
+    station_id: u16,
+) -> u8 {
+    u8::from(build_drive_through_road_station(
+        &script_host::world(s),
+        tile,
+        front,
+        road_veh_type,
+        StationID::from_base(station_id),
+        plan,
+    ))
+}
+
+/// `ScriptRoad::RemoveRoad`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_remove(
+pub extern "C" fn openttd_rust_script_road_remove_road(
+    plan: &mut CommandPlan,
     s: &Services,
     start: TileIndex,
     end: TileIndex,
 ) -> u8 {
-    u8::from(remove_road(&script_host::world(s), start, end))
+    u8::from(remove_road(&script_host::world(s), start, end, plan))
 }
 
-/// `ScriptRoad::RemoveRoadFull`'s preconditions, as a C byte.
+/// `ScriptRoad::RemoveRoadFull`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_remove_road_full(
+    plan: &mut CommandPlan,
     s: &Services,
     start: TileIndex,
     end: TileIndex,
 ) -> u8 {
-    u8::from(remove_road_full(&script_host::world(s), start, end))
+    u8::from(remove_road_full(&script_host::world(s), start, end, plan))
 }
 
-/// `ScriptRoad::RemoveRoadDepot`'s preconditions, as a C byte.
+/// `ScriptRoad::RemoveRoadDepot`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_remove_depot(s: &Services, tile: TileIndex) -> u8 {
-    u8::from(remove_road_depot(&script_host::world(s), tile))
-}
-
-/// `ScriptRoad::RemoveRoadStation`'s preconditions; the road stop type, or `RoadStopType::End`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_remove_station(
+pub extern "C" fn openttd_rust_script_road_remove_road_depot(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
-) -> RoadStopType {
-    remove_road_station(&script_host::world(s), tile)
+) -> u8 {
+    u8::from(remove_road_depot(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptRoad::RemoveRoadStation`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_remove_road_station(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_road_station(&script_host::world(s), tile, plan))
 }
 
 /// `ScriptRoad::GetBuildCost`.
@@ -1280,4 +1622,21 @@ pub extern "C" fn openttd_rust_script_road_build_cost(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_max_speed(s: &Services, road_type: RoadType) -> i64 {
     get_max_speed(s.command.shared, road_type)
+}
+
+/// `ScriptRoad::GetRoadTramType`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_road_tram_type(roadtype: RoadType) -> u32 {
+    u32::from(get_road_tram_type(roadtype).to_underlying())
+}
+
+/// `ScriptRoad::GetMaintenanceCostFactor`.
+#[expect(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_maintenance_cost_factor(
+    s: &Services,
+    roadtype: RoadType,
+) -> i64 {
+    get_maintenance_cost_factor(s.command.shared, roadtype)
 }

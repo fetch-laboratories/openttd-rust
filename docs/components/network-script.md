@@ -65,3 +65,11 @@
 - Checks: `script-discovery` and `script-discovery-reload` simulation scenarios, the installed libraries of `content-protocol`, and the `script_info`, `script_scanner`, `script_config`, `ai_config` and `script_object` Rust tests.
 - Limits: The Windows case-insensitive main-script comparison, `FindMainScript` through the content text file window, Game Script content checks, label texts as the GUI shows them, and the settings windows' `SetSetting`, `ResetEditableSettings` and move buttons remain on #156.
 - PRs: #1194's first PR, #1253.
+
+## Infrastructure script command wrappers and getters
+
+- Rust owns: The bodies of the 45 rail, road, tile, marine, bridge and tunnel command wrappers and the four bridge and tunnel road pieces: the company-mode check, the preconditions, the arguments and the callback variables, written to a command plan (`OpenTTDScriptCommandPlan`) that packs the command's argument tuple. `ScriptInfrastructure`'s counts and costs, `ScriptTile`'s cargo and town queries, `ScriptRoad::GetRoadTramType` and `GetMaintenanceCostFactor`, and the station, cargo and industry-type validity predicates.
+- C++ keeps: One `ScriptObject::DoPlanned<cmd>` statement per wrapper, which decodes the plan and calls `Command<cmd>::Do` in a native frame so `Script_Suspend`, `SQInteger` and `Script_FatalError` never cross Rust; the four road-piece continuations; `BuildNewGRFRailStation`'s two-command tail; the registered static methods; `GetName`, the tile-list constructors and `ScriptRail::GetMaintenanceCostFactor`.
+- Checks: `script-infrastructure-tile`, `-arctic` and `-tropic` simulation scenarios, with the checker's required records; the command packing tests of the eight command modules and the `script_bridge`, `script_tunnel` and `script_rail` Rust tests.
+- Limits: A NewGRF station from callback 18, the network command path through the driver, and a command resumed after an opcode-budget suspension remain on #156 and #1041.
+- PRs: #1251.

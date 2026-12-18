@@ -67,6 +67,7 @@ using OpenTTDObjectSpecAnimated = OpenTTDSpecAnimatedServices<ObjectSpec>;
 using OpenTTDRoadStopSpecAnimated = OpenTTDSpecAnimatedServices<RoadStopSpec>;
 using OpenTTDStationSpecAnimated = OpenTTDSpecAnimatedServices<StationSpec>;
 using OpenTTDAirportTileSpecAnimation = OpenTTDSpecAnimationServices<AirportTileSpec, uint8_t>;
+using OpenTTDObjectSpecAnimation = OpenTTDSpecAnimationServices<ObjectSpec, uint16_t>;
 using OpenTTDRoadStopSpecAnimation = OpenTTDSpecAnimationServices<RoadStopSpec, uint16_t>;
 using OpenTTDStationSpecAnimation = OpenTTDSpecAnimationServices<StationSpec, uint16_t>;
 using OpenTTDAirportSpecStandard = OpenTTDStandardSpecServices<AirportSpec>;

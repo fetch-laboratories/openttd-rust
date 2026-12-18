@@ -1,0 +1,18 @@
+[
+  {
+    "retires": [
+      "source:src/tests/newgrf_bytereader.cpp",
+      "ctest:Checked NewGRF reader preserves value and cursor failures",
+      "ctest:Checked NewGRF badges retain partial native effects"
+    ],
+    "oracle": "Fork-only native cases, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. They tested the native ByteReader's service table, which #1192's PR 2 deletes with its view: every Action 0 handler now reads the loader's Rust ByteReader. Their observations move to Rust tests over that reader and the Rust badge lists, with expectations from the original's ByteReader (newgrf/newgrf_bytereader.h over core/string_consumer.hpp) and ReadBadgeList and SkipBadgeList (newgrf/newgrf_act0.cpp): each read's value or failure and the bytes it leaves, a failed skip consuming the rest, and the five badge lists' results, bytes left and badges marked before a failed read.",
+    "observations": {
+      "Each read's value or failure, and the bytes left after it": [
+        "rust:lib:newgrf_bytereader::tests::reads_leave_the_cursor_where_the_original_does"
+      ],
+      "A badge list read and skipped, with its partial effects on a failed read": [
+        "rust:lib:newgrf_act0::tests::badge_lists_read_and_skip_as_the_original"
+      ]
+    }
+  }
+]

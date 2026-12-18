@@ -107,44 +107,10 @@ impl VehicleRailFlag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VehicleRailFlags(u16);
 crate::strong_typedef_type::impl_base!(VehicleRailFlags, u16; #[cfg(test)] base, #[cfg(test)] from_base);
-
-impl VehicleRailFlags {
-    /// Set containing the named element.
-    #[must_use]
-    pub const fn from_element(element: VehicleRailFlag) -> Self {
-        Self(1 << element.0)
-    }
-    /// Bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: VehicleRailFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-    /// `BaseBitSet::Any`: whether any element of `other` is set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// `BaseBitSet::Set`: this set with `element` added.
-    #[must_use]
-    pub const fn set(self, element: VehicleRailFlag) -> Self {
-        Self(self.0 | Self::from_element(element).0)
-    }
-    /// `BaseBitSet::Reset`: this set with `element` removed.
-    #[must_use]
-    pub const fn reset(self, element: VehicleRailFlag) -> Self {
-        Self(self.0 & !Self::from_element(element).0)
-    }
-    /// `BaseBitSet::Flip`: this set with `element` toggled.
-    #[must_use]
-    pub const fn flip(self, element: VehicleRailFlag) -> Self {
-        Self(self.0 ^ Self::from_element(element).0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    VehicleRailFlags, VehicleRailFlag, u16;
+    from_element, with, test, any, set, reset, flip
+);
 
 /// `TrainForceProceeding`: modes for ignoring signals.
 #[repr(transparent)]
@@ -181,24 +147,10 @@ impl ConsistChangeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConsistChangeFlags(u8);
-
-impl ConsistChangeFlags {
-    /// Set containing the named element.
-    #[must_use]
-    pub const fn from_element(element: ConsistChangeFlag) -> Self {
-        Self(1 << element.0)
-    }
-    /// Bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: ConsistChangeFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    ConsistChangeFlags, ConsistChangeFlag, u8;
+    from_element, with, test
+);
 
 /// Valid changes while vehicle is driving, and possibly changing tracks.
 pub const CCF_TRACK: ConsistChangeFlags = ConsistChangeFlags(0);
@@ -2002,8 +1954,8 @@ pub(crate) fn update_acceleration(this: Handle) {
     native_assert!(this.is_front_engine() || this.is_free_wagon());
 
     let gcache = this.vehicle().gcache();
-    let power: u32 = gcache.cached_power();
-    let weight: u32 = gcache.cached_weight();
+    let power = gcache.cached_power();
+    let weight = gcache.cached_weight();
     native_assert!(weight != 0);
     // Clamp(int, int, int): the uint product converts to int first.
     let acceleration = crate::math::clamp((power / weight).wrapping_mul(4) as i32, 1, 255);

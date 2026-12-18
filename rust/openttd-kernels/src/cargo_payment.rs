@@ -1146,7 +1146,6 @@ mod settlement_tests {
     use super::*;
     use crate::economy_type::ExpensesType;
     use crate::test_tables::{CARGO, FINANCE, SHARED, VEHICLE};
-    use crate::vehicle::VehicleRef;
     use std::cell::{Cell, RefCell};
     use std::ptr;
 

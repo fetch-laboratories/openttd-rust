@@ -181,6 +181,77 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.set_town_production_effect)(self.spec_mut(), effect.0);
     }
 
+    /// Store `CargoSpec::bitnum`: cargo bit number, `INVALID_CARGO_BITNUM` for a non-used spec.
+    pub(crate) fn set_bitnum(self, bitnum: u8) {
+        (self.s.set_bitnum)(self.spec_mut(), bitnum);
+    }
+
+    /// Store `CargoSpec::sprite`: icon to display this cargo type.
+    pub(crate) fn set_sprite(self, sprite: crate::gfx_type::SpriteID) {
+        (self.s.set_sprite)(self.spec_mut(), sprite);
+    }
+
+    /// Store `CargoSpec::weight`: weight of a single unit of this cargo type in 1/16 ton.
+    pub(crate) fn set_weight(self, weight: u8) {
+        (self.s.set_weight)(self.spec_mut(), weight);
+    }
+
+    /// Store `CargoSpec::transit_periods[index]`.
+    pub(crate) fn set_transit_periods(self, index: usize, transit_periods: u8) {
+        (self.s.set_transit_periods)(self.spec_mut(), index, transit_periods);
+    }
+
+    /// Store `CargoSpec::initial_payment`: initial payment rate before inflation is applied.
+    pub(crate) fn set_initial_payment(self, initial_payment: i32) {
+        (self.s.set_initial_payment)(self.spec_mut(), initial_payment);
+    }
+
+    /// Store `CargoSpec::rating_colour`.
+    pub(crate) fn set_rating_colour(self, rating_colour: u8) {
+        (self.s.set_rating_colour)(self.spec_mut(), rating_colour);
+    }
+
+    /// Store `CargoSpec::legend_colour`.
+    pub(crate) fn set_legend_colour(self, legend_colour: u8) {
+        (self.s.set_legend_colour)(self.spec_mut(), legend_colour);
+    }
+
+    /// Store `CargoSpec::is_freight`: cargo type is considered to be freight.
+    pub(crate) fn set_is_freight(self, is_freight: bool) {
+        (self.s.set_is_freight)(self.spec_mut(), is_freight);
+    }
+
+    /// Store `CargoSpec::classes`: classes of this cargo type.
+    pub(crate) fn set_classes(self, classes: CargoClasses) {
+        (self.s.set_classes)(self.spec_mut(), classes.0);
+    }
+
+    /// Store `CargoSpec::label`: unique label of the cargo type.
+    pub(crate) fn set_label(self, label: CargoLabel) {
+        (self.s.set_label)(self.spec_mut(), label.base());
+    }
+
+    /// Store `CargoSpec::town_acceptance_effect`: the effect that delivering this cargo type
+    /// has on towns.
+    pub(crate) fn set_town_acceptance_effect(self, effect: TownAcceptanceEffect) {
+        (self.s.set_town_acceptance_effect)(self.spec_mut(), effect.0);
+    }
+
+    /// Store `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
+    pub(crate) fn set_callback_mask(self, callback_mask: CargoCallbackMasks) {
+        (self.s.set_callback_mask)(self.spec_mut(), callback_mask.base());
+    }
+
+    /// Store `CargoSpec::multiplier`: capacity multiplier for vehicles.
+    pub(crate) fn set_multiplier(self, multiplier: u16) {
+        (self.s.set_multiplier)(self.spec_mut(), multiplier);
+    }
+
+    /// Store `CargoSpec::town_production_multiplier`.
+    pub(crate) fn set_town_production_multiplier(self, multiplier: u16) {
+        (self.s.set_town_production_multiplier)(self.spec_mut(), multiplier);
+    }
+
     /// Store `CargoSpec::name`: name of this type of cargo.
     pub(crate) fn set_name(self, name: StringID) {
         (self.s.set_name)(self.spec_mut(), name.base());

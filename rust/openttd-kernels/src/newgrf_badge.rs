@@ -3,6 +3,7 @@
 //! reaches, elements of `_badges.specs`: a badge `GetBadge` returns is live until the badges
 //! are reset or `GetOrCreateBadge` grows the vector, and no caller keeps one across either.
 use crate::newgrf::{GRFFile, GrfSpecFeature};
+use crate::newgrf_badge_type::BadgeFlags;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::services::Services as Shared;
@@ -22,6 +23,11 @@ pub(crate) struct BadgeRef<'a> {
 }
 
 impl BadgeRef<'_> {
+    /// Store `Badge::flags`.
+    pub(crate) fn set_flags(self, flags: BadgeFlags) {
+        (self.shared.badge_set_flags)(self.badge, flags.base());
+    }
+
     /// `Badge::name`: short name.
     pub(crate) fn set_name(self, name: StringID) {
         (self.shared.badge_set_name)(self.badge, name.base());
@@ -50,4 +56,15 @@ pub(crate) fn get_badge(shared: &Shared, index: BadgeID) -> BadgeRef<'_> {
         shared,
         badge: (shared.get_badge)(index.base()),
     }
+}
+
+/// `GetOrCreateBadge(label).index`: the index of the badge with `label`, created if absent.
+/// It may grow `_badges.specs`, which ends the life of every badge `GetBadge` returned.
+pub(crate) fn get_or_create_badge(shared: &Shared, label: &[u8]) -> BadgeID {
+    BadgeID::from_base((shared.get_or_create_badge)(label.as_ptr(), label.len()))
+}
+
+/// `MarkBadgeSeen`: mark a badge as seen (used) by a feature.
+pub(crate) fn mark_badge_seen(shared: &Shared, index: BadgeID, feature: GrfSpecFeature) {
+    (shared.mark_badge_seen)(index.base(), feature.to_underlying());
 }

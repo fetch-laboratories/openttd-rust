@@ -82,8 +82,6 @@ public:
 		return *result;
 	}
 
-	uint32_t ReadVarSize(uint8_t size);
-
 	/**
 	 * Read a NUL-terminated string.
 	 * @returns String read from the buffer.

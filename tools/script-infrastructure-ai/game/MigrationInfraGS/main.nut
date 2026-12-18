@@ -3,8 +3,10 @@ ApiAccounting <- GSAccounting;
 ApiBridge <- GSBridge;
 ApiBridgeList <- GSBridgeList;
 ApiBridgeList_Length <- GSBridgeList_Length;
+ApiCompany <- GSCompany;
 ApiController <- GSController;
 ApiError <- GSError;
+ApiInfrastructure <- GSInfrastructure;
 ApiMap <- GSMap;
 ApiMarine <- GSMarine;
 ApiRail <- GSRail;
@@ -15,6 +17,7 @@ ApiStation <- GSStation;
 ApiTestMode <- GSTestMode;
 ApiTile <- GSTile;
 ApiTileList <- GSTileList;
+ApiTown <- GSTown;
 ApiTunnel <- GSTunnel;
 require("probe.nut");
 

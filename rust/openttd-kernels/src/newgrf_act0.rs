@@ -4,22 +4,22 @@
 //! `ReserveChangeInfo`, which `GrfActionHandler<0x00>` runs in the safety scan, reserve and
 //! activation stages.
 //!
+//! It also holds `SkipBadgeList` and both `ReadBadgeList`, which the property handlers of
+//! several features call.
+//!
 //! The bodies run under the loader's contract (`newgrf_loading.rs`'s module comment): the
 //! game-state mutex serializes them, the loader runs an action only with a live current file
-//! and config, and every table the loader table names is process-lifetime. The reserve and
-//! activation stages read through a C++ `ByteReader` the loader builds over the pseudo
-//! sprite's unchanged bytes, whose cursor the property handlers advance; a failed read
-//! returns through each body to `DecodeSpecialSprite`. The handlers still written in C++ are
-//! the loader table's leaves, which catch the C++ signal and return false, which the
-//! dispatch returns as [`OTTDByteReaderSignal`].
+//! and config, and every table the loader table names is process-lifetime. The property
+//! handlers advance the loader's reader over the pseudo sprite; a failed read returns
+//! through each body to `DecodeSpecialSprite`.
 use crate::debug::grf_msg;
-use crate::newgrf::{GrfLoadingStage, GrfSpecFeature};
-use crate::newgrf_bytereader::{
-    ByteReader, ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read,
-};
+use crate::newgrf::{GRFFileRef, GrfLoadingStage, GrfSpecFeature};
+use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::GRFConfigFlag;
 use crate::newgrf_internal::ChangeInfoResult;
-use crate::newgrf_loading::{ChangeInfoLeaf, Services, cur_grffile, disable_grf, grf_unsafe};
+use crate::newgrf_loading::{Services, cur_grffile, disable_grf, grf_unsafe};
+use crate::newgrf_specs::BadgeList;
 use crate::road_type::RoadTramType;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_UNKNOWN_PROPERTY};
 
@@ -82,22 +82,6 @@ pub(crate) fn handle_change_info_result(
     }
 }
 
-/// One unported `GrfChangeInfoHandler` member, through its leaf.
-fn change_info_leaf(
-    leaf: ChangeInfoLeaf,
-    first: u32,
-    last: u32,
-    prop: i32,
-    buf: &mut ByteReaderRef<'_>,
-) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let mut result = ChangeInfoResult::CIR_SUCCESS;
-    if leaf(first, last, prop, buf.native(), &raw mut result) {
-        Ok(result)
-    } else {
-        Err(OTTDByteReaderSignal)
-    }
-}
-
 /// `InvokeGrfChangeInfoHandler::Invoke`: the `GrfChangeInfoHandler` member of `feature` for
 /// `stage`. The original looks the feature up in `funcs`, a table listed in feature order
 /// that ends at `GSF_BADGES` and holds no invoker for `GSF_SIGNALS`; each instantiation then
@@ -108,7 +92,7 @@ pub(crate) fn invoke_grf_change_info_handler(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     stage: GrfLoadingStage,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     // A feature past `funcs`' end, or the `GSF_SIGNALS` hole, has no invoker.
@@ -130,13 +114,22 @@ fn reserve(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     use crate::type_definitions as types;
     use GrfSpecFeature as F;
     match feature {
-        F::GSF_GLOBALVAR => change_info_leaf(s.global_var_reserve_info, first, last, prop, buf),
-        F::GSF_CARGOES => change_info_leaf(s.cargo_reserve_info, first, last, prop, buf),
+        F::GSF_GLOBALVAR => crate::newgrf_act0_globalvar::global_var_reserve_info(
+            s,
+            cur_grffile(s),
+            first,
+            last,
+            prop,
+            buf,
+        ),
+        F::GSF_CARGOES => {
+            crate::newgrf_act0_cargo::cargo_reserve_info(cur_grffile(s), first, last, prop, buf)
+        }
         F::GSF_RAILTYPES => types::rail_type_reserve_info(cur_grffile(s), first, last, prop, buf),
         F::GSF_ROADTYPES => types::road_type_reserve_info(
             cur_grffile(s),
@@ -169,7 +162,7 @@ fn activation(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     use crate::airport_definitions as airports;
     use crate::engine_loading::properties as vehicles;
@@ -202,8 +195,12 @@ fn activation(
                 };
                 stations::station_change_info(&c, first, last, prop, buf)
             }
-            F::GSF_CANALS => change_info_leaf(s.canal_change_info, first, last, prop, buf),
-            F::GSF_BRIDGES => change_info_leaf(s.bridge_change_info, first, last, prop, buf),
+            F::GSF_CANALS => {
+                crate::newgrf_act0_canals::canal_change_info(file(), first, last, prop, buf)
+            }
+            F::GSF_BRIDGES => {
+                crate::newgrf_act0_bridges::bridge_change_info(s, file(), first, last, prop, buf)
+            }
             F::GSF_HOUSES => crate::house_definition::town_house_change_info(
                 &*s.houses,
                 s,
@@ -213,18 +210,29 @@ fn activation(
                 prop,
                 buf,
             ),
-            F::GSF_GLOBALVAR => change_info_leaf(s.global_var_change_info, first, last, prop, buf),
+            F::GSF_GLOBALVAR => crate::newgrf_act0_globalvar::global_var_change_info(
+                s,
+                file(),
+                first,
+                last,
+                prop,
+                buf,
+            ),
             F::GSF_INDUSTRYTILES => {
                 industries::industrytiles_change_info(file(), first, last, prop, buf, s)
             }
             F::GSF_INDUSTRIES => {
                 industries::industries_change_info(file(), first, last, prop, buf, s)
             }
-            F::GSF_SOUNDFX => change_info_leaf(s.sound_effect_change_info, first, last, prop, buf),
+            F::GSF_SOUNDFX => {
+                crate::newgrf_act0_sounds::sound_effect_change_info(file(), first, last, prop, buf)
+            }
             F::GSF_AIRPORTS => {
                 airports::airport_change_info(&*s.airports, file(), first, last, prop, buf)
             }
-            F::GSF_OBJECTS => change_info_leaf(s.object_change_info, first, last, prop, buf),
+            F::GSF_OBJECTS => {
+                crate::newgrf_act0_objects::object_change_info(s, file(), first, last, prop, buf)
+            }
             F::GSF_RAILTYPES => types::rail_type_change_info(file(), first, last, prop, buf),
             F::GSF_AIRPORTTILES => {
                 airports::airport_tiles_change_info(&*s.airports, file(), first, last, prop, buf)
@@ -238,7 +246,9 @@ fn activation(
             F::GSF_ROADSTOPS => {
                 stations::road_stop_change_info(&*s.stations, file(), first, last, prop, buf)
             }
-            F::GSF_BADGES => change_info_leaf(s.badge_change_info, first, last, prop, buf),
+            F::GSF_BADGES => {
+                crate::newgrf_act0_badges::badge_change_info(file(), first, last, prop, buf)
+            }
             _ => Ok(ChangeInfoResult::CIR_UNHANDLED),
         }
     }
@@ -247,7 +257,7 @@ fn activation(
 /// `FeatureChangeInfo`: Action 0x00.
 pub(crate) fn feature_change_info(
     s: &Services,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
     /* <00> <feature> <num-props> <num-info> <id> (<property <new-info>)...
      *
@@ -365,7 +375,7 @@ pub(crate) fn safe_change_info(
 /// `ReserveChangeInfo`: Action 0x00 (`GLS_RESERVE`).
 pub(crate) fn reserve_change_info(
     s: &Services,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
     let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
 
@@ -408,34 +418,111 @@ pub(crate) fn reserve_change_info(
     Ok(())
 }
 
-/// `GrfChangeInfoHandler<feature>::Reserve` for the fixtures that call it with their own
-/// reader: 1 after writing the result, or 0 where a read failed, which the member throws.
+/// `SkipBadgeList`: skip a list of badges.
+/// @param buf Buffer reader containing list of badges to skip.
+pub(crate) fn skip_badge_list(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+    let mut count = buf.read_word()?;
+    while count > 0 {
+        count -= 1;
+        buf.read_word()?;
+    }
+    Ok(())
+}
+
+/// `ReadBadgeList`: read a list of badges.
+/// @param buf Buffer reader containing list of badges to read.
+/// @param feature The feature of the badge list.
+/// @returns list of badges.
 ///
-/// # Safety
-/// `native` is a live reader the loader's reader table accepts, exclusively borrowed for the
-/// call, `result` writable, and `_cur_gps.grffile` live.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_grf_change_info_reserve(
-    s: &Services,
+/// `file` is `_cur_gps.grffile`. A read that fails part way leaves the badges already read
+/// marked as seen.
+pub(crate) fn read_badge_list(
+    file: GRFFileRef<'_>,
+    buf: &mut ByteReader,
+    feature: GrfSpecFeature,
+) -> Result<Vec<BadgeID>, OTTDByteReaderSignal> {
+    let mut count = buf.read_word()?;
+
+    let mut badges = Vec::with_capacity(usize::from(count));
+
+    while count > 0 {
+        count -= 1;
+        let local_index = buf.read_word()?;
+        if usize::from(local_index) >= file.badge_list_size() {
+            grf_msg!(
+                1,
+                "ReadBadgeList: Badge label {} out of range (max {}), skipping.",
+                local_index,
+                file.badge_list_size().wrapping_sub(1)
+            );
+            continue;
+        }
+
+        let index = file.badge_list(usize::from(local_index));
+
+        // Is badge already present?
+        if badges.contains(&index) {
+            continue;
+        }
+
+        badges.push(index);
+        crate::newgrf_badge::mark_badge_seen(file.shared(), index, feature);
+    }
+
+    Ok(badges)
+}
+
+/// `badges = ReadBadgeList(buf, feature)`, for the spec's native badge vector `badges`, which
+/// the assignment replaces only once the whole list is read.
+pub(crate) fn assign_badge_list(
+    file: GRFFileRef<'_>,
+    buf: &mut ByteReader,
+    feature: GrfSpecFeature,
+    badges: *mut BadgeList,
+) -> Result<(), OTTDByteReaderSignal> {
+    let ids = read_badge_list(file, buf, feature)?;
+    (file.shared().badge_list_assign)(badges, ids.as_ptr().cast(), ids.len());
+    Ok(())
+}
+
+/// The member a fixture calls: `GrfChangeInfoHandler<feature>::Reserve` or `Activation`, by
+/// `stage`, with its arguments.
+#[derive(Clone, Copy)]
+struct ChangeInfoCall {
     feature: GrfSpecFeature,
     first: u32,
     last: u32,
     prop: i32,
-    native: *mut NativeByteReader,
-    result: *mut ChangeInfoResult,
+    stage: GrfLoadingStage,
+}
+
+/// `GrfChangeInfoHandler<feature>::Reserve` or `Activation`, by `stage`, for the fixtures
+/// that call a handler with their own bytes: 1 after writing the result and the bytes left,
+/// or 0 where a read failed, which the member throws, with the bytes left written.
+///
+/// # Safety
+/// `len` bytes at `data` stay readable and unchanged for the call, `result` and `left` are
+/// writable, and `_cur_gps.grffile` is live.
+#[allow(unsafe_code, reason = "export")]
+unsafe fn change_info_export(
+    s: &Services,
+    call: ChangeInfoCall,
+    (data, len): (*const u8, usize),
+    (result, left): (*mut ChangeInfoResult, *mut usize),
 ) -> u8 {
-    // SAFETY: The caller's contract.
-    let mut buf = unsafe { ByteReaderRef::new(native, s.reads()) };
+    // SAFETY: The caller's contract for the bytes.
+    let mut buf = unsafe { ByteReader::new(data, len) };
     let cir = invoke_grf_change_info_handler(
         s,
-        feature,
-        first,
-        last,
-        prop,
+        call.feature,
+        call.first,
+        call.last,
+        call.prop,
         &mut buf,
-        GrfLoadingStage::GLS_RESERVE,
+        call.stage,
     );
+    // SAFETY: The caller's contract: `left` is writable.
+    unsafe { left.write(buf.remaining()) };
     match cir {
         Ok(cir) => {
             // SAFETY: The caller's contract: `result` is writable.
@@ -446,11 +533,44 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_reserve(
     }
 }
 
-/// `GrfChangeInfoHandler<feature>::Activation` for the fixtures that call it with their own
-/// reader.
+/// `GrfChangeInfoHandler<feature>::Reserve` over `len` bytes at `data`.
 ///
 /// # Safety
-/// As [`openttd_rust_grf_change_info_reserve`].
+/// As [`change_info_export`].
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_grf_change_info_reserve(
+    s: &Services,
+    feature: GrfSpecFeature,
+    first: u32,
+    last: u32,
+    prop: i32,
+    data: *const u8,
+    len: usize,
+    result: *mut ChangeInfoResult,
+    left: *mut usize,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    unsafe {
+        change_info_export(
+            s,
+            ChangeInfoCall {
+                feature,
+                first,
+                last,
+                prop,
+                stage: GrfLoadingStage::GLS_RESERVE,
+            },
+            (data, len),
+            (result, left),
+        )
+    }
+}
+
+/// `GrfChangeInfoHandler<feature>::Activation` over `len` bytes at `data`.
+///
+/// # Safety
+/// As [`change_info_export`].
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_grf_change_info_activation(
@@ -459,26 +579,128 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_activation(
     first: u32,
     last: u32,
     prop: i32,
-    native: *mut NativeByteReader,
+    data: *const u8,
+    len: usize,
     result: *mut ChangeInfoResult,
+    left: *mut usize,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    let mut buf = unsafe { ByteReaderRef::new(native, s.reads()) };
-    let cir = invoke_grf_change_info_handler(
-        s,
-        feature,
-        first,
-        last,
-        prop,
-        &mut buf,
-        GrfLoadingStage::GLS_ACTIVATION,
+    unsafe {
+        change_info_export(
+            s,
+            ChangeInfoCall {
+                feature,
+                first,
+                last,
+                prop,
+                stage: GrfLoadingStage::GLS_ACTIVATION,
+            },
+            (data, len),
+            (result, left),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_badge_list, skip_badge_list};
+    use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
+    use crate::newgrf_badge_type::BadgeID;
+    use crate::newgrf_bytereader::ByteReader;
+    use crate::services::Services as Shared;
+    use std::cell::RefCell;
+
+    /// One badge list: its bytes; the list read, or none where the read fails, and the bytes
+    /// it leaves; the badges marked; whether the skip succeeds, and the bytes it leaves.
+    type Case<'a> = (
+        &'a [u8],
+        Option<&'a [u32]>,
+        usize,
+        &'a [(u32, u8)],
+        bool,
+        usize,
     );
-    match cir {
-        Ok(cir) => {
-            // SAFETY: The caller's contract: `result` is writable.
-            unsafe { result.write(cir) };
-            1
+
+    thread_local! {
+        /// The badges `MarkBadgeSeen` marked, with their features.
+        static SEEN: RefCell<Vec<(u32, u8)>> = const { RefCell::new(Vec::new()) };
+    }
+    /// The file's badge list holds one badge, 42.
+    extern "C" fn badge_list_size(_: *const GRFFile) -> usize {
+        1
+    }
+    extern "C" fn badge_list(_: *const GRFFile, index: usize) -> u32 {
+        assert_eq!(index, 0);
+        42
+    }
+    extern "C" fn mark_badge_seen(index: u32, feature: u8) {
+        SEEN.with(|seen| seen.borrow_mut().push((index, feature)));
+    }
+
+    /// `ReadBadgeList` and `SkipBadgeList` over the five lists of the retired native reader
+    /// test: an empty sprite, no badges, a duplicate, a truncated second entry and an
+    /// out-of-range index. A read that fails part way leaves the badges it read marked, and
+    /// each case leaves the bytes the original leaves.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "readers over local arrays and the stand-in file"
+    )]
+    fn badge_lists_read_and_skip_as_the_original() {
+        let shared: &'static Shared = Box::leak(Box::new(Shared {
+            grf_file_badge_list: badge_list,
+            grf_file_badge_list_size: badge_list_size,
+            mark_badge_seen,
+            ..crate::test_tables::SHARED
+        }));
+        // SAFETY: The file is stand-in storage only the stubs above receive.
+        let file = unsafe { GRFFileRef::of(shared, std::ptr::dangling::<GRFFile>()) };
+        let feature = GrfSpecFeature::GSF_INDUSTRIES;
+        let industries = feature.to_underlying();
+        let cases: [Case<'_>; 5] = [
+            (&[], None, 0, &[], false, 0),
+            (&[0, 0], Some(&[]), 0, &[], true, 0),
+            (
+                &[2, 0, 0, 0, 0, 0],
+                Some(&[42]),
+                0,
+                &[(42, industries)],
+                true,
+                0,
+            ),
+            (&[2, 0, 0, 0, 0], None, 1, &[(42, industries)], false, 1),
+            (
+                &[2, 0, 0xFF, 0xFF, 0, 0],
+                Some(&[42]),
+                0,
+                &[(42, industries)],
+                true,
+                0,
+            ),
+        ];
+        crate::debug::tests::take();
+        for (data, list, left, seen, skips, skip_left) in cases {
+            SEEN.with(|seen| seen.borrow_mut().clear());
+            // SAFETY: `data` outlives the reader and is not written.
+            let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
+            let read = read_badge_list(file, &mut reader, feature).ok();
+            let read: Option<Vec<u32>> =
+                read.map(|ids| ids.into_iter().map(BadgeID::base).collect());
+            assert_eq!(read.as_deref(), list, "{data:?}");
+            assert_eq!(reader.remaining(), left, "{data:?}");
+            assert_eq!(SEEN.with(|seen| seen.borrow().clone()), seen, "{data:?}");
+            // SAFETY: As above.
+            let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
+            assert_eq!(skip_badge_list(&mut reader).is_ok(), skips, "{data:?}");
+            assert_eq!(reader.remaining(), skip_left, "{data:?}");
         }
-        Err(OTTDByteReaderSignal) => 0,
+        assert_eq!(
+            crate::debug::tests::take(),
+            [(
+                "GrfMsgI".to_owned(),
+                1,
+                b"ReadBadgeList: Badge label 65535 out of range (max 0), skipping.".to_vec()
+            )]
+        );
     }
 }

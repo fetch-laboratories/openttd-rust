@@ -35,6 +35,7 @@ impl BadgeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeFlags(u8);
+crate::strong_typedef_type::impl_base!(BadgeFlags, u8);
 
 impl BadgeFlags {
     /// Empty native bit set.

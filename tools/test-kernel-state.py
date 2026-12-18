@@ -47,9 +47,12 @@ def production_thread_locals(source: str) -> list[str]:
 class KernelStateTests(unittest.TestCase):
     def test_repository_globals_keep_process_scope(self) -> None:
         violations = []
-        for path in sorted((ROOT / "rust/openttd-kernels/src").rglob("*.rs")):
-            for name in production_thread_locals(path.read_text()):
-                violations.append(f"{path.relative_to(ROOT)}: {name}")
+        for src in sorted((ROOT / "rust").glob("*/src")):
+            if not src.is_dir():
+                continue
+            for path in sorted(src.rglob("*.rs")):
+                for name in production_thread_locals(path.read_text()):
+                    violations.append(f"{path.relative_to(ROOT)}: {name}")
         self.assertEqual(
             violations, [], "Production thread-local state: " + str(violations)
         )

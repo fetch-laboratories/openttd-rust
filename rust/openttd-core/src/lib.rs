@@ -5,26 +5,19 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file newgrf_bytereader.cpp NewGRF byte buffer reader implementation. */
+//! Pure, host-buildable `OpenTTD` core primitives shared across workspace crates.
+//!
+//! Contains zero `unsafe` code and no C++ FFI boundary, so both runtime game crates
+//! (`openttd-kernels` and future subsystem crates) and build-time tools (`openttd-strgen`)
+//! can share one canonical port of each primitive without duplicating code.
 
-#include "../stdafx.h"
-#include "../string_func.h"
-#include "newgrf_bytereader.h"
+#![forbid(unsafe_code)]
 
-#include "../safeguards.h"
-
-/**
- * Read a value of the given number of bytes.
- * @returns Value read from buffer.
- */
-uint32_t ByteReader::ReadVarSize(uint8_t size)
-{
-	switch (size) {
-		case 1: return this->ReadByte();
-		case 2: return this->ReadWord();
-		case 4: return this->ReadDWord();
-		default:
-			NOT_REACHED();
-			return 0;
-	}
-}
+pub mod base_bitset_type;
+pub mod bitmath_func;
+pub mod byte_strings;
+pub mod enum_type;
+pub mod integer;
+pub mod strings_type;
+pub mod strong_typedef_type;
+pub mod utf8;

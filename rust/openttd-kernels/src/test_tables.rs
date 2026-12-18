@@ -95,6 +95,48 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     unreachable!("unexpected 9-argument service call")
 }
 
+/// No-op stub for 0-argument callbacks.
+pub(crate) extern "C" fn noop0() {}
+
+/// No-op stub for 1-argument callbacks.
+pub(crate) extern "C" fn noop1<A>(_: A) {}
+
+/// No-op stub for 2-argument callbacks.
+pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
+
+/// No-op stub for 3-argument callbacks.
+pub(crate) extern "C" fn noop3<A, B, C>(_: A, _: B, _: C) {}
+
+/// Constant `false` stub for 0-argument predicate callbacks.
+pub(crate) extern "C" fn const_false0() -> bool {
+    false
+}
+
+/// Constant `false` stub for 1-argument predicate callbacks.
+pub(crate) extern "C" fn const_false1<A>(_: A) -> bool {
+    false
+}
+
+/// Constant `true` stub for 0-argument predicate callbacks.
+pub(crate) extern "C" fn const_true0() -> bool {
+    true
+}
+
+/// Constant `true` stub for 1-argument predicate callbacks.
+pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
+    true
+}
+
+/// Default-value stub for 0-argument callbacks.
+pub(crate) extern "C" fn const_default0<R: Default>() -> R {
+    R::default()
+}
+
+/// Default-value stub for 1-argument callbacks.
+pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
+    R::default()
+}
+
 /// `crate::road_cmd::RoadCommandServices` with every callback unreachable.
 pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
     crate::road_cmd::RoadCommandServices {
@@ -197,10 +239,12 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     road_stops: unreachable0,
     settings: ptr::null(),
     snow_line_support: crate::snow_line::Support {
+        create: unreachable0,
         destroy: unreachable1,
     },
     station_catchment: unreachable0,
     station_commands: unreachable0,
+    translation_tables: ptr::null(),
     type_availability: unreachable0,
     water_services: unreachable0,
     // Companies.
@@ -274,19 +318,47 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Vehicles.
     vehicle_next: unreachable1,
     // NewGRF files and callbacks.
-    add_string_for_mapping: unreachable2,
     allocate_sound: unreachable1,
+    badge_list_assign: unreachable3,
+    badge_set_flags: unreachable2,
     badge_set_grf_file: unreachable2,
     badge_set_local_id: unreachable2,
     badge_set_name: unreachable2,
     badge_set_sprite_group: unreachable3,
+    bridge_spec_ctrl_flags: unreachable1,
+    bridge_spec_get: unreachable1,
+    bridge_spec_material: unreachable1,
+    bridge_spec_set_avail_year: unreachable2,
+    bridge_spec_set_ctrl_flags: unreachable2,
+    bridge_spec_set_flags: unreachable2,
+    bridge_spec_set_max_length: unreachable2,
+    bridge_spec_set_min_length: unreachable2,
+    bridge_spec_set_pillar_flags: unreachable4,
+    bridge_spec_set_price: unreachable2,
+    bridge_spec_set_speed: unreachable2,
+    bridge_spec_sprite_table_empty: unreachable2,
+    bridge_spec_sprite_table_entry: unreachable3,
+    bridge_spec_sprite_table_piece_resize: unreachable3,
+    bridge_spec_sprite_table_resize: unreachable2,
+    bridge_spec_sprite_table_size: unreachable1,
+    bridge_spec_transport_name: unreachable2,
     copyable_badges: unreachable4,
+    currency_spec_code_clear: unreachable1,
+    currency_spec_set_name: unreachable2,
+    currency_spec_set_prefix: unreachable3,
+    currency_spec_set_rate: unreachable2,
+    currency_spec_set_separator: unreachable3,
+    currency_spec_set_suffix: unreachable3,
+    currency_spec_set_symbol_pos: unreachable2,
+    currency_spec_set_to_euro: unreachable2,
     error_unknown_callback_result: unreachable3,
     get_badge: unreachable1,
     get_badge_variable_result: unreachable4,
     get_company_info: unreachable2,
     get_error_message_from_location_callback_result: unreachable6,
+    get_language: unreachable1,
     get_num_sounds: unreachable0,
+    get_or_create_badge: unreachable2,
     get_sound: unreachable1,
     grf_boolean_callback: unreachable3,
     grf_cargo_map: unreachable2,
@@ -304,6 +376,9 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_airtspec_size: unreachable1,
     grf_file_at_or_null: unreachable1,
     grf_file_badge_list: unreachable2,
+    grf_file_badge_list_clear: unreachable1,
+    grf_file_badge_list_push_back: unreachable2,
+    grf_file_badge_list_reserve: unreachable2,
     grf_file_badge_list_size: unreachable1,
     grf_file_badge_map_find: unreachable3,
     grf_file_cargo_list: unreachable1,
@@ -319,9 +394,14 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_housespec_shrink_to_fit: unreachable1,
     grf_file_housespec_size: unreachable1,
     grf_file_id: unreachable1,
+    grf_file_language_map_case_map_push_back: unreachable4,
+    grf_file_language_map_gender_map_push_back: unreachable4,
+    grf_file_language_map_set_plural_form: unreachable3,
     grf_file_name: unreachable1,
     grf_file_num_sounds: unreachable1,
     grf_file_objectspec_get: unreachable2,
+    grf_file_objectspec_make_unique: unreachable2,
+    grf_file_objectspec_resize: unreachable2,
     grf_file_objectspec_size: unreachable1,
     grf_file_param_resize: unreachable2,
     grf_file_param_size: unreachable1,
@@ -333,6 +413,9 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_roadstops_size: unreachable1,
     grf_file_roadtype_list: unreachable1,
     grf_file_roadtype_map: unreachable1,
+    grf_file_set_badge_map: unreachable3,
+    grf_file_set_canal_local_properties_callback_mask: unreachable3,
+    grf_file_set_canal_local_properties_flags: unreachable3,
     grf_file_set_cargo_list: unreachable3,
     grf_file_set_cargo_list_is_fallback: unreachable2,
     grf_file_set_cargo_map: unreachable3,
@@ -340,6 +423,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_set_grfid: unreachable2,
     grf_file_set_num_sounds: unreachable2,
     grf_file_set_param: unreachable3,
+    grf_file_set_price_base_multipliers: unreachable3,
     grf_file_set_sound_offset: unreachable2,
     grf_file_set_traininfo_vehicle_pitch: unreachable2,
     grf_file_set_traininfo_vehicle_width: unreachable2,
@@ -355,7 +439,13 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_version: unreachable1,
     grf_parameter: unreachable2,
     grf_price_shift: unreachable2,
+    house_spec_building_name: unreachable1,
+    language_metadata_get_case_index: unreachable3,
+    language_metadata_get_gender_index: unreachable3,
+    mark_badge_seen: unreachable2,
     nearby_tile_information: unreachable2,
+    object_spec_set_callback_mask: unreachable2,
+    object_spec_set_class_index: unreachable2,
     sound_entry_assign: unreachable3,
     sound_entry_set_file: unreachable3,
     sound_entry_set_file_offset: unreachable3,
@@ -539,11 +629,7 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
 /// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
 /// test that reaches `Execute` may write the desync log line, which reads the name.
 pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
-    const NAME: &[u8] = b"CmdFixture";
-    crate::services::ByteSpan {
-        data: NAME.as_ptr(),
-        size: NAME.len(),
-    }
+    crate::services::ByteSpan::of(b"CmdFixture")
 }
 
 /// `crate::company::FinanceServices` with every callback unreachable.
@@ -1688,7 +1774,6 @@ pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Servic
     fence_wanted: unreachable2,
     tile_completed: unreachable2,
     harvest: unreachable1,
-    text: ptr::null(),
     set_dirty: unreachable1,
     destroy: unreachable1,
     create: unreachable2,

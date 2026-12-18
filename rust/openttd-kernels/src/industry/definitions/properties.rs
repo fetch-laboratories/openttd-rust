@@ -15,7 +15,7 @@ use crate::industrytype::{
     get_industry_tile_spec,
 };
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
 use crate::table::strings::{
@@ -43,7 +43,7 @@ fn file_tile(file: *const GRFFile, id: u32) -> *mut IndustryTileSpec {
 /// Ignore an industry tile property.
 fn ignore_industry_tile_property(
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         0x09 | 0x0D | 0x0E | 0x10..=0x12 => {
@@ -63,7 +63,7 @@ fn ignore_industry_tile_property(
 /// Ignore an industry property.
 fn ignore_industry_property(
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         0x09 | 0x0B | 0x0F | 0x12..=0x14 | 0x17..=0x19 | 0x21 | 0x22 => {
@@ -115,7 +115,7 @@ fn ignore_industry_property(
             buf.skip(usize::from(num_inputs) * usize::from(num_outputs) * 2)?;
         }
         // Badge list
-        0x29 => buf.skip_badge_list()?,
+        0x29 => crate::newgrf_act0::skip_badge_list(buf)?,
         _ => return Ok(ChangeInfoResult::CIR_UNKNOWN),
     }
     Ok(ChangeInfoResult::CIR_SUCCESS)
@@ -147,7 +147,7 @@ unsafe fn read_industry_layouts(
     id: u32,
     indsp: *mut IndustrySpec,
     grffile: GRFFileRef<'_>,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     s: &Services,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
@@ -283,7 +283,7 @@ pub(crate) unsafe fn industrytiles_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     if last > u32::from(IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.base()) {
@@ -444,7 +444,11 @@ pub(crate) unsafe fn industrytiles_change_info(
             }
             // Badge list
             0x14 => {
-                let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRYTILES)?;
+                let ids = crate::newgrf_act0::read_badge_list(
+                    grffile,
+                    buf,
+                    GrfSpecFeature::GSF_INDUSTRYTILES,
+                )?;
                 unsafe {
                     (*tsp).badges = NativeVec::from_vec(
                         ids.into_iter()
@@ -473,7 +477,7 @@ pub(crate) unsafe fn industries_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     if last > u32::from(IndustryType::NUM_INDUSTRYTYPES_PER_GRF.base()) {
@@ -574,21 +578,24 @@ pub(crate) unsafe fn industries_change_info(
             },
             // Industry closure message
             0x0C => unsafe {
-                (shared.add_string_for_mapping)(
+                crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
                     GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).closure_text).cast(),
                 );
             },
             // Production increase message
             0x0D => unsafe {
-                (shared.add_string_for_mapping)(
+                crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
                     GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).production_up_text).cast(),
                 );
             },
             // Production decrease message
             0x0E => unsafe {
-                (shared.add_string_for_mapping)(
+                crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
                     GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).production_down_text).cast(),
                 );
@@ -669,7 +676,8 @@ pub(crate) unsafe fn industries_change_info(
             },
             // New industry text ID
             0x1B => unsafe {
-                (shared.add_string_for_mapping)(
+                crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
                     GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).new_industry_text).cast(),
                 );
@@ -685,7 +693,8 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Industry name
             0x1F => unsafe {
-                (shared.add_string_for_mapping)(
+                crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
                     GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).name).cast(),
                 );
@@ -716,7 +725,8 @@ pub(crate) unsafe fn industries_change_info(
                     unsafe { (*indsp).station_name = STR_NULL.base() };
                 } else {
                     unsafe {
-                        (shared.add_string_for_mapping)(
+                        crate::newgrf_stringmapping::add_string_for_mapping(
+                            grffile,
                             GRFStringID::from_base(u32::from(str)),
                             (&raw mut (*indsp).station_name).cast(),
                         );
@@ -809,7 +819,11 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Badge list
             0x29 => {
-                let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRIES)?;
+                let ids = crate::newgrf_act0::read_badge_list(
+                    grffile,
+                    buf,
+                    GrfSpecFeature::GSF_INDUSTRIES,
+                )?;
                 unsafe {
                     (*indsp).badges = NativeVec::from_vec(
                         ids.into_iter()
