@@ -376,6 +376,18 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
+  "site": "rust/openttd-kernels/src/aircraft/tests.rs | fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice | expect unsafe_code",
+  "operation": "aircraft::tests::aircraft_handle_dest_too_far_raises_the_original_event_and_advice",
+  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
+  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
+  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
+  "retirement_condition": "When the cores' state is owned values the tests build directly."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
   "site": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_control | expect unsafe_code",
   "operation": "company::openttd_rust_company_control",
   "source_contract": "`company.rs`'s contract: the export is called by native code under the game-state mutex with the arguments its declaration names.",
@@ -394,6 +406,18 @@
   "reason": "`#[unsafe(no_mangle)]` export of `openttd_rust_company_startup` for the native facades and frames that stay C++ (#1194's PR 3 plan, Decisions 1, 5, 7 and 8).",
   "retiring_owner": "The native callers' owners: the console and `openttd.cpp` (phase 4), the GUIs and `tcp_content.cpp` (phase 5), `ai_sl.cpp` and `game_sl.cpp` (#1201's third PR), the VM frames (phase 6)",
   "retirement_condition": "When the export's last native caller is Rust."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/company/tests.rs | mod startup_tests > fn ai_startup_creates_the_events_after_the_start | expect unsafe_code",
+  "operation": "company::tests::ai_startup_creates_the_events_after_the_start",
+  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
+  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
+  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
+  "retirement_condition": "When the cores' state is owned values the tests build directly."
  },
  {
   "kind": "suppression",
@@ -748,10 +772,10 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/script_host.rs | fn inspect_log_data | expect unsafe_code",
-  "operation": "script_host::inspect_log_data",
+  "site": "rust/openttd-kernels/src/script_host.rs | fn log_data_snapshot | expect unsafe_code",
+  "operation": "script_host::log_data_snapshot",
   "source_contract": "`script_host.rs`'s contract: the active instance's host is live and its owner reached by no other borrow during the entry.",
-  "reason": "`inspect_log_data` reads or edits the active instance's host owner: the last error and the log lines (#1194's PR 3 plan, Decisions 7 and 8).",
+  "reason": "`log_data_snapshot` reads or edits the active instance's host owner: the last error and the log lines (#1194's PR 3 plan, Decisions 7 and 8).",
   "retiring_owner": "Phase 6 (G6), with the instance shells",
   "retirement_condition": "When the hosts are owned values of Rust instances."
  },
@@ -880,6 +904,30 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
+  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn companies | expect unsafe_code",
+  "operation": "script_instance::companies",
+  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
+  "reason": "`companies` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
+  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
+  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn world | expect unsafe_code",
+  "operation": "script_instance::world",
+  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
+  "reason": "`world` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
+  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
+  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn companies | expect unsafe_code",
   "operation": "script_instance::companies",
   "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
@@ -996,18 +1044,6 @@
   "to": "rust/openttd-kernels/src/script_host.rs | fn insert_event | allow unsafe_code"
  },
  {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn world | expect unsafe_code",
-  "operation": "script_instance::world",
-  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
-  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
-  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
-  "retirement_condition": "When the cores' state is owned values the tests build directly."
- },
- {
   "kind": "growth",
   "counter": "callback_slots",
   "added": {
@@ -1018,7 +1054,6 @@
    "rust/expanded.rs | script_instance::Services.ai_initialize": 1,
    "rust/expanded.rs | script_instance::Services.ai_new": 1,
    "rust/expanded.rs | script_instance::Services.collect_garbage": 1,
-   "rust/expanded.rs | script_instance::Services.companies": 1,
    "rust/expanded.rs | script_instance::Services.company_pool_size": 1,
    "rust/expanded.rs | script_instance::Services.decrease_ops": 1,
    "rust/expanded.rs | script_instance::Services.game_initialize": 1,
@@ -1029,7 +1064,6 @@
    "rust/expanded.rs | script_instance::Services.save": 1,
    "rust/expanded.rs | script_instance::Services.save_empty": 1,
    "rust/expanded.rs | script_instance::Services.scanner": 1,
-   "rust/expanded.rs | script_instance::Services.world": 1,
    "rust/expanded.rs | script_scanner::Services.ai_scanner_info_new": 1,
    "rust/expanded.rs | script_scanner::Services.ai_scanner_library_new": 1,
    "rust/expanded.rs | script_scanner::Services.game_scanner_info_new": 1,
@@ -1039,8 +1073,8 @@
    "rust/expanded.rs | script_scanner::Services.tar_scan": 1,
    "rust/expanded.rs | session::Services.script_unwind": 1
   },
-  "reason": "#1194's PR 3 plan (Decisions 2, 3, 4 and 6), in four groups. Table accessors: script_instance::Services.companies, .scanner and .world bind GetRustCompanyServices, GetRustScriptScannerServices and GetRustWorldServices directly, the table routes the shared-accessor and rebinding gates accept (a session slot bound to GetRustSessionServices, or a route through the command post's session table, fails those gates or makes the standalone aircraft probe define a session table); the session and world generation tables each gain the exception slot accessor script_unwind. VM operations: ai_initialize, ai_new, collect_garbage, decrease_ops, game_initialize, game_loop, game_new, instance_delete, load_on_stack, save and save_empty are the original's own statements over the Squirrel VM and the save stream, each taking the native instance and info shells Rust resolves from its records; the scanner leaves construct and rescan the four scanner shells and run TarScanner::DoScan; the three event leaves create, reference and release the native events that replace the AI/Game delivery slots. Pool read: company_pool_size is Company::GetPoolSize(), the company pool's first_unused, for Company::Get's assertion. The PR deletes the slots ai_script, game_script, kill_ai, script_exists, script_sleeping, script_loop, script_start, ai_can_start_new, ai_stop, ai_broadcast, ai_new, game_new and string_to_error.",
-  "existing_alternatives": "None for the VM operations, scanner shells and native event classes, which have no Rust port. For the accessors, a second binding of the session table is rejected by the shared-accessor and rebinding gates. The chain through the scanner's shared table and the command post works in the game, but needs each standalone probe to build a session table from session_ffi.h, whose game headers conflict with the aircraft probe's stand-ins. The company pool has no Rust owner yet, so its pool size has no other binding.",
+  "reason": "#1194's PR 3 plan (Decisions 2, 3, 4 and 6), in four groups. Table accessors: script_instance::Services.scanner binds the existing GetRustScriptScannerServices table, whose shared table's command post already leads to the company table (through the command table) and to the world generation table (through the session table), so the instance table adds no other accessor; the session and world generation tables each gain the exception slot accessor script_unwind. VM operations: ai_initialize, ai_new, collect_garbage, decrease_ops, game_initialize, game_loop, game_new, instance_delete, load_on_stack, save and save_empty are the original's own statements over the Squirrel VM and the save stream, each taking the native instance and info shells Rust resolves from its records; the scanner leaves construct and rescan the four scanner shells and run TarScanner::DoScan; the three event leaves create, reference and release the native events that replace the AI/Game delivery slots. Pool read: company_pool_size is Company::GetPoolSize(), the company pool's first_unused, for Company::Get's assertion. The PR deletes the slots ai_script, game_script, kill_ai, script_exists, script_sleeping, script_loop, script_start, ai_can_start_new, ai_stop, ai_broadcast, ai_new, game_new and string_to_error.",
+  "existing_alternatives": "None for the VM operations, scanner shells and native event classes, which have no Rust port. The company and world tables are reached through the existing scanner, shared, command-post, command and session routes. The company pool has no Rust owner yet, so its pool size has no other binding.",
   "retiring_owner": "Phase 6 (G6) for the VM operations, scanner shells and events; #1201's third PR for save_empty; phase 4 for tar_scan; the company pool's owner (#907) for company_pool_size; the accessors with the last slot they serve",
   "retirement_condition": "Each slot goes when its original operation is Rust's; company_pool_size when the company pool is Rust-owned."
  },
@@ -1121,7 +1155,7 @@
    "tools/migration/aircraft-range.cpp": 5,
    "tools/simulation/session-console.cpp": 20
   },
-  "reason": "The aircraft range probe binds the new event leaves, and an instance table whose company table is a network client (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
+  "reason": "The aircraft range probe binds the new event leaves, and a network-client company table that the instance table reaches through the scanner, shared, command-post and command tables (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
   "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
   "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
   "retirement_condition": "When the probes retire."
