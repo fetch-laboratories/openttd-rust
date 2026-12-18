@@ -1993,9 +1993,10 @@ def compat_checks(lines: list[str]) -> None:
     }
     zero = "0" * 32
     expected = {
-        # GRF ID: (flags has Compatible, original checksum set, status)
-        "43533134": (False, False, None),
-        "434E3134": (True, True, None),
+        # GRF ID: (flags has Compatible, original checksum set, status): the two found
+        # files are activated (GCS_ACTIVATED), the two rejected not found (GCS_NOT_FOUND).
+        "43533134": (False, False, "4"),
+        "434E3134": (True, True, "4"),
         "434D3134": (False, False, "2"),
         "43473134": (False, False, "2"),
     }
@@ -2007,7 +2008,7 @@ def compat_checks(lines: list[str]) -> None:
         if (
             bool(flags & 0x08) != compatible
             or (parts[7] != zero) != original
-            or (status is not None and parts[10] != status)
+            or parts[10] != status
         ):
             raise RuntimeError(
                 "file-loaded GRF reload config differs: " + " ".join(parts)

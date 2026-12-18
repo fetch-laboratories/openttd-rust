@@ -445,7 +445,11 @@ fn clone_shares_texts_and_copies_the_rest() {
     assert_eq!(text_of(&copy.name), Some(b"renamed".to_vec()));
 }
 
-/// A wrapper's selected text, copied out of the shared list.
+/// A wrapper's selected text, copied out of the shared list before anything adds to it.
+#[expect(unsafe_code, reason = "the selected text's raw span, read at once")]
 fn text_of(text: &GRFTextWrapper) -> Option<Vec<u8>> {
-    crate::newgrf_text::with_grf_string_from_grf_text_wrapper(text, |text| text.map(<[u8]>::to_vec))
+    // SAFETY: The span names the list's live text, and nothing adds to the list before the
+    // copy.
+    crate::newgrf_text::get_grf_string_from_grf_text_wrapper(text)
+        .map(|span| unsafe { span.bytes() }.to_vec())
 }

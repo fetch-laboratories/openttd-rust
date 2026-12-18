@@ -240,24 +240,21 @@ pub(crate) fn get_grf_string_from_grf_text_list(list: &GRFTextList) -> Option<&[
         .map(|index| list[index].text.as_slice())
 }
 
-/// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list,
-/// read by `read`. Another holder of the shared list may add to it later, so the text is
-/// borrowed only for `read`, which adds no text.
+/// `GetGRFStringFromGRFText(const GRFTextWrapper &)`: as the list's, or none without a list.
+/// Any holder of the shared list can add to it, so the text is a raw span, as the original's
+/// `const char *`: live until a text is next added to the list, which its reader ensures.
 #[expect(
     unsafe_code,
     reason = "a wrapper's live shared list (the module's contract)"
 )]
-pub(crate) fn with_grf_string_from_grf_text_wrapper<R>(
-    text: &GRFTextWrapper,
-    read: impl FnOnce(Option<&[u8]>) -> R,
-) -> R {
+pub(crate) fn get_grf_string_from_grf_text_wrapper(text: &GRFTextWrapper) -> Option<ByteSpan> {
     let list = text.list();
     if list.is_null() {
-        return read(None);
+        return None;
     }
-    // SAFETY: The module's contract: the list is live while the wrapper holds it, and `read`
-    // adds no text to it.
-    read(get_grf_string_from_grf_text_list(unsafe { &*list }))
+    // SAFETY: The module's contract: the list is live while the wrapper holds it; the borrow
+    // ends with the statement, and only the raw span leaves it.
+    get_grf_string_from_grf_text_list(unsafe { &*list }).map(ByteSpan::of)
 }
 
 /// A found text as a span, or a null span for none, which an empty text never is.
@@ -637,7 +634,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_get(
     text: *const GRFTextWrapper,
 ) -> ByteSpan {
     // SAFETY: This function's contract.
-    with_grf_string_from_grf_text_wrapper(unsafe { &*text }, text_span)
+    get_grf_string_from_grf_text_wrapper(unsafe { &*text }).unwrap_or(ByteSpan::EMPTY)
 }
 
 /// `AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)`: add a text with no

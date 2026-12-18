@@ -495,9 +495,8 @@ impl Services {
     pub(crate) fn update_newgrf_scan_status(&self, num: u32, config: *const GRFConfig) {
         // SAFETY: The module's contract: the config is live, and the leaf copies the name
         // before it changes anything.
-        unsafe { &*config }.with_name(|name| {
-            (self.update_newgrf_scan_status)(num, name.as_ptr(), name.len());
-        });
+        let name = unsafe { &*config }.get_name();
+        (self.update_newgrf_scan_status)(num, name.data, name.size);
     }
 
     /// `VideoDriver::GetInstance()->GameLoopPause()`.
@@ -595,7 +594,7 @@ impl Services {
 )]
 fn set_data_to_name(error: *mut GRFError, config: *const GRFConfig) {
     // SAFETY: The module's contract: the name is copied before the error's data is written.
-    let name = unsafe { &*config }.with_name(<[u8]>::to_vec);
+    let name = unsafe { (*config).get_name().bytes() }.to_vec();
     // SAFETY: As above.
     unsafe { (*error).data = NativeVec::from_vec(name) };
 }

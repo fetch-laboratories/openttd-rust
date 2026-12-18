@@ -356,8 +356,9 @@ fn change_grf_param_type(len: usize, buf: &mut ByteReader) -> Handled {
 /// parameter.
 #[expect(unsafe_code, reason = "the current parameter (the module's contract)")]
 fn change_grf_param_limits(len: usize, buf: &mut ByteReader) -> Handled {
+    let parameter = cur_parameter();
     // SAFETY: The module's contract; each access ends with its statement.
-    if unsafe { (*cur_parameter()).r#type } != GRFParameterType::PTYPE_UINT_ENUM {
+    if unsafe { (*parameter).r#type } != GRFParameterType::PTYPE_UINT_ENUM {
         grf_msg!(
             2,
             "StaticGRFInfo: 'INFO'->'PARA'->'LIMI' is only valid for parameters with type uint/enum, ignoring this field"
@@ -374,7 +375,6 @@ fn change_grf_param_limits(len: usize, buf: &mut ByteReader) -> Handled {
         let min_value = buf.read_dword()?;
         let max_value = buf.read_dword()?;
         if min_value <= max_value {
-            let parameter = cur_parameter();
             // SAFETY: The module's contract; each access ends with its statement.
             unsafe {
                 (*parameter).min_value = min_value;
