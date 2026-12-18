@@ -37,6 +37,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 crate::abi::shared_records! {
     fn abi_record;
     /// `Game`'s statics.
+    #[derive(Debug)]
     "OpenTTDGameCore" ["script_core"] => pub struct GameCore {
         /// Tick counter for the Game code.
         pub frame_counter: u32,

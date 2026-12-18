@@ -1061,7 +1061,10 @@ pub(crate) fn do_startup_new_company(
 /// `DoStartupNewCompany`, for the native function, which rethrows what `AI::StartNew`
 /// raised into `unwind`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
+#[expect(
+    unsafe_code,
+    reason = "the native export and its conversion of the native arguments"
+)]
 pub extern "C" fn openttd_rust_company_startup(
     s: &Services,
     unwind: *mut ScriptUnwind,
@@ -1675,7 +1678,10 @@ pub(crate) fn cmd_company_ctrl(
 /// `CmdCompanyCtrl`, for the native facade, which rethrows what `AI::StartNew` raised into
 /// `unwind`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
+#[expect(
+    unsafe_code,
+    reason = "the native export and its conversion of the native arguments"
+)]
 pub extern "C" fn openttd_rust_company_control(
     s: &Services,
     ownership: &crate::tile_owner::Context,

@@ -305,18 +305,28 @@ pub(crate) fn set_last_error(last_error: ScriptErrorType) {
     unsafe { (*get_storage()).last_error = last_error };
 }
 
-/// `ScriptObject::GetLogData` of the active instance, edited by `edit`, then published:
-/// the root company and what `edit` returned. The borrow ends before the return.
+/// `ScriptLog::Log`'s update of `ScriptObject::GetLogData` of the active instance: drop the
+/// first line when the log holds `max_lines`, append `line`, and publish the lines; returns
+/// the instance's root company.
 #[expect(unsafe_code, reason = "the active instance's host owner")]
-pub(crate) fn with_log_data<R>(
-    edit: impl FnOnce(&mut Vec<crate::script_log::LogLine>) -> R,
-) -> (CompanyID, R) {
+pub(crate) fn append_log_line(line: crate::script_log::LogLine, max_lines: usize) -> CompanyID {
     // SAFETY: the module's active-instance contract; the borrow ends with this entry.
     let o = unsafe { get_storage_owner() };
-    let result = edit(&mut o.log_data);
+    if o.log_data.len() >= max_lines {
+        o.log_data.remove(0);
+    }
+    o.log_data.push(line);
     o.host.log_data = o.log_data.as_mut_ptr();
     o.host.log_data_size = o.log_data.len();
-    (o.host.root_company, result)
+    o.host.root_company
+}
+
+/// The active instance's log lines, read by `read`; for tests.
+#[cfg(test)]
+#[expect(unsafe_code, reason = "the active instance's host owner")]
+pub(crate) fn inspect_log_data<R>(read: impl FnOnce(&[crate::script_log::LogLine]) -> R) -> R {
+    // SAFETY: the module's active-instance contract; the borrow ends with this entry.
+    read(&unsafe { get_storage_owner() }.log_data)
 }
 
 /// The first member destruction of `ScriptStorage::~ScriptStorage`: `log_data`, declared after

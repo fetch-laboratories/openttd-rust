@@ -39,6 +39,7 @@ impl ScriptLogType {
 crate::abi::shared_records! {
     fn abi_record;
     /// Internal representation of the log-data inside the script (`ScriptLogTypes::LogLine`).
+    #[derive(Debug)]
     "OpenTTDScriptLogLine" ["script"] => pub struct LogLine {
         /// The text
         pub text: NativeVec<u8> => "RustVector<uint8_t>",
@@ -52,35 +53,36 @@ crate::abi::shared_records! {
 /// The most lines a log keeps.
 const MAX_LINES: usize = 400;
 
-/// `ScriptLog::Log`: log a message of `level` for the active instance.
-pub(crate) fn log(level: ScriptLogType, message: &[u8]) {
-    let (root_company, text) = crate::script_host::with_log_data(|log_data| {
-        /* Limit the log to 400 lines. */
-        if log_data.len() >= MAX_LINES {
-            log_data.remove(0);
-        }
-
-        /* Cut string after first \n */
-        let text = message
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(message, |end| &message[..end]);
-        log_data.push(LogLine {
-            text: NativeVec::from_vec(text.to_vec()),
-            r#type: level,
-            width: 0,
-        });
-        text
-    });
-
-    let logc = match level {
+/// `ScriptLog::Log`'s letter of `level` in the debug line.
+fn letter(level: ScriptLogType) -> u8 {
+    match level {
         ScriptLogType::LOG_SQ_ERROR => b'S',
         ScriptLogType::LOG_ERROR => b'E',
         ScriptLogType::LOG_SQ_INFO => b'P',
         ScriptLogType::LOG_WARNING => b'W',
         ScriptLogType::LOG_INFO => b'I',
         _ => b'?',
-    };
+    }
+}
+
+/// `ScriptLog::Log`: log a message of `level` for the active instance.
+pub(crate) fn log(level: ScriptLogType, message: &[u8]) {
+    /* Cut string after first \n */
+    let text = message
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(message, |end| &message[..end]);
+    /* Limit the log to 400 lines. */
+    let root_company = crate::script_host::append_log_line(
+        LogLine {
+            text: NativeVec::from_vec(text.to_vec()),
+            r#type: level,
+            width: 0,
+        },
+        MAX_LINES,
+    );
+
+    let logc = letter(level);
 
     /* Also still print to debug window */
     debug!(

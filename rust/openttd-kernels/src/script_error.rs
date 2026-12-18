@@ -46,9 +46,9 @@ impl ScriptErrorType {
 struct Maps {
     /// `error_map`: the mapping between error (internal `OpenTTD`) `StringID` to the script
     /// error type.
-    error_map: BTreeMap<u32, ScriptErrorType>,
+    error_map: BTreeMap<StringID, ScriptErrorType>,
     /// `error_map_string`: the mapping between error type and textual representation.
-    error_map_string: BTreeMap<u32, ByteSpan>,
+    error_map_string: BTreeMap<ScriptErrorType, ByteSpan>,
 }
 
 /// The maps; the module's contract.
@@ -76,8 +76,8 @@ pub(crate) fn string_to_error(internal_string_id: StringID) -> ScriptErrorType {
         return ScriptErrorType::ERR_NEWGRF_SUPPLIED_ERROR; // NewGRF strings.
     }
     // `TEXT_TAB_SPECIAL` falls through to `TEXT_TAB_TOWN`'s test.
-    if (tab == StringTab::TEXT_TAB_SPECIAL && index.base() >= 0xE4) // Player name
-        || (tab == StringTab::TEXT_TAB_TOWN && index.base() >= 0xC0)
+    if (tab == StringTab::TEXT_TAB_SPECIAL && index >= 0xE4) // Player name
+        || (tab == StringTab::TEXT_TAB_TOWN && index >= 0xC0)
     // Town name
     {
         /* These strings are 'random' and have no meaning.
@@ -88,7 +88,7 @@ pub(crate) fn string_to_error(internal_string_id: StringID) -> ScriptErrorType {
     // SAFETY: The module's contract; the borrow ends with the lookup.
     unsafe { maps() }
         .error_map
-        .get(&internal_string_id.base())
+        .get(&internal_string_id)
         .copied()
         .unwrap_or(ScriptErrorType::ERR_UNKNOWN)
 }
@@ -104,7 +104,7 @@ pub extern "C" fn openttd_rust_script_error_register_map(
     // SAFETY: The module's contract; the borrow ends with the insertion.
     unsafe { maps() }
         .error_map
-        .insert(internal_string_id.base(), ai_error_msg);
+        .insert(internal_string_id, ai_error_msg);
 }
 
 /// `ScriptError::RegisterErrorMapString`: map an error type to its textual representation,
@@ -118,7 +118,7 @@ pub extern "C" fn openttd_rust_script_error_register_map_string(
     // SAFETY: The module's contract; the borrow ends with the insertion.
     unsafe { maps() }
         .error_map_string
-        .insert(ai_error_msg.base(), message);
+        .insert(ai_error_msg, message);
 }
 
 /// `ScriptError::GetLastErrorString`'s lookup: the textual representation of the last error.
@@ -129,7 +129,7 @@ pub extern "C" fn openttd_rust_script_error_last_string() -> ByteSpan {
     // SAFETY: The module's contract; the borrow ends with the lookup.
     let found = unsafe { maps() }
         .error_map_string
-        .get(&error.base())
+        .get(&error)
         .copied();
     native_assert!(found.is_some());
     found.unwrap_or(ByteSpan::EMPTY)

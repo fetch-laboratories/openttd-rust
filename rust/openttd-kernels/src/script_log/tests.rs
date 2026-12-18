@@ -6,7 +6,7 @@ use crate::company_type::CompanyID;
 
 /// The active instance's lines as text.
 fn lines() -> Vec<Vec<u8>> {
-    crate::script_host::with_log_data(|l| l.iter().map(|line| line.text.to_vec()).collect()).1
+    crate::script_host::inspect_log_data(|l| l.iter().map(|line| line.text.to_vec()).collect())
 }
 
 /// Test 2: line 401 removes line 1; a text is cut at its first `\n` and kept whole without
@@ -30,7 +30,7 @@ fn log_keeps_400_lines_cuts_at_newline_and_prints_the_letter() {
         assert_eq!(text[399], b"kept");
         log(ScriptLogType::LOG_SQ_ERROR, b"whole");
         assert_eq!(lines()[399], b"whole");
-        crate::script_host::with_log_data(|l| {
+        crate::script_host::inspect_log_data(|l| {
             assert_eq!(l[399].r#type, ScriptLogType::LOG_SQ_ERROR);
             assert_eq!(l[399].width, 0);
         });
@@ -48,4 +48,12 @@ fn log_keeps_400_lines_cuts_at_newline_and_prints_the_letter() {
             (0, format!("[{root}] [S] whole")),
         ]
     );
+}
+
+/// The debug line's letter of each of the five levels, and of an unknown one; the recording
+/// debug table prints only levels 0 and 1, so the letters of the others are read here.
+#[test]
+fn each_level_has_the_original_letter() {
+    let letters: Vec<u8> = (0..6).map(|l| letter(ScriptLogType(l))).collect();
+    assert_eq!(letters, b"SEPWI?");
 }

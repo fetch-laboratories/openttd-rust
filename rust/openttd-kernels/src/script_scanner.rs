@@ -55,11 +55,13 @@ crate::abi::shared_records! {
 }
 
 /// Opaque native `ScriptScanner`, the shell of a [`Registry`].
+#[derive(Debug)]
 pub struct ScriptScanner {
     _private: [u8; 0],
 }
 
 /// The native leaves the registry and the AI and Game cores call.
+#[derive(Debug)]
 #[repr(C)]
 pub struct Services {
     /// The shared table. Only [`Services::shared`] dereferences it.

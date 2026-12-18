@@ -40,6 +40,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 crate::abi::shared_records! {
     fn abi_record;
     /// One company's running AI: the original's `Company::ai_instance` and `Company::ai_info`.
+    #[derive(Debug)]
     "OpenTTDAICompany" ["script_core"] => pub struct AiCompany {
         /// The host of the AI's instance, or null.
         pub instance: *mut Host,
@@ -47,6 +48,7 @@ crate::abi::shared_records! {
         pub info: *mut Info,
     }
     /// `AI`'s statics, and each company's running AI by company index.
+    #[derive(Debug)]
     "OpenTTDAICore" ["script_core"] => pub struct AiCore {
         /// Tick counter for the AI code.
         pub frame_counter: u32,

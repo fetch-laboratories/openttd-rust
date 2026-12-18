@@ -35,6 +35,7 @@ use crate::script_info::Info;
 use crate::services_assert::native_assert;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
+#[derive(Debug)]
 pub struct ScriptUnwind {
     _private: [u8; 0],
 }
@@ -42,6 +43,14 @@ pub struct ScriptUnwind {
 /// A VM frame raised; its exception is in the caller's [`ScriptUnwind`] slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Raised;
+
+impl std::fmt::Display for Raised {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a script frame raised; its exception is in the caller's slot")
+    }
+}
+
+impl std::error::Error for Raised {}
 
 /// The result of a body that reaches a VM frame.
 pub(crate) type Unwound<T = ()> = Result<T, Raised>;
@@ -52,6 +61,7 @@ pub(crate) fn completed(success: bool) -> Unwound {
 }
 
 /// The native frames of the instances.
+#[derive(Debug)]
 #[repr(C)]
 pub struct Services {
     /// The company table, resolved at the call.
@@ -309,9 +319,21 @@ pub(crate) mod tests {
         pub(crate) static COMPANIES: RefCell<*const crate::company::Services> = const { RefCell::new(std::ptr::null()) };
     }
 
+    thread_local! {
+        /// Called at each recorded leaf with its name, to read state at the call.
+        static ON_CALL: std::cell::Cell<Option<fn(&'static str)>> = const { std::cell::Cell::new(None) };
+    }
+    /// Call `observe` with the name of each recorded leaf as it runs.
+    pub(crate) fn on_call(observe: Option<fn(&'static str)>) {
+        ON_CALL.set(observe);
+    }
+
     /// Record `name` for `host`, and whether it is armed to raise.
     fn record(name: &'static str, host: *mut Host) -> bool {
         CALLS.with(|c| c.borrow_mut().push(Call(name, host as usize)));
+        if let Some(observe) = ON_CALL.get() {
+            observe(name);
+        }
         RAISE.with(|r| {
             let mut armed = r.borrow_mut();
             if *armed == Some(name) {
