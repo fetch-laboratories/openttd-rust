@@ -151,6 +151,10 @@ RELOAD = Evidence(
         # `game_config` Rust test.
         "DISC reloadgs level=7",
         "DISC reloadgs bonus=4",
+        # The script then fails, and `GameInstance::Died` reads `Game::info`, which
+        # `Game::ResetConfig` set to the info the rescan found: its URL is the loaded set's.
+        "Please report the error to the following URL:",
+        "https://example.invalid/reloadgs-after",
     ),
     console=(),
     absent_console=(),

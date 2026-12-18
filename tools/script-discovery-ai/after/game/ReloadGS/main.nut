@@ -4,6 +4,9 @@ class Discovery extends GSController {
 		this.Sleep(10);
 		print("DISC reloadgs level=" + GSController.GetSetting("level"));
 		print("DISC reloadgs bonus=" + GSController.GetSetting("bonus"));
-		while (true) this.Sleep(100);
+		this.Sleep(10);
+		/* Fail on purpose: GameInstance::Died reports the URL of Game::info, which the rescan set. */
+		local missing = null;
+		missing.fail();
 	}
 }

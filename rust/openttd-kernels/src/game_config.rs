@@ -152,9 +152,11 @@ mod tests {
             config.change(Some(b"Story".to_vec()), 1, true);
             assert_eq!(config.info, old);
         }
-        // The rescan frees the old records and registers new ones.
-        free(before, &[old]);
+        // The rescan registers new records and frees the old ones. The new record is
+        // allocated while the old one lives, so the two addresses differ.
         let new = settings_script(8, ScriptInfoKind::GAME_INFO, b"Story", 1);
+        assert_ne!(new, old);
+        free(before, &[old]);
         let after = registry(ScriptInfoKind::GAME_INFO, &[new]);
 
         let mut found: *mut ScriptInfo = std::ptr::null_mut();
