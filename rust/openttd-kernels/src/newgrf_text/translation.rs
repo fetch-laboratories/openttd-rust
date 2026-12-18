@@ -643,7 +643,7 @@ pub(super) mod tests {
         };
         let mut file = crate::newgrf::GRFFile::new();
         file.grfid = 123;
-        file.language_map = NativeVec::from_vec(vec![crate::newgrf::LanguageMapping {
+        file.language_map = NativeVec::from_vec(vec![crate::newgrf::GRFFileLanguageMapping {
             first: 1,
             second: LanguageMap {
                 gender_map: NativeVec::from_vec(vec![mapping(7, 0), mapping(6, 1)]),

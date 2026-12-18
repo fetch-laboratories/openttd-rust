@@ -113,8 +113,8 @@ crate::abi::layouts! {
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
-        add_grf_text_to_list, config_at, exists, grfconfig_size, open_cached, param,
-        open_temporary, std_string_view, user_error,
+        add_grf_text_to_list, config_at, exists, grfconfig_size, open_cached,
+        open_temporary, param, std_string_view, user_error,
         display_opt, set_display_opt, set_tick_counter,
         static_grf_info,
         bind_objects_to_classes, clean_spritegroups, finalise_badges, industry_legend,
@@ -458,15 +458,15 @@ pub struct Services {
     exists: extern "C" fn(*const StdString, Subdirectory) -> bool,
     /// `_grfconfig.size()`.
     grfconfig_size: extern "C" fn() -> usize,
-    /// `GRFConfig::param`, live while the config is unchanged. `GRFConfig` is C++ until #1192's
-    /// fourth PR, which retires this reader.
-    param: extern "C" fn(*const GRFConfig) -> GRFConfigParams,
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
     open_cached: extern "C" fn(*const StdString, Subdirectory, bool) -> *mut SpriteFile,
     /// Construct a `SpriteFile(filename, subdir, palette_remap)` in the caller's
     /// `std::optional<SpriteFile>`.
     open_temporary:
         extern "C" fn(*const StdString, Subdirectory, bool, *mut c_void) -> *mut SpriteFile,
+    /// `GRFConfig::param`, live while the config is unchanged. `GRFConfig` is C++ until #1192's
+    /// fourth PR, which retires this reader.
+    param: extern "C" fn(*const GRFConfig) -> GRFConfigParams,
     /// The bytes of a live `std::string`, valid until it changes.
     std_string_view: extern "C" fn(*const StdString) -> ByteSpan,
     /// `UserError("{}", message)`, which does not return.
@@ -676,17 +676,6 @@ pub(crate) fn disable_grf(
         (s.set_param_value)(it, 0, unsafe { (*gps).nfo_line });
     }
     it
-}
-
-/// [`disable_grf`] for C++'s `DisableGrf` facade.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_disable(
-    s: &Services,
-    message: StringID,
-    config: *mut GRFConfig,
-) -> *mut GRFError {
-    disable_grf(s, message, NonNull::new(config))
 }
 
 /// `DisableStaticNewGRFInfluencingNonStaticNewGRFs`: disable a static `NewGRF` when it is

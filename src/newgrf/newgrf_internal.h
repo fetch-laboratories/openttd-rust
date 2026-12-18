@@ -49,12 +49,8 @@ struct GrfProcessingState {
 extern GrfProcessingState _cur_gps;
 
 
-extern GrfMiscBits _misc_grf_features;
-
 void StaticGRFInfo(ByteReader &buf);
 
-GRFFile *GetFileByGRFID(uint32_t grfid);
-GRFError *DisableGrf(StringID message = {}, GRFConfig *config = nullptr);
 
 
 #endif /* NEWGRF_INTERNAL_H */

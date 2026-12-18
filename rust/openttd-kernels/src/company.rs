@@ -3321,13 +3321,6 @@ pub(crate) fn reset_price_base_multipliers() {
     }
 }
 
-/// `ResetPriceBaseMultipliers`, for the native function.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
-pub extern "C" fn openttd_rust_economy_reset_price_multipliers() {
-    reset_price_base_multipliers();
-}
-
 /// `SetPriceBaseMultiplier`: change a price base by the given factor. The price base is
 /// altered by factors of two. `NewBaseCost = OldBaseCost * 2^n`. `price` is the index of the
 /// price base to change, `factor` the amount to change by.
@@ -3345,13 +3338,6 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
             .add(usize::from(price.to_underlying()))
             .write(crate::math::clamp(factor, MIN_PRICE_MODIFIER, MAX_PRICE_MODIFIER) as i8);
     }
-}
-
-/// `SetPriceBaseMultiplier`, for the native function.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
-pub extern "C" fn openttd_rust_economy_set_price_multiplier(price: u8, factor: i32) {
-    set_price_base_multiplier(Price::from_underlying(price), factor);
 }
 
 /// `StartupEconomy`; `industry_builder` is the industry builder state, which

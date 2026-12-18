@@ -9,10 +9,8 @@ enum GameMode : uint8_t;
 #include "cargo_label_ffi.h"
 struct OpenTTDGlobalVariableServices {
 	GRFConfig *(*get_grf_config)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_grf_config);
-	uint8_t (*misc_grf_features)() noexcept OPENTTD_SERVICE_DEFAULT(misc_grf_features);
 	uint32_t (*openttd_newgrf_version)() noexcept OPENTTD_SERVICE_DEFAULT(openttd_newgrf_version);
 	uint8_t (*palette)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(palette);
-	void (*set_misc_grf_features)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_misc_grf_features);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept;

@@ -303,7 +303,7 @@ crate::abi::shared_records! {
     /// An entry of `GRFFile::badge_map`, the original's `std::unordered_map<uint16_t,
     /// BadgeID>`: the file's local badge ID and its global ID.
     #[derive(Clone, Copy)]
-    "GRFFileBadgeMapping" ["newgrf_file"] => pub struct BadgeMapping {
+    "GRFFileBadgeMapping" ["newgrf_file"] => pub struct GRFFileBadgeMapping {
         /// The local ID.
         pub first: u16,
         /// The global ID.
@@ -311,7 +311,7 @@ crate::abi::shared_records! {
     }
     /// An entry of `GRFFile::language_map`, the original's `std::unordered_map<uint8_t,
     /// LanguageMap>`: a `NewGRF` language ID and its mappings.
-    "GRFFileLanguageMapping" ["newgrf_file"] => pub struct LanguageMapping {
+    "GRFFileLanguageMapping" ["newgrf_file"] => pub struct GRFFileLanguageMapping {
         /// The `NewGRF` language ID.
         pub first: u8,
         /// The language's mappings.
@@ -356,7 +356,7 @@ crate::abi::shared_records! {
         /// Badge translation table (local index -> global index)
         pub badge_list: NativeVec<BadgeID> => "RustVector<BadgeID>",
         /// Badge translation table (local ID -> global index), sorted by local ID
-        pub badge_map: NativeVec<BadgeMapping> => "RustVector<GRFFileBadgeMapping>",
+        pub badge_map: NativeVec<GRFFileBadgeMapping> => "RustVector<GRFFileBadgeMapping>",
         /// Railtype translation table
         pub railtype_list: NativeVec<RailTypeLabel> => "RustVector<RailTypeLabel>",
         /// Inverse railtype translation table
@@ -372,7 +372,7 @@ crate::abi::shared_records! {
         /// Canal properties as set by this `NewGRF`
         pub canal_local_properties: [CanalProperties; NUM_CANAL_FEATURES] => "std::array<CanalProperties, CF_END>",
         /// Mappings related to the languages.
-        pub language_map: NativeVec<LanguageMapping> => "RustVector<GRFFileLanguageMapping>",
+        pub language_map: NativeVec<GRFFileLanguageMapping> => "RustVector<GRFFileLanguageMapping>",
         /// Vertical offset for drawing train images in depot GUI and vehicle details
         pub traininfo_vehicle_pitch: i32 => "int",
         /// Width (in pixels) of a 8/8 train vehicle in depot GUI and vehicle details
@@ -519,13 +519,6 @@ pub(crate) fn get_file_by_grfid(grfid: u32) -> *mut GRFFile {
         }
     }
     std::ptr::null_mut()
-}
-
-/// `GetFileByGRFID` for the C++ callers.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_file_by_grfid(grfid: u32) -> *mut GRFFile {
-    get_file_by_grfid(grfid)
 }
 
 /// `LanguageMap::GetLanguageMap`: get the language map associated with a given `NewGRF` and
@@ -860,7 +853,7 @@ impl<'a> GRFFileRef<'a> {
             Ok(found) => map[found].second = index,
             Err(at) => map.insert(
                 at,
-                BadgeMapping {
+                GRFFileBadgeMapping {
                     first: id,
                     second: index,
                 },
@@ -905,7 +898,7 @@ impl<'a> GRFFileRef<'a> {
             Err(at) => {
                 map.insert(
                     at,
-                    LanguageMapping {
+                    GRFFileLanguageMapping {
                         first: langid,
                         second: LanguageMap::default(),
                     },

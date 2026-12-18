@@ -22,6 +22,8 @@
 #include "../../station_cmd.h"
 #include "../../waypoint_cmd.h"
 
+#include "../../rust/owned_bytes.h"
+
 #include "../../safeguards.h"
 
 /* static */ std::optional<std::string> ScriptRail::GetName(RailType rail_type)
@@ -85,7 +87,7 @@
 	if (res.second != CALLBACK_FAILED) {
 		const StationSpec *spec = StationClass::GetByGrf(res.first->grfid, res.second);
 		if (spec == nullptr) {
-			Debug(grf, 1, "{} returned an invalid station ID for 'AI construction/purchase selection (18)' callback", res.first->filename);
+			Debug(grf, 1, "{} returned an invalid station ID for 'AI construction/purchase selection (18)' callback", RustBytesView(res.first->filename));
 		} else {
 			/* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
 			if (ScriptObject::Command<CMD_BUILD_RAIL_STATION>::Do(tile, (::RailType)GetCurrentRailType(), axis, num_platforms, platform_length, spec->class_index, spec->index, to_join, adjacent)) return true;

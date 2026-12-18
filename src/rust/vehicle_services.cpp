@@ -69,8 +69,6 @@ OpenTTDAircraftVehicle GetRustAircraftVehicle(OpenTTDVehicle *v) noexcept { retu
 
 #include "../safeguards.h"
 
-int32_t RustGRFPriceShift(const GRFFile *grf, uint32_t price) noexcept { return grf == nullptr ? 0 : grf->price_base_multipliers[price]; }
-
 OpenTTDByteSpan RustVehicleName(void *shell) noexcept
 {
 	const std::string &name = static_cast<Vehicle *>(shell)->name;

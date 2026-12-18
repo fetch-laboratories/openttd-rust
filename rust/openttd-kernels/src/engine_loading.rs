@@ -480,24 +480,6 @@ pub extern "C" fn openttd_rust_engine_set_override(source_grfid: u32, target_grf
     set_new_grf_override(source_grfid, target_grfid);
 }
 
-/// `_grf_id_overrides.find(source)` for C++'s `GetGRFOverride` facade: whether `source` has
-/// an override, stored in `target`.
-///
-/// # Safety
-/// `target` is writable.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_override_get_abi(source: u32, target: *mut u32) -> u8 {
-    match find_grf_id_override(source) {
-        Some(value) => {
-            // SAFETY: The caller's contract.
-            unsafe { target.write(value) };
-            1
-        }
-        None => 0,
-    }
-}
-
 /// `GetCurrentGRFOverride`: get overridden GRF for current GRF if present, where `file` is
 /// `_cur_gps.grffile`. Returns the overridden `GRFFile` if present, or `None`.
 #[allow(unsafe_code, reason = "a file the lookup returns")]

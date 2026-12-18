@@ -18,8 +18,6 @@ inline const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexce
 		.clear_specs = []() noexcept { HouseSpec::Specs().clear(); },
 		.reserve_specs = [](size_t count) noexcept { HouseSpec::Specs().reserve(count); },
 		.append_default = [](uint16_t id) noexcept { HouseSpec::Specs().push_back(_original_house_specs[id]); },
-		.file_count = RustGRFFileCount,
-		.file_at = RustGRFFileAt,
 		.validity = [](const HouseSpec *spec) noexcept -> OpenTTDHouseDefinitionValidity { return {.availability = RustHouseAvailability(spec), .substitute = RustSpecSubstitute(spec), .flags = RustTownHouseFlags(spec)}; },
 		.part = [](const HouseSpec *spec) noexcept -> OpenTTDHouseDefinitionPart { return {.flags = RustTownHouseFlags(spec), .population = RustTownHousePopulation(spec), .enabled = RustSpecEnabled<HouseSpec>(spec)}; },
 		.flags = RustTownHouseFlags,
