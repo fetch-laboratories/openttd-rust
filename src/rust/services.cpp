@@ -676,11 +676,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
+	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
 	.airport_spec_delete = [](AirportSpec *spec) noexcept { delete spec; },
 	.airport_spec_new = [](const AirportSpec *source) noexcept { return new AirportSpec(*source); },
 	.airport_tile_spec_delete = [](AirportTileSpec *spec) noexcept { delete spec; },
 	.airport_tile_spec_new = [](const AirportTileSpec *source) noexcept { return new AirportTileSpec(*source); },
-	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
 	.badge_set_flags = [](Badge *badge, uint8_t flags) noexcept { badge->flags = BadgeFlags{flags}; },
 	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },

@@ -56,7 +56,7 @@ struct RoadAbiProbe {
 static RoadAbiProbe *road_abi_probe;
 static OpenTTDVehicle road_abi_second{}, road_abi_hidden{};
 static OpenTTDEngine *road_abi_engine, *road_abi_new_engine;
-static int road_abi_grf;
+static GRFFile road_abi_grf{};
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
 static int road_abi_stop; ///< Its address is the opaque road stop shell.
 /* The road controller calls the Rust road stop owner directly; these native
@@ -93,8 +93,8 @@ static void RoadBoundary()
 	RoadTestTables t(&services);
 	t.shared.settings = &probe.settings;
 	road_abi_engine->info.cargo_age_period = road_abi_new_engine->info.cargo_age_period = 0;
-	road_abi_engine->bindings.grf_prop.grffile = road_abi_new_engine->bindings.grf_prop.grffile = reinterpret_cast<const GRFFile *>(&road_abi_grf);
-	t.shared.grf_file_version = [](const GRFFile *file) noexcept -> uint8_t { CHECK(file == reinterpret_cast<const GRFFile *>(&road_abi_grf)); return 8; };
+	road_abi_engine->bindings.grf_prop.grffile = road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_grf;
+	road_abi_grf.grf_version = 8;
 	road_abi_engine->vehicle_info.road.visual_effect = road_abi_new_engine->vehicle_info.road.visual_effect = 0x40;
 	t.vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * {
 		return road_abi_probe->engine_replaced ? road_abi_new_engine : road_abi_engine;
@@ -145,7 +145,6 @@ static void RoadBoundary()
 	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	capabilities.shared = &t.shared;
 	loading.shared = &t.shared;
-	t.shared.grf_file_id = [](const GRFFile *file) noexcept -> uint32_t { CHECK(file == reinterpret_cast<const GRFFile *>(&road_abi_grf)); return 0; };
 	static NewGRFCache grf_cache{};
 	road_abi_vehicle.grf_cache = road_abi_second.grf_cache = &grf_cache;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
@@ -222,11 +221,8 @@ static void RoadBoundary()
 	}>(t.shared, road_abi_engine);
 	road_abi_engine->vehicle_info.road.running_cost_class = static_cast<Price>(1);
 	road_abi_engine->vehicle_info.road.running_cost = 3;
-	road_abi_engine->bindings.grf_prop.grffile = reinterpret_cast<const GRFFile *>(&road_abi_grf);
-	t.shared.grf_price_shift = [](const GRFFile *file, uint32_t price) noexcept -> int32_t {
-		CHECK(road_abi_probe->engine_replaced && file == reinterpret_cast<const GRFFile *>(&road_abi_grf) && price == 1);
-		return -2;
-	};
+	road_abi_engine->bindings.grf_prop.grffile = &road_abi_grf;
+	road_abi_grf.price_base_multipliers[1] = -2;
 	const int64_t old_price = openttd_rust_economy_prices()[1];
 	openttd_rust_economy_prices()[1] = 123;
 	CHECK(openttd_rust_road_running_cost(v, probe.state, &t.leaves) == 123);
