@@ -11,7 +11,7 @@ use std::sync::MutexGuard;
 use super::*;
 use crate::company_type::OpenTTDCompany;
 use crate::framerate_type::testing::Effect as Measured;
-use crate::script_instance::tests::{COMPANIES, WORLD, bind, raise, take};
+use crate::script_instance::tests::{COMPANIES, Call, WORLD, bind, raise, take};
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -198,12 +198,19 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
         SPEED.set(speed);
         // SAFETY: Serialized by the fixture.
         unsafe { (*CORE.get()).frame_counter = 0 };
-        let mut runs = 0;
+        let mut ticks = Vec::new();
         for _ in 0..32 {
             assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-            runs += take().iter().filter(|&&call| call == "game_loop").count();
+            if take().contains(&"game_loop") {
+                // SAFETY: Serialized by the fixture.
+                ticks.push(unsafe { (*CORE.get()).frame_counter });
+            }
         }
-        assert_eq!(runs, 32 >> (4 - speed), "speed {speed}");
+        // The counter is incremented before the mask is applied: ticks 1 to 32 run when
+        // `counter & ((1 << (4 - speed)) - 1)` is zero.
+        let step = 1_u32 << (4 - speed);
+        let expected: Vec<u32> = (1..=32).filter(|t| t % step == 0).collect();
+        assert_eq!(ticks, expected, "speed {speed}");
         assert_eq!(CURRENT.get(), 0x10, "restored");
     }
 
@@ -221,17 +228,18 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
             Measured::MeasurerSetInactive(PerformanceElement::ai(CompanyID::from_base(3))),
         ]
     );
-    let calls =
-        crate::script_instance::tests::CALLS.with(|c| c.borrow_mut().drain(..).collect::<Vec<_>>());
-    assert_eq!(calls.len(), 1);
     assert_eq!(
-        (calls[0].0, calls[0].1),
-        ("game_loop", host as usize),
+        calls(),
+        [Call("game_loop", host as usize)],
         "company 2's instance"
     );
 
     // Counter 0x200 is a collection tick of company 2, but only a started, live script
-    // collects; 0x300 would be company 3's.
+    // collects; 0x300 would be company 3's. Company 5 is a second live AI, which ticks
+    // after company 2 and never collects on company 2's tick.
+    let other = company(5, true);
+    // SAFETY: The test's live host.
+    unsafe { (*other).is_started = true };
     SPEED.set(4);
     for (started, dead, collects) in [
         (false, false, false),
@@ -245,18 +253,36 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
         // SAFETY: As above.
         unsafe { (*host).is_dead = dead };
         assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-        let expected: &[&str] = if collects {
-            &["game_loop", "collect_garbage"]
-        } else {
-            &["game_loop"]
-        };
-        assert_eq!(take(), expected);
+        let mut expected = vec![Call("game_loop", host as usize)];
+        if collects {
+            expected.push(Call("collect_garbage", host as usize));
+        }
+        expected.push(Call("game_loop", other as usize));
+        assert_eq!(calls(), expected, "started {started}, dead {dead}");
     }
     // Counter 0x300 collects company 3, which is not an AI: nothing runs for it.
     // SAFETY: As above.
     unsafe { (*CORE.get()).frame_counter = 0x2FF };
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-    assert_eq!(take(), ["game_loop"]);
+    assert_eq!(
+        calls(),
+        [
+            Call("game_loop", host as usize),
+            Call("game_loop", other as usize)
+        ]
+    );
+    // Counter 0x500 collects company 5, after its own frame.
+    // SAFETY: As above.
+    unsafe { (*CORE.get()).frame_counter = 0x4FF };
+    assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
+    assert_eq!(
+        calls(),
+        [
+            Call("game_loop", host as usize),
+            Call("game_loop", other as usize),
+            Call("collect_garbage", other as usize),
+        ]
+    );
 
     // A network client runs nothing and counts nothing; so does a server without AIs in
     // multiplayer.
@@ -269,7 +295,12 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
     assert_eq!(unsafe { (*CORE.get()).frame_counter }, before);
     MULTIPLAYER.set(true);
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-    assert_eq!(take(), ["game_loop"]);
+    assert_eq!(take(), ["game_loop", "game_loop"]);
+}
+
+/// This thread's recorded leaf calls with their instances, cleared.
+fn calls() -> Vec<Call> {
+    crate::script_instance::tests::CALLS.with(|c| c.borrow_mut().drain(..).collect())
 }
 
 /// Test 5: a raise in `ai_initialize` returns before `LoadOnStack`, restores the current

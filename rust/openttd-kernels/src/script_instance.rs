@@ -64,12 +64,10 @@ pub(crate) fn completed(success: bool) -> Unwound {
 #[derive(Debug)]
 #[repr(C)]
 pub struct Services {
-    /// The company table, resolved at the call.
-    pub companies: extern "C" fn() -> &'static crate::company::Services,
-    /// The script scanner table, resolved at the call.
+    /// The script scanner table, resolved at the call. Its shared table's command post also
+    /// leads to the company table, through the command table, and to the world generation
+    /// table's `_network_dedicated`, through the session table.
     pub scanner: extern "C" fn() -> &'static crate::script_scanner::Services,
-    /// The world generation table, resolved at the call: its `_network_dedicated`.
-    pub world: extern "C" fn() -> &'static crate::genworld::WorldServices,
 
     /// `AIInstance::Initialize(info)` of an AI instance, for an AI info.
     pub ai_initialize:
@@ -104,9 +102,7 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptInstanceServices" ["script_instance"] => Services {
-        companies,
         scanner,
-        world,
         ai_initialize,
         ai_new,
         collect_garbage,
@@ -153,9 +149,16 @@ pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
 }
 
 impl Services {
-    /// The company table.
+    /// The command post, through the scanner table's shared table.
+    fn command_post(&self) -> &'static crate::command_post::Services {
+        ((self.scanner)().shared().command_post)()
+    }
+
+    /// The company table, through the command post's command table.
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn companies(&self) -> &'static crate::company::Services {
-        (self.companies)()
+        // SAFETY: The command table's company table lives for the process.
+        unsafe { &*(((self.command_post().command)()).company)() }
     }
 
     /// The script scanner table.
@@ -163,9 +166,11 @@ impl Services {
         (self.scanner)()
     }
 
-    /// The world generation table.
+    /// The world generation table, through the command post's session table.
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
-        (self.world)()
+        // SAFETY: The world generation table lives for the process.
+        unsafe { &*(((self.command_post().session)()).world)() }
     }
 }
 
@@ -417,17 +422,67 @@ pub(crate) mod tests {
             unsafe { &*table }
         }
     }
+    thread_local! {
+        /// The thread's scanner table, whose only route is the shared table's command post,
+        /// and the command and session tables that post leads to.
+        static TABLES: (
+            &'static crate::script_scanner::Services,
+            &'static crate::services::CommandServices,
+            &'static crate::session::Services,
+        ) = {
+            use crate::test_tables::{unreachable1, unreachable2, unreachable4};
+            let scanner: &'static _ = Box::leak(Box::new(crate::script_scanner::Services {
+                shared: Box::leak(Box::new(crate::services::Services {
+                    command_post: post,
+                    ..crate::test_tables::SHARED
+                })),
+                ai_scanner_info_new: unreachable2,
+                ai_scanner_library_new: unreachable2,
+                game_scanner_info_new: unreachable2,
+                game_scanner_library_new: unreachable2,
+                info_delete: unreachable1,
+                rescan_dir: unreachable2,
+                scanner_delete: unreachable1,
+                script_checksum: unreachable4,
+                tar_scan: unreachable1,
+            }));
+            let command: &'static _ = Box::leak(Box::new(crate::services::CommandServices {
+                company: company_table,
+                ..crate::test_tables::COMMANDS
+            }));
+            let session: &'static _ = Box::leak(Box::new(crate::session::Services {
+                world: world_table,
+                ..crate::test_tables::SESSION
+            }));
+            (scanner, command, session)
+        };
+    }
+    extern "C" fn post() -> &'static crate::command_post::Services {
+        static POST: crate::command_post::Services = crate::command_post::Services {
+            command,
+            session,
+            ..crate::test_tables::COMMAND_POST
+        };
+        &POST
+    }
     extern "C" fn scanner() -> &'static crate::script_scanner::Services {
-        unreachable!("no test reaches the scanners")
+        TABLES.with(|t| t.0)
+    }
+    extern "C" fn command() -> &'static crate::services::CommandServices {
+        TABLES.with(|t| t.1)
+    }
+    extern "C" fn session() -> &'static crate::session::Services {
+        TABLES.with(|t| t.2)
+    }
+    extern "C" fn company_table() -> *const crate::company::Services {
+        companies()
+    }
+    extern "C" fn world_table() -> *const crate::genworld::WorldServices {
+        WORLD.with(|w| *w.borrow())
     }
     thread_local! {
         /// The world generation table a test sets: `_network_dedicated`.
         pub(crate) static WORLD: RefCell<*const crate::genworld::WorldServices> = const { RefCell::new(std::ptr::null()) };
-    }
-    #[expect(unsafe_code, reason = "the test's leaked table")]
-    extern "C" fn world() -> &'static crate::genworld::WorldServices {
-        // SAFETY: The tests install leaked tables only, before a body reads it.
-        WORLD.with(|w| unsafe { &**w.borrow() })
     }
     extern "C" fn ai_initialize(
         _: *mut ScriptUnwind,
@@ -491,9 +546,7 @@ pub(crate) mod tests {
 
     /// The recording table.
     pub(crate) static RECORDING: Services = Services {
-        companies,
         scanner,
-        world,
         ai_initialize,
         ai_new,
         collect_garbage,

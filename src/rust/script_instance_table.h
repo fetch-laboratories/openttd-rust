@@ -6,19 +6,15 @@
 #include <stdint.h>
 #include "service_defaults.hpp"
 
-struct OpenTTDCompanyServices;
 struct OpenTTDScriptHost;
 class ScriptInfo;
 class ScriptInstance;
 struct OpenTTDScriptScannerServices;
-struct OpenTTDWorldServices;
 struct OpenTTDScriptData;
 struct ScriptUnwind;
 
 struct OpenTTDScriptInstanceServices {
-	const OpenTTDCompanyServices &(*companies)() noexcept OPENTTD_SERVICE_DEFAULT(companies);
 	const OpenTTDScriptScannerServices &(*scanner)() noexcept OPENTTD_SERVICE_DEFAULT(scanner);
-	const OpenTTDWorldServices &(*world)() noexcept OPENTTD_SERVICE_DEFAULT(world);
 
 	bool (*ai_initialize)(ScriptUnwind *, ScriptInstance *, ScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(ai_initialize);
 	OpenTTDScriptHost *(*ai_new)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(ai_new);

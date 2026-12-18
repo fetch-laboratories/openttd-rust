@@ -6,7 +6,10 @@ use crate::company_type::CompanyID;
 
 /// The active instance's lines as text.
 fn lines() -> Vec<Vec<u8>> {
-    crate::script_host::inspect_log_data(|l| l.iter().map(|line| line.text.to_vec()).collect())
+    crate::script_host::log_data_snapshot()
+        .into_iter()
+        .map(|(text, _, _)| text)
+        .collect()
 }
 
 /// Test 2: line 401 removes line 1; a text is cut at its first `\n` and kept whole without
@@ -30,10 +33,11 @@ fn log_keeps_400_lines_cuts_at_newline_and_prints_the_letter() {
         assert_eq!(text[399], b"kept");
         log(ScriptLogType::LOG_SQ_ERROR, b"whole");
         assert_eq!(lines()[399], b"whole");
-        crate::script_host::inspect_log_data(|l| {
-            assert_eq!(l[399].r#type, ScriptLogType::LOG_SQ_ERROR);
-            assert_eq!(l[399].width, 0);
-        });
+        let last = crate::script_host::log_data_snapshot().pop();
+        assert_eq!(
+            last,
+            Some((b"whole".to_vec(), ScriptLogType::LOG_SQ_ERROR, 0))
+        );
     });
     let printed: Vec<_> = crate::debug::tests::take()
         .into_iter()

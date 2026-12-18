@@ -1555,6 +1555,7 @@ mod startup_tests {
     /// Game Script; a command's AI startup then announces the company and invalidates the
     /// script windows.
     #[test]
+    #[expect(unsafe_code, reason = "pops the new AI's queue")]
     fn ai_startup_creates_the_events_after_the_start() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
@@ -1567,6 +1568,12 @@ mod startup_tests {
                 ["ai_new", "ai_initialize", "load_on_stack"]
             );
             assert_eq!(CURRENT.get(), 18, "the start restores the current company");
+            // The new-company broadcast skips the new company, whose AI now runs.
+            let host = crate::ai::instance(CompanyID::from_base(ID));
+            assert!(!host.is_null());
+            // SAFETY: The running AI's live host.
+            let queued = unsafe { crate::script_host::openttd_rust_script_event_pop(host) };
+            assert!(queued.is_null(), "the broadcast skips the new company");
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
             expected.extend(["window", "classes", "event", "event"].map(str::to_owned));
             assert_eq!(traced(), expected);

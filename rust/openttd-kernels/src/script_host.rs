@@ -321,12 +321,16 @@ pub(crate) fn append_log_line(line: crate::script_log::LogLine, max_lines: usize
     o.host.root_company
 }
 
-/// The active instance's log lines, read by `read`; for tests.
+/// A copy of the active instance's log lines, for tests: each line's text, type and width.
 #[cfg(test)]
 #[expect(unsafe_code, reason = "the active instance's host owner")]
-pub(crate) fn inspect_log_data<R>(read: impl FnOnce(&[crate::script_log::LogLine]) -> R) -> R {
-    // SAFETY: the module's active-instance contract; the borrow ends with this entry.
-    read(&unsafe { get_storage_owner() }.log_data)
+pub(crate) fn log_data_snapshot() -> Vec<(Vec<u8>, crate::script_log::ScriptLogType, u32)> {
+    // SAFETY: the module's active-instance contract; the borrow ends with the copy.
+    let o = unsafe { get_storage_owner() };
+    o.log_data
+        .iter()
+        .map(|line| (line.text.to_vec(), line.r#type, line.width))
+        .collect()
 }
 
 /// The first member destruction of `ScriptStorage::~ScriptStorage`: `log_data`, declared after
