@@ -9,10 +9,53 @@
 //! fields its users observe. Intrusive hash links belong to the native hash
 //! table, and choice flags are unobserved by no-cache river search.
 use crate::direction_type::DiagDirection;
+use crate::nodelist::Scratch;
 use crate::tile_type::TileIndex;
 use crate::track_func::trackdir_to_exitdir;
 use crate::track_type::Trackdir;
 use std::hash::{Hash, Hasher};
+
+/// What `NodeList` and `CYapfBaseT` read of a node: the members of
+/// `CYapfNodeT` that every node type derived from it has.
+pub(crate) trait YapfNode: Copy + 'static {
+    /// `Node::Key`.
+    type Key: Copy + Eq + Hash;
+    /// `GetKey`.
+    fn key(&self) -> Self::Key;
+    /// `parent`, as the parent's item.
+    fn parent(&self) -> Option<usize>;
+    /// `GetCost`.
+    fn cost(&self) -> i32;
+    /// `GetCostEstimate`.
+    fn estimate(&self) -> i32;
+    /// `operator<`.
+    #[inline]
+    fn less(&self, other: &Self) -> bool {
+        self.estimate() < other.estimate()
+    }
+    /// The retained scratch of this node type's `NodeList`, if it keeps one.
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<Self>> {
+        None
+    }
+}
+
+/// A node that `AddMultipleNodes` creates from a track follower's trackdirs.
+pub(crate) trait TrackNode: YapfNode {
+    /// `Set(parent, tile, td, is_choice)`, with the parent's item and value.
+    fn set(parent: Option<(usize, &Self)>, tile: TileIndex, td: Trackdir, is_choice: bool) -> Self;
+    /// `cost = value`.
+    fn set_cost(&mut self, value: i32);
+}
+
+/// A key of [`Node`], with the retained scratch of its node list.
+pub(crate) trait NodeKey: Copy + Eq + Hash + 'static {
+    /// The retained scratch of `Node<Self>`'s `NodeList`, if it keeps one.
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<Node<Self>>> {
+        None
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Node<K> {
@@ -31,16 +74,28 @@ impl<K> Node<K> {
             estimate: 0,
         }
     }
-    /// `CYapfNodeT::GetKey`.
-    pub(crate) fn get_key(&self) -> K
-    where
-        K: Copy,
-    {
+}
+impl<K: NodeKey> YapfNode for Node<K> {
+    type Key = K;
+    #[inline]
+    fn key(&self) -> K {
         self.key
     }
-    /// `CYapfNodeT::operator<`.
-    pub(crate) fn less(&self, other: &Self) -> bool {
-        self.estimate < other.estimate
+    #[inline]
+    fn parent(&self) -> Option<usize> {
+        self.parent
+    }
+    #[inline]
+    fn cost(&self) -> i32 {
+        self.cost
+    }
+    #[inline]
+    fn estimate(&self) -> i32 {
+        self.estimate
+    }
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<Self>> {
+        K::scratch()
     }
 }
 impl Node<CYapfNodeKeyTrackDir> {
@@ -71,6 +126,20 @@ impl CYapfNodeKeyExitDir {
                 trackdir_to_exitdir(td)
             },
         }
+    }
+}
+/// The ship node, whose `is_choice` no reader observes.
+impl TrackNode for Node<CYapfNodeKeyExitDir> {
+    #[inline]
+    fn set(parent: Option<(usize, &Self)>, tile: TileIndex, td: Trackdir, _: bool) -> Self {
+        Self::set(
+            parent.map(|(item, _)| item),
+            CYapfNodeKeyExitDir::set(tile, td),
+        )
+    }
+    #[inline]
+    fn set_cost(&mut self, value: i32) {
+        self.cost = value;
     }
 }
 /// `CYapfNodeKeyExitDir::operator==`: tile and exit direction.
@@ -111,6 +180,8 @@ impl PartialEq for CYapfNodeKeyTrackDir {
     }
 }
 impl Eq for CYapfNodeKeyTrackDir {}
+/// The river search's key; it allocates its node list per search.
+impl NodeKey for CYapfNodeKeyTrackDir {}
 /// Hashes `CalcHash`, whose fields are the ones `operator==` compares.
 impl Hash for CYapfNodeKeyTrackDir {
     fn hash<H: Hasher>(&self, state: &mut H) {

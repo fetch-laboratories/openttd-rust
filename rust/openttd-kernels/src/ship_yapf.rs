@@ -6,11 +6,9 @@
  */
 
 //! The ship pathfinding (`pathfinder/yapf/yapf_ship.cpp`) and its water region
-//! search (`yapf_ship_regions.cpp`), over YAPF's main loop (`yapf_base.hpp`),
-//! tile origin (`yapf_common.hpp`) and node list (`nodelist.hpp`); and the
+//! search (`yapf_ship_regions.cpp`), over YAPF's main loop (`yapf_base.rs`),
+//! tile origin (`yapf_common.rs`) and node list (`nodelist.rs`); and the
 //! ship's path cache, which the C++ `Ship` shell holds through `ShipPathCache`.
-//! Lookup maps are never iterated; arena identity survives open-node replacement.
-//! Heap ties follow `CBinaryHeapT`, including removal's upward then downward repair.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor and resolves the water region owner once, at entry, and
@@ -21,22 +19,19 @@
 //! The path-cache contract of the exports: each cache pointer comes from
 //! `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the
 //! call; an index is below the cache's size.
-use crate::binaryheap::BinaryHeap;
-use crate::bitmath_func::{find_first_bit, has_bit, kill_first_bit_u16};
-use crate::debug::debug;
+use crate::bitmath_func::has_bit;
 use crate::direction_func::{diag_dir_difference, reverse_diag_dir};
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
 use crate::engine_type::apply_water_class_speed_frac;
 use crate::follow_track::CFollowTrackT;
-use crate::game_state::GameState;
 use crate::map_func::World;
-use crate::node_hash::NodeMap;
+use crate::nodelist::{NodeList, Scratch};
 use crate::order_type::OrderType;
 use crate::pathfinder_func::calc_closest_station_tile;
 use crate::pathfinder_type::{YAPF_TILE_CORNER_LENGTH, YAPF_TILE_LENGTH};
 use crate::rail_type::RailTypes;
 use crate::services::Services;
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
@@ -56,8 +51,9 @@ use crate::water_regions::{
     WaterVisit, calculate_water_region_patch_hash, get_water_region_center_tile,
     get_water_region_info, get_water_region_patch_info, visit_water_region_patch_neighbours,
 };
-use crate::yapf_common::octile_distance_cost;
-use crate::yapf_node::{CYapfNodeKeyExitDir, Node};
+use crate::yapf_base::{CYapfBaseT, Yapf};
+use crate::yapf_common::{octile_distance_cost, set_origin};
+use crate::yapf_node::{CYapfNodeKeyExitDir, Node, NodeKey};
 use std::hash::{Hash, Hasher};
 
 const NUMBER_OR_WATER_REGIONS_LOOKAHEAD: i32 = 4;
@@ -195,333 +191,24 @@ impl<'a> Vehicle<'a> {
     }
 }
 
-/// A node key, with the retained scratch of its node list.
-trait NodeKey: Copy + Eq + Hash + 'static {
-    fn scratch() -> &'static GameState<Option<NodeList<Self>>>;
-}
-
-/// `NodeList`: the node storage, the hash tables of open and closed nodes, and
-/// the open nodes' priority queue, which the original builds on every search
-/// as `CShipNodeList` and `WaterRegionNodeList` inside `Tpf pf`. The capacity
-/// is kept between searches of one node type, because allocating both lists
-/// per search costs a measured 65.0 million instructions, 0.47%, under the
-/// `play-padhattan-ridge-2016-manual` scenario (#977). Each search empties its
-/// list on entry, so nothing carries from one search to the next.
-struct NodeList<K> {
-    /// Storage of the nodes.
-    items: Vec<Node<K>>,
-    /// Hash table of pointers to open nodes.
-    open_nodes: NodeMap<K, usize>,
-    /// Hash table of pointers to closed nodes.
-    closed_nodes: NodeMap<K, usize>,
-    /// Priority queue of pointers to open nodes.
-    open_queue: BinaryHeap,
-}
-impl<K> Default for NodeList<K> {
-    fn default() -> Self {
-        Self {
-            items: Vec::new(),
-            open_nodes: NodeMap::default(),
-            closed_nodes: NodeMap::default(),
-            open_queue: BinaryHeap::default(),
-        }
-    }
-}
-impl<K: NodeKey> NodeList<K> {
-    /// The scratch of this node type, empty. The caller holds the game-state
-    /// mutex; ownership moves out of the slot, so a search started meanwhile
-    /// gets its own storage.
-    #[allow(
-        unsafe_code,
-        reason = "takes the search scratch under the game-state mutex"
-    )]
-    fn take() -> Self {
-        // SAFETY: Native production entries serialize access; the slot borrow
-        // ends here, before any query.
-        let mut nodes = unsafe { (*K::scratch().get()).take().unwrap_or_default() };
-        nodes.items.clear();
-        nodes.open_nodes.clear();
-        nodes.closed_nodes.clear();
-        nodes.open_queue = BinaryHeap::reuse(std::mem::take(&mut nodes.open_queue));
-        nodes
-    }
-    /// `OpenCount`: return number of open nodes.
-    #[inline]
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn open_count(&self) -> i32 {
-        self.open_nodes.len() as i32
-    }
-    /// `ClosedCount`: return number of closed nodes.
-    #[inline]
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn closed_count(&self) -> i32 {
-        self.closed_nodes.len() as i32
-    }
-    /// `InsertOpenNode`: insert given item as open node (into `open_nodes` and
-    /// `open_queue`).
-    #[inline]
-    fn insert_open_node(&mut self, world: &World<'_>, item: usize) {
-        let key = self.items[item].key;
-        native_assert!(world.assertions() => !self.closed_nodes.contains_key(&key));
-        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        native_assert!(world.assertions() => !self.open_nodes.contains_key(&key));
-        self.open_nodes.insert(key, item);
-        let items = &self.items;
-        self.open_queue
-            .include(item, |a, b| items[a].less(&items[b]));
-    }
-    /// `GetBestOpenNode`: return the best open node.
-    #[inline]
-    fn get_best_open_node(&self) -> Option<usize> {
-        self.open_queue.first()
-    }
-    /// `FindOpenNode`: return the open node specified by a key or `None` if not found.
-    #[inline]
-    fn find_open_node(&self, key: &K) -> Option<usize> {
-        self.open_nodes.get(key).copied()
-    }
-    /// `PopOpenNode`: remove and return the open node specified by a key.
-    #[inline]
-    fn pop_open_node(&mut self, key: &K) -> usize {
-        let item = self.open_nodes.remove(key);
-        native_check!(item.is_some());
-        let Some(item) = item else {
-            crate::services_assert::not_reached()
-        };
-        let items = &self.items;
-        self.open_queue
-            .remove(item, |a, b| items[a].less(&items[b]));
-        item
-    }
-    /// `InsertClosedNode`: close node.
-    #[inline]
-    fn insert_closed_node(&mut self, world: &World<'_>, item: usize) {
-        let key = self.items[item].key;
-        native_assert!(world.assertions() => !self.open_nodes.contains_key(&key));
-        // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        native_assert!(world.assertions() => !self.closed_nodes.contains_key(&key));
-        self.closed_nodes.insert(key, item);
-    }
-    /// `FindClosedNode`: return the closed node specified by a key or `None` if
-    /// not found.
-    #[inline]
-    fn find_closed_node(&self, key: &K) -> Option<usize> {
-        self.closed_nodes.get(key).copied()
-    }
-}
-
-/// `CYapfBaseT`'s state. This file's copy of YAPF's base, beside
-/// `road_yapf.rs`'s and `rail_yapf.rs`'s, which #971 merges into one.
-/// No search reads `GetBestNode` after `FindPath` fails, so the base keeps no
-/// `best_intermediate_node`; and no ship search has a segment cost cache, so
-/// it keeps no cache statistics.
-struct CYapfBaseT<'v, K: NodeKey> {
-    /// Node list multi-container.
-    nodes: NodeList<K>,
-    /// The destination node found at last round.
-    best_dest_node: Option<usize>,
-    /// Maximum number of nodes we are allowed to visit before we give up.
-    max_search_nodes: i32,
-    /// Vehicle that we are trying to drive.
-    vehicle: &'v Vehicle<'v>,
-    num_steps: i32,
-}
-impl<'v, K: NodeKey> CYapfBaseT<'v, K> {
-    fn new(vehicle: &'v Vehicle<'v>, max_nodes: i32) -> Self {
-        Self {
-            nodes: NodeList::take(),
-            best_dest_node: None,
-            max_search_nodes: max_nodes,
-            vehicle,
-            num_steps: 0,
-        }
-    }
-}
-impl<K: NodeKey> Drop for CYapfBaseT<'_, K> {
-    #[allow(
-        unsafe_code,
-        reason = "returns the search scratch under the game-state mutex"
-    )]
-    fn drop(&mut self) {
-        // SAFETY: Production entries hold the game-state mutex; no borrow of
-        // the slot spans a query. A later search can replace this scratch.
-        unsafe { *K::scratch().get() = Some(std::mem::take(&mut self.nodes)) };
-    }
-}
-
-/// `CYapfBaseT`'s main loop and node evaluation, over the derived search's
-/// `Pf*` callbacks.
-trait Yapf<'v> {
-    type Key: NodeKey;
-    type TrackFollower;
-    /// The witness hit when the search reaches its node limit.
-    const NODE_LIMIT_WITNESS: usize;
-
-    fn base(&self) -> &CYapfBaseT<'v, Self::Key>;
-    fn base_mut(&mut self) -> &mut CYapfBaseT<'v, Self::Key>;
-    fn pf_detect_destination(&self, n: &Node<Self::Key>) -> bool;
-    fn pf_follow_node(&mut self, old_node: usize);
-    fn pf_calc_cost(&self, n: &mut Node<Self::Key>, follower: &Self::TrackFollower) -> bool;
-    fn pf_calc_estimate(&self, n: &mut Node<Self::Key>) -> bool;
-    fn transport_type_char(&self) -> char;
-
-    /// `FindPath`: main pathfinder routine:
-    ///   - set startup node(s)
-    ///   - main loop that stops if:
-    ///      - the destination was found
-    ///      - or the open list is empty (no route to destination).
-    ///      - or the maximum amount of loops reached - `max_search_nodes` (default = 10000)
-    ///
-    /// Returns true if the path was found.
-    fn find_path(&mut self) -> bool {
-        loop {
-            let base = self.base_mut();
-            base.num_steps = base.num_steps.wrapping_add(1);
-            let Some(best_open_node) = base.nodes.get_best_open_node() else {
-                break;
-            };
-
-            if self.pf_detect_destination(&self.base().nodes.items[best_open_node]) {
-                self.base_mut().best_dest_node = Some(best_open_node);
-                break;
-            }
-
-            self.pf_follow_node(best_open_node);
-            let base = self.base_mut();
-            if base.max_search_nodes != 0 && base.nodes.closed_count() >= base.max_search_nodes {
-                crate::witness::hit(Self::NODE_LIMIT_WITNESS);
-                break;
-            }
-
-            let key = base.nodes.items[best_open_node].key;
-            base.nodes.pop_open_node(&key);
-            base.nodes
-                .insert_closed_node(&base.vehicle.world, best_open_node);
-        }
-
-        let base = self.base();
-        let destination_found = base.best_dest_node.is_some();
-
-        debug!(
-            yapf,
-            3,
-            "[YAPF{}]{}{:4} - {} rounds - {} open - {} closed - CHR {:4.1}% - C {} D {}",
-            self.transport_type_char(),
-            if destination_found { '-' } else { '!' },
-            base.vehicle.input.unit_number,
-            base.num_steps,
-            base.nodes.open_count(),
-            base.nodes.closed_count(),
-            // No ship search has a segment cost cache, so no cache hits.
-            0.0_f32,
-            base.best_dest_node.map_or(-1, |i| base.nodes.items[i].cost),
-            base.best_dest_node.map_or(-1, |i| {
-                let n = &base.nodes.items[i];
-                n.estimate.wrapping_sub(n.cost)
-            })
-        );
-
-        destination_found
-    }
-    /// `GetBestNode`: the best node that has reached the destination, if the
-    /// path was found.
-    #[inline]
-    fn get_best_node(&self) -> Option<usize> {
-        self.base().best_dest_node
-    }
-    /// `AddStartupNode`: add new node (created by `CreateNewNode` and filled
-    /// with data) into open list.
-    fn add_startup_node(&mut self, n: Node<Self::Key>) {
-        let base = self.base_mut();
-        native_check!(n.parent.is_none());
-        native_check!(base.num_steps == 0);
-
-        /* insert the new node only if it is not there */
-        if base.nodes.find_open_node(&n.key).is_none() {
-            let item = base.nodes.items.len();
-            base.nodes.items.push(n);
-            base.nodes.insert_open_node(&base.vehicle.world, item);
-        }
-    }
-    /// `AddNewNode`: called by `PfFollowNode` for each child node. Nodes are
-    /// evaluated here and added into open list. The original's choice of
-    /// `best_intermediate_node` goes with that field.
-    fn add_new_node(&mut self, mut n: Node<Self::Key>, follower: &Self::TrackFollower) {
-        native_check!(n.parent.is_some());
-
-        /* evaluate the node */
-        let mut valid = self.pf_calc_cost(&mut n, follower);
-        if valid {
-            valid = self.pf_calc_estimate(&mut n);
-        }
-
-        /* have the cost or estimate callbacks marked this node as invalid? */
-        if !valid {
-            return;
-        }
-
-        let base = self.base_mut();
-        /* check new node against open list */
-        if let Some(open_node) = base.nodes.find_open_node(&n.key) {
-            /* another node exists with the same key in the open list
-             * is it better than new one? */
-            if n.estimate < base.nodes.items[open_node].estimate {
-                /* update the old node by value from new one */
-                base.nodes.pop_open_node(&n.key);
-                base.nodes.items[open_node] = n;
-                /* add the updated old node back to open list */
-                base.nodes.insert_open_node(&base.vehicle.world, open_node);
-            }
-            return;
-        }
-
-        /* check new node against closed list */
-        if let Some(closed_node) = base.nodes.find_closed_node(&n.key) {
-            /* another node exists with the same key in the closed list
-             * is it better than new one? */
-            let node_est = n.estimate;
-            let closed_est = base.nodes.items[closed_node].estimate;
-            if node_est < closed_est {
-                /* If this assert occurs, you have probably problem in
-                 * your Tderived::PfCalcCost() or Tderived::PfCalcEstimate().
-                 * The problem could be:
-                 *  - PfCalcEstimate() gives too large numbers
-                 *  - PfCalcCost() gives too small numbers
-                 *  - You have used negative cost penalty in some cases (cost bonus) */
-                crate::services_assert::not_reached();
-            }
-            return;
-        }
-        /* the new node is really new
-         * add it to the open list */
-        let item = base.nodes.items.len();
-        base.nodes.items.push(n);
-        base.nodes.insert_open_node(&base.vehicle.world, item);
-    }
-}
-
 /// `CYapfShipNode`: yapf node for ships.
 type CYapfShipNode = Node<CYapfNodeKeyExitDir>;
 
-static SHIP_NODES: GameState<Option<NodeList<CYapfNodeKeyExitDir>>> = GameState::new(None);
+/// The ship node list's retained scratch; an active search owns what it took.
+static SHIP_NODES: Scratch<CYapfShipNode> = Scratch::new(None);
 impl NodeKey for CYapfNodeKeyExitDir {
-    fn scratch() -> &'static GameState<Option<NodeList<Self>>> {
-        &SHIP_NODES
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<CYapfShipNode>> {
+        Some(&SHIP_NODES)
     }
 }
 
 /// `CYapfShip`: the ship search, with the state of its
 /// `CYapfDestinationTileWaterT` and `CYapfFollowShipT` modules.
 struct CYapfShip<'v> {
-    base: CYapfBaseT<'v, CYapfNodeKeyExitDir>,
+    base: CYapfBaseT<CYapfShipNode>,
+    /// The vehicle that we are trying to drive.
+    vehicle: &'v Vehicle<'v>,
     // `CYapfDestinationTileWaterT`.
     dest_tile: TileIndex,
     dest_trackdirs: TrackdirBits,
@@ -537,7 +224,8 @@ struct CYapfShip<'v> {
 impl<'v> CYapfShip<'v> {
     fn new(v: &'v Vehicle<'v>, max_nodes: i32) -> Self {
         Self {
-            base: CYapfBaseT::new(v, max_nodes),
+            base: CYapfBaseT::new(NodeList::retained(), max_nodes),
+            vehicle: v,
             dest_tile: TileIndex::INVALID_TILE,
             dest_trackdirs: TrackdirBits::TRACKDIR_BIT_NONE,
             dest_station: StationID::Invalid,
@@ -553,34 +241,7 @@ impl<'v> CYapfShip<'v> {
     }
     #[inline]
     fn v(&self) -> &'v Vehicle<'v> {
-        self.base.vehicle
-    }
-
-    // `CYapfOriginTileT`.
-
-    /// `SetOrigin`: set origin tile / trackdir mask. The ship node does not keep
-    /// the original's `is_choice`.
-    fn set_origin(&mut self, tile: TileIndex, trackdirs: TrackdirBits) {
-        let mut tdb = trackdirs;
-        while tdb != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir::from_underlying(find_first_bit(u64::from(tdb.to_underlying())));
-            self.add_startup_node(CYapfShipNode::set(None, CYapfNodeKeyExitDir::set(tile, td)));
-            tdb = TrackdirBits::from_underlying(kill_first_bit_u16(tdb.to_underlying()));
-        }
-    }
-
-    // `CYapfBaseT`.
-
-    /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
-    #[inline]
-    fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let mut rtds = tf.new_td_bits;
-        while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
-            let n = CYapfShipNode::set(Some(parent), CYapfNodeKeyExitDir::set(tf.new_tile, td));
-            self.add_new_node(n, tf);
-            rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
-        }
+        self.vehicle
     }
 
     // `CYapfDestinationTileWaterT`.
@@ -707,15 +368,17 @@ fn is_preferred_ship_direction(map: crate::map_func::Map, tile: TileIndex, td: T
         )
 }
 
-impl<'v> Yapf<'v> for CYapfShip<'v> {
-    type Key = CYapfNodeKeyExitDir;
+impl Yapf for CYapfShip<'_> {
+    type Node = CYapfShipNode;
     type TrackFollower = CFollowTrackT;
-    const NODE_LIMIT_WITNESS: usize = crate::witness::SHIP_YAPF_TRACK_LIMITS;
+    const NODE_LIMIT_WITNESS: Option<usize> = Some(crate::witness::SHIP_YAPF_TRACK_LIMITS);
 
-    fn base(&self) -> &CYapfBaseT<'v, Self::Key> {
+    #[inline]
+    fn base(&self) -> &CYapfBaseT<CYapfShipNode> {
         &self.base
     }
-    fn base_mut(&mut self) -> &mut CYapfBaseT<'v, Self::Key> {
+    #[inline]
+    fn base_mut(&mut self) -> &mut CYapfBaseT<CYapfShipNode> {
         &mut self.base
     }
     /// `PfDetectDestination`: called by YAPF to detect if node ends in the
@@ -752,7 +415,7 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
     /// the given node. Calculates only the cost of given node, adds it to the
     /// parent node cost and stores the result into `Node::cost` member.
     #[inline]
-    fn pf_calc_cost(&self, n: &mut CYapfShipNode, follower: &CFollowTrackT) -> bool {
+    fn pf_calc_cost(&mut self, n: &mut CYapfShipNode, follower: &CFollowTrackT) -> bool {
         let v = self.v();
         let world = &v.world;
         // `AddNewNode` has asserted the parent, which the original dereferences.
@@ -873,6 +536,10 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
     fn transport_type_char(&self) -> char {
         'w'
     }
+    #[inline]
+    fn unit_number(&self) -> u16 {
+        self.vehicle.input.unit_number
+    }
 }
 
 /// `GetRandomTrackdir`: returns a random trackdir out of a set of trackdirs.
@@ -964,7 +631,8 @@ pub(crate) fn choose_ship_track(
         let mut pf = CYapfShip::new(v, MAX_SHIP_PF_NODES);
 
         /* Set origin and destination nodes */
-        pf.set_origin(
+        set_origin(
+            &mut pf,
             TileIndex::from_base(v.input.tile),
             forward_dirs | reverse_dirs,
         );
@@ -1209,10 +877,13 @@ impl Hash for WaterRegionPatchKey {
     }
 }
 
-static WATER_REGION_NODES: GameState<Option<NodeList<WaterRegionPatchKey>>> = GameState::new(None);
+/// The water region node list's retained scratch; an active search owns what
+/// it took.
+static WATER_REGION_NODES: Scratch<WaterRegionNode> = Scratch::new(None);
 impl NodeKey for WaterRegionPatchKey {
-    fn scratch() -> &'static GameState<Option<NodeList<Self>>> {
-        &WATER_REGION_NODES
+    #[inline]
+    fn scratch() -> Option<&'static Scratch<WaterRegionNode>> {
+        Some(&WATER_REGION_NODES)
     }
 }
 
@@ -1230,13 +901,16 @@ type WaterRegionNode = Node<WaterRegionPatchKey>;
 
 /// `YapfShipRegions`: water region based YAPF implementation for ships.
 struct YapfShipRegions<'v> {
-    base: CYapfBaseT<'v, WaterRegionPatchKey>,
+    base: CYapfBaseT<WaterRegionNode>,
+    /// The vehicle that we are trying to drive.
+    vehicle: &'v Vehicle<'v>,
     dest: WaterRegionPatchKey,
 }
 impl<'v> YapfShipRegions<'v> {
     fn new(v: &'v Vehicle<'v>, max_nodes: i32) -> Self {
         Self {
-            base: CYapfBaseT::new(v, max_nodes),
+            base: CYapfBaseT::new(NodeList::retained(), max_nodes),
+            vehicle: v,
             dest: WaterRegionPatchKey {
                 water_region_patch: WaterRegionPatchDesc {
                     x: 0,
@@ -1276,33 +950,33 @@ impl<'v> YapfShipRegions<'v> {
             return;
         }
         if !self.has_origin(water_region_patch) {
-            let key =
-                WaterRegionPatchKey::set(self.base.vehicle.world.dimensions, water_region_patch);
+            let key = WaterRegionPatchKey::set(self.vehicle.world.dimensions, water_region_patch);
             self.add_startup_node(WaterRegionNode::set(None, key));
         }
     }
     /// `HasOrigin`. The original keeps `origin_keys`, the keys `AddOrigin` has
     /// added; until the search runs the open list holds exactly those keys.
     fn has_origin(&self, water_region_patch: WaterRegionPatchDesc) -> bool {
-        let key = WaterRegionPatchKey::set(self.base.vehicle.world.dimensions, water_region_patch);
+        let key = WaterRegionPatchKey::set(self.vehicle.world.dimensions, water_region_patch);
         self.base.nodes.find_open_node(&key).is_some()
     }
     /// `SetDestination`.
     fn set_destination(&mut self, water_region_patch: WaterRegionPatchDesc) {
-        self.dest =
-            WaterRegionPatchKey::set(self.base.vehicle.world.dimensions, water_region_patch);
+        self.dest = WaterRegionPatchKey::set(self.vehicle.world.dimensions, water_region_patch);
     }
 }
-impl<'v> Yapf<'v> for YapfShipRegions<'v> {
-    type Key = WaterRegionPatchKey;
+impl Yapf for YapfShipRegions<'_> {
+    type Node = WaterRegionNode;
     /// We don't need a follower but YAPF requires one.
     type TrackFollower = ();
-    const NODE_LIMIT_WITNESS: usize = crate::witness::SHIP_YAPF_REGION_LIMITS;
+    const NODE_LIMIT_WITNESS: Option<usize> = Some(crate::witness::SHIP_YAPF_REGION_LIMITS);
 
-    fn base(&self) -> &CYapfBaseT<'v, Self::Key> {
+    #[inline]
+    fn base(&self) -> &CYapfBaseT<WaterRegionNode> {
         &self.base
     }
-    fn base_mut(&mut self) -> &mut CYapfBaseT<'v, Self::Key> {
+    #[inline]
+    fn base_mut(&mut self) -> &mut CYapfBaseT<WaterRegionNode> {
         &mut self.base
     }
     /// `PfFollowNode`: each neighbour of the visit becomes a new node.
@@ -1313,7 +987,7 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
     )]
     fn pf_follow_node(&mut self, old_node: usize) {
         crate::witness::hit(crate::witness::SHIP_YAPF_REGION_NODES);
-        let v = self.base.vehicle;
+        let v = self.vehicle;
         let mut visit = WaterVisit::new();
         loop {
             // The visit reads the followed node's patch as it is now, as the
@@ -1340,7 +1014,7 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
     }
     /// `PfCalcCost`.
     #[inline]
-    fn pf_calc_cost(&self, n: &mut WaterRegionNode, (): &()) -> bool {
+    fn pf_calc_cost(&mut self, n: &mut WaterRegionNode, (): &()) -> bool {
         // `AddNewNode` has asserted the parent, which the original dereferences.
         let Some(parent) = n.parent else {
             crate::services_assert::not_reached()
@@ -1382,6 +1056,10 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
     #[inline]
     fn transport_type_char(&self) -> char {
         '^'
+    }
+    #[inline]
+    fn unit_number(&self) -> u16 {
+        self.vehicle.input.unit_number
     }
 }
 
@@ -1522,7 +1200,7 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{CYapfBaseT, CYapfShip, CYapfShipNode, Input, NodeList, Vehicle, Yapf, ship_input};
+    use super::{CYapfShip, CYapfShipNode, Input, Vehicle, Yapf, ship_input};
     use crate::map_func::TileTypeAllocation;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
@@ -1742,33 +1420,6 @@ mod tests {
     }
 
     #[test]
-    fn inserting_a_key_twice_into_one_list_records_hashtable_push_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "ship_yapf::tests::inserting_a_key_twice_into_one_list_records_hashtable_push_assertion",
-        ) {
-            return;
-        }
-        let _scratch = scratch_lock();
-        let s = shared(&crate::test_tables::VEHICLE);
-        let v = vehicle(&s);
-        let mut pf = CYapfShip::new(&v, 0);
-        let key = CYapfNodeKeyExitDir::set(TileIndex::from_base(0), Trackdir::TRACKDIR_X_NE);
-        let nodes = &mut pf.base.nodes;
-        nodes.items.push(CYapfShipNode::set(None, key));
-        nodes.items.push(CYapfShipNode::set(None, key));
-        nodes.insert_open_node(&v.world, 0);
-        assert_eq!(crate::services_assert::failure_count(), 0);
-        nodes.insert_open_node(&v.world, 1);
-        assert_eq!(crate::services_assert::failure_count(), 1);
-
-        nodes.open_nodes.clear();
-        nodes.insert_closed_node(&v.world, 0);
-        assert_eq!(crate::services_assert::failure_count(), 1);
-        nodes.insert_closed_node(&v.world, 1);
-        assert_eq!(crate::services_assert::failure_count(), 2);
-    }
-
-    #[test]
     fn invalid_trackdir_records_curve_cost_assertion() {
         if crate::services_assert::isolate_test_record(
             "ship_yapf::tests::invalid_trackdir_records_curve_cost_assertion",
@@ -1834,7 +1485,7 @@ mod tests {
         );
         closed.estimate = 100_000;
         pf.base.nodes.items.push(closed);
-        pf.base.nodes.insert_closed_node(&v.world, 0);
+        pf.base.nodes.insert_closed_node(0);
         // A node with the same key, whose estimate betters the closed node's.
         let follower = crate::follow_track::CFollowTrackT::vehicle(
             crate::transport_type::TransportType::TRANSPORT_WATER,
@@ -1858,64 +1509,5 @@ mod tests {
         SCRATCH
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-    fn fill(nodes: &mut NodeList<CYapfNodeKeyExitDir>, world: &crate::map_func::World<'_>) {
-        for tile in 0..64 {
-            let item = nodes.items.len();
-            nodes.items.push(CYapfShipNode::set(
-                None,
-                CYapfNodeKeyExitDir::set(TileIndex::from_base(tile), Trackdir::TRACKDIR_X_NE),
-            ));
-            nodes.insert_open_node(world, item);
-        }
-        let first = nodes.items[0].key;
-        nodes.pop_open_node(&first);
-        nodes.insert_closed_node(world, 0);
-    }
-    fn capacities(nodes: &NodeList<CYapfNodeKeyExitDir>) -> (usize, usize, usize, usize) {
-        (
-            nodes.items.capacity(),
-            nodes.open_nodes.capacity(),
-            nodes.closed_nodes.capacity(),
-            nodes.open_queue.capacity(),
-        )
-    }
-
-    #[test]
-    fn scratch_retains_capacity_across_nested_searches_and_threads() {
-        let _scratch = scratch_lock();
-        let s = shared(&crate::test_tables::VEHICLE);
-        let v = vehicle(&s);
-        let mut outer = CYapfBaseT::<CYapfNodeKeyExitDir>::new(&v, 7);
-        fill(&mut outer.nodes, &v.world);
-        let retained = capacities(&outer.nodes);
-        let items = outer.nodes.items.as_ptr() as usize;
-        // A search started meanwhile gets its own storage.
-        let nested = CYapfBaseT::<CYapfNodeKeyExitDir>::new(&v, 1);
-        assert!(nested.nodes.items.is_empty());
-        assert_ne!(nested.nodes.items.as_ptr() as usize, items);
-        drop(nested);
-        assert_eq!(outer.nodes.items.len(), 64);
-        drop(outer);
-        // The next search, on another game thread, takes the outer search's
-        // storage, emptied.
-        std::thread::spawn(move || {
-            let s = shared(&crate::test_tables::VEHICLE);
-            let v = vehicle(&s);
-            let mut next = CYapfBaseT::<CYapfNodeKeyExitDir>::new(&v, 2);
-            assert_eq!(capacities(&next.nodes), retained);
-            assert_eq!(next.nodes.items.as_ptr() as usize, items);
-            assert!(
-                next.nodes.items.is_empty()
-                    && next.nodes.open_nodes.is_empty()
-                    && next.nodes.closed_nodes.is_empty()
-            );
-            assert_eq!(next.nodes.get_best_open_node(), None);
-            assert_eq!(next.max_search_nodes, 2);
-            fill(&mut next.nodes, &v.world);
-            assert_eq!(capacities(&next.nodes), retained);
-        })
-        .join()
-        .unwrap();
     }
 }
