@@ -797,7 +797,11 @@ class PriceFile:
     objects: bool = False
 
 
-TRAIN, WAGON, STEAM = PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON, PR_RUNNING_TRAIN_STEAM
+TRAIN, WAGON, STEAM = (
+    PR_BUILD_VEHICLE_TRAIN,
+    PR_BUILD_VEHICLE_WAGON,
+    PR_RUNNING_TRAIN_STEAM,
+)
 # In loading order. Each case gives a different result from its neighbour (Decision 11 of
 # #1192's PR 3 plan):
 PRICE_FILES = (
@@ -861,9 +865,7 @@ def price_fixtures(folder: Path, version: int) -> None:
             bytes((8, fixture.version)) + fixture.grfid + b"Price fixture\x00\x00"
         ]
         if fixture.target is not None:
-            actions.append(
-                change(0x08, 0, 1, [(0x11, fixture.grfid + fixture.target)])
-            )
+            actions.append(change(0x08, 0, 1, [(0x11, fixture.grfid + fixture.target)]))
         if fixture.trains:
             actions.append(TRAINS)
         if fixture.objects:
@@ -1297,10 +1299,14 @@ def price_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
     for phase in phases:
         for kind, count in (("file", len(PRICE_FILES)), ("prices", 1), ("defaults", 1)):
             found = [
-                line for line in lines if line.startswith(f"LOADING price {phase} {kind}")
+                line
+                for line in lines
+                if line.startswith(f"LOADING price {phase} {kind}")
             ]
             if len(found) != count:
-                raise RuntimeError(f"file-loaded price observation missing: {phase} {kind}")
+                raise RuntimeError(
+                    f"file-loaded price observation missing: {phase} {kind}"
+                )
     return lines
 
 
@@ -1618,7 +1624,9 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] != "reload"
         else []
     )
-    act0 = act0_observations(run["log"], phases) + price_observations(run["log"], phases)
+    act0 = act0_observations(run["log"], phases) + price_observations(
+        run["log"], phases
+    )
     sprite_actions = sprite_action_observations(
         run["log"],
         phases,

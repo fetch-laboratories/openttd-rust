@@ -761,6 +761,7 @@ pub unsafe extern "C" fn openttd_test_u32_vector_assign(
     let items = if count == 0 {
         Vec::new()
     } else {
+        // SAFETY: The caller's contract: `items` is readable for `count` values.
         unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
     };
     *destination = crate::industrytype::NativeVec::from_vec(items);

@@ -189,7 +189,7 @@ static void RuntimeInspect()
 static void PropertiesInspect()
 {
 	RuntimeInspect();
-	LoadingRequire(_loaded_newgrf_features.has_2CC, "properties-2cc");
+	LoadingRequire(FixtureHas2CC(), "properties-2cc");
 	for (VehicleType type = VEH_BEGIN; type != VEH_COMPANY_END; type++) {
 		Engine *e = LoadingEngine(1, type, 500), *b = LoadingEngine(1, type, 501), *c = LoadingEngine(1, type, 502);
 		LoadingRequire(EngineFields(e).info.decay_speed == 17 && EngineFields(e).info.lifelength == TimerGameCalendar::Year{60} && EngineFields(e).info.base_life == TimerGameCalendar::Year{90} && EngineFields(e).info.load_amount == 7, "properties-common");

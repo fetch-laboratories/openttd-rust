@@ -1764,7 +1764,6 @@ mod tests {
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         COMMANDS.load(Ordering::SeqCst)
     }
-    #[allow(unsafe_code, reason = "a load of the test's live file")]
     static BADGE_READS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn badges(_: *const crate::newgrf_airport::AirportTileSpec) -> BadgeSpan {
         BadgeSpan {

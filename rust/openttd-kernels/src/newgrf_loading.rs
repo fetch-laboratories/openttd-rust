@@ -2784,11 +2784,11 @@ fn load_new_grf_file(
         && stage != GrfLoadingStage::GLS_SAFETYSCAN
         && stage != GrfLoadingStage::GLS_LABELSCAN
     {
+        // SAFETY: The config's name is live during the lookup, which makes no call.
+        let file =
+            crate::newgrf::get_file_by_filename(unsafe { (s.std_string_view)(filename).bytes() });
         // SAFETY: The module's contract; each access ends with its statement.
-        unsafe {
-            (*cur_gps()).grffile =
-                crate::newgrf::get_file_by_filename((s.std_string_view)(filename).bytes());
-        }
+        unsafe { (*cur_gps()).grffile = file };
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
             let name = unsafe { (s.std_string_view)(filename).bytes() };

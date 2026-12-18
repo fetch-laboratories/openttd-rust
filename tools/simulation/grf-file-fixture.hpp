@@ -70,6 +70,15 @@ inline std::optional<BadgeID> FixtureBadgeMap(const GRFFile &file, uint16_t id)
 	if (it == std::end(file.badge_map)) return std::nullopt;
 	return it->second;
 }
+/** `_loaded_newgrf_features.has_2CC`, which the candidate's Rust record names `has_2cc`. */
+inline bool FixtureHas2CC()
+{
+#ifdef WITH_RUST
+	return _loaded_newgrf_features.has_2cc;
+#else
+	return _loaded_newgrf_features.has_2CC;
+#endif
+}
 /** GRFFile::GetParam: parameter `number` of the file, or 0 past its parameters. */
 inline uint32_t FixtureGetParam(const GRFFile &file, uint number) { return number < std::size(file.param) ? file.param[number] : 0; }
 #endif /* GRF_FILE_FIXTURE_HPP */

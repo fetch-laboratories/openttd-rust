@@ -506,7 +506,7 @@ static void Action0Records(const char *phase)
 			if (candidate->grf_prop.grfid == ID("A0OJ") && candidate->grf_prop.local_id == local && candidate->grf_prop.HasGrfFile()) spec = candidate;
 		}
 		Require(spec != nullptr, "act0-object-published");
-		fmt::print(stderr, "LOADING act0 {} object {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, local, ObjectClass::Get(spec->class_index)->global_id, ObjectClass::Get(spec->class_index)->name, spec->name, spec->climate.base(), spec->size, spec->build_cost_multiplier, spec->clear_cost_multiplier, spec->introduction_date, spec->end_of_life_date, spec->flags.base(), spec->animation.frames, to_underlying(spec->animation.status), spec->animation.speed, spec->animation.triggers.base(), spec->callback_mask.base(), spec->height, spec->views, spec->generate_amount, BadgeIDs(spec->badges), _loaded_newgrf_features.has_2CC);
+		fmt::print(stderr, "LOADING act0 {} object {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, local, ObjectClass::Get(spec->class_index)->global_id, ObjectClass::Get(spec->class_index)->name, spec->name, spec->climate.base(), spec->size, spec->build_cost_multiplier, spec->clear_cost_multiplier, spec->introduction_date, spec->end_of_life_date, spec->flags.base(), spec->animation.frames, to_underlying(spec->animation.status), spec->animation.speed, spec->animation.triggers.base(), spec->callback_mask.base(), spec->height, spec->views, spec->generate_amount, BadgeIDs(spec->badges), FixtureHas2CC());
 	}
 	for (const char *label : {"t/a", "t/b", "t/c", "t/d", "t/e"}) {
 		const Badge *badge = GetBadgeByLabel(label);

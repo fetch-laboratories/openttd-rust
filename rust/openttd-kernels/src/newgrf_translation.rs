@@ -67,10 +67,9 @@ pub(crate) fn load_translation_table<'a, T: Label>(
     let translation_table = gettable(file);
     // SAFETY: The file is live (`GRFFileRef`'s contract); each borrow of its table ends with
     // its statement, and the reads between them call only the byte reader.
-    unsafe {
-        (*translation_table).clear();
-        (*translation_table).reserve(last as usize);
-    }
+    unsafe { (*translation_table).clear() };
+    // SAFETY: As above.
+    unsafe { (*translation_table).reserve(last as usize) };
     for _id in first..last {
         let value = T::from_label(buf.read_dword()?.swap_bytes());
         // SAFETY: As above.

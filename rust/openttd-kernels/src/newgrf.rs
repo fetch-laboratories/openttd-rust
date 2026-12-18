@@ -394,8 +394,7 @@ crate::abi::shared_records! {
     /// `GRFLoadedFeatures`.
     "GRFLoadedFeatures" ["newgrf_file"] => pub struct GRFLoadedFeatures {
         /// Set if any vehicle is loaded which uses 2cc (two company colours).
-        #[expect(non_snake_case, reason = "the member `has_2CC` of GRFLoadedFeatures (newgrf.h)")]
-        pub has_2CC: bool,
+        pub has_2cc: bool,
         /// Bitmask of `LiveryScheme` used by the defined engines.
         pub used_liveries: u64,
         /// In which way shore sprites were replaced.
@@ -620,7 +619,7 @@ pub extern "C" fn openttd_rust_grf_files() -> GRFFiles {
 
 /// `_loaded_newgrf_features`: indicates which are the newgrf features currently loaded ingame.
 static LOADED_NEWGRF_FEATURES: GameState<GRFLoadedFeatures> = GameState::new(GRFLoadedFeatures {
-    has_2CC: false,
+    has_2cc: false,
     used_liveries: 0,
     shore: ShoreReplacement::SHORE_REPLACE_NONE,
     tram: TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE,
@@ -660,13 +659,13 @@ pub(crate) fn set_misc_grf_features(bits: GrfMiscBits) {
 /// `_loaded_newgrf_features.has_2CC`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn has_2cc() -> bool {
-    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), has_2CC)
+    crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), has_2cc)
 }
 
 /// `_loaded_newgrf_features.has_2CC = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_has_2cc(value: bool) {
-    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), has_2CC, value);
+    crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), has_2cc, value);
 }
 
 /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
@@ -1181,140 +1180,134 @@ macro_rules! spec_vector {
      $shrink:ident, $replace:ident, $delete:ident) => {
         spec_vector!($field, $spec, $name, $size, $resize, $get, $clear, $replace, $delete);
 
-        #[expect(
-            unsafe_code,
-            reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
-        )]
-        impl GRFFileRef<'_> {
-            #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
-            pub(crate) fn $shrink(self) {
-                member_mut!(self, $field).shrink_to_fit();
-            }
+        #[doc = concat!("`GRFFile::", stringify!($field), ".shrink_to_fit()`.")]
+        pub(crate) fn $shrink(self) {
+            member_mut!(self, $field).shrink_to_fit();
         }
     };
     ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
      $replace:ident, $delete:ident) => {
-        #[expect(
-            unsafe_code,
-            reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
-        )]
-        impl GRFFileRef<'_> {
-            #[doc = concat!("`GRFFile::", stringify!($field), ".size()`: the number of `", $name, "` slots of the file.")]
-            pub(crate) fn $size(self) -> usize {
-                member!(self, $field).len()
-            }
+        #[doc = concat!("`GRFFile::", stringify!($field), ".size()`: the number of `", $name, "` slots of the file.")]
+        pub(crate) fn $size(self) -> usize {
+            member!(self, $field).len()
+        }
 
-            #[doc = concat!("`GRFFile::", stringify!($field), ".resize(size)`: new slots are null, and the specs of removed slots are deleted.")]
-            pub(crate) fn $resize(self, size: usize) {
-                let vector = member_mut!(self, $field);
-                let removed: Vec<*mut $spec> = vector.get(size..).map_or_else(Vec::new, <[_]>::to_vec);
-                vector.edit(|vector| vector.resize(size, std::ptr::null_mut()));
-                for spec in removed {
-                    if !spec.is_null() {
-                        (self.shared.$delete)(spec);
-                    }
+        #[doc = concat!("`GRFFile::", stringify!($field), ".resize(size)`: new slots are null, and the specs of removed slots are deleted.")]
+        pub(crate) fn $resize(self, size: usize) {
+            let vector = member_mut!(self, $field);
+            let removed: Vec<*mut $spec> = vector.get(size..).map_or_else(Vec::new, <[_]>::to_vec);
+            vector.edit(|vector| vector.resize(size, std::ptr::null_mut()));
+            for spec in removed {
+                if !spec.is_null() {
+                    (self.shared.$delete)(spec);
                 }
             }
+        }
 
-            #[doc = concat!("`GRFFile::", stringify!($field), "[id].get()`: the `", $name, "` of local ID `id`, or null where none is defined.")]
-            pub(crate) fn $get(self, id: usize) -> *mut $spec {
-                member!(self, $field)[id]
-            }
+        #[doc = concat!("`GRFFile::", stringify!($field), "[id].get()`: the `", $name, "` of local ID `id`, or null where none is defined.")]
+        pub(crate) fn $get(self, id: usize) -> *mut $spec {
+            member!(self, $field)[id]
+        }
 
-            #[doc = concat!("`GRFFile::", stringify!($field), ".clear()`: delete each `", $name, "` and empty the vector, keeping its storage.")]
-            pub(crate) fn $clear(self) {
-                let count = member!(self, $field).len();
-                for index in 0..count {
-                    let spec = member!(self, $field)[index];
-                    if !spec.is_null() {
-                        (self.shared.$delete)(spec);
-                    }
+        #[doc = concat!("`GRFFile::", stringify!($field), ".clear()`: delete each `", $name, "` and empty the vector, keeping its storage.")]
+        pub(crate) fn $clear(self) {
+            let count = member!(self, $field).len();
+            for index in 0..count {
+                let spec = member!(self, $field)[index];
+                if !spec.is_null() {
+                    (self.shared.$delete)(spec);
                 }
-                member_mut!(self, $field).clear();
             }
+            member_mut!(self, $field).clear();
+        }
 
-            #[doc = concat!("`GRFFile::", stringify!($field), "[id] = std::unique_ptr<", $name, ">(spec)`: store the new spec, then delete the old one, in `std::unique_ptr`'s assignment order.")]
-            fn $replace(self, id: usize, spec: *mut $spec) -> *mut $spec {
-                let old = std::mem::replace(&mut member_mut!(self, $field)[id], spec);
-                if !old.is_null() {
-                    (self.shared.$delete)(old);
-                }
-                spec
+        #[doc = concat!("`GRFFile::", stringify!($field), "[id] = std::unique_ptr<", $name, ">(spec)`: store the new spec, then delete the old one, in `std::unique_ptr`'s assignment order.")]
+        fn $replace(self, id: usize, spec: *mut $spec) -> *mut $spec {
+            let old = std::mem::replace(&mut member_mut!(self, $field)[id], spec);
+            if !old.is_null() {
+                (self.shared.$delete)(old);
             }
+            spec
         }
     };
 }
 
-spec_vector!(
-    airportspec,
-    AirportSpec,
-    "AirportSpec",
-    airportspec_size,
-    airportspec_resize,
-    airportspec_get,
-    airportspec_clear,
-    airportspec_shrink_to_fit,
-    airportspec_replace,
-    airport_spec_delete
-);
-spec_vector!(
-    airtspec,
-    AirportTileSpec,
-    "AirportTileSpec",
-    airtspec_size,
-    airtspec_resize,
-    airtspec_get,
-    airtspec_clear,
-    airtspec_shrink_to_fit,
-    airtspec_replace,
-    airport_tile_spec_delete
-);
-spec_vector!(
-    housespec,
-    HouseSpec,
-    "HouseSpec",
-    housespec_size,
-    housespec_resize,
-    housespec_get,
-    housespec_clear,
-    housespec_shrink_to_fit,
-    housespec_replace,
-    house_spec_delete
-);
-spec_vector!(
-    objectspec,
-    ObjectSpec,
-    "ObjectSpec",
-    objectspec_size,
-    objectspec_resize,
-    objectspec_get,
-    objectspec_clear,
-    objectspec_shrink_to_fit,
-    objectspec_replace,
-    object_spec_delete
-);
-spec_vector!(
-    roadstops,
-    RoadSpec,
-    "RoadStopSpec",
-    roadstops_size,
-    roadstops_resize,
-    roadstops_get,
-    roadstops_clear,
-    roadstops_replace,
-    road_stop_spec_delete
-);
-spec_vector!(
-    stations,
-    RailSpec,
-    "StationSpec",
-    stations_size,
-    stations_resize,
-    stations_get,
-    stations_clear,
-    stations_replace,
-    station_spec_delete
-);
+#[expect(
+    unsafe_code,
+    reason = "the spec vectors of the live record the handle names, each borrowed in place for one operation"
+)]
+impl GRFFileRef<'_> {
+    spec_vector!(
+        airportspec,
+        AirportSpec,
+        "AirportSpec",
+        airportspec_size,
+        airportspec_resize,
+        airportspec_get,
+        airportspec_clear,
+        airportspec_shrink_to_fit,
+        airportspec_replace,
+        airport_spec_delete
+    );
+    spec_vector!(
+        airtspec,
+        AirportTileSpec,
+        "AirportTileSpec",
+        airtspec_size,
+        airtspec_resize,
+        airtspec_get,
+        airtspec_clear,
+        airtspec_shrink_to_fit,
+        airtspec_replace,
+        airport_tile_spec_delete
+    );
+    spec_vector!(
+        housespec,
+        HouseSpec,
+        "HouseSpec",
+        housespec_size,
+        housespec_resize,
+        housespec_get,
+        housespec_clear,
+        housespec_shrink_to_fit,
+        housespec_replace,
+        house_spec_delete
+    );
+    spec_vector!(
+        objectspec,
+        ObjectSpec,
+        "ObjectSpec",
+        objectspec_size,
+        objectspec_resize,
+        objectspec_get,
+        objectspec_clear,
+        objectspec_shrink_to_fit,
+        objectspec_replace,
+        object_spec_delete
+    );
+    spec_vector!(
+        roadstops,
+        RoadSpec,
+        "RoadStopSpec",
+        roadstops_size,
+        roadstops_resize,
+        roadstops_get,
+        roadstops_clear,
+        roadstops_replace,
+        road_stop_spec_delete
+    );
+    spec_vector!(
+        stations,
+        RailSpec,
+        "StationSpec",
+        stations_size,
+        stations_resize,
+        stations_get,
+        stations_clear,
+        stations_replace,
+        station_spec_delete
+    );
+}
 
 impl GRFFileRef<'_> {
     /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)`: define the
