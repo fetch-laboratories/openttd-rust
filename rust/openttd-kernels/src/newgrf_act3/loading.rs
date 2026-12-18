@@ -758,7 +758,7 @@ impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
         }
     }
 
-    #[allow(unsafe_code, reason = "a field-sized store to the live badge's props")]
+    #[expect(unsafe_code, reason = "a field-sized store to the live badge's props")]
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
         let grffile = cur_grffile(self.s);
         match grffile.badge_map_find(local_id) {

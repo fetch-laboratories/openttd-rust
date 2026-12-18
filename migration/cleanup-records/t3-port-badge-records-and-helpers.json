@@ -33,7 +33,7 @@
     "counter": "tools_cpp",
     "added": {
       "tools/simulation/animation-console.hpp": 4,
-      "tools/simulation/grf-file-fixture.hpp": 15,
+      "tools/simulation/grf-file-fixture.hpp": 14,
       "tools/simulation/newgrf-loading-console.cpp": 39
     },
     "reason": "#1192 PR 5 Evidence: the loading console prints the badge table, the classes, GetBadgeSprite's results and FinaliseBadges' spec badges; grf-file-fixture.hpp stands for GetOrCreateBadge, GetBadgeByLabel, the props' GetSpriteGroup and the label in the candidate, which no longer declares them; the objects console observes ErrorUnknownCallbackResult through DebugPrint, which both roles reach, since Rust callers no longer reach the C++ symbol it wrapped.",

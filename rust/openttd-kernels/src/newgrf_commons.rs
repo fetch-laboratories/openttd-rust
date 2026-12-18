@@ -288,7 +288,7 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
 /// 0x60, industry var 0x62. `grf_version8` is whether we are dealing with a new `NewGRF`
 /// which uses GRF version >= 8. The result is `0czzbbss`: c = `TileType`; zz = `TileZ`; bb:
 /// 7-3 zero, 4-2 `TerrainType`, 1 water/shore, 0 zero; ss = `TileSlope`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the uint8_t terrain_type keeps the low byte of the original's int expression"
 )]
@@ -340,7 +340,7 @@ pub(crate) fn get_nearby_tile_information(
 ///
 /// The error box shows only when the config already has `GRFBug::UnknownCbResult`, as the
 /// original tests the bug, not its absence; the two debug lines always print.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the current config, which the original dereferences untested"
 )]
@@ -404,7 +404,7 @@ pub(crate) fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res
 
 /// `ErrorUnknownCallbackResult`, for the C++ facade the windows, `town_cmd.cpp` and
 /// `newgrf_airport.cpp` call.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_error_unknown_callback_result(grfid: u32, cbid: u16, cb_res: u16) {
     error_unknown_callback_result(grfid, CallbackID::from_underlying(cbid), cb_res);
@@ -415,7 +415,7 @@ pub extern "C" fn openttd_rust_error_unknown_callback_result(grfid: u32, cbid: u
 /// # Safety
 /// `shared` is the shared table, and the caller holds the game-state mutex with the map in
 /// place.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_terrain_type(
     shared: *const crate::services::Services,
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn openttd_rust_terrain_type(
 ///
 /// # Safety
 /// `shared` is the shared table and `grffile` a live file.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_convert_boolean_callback(
     shared: *const crate::services::Services,
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn openttd_rust_convert_boolean_callback(
 ///
 /// # Safety
 /// As `openttd_rust_convert_boolean_callback`.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
     shared: *const crate::services::Services,

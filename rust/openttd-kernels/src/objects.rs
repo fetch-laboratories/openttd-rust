@@ -2215,7 +2215,7 @@ pub(crate) fn change_tile_owner_object(
 }
 
 /// `TerraformTile_Object`, into `out`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the spec's live file, which ConvertBooleanCallback dereferences"
 )]

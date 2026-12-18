@@ -213,7 +213,7 @@ fn find_badge(label: &[u8]) -> usize {
 /// `GetOrCreateBadgeClass`: assign a `BadgeClassID` to the given badge `index`, new or
 /// existing.
 #[expect(unsafe_code, reason = "the serialized class vector")]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "static_cast<BadgeClassID>(std::distance(...)), the uint32_t ID"
 )]
@@ -245,7 +245,7 @@ pub(crate) fn reset_badges() {
 /// the next call that can create a badge: the call may grow `_badges.specs` and move every
 /// badge.
 #[expect(unsafe_code, reason = "the serialized badge vector")]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "BadgeID(std::distance(...)), the uint32_t ID"
 )]

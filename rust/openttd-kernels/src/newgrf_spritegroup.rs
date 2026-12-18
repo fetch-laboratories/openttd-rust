@@ -2329,7 +2329,7 @@ pub struct Services {
 /// `ResultSpriteGroup::num_sprites` of the result group `group`, through the group-member
 /// leaf of the record C++ still stores; it retires with the sprite-group records (#1192's
 /// sixth PR).
-#[allow(unsafe_code, reason = "a leaf over the live native group")]
+#[expect(unsafe_code, reason = "a leaf over the live native group")]
 pub(crate) fn result_num_sprites(s: &Services, group: *const SpriteGroup) -> u8 {
     // SAFETY: The module's contract: a resolved result group is live.
     unsafe { (s.num_sprites)(group) }
@@ -2337,7 +2337,7 @@ pub(crate) fn result_num_sprites(s: &Services, group: *const SpriteGroup) -> u8 
 
 /// `ResultSpriteGroup::sprite` of the result group `group`, through the group-member leaf of
 /// the record C++ still stores; it retires with the sprite-group records (#1192's sixth PR).
-#[allow(unsafe_code, reason = "a leaf over the live native group")]
+#[expect(unsafe_code, reason = "a leaf over the live native group")]
 pub(crate) fn result_sprite(s: &Services, group: *const SpriteGroup) -> u32 {
     // SAFETY: The module's contract: a resolved result group is live.
     unsafe { (s.sprite)(group) }
