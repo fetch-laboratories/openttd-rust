@@ -50,3 +50,37 @@ impl BridgePieces {
 
 /// `NUM_BRIDGE_MIDDLE_PIECES`: the number of bridge middle pieces, which excludes the head.
 pub const NUM_BRIDGE_MIDDLE_PIECES: u32 = BridgePieces::NUM_BRIDGE_PIECES.0 as u32 - 1;
+
+impl BridgePillarFlags {
+    /// `BRIDGEPILLARFLAGS_ALL`: every corner and edge.
+    pub const BRIDGEPILLARFLAGS_ALL: Self = Self(0xFF);
+}
+
+/// `BridgeableTileInfo`: information about a tile structure that may have a bridge above.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgeableTileInfo {
+    /// Minimum height for a bridge above. 0 means a bridge is not allowed.
+    pub height: u8,
+    /// Disallowed pillar flags for a bridge above.
+    pub disallowed_pillars: BridgePillarFlags,
+}
+
+impl BridgeableTileInfo {
+    /// `BridgeableTileInfo{}`: no bridge allowed, every pillar disallowed.
+    pub const DEFAULT: Self = Self {
+        height: 0,
+        disallowed_pillars: BridgePillarFlags::BRIDGEPILLARFLAGS_ALL,
+    };
+}
+
+impl Default for BridgeableTileInfo {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "BridgeableTileInfo" ["probe"] => BridgeableTileInfo { height, disallowed_pillars };
+}

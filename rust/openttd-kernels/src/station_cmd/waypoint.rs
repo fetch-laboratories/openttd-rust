@@ -347,11 +347,6 @@ pub unsafe extern "C" fn openttd_rust_waypoint_move_name(
     .base()
 }
 
-/// Opaque caller-owned `RailStationTileLayout` and iterator, never dereferenced here.
-#[repr(C)]
-pub struct WaypointLayout {
-    _private: [u8; 0],
-}
 impl Ctx<'_> {
     /// `FindDeletedWaypointCloseTo`: find a deleted waypoint close to a tile, with
     /// the given string, previous owner `cid` and road kind.
@@ -489,7 +484,6 @@ impl Ctx<'_> {
     fn cmd_build_rail_waypoint(
         &self,
         call: WaypointCall<'_>,
-        layout: *mut WaypointLayout,
         args: CmdBuildRailWaypoint,
     ) {
         w::hit(w::WAYPOINT_BUILD_RAIL);
@@ -533,12 +527,12 @@ impl Ctx<'_> {
         /* Make sure the area below consists of clear tiles. (OR tiles belonging to a certain rail station) */
         let mut est = StationID::Invalid;
         let spec = StationClass::get(spec_class).get_spec(u32::from(args.spec_index));
-        (self.s.waypoint_layout_init)(layout, spec, count);
+        let layout = super::rail_station_tile_layout(spec, count, 1);
         /* Check whether the tiles we're building on are valid rail or not. */
         let offset = self.offs_by_other_axis(axis);
         let mut tile = start_tile;
         for i in 0..count {
-            let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
+            let gfx = Self::rail_station_tile_layout_gfx(layout, u32::from(i), count, 1).base();
             self.is_valid_tile_for_waypoint(ret, tile, axis, &mut est);
             if ret.failed() {
                 return cost.take(ret);
@@ -654,7 +648,7 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
         for i in 0..count {
-            let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
+            let gfx = Self::rail_station_tile_layout_gfx(layout, u32::from(i), count, 1).base();
             let old_specindex = if world.has_station_tile_rail(tile) {
                 crate::station_map::get_custom_station_spec_index(self.s, tile)
             } else {
@@ -824,7 +818,7 @@ impl Ctx<'_> {
                 wp,
                 roadstops
                     .cached_roadstop_anim_triggers(wp)
-                    .with(roadstops.animation_triggers(roadstopspec)),
+                    .with(crate::raw_field::read_field!(roadstopspec, animation.triggers)),
             );
         }
         self.reset_delete_counter(wp);
@@ -1065,13 +1059,12 @@ impl Ctx<'_> {
     }
 }
 /// # Safety
-/// All native costs and the layout frame remain live; callbacks do not retain them.
+/// All native costs remain live; callbacks do not retain them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_waypoint_build_rail(
     s: *const CommandServicesTable,
     cost: *mut CommandCost,
     ret: *mut CommandCost,
-    layout: *mut WaypointLayout,
     flags: u16,
     start: u32,
     axis: u8,
@@ -1089,7 +1082,6 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_rail(
             ret: c.c(ret),
             flags: DoCommandFlags::from_base(flags),
         },
-        layout,
         CmdBuildRailWaypoint {
             start_tile: TileIndex::from_base(start),
             axis: Axis::from_underlying(axis),

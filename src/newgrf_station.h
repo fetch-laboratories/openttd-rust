@@ -90,66 +90,19 @@ enum class StationSpecFlag : uint8_t {
 };
 using StationSpecFlags = EnumBitSet<StationSpecFlag, uint8_t>;
 
-/** Station specification. */
-struct StationSpec : NewGRFSpecBase<StationClassID> {
-	StationSpec() : name(0),
-		disallowed_platforms(0), disallowed_lengths(0),
-		cargo_threshold(0), cargo_triggers(0),
-		callback_mask(0), flags(0)
-	{}
-
-	CargoGRFFileProps grf_prop; ///< Link to NewGRF
-	StringID name;             ///< Name of this station.
-
-	/**
-	 * Bitmask of number of platforms available for the station.
-	 * 0..6 correspond to 1..7, while bit 7 corresponds to >7 platforms.
-	 */
-	uint8_t disallowed_platforms;
-	/**
-	 * Bitmask of platform lengths available for the station.
-	 * 0..6 correspond to 1..7, while bit 7 corresponds to >7 tiles long.
-	 */
-	uint8_t disallowed_lengths;
-
-	/**
-	 * Number of tile layouts.
-	 * A minimum of 8 is required is required for stations.
-	 * 0-1 = plain platform
-	 * 2-3 = platform with building
-	 * 4-5 = platform with roof, left side
-	 * 6-7 = platform with roof, right side
-	 */
-	std::vector<NewGRFSpriteLayout> renderdata; ///< Array of tile layouts.
-
-	/**
-	 * Cargo threshold for choosing between little and lots of cargo
-	 * @note little/lots are equivalent to the moving/loading states for vehicles
-	 */
-	uint16_t cargo_threshold;
-
-	CargoTypes cargo_triggers; ///< Bitmask of cargo types which cause trigger re-randomizing
-
-	StationCallbackMasks callback_mask; ///< Bitmask of station callbacks that have to be called
-
-	StationSpecFlags flags; ///< Bitmask of flags, bit 0: use different sprite set; bit 1: divide cargo about by station size
-
-	enum class TileFlag : uint8_t {
-		Pylons = 0, ///< Tile should contain catenary pylons.
-		NoWires = 1, ///< Tile should NOT contain catenary wires.
-		Blocked = 2, ///< Tile is blocked to vehicles.
-	};
-	using TileFlags = EnumBitSet<TileFlag, uint8_t>;
-	std::vector<TileFlags> tileflags; ///< List of tile flags.
-	std::vector<BridgeableTileInfo> bridgeable_info; ///< Per tile layout bridge information.
-
-	AnimationInfo<StationAnimationTriggers> animation;
-
-	/** Custom platform layouts, keyed by platform and length combined. */
-	std::unordered_map<uint16_t, std::vector<uint8_t>> layouts;
-
-	std::vector<BadgeID> badges;
+/** Tile flags of a station spec layout, StationSpec::TileFlag of the original, at namespace scope for the generated record. */
+enum class StationSpecTileFlag : uint8_t {
+	Pylons = 0, ///< Tile should contain catenary pylons.
+	NoWires = 1, ///< Tile should NOT contain catenary wires.
+	Blocked = 2, ///< Tile is blocked to vehicles.
 };
+using StationSpecTileFlags = EnumBitSet<StationSpecTileFlag, uint8_t>;
+
+/* StationSpec, the station specification, is defined in Rust (newgrf_station.rs); a file's specs are Rust allocations. */
+struct GRFFile;
+struct SpriteGroup;
+#include "abi-record-grf_props.h"
+#include "abi-record-station_spec.h"
 
 /** Class containing information relating to station classes. */
 using StationClass = NewGRFClass<StationSpec, StationClassID, STAT_CLASS_MAX>;

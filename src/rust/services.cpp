@@ -727,8 +727,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.object_spec_new = []() noexcept { return new ObjectSpec(); },
 	.object_spec_set_callback_mask = [](ObjectSpec *spec, uint8_t callback_mask) noexcept { spec->callback_mask = ObjectCallbackMasks{callback_mask}; },
 	.object_spec_set_class_index = [](ObjectSpec *spec, uint16_t class_index) noexcept { spec->class_index = static_cast<ObjectClassID>(class_index); },
-	.road_stop_spec_delete = [](RoadStopSpec *spec) noexcept { delete spec; },
-	.road_stop_spec_new = []() noexcept { return new RoadStopSpec(); },
 	.sound_entry_assign = [](SoundEntry *base, size_t index, const SoundEntry *source) noexcept { base[index] = *source; },
 	.sound_entry_set_file = [](SoundEntry *base, size_t index, SpriteFile *file) noexcept { base[index].file = file; },
 	.sound_entry_set_file_offset = [](SoundEntry *base, size_t index, size_t file_offset) noexcept { base[index].file_offset = file_offset; },
@@ -737,8 +735,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.sound_entry_set_source = [](SoundEntry *base, size_t index, SoundSource source) noexcept { base[index].source = source; },
 	.sound_entry_set_volume = [](SoundEntry *base, size_t index, uint8_t volume) noexcept { base[index].volume = volume; },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
-	.station_spec_delete = [](StationSpec *spec) noexcept { delete spec; },
-	.station_spec_new = []() noexcept { return new StationSpec(); },
 	.terrain_type = RustTerrainType,
 	/* Native library operations. */
 	.kdtree_partition = RustKdtreePartition,
@@ -826,16 +822,10 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDAirportSpecServices.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecServices.hpp"
 #include "abi-visit-OpenTTDObjectSpecServices.hpp"
-#include "abi-visit-OpenTTDRoadStopSpecServices.hpp"
-#include "abi-visit-OpenTTDStationSpecServices.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
-#include "abi-visit-OpenTTDRoadStopSpecAnimated.hpp"
-#include "abi-visit-OpenTTDStationSpecAnimated.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimation.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimation.hpp"
-#include "abi-visit-OpenTTDRoadStopSpecAnimation.hpp"
-#include "abi-visit-OpenTTDStationSpecAnimation.hpp"
 #include "abi-visit-OpenTTDAirportSpecStandard.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecStandard.hpp"
 #include "abi-visit-OpenTTDObjectSpecStandard.hpp"
@@ -848,9 +838,7 @@ static bool NewGRFSpecsComplete()
 	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
 	return complete(s.airport) && complete(s.airport->standard) && complete(s.airport->substitute) &&
 		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
-		complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard) &&
-		complete(s.road_stop) && complete(s.road_stop->animated) && complete(s.road_stop->animation) &&
-		complete(s.station) && complete(s.station->animated) && complete(s.station->animation);
+		complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard);
 }
 bool CheckAbi_services()
 {

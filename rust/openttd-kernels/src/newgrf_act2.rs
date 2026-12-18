@@ -1,26 +1,27 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf/newgrf_act2.cpp`: `NewGRF` Action 0x02 handler.
 //!
-//! The sprite groups stay C++ pool items with virtual tables, and a `NewGRFSpriteLayout` holds
-//! C++ vectors, so Rust builds them through [`Services`]: one leaf per constructor, member or
-//! container operation of the original, until their storage moves (#669). The members the
-//! sprite-group table already reads are written through [`newgrf_spritegroup`]'s typed
-//! accessors.
+//! The sprite groups stay C++ pool items with virtual tables, so Rust builds them through
+//! [`Services`]: one leaf per constructor, member or container operation of the original,
+//! until their storage moves (#1192). The members the sprite-group table already reads are
+//! written through [`newgrf_spritegroup`]'s typed accessors. A group's `NewGRFSpriteLayout` is
+//! the Rust record of `newgrf_commons.rs`, which the readers here fill in place.
 //!
 //! # Contract
 //!
 //! The loader runs Action 2 under the game-state mutex, with `_cur_gps` naming a live file.
 //! A group or layout a leaf returns is live for the rest of the action. The address of a
 //! vector element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's
-//! next growth, and every member is written by a field-sized store through its address, so no
-//! Rust reference aliases C++ storage. `_cached_callback_groups` is borrowed only between
+//! next growth, and every member is written by a field-sized store through its address; a
+//! layout is borrowed only for one `Allocate` or `AllocateRegisters`, so no Rust reference
+//! outlives a store or aliases C++ storage. `_cached_callback_groups` is borrowed only between
 //! leaf calls that do not reach it.
 use crate::bitmath_func::{clr_bit, gb, has_bit, has_exactly_one_bit, sb, set_bit};
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::debug::grf_msg;
 use crate::game_state::GameState;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS,
@@ -28,9 +29,8 @@ use crate::industry_type::{
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
-use crate::newgrf_commons::{TLR_MAX_VAR10, TileLayoutFlags, TileLayoutRegisters};
+use crate::newgrf_commons::{NewGRFSpriteLayout, TLR_MAX_VAR10, TileLayoutFlags};
 use crate::newgrf_internal::MAX_SPRITEGROUP;
-use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, PalSpriteID};
 use crate::newgrf_loading::{
     GrfProcessingState, Services as LoadingServices, cur_gps, cur_grffile, disable_grf,
 };
@@ -51,54 +51,10 @@ use crate::table::strings::{
 };
 use std::ptr;
 
-/// `&grf_sprite->sprite` and `&grf_sprite->pal` of a `PalSpriteID`, which `StationChangeInfo`
-/// and the recolour export share with the layout readers.
-#[repr(C)]
-pub struct PalSpriteStorage {
-    /// `&PalSpriteID::sprite`.
-    pub(crate) sprite: *mut SpriteID,
-    /// `&PalSpriteID::pal`.
-    pub(crate) pal: *mut u32,
-}
-
-/// `&dts->ground` and `&dts->consistent_max_offset` of a `NewGRFSpriteLayout`, which
-/// `StationChangeInfo` shares.
-#[repr(C)]
-pub struct LayoutStorage {
-    /// `&NewGRFSpriteLayout::ground`.
-    pub(crate) ground: *mut PalSpriteID,
-    /// `&NewGRFSpriteLayout::consistent_max_offset`.
-    pub(crate) consistent_max_offset: *mut u32,
-}
-
-/// The members of a `DrawTileSeqStruct` the layout readers write, which `StationChangeInfo`
-/// shares.
-#[repr(C)]
-pub struct SequenceStorage {
-    /// `&DrawTileSeqStruct::image`.
-    pub(crate) image: *mut PalSpriteID,
-    /// `&DrawTileSeqStruct::origin.x`.
-    pub(crate) origin_x: *mut i8,
-    /// `&DrawTileSeqStruct::origin.y`.
-    pub(crate) origin_y: *mut i8,
-    /// `&DrawTileSeqStruct::origin.z`.
-    pub(crate) origin_z: *mut i8,
-    /// `&DrawTileSeqStruct::extent.x`.
-    pub(crate) extent_x: *mut u8,
-    /// `&DrawTileSeqStruct::extent.y`.
-    pub(crate) extent_y: *mut u8,
-    /// `&DrawTileSeqStruct::extent.z`.
-    pub(crate) extent_z: *mut u8,
-}
-
 /// Action 2's table: the sprite groups' constructors, members and container operations, and
 /// the layouts'.
 #[repr(C)]
 pub struct Services {
-    /// `NewGRFSpriteLayout::Allocate(num_sprites)`.
-    allocate: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32),
-    /// `NewGRFSpriteLayout::AllocateRegisters()`.
-    allocate_registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout),
     /// `new CallbackResultSpriteGroup(value)`.
     callback_result_sprite_group_new: unsafe extern "C" fn(u16) -> *const SpriteGroup,
     /// `DeterministicSpriteGroup::adjusts.emplace_back()`: the new element.
@@ -125,12 +81,6 @@ pub struct Services {
     index: unsafe extern "C" fn(*const SpriteGroup) -> u32,
     /// `new IndustryProductionSpriteGroup()`.
     industry_production_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `DrawTileSeqStruct::IsParentSprite()`.
-    is_parent_sprite: unsafe extern "C" fn(*const DrawTileSeqStruct) -> bool,
-    /// The addresses of a layout's `ground` and `consistent_max_offset`.
-    pub(crate) layout_storage: unsafe extern "C" fn(*mut NewGRFSpriteLayout) -> LayoutStorage,
-    /// The addresses of a `PalSpriteID`'s `sprite` and `pal`.
-    pub(crate) pal_sprite_storage: unsafe extern "C" fn(*mut PalSpriteID) -> PalSpriteStorage,
     /// `RandomizedSpriteGroup::groups.push_back(group)`.
     randomized_groups_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
     /// `RandomizedSpriteGroup::groups.reserve(count)`.
@@ -157,16 +107,8 @@ pub struct Services {
     real_loading_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
     /// `new RealSpriteGroup()`.
     real_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `&NewGRFSpriteLayout::registers[index]`.
-    registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut TileLayoutRegisters,
-    /// `NewGRFSpriteLayout::registers.empty()`.
-    registers_empty: unsafe extern "C" fn(*const NewGRFSpriteLayout) -> bool,
     /// `new ResultSpriteGroup(sprite, num_sprites)`.
     result_sprite_group_new: unsafe extern "C" fn(SpriteID, u8) -> *const SpriteGroup,
-    /// `&NewGRFSpriteLayout::seq[index]`.
-    seq: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut DrawTileSeqStruct,
-    /// The addresses of the `DrawTileSeqStruct` members the layout readers write.
-    pub(crate) sequence_storage: unsafe extern "C" fn(*mut DrawTileSeqStruct) -> SequenceStorage,
     /// Store `SpriteGroup::nfo_line`.
     set_nfo_line: unsafe extern "C" fn(*const SpriteGroup, u32),
     /// `new TileLayoutSpriteGroup()`.
@@ -176,8 +118,6 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAction2Services" ["act2"] => Services {
-        allocate,
-        allocate_registers,
         callback_result_sprite_group_new,
         deterministic_adjusts_emplace_back,
         deterministic_ranges_emplace_back,
@@ -189,9 +129,6 @@ crate::abi::layouts! {
         get,
         index,
         industry_production_sprite_group_new,
-        is_parent_sprite,
-        layout_storage,
-        pal_sprite_storage,
         randomized_groups_push_back,
         randomized_groups_reserve,
         randomized_set_cmp_mode,
@@ -205,17 +142,10 @@ crate::abi::layouts! {
         real_loading_push_back,
         real_loading_reserve,
         real_sprite_group_new,
-        registers,
-        registers_empty,
         result_sprite_group_new,
-        seq,
-        sequence_storage,
         set_nfo_line,
         tile_layout_sprite_group_new,
     };
-    "OpenTTDLayoutStorage" ["act2"] => LayoutStorage { ground, consistent_max_offset };
-    "OpenTTDPalSpriteStorage" ["act2"] => PalSpriteStorage { sprite, pal };
-    "OpenTTDSequenceStorage" ["act2"] => SequenceStorage { image, origin_x, origin_y, origin_z, extent_x, extent_y, extent_z };
 }
 
 #[cfg(test)]
@@ -227,39 +157,50 @@ const GROUPID_CALLBACK_FAILED: u16 = 0x7FFF;
 const GROUPID_CALCULATED_RESULT: u16 = 0x7FFE;
 
 /// `MapSpriteMappingRecolour`: map the colour modifiers of `TTDPatch` to those that Open is
-/// using. `grf_sprite` holds the addresses of the structure being modified.
+/// using. `grf_sprite` is the structure being modified.
 #[allow(unsafe_code, reason = "stores to the caller's live PalSpriteID")]
-pub(crate) fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
-    // SAFETY: The module's contract: both addresses are of one live `PalSpriteID`, and each
-    // access below is a field-sized load or store.
+pub(crate) fn map_sprite_mapping_recolour(grf_sprite: *mut PalSpriteID) {
+    // SAFETY: The module's contract: `grf_sprite` is a live `PalSpriteID`, and each access
+    // below is a field-sized load or store.
     unsafe {
-        if has_bit(grf_sprite.pal.read(), 14) {
-            let mut pal = grf_sprite.pal.read();
-            clr_bit(&mut pal, 14);
-            grf_sprite.pal.write(pal);
-            let mut sprite = grf_sprite.sprite.read();
-            set_bit(&mut sprite, SPRITE_MODIFIER_OPAQUE);
-            grf_sprite.sprite.write(sprite);
+        let sprite = ptr::addr_of_mut!((*grf_sprite).sprite);
+        let pal = ptr::addr_of_mut!((*grf_sprite).pal);
+        if has_bit(pal.read(), 14) {
+            let mut value = pal.read();
+            clr_bit(&mut value, 14);
+            pal.write(value);
+            let mut value = sprite.read();
+            set_bit(&mut value, SPRITE_MODIFIER_OPAQUE);
+            sprite.write(value);
         }
 
-        if has_bit(grf_sprite.sprite.read(), 14) {
-            let mut sprite = grf_sprite.sprite.read();
-            clr_bit(&mut sprite, 14);
-            grf_sprite.sprite.write(sprite);
-            let mut sprite = grf_sprite.sprite.read();
-            set_bit(&mut sprite, PALETTE_MODIFIER_TRANSPARENT);
-            grf_sprite.sprite.write(sprite);
+        if has_bit(sprite.read(), 14) {
+            let mut value = sprite.read();
+            clr_bit(&mut value, 14);
+            sprite.write(value);
+            let mut value = sprite.read();
+            set_bit(&mut value, PALETTE_MODIFIER_TRANSPARENT);
+            sprite.write(value);
         }
 
-        if has_bit(grf_sprite.sprite.read(), 15) {
-            let mut sprite = grf_sprite.sprite.read();
-            clr_bit(&mut sprite, 15);
-            grf_sprite.sprite.write(sprite);
-            let mut sprite = grf_sprite.sprite.read();
-            set_bit(&mut sprite, PALETTE_MODIFIER_COLOUR);
-            grf_sprite.sprite.write(sprite);
+        if has_bit(sprite.read(), 15) {
+            let mut value = sprite.read();
+            clr_bit(&mut value, 15);
+            sprite.write(value);
+            let mut value = sprite.read();
+            set_bit(&mut value, PALETTE_MODIFIER_COLOUR);
+            sprite.write(value);
         }
     }
+}
+
+/// The addresses of a `PalSpriteID`'s `sprite` and `pal`, through which
+/// `ReadSpriteLayoutSprite` stores each member by field.
+struct PalSpriteFields {
+    /// `&grf_sprite->sprite`.
+    sprite: *mut SpriteID,
+    /// `&grf_sprite->pal`.
+    pal: *mut PaletteID,
 }
 
 /// `ReadSpriteLayoutSprite`'s parameters after the reader.
@@ -294,7 +235,6 @@ pub(crate) struct ReadSpriteLayoutSprite<'a> {
     reason = "one original body, ReadSpriteLayoutSprite (newgrf/newgrf_act2.cpp)"
 )]
 pub(crate) fn read_sprite_layout_sprite(
-    s: &LoadingServices,
     buf: &mut ByteReader,
     args: ReadSpriteLayoutSprite<'_>,
 ) -> Result<TileLayoutFlags, OTTDByteReaderSignal> {
@@ -310,7 +250,11 @@ pub(crate) fn read_sprite_layout_sprite(
     // SAFETY: The module's contract: `grf_sprite` is a live `PalSpriteID`, and each access
     // below is a field-sized load or store through its members' addresses.
     unsafe {
-        let grf_sprite = (s.action2().pal_sprite_storage)(grf_sprite);
+        let pal_sprite = grf_sprite;
+        let grf_sprite = PalSpriteFields {
+            sprite: ptr::addr_of_mut!((*pal_sprite).sprite),
+            pal: ptr::addr_of_mut!((*pal_sprite).pal),
+        };
         grf_sprite.sprite.write(SpriteID::from(buf.read_word()?));
         grf_sprite.pal.write(u32::from(buf.read_word()?));
         let flags = if read_flags {
@@ -319,7 +263,7 @@ pub(crate) fn read_sprite_layout_sprite(
             TileLayoutFlags::TLF_NOTHING
         };
 
-        map_sprite_mapping_recolour(&grf_sprite);
+        map_sprite_mapping_recolour(pal_sprite);
 
         let custom_sprite = has_bit(grf_sprite.pal.read(), 15) != invert_action1_flag;
         let mut pal = grf_sprite.pal.read();
@@ -424,7 +368,6 @@ pub(crate) fn read_sprite_layout_sprite(
 /// `index` the sprite index to process; 0 for ground sprite.
 #[allow(unsafe_code, reason = "stores to a live layout's register element")]
 fn read_sprite_layout_registers(
-    s: &LoadingServices,
     buf: &mut ByteReader,
     flags: TileLayoutFlags,
     is_parent: bool,
@@ -435,14 +378,13 @@ fn read_sprite_layout_registers(
         return Ok(());
     }
 
-    let a2 = s.action2();
     // SAFETY: The module's contract: `dts` is a live layout, and `regs` is its element until
     // the vector next grows, which nothing below does. Each access is a field-sized store.
     unsafe {
-        if (a2.registers_empty)(dts) {
-            (a2.allocate_registers)(dts);
+        if (*dts).registers.is_empty() {
+            (*dts).allocate_registers();
         }
-        let regs = (a2.registers)(dts, index);
+        let regs = (*dts).registers.as_mut_ptr().add(index as usize);
         (*regs).flags = flags & TileLayoutFlags::TLF_DRAWING_FLAGS;
 
         if (flags & TileLayoutFlags::TLF_DODRAW) != TileLayoutFlags::TLF_NOTHING {
@@ -536,7 +478,6 @@ pub(crate) struct ReadSpriteLayout {
     reason = "one original body, ReadSpriteLayout (newgrf/newgrf_act2.cpp)"
 )]
 pub(crate) fn read_sprite_layout(
-    s: &LoadingServices,
     buf: &mut ByteReader,
     args: ReadSpriteLayout,
 ) -> Result<bool, OTTDByteReaderSignal> {
@@ -548,7 +489,6 @@ pub(crate) fn read_sprite_layout(
         no_z_position,
         dts,
     } = args;
-    let a2 = s.action2();
     let has_flags = has_bit(num_building_sprites, 6);
     clr_bit(&mut num_building_sprites, 6);
     let mut valid_flags = TileLayoutFlags::TLF_KNOWN_FLAGS;
@@ -560,22 +500,21 @@ pub(crate) fn read_sprite_layout(
     // vectors next grow, which only `Allocate` and `AllocateRegisters` do. Each access is a
     // field-sized load or store, and `_cur_gps` is read by field.
     unsafe {
-        (a2.allocate)(dts, num_building_sprites); // allocate before reading groundsprite flags
-        let layout = (a2.layout_storage)(dts);
+        (*dts).allocate(num_building_sprites); // allocate before reading groundsprite flags
+        let consistent_max_offset = ptr::addr_of_mut!((*dts).consistent_max_offset);
 
         let mut max_sprite_offset = vec![0u16; num_building_sprites as usize + 1];
         let mut max_palette_offset = vec![0u16; num_building_sprites as usize + 1];
 
         // Groundsprite
         let mut flags = read_sprite_layout_sprite(
-            s,
             buf,
             ReadSpriteLayoutSprite {
                 read_flags: has_flags,
                 invert_action1_flag: false,
                 use_cur_spritesets,
                 feature,
-                grf_sprite: layout.ground,
+                grf_sprite: ptr::addr_of_mut!((*dts).ground),
                 max_sprite_offset: Some(&mut max_sprite_offset[0]),
                 max_palette_offset: Some(&mut max_palette_offset[0]),
             },
@@ -595,24 +534,22 @@ pub(crate) fn read_sprite_layout(
             return Ok(true);
         }
 
-        read_sprite_layout_registers(s, buf, flags, false, dts, 0)?;
+        read_sprite_layout_registers(buf, flags, false, dts, 0)?;
         if (*cur_gps()).skip_sprites < 0 {
             return Ok(true);
         }
 
         for i in 0..num_building_sprites {
-            let seq = (a2.seq)(dts, i);
-            let fields = (a2.sequence_storage)(seq);
+            let seq = (*dts).seq.as_mut_ptr().add(i as usize);
 
             flags = read_sprite_layout_sprite(
-                s,
-                buf,
+            buf,
                 ReadSpriteLayoutSprite {
                     read_flags: has_flags,
                     invert_action1_flag: false,
                     use_cur_spritesets,
                     feature,
-                    grf_sprite: fields.image,
+                    grf_sprite: ptr::addr_of_mut!((*seq).image),
                     max_sprite_offset: Some(&mut max_sprite_offset[i as usize + 1]),
                     max_palette_offset: Some(&mut max_palette_offset[i as usize + 1]),
                 },
@@ -631,20 +568,20 @@ pub(crate) fn read_sprite_layout(
                 return Ok(true);
             }
 
-            *fields.origin_x = buf.read_byte()? as i8;
-            *fields.origin_y = buf.read_byte()? as i8;
+            (*seq).origin.x = buf.read_byte()? as i8;
+            (*seq).origin.y = buf.read_byte()? as i8;
 
             if !no_z_position {
-                *fields.origin_z = buf.read_byte()? as i8;
+                (*seq).origin.z = buf.read_byte()? as i8;
             }
 
-            if (a2.is_parent_sprite)(seq) {
-                *fields.extent_x = buf.read_byte()?;
-                *fields.extent_y = buf.read_byte()?;
-                *fields.extent_z = buf.read_byte()?;
+            if (*seq).is_parent_sprite() {
+                (*seq).extent.x = buf.read_byte()?;
+                (*seq).extent.y = buf.read_byte()?;
+                (*seq).extent.z = buf.read_byte()?;
             }
 
-            read_sprite_layout_registers(s, buf, flags, (a2.is_parent_sprite)(seq), dts, i + 1)?;
+            read_sprite_layout_registers(buf, flags, (*seq).is_parent_sprite(), dts, i + 1)?;
             if (*cur_gps()).skip_sprites < 0 {
                 return Ok(true);
             }
@@ -652,20 +589,20 @@ pub(crate) fn read_sprite_layout(
 
         // Check if the number of sprites per spriteset is consistent
         let mut is_consistent = true;
-        *layout.consistent_max_offset = 0;
+        *consistent_max_offset = 0;
         for i in 0..=num_building_sprites as usize {
             if max_sprite_offset[i] > 0 {
-                if *layout.consistent_max_offset == 0 {
-                    *layout.consistent_max_offset = u32::from(max_sprite_offset[i]);
-                } else if *layout.consistent_max_offset != u32::from(max_sprite_offset[i]) {
+                if *consistent_max_offset == 0 {
+                    *consistent_max_offset = u32::from(max_sprite_offset[i]);
+                } else if *consistent_max_offset != u32::from(max_sprite_offset[i]) {
                     is_consistent = false;
                     break;
                 }
             }
             if max_palette_offset[i] > 0 {
-                if *layout.consistent_max_offset == 0 {
-                    *layout.consistent_max_offset = u32::from(max_palette_offset[i]);
-                } else if *layout.consistent_max_offset != u32::from(max_palette_offset[i]) {
+                if *consistent_max_offset == 0 {
+                    *consistent_max_offset = u32::from(max_palette_offset[i]);
+                } else if *consistent_max_offset != u32::from(max_palette_offset[i]) {
                     is_consistent = false;
                     break;
                 }
@@ -677,18 +614,18 @@ pub(crate) fn read_sprite_layout(
         native_assert!(
             use_cur_spritesets
                 || (is_consistent
-                    && (*layout.consistent_max_offset == 0
-                        || *layout.consistent_max_offset == u32::from(u16::MAX)))
+                    && (*consistent_max_offset == 0
+                        || *consistent_max_offset == u32::from(u16::MAX)))
         );
 
-        if !is_consistent || !(a2.registers_empty)(dts) {
-            *layout.consistent_max_offset = 0;
-            if (a2.registers_empty)(dts) {
-                (a2.allocate_registers)(dts);
+        if !is_consistent || !(*dts).registers.is_empty() {
+            *consistent_max_offset = 0;
+            if (*dts).registers.is_empty() {
+                (*dts).allocate_registers();
             }
 
             for i in 0..=num_building_sprites {
-                let regs = (a2.registers)(dts, i);
+                let regs = (*dts).registers.as_mut_ptr().add(i as usize);
                 (*regs).max_sprite_offset = max_sprite_offset[i as usize];
                 (*regs).max_palette_offset = max_palette_offset[i as usize];
             }
@@ -1262,7 +1199,6 @@ pub(crate) fn new_sprite_group(
 
                         // On error, bail out immediately. Temporary GRF data was already freed
                         if read_sprite_layout(
-                            s,
                             buf,
                             ReadSpriteLayout {
                                 num_building_sprites: u32::from(num_building_sprites),

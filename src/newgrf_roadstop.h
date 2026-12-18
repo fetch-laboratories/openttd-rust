@@ -110,40 +110,11 @@ struct RoadStopResolverObject : public SpecializedResolverObject<StationRandomTr
 	TownScopeResolver *GetTown();
 };
 
-/** Road stop specification. */
-struct RoadStopSpec : NewGRFSpecBase<RoadStopClassID> {
-	CargoGRFFileProps grf_prop; ///< Link to NewGRF
-	StringID name;              ///< Name of this stop
-
-	RoadStopAvailabilityType stop_type = ROADSTOPTYPE_ALL;
-	RoadStopDrawModes draw_mode = {RoadStopDrawMode::Road, RoadStopDrawMode::Overlay};
-	RoadStopCallbackMasks callback_mask{};
-	RoadStopSpecFlags flags{};
-
-	CargoTypes cargo_triggers = 0; ///< Bitmask of cargo types which cause trigger re-randomizing
-
-	AnimationInfo<StationAnimationTriggers> animation;
-
-	uint8_t build_cost_multiplier = 16;  ///< Build cost multiplier per tile.
-	uint8_t clear_cost_multiplier = 16;  ///< Clear cost multiplier per tile.
-
-	std::array<BridgeableTileInfo, 6> bridgeable_info{}; ///< Per tile layout bridge information.
-	std::vector<BadgeID> badges;
-
-	/**
-	 * Get the cost for building a road stop of this type.
-	 * @return The cost for building.
-	 */
-	Money GetBuildCost(Price category) const { return GetPrice(category, this->build_cost_multiplier, this->grf_prop.grffile, -4); }
-
-	/**
-	 * Get the cost for clearing a road stop of this type.
-	 * @return The cost for clearing.
-	 */
-	Money GetClearCost(Price category) const { return GetPrice(category, this->clear_cost_multiplier, this->grf_prop.grffile, -4); }
-
-	static const RoadStopSpec *Get(uint16_t index);
-};
+/* RoadStopSpec, the road stop specification, is defined in Rust (newgrf_roadstop.rs); a file's specs are Rust allocations. */
+struct GRFFile;
+struct SpriteGroup;
+#include "abi-record-grf_props.h"
+#include "abi-record-road_stop_spec.h"
 
 using RoadStopClass = NewGRFClass<RoadStopSpec, RoadStopClassID, ROADSTOP_CLASS_MAX>;
 

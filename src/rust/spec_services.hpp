@@ -8,8 +8,6 @@
 #include "../newgrf_airport.h"
 #include "../newgrf_airporttiles.h"
 #include "../newgrf_object.h"
-#include "../newgrf_roadstop.h"
-#include "../newgrf_station.h"
 #include <type_traits>
 template <typename Spec>
 inline constexpr OpenTTDSpecAnimatedServices<Spec> _rust_spec_animated{
@@ -97,7 +95,5 @@ static constexpr OpenTTDNewGRFSpecs _rust_newgrf_specs{
 	.airport = &_rust_spec_services<AirportSpec, uint8_t>,
 	.airport_tile = &_rust_spec_services<AirportTileSpec, uint8_t>,
 	.object = &_rust_spec_services<ObjectSpec, uint16_t>,
-	.road_stop = &_rust_spec_services<RoadStopSpec, uint16_t>,
-	.station = &_rust_spec_services<StationSpec, uint16_t>,
 };
 #endif /* RUST_SPEC_SERVICES_HPP */

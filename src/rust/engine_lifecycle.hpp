@@ -29,6 +29,7 @@ struct SpriteGroup;
 struct GRFFile;
 #include <utility>
 #include "rust_vector.h"
+#include "abi-record-grf_props.h"
 #include "abi-record-engine.h"
 using OpenTTDEngineLifecycle = OpenTTDEngine;
 extern "C" {

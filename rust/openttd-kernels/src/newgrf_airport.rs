@@ -1690,16 +1690,19 @@ pub(crate) type AirportClass = crate::newgrf_class::NewGRFClass<AirportSpec>;
 static AIRPORT_REGISTRY: GameState<Registry<AirportSpec>> = GameState::new(Registry::new());
 static AIRPORT_SERVICES: GameState<*const crate::newgrf_class::Services<AirportSpec>> =
     GameState::new(std::ptr::null());
-impl ClassSpec for AirportSpec {
-    type Index = AirportClassID;
+impl crate::newgrf_class::NativeClassSpec for AirportSpec {
     type Triggers = u8;
     const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::airport;
-    fn registry() -> *mut Registry<Self> {
-        AIRPORT_REGISTRY.get()
-    }
     fn services_slot() -> &'static GameState<*const crate::newgrf_class::Services<Self>> {
         &AIRPORT_SERVICES
     }
+}
+impl ClassSpec for AirportSpec {
+    type Index = AirportClassID;
+    fn registry() -> *mut Registry<Self> {
+        AIRPORT_REGISTRY.get()
+    }
+    crate::newgrf_class::native_class_spec_reads!();
     /// `AirportClass::IsUIAvailable`.
     fn is_ui_available(_class: crate::newgrf_class::ClassRef<Self>, _index: u32) -> bool {
         true

@@ -33,18 +33,24 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, StationCallbackMask, StationCallbackMasks,
 };
 use crate::newgrf_class::{ClassSpec, Registry};
-use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
-use crate::newgrf_specs::{SpecServices, Specs};
+use crate::bridge_type::BridgeableTileInfo;
+use crate::engine::bindings::GrfProps;
+use crate::industrytype::NativeVec;
+use crate::newgrf_animation_type::StationAnimationInfo;
+use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_commons::{CargoGRFFileProps, NewGRFSpriteLayout, get_nearby_tile};
+use crate::strings_type::StringID;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
     VarSpriteGroupScope,
 };
+use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station::BaseStation;
-use crate::station_cmd::RailSpec;
+
 use crate::station_map::get_custom_station_spec_index;
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
@@ -412,13 +418,65 @@ crate::abi::shared_records! {
         /// Instance of the station.
         pub st: *mut BaseStation => "BaseStation *",
         /// Station (type) specification.
-        pub statspec: *const RailSpec => "const StationSpec *",
+        pub statspec: *const StationSpec => "const StationSpec *",
         /// Type of cargo of the station.
         pub cargo_type: CargoType => "CargoType",
         /// Station axis, used only for the slope check callback.
         pub axis: Axis => "Axis",
         /// Station variable cache.
         pub cache: Cache,
+    }
+    /// One entry of `StationSpec::layouts`, the original's
+    /// `std::pair<const uint16_t, std::vector<uint8_t>>`: a custom platform layout and its key.
+    "OpenTTDStationLayout" ["station_spec"] => pub struct StationLayout {
+        /// The key: platforms and length combined (`GetStationLayoutKey`).
+        pub first: u16,
+        /// The layout's tiles.
+        pub second: NativeVec<u8> => "RustVector<uint8_t>",
+    }
+    /// `StationSpec`: station specification. The members of its `NewGRFSpecBase` base come
+    /// first.
+    "StationSpec" ["station_spec"] => pub struct StationSpec {
+        /// Class index of this spec, invalid until class is allocated.
+        pub class_index: StationClassID => "StationClassID",
+        /// Index within class of this spec, invalid until inserted into class.
+        pub index: u16,
+        /// Link to `NewGRF`.
+        pub grf_prop: GrfProps => "OpenTTDEngineGRFProps",
+        /// Name of this station.
+        pub name: StringID => "StringID",
+        /// Bitmask of number of platforms available for the station. 0..6 correspond to
+        /// 1..7, while bit 7 corresponds to >7 platforms.
+        pub disallowed_platforms: u8,
+        /// Bitmask of platform lengths available for the station. 0..6 correspond to 1..7,
+        /// while bit 7 corresponds to >7 tiles long.
+        pub disallowed_lengths: u8,
+        /// Array of tile layouts. A minimum of 8 is required is required for stations:
+        /// 0-1 = plain platform, 2-3 = platform with building, 4-5 = platform with roof, left
+        /// side, 6-7 = platform with roof, right side.
+        pub renderdata: NativeVec<NewGRFSpriteLayout> => "RustVector<NewGRFSpriteLayout>",
+        /// Cargo threshold for choosing between little and lots of cargo. Little/lots are
+        /// equivalent to the moving/loading states for vehicles.
+        pub cargo_threshold: u16,
+        /// Bitmask of cargo types which cause trigger re-randomizing.
+        pub cargo_triggers: CargoTypes => "CargoTypes",
+        /// Bitmask of station callbacks that have to be called.
+        pub callback_mask: StationCallbackMasks => "StationCallbackMasks",
+        /// Bitmask of flags, bit 0: use different sprite set; bit 1: divide cargo about by
+        /// station size.
+        pub flags: StationSpecFlags => "StationSpecFlags",
+        /// List of tile flags.
+        pub tileflags: NativeVec<TileFlags> => "RustVector<StationSpecTileFlags>",
+        /// Per tile layout bridge information.
+        pub bridgeable_info: NativeVec<BridgeableTileInfo> => "RustVector<BridgeableTileInfo>",
+        /// The animation information.
+        pub animation: StationAnimationInfo => "AnimationInfo<StationAnimationTriggers>",
+        /// Custom platform layouts, keyed by platform and length combined, sorted by key. The
+        /// original's `std::unordered_map` is only found, inserted, replaced and copied whole,
+        /// so no order of it is observable.
+        pub layouts: NativeVec<StationLayout> => "RustVector<OpenTTDStationLayout>",
+        /// The badges.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
     }
 }
 
@@ -441,8 +499,6 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `StationSpec::animation.triggers`.
-    animation_triggers: extern "C" fn(*const RailSpec) -> u16,
     /// `BaseStation::build_date`.
     pub(crate) build_date: extern "C" fn(*mut BaseStation) -> i32,
     /// `BaseStation::cached_anim_triggers`.
@@ -454,21 +510,10 @@ pub struct Services {
     /// `st->goods[cargo].GetData().cargo`, or null where the goods entry has no data.
     pub(crate) cargo_owner:
         extern "C" fn(*mut BaseStation, u8) -> *const crate::cargo_storage::StationCargoList,
-    /// `StationSpec::cargo_threshold`.
-    cargo_threshold: extern "C" fn(*const RailSpec) -> u16,
-    /// `StationSpec::cargo_triggers`.
-    pub(crate) cargo_triggers: extern "C" fn(*const RailSpec) -> u64,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `StationSpec::flags`.
-    flags: extern "C" fn(*const RailSpec) -> u8,
-    /// `CargoGRFFileProps::GetSpriteGroup(cargo)` of a spec's `grf_prop`, for stations and road
-    /// stops.
-    pub(crate) get_sprite_group: extern "C" fn(*const CargoGRFFileProps, u8) -> *const SpriteGroup,
     /// `GetStationTileRandomBits`.
     pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
-    /// `StationSpec::grf_prop`.
-    grf_prop: extern "C" fn(*const RailSpec) -> *const CargoGRFFileProps,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `BaseStation::random_bits`.
@@ -483,10 +528,6 @@ pub struct Services {
     pub(crate) speclist_grfid: extern "C" fn(*const BaseStation, usize) -> u32,
     /// `BaseStation::speclist[index].localidx`.
     pub(crate) speclist_localidx: extern "C" fn(*const BaseStation, usize) -> u16,
-    /// The cargo of `CargoGRFFileProps::spritegroups[index]`, for stations and road stops.
-    pub(crate) spritegroups_cargo: extern "C" fn(*const CargoGRFFileProps, usize) -> u8,
-    /// `CargoGRFFileProps::spritegroups.size()`, for stations and road stops.
-    pub(crate) spritegroups_size: extern "C" fn(*const CargoGRFFileProps) -> usize,
     /// `BaseStation::waiting_random_triggers`.
     pub(crate) waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
 }
@@ -504,19 +545,13 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
-            animation_triggers: unreachable1,
             build_date: unreachable1,
             cached_anim_triggers: unreachable1,
             cached_cargo_triggers: unreachable1,
             cargo,
             cargo_owner,
-            cargo_threshold: unreachable1,
-            cargo_triggers: unreachable1,
             existing_town: unreachable1,
-            flags: unreachable1,
-            get_sprite_group: unreachable2,
             get_station_tile_random_bits: unreachable1,
-            grf_prop: unreachable1,
             make_town: unreachable3,
             random_bits: unreachable1,
             set_random_bits: unreachable2,
@@ -524,8 +559,6 @@ impl Services {
             shared: ptr::null(),
             speclist_grfid: unreachable2,
             speclist_localidx: unreachable2,
-            spritegroups_cargo: unreachable2,
-            spritegroups_size: unreachable1,
             waiting_random_triggers: unreachable1,
         }
     }
@@ -562,21 +595,9 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-    /// `StationSpec::flags`.
-    fn flags(&self, statspec: *const RailSpec) -> StationSpecFlags {
-        StationSpecFlags((self.flags)(statspec))
-    }
-    /// `StationSpec::animation.triggers`.
-    fn animation_triggers(&self, statspec: *const RailSpec) -> StationAnimationTriggers {
-        StationAnimationTriggers::from_base((self.animation_triggers)(statspec))
-    }
     /// `BaseStation::cached_anim_triggers`.
     fn cached_anim_triggers(&self, st: *mut BaseStation) -> StationAnimationTriggers {
         StationAnimationTriggers::from_base((self.cached_anim_triggers)(st))
-    }
-    /// `StationSpec::grf_prop.grffile`.
-    fn grffile(&self, statspec: *const RailSpec) -> *const crate::newgrf::GRFFile {
-        (self.shared().specs().station().grffile)(statspec)
     }
 }
 
@@ -656,7 +677,7 @@ impl StationScopeResolver {
     /// `statspec` is the station (type) specification, `st` the instance of the station and
     /// `tile` the %Tile of the station.
     pub(crate) const fn new(
-        statspec: *const RailSpec,
+        statspec: *const StationSpec,
         st: *mut BaseStation,
         tile: TileIndex,
     ) -> Self {
@@ -686,7 +707,7 @@ impl StationScopeResolver {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_scope_new(
     scope: *mut StationScopeResolver,
-    statspec: *const RailSpec,
+    statspec: *const StationSpec,
     st: *mut BaseStation,
     tile: u32,
 ) {
@@ -843,9 +864,11 @@ pub(crate) unsafe fn get_variable(
             }
 
             0x7A => {
-                return (shared.specs().station().badges)(statspec).get_badge_variable_result(
-                    shared,
+                return crate::newgrf_badge::get_badge_variable_result(
                     grffile(),
+                    // SAFETY: The module's contract: the badge vector of a live spec,
+                    // borrowed for the search alone, which makes no call.
+                    unsafe { (*statspec).badges.as_slice() },
                     parameter,
                 );
             }
@@ -889,7 +912,7 @@ pub(crate) unsafe fn get_variable(
                 | (u32::from(crate::type_registry::get_reverse_rail_type_translation(
                     world.get_rail_type(this_tile),
                     // SAFETY: A spec's file is live while the spec is.
-                    unsafe { GRFFileRef::new(shared, s.grffile(statspec)) },
+                    unsafe { GRFFileRef::new(shared, (*statspec).grf_prop.grffile.cast()) },
                 )) << 8)
         }
         // Station owner
@@ -1060,11 +1083,13 @@ pub(crate) unsafe fn get_variable(
             0xFFFE
         }
 
-        0x7A => (shared.specs().station().badges)(statspec).get_badge_variable_result(
-            shared,
-            grffile(),
-            parameter,
-        ),
+        0x7A => crate::newgrf_badge::get_badge_variable_result(
+                    grffile(),
+                    // SAFETY: The module's contract: the badge vector of a live spec,
+                    // borrowed for the search alone, which makes no call.
+                    unsafe { (*statspec).badges.as_slice() },
+                    parameter,
+                ),
 
         /* General station variables */
         0x82 => 50,
@@ -1435,7 +1460,7 @@ impl StationResolverObject {
     /// The caller writes the original's defaults, `CBID_NO_CALLBACK`, `0` and `0`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn new(
-        statspec: *const RailSpec,
+        statspec: *const StationSpec,
         base_station: *mut BaseStation,
         tile: TileIndex,
         callback: CallbackID,
@@ -1444,7 +1469,7 @@ impl StationResolverObject {
     ) -> Self {
         let mut object = Self {
             base: SpecializedResolverObject::new(ResolverObject::new(
-                services().grffile(statspec),
+                read_field!(statspec, grf_prop.grffile).cast(),
                 callback,
                 callback_param1,
                 callback_param2,
@@ -1534,13 +1559,13 @@ impl StationResolverObject {
             }
         }
 
-        if s.flags(statspec).test(StationSpecFlag::DivByStationSize) {
+        if read_field!(statspec, flags).test(StationSpecFlag::DivByStationSize) {
             let train_station = commands(shared).train_station(st);
             cargo /= u32::from(train_station.w) + u32::from(train_station.h);
         }
         cargo = cargo.min(0xfff);
 
-        let cargo_threshold = u32::from((s.cargo_threshold)(statspec));
+        let cargo_threshold = u32::from(read_field!(statspec, cargo_threshold));
         if cargo > cargo_threshold {
             let loading = loading(common, group);
             if loading.len != 0 {
@@ -1606,7 +1631,7 @@ unsafe fn station_resolver_object_body(
     // SAFETY: The caller's contract.
     let (st, statspec) = unsafe { ((*station_scope).st, (*station_scope).statspec) };
     // `statspec->grf_prop`, whose address every lookup below reads.
-    let grf_prop = (s.grf_prop)(statspec);
+    let grf_prop = StationSpec::grf_prop_of(statspec);
 
     if st.is_null() {
         /* No station, so we are in a purchase list */
@@ -1614,12 +1639,15 @@ unsafe fn station_resolver_object_body(
     } else if (stations(s.shared()).is_station)(st) {
         // `const Station *st = Station::From(this->station_scope.st);`
         /* Pick the first cargo that we have waiting */
-        for i in 0..(s.spritegroups_size)(grf_prop) {
-            let cargo = (s.spritegroups_cargo)(grf_prop, i);
-            if CargoType::from_base(cargo) < CargoType::NUM_CARGO
-                && cargo_count(st, CargoType::from_base(cargo)) > 0
-            {
-                ctype = CargoType::from_base(cargo);
+        // The sorted vector, in its order; each entry is read before the count of its cargo.
+        // SAFETY: The module's contract: the spec is live, and its vector does not change
+        // during the game.
+        let count = unsafe { (*statspec).grf_prop.spritegroups.len() };
+        for i in 0..count {
+            // SAFETY: As above; `i` is below the count.
+            let cargo = CargoType::from_base(unsafe { (&(*statspec).grf_prop.spritegroups)[i].cargo });
+            if cargo < CargoType::NUM_CARGO && cargo_count(st, cargo) > 0 {
+                ctype = cargo;
                 break;
             }
         }
@@ -1627,10 +1655,10 @@ unsafe fn station_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.base());
+        (*ro).root_spritegroup = grf_prop.get_sprite_group(ctype);
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.base());
+            (*ro).root_spritegroup = grf_prop.get_sprite_group(ctype);
         }
 
         /* Remember the cargo type we've picked */
@@ -1746,7 +1774,7 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
 pub(crate) unsafe fn get_debug_id(station_scope: *const StationScopeResolver) -> u32 {
     // SAFETY: The caller's contract.
     let statspec = unsafe { (*station_scope).statspec };
-    u32::from((services().shared().specs().station().local_id)(statspec))
+    u32::from(read_field!(statspec, grf_prop.local_id))
 }
 
 /// `GetStationCallback`: perform the station callback `callback` with `param1` and `param2`
@@ -1756,7 +1784,7 @@ pub(crate) fn get_station_callback(
     callback: CallbackID,
     param1: u32,
     param2: u32,
-    statspec: *const RailSpec,
+    statspec: *const StationSpec,
     st: *mut BaseStation,
     tile: TileIndex,
     regs100: RegisterSpan,
@@ -1780,7 +1808,7 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
     callback: u16,
     param1: u32,
     param2: u32,
-    statspec: *const RailSpec,
+    statspec: *const StationSpec,
     st: *mut BaseStation,
     tile: u32,
     regs: *mut i32,
@@ -1803,7 +1831,7 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
 pub(crate) struct StationAnimationBase;
 
 impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
-    type Tspec = RailSpec;
+    type Tspec = StationSpec;
     type Tobj = BaseStation;
     type Textra = i32;
     type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
@@ -1820,7 +1848,7 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
         callback: CallbackID,
         param1: u32,
         param2: u32,
-        spec: *const RailSpec,
+        spec: *const StationSpec,
         obj: *mut BaseStation,
         tile: TileIndex,
         _: i32,
@@ -1835,28 +1863,29 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
-    fn animation_speed(spec: *const RailSpec) -> u8 {
-        (services().shared().specs().station().animated().speed)(spec)
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn animation_speed(spec: *const StationSpec) -> u8 {
+        read_field!(spec, animation.speed)
     }
-    fn animation_frames(spec: *const RailSpec) -> u8 {
-        (services().shared().specs().station().animated().frames)(spec)
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn animation_frames(spec: *const StationSpec) -> u8 {
+        read_field!(spec, animation.frames)
     }
-    fn animation_status(spec: *const RailSpec) -> crate::newgrf_animation_type::AnimationStatus {
-        (services().shared().specs().station().animated().status)(spec)
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn animation_status(spec: *const StationSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        read_field!(spec, animation.status)
     }
-    fn callback_mask(spec: *const RailSpec) -> StationCallbackMasks {
-        StationCallbackMasks::from_base((services()
-            .shared()
-            .specs()
-            .station()
-            .animated()
-            .callback_mask)(spec))
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn callback_mask(spec: *const StationSpec) -> StationCallbackMasks {
+        read_field!(spec, callback_mask)
     }
-    fn grffile(spec: *const RailSpec) -> *const crate::newgrf::GRFFile {
-        (services().shared().specs().station().grffile)(spec)
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn grffile(spec: *const StationSpec) -> *const crate::newgrf::GRFFile {
+        read_field!(spec, grf_prop.grffile).cast()
     }
-    fn grfid(spec: *const RailSpec) -> u32 {
-        (services().shared().specs().station().grfid)(spec)
+    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    fn grfid(spec: *const StationSpec) -> u32 {
+        read_field!(spec, grf_prop.grfid)
     }
 }
 
@@ -1869,7 +1898,7 @@ pub(crate) fn perform_station_tile_slope_check(
     out: *mut CommandCost,
     north_tile: TileIndex,
     cur_tile: TileIndex,
-    statspec: *const RailSpec,
+    statspec: *const StationSpec,
     axis: Axis,
     plat_len: u8,
     numtracks: u8,
@@ -1918,7 +1947,7 @@ pub(crate) fn perform_station_tile_slope_check(
     }
 
     /* The meaning of bit 10 is inverted for a grf version < 8. */
-    let grffile = s.grffile(statspec);
+    let grffile = read_field!(statspec, grf_prop.grffile).cast();
     // SAFETY: A spec's file is live while the spec is, and the original dereferences it.
     if unsafe { GRFFileRef::of(shared, grffile) }.grf_version() < 8 {
         cb_res ^= 1 << 10;
@@ -1940,7 +1969,7 @@ pub extern "C" fn openttd_rust_station_slope_check(
     out: *mut CommandCost,
     north_tile: u32,
     cur_tile: u32,
-    statspec: *const RailSpec,
+    statspec: *const StationSpec,
     axis: u8,
     plat_len: u8,
     numtracks: u8,
@@ -1957,11 +1986,12 @@ pub extern "C" fn openttd_rust_station_slope_check(
 }
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
-fn get_station_spec(shared: &Shared, t: TileIndex) -> *const RailSpec {
+fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
     (commands(shared).rail_spec)(t.base())
 }
 
 /// `AnimateStationTile`: animate the custom station tile `tile`.
+#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
 pub(crate) fn animate_station_tile(tile: TileIndex) {
     let s = services();
     let shared = s.shared();
@@ -1974,7 +2004,7 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
         ss,
         crate::base_station_base::get_by_tile(shared, tile),
         tile,
-        s.flags(ss).test(StationSpecFlag::Cb141RandomBits),
+        read_field!(ss, flags).test(StationSpecFlag::Cb141RandomBits),
         0,
     );
 }
@@ -2037,11 +2067,11 @@ pub(crate) fn trigger_station_animation(
     for tile in area.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
             let ss = get_station_spec(shared, tile);
-            if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
+            if !ss.is_null() && read_field!(ss, animation.triggers).test(trigger) {
                 let mut var18_extra: u8 = 0;
                 if is_valid_cargo_type(cargo_type) {
                     // SAFETY: A spec with Action 3 sprites has its live file.
-                    let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
+                    let grffile = unsafe { GRFFileRef::of(shared, (*ss).grf_prop.grffile.cast()) };
                     var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
                 }
                 StationAnimationBase::change_animation_frame(
@@ -2085,6 +2115,7 @@ pub extern "C" fn openttd_rust_trigger_station(
     clippy::cast_possible_truncation,
     reason = "random_bits &= ~reseed and st->random_bits &= ~whole_reseed keep the original's implicit narrowing"
 )]
+#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
 pub(crate) fn trigger_station_randomisation(
     st: *mut BaseStation,
     trigger_tile: TileIndex,
@@ -2152,14 +2183,14 @@ pub(crate) fn trigger_station_randomisation(
             /* Cargo taken "will only be triggered if all of those
              * cargo types have no more cargo waiting." */
             if trigger == StationRandomTrigger::CargoTaken
-                && (CargoTypes::from_base((s.cargo_triggers)(ss)) & !empty_mask)
+                && (read_field!(ss, cargo_triggers) & !empty_mask)
                     != CargoTypes::from_base(0)
             {
                 continue;
             }
 
             if !is_valid_cargo_type(cargo_type)
-                || CargoTypes::from_base((s.cargo_triggers)(ss)).has_bit(cargo_type)
+                || read_field!(ss, cargo_triggers).has_bit(cargo_type)
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
@@ -2224,19 +2255,13 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-        animation_triggers,
         build_date,
         cached_anim_triggers,
         cached_cargo_triggers,
         cargo,
         cargo_owner,
-        cargo_threshold,
-        cargo_triggers,
         existing_town,
-        flags,
-        get_sprite_group,
         get_station_tile_random_bits,
-        grf_prop,
         make_town,
         random_bits,
         set_random_bits,
@@ -2244,8 +2269,6 @@ crate::abi::layouts! {
         shared,
         speclist_grfid,
         speclist_localidx,
-        spritegroups_cargo,
-        spritegroups_size,
         waiting_random_triggers,
     };
 }
@@ -2299,22 +2322,30 @@ impl StationClassID {
 pub const STATION_CLASS_LABEL_DEFAULT: u32 = u32::from_be_bytes(*b"DFLT");
 
 /// `StationClass`: the class registry of the station specs.
-pub(crate) type StationClass = crate::newgrf_class::NewGRFClass<crate::station_cmd::RailSpec>;
+pub(crate) type StationClass = crate::newgrf_class::NewGRFClass<StationSpec>;
 
-static STATION_REGISTRY: GameState<Registry<crate::station_cmd::RailSpec>> =
-    GameState::new(Registry::new());
-static STATION_SERVICES: GameState<
-    *const crate::newgrf_class::Services<crate::station_cmd::RailSpec>,
-> = GameState::new(std::ptr::null());
-impl ClassSpec for crate::station_cmd::RailSpec {
-    type Index = crate::newgrf_station::StationClassID;
-    type Triggers = u16;
-    const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::station;
+static STATION_REGISTRY: GameState<Registry<StationSpec>> = GameState::new(Registry::new());
+#[expect(unsafe_code, reason = "field reads and stores of a live spec, under the module's contract")]
+impl ClassSpec for StationSpec {
+    type Index = StationClassID;
     fn registry() -> *mut Registry<Self> {
         STATION_REGISTRY.get()
     }
-    fn services_slot() -> &'static GameState<*const crate::newgrf_class::Services<Self>> {
-        &STATION_SERVICES
+    unsafe fn class_index(spec: *const Self) -> StationClassID {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).class_index }
+    }
+    unsafe fn set_index(spec: *mut Self, index: u16) {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).index = index };
+    }
+    unsafe fn local_id(spec: *const Self) -> u16 {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).grf_prop.local_id }
+    }
+    unsafe fn grfid(spec: *const Self) -> u32 {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).grf_prop.grfid }
     }
     /// `StationClass::IsUIAvailable`.
     fn is_ui_available(_class: crate::newgrf_class::ClassRef<Self>, _index: u32) -> bool {
@@ -2376,43 +2407,146 @@ impl StationSpecFlags {
     }
 }
 
-/// Original nested `StationSpec` tile flag vocabulary.
-pub mod station_spec {
-    /// `StationSpec::TileFlag`: native tile flag bit position.
-    #[repr(transparent)]
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct TileFlag(u8);
-    #[allow(
-        non_upper_case_globals,
-        reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
-    )]
-    impl TileFlag {
-        /// Tile should contain catenary pylons.
-        pub const Pylons: Self = Self(0);
-        /// Tile should NOT contain catenary wires.
-        pub const NoWires: Self = Self(1);
-        /// Tile is blocked to vehicles.
-        pub const Blocked: Self = Self(2);
+/// `StationSpecTileFlag` (`StationSpec::TileFlag` of the original): native tile flag bit
+/// position.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileFlag(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
+)]
+impl TileFlag {
+    /// Tile should contain catenary pylons.
+    pub const Pylons: Self = Self(0);
+    /// Tile should NOT contain catenary wires.
+    pub const NoWires: Self = Self(1);
+    /// Tile is blocked to vehicles.
+    pub const Blocked: Self = Self(2);
+}
+/// `StationSpecTileFlags` (`StationSpec::TileFlags` of the original): native station tile
+/// flags, including unnamed bits.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileFlags(u8);
+crate::strong_typedef_type::impl_base!(TileFlags, u8; from_base);
+impl TileFlags {
+    /// `TileFlags{}`: no flag set.
+    pub const EMPTY: Self = Self(0);
+    /// `EnumBitSet(value)`: the set holding one flag.
+    #[must_use]
+    pub const fn from_element(flag: TileFlag) -> Self {
+        Self(crate::base_bitset_type::set_u8(0, flag.0))
     }
-    /// `StationSpec::TileFlags`: native station tile flags, including unnamed bits.
-    #[repr(transparent)]
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct TileFlags(u8);
-    crate::strong_typedef_type::impl_base!(TileFlags, u8; from_base);
-    impl TileFlags {
-        /// `TileFlags{}`: no flag set.
-        pub const EMPTY: Self = Self(0);
-        /// `EnumBitSet(value)`: the set holding one flag.
-        #[must_use]
-        pub const fn from_element(flag: TileFlag) -> Self {
-            Self(crate::base_bitset_type::set_u8(0, flag.0))
-        }
-        /// Native `EnumBitSet::Test`.
-        #[must_use]
-        pub fn test(self, flag: TileFlag) -> bool {
-            crate::base_bitset_type::test(u64::from(self.0), flag.0)
+    /// Native `EnumBitSet::Test`.
+    #[must_use]
+    pub fn test(self, flag: TileFlag) -> bool {
+        crate::base_bitset_type::test(u64::from(self.0), flag.0)
+    }
+    /// Native `EnumBitSet::Set(value, set)`: set or reset one flag.
+    pub fn set(&mut self, flag: TileFlag, set: bool) {
+        self.0 = if set {
+            crate::base_bitset_type::set_u8(self.0, flag.0)
+        } else {
+            self.0 & !crate::base_bitset_type::set_u8(0, flag.0)
+        };
+    }
+}
+
+
+impl StationSpec {
+    /// `StationSpec()`: every member zero or empty, `animation` at `AnimationInfo`'s
+    /// defaults. The original leaves `class_index` and `index` unset until property 08 and
+    /// `Insert` write them; nothing reads them before.
+    pub const DEFAULT: Self = Self {
+        class_index: StationClassID::STAT_CLASS_BEGIN,
+        index: 0,
+        grf_prop: GrfProps {
+            local_id: 0,
+            grfid: 0,
+            grffile: ptr::null(),
+            spritegroups: NativeVec::new(),
+        },
+        name: StringID::from_base(0),
+        disallowed_platforms: 0,
+        disallowed_lengths: 0,
+        renderdata: NativeVec::new(),
+        cargo_threshold: 0,
+        cargo_triggers: CargoTypes::from_base(0),
+        callback_mask: StationCallbackMasks::from_base(0),
+        flags: StationSpecFlags(0),
+        tileflags: NativeVec::new(),
+        bridgeable_info: NativeVec::new(),
+        animation: StationAnimationInfo::DEFAULT,
+        layouts: NativeVec::new(),
+        badges: NativeVec::new(),
+    };
+
+    /// `&spec->grf_prop` of a live spec.
+    pub(crate) fn grf_prop_of(spec: *const Self) -> crate::engine::bindings::GrfPropsRef {
+        crate::engine::bindings::GrfPropsRef(
+            spec.wrapping_byte_add(std::mem::offset_of!(Self, grf_prop))
+                .cast_mut()
+                .cast(),
+        )
+    }
+
+    /// `layouts.find(key)`: the custom layout of `key`, if there is one.
+    pub(crate) fn find_layout(&self, key: u16) -> Option<&[u8]> {
+        let layouts = self.layouts.as_slice();
+        let it = layouts.partition_point(|entry| entry.first < key);
+        match layouts.get(it) {
+            Some(entry) if entry.first == key => Some(entry.second.as_slice()),
+            _ => None,
         }
     }
+
+    /// `layouts[key]`: the custom layout of `key`, inserted empty if there is none.
+    pub(crate) fn layout_entry(&mut self, key: u16) -> &mut NativeVec<u8> {
+        let it = self.layouts.partition_point(|entry| entry.first < key);
+        if it == self.layouts.len() || self.layouts[it].first != key {
+            self.layouts.insert(
+                it,
+                StationLayout {
+                    first: key,
+                    second: NativeVec::new(),
+                },
+            );
+        }
+        &mut self.layouts[it].second
+    }
+}
+
+impl Clone for StationLayout {
+    fn clone(&self) -> Self {
+        Self {
+            first: self.first,
+            second: self.second.clone(),
+        }
+    }
+}
+
+/// `*spec = StationSpec()`: write the original's defaults into `spec` for a fixture's own
+/// storage, which holds no spec yet.
+///
+/// # Safety
+/// `spec` is writable storage for one spec, which holds no live spec.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "fixture export that writes a spec into its storage")]
+pub unsafe extern "C" fn openttd_test_station_spec_default(spec: *mut StationSpec) {
+    // SAFETY: The caller's contract.
+    unsafe { spec.write(StationSpec::DEFAULT) };
+}
+
+/// Drop a fixture's spec, freeing its vectors.
+///
+/// # Safety
+/// `spec` is a live spec of the fixture's own storage, dropped once.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "fixture export that drops a spec in place")]
+pub unsafe extern "C" fn openttd_test_station_spec_drop(spec: *mut StationSpec) {
+    // SAFETY: The caller's contract.
+    unsafe { ptr::drop_in_place(spec) };
 }
 
 #[cfg(test)]
