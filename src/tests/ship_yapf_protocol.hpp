@@ -17,7 +17,6 @@
 #include <vector>
 #include <memory>
 #include <cassert>
-#include "../misc/binaryheap.hpp"
 extern "C" {
 void openttd_rust_witness_enable();
 const char *openttd_rust_witness_name(size_t, size_t *);
@@ -82,34 +81,12 @@ inline void CarveRiver(FollowerFixture &map, uint32_t width, uint32_t rows)
 	}
 }
 
-/* Save snapshots cannot distinguish every equal-priority heap shape. Compare
- * insertion, middle removal and strict improvement directly to unchanged C++.
- * This is only heap evidence; world/game semantics remain the ships corpus. */
+/* The path a ship owner holds, then the production searches over the fixture's
+ * maps. `limit_follows` is the generic search's follows at the track search's
+ * node limit. */
 template <typename Check> void Run(Check check, uint32_t limit_follows)
 {
 	openttd_rust_witness_enable();
-	struct Node { int32_t estimate; bool operator<(const Node &other) const { return this->estimate < other.estimate; } };
-	std::array<Node, 64> nodes{};
-	std::array<int32_t, 64> costs{};
-	std::array<bool, 64> included{};
-	CBinaryHeapT<Node> heap{2048};
-	std::vector<uint32_t> commands, expected;
-	std::vector<int32_t> values;
-	uint32_t random = 17;
-	for (size_t step = 0; step < 2000; ++step) {
-		random = random * 1664525 + 1013904223;
-		const size_t id = (random >> 16) % nodes.size();
-		const uint32_t operation = !included[id] ? 0 : (random & 1) ? 1 : 2;
-		const int32_t cost = static_cast<int32_t>((random >> 8) % 7);
-		commands.push_back((operation << 30) | static_cast<uint32_t>(id)); values.push_back(cost);
-		if (operation == 0) { heap.Include(&nodes[id]); included[id] = true; }
-		else if (operation == 1) { heap.Remove(heap.FindIndex(nodes[id])); included[id] = false; }
-		else { heap.Remove(heap.FindIndex(nodes[id])); nodes[id].estimate = cost; heap.Include(&nodes[id]); }
-		expected.push_back(heap.IsEmpty() ? UINT32_MAX : static_cast<uint32_t>(heap.Begin() - nodes.data()));
-	}
-	std::vector<uint32_t> actual(commands.size());
-	openttd_test_ship_heap_probe(costs.data(), costs.size(), commands.data(), values.data(), commands.size(), actual.data());
-	check(actual == expected);
 	/* The path a ship owner holds. */
 	using StateOwner = std::unique_ptr<OpenTTDShipState, decltype(&openttd_rust_ship_state_destroy)>;
 	StateOwner state{openttd_rust_ship_state_new(), openttd_rust_ship_state_destroy};

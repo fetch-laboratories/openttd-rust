@@ -3948,7 +3948,6 @@
       1,
       1,
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/industry/tile.rs | fn make_industry_tile_bigger | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4255,7 +4254,6 @@
       1
     ],
     "rust/openttd-kernels/src/industrytype.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1
     ],
@@ -4833,12 +4831,6 @@
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_ship_find_water_region_path::enum erate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_ship_heap_probe | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_station_insert | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -4878,7 +4870,6 @@
       1
     ],
     "rust/openttd-kernels/src/native_test_support.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/native_test_support.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
@@ -5223,7 +5214,6 @@
       1
     ],
     "rust/openttd-kernels/src/network_connection.rs | fn send_newgrf_check | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/network_connection.rs | fn send_wait | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5707,7 +5697,6 @@
       1,
       1,
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_act3.rs | fn translate_cargo | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5805,7 +5794,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_airport.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1
     ],
@@ -6174,17 +6162,9 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn disable_grf | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn grf_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn grf_inhibit | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn grf_unsafe | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -6193,35 +6173,10 @@
     "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf_file | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf_file_from_file | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf_file_from_file | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn param_set | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
@@ -6259,17 +6214,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn skip_if | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6283,8 +6227,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -6702,7 +6644,6 @@
       1,
       1,
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_text/actions.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6719,9 +6660,6 @@
     ],
     "rust/openttd-kernels/src/newgrf_text/translation.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_text_type.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_townname.rs | fn add_grf_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -6907,6 +6845,14 @@
       1
     ],
     "rust/openttd-kernels/src/news_type.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
+      1
+    ],
+    "rust/openttd-kernels/src/nodelist.rs | impl < N : YapfNode > Drop for NodeList < N > | allow_attributes | 4a33eacd5fa65f2b2e28": [
+      1
+    ],
+    "rust/openttd-kernels/src/nodelist.rs | impl < N : YapfNode > NodeList < N > | allow_attributes | 4a33eacd5fa65f2b2e28": [
+      1,
+      1,
       1
     ],
     "rust/openttd-kernels/src/object_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8088,14 +8034,9 @@
       1
     ],
     "rust/openttd-kernels/src/rail_yapf.rs | impl < ' a , T : Types > CYapfRailT < ' a , T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
-    "rust/openttd-kernels/src/rail_yapf.rs | impl < ' a , T : Types > CYapfRailT < ' a , T >::fn find_path | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_yapf.rs | impl NodeList | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
+    "rust/openttd-kernels/src/rail_yapf.rs | impl < T : Types > Yapf for CYapfRailT < ' _ , T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/rail_yapf.rs | mod tests::fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
@@ -8321,10 +8262,6 @@
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/road_yapf.rs | impl < ' a > CYapfRoad < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -8708,8 +8645,6 @@
       1
     ],
     "rust/openttd-kernels/src/script_scanner.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -9118,15 +9053,7 @@
     "rust/openttd-kernels/src/ship_yapf.rs | impl < ' v > CYapfShip < ' v > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/ship_yapf.rs | impl < ' v > Yapf < ' v > for YapfShipRegions < ' v > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/ship_yapf.rs | impl < K : NodeKey > Drop for CYapfBaseT < ' _ , K > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/ship_yapf.rs | impl < K : NodeKey > NodeList < K > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
+    "rust/openttd-kernels/src/ship_yapf.rs | impl Yapf for YapfShipRegions < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/ship_yapf.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -12518,11 +12445,10 @@
     "rust/openttd-kernels/src/witness.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/yapf_river_builder.rs | impl < ' a , ' w > YapfRiverBuilder < ' a , ' w > | allow_attributes | 4a33eacd5fa65f2b2e28": [
+    "rust/openttd-kernels/src/yapf_base.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/yapf_river_builder.rs | impl NodeList | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
+    "rust/openttd-kernels/src/yapf_river_builder.rs | impl < ' a , ' w > YapfRiverBuilder < ' a , ' w > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/yapf_type.rs | impl EndSegmentReason | allow_attributes | 4a33eacd5fa65f2b2e28": [

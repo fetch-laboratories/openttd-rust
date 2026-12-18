@@ -57,7 +57,7 @@ ENTRY_POINTS = {"WinMain", "em_openttd_add_server"}
 ABI_CHECK = re.compile(r"CheckAbi_\w+")
 # Called from pinned original bodies that a comparison adapter extracts at run time
 # and compiles against the candidate's headers, where no tracked file holds the
-# call: tools/simulation/rails.py writes pbs-original.hpp (the four track helpers, the
+# call: tools/simulation/rails.py writes pbs-original.hpp (the five track helpers, the
 # three reservation readers of `GetReservedTrackbits`, and the depot and crossing
 # reservation setters of `TryReserveRailTrack` and `UnreserveRailTrack`) and tools/simulation/signals.py
 # writes road-cleanup-original.hpp (MirrorRoadBits). The scan counts each as called from
@@ -67,6 +67,7 @@ GENERATED_CALLERS = {
     "TrackToTrackdirBits": "tools/simulation/rails.py",
     "FindFirstTrackdir": "tools/simulation/rails.py",
     "TrackOverlapsTracks": "tools/simulation/rails.py",
+    "TrackdirCrossesTrackdirs": "tools/simulation/rails.py",
     "GetCrossingReservationTrackBits": "tools/simulation/rails.py",
     "GetStationReservationTrackBits": "tools/simulation/rails.py",
     "GetRailStationTrackBits": "tools/simulation/rails.py",

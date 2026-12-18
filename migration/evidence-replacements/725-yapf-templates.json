@@ -1,0 +1,16 @@
+[
+  {
+    "retires": [
+      "ctest:Ship YAPF fixed limit timing against unchanged reference search"
+    ],
+    "oracle": "OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888, src/pathfinder/yapf/yapf_base.hpp CYapfBaseT, nodelist.hpp, yapf_node.hpp, src/misc/hashtable.hpp and binaryheap.hpp. tools/oracle-recipes/yapf_base.patch compiles the retired case's ShipYapfLimitReference chain and ShipYapfProbe::Run's heap commands against the pinned sources only; yapf_base/oracle.txt holds the chain and heap streams. The Rust checks run the shared search loop of yapf_base.rs and the open-list heap of binaryheap.rs that every production YAPF search uses. No expected value comes from Rust.",
+    "observations": {
+      "The follow before the node-limit check at limits 5120, 256 and 65536, and the destination check before the follow at the 5120 boundary": [
+        "rust:lib:yapf_base::tests::find_path_follows_the_original_loop_and_leaves_a_rejected_node_in_the_new_node"
+      ],
+      "Heap minima after each of 2,000 includes, middle removals and re-estimates over 64 nodes, formerly the heap comparison of Ship YAPF Rust heap and path ownership": [
+        "rust:lib:nodelist::tests::heap_minima_follow_the_original_over_include_remove_and_update"
+      ]
+    }
+  }
+]

@@ -61,7 +61,7 @@ impl EndSegmentReason {
 #[repr(transparent)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct EndSegmentReasons(u16);
-crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16; base);
+crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16; base, #[cfg(test)] from_base);
 
 impl EndSegmentReasons {
     /// The set of the given reasons.
@@ -91,6 +91,11 @@ impl EndSegmentReasons {
     pub(crate) const fn test(self, reason: EndSegmentReason) -> bool {
         crate::base_bitset_type::test(self.0 as u64, reason.0)
     }
+    /// `Reset`: remove a reason.
+    #[inline]
+    pub(crate) fn reset(&mut self, reason: EndSegmentReason) {
+        self.0 = crate::base_bitset_type::reset_u16(self.0, reason.0);
+    }
     /// `Any()`: whether any reason is set.
     #[inline]
     #[must_use]
@@ -110,6 +115,47 @@ impl std::ops::BitAnd for EndSegmentReasons {
     #[inline]
     fn bitand(self, rhs: Self) -> Self {
         Self(self.0 & rhs.0)
+    }
+}
+
+impl crate::dbg_helpers::EnumBitSet for EndSegmentReasons {
+    #[inline]
+    fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+    #[inline]
+    fn test_index(self, i: u8) -> bool {
+        self.test(EndSegmentReason(i))
+    }
+    #[inline]
+    fn reset_index(&mut self, i: u8) {
+        self.reset(EndSegmentReason(i));
+    }
+}
+
+/// `ValueStr(EndSegmentReasons)`.
+impl crate::dbg_helpers::ValueStr for EndSegmentReasons {
+    fn value_str(self) -> String {
+        const END_SEGMENT_REASON_NAMES: [&str; 13] = [
+            "DEAD_END",
+            "RAIL_TYPE",
+            "INFINITE_LOOP",
+            "SEGMENT_TOO_LONG",
+            "CHOICE_FOLLOWS",
+            "DEPOT",
+            "WAYPOINT",
+            "STATION",
+            "SAFE_TILE",
+            "PATH_TOO_LONG",
+            "FIRST_TWO_WAY_RED",
+            "LOOK_AHEAD_END",
+            "TARGET_REACHED",
+        ];
+        format!(
+            "0x{:04X} ({})",
+            self.0,
+            crate::dbg_helpers::compose_name(self, &END_SEGMENT_REASON_NAMES, "UNK")
+        )
     }
 }
 
