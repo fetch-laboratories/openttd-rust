@@ -3,6 +3,7 @@
 #include "newgrf_station.h"
 #include "newgrf.h"
 #include "newgrf_spritegroup.h"
+#include "grf-file-fixture.hpp"
 static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool reloaded = false)
 {
 	Station *st = nullptr; Waypoint *wp = nullptr;
@@ -31,7 +32,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	st->airport.blocks.Set({AirportBlock::Term1, AirportBlock::RunwayIn, AirportBlock::AirportClosed});
 
 	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), st->goods[0].TotalCount(), st->goods[0].GetData().cargo.PeriodsInTransit());
-	GRFFile file; file.grfid = 0x52533939; file.grf_version = 8;
+	FixtureGRFFile file; file.grfid = 0x52533939; file.grf_version = 8;
 	StationSpec spec; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = 19;
 	StationNeed(SpriteGroup::CanAllocateItem(6), __LINE__);
 	auto *result = new CallbackResultSpriteGroup(0x400);
@@ -62,7 +63,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	wp->speclist.resize(2); wp->speclist[1] = {&spec, file.grfid, 19};
 	for (TileIndex t : st->train_station) if (st->TileBelongsToRailStation(t)) SetCustomStationSpecIndex(t, 1);
 	SetCustomStationSpecIndex(waytile, 1);
-	file.cargo_list = {CargoSpec::Get(0)->label, CargoSpec::Get(1)->label};
+	FixtureAssign(file.cargo_list, {CargoSpec::Get(0)->label, CargoSpec::Get(1)->label});
 	auto variables = [&](const char *kind, BaseStation *base, TileIndex t, Axis axis) {
 		StationResolverObject query(&spec, base, t); query.station_scope.axis = axis;
 		for (uint var = 0x40; var <= 0xFA; ++var) {
@@ -252,8 +253,8 @@ static uint32_t StationDefinitionID()
  * original ByteReader frame to distinguish partial mutations before that cleanup. */
 static void StationDefinitionPartialReads()
 {
-	GRFFile file; file.grf_version = 8;
-	AutoRestoreBackup current(_cur_gps.grffile, &file);
+	FixtureGRFFile file; file.grf_version = 8;
+	AutoRestoreBackup current(_cur_gps.grffile, static_cast<GRFFile *>(&file));
 	AutoRestoreBackup skip(_cur_gps.skip_sprites, 0);
 	auto read = [&](GrfSpecFeature feature, uint32_t first, uint32_t last, int property, std::initializer_list<uint8_t> data) {
 		const std::span<const uint8_t> bytes{data.begin(), data.size()};
@@ -278,7 +279,7 @@ static void StationDefinitionPartialReads()
 	StationNeed(!read(GSF_ROADSTOPS, 0, 2, 0xFE, {99}), __LINE__);
 	BadgeID badge = GetOrCreateBadge("owner484/partial").index;
 	BadgeID skipped = GetOrCreateBadge("owner484/skipped").index;
-	file.badge_list = {badge, skipped};
+	FixtureAssign(file.badge_list, {badge, skipped});
 	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x16, {1, 0, 1, 0}) && !GetBadge(skipped)->features.Test(GSF_ROADSTOPS), __LINE__);
 	StationNeed(read(GSF_STATIONS, 0, 1, 0x1F, {2, 0, 0, 0}) && file.stations[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_STATIONS), __LINE__);
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x16, {2, 0, 0, 0}) && file.roadstops[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_ROADSTOPS), __LINE__);
@@ -332,7 +333,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	const RoadStopSpec *road = RoadStopClass::GetByGrf(id, 0), *roadway = RoadStopClass::GetByGrf(id, 1);
 	StationNeed(rail != nullptr && extra != nullptr && way != nullptr && road != nullptr && roadway != nullptr, __LINE__);
 	StationNeed(StationClass::GetClassCount() == 5 && StationClass::GetUIClassCount() == 4 && RoadStopClass::GetClassCount() == 5, __LINE__);
-	StationNeed(StationClass::Get(rail->class_index)->GetSpecCount() == 2 && rail->index == (file->GetParam(0) != 0 ? 1 : 0) && extra->index == (file->GetParam(0) != 0 ? 0 : 1) && IsWaypointClass(*StationClass::Get(way->class_index)) && IsWaypointClass(*RoadStopClass::Get(roadway->class_index)), __LINE__);
+	StationNeed(StationClass::Get(rail->class_index)->GetSpecCount() == 2 && rail->index == (FixtureGetParam(*file, 0) != 0 ? 1 : 0) && extra->index == (FixtureGetParam(*file, 0) != 0 ? 0 : 1) && IsWaypointClass(*StationClass::Get(way->class_index)) && IsWaypointClass(*RoadStopClass::Get(roadway->class_index)), __LINE__);
 	StationNeed(GetString(rail->name) == "Station 484" && GetString(StationClass::Get(rail->class_index)->name) == "Class 484" && GetString(road->name) == "Road stop 484" && GetString(RoadStopClass::Get(road->class_index)->name) == "Road class 484", __LINE__);
 	for (uint32_t broken : {uint32_t('B') | uint32_t('4') << 8 | uint32_t('8') << 16 | uint32_t('4') << 24, uint32_t('R') | uint32_t('4') << 8 | uint32_t('8') << 16 | uint32_t('4') << 24}) {
 		const GRFConfig *config = GetGRFConfig(broken);

@@ -81,8 +81,6 @@ pub struct Services {
     construct: extern "C" fn(u8, u16) -> *const Lifecycle,
     /// `new (index) Engine(type, internal_id)`.
     construct_at: extern "C" fn(u8, u16, u16),
-    /// `GetFileByGRFID`: `_grf_files` is C++.
-    pub(crate) get_file_by_grfid: extern "C" fn(u32) -> *mut GRFFile,
     /// `GetNewGRFSoundID` (`newgrf_sound.cpp`): the file's sounds are C++.
     get_new_grf_sound_id: extern "C" fn(*const GRFFile, u16) -> u16,
     /// `Engine::GetNumItems()`.
@@ -167,7 +165,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     clean_pool: crate::test_tables::unreachable0,
     construct: crate::test_tables::unreachable2,
     construct_at: crate::test_tables::unreachable3,
-    get_file_by_grfid: crate::test_tables::unreachable1,
     get_new_grf_sound_id: crate::test_tables::unreachable2,
     get_num_items: crate::test_tables::unreachable0,
     get_pool_size: crate::test_tables::unreachable0,
@@ -446,7 +443,7 @@ pub(crate) static GRF_ID_OVERRIDES: GameState<BTreeMap<u32, u32>> = GameState::n
 
 /// `_grf_id_overrides.find(grfid)`: the overridden GRF ID, if `grfid` has one.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
-fn find_grf_id_override(grfid: u32) -> Option<u32> {
+pub(crate) fn find_grf_id_override(grfid: u32) -> Option<u32> {
     // SAFETY: The module's contract; the borrow ends with the lookup.
     unsafe { &*GRF_ID_OVERRIDES.get() }.get(&grfid).copied()
 }
@@ -483,24 +480,6 @@ pub extern "C" fn openttd_rust_engine_set_override(source_grfid: u32, target_grf
     set_new_grf_override(source_grfid, target_grfid);
 }
 
-/// `_grf_id_overrides.find(source)` for C++'s `GetGRFOverride` facade: whether `source` has
-/// an override, stored in `target`.
-///
-/// # Safety
-/// `target` is writable.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_override_get_abi(source: u32, target: *mut u32) -> u8 {
-    match find_grf_id_override(source) {
-        Some(value) => {
-            // SAFETY: The caller's contract.
-            unsafe { target.write(value) };
-            1
-        }
-        None => 0,
-    }
-}
-
 /// `GetCurrentGRFOverride`: get overridden GRF for current GRF if present, where `file` is
 /// `_cur_gps.grffile`. Returns the overridden `GRFFile` if present, or `None`.
 #[allow(unsafe_code, reason = "a file the lookup returns")]
@@ -509,7 +488,7 @@ pub(crate) fn get_current_grf_override<'a>(
     file: GRFFileRef<'_>,
 ) -> Option<GRFFileRef<'a>> {
     let found = find_grf_id_override(file.grfid())?;
-    let grffile = (s.get_file_by_grfid)(found);
+    let grffile = crate::newgrf::get_file_by_grfid(found);
     // SAFETY: `GetFileByGRFID` returns a live file or null.
     unsafe { GRFFileRef::new(s.shared(), grffile.cast_const()) }
 }
@@ -539,7 +518,7 @@ pub(crate) fn get_new_engine(
         scope_grfid = file.grfid();
         if let Some(target) = find_grf_id_override(file.grfid()) {
             scope_grfid = target;
-            let grf_match = (s.get_file_by_grfid)(scope_grfid);
+            let grf_match = crate::newgrf::get_file_by_grfid(scope_grfid);
             if grf_match.is_null() {
                 grf_msg!(
                     5,
@@ -1336,18 +1315,10 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 /* FinaliseEngineArray (newgrf.cpp) */
 
 /// `SetBit(_loaded_newgrf_features.used_liveries, ls)`.
-#[allow(
-    unsafe_code,
-    reason = "a field-sized load and store of the loader's global"
-)]
-fn set_used_liveries_bit(s: &Services, ls: LiveryScheme) {
-    let used_liveries = s.shared().settings().used_liveries;
-    // SAFETY: The settings catalog names the process-wide `_loaded_newgrf_features`, which
-    // the serialized loader writes; no reference to it is held.
-    let mut value = unsafe { used_liveries.read() };
+fn set_used_liveries_bit(ls: LiveryScheme) {
+    let mut value = crate::newgrf::used_liveries();
     crate::bitmath_func::set_bit64(&mut value, ls.to_underlying());
-    // SAFETY: As above.
-    unsafe { used_liveries.write(value) };
+    crate::newgrf::set_used_liveries(value);
 }
 
 /// `FinaliseEngineArray`: check for invalid engines.
@@ -1417,34 +1388,32 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                 EngineID::Invalid,
                 None,
             );
-            set_used_liveries_bit(s, ls);
+            set_used_liveries_bit(ls);
             // Note: For ships and roadvehicles we assume that they cannot be refitted between
             // passenger and freight
 
             if e.r#type() == VehicleType::VEH_TRAIN {
-                set_used_liveries_bit(s, LiveryScheme::LS_FREIGHT_WAGON);
+                set_used_liveries_bit(LiveryScheme::LS_FREIGHT_WAGON);
                 match ls {
                     LiveryScheme::LS_STEAM
                     | LiveryScheme::LS_DIESEL
                     | LiveryScheme::LS_ELECTRIC
                     | LiveryScheme::LS_MONORAIL
-                    | LiveryScheme::LS_MAGLEV => set_used_liveries_bit(
-                        s,
-                        LiveryScheme::from_underlying(
+                    | LiveryScheme::LS_MAGLEV => {
+                        set_used_liveries_bit(LiveryScheme::from_underlying(
                             LiveryScheme::LS_PASSENGER_WAGON_STEAM.to_underlying()
                                 + ls.to_underlying()
                                 - LiveryScheme::LS_STEAM.to_underlying(),
-                        ),
-                    ),
+                        ));
+                    }
 
-                    LiveryScheme::LS_DMU | LiveryScheme::LS_EMU => set_used_liveries_bit(
-                        s,
-                        LiveryScheme::from_underlying(
+                    LiveryScheme::LS_DMU | LiveryScheme::LS_EMU => {
+                        set_used_liveries_bit(LiveryScheme::from_underlying(
                             LiveryScheme::LS_PASSENGER_WAGON_DIESEL.to_underlying()
                                 + ls.to_underlying()
                                 - LiveryScheme::LS_DMU.to_underlying(),
-                        ),
-                    ),
+                        ));
+                    }
 
                     _ => not_reached(),
                 }
@@ -1658,7 +1627,6 @@ crate::abi::layouts! {
         clean_pool,
         construct,
         construct_at,
-        get_file_by_grfid,
         get_new_grf_sound_id,
         get_num_items,
         get_pool_size,

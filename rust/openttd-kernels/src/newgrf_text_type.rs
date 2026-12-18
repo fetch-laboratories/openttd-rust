@@ -5,7 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared definitions from `newgrf_text_type.h`.
+//! Shared definitions from `newgrf_text_type.h`, with `LanguageMap::GetMapping` and
+//! `GetReverseMapping` (`newgrf_text.cpp`).
+use crate::industrytype::NativeVec;
 
 /// GRF-internal string ID, distinct from an `OpenTTD` string ID.
 #[repr(transparent)]
@@ -31,11 +33,34 @@ pub struct GRFTextWrapper {
     _private: [u8; 0],
 }
 
-/// `LanguageMap`: mapping of language data between a `NewGRF` and `OpenTTD`, stored in its
-/// `GRFFile`. Opaque to Rust.
-#[repr(C)]
-pub struct LanguageMap {
-    _private: [u8; 0],
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `LanguageMap::Mapping`: mapping between `NewGRF` and `OpenTTD` IDs.
+    #[derive(Clone, Copy, Default, Debug)]
+    "LanguageMapping" ["newgrf_text_type"] => pub struct LanguageMapping {
+        /// `NewGRF`'s internal ID for a case/gender.
+        pub newgrf_id: u8,
+        /// `OpenTTD`'s internal ID for a case/gender.
+        pub openttd_id: u8,
+    }
+    /// `LanguageMap`: mapping of language data between a `NewGRF` and `OpenTTD`, stored in
+    /// its `GRFFile`.
+    ///
+    /// We need a vector and can't use `SmallMap` due to the fact that for "setting" a gender
+    /// of a string or requesting a case for a substring we want to map from the `NewGRF`'s
+    /// internal ID to `OpenTTD`'s ID whereas for the choice lists we map the
+    /// genders/cases/plural `OpenTTD` IDs to the `NewGRF`'s internal IDs. In this case a
+    /// `NewGRF` developer/translator might want a different translation for both cases. Thus
+    /// we are basically implementing a multi-map.
+    #[derive(Clone, Default, Debug)]
+    "LanguageMap" ["newgrf_text_type"] => pub struct LanguageMap {
+        /// Mapping of `NewGRF` and `OpenTTD` IDs for genders.
+        pub gender_map: NativeVec<LanguageMapping> => "RustVector<LanguageMapping>",
+        /// Mapping of `NewGRF` and `OpenTTD` IDs for cases.
+        pub case_map: NativeVec<LanguageMapping> => "RustVector<LanguageMapping>",
+        /// The plural form used for this language.
+        pub plural_form: i32 => "int",
+    }
 }
 
 /// Thorn indicates a Unicode string to NFO.

@@ -139,8 +139,11 @@ fn record_call(_: &Shared, capture: *mut c_void, str: StringID) {
     CALLS.lock().unwrap().push((capture.addr(), str));
 }
 
-extern "C" fn grf_file_id(_: *const c_void) -> u32 {
-    0x1234_5678
+/// The test's file, with the GRF ID `0x1234_5678`.
+fn record() -> GRFFile {
+    let mut record = GRFFile::new();
+    record.grfid = 0x1234_5678;
+    record
 }
 
 /// `AddStringForMapping` calls its function with `STR_UNDEFINED` at once; `FinaliseStringMapping` calls each function in insertion order with
@@ -153,14 +156,11 @@ extern "C" fn grf_file_id(_: *const c_void) -> u32 {
 fn mappings_call_at_once_and_finalise_in_insertion_order() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let shared: &'static Shared = Box::leak(Box::new(Shared {
-        grf_file_id,
         ..crate::test_tables::SHARED
     }));
-    // The record the stub stands for: only `grf_file_id` receives its address.
-    let record = 0_u8;
-    // SAFETY: `record` is live for the test, and only `grf_file_id`, which does not read it,
-    // receives the pointer (`GRFFileRef::of`'s stand-in case).
-    let file = unsafe { GRFFileRef::of(shared, (&raw const record).cast::<GRFFile>()) };
+    let record = record();
+    // SAFETY: `record` is live for the test, and only the handle reaches it.
+    let file = unsafe { GRFFileRef::of(shared, &raw const record) };
     take_targets();
     CALLS.lock().unwrap().clear();
 
@@ -221,17 +221,14 @@ fn a_mapping_added_on_one_thread_finalises_on_another() {
     assert_ne!(text, STR_UNDEFINED);
     let shared = || -> &'static Shared {
         Box::leak(Box::new(Shared {
-            grf_file_id,
             ..crate::test_tables::SHARED
         }))
     };
 
     std::thread::spawn(move || {
-        // The record the stub stands for: only `grf_file_id` receives its address.
-        let record = 0_u8;
-        // SAFETY: `record` is live for the thread, and only `grf_file_id`, which does not
-        // read it, receives the pointer (`GRFFileRef::of`'s stand-in case).
-        let file = unsafe { GRFFileRef::of(shared(), (&raw const record).cast::<GRFFile>()) };
+        let record = record();
+        // SAFETY: `record` is live for the thread, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared(), &raw const record) };
         // Bit 0x400 of a callback text is masked out when it maps.
         let func = MappingFunc {
             call: record_call,

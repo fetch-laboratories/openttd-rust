@@ -9,6 +9,7 @@
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
 #include "industry-policy-console.hpp"
+#include "grf-file-fixture.hpp"
 #include "safeguards.h"
 
 static DeterministicSpriteGroupAdjust Read(uint8_t variable, uint8_t parameter = 0, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST)
@@ -75,8 +76,8 @@ static bool VariableCases(Industry *i, Industry *temporary, TileIndex tile, Indu
 			fmt::print(stderr, "INDUSTRY-RESOLVER founder {} {}\n", owner.base(), live.industries_scope.GetVariable(0x45, 0, available));
 		}
 	}
-	GRFFile caller; caller.grfid = file.grfid + 1; caller.grf_version = 8; caller.cargo_list = file.cargo_list;
-	std::ranges::reverse(caller.cargo_list); live.grffile = &caller;
+	FixtureGRFFile caller; caller.grfid = file.grfid + 1; caller.grf_version = 8; std::vector<CargoLabel> reversed(file.cargo_list.begin(), file.cargo_list.end()); std::ranges::reverse(reversed); FixtureAssign(caller.cargo_list, reversed);
+	 live.grffile = &caller;
 	for (uint32_t parameter : {0U, 1U, 31U, 63U, 64U, 255U, 256U}) for (uint8_t v : {0x69,0x6A,0x6B,0x6C,0x6D,0x6E,0x6F,0x70,0x71}) {
 		bool available = true;
 		fmt::print(stderr, "INDUSTRY-RESOLVER caller-cargo {} {} {}\n", v, parameter, live.industries_scope.GetVariable(v, parameter, available));
@@ -273,8 +274,8 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	auto *tile_spec = const_cast<IndustryTileSpec *>(GetIndustryTileSpec(gfx));
 	Backup<IndustrySpec> spec_backup(*spec);
 	Backup<IndustryTileSpec> tile_backup(*tile_spec);
-	GRFFile file; file.grf_version = 8; file.grfid = 0x12345678;
-	for (CargoType cargo = 0; cargo < NUM_CARGO; cargo++) { file.cargo_map[cargo] = cargo; file.cargo_list.push_back(CargoSpec::Get(cargo)->label); }
+	FixtureGRFFile file; file.grf_version = 8; file.grfid = 0x12345678;
+	std::vector<CargoLabel> labels; for (CargoType cargo = 0; cargo < NUM_CARGO; cargo++) { file.cargo_map[cargo] = cargo; labels.push_back(CargoSpec::Get(cargo)->label); } FixtureAssign(file.cargo_list, labels);
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 17;
 	tile_spec->grf_prop.grffile = &file; tile_spec->grf_prop.grfid = file.grfid; tile_spec->grf_prop.local_id = 19;
 	SpriteGroup::CanAllocateItem(6);

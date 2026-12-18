@@ -49,7 +49,6 @@
 #include "../safeguards.h"
 
 extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
-extern const PriceBaseSpec _price_base_specs[];
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
 extern std::string _company_manager_face;
 
@@ -175,8 +174,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.next_story_page = Co_next<StoryPage>,
 		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
-		.price_base_category = [](uint8_t price) noexcept { return static_cast<uint8_t>(_price_base_specs[price].category); },
-		.price_base_start_price = [](uint8_t price) noexcept { return _price_base_specs[price].start_price.base(); },
 		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_avail_railtypes = [](Company *c, uint64_t types) noexcept { c->avail_railtypes = RailTypes{types}; },

@@ -4,6 +4,8 @@
 #define RUST_NEWGRF_LOADING_TABLE_H
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
+#include "abi-record-grf_loading.h"
+struct ObjectSpec;
 struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
 struct OpenTTDEngineLoadingServices;
@@ -76,13 +78,10 @@ struct OpenTTDGrfLoadingServices {
 	void (*add_grf_text_to_list)(GRFTextWrapper *, uint8_t, uint32_t, bool, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(add_grf_text_to_list);
 	GRFConfig *(*config_at)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(config_at);
 	bool (*exists)(const std::string *, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
-	GRFFile *(*get_file_by_filename)(const std::string *) noexcept OPENTTD_SERVICE_DEFAULT(get_file_by_filename);
-	void (*grf_files_clear)() noexcept OPENTTD_SERVICE_DEFAULT(grf_files_clear);
-	void (*grf_files_reserve)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_files_reserve);
 	size_t (*grfconfig_size)() noexcept OPENTTD_SERVICE_DEFAULT(grfconfig_size);
-	void (*init_file)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(init_file);
 	SpriteFile *(*open_cached)(const std::string *, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
 	SpriteFile *(*open_temporary)(const std::string *, Subdirectory, bool, void *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
+	OpenTTDGRFConfigParams (*param)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(param);
 	OpenTTDByteSpan (*std_string_view)(const std::string *) noexcept OPENTTD_SERVICE_DEFAULT(std_string_view);
 	void (*user_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(user_error);
 
@@ -92,11 +91,9 @@ struct OpenTTDGrfLoadingServices {
 
 	bool (*static_grf_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(static_grf_info);
 
+	void (*bind_objects_to_classes)() noexcept OPENTTD_SERVICE_DEFAULT(bind_objects_to_classes);
 	void (*clean_spritegroups)() noexcept OPENTTD_SERVICE_DEFAULT(clean_spritegroups);
 	void (*finalise_badges)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_badges);
-	void (*finalise_canals)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_canals);
-	void (*finalise_objects)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_objects);
-	void (*finalise_prices)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_prices);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*initialize_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(initialize_sounds);
 	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);
@@ -105,8 +102,7 @@ struct OpenTTDGrfLoadingServices {
 	void (*reset_currencies)() noexcept OPENTTD_SERVICE_DEFAULT(reset_currencies);
 	void (*reset_faces)() noexcept OPENTTD_SERVICE_DEFAULT(reset_faces);
 	void (*reset_objects)() noexcept OPENTTD_SERVICE_DEFAULT(reset_objects);
-	void (*reset_prices)() noexcept OPENTTD_SERVICE_DEFAULT(reset_prices);
-	void (*reset_water_features)() noexcept OPENTTD_SERVICE_DEFAULT(reset_water_features);
+	void (*set_object_entity_spec)(ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(set_object_entity_spec);
 	void (*sort_industries)() noexcept OPENTTD_SERVICE_DEFAULT(sort_industries);
 };
 

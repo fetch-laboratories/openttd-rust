@@ -99,6 +99,18 @@ impl<T> NativeVec<T> {
     pub fn push(&mut self, value: T) {
         self.edit(|vec| vec.push(value));
     }
+    /// `std::vector::reserve(capacity)`: room for `capacity` elements in all.
+    pub(crate) fn reserve(&mut self, capacity: usize) {
+        self.edit(|vec| vec.reserve(capacity.saturating_sub(vec.len())));
+    }
+    /// `std::vector::clear()`, which keeps the storage.
+    pub(crate) fn clear(&mut self) {
+        self.edit(Vec::clear);
+    }
+    /// `std::vector::shrink_to_fit()`.
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.edit(Vec::shrink_to_fit);
+    }
 }
 impl<T> std::ops::Deref for NativeVec<T> {
     type Target = [T];
@@ -132,6 +144,11 @@ impl NativeVec<u32> {
             data: self.items,
             len: self.count,
         }
+    }
+}
+impl<T: std::fmt::Debug> std::fmt::Debug for NativeVec<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.as_slice()).finish()
     }
 }
 impl<T> Default for NativeVec<T> {

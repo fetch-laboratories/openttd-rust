@@ -13,7 +13,6 @@
 #include "../economy_func.h"
 #include "../newgrf_engine.h"
 #include "../table/strings.h"
-#include "../rust/newgrf_translation_table.h"
 #include "../rust/engine_ffi.h"
 #include "../rust/engine_loading_ffi.h"
 #include "../newgrf/newgrf_internal_vehicle.h"
@@ -170,7 +169,7 @@ TEST_CASE("Engine runtime observes live specs and original property and price ki
 		Engine e(c.type, 0); e.index = EngineID{123};
 		Backup<const OpenTTDEngine *> live_engine(runtime_engine, RustEngine(&e));
 		openttd_test_engine_sprite(RustEngine(&e), CargoGRFFileProps::SG_DEFAULT, reinterpret_cast<const SpriteGroup *>(&groups));
-		GRFFile file; file.grfid = 0x613A0003;
+		GRFFile file{}; file.grfid = 0x613A0003;
 		e.Record().bindings.grf_prop.grfid = 0xBAD;
 		e.Record().bindings.grf_prop.grffile = &file;
 		CHECK(e.GetGRFID() == file.grfid);

@@ -5,10 +5,8 @@
 #include "service_defaults.hpp"
 #include "../newgrf_badge_type.h"
 #include "../industrytype.h"
-struct OpenTTDSharedServices;
 /** Rust owns the specs; the original tables stay native. Calls hold the game-state mutex. */
 struct OpenTTDIndustryDefinitionServices {
-	const OpenTTDSharedServices *shared;
 	const IndustrySpec *origin;
 	const IndustryTileSpec *origin_tiles;
 };

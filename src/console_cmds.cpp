@@ -53,6 +53,7 @@
 #include "table/strings.h"
 
 #include "rust/clock_native.hpp"
+#include "rust/owned_bytes.h"
 
 #include "safeguards.h"
 
@@ -2563,7 +2564,7 @@ static bool ConNewGRFProfile(std::span<std::string_view> argv)
 			bool active = selected && profiler->active;
 			TextColour tc = active ? TC_LIGHT_BLUE : selected ? TC_GREEN : CC_INFO;
 			std::string_view statustext = active ? " (active)" : selected ? " (selected)" : "";
-			IConsolePrint(tc, "{}: [{:08X}] {}{}", i, std::byteswap(grf.grfid), grf.filename, statustext);
+			IConsolePrint(tc, "{}: [{:08X}] {}{}", i, std::byteswap(grf.grfid), RustBytesView(grf.filename), statustext);
 			i++;
 		}
 		return true;
@@ -2745,7 +2746,7 @@ static void ConDumpRoadTypes()
 		);
 	}
 	for (const auto &grf : grfs) {
-		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), grf.second->filename);
+		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), RustBytesView(grf.second->filename));
 	}
 }
 
@@ -2783,7 +2784,7 @@ static void ConDumpRailTypes()
 		);
 	}
 	for (const auto &grf : grfs) {
-		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), grf.second->filename);
+		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), RustBytesView(grf.second->filename));
 	}
 }
 
@@ -2841,7 +2842,7 @@ static void ConDumpCargoTypes()
 		);
 	}
 	for (const auto &grf : grfs) {
-		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), grf.second->filename);
+		IConsolePrint(CC_DEFAULT, "  GRF: {:08X} = {}", std::byteswap(grf.first), RustBytesView(grf.second->filename));
 	}
 }
 

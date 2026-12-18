@@ -16,9 +16,6 @@
 
 #include "safeguards.h"
 
-/** Table of canal 'feature' sprite groups */
-std::array<WaterFeature, CF_END> _water_feature;
-
 /** Scope resolver of a canal tile. */
 struct CanalScopeResolver : public ScopeResolver {
 	TileIndex tile; ///< Tile containing the canal.

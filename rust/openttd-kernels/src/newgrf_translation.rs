@@ -2,54 +2,35 @@
 //! `LoadTranslationTable` (`newgrf/newgrf_act0_globalvar.cpp`) for the cargo, rail
 //! type, road type and tram type tables.
 //!
-//! Each table is a `std::vector` member of a C++ `GRFFile`, which the table's leaves
-//! reach through its address; no call that could move a vector lies between a lookup
-//! and its last use. A failed read returns through the property handler with the labels
-//! read before it already in the table.
+//! Each table is a vector member of a `GRFFile`, edited in place; no call lies between a
+//! table's lookup and its last use but the byte reader's. A failed read returns through the
+//! property handler with the labels read before it already in the table.
 
 use crate::debug::{Bytes, grf_msg};
-use crate::newgrf::{GRFFile, GRFFileRef};
+use crate::industrytype::NativeVec;
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 
-/// A `std::vector<T>` translation table of a `GRFFile`.
-#[repr(C)]
-pub struct TranslationTable {
-    _opaque: [u8; 0],
+/// The label types of the translation tables: `T(label)` of `LoadTranslationTable`.
+pub(crate) trait Label: Clone {
+    /// `T(label)`.
+    fn from_label(label: u32) -> Self;
 }
-
-/// The leaves of one translation table, which C++ fills for each table type.
-#[repr(C)]
-pub struct Services {
-    /// `gettable(grf)`: the table of a file.
-    gettable: extern "C" fn(*mut GRFFile) -> *mut TranslationTable,
-    /// `translation_table.clear()`.
-    clear: extern "C" fn(*mut TranslationTable),
-    /// `translation_table.reserve(last)`.
-    reserve: extern "C" fn(*mut TranslationTable, u32),
-    /// `translation_table.push_back(T(label))`.
-    push_back: extern "C" fn(*mut TranslationTable, u32),
-    /// `override_table = translation_table`: the native copy assignment from one file's
-    /// table to another's, which an override naming its own source makes a self-assignment.
-    assign: extern "C" fn(*mut TranslationTable, *const TranslationTable),
+impl Label for crate::cargo_type::CargoLabel {
+    fn from_label(label: u32) -> Self {
+        Self::from_base(label)
+    }
 }
-
-/// The four translation tables' leaves.
-#[repr(C)]
-pub struct Tables {
-    /// `GRFFile::cargo_list`'s.
-    pub(crate) cargo: Services,
-    /// `GRFFile::railtype_list`'s.
-    pub(crate) railtype: Services,
-    /// `GRFFile::roadtype_list`'s.
-    pub(crate) roadtype: Services,
-    /// `GRFFile::tramtype_list`'s.
-    pub(crate) tramtype: Services,
+impl Label for crate::rail_type::RailTypeLabel {
+    fn from_label(label: u32) -> Self {
+        Self::from_base(label)
+    }
 }
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDTranslationServices" ["engine"] => Services { gettable, clear, reserve, push_back, assign };
-    "OpenTTDTranslationTables" ["engine"] => Tables { cargo, railtype, roadtype, tramtype };
+impl Label for crate::road_type::RoadTypeLabel {
+    fn from_label(label: u32) -> Self {
+        Self::from_base(label)
+    }
 }
 
 /// Load a cargo- or railtype-translation table.
@@ -59,13 +40,17 @@ crate::abi::layouts! {
 /// @param name Name of the table for debug output.
 /// @return `ChangeInfoResult`.
 ///
-/// `file` is `_cur_gps.grffile`, `s` holds `gettable`, the function to get storage for the
-/// translation table, and `engine_loading` the GRF overrides.
-pub(crate) fn load_translation_table(
-    s: &Services,
-    engine_loading: &crate::engine_loading::Services,
+/// `file` is `_cur_gps.grffile`, `gettable` the function to get storage for the translation
+/// table and `engine_loading` the table of the GRF overrides.
+#[expect(
+    unsafe_code,
+    reason = "edits of the live files' tables, each ending before the next call"
+)]
+pub(crate) fn load_translation_table<'a, T: Label>(
+    engine_loading: &'a crate::engine_loading::Services,
     buf: &mut ByteReader,
-    file: GRFFileRef<'_>,
+    file: GRFFileRef<'a>,
+    gettable: fn(GRFFileRef<'a>) -> *mut NativeVec<T>,
     first: u32,
     last: u32,
     name: &[u8],
@@ -79,11 +64,16 @@ pub(crate) fn load_translation_table(
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
 
-    let translation_table = (s.gettable)(file.as_ptr().cast_mut());
-    (s.clear)(translation_table);
-    (s.reserve)(translation_table, last);
+    let translation_table = gettable(file);
+    // SAFETY: The file is live (`GRFFileRef`'s contract); each borrow of its table ends with
+    // its statement, and the reads between them call only the byte reader.
+    unsafe { (*translation_table).clear() };
+    // SAFETY: As above.
+    unsafe { (*translation_table).reserve(last as usize) };
     for _id in first..last {
-        (s.push_back)(translation_table, buf.read_dword()?.swap_bytes());
+        let value = T::from_label(buf.read_dword()?.swap_bytes());
+        // SAFETY: As above.
+        unsafe { (*translation_table).push(value) };
     }
 
     let grf_override = crate::engine_loading::get_current_grf_override(engine_loading, file);
@@ -95,8 +85,14 @@ pub(crate) fn load_translation_table(
             Bytes(name),
             grf_override.grfid().swap_bytes()
         );
-        let override_table = (s.gettable)(grf_override.as_ptr().cast_mut());
-        (s.assign)(override_table, translation_table);
+        // An override that names its own file assigns the table to itself, which changes
+        // nothing.
+        if grf_override.as_ptr() != file.as_ptr() {
+            let override_table = gettable(grf_override);
+            // SAFETY: The two files are distinct live records, so the two borrows do not
+            // overlap, and both end with the assignment, which makes no call.
+            unsafe { (*override_table).clone_from(&*translation_table) };
+        }
     }
 
     Ok(ChangeInfoResult::CIR_SUCCESS)

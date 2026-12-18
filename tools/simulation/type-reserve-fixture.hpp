@@ -2,11 +2,12 @@
 /** Allocate fixture labels through the production Action0 reservation owner. */
 #include "change-info-fixture.hpp"
 #include "core/backup_type.hpp"
+#include "grf-file-fixture.hpp"
 template <GrfSpecFeature Feature>
 static uint8_t ReserveFixtureType(uint32_t label)
 {
 #ifdef WITH_RUST
-	GRFFile file;
+	FixtureGRFFile file;
 	Backup<GRFFile *> current(_cur_gps.grffile, &file);
 	const std::array<uint8_t, 4> bytes{uint8_t(label >> 24), uint8_t(label >> 16), uint8_t(label >> 8), uint8_t(label)};
 	if (ChangeInfoFixture<Feature>(GLS_RESERVE, 0, 1, 8, bytes).result != CIR_SUCCESS) std::abort();

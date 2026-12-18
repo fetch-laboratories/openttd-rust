@@ -55,6 +55,7 @@
 #include "rust/vehicle_effect_ffi.h"
 #include "rust/vehicle_services.h"
 #endif
+#include "grf-file-fixture.hpp"
 
 [[noreturn]] static void FixtureAbort(int line) { fmt::print(stderr, "FLEET setup-failure {}\n", line); std::fflush(stderr); std::abort(); }
 static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b);
@@ -99,7 +100,7 @@ static void AttachmentCallbacks(Train *head)
 {
 	Engine *engine = Engine::Get(FIXTURE_GET(head, EngineType, engine_type));
 	FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(engine).grf_prop);
-	GRFFile grf;
+	FixtureGRFFile grf;
 	grf.grfid = 0x156CA110;
 	auto config = std::make_unique<GRFConfig>("attachment-fixture.grf");
 	config->ident.grfid = grf.grfid;
@@ -277,7 +278,7 @@ static void CloneRefitCosts(Vehicle *front)
 	FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(e).grf_prop);
 	CargoType cargo = GetCargoTypeByLabel(CT_MAIL);
 	if (!IsValidCargoType(cargo) || cargo == e->GetDefaultCargoType()) FixtureAbort(__LINE__);
-	GRFFile grf;
+	FixtureGRFFile grf;
 	grf.grfid = 0x462CA110; grf.grf_version = 8;
 	for (uint i = 0; i < NUM_CARGO; ++i) grf.cargo_map[i] = i;
 	if (!SpriteGroup::CanAllocateItem(4)) FixtureAbort(__LINE__);
@@ -355,7 +356,7 @@ struct CapabilityProgram {
 	Engine *engine;
 	Backup<EngineInfo> info;
 	FixtureEngineBackup<FixtureEngineGRFProps> props;
-	GRFFile grf;
+	FixtureGRFFile grf;
 	std::unique_ptr<CallbackResultSpriteGroup> part, stop, capacity, refit, failure;
 	std::unique_ptr<DeterministicSpriteGroup> root, articulated, property;
 	std::unique_ptr<CapabilityObserver> observer;
@@ -637,7 +638,7 @@ static void OccupancyProbe()
 /* Public-variable results over live stock shells, compared against the reference. */
 static void ResolverVariables(Vehicle *v)
 {
-	GRFFile grf;
+	FixtureGRFFile grf;
 	grf.grf_version = 8;
 	for (uint i = 0; i < NUM_CARGO; ++i) grf.cargo_map[i] = NUM_CARGO - 1 - i;
 	VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
@@ -844,7 +845,7 @@ static void ResolverProbe()
 	Engine *e = Engine::Get(FIXTURE_GET(v, EngineType, engine_type));
 	FixtureEngineBackup<decltype(EngineBindings(e).grf_prop.spritegroups)> sprites(EngineBindings(e).grf_prop.spritegroups);
 	Backup<const GRFFile *> file(EngineBindings(e).grf_prop.grffile);
-	GRFFile grf;
+	FixtureGRFFile grf;
 	grf.grf_version = 8;
 	for (uint i = 0; i < NUM_CARGO; ++i) grf.cargo_map[i] = NUM_CARGO - 1 - i;
 	file.Change(&grf);
@@ -871,7 +872,7 @@ static void ResolverProbe()
 		ro.grffile = nullptr;
 		uint32_t untranslated = ro.self_scope.GetVariable(0x42, 0, available);
 		fmt::print(stderr, "FLEET resolver-translation {} {}\n", untranslated, v->grf_cache == before);
-		GRFFile caller;
+		FixtureGRFFile caller;
 		caller.grf_version = 7;
 		for (uint i = 0; i < NUM_CARGO; ++i) caller.cargo_map[i] = i;
 		ro.grffile = &caller;
@@ -880,7 +881,7 @@ static void ResolverProbe()
 		uint32_t version8 = ro.self_scope.GetVariable(0x42, 0, available);
 		fmt::print(stderr, "FLEET resolver-caller-grf {} {} {}\n", version7 == untranslated, version8 != translated, v->grf_cache == before);
 		FixtureEngineBackup<decltype(EngineBindings(e).badges)> badges(EngineBindings(e).badges, std::vector<BadgeID>{BadgeID(0x12345678)});
-		caller.badge_list = {BadgeID(0x12345678)};
+		FixtureAssign(caller.badge_list, {BadgeID(0x12345678)});
 		uint32_t badge_count = ro.self_scope.GetVariable(0x64, 0, available);
 		fmt::print(stderr, "FLEET resolver-wide-badge {} {}\n", available, badge_count > 0);
 		badges.Restore();
@@ -1109,7 +1110,7 @@ static void VisualEffectProbe()
 	Backup<FIXTURE_FIELD_TYPE(v, tile)> tile(FIXTURE_FIELD(v, tile));
 	for (uint32_t index = 0; index < Map::Size(); ++index) { TileIndex t{index}; if (IsTileType(t, MP_CLEAR) && !IsBridgeAbove(t)) { tile.Change(FixtureRaw(t)); break; } }
 	Backup<int> x(FIXTURE_FIELD(v, x_pos), TileX(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), y(FIXTURE_FIELD(v, y_pos), TileY(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), z(FIXTURE_FIELD(v, z_pos), 30);
-	GRFFile grf; grf.grf_version = 8; grf.grfid = 0x466EFFE0;
+	FixtureGRFFile grf; grf.grf_version = 8; grf.grfid = 0x466EFFE0;
 	auto config = std::make_unique<GRFConfig>("effect-fixture.grf");
 	config->ident.grfid = grf.grfid;
 	_grfconfig.push_back(std::move(config));
@@ -1260,7 +1261,7 @@ static void VisualTrainProbe()
 	Backup<uint8_t> length(v->gcache.cached_veh_length, 5);
 	const auto flags = VisualTrainFlags(v);
 	const auto rail = VisualTrainRail(v);
-	GRFFile grf; grf.grf_version = 8;
+	FixtureGRFFile grf; grf.grf_version = 8;
 	EngineBindings(e).grf_prop.grffile = &grf;
 	EngineFields(e).info.callback_mask = VehicleCallbackMask::SoundEffect;
 	if (!SpriteGroup::CanAllocateItem(2)) FixtureAbort(__LINE__);

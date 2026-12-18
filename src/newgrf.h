@@ -35,12 +35,6 @@ enum CanalFeature : uint8_t {
 	CF_END,
 };
 
-/** Canal properties local to the NewGRF */
-struct CanalProperties {
-	CanalCallbackMasks callback_mask;  ///< Bitmask of canal callbacks that have to be called.
-	uint8_t flags;          ///< Flags controlling display.
-};
-
 enum GrfLoadingStage : uint8_t {
 	GLS_FILESCAN,
 	GLS_SAFETYSCAN,
@@ -103,65 +97,6 @@ using GrfSpecFeatures = EnumBitSet<GrfSpecFeature, uint32_t, GrfSpecFeature::GSF
 static const uint32_t INVALID_GRFID = 0xFFFFFFFF;
 
 
-/** Dynamic data of a loaded NewGRF */
-struct GRFFile {
-	std::string filename{};
-	uint32_t grfid = 0;
-	uint8_t grf_version = 0;
-
-	uint sound_offset = 0;
-	uint16_t num_sounds = 0;
-
-	std::vector<std::unique_ptr<struct StationSpec>> stations;
-	std::vector<std::unique_ptr<struct HouseSpec>> housespec;
-	std::vector<std::unique_ptr<struct ObjectSpec>> objectspec;
-	std::vector<std::unique_ptr<struct AirportSpec>> airportspec;
-	std::vector<std::unique_ptr<struct AirportTileSpec>> airtspec;
-	std::vector<std::unique_ptr<struct RoadStopSpec>> roadstops;
-
-	std::vector<uint32_t> param{};
-
-
-	std::vector<CargoLabel> cargo_list{}; ///< Cargo translation table (local ID -> label)
-	std::array<uint8_t, NUM_CARGO> cargo_map{}; ///< Inverse cargo translation table (CargoType -> local ID)
-
-	std::vector<BadgeID> badge_list{}; ///< Badge translation table (local index -> global index)
-	std::unordered_map<uint16_t, BadgeID> badge_map{};
-
-	std::vector<RailTypeLabel> railtype_list{}; ///< Railtype translation table
-	std::array<RailType, RAILTYPE_END> railtype_map{};
-
-	std::vector<RoadTypeLabel> roadtype_list{}; ///< Roadtype translation table (road)
-	std::array<RoadType, ROADTYPE_END> roadtype_map{};
-
-	std::vector<RoadTypeLabel> tramtype_list{}; ///< Roadtype translation table (tram)
-	std::array<RoadType, ROADTYPE_END> tramtype_map{};
-
-	std::array<CanalProperties, CF_END> canal_local_properties{}; ///< Canal properties as set by this NewGRF
-
-	std::unordered_map<uint8_t, LanguageMap> language_map{}; ///< Mappings related to the languages.
-
-	int traininfo_vehicle_pitch = 0; ///< Vertical offset for drawing train images in depot GUI and vehicle details
-	uint traininfo_vehicle_width = 0; ///< Width (in pixels) of a 8/8 train vehicle in depot GUI and vehicle details
-	bool cargo_list_is_fallback = false; ///< Set if cargo types have been created but a cargo list has not been installed
-
-	GrfSpecFeatures grf_features{}; ///< Bitset of GrfSpecFeature the grf uses
-	PriceMultipliers price_base_multipliers{}; ///< Price base multipliers as set by the grf.
-
-	GRFFile(const struct GRFConfig &config);
-	GRFFile();
-	GRFFile(GRFFile &&other);
-	~GRFFile();
-
-	/** Get GRF Parameter with range checking */
-	uint32_t GetParam(uint number) const
-	{
-		/* Note: We implicitly test for number < this->param.size() and return 0 for invalid parameters.
-		 *       In fact this is the more important test, as param is zeroed anyway. */
-		return (number < std::size(this->param)) ? this->param[number] : 0;
-	}
-};
-
 enum ShoreReplacement : uint8_t {
 	SHORE_REPLACE_NONE,       ///< No shore sprites were replaced.
 	SHORE_REPLACE_ACTION_5,   ///< Shore sprites were replaced by Action5.
@@ -175,22 +110,24 @@ enum TramReplacement : uint8_t {
 	TRAMWAY_REPLACE_DEPOT_NO_TRACK,   ///< Electrified depot graphics without tram track were loaded.
 };
 
-struct GRFLoadedFeatures {
-	bool has_2CC;             ///< Set if any vehicle is loaded which uses 2cc (two company colours).
-	uint64_t used_liveries;     ///< Bitmask of #LiveryScheme used by the defined engines.
-	ShoreReplacement shore;   ///< In which way shore sprites were replaced.
-	TramReplacement tram;     ///< In which way tram depots were replaced.
-};
+/* GRFFile, the dynamic data of a loaded NewGRF, with CanalProperties and GRFLoadedFeatures are defined in Rust (newgrf.rs). */
+struct StationSpec;
+struct HouseSpec;
+struct ObjectSpec;
+struct AirportSpec;
+struct AirportTileSpec;
+struct RoadStopSpec;
+struct GRFConfig;
+#include "economy_type.h"
+#include "rust/rust_vector.h"
+#include "abi-record-newgrf_file.h"
 
-/**
- * Describes properties of price bases.
- */
-struct PriceBaseSpec {
-	Money start_price; ///< Default value at game start, before adding multipliers.
-	PriceCategory category; ///< Price is affected by certain difficulty settings.
-	GrfSpecFeature grf_feature; ///< GRF Feature that decides whether price multipliers apply locally or globally, #GSF_END if none.
-	Price fallback_price; ///< Fallback price multiplier for new prices but old grfs.
-};
+extern "C" OpenTTDGRFFiles openttd_rust_grf_files();
+extern "C" GRFLoadedFeatures *openttd_rust_loaded_newgrf_features();
+extern "C" GrfMiscBits *openttd_rust_misc_grf_features();
+
+/** Miscellaneous GRF features, set by Action 0x0D, parameter 0x9E */
+inline GrfMiscBits &_misc_grf_features = *openttd_rust_misc_grf_features();
 
 /**
  * Check for grf miscellaneous bits
@@ -199,12 +136,11 @@ struct PriceBaseSpec {
  */
 inline bool HasGrfMiscBit(GrfMiscBit bit)
 {
-	extern GrfMiscBits _misc_grf_features;
 	return _misc_grf_features.Test(bit);
 }
 
 /* Indicates which are the newgrf features currently loaded ingame */
-extern GRFLoadedFeatures _loaded_newgrf_features;
+inline GRFLoadedFeatures &_loaded_newgrf_features = *openttd_rust_loaded_newgrf_features();
 
 void LoadNewGRFFile(GRFConfig &config, GrfLoadingStage stage, Subdirectory subdir, bool temporary);
 void LoadNewGRF(SpriteID load_index, uint num_baseset);
@@ -215,7 +151,15 @@ void ResetPersistentNewGRFData();
 void GrfMsgI(int severity, const std::string &msg);
 #define GrfMsg(severity, format_string, ...) do { if ((severity) == 0 || _debug_grf_level >= (severity)) GrfMsgI(severity, fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__)); } while (false)
 
-std::span<const GRFFile> GetAllGRFFiles();
+/**
+ * All loaded GRF files, valid until the loader next resets or adds a file.
+ * @return The files.
+ */
+inline std::span<const GRFFile> GetAllGRFFiles()
+{
+	OpenTTDGRFFiles files = openttd_rust_grf_files();
+	return {files.data, files.size};
+}
 
 StringID MapGRFStringID(uint32_t grfid, GRFStringID str);
 void ShowNewGRFError();

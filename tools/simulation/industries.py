@@ -303,6 +303,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         ROOT / "tools/simulation/industries-console.cpp",
         "industries",
+        native_test_support=True,
     )
 
 

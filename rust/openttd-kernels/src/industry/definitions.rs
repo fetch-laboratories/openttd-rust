@@ -15,15 +15,8 @@ use crate::table::strings::STR_NEWGRF_INVALID_INDUSTRYTYPE;
 /// Native inputs: the original tables.
 #[repr(C)]
 pub struct Services {
-    pub shared: *const crate::services::Services,
     pub origin: *const IndustrySpec,
     pub origin_tiles: *const IndustryTileSpec,
-}
-impl Services {
-    fn shared(&self) -> &crate::services::Services {
-        // SAFETY: `GetIndustryDefinitionServices` points at the process-lifetime shared table.
-        unsafe { &*self.shared }
-    }
 }
 /// `IndustryOverrideManager::AddEntityID`: method to find an entity ID and to mark it as
 /// reserved for the Industry to be included. Returns a free entity id (slotid) if ever one
@@ -168,13 +161,9 @@ fn translate_cargo(cargo: &mut [u8], labels: &[CargoLabelChoice]) {
 }
 
 /// `FinaliseIndustriesArray`.
-pub unsafe fn finalise(s: &Services) {
-    let mut file_index = 0;
-    loop {
-        let file: *const GRFFile = (s.shared().grf_file_at_or_null)(file_index).cast();
-        if file.is_null() {
-            break;
-        }
+pub unsafe fn finalise() {
+    for file_index in 0..crate::newgrf::grf_files_size() {
+        let file: *const GRFFile = crate::newgrf::grf_file_at(file_index);
         let count = unsafe { industrytype::file_specs(file) }.industries.len();
         for i in 0..count {
             let Some(spec) = (unsafe { industrytype::file_specs(file) }.industries[i]
@@ -197,7 +186,6 @@ pub unsafe fn finalise(s: &Services) {
         }
         // Won't be used again
         industrytype::clear_file(file);
-        file_index += 1;
     }
     for id in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
         let spec = industrytype::get_industry_spec(IndustryType::from_base(id));
@@ -254,6 +242,6 @@ pub(crate) unsafe fn reset(climate: crate::landscape_type::LandscapeType, s: &Se
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDIndustryDefinitionServices" ["industry"] => Services {
-        shared, origin, origin_tiles
+        origin, origin_tiles
     };
 }

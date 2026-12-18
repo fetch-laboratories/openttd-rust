@@ -41,14 +41,6 @@ extern "C" fn errors_emplace_back(
     std::ptr::dangling_mut()
 }
 extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
-#[allow(unsafe_code, reason = "reads the GRFID of the fixture's file record")]
-extern "C" fn grf_file_id(file: *const c_void) -> u32 {
-    // SAFETY: `file` is a GRFID the fixture leaked for the process (`Fixture::load`).
-    unsafe { file.cast::<u32>().read() }
-}
-extern "C" fn grf_file_version(_: *const c_void) -> u8 {
-    8
-}
 #[allow(
     unsafe_code,
     reason = "the text visitor's callback signature and its borrowed text bytes"
@@ -163,10 +155,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Box<Self> {
-        let mut shared = SHARED;
-        shared.grf_file_id = grf_file_id;
-        shared.grf_file_version = grf_file_version;
-        let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
+        let shared: &'static crate::services::Services = Box::leak(Box::new(SHARED));
         let text: &'static crate::newgrf_text::Services =
             Box::leak(Box::new(crate::newgrf_text::test_services()));
         let engine = Box::leak(Box::new(crate::engine_loading::TEST_TABLE));
@@ -189,11 +178,15 @@ impl Fixture {
     )]
     fn load(&self, id: &[u8; 4], actions: &[Vec<u8>]) -> bool {
         // The file record lives for the whole test process, as the loader's GRFFile does.
-        let grf = Box::leak(Box::new(grfid(*id)));
+        let grf = Box::leak(Box::new(crate::newgrf::GRFFile {
+            grfid: grfid(*id),
+            grf_version: 8,
+            ..crate::newgrf::GRFFile::new()
+        }));
         let state = newgrf_loading::cur_gps();
         // SAFETY: The module's contract: the loader state, serialized by the lock.
         unsafe {
-            (*state).grffile = std::ptr::from_mut(grf).cast();
+            (*state).grffile = std::ptr::from_mut(grf);
             (*state).skip_sprites = 0;
         }
         for action in actions {

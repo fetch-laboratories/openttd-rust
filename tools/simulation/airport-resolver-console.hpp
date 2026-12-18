@@ -2,6 +2,7 @@
 /** @file airport-resolver-console.hpp Actual transient Action2 programs on both games. */
 #include "newgrf_airporttiles.h"
 #include "vehicle-record-fixture.hpp"
+#include "grf-file-fixture.hpp"
 static AirportSpec *AirportFixtureBaseSpec(uint8_t type)
 {
 #ifdef WITH_RUST
@@ -12,7 +13,7 @@ static AirportSpec *AirportFixtureBaseSpec(uint8_t type)
 }
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
-	GRFFile file; file.badge_list = {BadgeID{0}, BadgeID{1}}; file.grfid = 0x41503418; file.grf_version = 8;
+	FixtureGRFFile file; FixtureAssign(file.badge_list, {BadgeID{0}, BadgeID{1}}); file.grfid = 0x41503418; file.grf_version = 8;
 	auto *spec = AirportFixtureBaseSpec(AT_SMALL); AirportSpec saved = *spec;
 	spec->badges = {BadgeID{0}}; spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 41;
 	auto gfx = spec->layouts[0].tiles.front().gfx;
@@ -197,8 +198,8 @@ static uint32_t AirportDefinitionID(char initial = 'A')
  * the per-read mutations, retained old layout and badge-seen effects before cleanup. */
 static void AirportDefinitionPartialReads()
 {
-	GRFFile file; file.grf_version = 8; file.grfid = AirportDefinitionID('P');
-	AutoRestoreBackup current(_cur_gps.grffile, &file);
+	FixtureGRFFile file; file.grf_version = 8; file.grfid = AirportDefinitionID('P');
+	AutoRestoreBackup current(_cur_gps.grffile, static_cast<GRFFile *>(&file));
 	auto read = [&](bool tile, uint first, uint last, int property, std::span<const uint8_t> data) {
 		const ChangeInfoFixtureResult read = tile ? ChangeInfoFixture<GSF_AIRPORTTILES>(GLS_ACTIVATION, first, last, property, data) : ChangeInfoFixture<GSF_AIRPORTS>(GLS_ACTIVATION, first, last, property, data);
 		fmt::print(stderr, "STCMD airport-def-partial {} {} {} {} {} {} {}\n", tile, first, last, property, read.result, read.bounds, read.remaining);
@@ -208,8 +209,8 @@ static void AirportDefinitionPartialReads()
 	StationNeed(read(false, 0, 1, 9, {}).first == CIR_UNKNOWN && file.airportspec.size() == 1 && file.airportspec[0] == nullptr, __LINE__);
 	StationNeed(read(false, 0, 1, 0x0C, {}).first == CIR_INVALID_ID, __LINE__);
 	StationNeed(!read(false, 0, 1, 8, zero).second, __LINE__);
-	auto *spec = file.airportspec[0].get(); auto fsm = spec->fsm;
-	StationNeed(!read(false, 0, 1, 8, one).second && file.airportspec[0].get() == spec && spec->grf_prop.subst_id == 0 && spec->fsm == fsm, __LINE__);
+	auto *spec = &*file.airportspec[0]; auto fsm = spec->fsm;
+	StationNeed(!read(false, 0, 1, 8, one).second && &*file.airportspec[0] == spec && spec->grf_prop.subst_id == 0 && spec->fsm == fsm, __LINE__);
 	StationNeed(!read(false, 7, 8, 8, disable).second && !AirportFixtureBaseSpec(7)->enabled, __LINE__);
 	std::array<uint8_t, 4> years{0x34, 0x12, 0xff, 0xff};
 	for (size_t n = 0; n <= years.size(); n++) {
@@ -231,7 +232,7 @@ static void AirportDefinitionPartialReads()
 		file.airtspec[0]->animation.frames = 0; file.airtspec[0]->animation.status = AnimationStatus::NoAnimation;
 		StationNeed(read(true, 0, 1, 0x0F, std::span(animation).first(n)).second && file.airtspec[0]->animation.frames == (n ? 7 : 0) && file.airtspec[0]->animation.status == AnimationStatus::NoAnimation, __LINE__);
 	}
-	BadgeID badge = GetOrCreateBadge("owner492/partial").index; file.badge_list = {badge};
+	BadgeID badge = GetOrCreateBadge("owner492/partial").index; FixtureAssign(file.badge_list, {badge});
 	const std::array<uint8_t, 4> badges{2, 0, 0, 0};
 	StationNeed(read(true, 0, 1, 0x12, badges).second && file.airtspec[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_TRAMTYPES) && !GetBadge(badge)->features.Test(GSF_AIRPORTTILES), __LINE__);
 	StationNeed(read(false, 0, 1, 0x12, badges).second && spec->badges.empty() && GetBadge(badge)->features.Test(GSF_AIRPORTS), __LINE__);

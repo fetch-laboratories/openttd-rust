@@ -748,11 +748,12 @@ pub unsafe extern "C" fn openttd_test_engine_overrides_clear(
 ) {
     *destination = crate::industrytype::NativeVec::new();
 }
-/// Replaces an engine's badges with `count` ids from `items`.
+/// Replaces a vector of 32-bit values, such as an engine's badges or a fixture file's labels,
+/// with `count` values from `items`.
 /// # Safety
-/// `items` is readable for `count` ids and may alias `destination`.
+/// `items` is readable for `count` values and may alias `destination`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_engine_badges_assign(
+pub unsafe extern "C" fn openttd_test_u32_vector_assign(
     destination: &mut crate::industrytype::NativeVec<u32>,
     items: *const u32,
     count: usize,
@@ -760,6 +761,7 @@ pub unsafe extern "C" fn openttd_test_engine_badges_assign(
     let items = if count == 0 {
         Vec::new()
     } else {
+        // SAFETY: The caller's contract: `items` is readable for `count` values.
         unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
     };
     *destination = crate::industrytype::NativeVec::from_vec(items);
@@ -1078,4 +1080,26 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
         found: u8::from(result.found),
         td: result.td.to_underlying(),
     }
+}
+
+/// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
+/// The record's storage stays the caller's.
+/// # Safety
+/// `file` is a live record that started zeroed or as [`crate::newgrf::GRFFile::new`], and is
+/// not used after the call but to release its storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_grf_file_drop(
+    shared: &Services,
+    file: *mut crate::newgrf::GRFFile,
+) {
+    // SAFETY: The caller's contract.
+    let handle = unsafe { crate::newgrf::GRFFileRef::of(shared, file) };
+    handle.stations_clear();
+    handle.housespec_clear();
+    handle.objectspec_clear();
+    handle.airportspec_clear();
+    handle.airtspec_clear();
+    handle.roadstops_clear();
+    // SAFETY: The caller's contract; no handle outlives the clears above.
+    unsafe { std::ptr::drop_in_place(file) };
 }

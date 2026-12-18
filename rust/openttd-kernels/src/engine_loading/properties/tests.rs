@@ -8,7 +8,7 @@ use crate::engine::Lifecycle;
 use crate::engine::records::{
     AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
 };
-use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
+use crate::engine_loading::tests::{Settings, engine, file, fixture, lock};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
 use std::sync::Mutex;
@@ -19,7 +19,7 @@ fn original(r#type: VehicleType, vehicle_info: VehicleInfo) -> Lifecycle {
     let mut e = Lifecycle::default();
     e.r#type = r#type;
     e.vehicle_info_type = r#type;
-    e.bindings.grf_prop.grffile = (&raw const FILE).cast();
+    e.bindings.grf_prop.grffile = file().cast();
     e.vehicle_info = vehicle_info;
     e
 }
@@ -92,8 +92,8 @@ fn run(
 ) -> (Result<ChangeInfoResult, OTTDByteReaderSignal>, usize) {
     // SAFETY: The reader reads `bytes`, which outlive it.
     let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-    // SAFETY: The stand-in file stands for the loader's current file.
-    let grffile = unsafe { GRFFileRef::of(s.shared(), (&raw const FILE).cast()) };
+    // SAFETY: The fixture's file is live for the process and stands for the loader's current file.
+    let grffile = unsafe { GRFFileRef::of(s.shared(), file()) };
     let result = handler(s, grffile, 0, 1, prop, &mut buf);
     (result, buf.remaining())
 }
@@ -110,7 +110,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     let _lock = lock();
     let (s, _) = pool();
     let g = gted(EngineID::from_base(0));
-    let file: *const GRFFile = (&raw const FILE).cast();
+    let file: *const GRFFile = file();
     for (prop, include) in [(0x2D, false), (0x2C, true)] {
         for bytes in [&[][..], &[2][..]] {
             // SAFETY: The module's contract.
@@ -285,14 +285,15 @@ fn each_sprite_id_case_asks_its_own_types_image_index() {
 #[test]
 fn misc_flags_set_has_2cc_and_never_clear_it() {
     let _lock = lock();
-    let (s, values) = pool();
+    let _features = crate::newgrf::testing::loaded_features();
+    let (s, _) = pool();
     let uses_2cc = EngineMiscFlags::from_element(EngineMiscFlag::Uses2CC).base();
     let (result, _) = run(s, rail_vehicle_change_info, 0x27, &[uses_2cc]);
     assert_eq!(result.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
-    assert!(values.has_2cc.get());
+    assert!(crate::newgrf::has_2cc());
     let (result, _) = run(s, road_vehicle_change_info, 0x1C, &[0]);
     assert_eq!(result.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
     assert_eq!(engine(1).info().misc_flags(), EngineMiscFlags::EMPTY);
-    assert!(values.has_2cc.get());
+    assert!(crate::newgrf::has_2cc());
     reset();
 }

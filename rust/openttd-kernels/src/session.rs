@@ -816,7 +816,7 @@ impl<'a> Session<'a> {
 
         if settings.starting_colour_secondary() != Colours::COLOUR_END
             && crate::bitmath_func::has_bit64(
-                settings.used_liveries(),
+                crate::newgrf::used_liveries(),
                 crate::livery::LiveryScheme::LS_DEFAULT.to_underlying(),
             )
         {

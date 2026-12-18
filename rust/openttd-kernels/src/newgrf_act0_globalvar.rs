@@ -98,8 +98,8 @@ fn store_currency_name(shared: &Shared, curidx: *mut c_void, str: StringID) {
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    reason = "GetNewgrfCurrencyIdConverted's uint8_t parameter, the int8_t price multiplier, \
-              the uint16_t rate, the uint8_t separator byte and symbol_pos, and the int32_t year"
+    reason = "GetNewgrfCurrencyIdConverted's uint8_t parameter, the int8_t price multiplier \
+              and its Price index below PR_END, the uint16_t rate, the uint8_t separator byte and symbol_pos, and the int32_t year"
 )]
 pub(crate) fn global_var_change_info(
     s: &Services,
@@ -110,17 +110,16 @@ pub(crate) fn global_var_change_info(
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     // Properties which are handled as a whole
-    let tables = grffile.shared().translation_tables();
     match prop {
         // Cargo Translation Table; loading during both reservation and activation stage (in case it is selected depending on defined cargos)
         0x09 => {
             /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
             grffile.set_cargo_list_is_fallback(false);
             return load_translation_table(
-                &tables.cargo,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::cargo_list_table,
                 first,
                 last,
                 b"Cargo",
@@ -130,10 +129,10 @@ pub(crate) fn global_var_change_info(
         // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
         0x12 => {
             return load_translation_table(
-                &tables.railtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::railtype_list_table,
                 first,
                 last,
                 b"Rail type",
@@ -143,10 +142,10 @@ pub(crate) fn global_var_change_info(
         // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
         0x16 => {
             return load_translation_table(
-                &tables.roadtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::roadtype_list_table,
                 first,
                 last,
                 b"Road type",
@@ -156,10 +155,10 @@ pub(crate) fn global_var_change_info(
         // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
         0x17 => {
             return load_translation_table(
-                &tables.tramtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::tramtype_list_table,
                 first,
                 last,
                 b"Tram type",
@@ -189,7 +188,7 @@ pub(crate) fn global_var_change_info(
 
                 if id < u32::from(Price::PR_END.to_underlying()) {
                     grffile.set_price_base_multipliers(
-                        id as usize,
+                        Price::from_underlying(id as u8),
                         (factor - 8).min(MAX_PRICE_MODIFIER) as i8,
                     );
                 } else {
@@ -497,17 +496,16 @@ pub(crate) fn global_var_reserve_info(
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     // Properties which are handled as a whole
-    let tables = grffile.shared().translation_tables();
     match prop {
         // Cargo Translation Table; loading during both reservation and activation stage (in case it is selected depending on defined cargos)
         0x09 => {
             /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
             grffile.set_cargo_list_is_fallback(false);
             return load_translation_table(
-                &tables.cargo,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::cargo_list_table,
                 first,
                 last,
                 b"Cargo",
@@ -517,10 +515,10 @@ pub(crate) fn global_var_reserve_info(
         // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
         0x12 => {
             return load_translation_table(
-                &tables.railtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::railtype_list_table,
                 first,
                 last,
                 b"Rail type",
@@ -530,10 +528,10 @@ pub(crate) fn global_var_reserve_info(
         // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
         0x16 => {
             return load_translation_table(
-                &tables.roadtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::roadtype_list_table,
                 first,
                 last,
                 b"Road type",
@@ -543,10 +541,10 @@ pub(crate) fn global_var_reserve_info(
         // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
         0x17 => {
             return load_translation_table(
-                &tables.tramtype,
                 s.engine(),
                 buf,
                 grffile,
+                GRFFileRef::tramtype_list_table,
                 first,
                 last,
                 b"Tram type",

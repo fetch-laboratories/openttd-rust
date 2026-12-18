@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_text.cpp`'s `TranslateTTDPatchCodes` and its helper `UnmappedChoiceList`. Text is
 //! bytes, including surrogate UTF-8 and embedded NULs.
-use super::{LanguageMapRef, Services};
+use super::{LanguageMapRef, Services, get_language_map};
 use crate::consumer;
 use crate::control_codes::{
     SCC_BIGFONT, SCC_BLACK, SCC_BLUE, SCC_BROWN, SCC_BUS, SCC_CHECKMARK, SCC_CITY, SCC_CREAM,
@@ -130,7 +130,7 @@ impl UnmappedChoiceList {
         clippy::cast_sign_loss,
         reason = "the original's PutUint8 of an int, its int count of a uint and ClampTo of a size_t"
     )]
-    fn flush(&mut self, s: &Services, lm: Option<LanguageMapRef<'_>>, dest: &mut Vec<u8>) {
+    fn flush(&mut self, s: &Services, lm: Option<LanguageMapRef>, dest: &mut Vec<u8>) {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.strings.entry(0) {
             // In case of a (broken) NewGRF without a default,
             // assume an empty string.
@@ -444,7 +444,7 @@ pub(crate) fn translate_ttdpatch_codes(
                     0x0C => builder.put_utf8(SCC_NEWGRF_PRINT_WORD_STATION_NAME),
                     0x0D => builder.put_utf8(SCC_NEWGRF_PRINT_WORD_WEIGHT_LONG),
                     0x0E | 0x0F => {
-                        let lm = s.get_language_map(grfid, language_id);
+                        let lm = get_language_map(grfid, language_id);
                         let index = i32::from(consumer.read_uint8());
                         let mapped = lm.map_or(-1, |lm| lm.get_mapping(index, code == 0x0E));
                         if mapped >= 0 {
@@ -520,7 +520,7 @@ pub(crate) fn translate_ttdpatch_codes(
                             // Now we can start flushing everything and clean everything up.
                             mapping.flush(
                                 s,
-                                s.get_language_map(grfid, language_id),
+                                get_language_map(grfid, language_id),
                                 builder.get(new_dest),
                             );
                             if !pg {
@@ -614,7 +614,6 @@ pub(crate) fn translate_ttdpatch_codes(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::newgrf_text_type::LanguageMap;
     /// `GrfMsg` severities and texts recorded on this thread since the last call.
     fn messages() -> Vec<(i32, Vec<u8>)> {
         crate::debug::tests::take()
@@ -622,47 +621,40 @@ pub(super) mod tests {
             .map(|(_, level, text)| (level, text))
             .collect()
     }
-    extern "C" fn get_language_map(_: u32, language: u8) -> *const LanguageMap {
-        if language == 1 {
-            std::ptr::dangling()
-        } else {
-            std::ptr::null()
-        }
-    }
-    extern "C" fn get_mapping(_: *const LanguageMap, index: i32, gender: bool) -> i32 {
-        match (index, gender) {
-            (7, true) => 0,
-            (8, false) => 1,
-            _ => -1,
-        }
-    }
-    extern "C" fn get_reverse_mapping(_: *const LanguageMap, index: i32, gender: bool) -> i32 {
-        match (index, gender) {
-            (0, true) => 7,
-            (1, true) => 6,
-            (0, false) => 8,
-            (1, false) => 9,
-            _ => -1,
-        }
-    }
     extern "C" fn two() -> u8 {
         2
     }
-    extern "C" fn plural_form(_: *const LanguageMap) -> i32 {
-        3
-    }
     pub(crate) fn services() -> Services {
         Services {
-            get_language_map,
-            get_mapping,
-            get_reverse_mapping,
             num_cases: two,
             num_genders: two,
-            plural_form,
         }
+    }
+    /// File 123's maps of language 1: genders 7 and 6 are `OpenTTD`'s 0 and 1, and case 8 is
+    /// `OpenTTD`'s 1 forward while the reverse mapping finds 9 for `OpenTTD`'s 1 and 8 for its
+    /// 0, the multi-map the original keeps; the plural form is 3.
+    fn language_file() -> crate::newgrf::GRFFile {
+        use crate::industrytype::NativeVec;
+        use crate::newgrf_text_type::{LanguageMap, LanguageMapping};
+        let mapping = |newgrf_id, openttd_id| LanguageMapping {
+            newgrf_id,
+            openttd_id,
+        };
+        let mut file = crate::newgrf::GRFFile::new();
+        file.grfid = 123;
+        file.language_map = NativeVec::from_vec(vec![crate::newgrf::GRFFileLanguageMapping {
+            first: 1,
+            second: LanguageMap {
+                gender_map: NativeVec::from_vec(vec![mapping(7, 0), mapping(6, 1)]),
+                case_map: NativeVec::from_vec(vec![mapping(9, 1), mapping(8, 1), mapping(8, 0)]),
+                plural_form: 3,
+            },
+        }]);
+        file
     }
     #[test]
     fn byte_unicode_and_choice_semantics() {
+        let _files = crate::newgrf::testing::install(vec![language_file()], 1);
         let services = services();
         let cases: &[(&[u8], u8, bool, &[u8])] = &[
             (b"a\x00ignored", 1, true, b"a"),

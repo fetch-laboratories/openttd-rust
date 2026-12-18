@@ -625,14 +625,6 @@ mod tests {
         /// The badges `MarkBadgeSeen` marked, with their features.
         static SEEN: RefCell<Vec<(u32, u8)>> = const { RefCell::new(Vec::new()) };
     }
-    /// The file's badge list holds one badge, 42.
-    extern "C" fn badge_list_size(_: *const GRFFile) -> usize {
-        1
-    }
-    extern "C" fn badge_list(_: *const GRFFile, index: usize) -> u32 {
-        assert_eq!(index, 0);
-        42
-    }
     extern "C" fn mark_badge_seen(index: u32, feature: u8) {
         SEEN.with(|seen| seen.borrow_mut().push((index, feature)));
     }
@@ -642,19 +634,17 @@ mod tests {
     /// out-of-range index. A read that fails part way leaves the badges it read marked, and
     /// each case leaves the bytes the original leaves.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "readers over local arrays and the stand-in file"
-    )]
+    #[expect(unsafe_code, reason = "readers over local arrays and the test's file")]
     fn badge_lists_read_and_skip_as_the_original() {
         let shared: &'static Shared = Box::leak(Box::new(Shared {
-            grf_file_badge_list: badge_list,
-            grf_file_badge_list_size: badge_list_size,
             mark_badge_seen,
             ..crate::test_tables::SHARED
         }));
-        // SAFETY: The file is stand-in storage only the stubs above receive.
-        let file = unsafe { GRFFileRef::of(shared, std::ptr::dangling::<GRFFile>()) };
+        // The file's badge list holds one badge, 42.
+        let mut record = GRFFile::new();
+        record.badge_list = crate::industrytype::NativeVec::from_vec(vec![BadgeID::from_base(42)]);
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
         let feature = GrfSpecFeature::GSF_INDUSTRIES;
         let industries = feature.to_underlying();
         let cases: [Case<'_>; 5] = [

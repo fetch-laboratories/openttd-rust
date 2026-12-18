@@ -9,10 +9,8 @@
 #include "services_ffi.h"
 struct GRFFile;
 struct SpriteGroup;
-struct OpenTTDGlobalVariableServices;
 struct OpenTTDGenericResult { const GRFFile *file; uint16_t result; };
 struct OpenTTDGenericServices {
-	const OpenTTDGlobalVariableServices *global;
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDGenericServices &GetRustGenericServices() noexcept;

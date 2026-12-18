@@ -3708,9 +3708,8 @@ mod production_policy_tests {
     /// industry resolves this one and not `PURCHASE`.
     static ROOT: u8 = 0;
     static PURCHASE: u8 = 0;
-    /// The live stand-in shell, its file and the industry it stands for.
+    /// The live stand-in shell and the industry it stands for.
     static SHELL: u8 = 0;
-    static FILE: u8 = 0;
     const CORPUS_ID: IndustryID = IndustryID::from_base(9);
     thread_local! {
         static CORPUS_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
@@ -3725,13 +3724,6 @@ mod production_policy_tests {
     }
     extern "C" fn corpus_town(_: *mut tile::ShellHandle) -> *const crate::town_type::TownHandle {
         ptr::null()
-    }
-    extern "C" fn corpus_file_name(file: *const c_void) -> crate::services::ByteSpan {
-        assert_eq!(file, (&raw const FILE).cast());
-        crate::services::ByteSpan {
-            data: b"corpus.grf".as_ptr(),
-            size: 10,
-        }
     }
     /// The case's errors and industry-window repaints since the last call; each error is
     /// checked against `expected`, the warning of the case's abort.
@@ -3943,7 +3935,6 @@ mod production_policy_tests {
         let _temp_store = newgrf_spritegroup::temp_store_lock();
         let shared = crate::services::Services {
             station_catchment: catchment,
-            grf_file_name: corpus_file_name,
             sprite_groups: production_table,
             ..crate::services::fixture(ptr::null_mut(), random)
         };
@@ -3955,9 +3946,12 @@ mod production_policy_tests {
             ..crate::test_tables::INDUSTRY_RESOLVER
         };
         services.resolver = &raw const resolver;
+        // The spec's file, named `corpus.grf`.
+        let mut file = crate::newgrf::GRFFile::new();
+        file.filename = crate::industrytype::NativeVec::from_vec(b"corpus.grf".to_vec());
         let (saved, name) = swap_corpus_spec((
             0,
-            (&raw const FILE).cast(),
+            (&raw const file).cast(),
             (&raw const ROOT).cast(),
             (&raw const PURCHASE).cast(),
         ));
@@ -3988,7 +3982,7 @@ mod production_policy_tests {
             };
             swap_corpus_spec((
                 behaviour,
-                (&raw const FILE).cast(),
+                (&raw const file).cast(),
                 (&raw const ROOT).cast(),
                 (&raw const PURCHASE).cast(),
             ));
