@@ -47,8 +47,7 @@ pub(crate) fn remove(s: &Services, id: TownID) {
     }
 }
 /// `_town_kdtree.FindNearest(TileX(tile), TileY(tile))`.
-fn find_nearest(s: &Services, tile: TileIndex) -> TownID {
-    let map = s.map();
+fn find_nearest(s: &Services, map: crate::map_func::Map, tile: TileIndex) -> TownID {
     unsafe {
         (*TREE.get()).nearest(
             [map.tile_x(tile) as u16, map.tile_y(tile) as u16],
@@ -63,9 +62,10 @@ pub(crate) fn is_close_to_town(s: &Services, tile: TileIndex, dist: u32) -> bool
     if unsafe { (*TREE.get()).count() } == 0 {
         return false;
     }
-    let t = find_nearest(s, tile);
+    let map = s.map();
+    let t = find_nearest(s, map, tile);
     let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(t.base()))) };
-    s.map().distance_manhattan(tile, xy) < dist
+    map.distance_manhattan(tile, xy) < dist
 }
 /// Return the town closest to the given tile within `threshold`
 /// (`CalcClosestTownFromTile`), or null if there is no such town.
@@ -76,12 +76,21 @@ pub(crate) fn calc_closest_town_from_tile(
     tile: TileIndex,
     threshold: u32,
 ) -> *const crate::town_type::TownHandle {
+    calc_closest_town_from_tile_in(s, s.map(), tile, threshold)
+}
+/// [`calc_closest_town_from_tile`] over map dimensions the caller has already read.
+fn calc_closest_town_from_tile_in(
+    s: &Services,
+    map: crate::map_func::Map,
+    tile: TileIndex,
+    threshold: u32,
+) -> *const crate::town_type::TownHandle {
     if (s.town_count)() == 0 {
         return ptr::null();
     }
-    let tid = find_nearest(s, tile);
+    let tid = find_nearest(s, map, tile);
     let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(tid.base()))) };
-    if s.map().distance_manhattan(tile, xy) < threshold {
+    if map.distance_manhattan(tile, xy) < threshold {
         (s.town_by_id)(u32::from(tid.base()))
     } else {
         ptr::null()
@@ -107,7 +116,7 @@ pub(crate) fn closest_town_from_tile_in(
     match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_road_depot(tile) {
-                return calc_closest_town_from_tile(s, tile, threshold);
+                return calc_closest_town_from_tile_in(s, world.dimensions, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
                 let tid = TownID::from_base((s.town_index)(tile.base()));
@@ -115,7 +124,12 @@ pub(crate) fn closest_town_from_tile_in(
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
                     if crate::genworld::generating() {
-                        return calc_closest_town_from_tile(s, tile, threshold);
+                        return calc_closest_town_from_tile_in(
+                            s,
+                            world.dimensions,
+                            tile,
+                            threshold,
+                        );
                     }
                     native_assert!(world.assertions() => (s.town_count)() == 0);
                     return ptr::null();
@@ -132,7 +146,7 @@ pub(crate) fn closest_town_from_tile_in(
             (s.town_by_id)(u32::from((s.town_index)(tile.base())))
         }
         TileType::MP_HOUSE => (s.town_by_id)(u32::from((s.town_index)(tile.base()))),
-        _ => calc_closest_town_from_tile(s, tile, threshold),
+        _ => calc_closest_town_from_tile_in(s, world.dimensions, tile, threshold),
     }
 }
 /// `GetRandomTown`: a uniformly chosen live town, or an empty reference without towns.
