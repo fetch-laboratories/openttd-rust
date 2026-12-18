@@ -23,6 +23,7 @@
 //! no configuration, scanner or script record.
 
 use std::ffi::c_void;
+use std::io::Write as _;
 
 use crate::debug::{Bytes, debug};
 use crate::industrytype::NativeVec;
@@ -126,9 +127,9 @@ crate::abi::shared_records! {
         pub settings: NativeVec<SettingValue> => "RustVector<OpenTTDScriptSettingValue>",
         /// Data to load after the Script start: a native `ScriptInstance::ScriptData`, or
         /// null.
-        pub to_load_data: *mut c_void,
+        pub to_load_data: *mut OpenTTDScriptData,
         /// `delete` of `to_load_data`, handed over with it.
-        pub delete_to_load_data: extern "C" fn(*mut c_void),
+        pub delete_to_load_data: extern "C" fn(*mut OpenTTDScriptData),
     }
 }
 
@@ -154,9 +155,16 @@ impl ScriptConfigItem {
     }
 }
 
+/// A native `ScriptInstance::ScriptData` (`script_instance.hpp`), the list of a script's saved
+/// data, which Rust holds and hands back without reading; opaque.
+#[repr(C)]
+pub struct OpenTTDScriptData {
+    _opaque: [u8; 0],
+}
+
 /// The delete function of a record that has never held load data. The record calls its
 /// delete function only for data it holds, so this one is never called.
-extern "C" fn no_load_data(_: *mut c_void) {}
+extern "C" fn no_load_data(_: *mut OpenTTDScriptData) {}
 
 /// How [`reset_slot`] left a slot: the original's branches, which its native caller
 /// continues from.
@@ -171,20 +179,6 @@ impl ScriptConfigReset {
     pub const FOUND: Self = Self(1);
     /// The script was no longer found, and was removed from the slot.
     pub const LOST: Self = Self(2);
-}
-
-/// `GetConfigItem` of the original's `ScriptInfo`: the first setting of `info` named
-/// `name`, or null.
-///
-/// # Safety
-/// `info` is a live record.
-#[expect(unsafe_code, reason = "reads a live script record's setting list")]
-unsafe fn config_item(info: *const Info, name: &[u8]) -> *const ScriptConfigItem {
-    // SAFETY: The caller's contract; the borrow ends with the search, which calls nothing.
-    unsafe { &(*info).config_list }
-        .iter()
-        .find(|item| item.name.as_slice() == name)
-        .map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
 impl ScriptConfig {
@@ -222,7 +216,11 @@ impl ScriptConfig {
 
     /// `to_load_data.reset(data)`: hold `data`, freed by `delete`, then free the data held
     /// before.
-    fn reset_load_data(&mut self, data: *mut c_void, delete: extern "C" fn(*mut c_void)) {
+    fn reset_load_data(
+        &mut self,
+        data: *mut OpenTTDScriptData,
+        delete: extern "C" fn(*mut OpenTTDScriptData),
+    ) {
         let old = std::mem::replace(&mut self.to_load_data, data);
         let old_delete = std::mem::replace(&mut self.delete_to_load_data, delete);
         if !old.is_null() {
@@ -245,9 +243,9 @@ impl ScriptConfig {
     /// Script, `version` the version of the Script to load, or -1 of latest. If
     /// `force_exact_match` try to find the exact same version as specified; if not any
     /// compatible version is ok.
-    pub(crate) fn change(&mut self, name: Option<&[u8]>, version: i32, force_exact_match: bool) {
+    pub(crate) fn change(&mut self, name: Option<Vec<u8>>, version: i32, force_exact_match: bool) {
         if let Some(name) = name {
-            self.name = NativeVec::from_vec(name.to_vec());
+            self.name = NativeVec::from_vec(name);
             self.info = self.find_info(&self.name, version, force_exact_match);
         } else {
             self.info = std::ptr::null_mut();
@@ -265,8 +263,9 @@ impl ScriptConfig {
     /// `info->GetVersion()`.
     #[expect(unsafe_code, reason = "reads the live script record the config links")]
     fn info_version(&self) -> i32 {
-        // SAFETY: A non-null `info` is a live record of its scanner: a rescan or a
-        // scanner's release replaces or clears every link before its records go.
+        // SAFETY: A non-null `info` is a live record of its scanner. A rescan frees the old
+        // records before `ResetConfig` relinks the slots, as the original's `RescanDir` and
+        // `Rescan` do; no configuration is read between the two.
         unsafe { (*self.info).version }
     }
 
@@ -329,17 +328,10 @@ impl ScriptConfig {
         {
             return self.settings[index].value;
         }
-        // `info->GetSettingDefaultValue(name)`. The original reads `info` without a
-        // check: a config's caller reads a setting only while a script is linked.
+        // The original reads `info` without a check: a config's caller reads a setting only
+        // while a script is linked.
         // SAFETY: As `info_version`.
-        let item = unsafe { config_item(self.info, name) };
-        if item.is_null() {
-            /* There is no such setting */
-            -1
-        } else {
-            // SAFETY: An item of the live record, read once.
-            unsafe { (*item).default_value }
-        }
+        unsafe { (*self.info).get_setting_default_value(name) }
     }
 
     /// `SetSetting`: set the value of a setting for this config.
@@ -351,7 +343,7 @@ impl ScriptConfig {
         }
 
         // SAFETY: As `info_version`.
-        let config_item = unsafe { config_item(self.info, name) };
+        let config_item = unsafe { (*self.info).get_config_item(name) };
         if config_item.is_null() {
             return;
         }
@@ -396,7 +388,7 @@ impl ScriptConfig {
         let mut index = 0;
         while index < self.settings.len() {
             // SAFETY: As `info_version`.
-            let config_item = unsafe { config_item(self.info, &self.settings[index].name) };
+            let config_item = unsafe { (*self.info).get_config_item(&self.settings[index].name) };
             native_assert!(!config_item.is_null());
 
             // Each flag read is on the right of its `||`, as in the original: with assertions
@@ -453,22 +445,23 @@ impl ScriptConfig {
 
     /// `SettingsToString`: convert the custom settings to a string that can be stored in
     /// the config file or savegames.
-    pub(crate) fn settings_to_string(&self) -> Vec<u8> {
-        if self.settings.is_empty() {
-            return Vec::new();
+    pub(crate) fn settings_to_string(&self, mut append: impl FnMut(&[u8])) {
+        // The original appends `name=value,` for each setting and then removes the last
+        // ','; here each comma after the first setting is written before it.
+        for (index, item) in self.settings.iter().enumerate() {
+            if index > 0 {
+                append(b",");
+            }
+            append(&item.name);
+            append(b"=");
+            // An `i32` in decimal is at most 11 bytes.
+            let mut digits = [0_u8; 11];
+            let mut free = &mut digits[..];
+            let written = write!(free, "{}", item.value).is_ok();
+            let length = 11 - free.len();
+            native_assert!(written);
+            append(&digits[..length]);
         }
-
-        let mut result = Vec::new();
-        for item in &self.settings {
-            result.extend_from_slice(&item.name);
-            result.push(b'=');
-            result.extend_from_slice(item.value.to_string().as_bytes());
-            result.push(b',');
-        }
-
-        /* Remove the last ','. */
-        result.pop();
-        result
     }
 }
 
@@ -595,7 +588,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_change(
     // SAFETY: The caller's contract.
     let name = has_name.then(|| unsafe { name.bytes() }.to_vec());
     // SAFETY: The caller's contract; the borrow ends with the call.
-    unsafe { (*config).change(name.as_deref(), version, force_exact_match) };
+    unsafe { (*config).change(name, version, force_exact_match) };
 }
 
 /// [`ScriptConfig::reset_info`] for `AIConfig::ResetInfo` and `GameConfig::ResetInfo`.
@@ -696,10 +689,13 @@ pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
     config: *const ScriptConfig,
     output: *mut c_void,
 ) {
-    // SAFETY: The caller's contract; the borrow ends before the append.
-    let result = unsafe { (*config).settings_to_string() };
-    // SAFETY: The caller's contract.
-    unsafe { crate::string_services::append(output, &result) };
+    // SAFETY: The caller's contract; the borrow ends with the call.
+    let config = unsafe { &*config };
+    config.settings_to_string(|bytes| {
+        // SAFETY: The caller's contract: `output` is its string, which is not part of the
+        // record.
+        unsafe { crate::string_services::append(output, bytes) };
+    });
 }
 
 /// `SetToLoadData`: hold `data`, which `delete` frees, and free the data held before.
@@ -711,8 +707,8 @@ pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_set_to_load_data(
     config: *mut ScriptConfig,
-    data: *mut c_void,
-    delete: extern "C" fn(*mut c_void),
+    data: *mut OpenTTDScriptData,
+    delete: extern "C" fn(*mut OpenTTDScriptData),
 ) {
     // SAFETY: The caller's contract; the callback reaches no configuration.
     unsafe { (*config).reset_load_data(data, delete) };
@@ -865,11 +861,18 @@ pub(crate) mod tests {
             .collect()
     }
 
+    /// `SettingsToString` collected into bytes.
+    fn settings_string(config: &ScriptConfig) -> Vec<u8> {
+        let mut result = Vec::new();
+        config.settings_to_string(|bytes| result.extend_from_slice(bytes));
+        result
+    }
+
     thread_local! {
         /// The load data the recording delete function freed, in order.
         static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     }
-    extern "C" fn record_delete(data: *mut c_void) {
+    extern "C" fn record_delete(data: *mut OpenTTDScriptData) {
         FREED.with(|f| f.borrow_mut().push(data.addr()));
     }
 
@@ -895,7 +898,7 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(
-            config.settings_to_string(),
+            settings_string(&config),
             b"a_b_c=0,flag=0,medium=12,ranged=-5"
         );
         config.string_to_settings(b"medium=-3,a_b_c=-2147483648");
@@ -910,7 +913,7 @@ pub(crate) mod tests {
 
         let mut defaults = ScriptConfig::new(ScriptInfoKind::AI_INFO);
         defaults.info = script;
-        assert_eq!(defaults.settings_to_string(), b"");
+        assert_eq!(settings_string(&defaults), b"");
         assert_eq!(
             defaults.get_setting(b"ranged"),
             1,
@@ -1074,7 +1077,7 @@ pub(crate) mod tests {
 
         // SAFETY: The slot's live record; each borrow ends before the next entry.
         let config = || unsafe { &mut *slot.get() };
-        config().change(Some(b"Here"), 1, true);
+        config().change(Some(b"Here".to_vec()), 1, true);
         config().set_setting(b"medium", 9);
         assert_eq!(config().info, old);
         assert_eq!(reset_slot(&slot, true), ScriptConfigReset::FOUND);
@@ -1098,7 +1101,7 @@ pub(crate) mod tests {
         game_slot.set(ScriptConfig::new(ScriptInfoKind::GAME_INFO));
         // SAFETY: As above.
         let game_config = unsafe { &mut *game_slot.get() };
-        game_config.change(Some(b"Story"), -1, false);
+        game_config.change(Some(b"Story".to_vec()), -1, false);
         assert_eq!(game_config.info, story);
         game_config.name = NativeVec::from_vec(b"Lost".to_vec());
         assert_eq!(reset_slot(&game_slot, false), ScriptConfigReset::LOST);
@@ -1126,7 +1129,7 @@ pub(crate) mod tests {
     #[test]
     fn load_data_is_freed_exactly_once() {
         FREED.with(|f| f.borrow_mut().clear());
-        let data = |n: usize| std::ptr::without_provenance_mut::<c_void>(n * 8);
+        let data = |n: usize| std::ptr::without_provenance_mut::<OpenTTDScriptData>(n * 8);
         let mut config = ScriptConfig::new(ScriptInfoKind::AI_INFO);
         config.reset_load_data(data(1), record_delete);
         config.reset_load_data(data(2), record_delete);
