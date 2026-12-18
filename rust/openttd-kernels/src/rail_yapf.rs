@@ -84,10 +84,6 @@ impl CYapfRailSegmentKey {
     }
     /// `GetTrackdir`.
     #[inline]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "the low four bits, as the original's (Trackdir) cast"
-    )]
     fn get_trackdir(self) -> Trackdir {
         Trackdir::from_underlying((self.0 & 0x0F) as u8)
     }

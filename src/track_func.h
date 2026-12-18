@@ -400,6 +400,26 @@ inline TrackdirBits DiagdirReachesTrackdirs(DiagDirection diagdir)
  */
 inline TrackBits DiagdirReachesTracks(DiagDirection diagdir) { return TrackdirBitsToTrackBits(DiagdirReachesTrackdirs(diagdir)); }
 
+/**
+ * Maps a trackdir to all trackdirs that make 90 deg turns with it.
+ *
+ * For the diagonal tracks this returns the track direction bits
+ * of the other axis in both directions, which cannot be joined by
+ * the given track direction.
+ * For the straight tracks this returns all possible 90 deg turns
+ * either on the current tile (which no train can joined) or on the
+ * bordering tiles.
+ *
+ * @param trackdir The track direction
+ * @return The TrackdirBits which are (more or less) 90 deg turns.
+ */
+inline TrackdirBits TrackdirCrossesTrackdirs(Trackdir trackdir)
+{
+	assert(IsValidTrackdir(trackdir));
+	extern const TrackdirBits _track_crosses_trackdirs[TRACK_END];
+	return _track_crosses_trackdirs[TrackdirToTrack(trackdir)];
+}
+
 
 /**
  * Checks if the given tracks overlap, ie form a crossing. Basically this

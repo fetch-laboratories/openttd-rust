@@ -22,5 +22,35 @@
     "kind": "carry",
     "to": "rust/openttd-kernels/src/ship_yapf.rs | impl Yapf for YapfShipRegions<'_> > fn pf_follow_node | allow unsafe_code",
     "tool": "rust"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl < K : NodeKey > Drop for CYapfBaseT < ' _ , K > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/nodelist.rs | impl < N : YapfNode > Drop for NodeList < N > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "tool": "clippy"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl < K : NodeKey > NodeList < K > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/nodelist.rs | impl < N : YapfNode > NodeList < N > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "tool": "clippy"
+  },
+  {
+    "from": "rust/openttd-kernels/src/ship_yapf.rs | impl < ' v > Yapf < ' v > for YapfShipRegions < ' v > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/ship_yapf.rs | impl Yapf for YapfShipRegions < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "tool": "clippy"
+  },
+  {
+    "from": "rust/openttd-kernels/src/rail_yapf.rs | impl < ' a , T : Types > CYapfRailT < ' a , T >::fn find_path | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/yapf_base.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "tool": "clippy"
+  },
+  {
+    "from": "rust/openttd-kernels/src/rail_yapf.rs | impl NodeList | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/rail_yapf.rs | impl < T : Types > Yapf for CYapfRailT < ' _ , T > | allow_attributes | 4a33eacd5fa65f2b2e28",
+    "tool": "clippy"
   }
 ]
