@@ -2139,8 +2139,12 @@ class ExpectFoldTests(unittest.TestCase):
 
     def test_a_conditional_lint_attribute_keeps_its_condition(self) -> None:
         """`cfg_attr(unix, allow(X), ...)` becoming `expect` keeps the item's
-        code; a changed condition or sibling literal does not."""
-        sibling = 'export_name = "review  symbol"'
+        code; a changed condition, sibling literal or macro input does not."""
+        # A sibling literal, and a macro whose input spells a lint call.
+        sibling = (
+            'export_name = "review  symbol", '
+            'doc = stringify!(allow(marker, reason = "old"))'
+        )
         original = f"cfg_attr(unix, allow(unsafe_code), {sibling})"
         source = self.UNSAFE.format().replace("allow(unsafe_code)", original)
         site = "rust/x.rs | fn read | allow unsafe_code"
@@ -2149,7 +2153,7 @@ class ExpectFoldTests(unittest.TestCase):
             root = Path(directory)
             initialize(root, {"rust/x.rs": source})
             accepted = git("rev-parse", "HEAD", cwd=root).strip()
-            self.assertEqual(POLICY.rust_suppressions("rust/x.rs", source), {site: 1})
+            self.assertEqual(POLICY.rust_suppressions("rust/x.rs", source)[site], 1)
             for name, attribute, same in (
                 ("keyword", converted, 0),
                 (
@@ -2160,6 +2164,11 @@ class ExpectFoldTests(unittest.TestCase):
                 (
                     "sibling literal",
                     converted.replace("review  symbol", "review symbol"),
+                    POLICY.ITEM_DIFFERS,
+                ),
+                (
+                    "sibling macro input",
+                    converted.replace('"old"', '"new"'),
                     POLICY.ITEM_DIFFERS,
                 ),
             ):

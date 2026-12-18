@@ -419,45 +419,69 @@ def attribute_tokens(node: Node) -> list[str]:
     return tokens
 
 
+def lint_call(name: Node, arguments: Node) -> list[str] | None:
+    """`allow(...)` or `expect(...)` in an attribute position read as its lint
+    list alone, or None for any other meta item."""
+    if name.type != "identifier" or name.text.decode() not in ("allow", "expect"):
+        return None
+    if arguments.type != "token_tree":
+        return None
+    rules: list[list[str]] = [[]]
+    for token in attribute_tokens(arguments)[1:-1]:
+        if token == ",":
+            rules.append([])
+        else:
+            rules[-1].append(token)
+    names = ["".join(rule) for rule in rules if rule and rule[0] != "reason"]
+    return ["lints(", *names, ")"]
+
+
+def meta_tokens(items: list[Node]) -> tuple[list[str], bool]:
+    """The tokens of a meta item list, each lint call in an attribute
+    position folded, and whether one was: `cfg_attr` attributes nest such a
+    list, while a macro's input, such as `stringify!(allow(x))`, is kept."""
+    tokens: list[str] = []
+    found = False
+    index = 0
+    while index < len(items):
+        item, following = items[index], items[index + 1 : index + 2]
+        if following and (folded := lint_call(item, following[0])) is not None:
+            tokens += folded
+            found = True
+            index += 2
+            continue
+        if (
+            following
+            and item.type == "identifier"
+            and item.text.decode() == "cfg_attr"
+            and following[0].type == "token_tree"
+        ):
+            inner, nested = meta_tokens(list(following[0].children))
+            tokens += ["cfg_attr", *inner]
+            found = found or nested
+            index += 2
+            continue
+        tokens += attribute_tokens(item)
+        index += 1
+    return tokens, found
+
+
 def lint_list(node: Node) -> list[str] | None:
-    """The tokens of an attribute holding `allow(...)` or `expect(...)`, each
-    such call read as its lint list alone; None for any other node.
+    """The tokens of an attribute holding `allow(...)` or `expect(...)` at an
+    attribute position, itself or inside `cfg_attr`, each such call read as
+    its lint list alone; None for any other node.
 
     The keyword and the `reason` are wording, as a comment is: converting an
     accepted item's `allow` to an `expect` with a reason leaves its code. The
-    rest of the attribute, such as a `cfg_attr` condition or a sibling's
-    literal, keeps every token and byte.
+    rest of the attribute, such as a `cfg_attr` condition, a sibling's literal
+    or a macro's input, keeps every token and byte.
     """
     if node.type != "attribute":
         return None
-    tokens = attribute_tokens(node)
-    folded: list[str] = []
-    found = False
-    index = 0
-    while index < len(tokens):
-        if tokens[index] not in ("allow", "expect") or tokens[
-            index + 1 : index + 2
-        ] != ["("]:
-            folded.append(tokens[index])
-            index += 1
-            continue
-        end, depth = index + 1, 0
-        while end < len(tokens):
-            depth += {"(": 1, ")": -1}.get(tokens[end], 0)
-            if depth == 0:
-                break
-            end += 1
-        rules: list[list[str]] = [[]]
-        for token in tokens[index + 2 : end]:
-            if token == ",":
-                rules.append([])
-            else:
-                rules[-1].append(token)
-        names = ["".join(rule) for rule in rules if rule and rule[0] != "reason"]
-        folded += ["lints(", *names, ")"]
-        found = True
-        index = end + 1
-    return folded if found else None
+    tokens, found = meta_tokens(
+        [child for child in node.children if child.type not in COMMENTS]
+    )
+    return tokens if found else None
 
 
 def same_code(path: str, old: str, new: str, scope: str) -> bool:
