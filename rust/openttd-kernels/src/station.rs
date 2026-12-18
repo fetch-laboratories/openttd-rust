@@ -464,20 +464,29 @@ impl<'a> Ctx<'a> {
     /// `c` and its nested tables are the live immutable native tables.
     #[must_use]
     pub unsafe fn new(c: *const CatchmentServices) -> Self {
+        // SAFETY: The caller's contract.
+        unsafe { Self::entry(c) }.0
+    }
+    /// The tables of one native entry, with the entry's map view; the facades that scan
+    /// the map pass both on so the dimensions are read once.
+    /// # Safety
+    /// `c` and its nested tables are the live immutable native tables.
+    #[must_use]
+    pub(crate) unsafe fn entry(c: *const CatchmentServices) -> (Self, crate::map_func::World<'a>) {
+        // SAFETY: The caller's contract: `c` and its shared table are live and immutable.
         let c = unsafe { &*c };
-        let s = unsafe { &*c.shared };
-        Self {
-            c,
-            s,
-            map: s.map(),
-            size_y: crate::map_func::World::new(s).size_y(),
-        }
+        // SAFETY: As above, for the nested shared table.
+        let world = crate::map_func::World::new(unsafe { &*c.shared });
+        (Self::over(c, &world), world)
     }
     /// The catchment table reachable from the entry's map view, with the view's dimensions.
     #[must_use]
     pub(crate) fn from_world(world: &crate::map_func::World<'a>) -> Self {
         // SAFETY: The shared table returns the live immutable catchment table.
-        let c = unsafe { &*(world.shared.station_catchment)() };
+        Self::over(unsafe { &*(world.shared.station_catchment)() }, world)
+    }
+    /// `c` with the dimensions of the entry's map view.
+    fn over(c: &'a CatchmentServices, world: &crate::map_func::World<'a>) -> Self {
         Self {
             c,
             s: world.shared,
@@ -1225,14 +1234,8 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     c: *const CatchmentServices,
 ) {
-    let c = unsafe { &*c };
-    let world = crate::map_func::World::new(unsafe { &*c.shared });
-    let c = Ctx {
-        c,
-        s: world.shared,
-        map: world.dimensions,
-        size_y: world.size_y(),
-    };
+    // SAFETY: The native caller passes the live immutable catchment table.
+    let (c, world) = unsafe { Ctx::entry(c) };
     let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &c, &world);
     unsafe { *out = produced };
 }
@@ -1249,14 +1252,8 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     always: *mut u64,
     c: *const CatchmentServices,
 ) {
-    let c = unsafe { &*c };
-    let world = crate::map_func::World::new(unsafe { &*c.shared });
-    let c = Ctx {
-        c,
-        s: world.shared,
-        map: world.dimensions,
-        size_y: world.size_y(),
-    };
+    // SAFETY: The native caller passes the live immutable catchment table.
+    let (c, world) = unsafe { Ctx::entry(c) };
     let acceptance = acceptance_around_tiles(
         TileIndex::from_base(tile),
         w,
