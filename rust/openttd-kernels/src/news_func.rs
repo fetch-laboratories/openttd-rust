@@ -755,11 +755,22 @@ pub(crate) mod testing {
         });
         native_event(EFFECTS.with(|e| e.borrow().len()))
     }
-    static EVENTS: crate::script_event::Services = crate::script_event::Services::new(
-        crate::test_tables::noop1,
-        event_new,
-        crate::test_tables::noop1,
-    );
+    thread_local! {
+        /// This thread's `AddRef` and `Release` calls on native events.
+        static REFERENCES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    }
+    extern "C" fn add_ref(_: *mut crate::script_host::ScriptEvent) {
+        REFERENCES.set((REFERENCES.get().0 + 1, REFERENCES.get().1));
+    }
+    extern "C" fn release(_: *mut crate::script_host::ScriptEvent) {
+        REFERENCES.set((REFERENCES.get().0, REFERENCES.get().1 + 1));
+    }
+    /// Return and clear this thread's counts of native event `AddRef` and `Release` calls.
+    pub(crate) fn take_references() -> (usize, usize) {
+        REFERENCES.replace((0, 0))
+    }
+    static EVENTS: crate::script_event::Services =
+        crate::script_event::Services::new(add_ref, event_new, release);
 
     /// Bind the recording tables once for the process; return and clear this thread's
     /// recorded effects.

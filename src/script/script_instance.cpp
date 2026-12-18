@@ -36,10 +36,9 @@
 #include "../misc/endian_buffer.hpp"
 #include "../rust/command_cost_services.h"
 #include "../rust/command_services_ffi.h"
-#include "../rust/company_adapter.h"
 #include "../rust/script_host_table.h"
 #include "../rust/script_instance_table.h"
-#include "../rust/world_generation_ffi.h"
+#include "../rust/session_ffi.h"
 #include "../ai/ai_info.hpp"
 #include "../ai/ai_instance.hpp"
 #include "../game/game_info.hpp"
@@ -108,21 +107,20 @@ struct RustScriptInstanceFrames {
 
 /* Each frame is the original's own statement over the VM or the script save stream, which no Rust port has. */
 static const OpenTTDScriptInstanceServices _rust_script_instance_services{
-	.companies = GetRustCompanyServices,
 	.scanner = GetRustScriptScannerServices,
-	.world = GetRustWorldServices,
+	.session = GetRustSessionServices,
 
-	.ai_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(host->instance)->Initialize(static_cast<AIInfo *>(info->shell)); }); },
+	.ai_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(instance)->Initialize(static_cast<AIInfo *>(info)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
-	.collect_garbage = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->CollectGarbage(); }); },
+	.collect_garbage = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->CollectGarbage(); }); },
 	.company_pool_size = []() noexcept { return Company::GetPoolSize(); },
-	.decrease_ops = [](OpenTTDScriptHost *host, uint32_t ops) noexcept { RustScriptInstanceFrames::DecreaseOps(*host->instance, ops); },
-	.game_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(host->instance)->Initialize(static_cast<GameInfo *>(info->shell)); }); },
-	.game_loop = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->GameLoop(); }); },
+	.decrease_ops = [](ScriptInstance *instance, uint32_t ops) noexcept { RustScriptInstanceFrames::DecreaseOps(*instance, ops); },
+	.game_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(instance)->Initialize(static_cast<GameInfo *>(info)); }); },
+	.game_loop = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->GameLoop(); }); },
 	.game_new = RustNewInstance<GameInstance>,
-	.instance_delete = [](OpenTTDScriptHost *host) noexcept { delete host->instance; },
-	.load_on_stack = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->LoadOnStack(reinterpret_cast<ScriptInstance::ScriptData *>(data)); }); },
-	.save = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->Save(); }); },
+	.instance_delete = [](ScriptInstance *instance) noexcept { delete instance; },
+	.load_on_stack = [](ScriptUnwind *unwind, ScriptInstance *instance, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { instance->LoadOnStack(reinterpret_cast<ScriptInstance::ScriptData *>(data)); }); },
+	.save = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->Save(); }); },
 	.save_empty = [](ScriptUnwind *unwind) noexcept { return RustScriptLeaf(unwind, [] { ScriptInstance::SaveEmpty(); }); },
 };
 [[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);

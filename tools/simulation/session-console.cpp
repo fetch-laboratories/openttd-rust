@@ -84,7 +84,7 @@ static const OpenTTDScriptInstanceServices &SessionRaisingInstances()
 {
 	static OpenTTDScriptInstanceServices services = [] {
 		OpenTTDScriptInstanceServices table = GetRustScriptInstanceServices();
-		table.game_loop = [](ScriptUnwind *unwind, OpenTTDScriptHost *) noexcept {
+		table.game_loop = [](ScriptUnwind *unwind, ScriptInstance *) noexcept {
 			try { SessionThrow(); } catch (...) { *reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception(); }
 			return false;
 		};

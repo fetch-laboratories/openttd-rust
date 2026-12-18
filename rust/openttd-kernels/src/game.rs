@@ -27,7 +27,9 @@ use crate::script_event::ScriptTextEvent;
 use crate::script_event_types::ScriptEvent;
 use crate::script_host::Host;
 use crate::script_info::Info;
-use crate::script_instance::{CompanyBackup, Raised, ScriptUnwind, Unwound, completed, services};
+use crate::script_instance::{
+    CompanyBackup, Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
+};
 use crate::script_scanner::ScriptScanner;
 use crate::window_func::{
     invalidate_window_classes_data, invalidate_window_data, set_window_classes_dirty,
@@ -107,7 +109,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
     let cur_company = CompanyBackup::new(s);
     cur_company.change(CompanyID::OWNER_DEITY);
-    completed((l.game_loop)(unwind, instance()))?;
+    completed((l.game_loop)(unwind, shell(instance())))?;
     cur_company.restore();
 
     /* Occasionally collect garbage */
@@ -195,11 +197,11 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     }
     // SAFETY: As above.
     unsafe { (*core).instance = host };
-    completed((l.game_initialize)(unwind, host, info))?;
+    completed((l.game_initialize)(unwind, shell(host), info_shell(info)))?;
     // SAFETY: As above.
     let data = unsafe { (*config).to_load_data };
     /* The original reads `Game::instance` again after `Initialize`. */
-    completed((l.load_on_stack)(unwind, instance(), data))?;
+    completed((l.load_on_stack)(unwind, shell(instance()), data))?;
     // SAFETY: As above.
     unsafe { (*config).clear_load_data() };
 
@@ -401,7 +403,7 @@ pub(crate) fn save(unwind: *mut ScriptUnwind) -> Unwound {
     let host = instance();
     if !host.is_null() && (!(s.finance.networking)() || (s.network_server)()) {
         let cur_company = CompanyBackup::with(s, CompanyID::OWNER_DEITY);
-        completed((l.save)(unwind, host))?;
+        completed((l.save)(unwind, shell(host)))?;
         cur_company.restore();
         Ok(())
     } else {
@@ -424,7 +426,7 @@ pub(crate) fn reset_instance() {
     // SAFETY: The module's contract; the field is emptied before the deletion.
     let host = unsafe { std::mem::replace(&mut (*core).instance, std::ptr::null_mut()) };
     if !host.is_null() {
-        (services().instance_delete)(host);
+        (services().instance_delete)(shell(host));
     }
     // SAFETY: As above.
     unsafe { (*core).info = std::ptr::null_mut() };

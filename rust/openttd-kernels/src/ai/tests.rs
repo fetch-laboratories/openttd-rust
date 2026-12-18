@@ -179,7 +179,7 @@ pub(crate) fn company(index: u8, ai: bool) -> *mut Host {
     if !ai {
         return std::ptr::null_mut();
     }
-    let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
+    let host = crate::script_instance::tests::test_host();
     // SAFETY: The module's contract, serialized by the fixture's lock.
     unsafe { (*slot(CompanyID::from_base(index))).instance = host };
     host
@@ -493,6 +493,8 @@ fn events_are_queued_after_the_guards() {
     let event = crate::script_event_types::ScriptEvent::company_new(CompanyID::from_base(9));
     // SAFETY: The test hosts are live until the fixture drops.
     let pop = |host| unsafe { crate::script_host::openttd_rust_script_event_pop(host) };
+    let references = crate::news_func::testing::take_references;
+    references();
 
     NETWORKING.set(true);
     new_event(CompanyID::from_base(0), &event);
@@ -500,6 +502,7 @@ fn events_are_queued_after_the_guards() {
     NETWORKING.set(false);
     new_event(CompanyID::from_base(3), &event);
     new_event(CompanyID::from_base(5), &event);
+    assert_eq!(references(), (0, 3), "each undelivered event is released, never referenced");
 
     broadcast_new_event(&event, CompanyID::from_base(1));
     let queued = pop(hosts[0]);
@@ -507,6 +510,11 @@ fn events_are_queued_after_the_guards() {
     assert!(pop(hosts[1]).is_null(), "the skipped company");
     assert_eq!(pop(hosts[2]), queued, "one event for all");
     assert!(pop(hosts[0]).is_null());
+    assert_eq!(
+        references(),
+        (2, 1),
+        "a reference for each queue, then the creator's release"
+    );
     let created = crate::news_func::testing::take()
         .iter()
         .filter(|e| matches!(e, crate::news_func::testing::Effect::ScriptEventNew(_)))

@@ -24,6 +24,8 @@
 #include "../fileio_func.h"
 #include "../rust/script_scanner_table.h"
 #include "../rust/services_ffi.h"
+#include "../rust/service_table_check.hpp"
+#include "abi-visit-OpenTTDScriptScannerServices.hpp"
 
 #include "../safeguards.h"
 
@@ -212,6 +214,8 @@ const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 	};
 	return services;
 }
+
+bool CheckAbi_script_scanner() { return AbiServicesComplete(GetRustScriptScannerServices()); }
 
 static_assert(to_underlying(TarScanner::Mode::AI) == 2 && to_underlying(TarScanner::Mode::Game) == 4);
 

@@ -30,8 +30,8 @@ use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::game_state::ServiceSlot;
 use crate::script_config::OpenTTDScriptData;
-use crate::script_host::Host;
-use crate::script_info::Info;
+use crate::script_host::{Host, ScriptInstance};
+use crate::script_info::{Info, ScriptInfo};
 use crate::services_assert::native_assert;
 
 /// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
@@ -64,36 +64,37 @@ pub(crate) fn completed(success: bool) -> Unwound {
 #[derive(Debug)]
 #[repr(C)]
 pub struct Services {
-    /// The company table, resolved at the call.
-    pub companies: extern "C" fn() -> &'static crate::company::Services,
     /// The script scanner table, resolved at the call.
     pub scanner: extern "C" fn() -> &'static crate::script_scanner::Services,
-    /// The world generation table, resolved at the call: its `_network_dedicated`.
-    pub world: extern "C" fn() -> &'static crate::genworld::WorldServices,
+    /// The session table, resolved at the call: its company table and its route to the world
+    /// generation table's `_network_dedicated`.
+    pub session: extern "C" fn() -> &'static crate::session::Services,
 
-    /// `AIInstance::Initialize(info)` of the instance of `host`, for the info's shell.
-    pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
+    /// `AIInstance::Initialize(info)` of an AI instance, for an AI info.
+    pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
     /// `std::make_unique<AIInstance>()`: the new instance's host, or null when it raised.
     pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
     /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
-    pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
     /// `Company::GetPoolSize()`: the company pool's first unused index.
     pub company_pool_size: extern "C" fn() -> usize,
     /// `Squirrel::DecreaseOps(vm, ops)`, `Pause`'s suspension by
     /// `script_max_opcode_till_suspend`.
-    pub decrease_ops: extern "C" fn(*mut Host, u32),
-    /// `GameInstance::Initialize(info)` of the instance of `host`, for the info's shell.
-    pub game_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
-    /// `ScriptInstance::GameLoop` of the instance of `host`.
-    pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    pub decrease_ops: extern "C" fn(*mut ScriptInstance, u32),
+    /// `GameInstance::Initialize(info)` of a Game Script instance, for a Game Script info.
+    pub game_initialize:
+        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
+    /// `ScriptInstance::GameLoop`.
+    pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
     /// `std::make_unique<GameInstance>()`: the new instance's host, or null when it raised.
     pub game_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
-    /// `delete` of the instance of `host`, the owning pointer's reset.
-    pub instance_delete: extern "C" fn(*mut Host),
-    /// `ScriptInstance::LoadOnStack(data)` of the instance of `host`.
-    pub load_on_stack: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut OpenTTDScriptData) -> bool,
-    /// `ScriptInstance::Save` of the instance of `host`.
-    pub save: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    /// `delete` of an instance, the owning pointer's reset.
+    pub instance_delete: extern "C" fn(*mut ScriptInstance),
+    /// `ScriptInstance::LoadOnStack(data)`.
+    pub load_on_stack:
+        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut OpenTTDScriptData) -> bool,
+    /// `ScriptInstance::Save`.
+    pub save: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
     /// `ScriptInstance::SaveEmpty`.
     pub save_empty: extern "C" fn(*mut ScriptUnwind) -> bool,
 }
@@ -101,9 +102,8 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptInstanceServices" ["script_instance"] => Services {
-        companies,
         scanner,
-        world,
+        session,
         ai_initialize,
         ai_new,
         collect_garbage,
@@ -150,9 +150,11 @@ pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
 }
 
 impl Services {
-    /// The company table.
+    /// The company table, through the session table.
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn companies(&self) -> &'static crate::company::Services {
-        (self.companies)()
+        // SAFETY: The session table's company table lives for the process.
+        unsafe { &*(self.session)().company }
     }
 
     /// The script scanner table.
@@ -160,10 +162,26 @@ impl Services {
         (self.scanner)()
     }
 
-    /// The world generation table.
+    /// The world generation table, through the session table's route.
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
-        (self.world)()
+        // SAFETY: The world generation table lives for the process.
+        unsafe { &*((self.session)().world)() }
     }
+}
+
+/// The native instance that owns `host`, a running instance's live host.
+#[expect(unsafe_code, reason = "reads the live host's field")]
+pub(crate) fn shell(host: *mut Host) -> *mut ScriptInstance {
+    // SAFETY: The caller's live host; a field-sized read.
+    unsafe { (*host).instance }
+}
+
+/// The native info that holds `info`, a live record of a scanner.
+#[expect(unsafe_code, reason = "reads the live record's field")]
+pub(crate) fn info_shell(info: *mut Info) -> *mut ScriptInfo {
+    // SAFETY: The caller's live record; a field-sized read.
+    unsafe { (*info).shell }
 }
 
 /// `ScriptInstance::CollectGarbage` of the instance of `host`.
@@ -171,7 +189,7 @@ impl Services {
 pub(crate) fn collect_garbage(l: &Services, unwind: *mut ScriptUnwind, host: *mut Host) -> Unwound {
     // SAFETY: `host` is a running instance's live host; field-sized reads.
     if unsafe { (*host).is_started && !(*host).is_dead } {
-        completed((l.collect_garbage)(unwind, host))
+        completed((l.collect_garbage)(unwind, shell(host)))
     } else {
         Ok(())
     }
@@ -182,7 +200,7 @@ pub(crate) fn collect_garbage(l: &Services, unwind: *mut ScriptUnwind, host: *mu
 pub(crate) fn pause(l: &Services, host: *mut Host) {
     /* Suspend script. */
     (l.decrease_ops)(
-        host,
+        shell(host),
         l.companies()
             .shared
             .settings()
@@ -328,9 +346,10 @@ pub(crate) mod tests {
         ON_CALL.set(observe);
     }
 
-    /// Record `name` for `host`, and whether it is armed to raise.
-    fn record(name: &'static str, host: *mut Host) -> bool {
-        CALLS.with(|c| c.borrow_mut().push(Call(name, host as usize)));
+    /// Record `name` for `instance`, whose address is its test host's, and whether it is
+    /// armed to raise.
+    fn record(name: &'static str, instance: *mut ScriptInstance) -> bool {
+        CALLS.with(|c| c.borrow_mut().push(Call(name, instance as usize)));
         if let Some(observe) = ON_CALL.get() {
             observe(name);
         }
@@ -345,10 +364,20 @@ pub(crate) mod tests {
         })
     }
 
+    /// A running instance's host for a test: its own stand-in shell, so a leaf's instance
+    /// has the host's address and `instance_delete` frees it.
+    #[expect(unsafe_code, reason = "sets the new host's field")]
+    pub(crate) fn test_host() -> *mut Host {
+        let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
+        // SAFETY: The new live host; a field-sized write.
+        unsafe { (*host).instance = host.cast() };
+        host
+    }
+
     /// The host of a new boxed instance, as `make_unique` and `GetStorage` give it.
     fn new_host(name: &'static str) -> *mut Host {
-        let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
-        record(name, host);
+        let host = test_host();
+        record(name, host.cast());
         host
     }
 
@@ -396,28 +425,57 @@ pub(crate) mod tests {
         /// The world generation table a test sets: `_network_dedicated`.
         pub(crate) static WORLD: RefCell<*const crate::genworld::WorldServices> = const { RefCell::new(std::ptr::null()) };
     }
-    #[expect(unsafe_code, reason = "the test's leaked table")]
-    extern "C" fn world() -> &'static crate::genworld::WorldServices {
-        // SAFETY: The tests install leaked tables only, before a body reads it.
-        WORLD.with(|w| unsafe { &**w.borrow() })
+    extern "C" fn world() -> *const crate::genworld::WorldServices {
+        WORLD.with(|w| *w.borrow())
     }
-    extern "C" fn ai_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
-        record("ai_initialize", host)
+    thread_local! {
+        /// The session table built for the last company table, and that table.
+        static SESSION: std::cell::Cell<(*const crate::company::Services, *const crate::session::Services)> =
+            const { std::cell::Cell::new((std::ptr::null(), std::ptr::null())) };
+    }
+    /// A session table over the thread's company table and world route; one leaked table for
+    /// each company table a test installs.
+    #[expect(unsafe_code, reason = "the test's leaked table")]
+    extern "C" fn session() -> &'static crate::session::Services {
+        let company: *const crate::company::Services = companies();
+        let (key, table) = SESSION.get();
+        if key == company && !table.is_null() {
+            // SAFETY: Leaked below for the process.
+            return unsafe { &*table };
+        }
+        let table = Box::leak(Box::new(crate::session::Services {
+            company,
+            world,
+            ..crate::test_tables::SESSION
+        }));
+        SESSION.set((company, table));
+        table
+    }
+    extern "C" fn ai_initialize(
+        _: *mut ScriptUnwind,
+        instance: *mut ScriptInstance,
+        _: *mut ScriptInfo,
+    ) -> bool {
+        record("ai_initialize", instance)
     }
     extern "C" fn ai_new(_: *mut ScriptUnwind) -> *mut Host {
         new_host("ai_new")
     }
-    extern "C" fn collect_garbage(_: *mut ScriptUnwind, host: *mut Host) -> bool {
-        record("collect_garbage", host)
+    extern "C" fn collect_garbage(_: *mut ScriptUnwind, instance: *mut ScriptInstance) -> bool {
+        record("collect_garbage", instance)
     }
-    extern "C" fn decrease_ops(host: *mut Host, _: u32) {
-        record("decrease_ops", host);
+    extern "C" fn decrease_ops(instance: *mut ScriptInstance, _: u32) {
+        record("decrease_ops", instance);
     }
-    extern "C" fn game_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
-        record("game_initialize", host)
+    extern "C" fn game_initialize(
+        _: *mut ScriptUnwind,
+        instance: *mut ScriptInstance,
+        _: *mut ScriptInfo,
+    ) -> bool {
+        record("game_initialize", instance)
     }
-    extern "C" fn game_loop(_: *mut ScriptUnwind, host: *mut Host) -> bool {
-        record("game_loop", host)
+    extern "C" fn game_loop(_: *mut ScriptUnwind, instance: *mut ScriptInstance) -> bool {
+        record("game_loop", instance)
     }
     extern "C" fn game_new(_: *mut ScriptUnwind) -> *mut Host {
         new_host("game_new")
@@ -430,24 +488,24 @@ pub(crate) mod tests {
     pub(crate) fn on_delete(observe: Option<fn()>) {
         ON_DELETE.set(observe);
     }
-    #[expect(unsafe_code, reason = "frees the host `new_host` allocated")]
-    extern "C" fn instance_delete(host: *mut Host) {
-        record("instance_delete", host);
+    #[expect(unsafe_code, reason = "frees the host `test_host` allocated")]
+    extern "C" fn instance_delete(instance: *mut ScriptInstance) {
+        record("instance_delete", instance);
         if let Some(observe) = ON_DELETE.get() {
             observe();
         }
-        // SAFETY: `new_host` allocated it and nothing else frees it.
-        unsafe { crate::script_host::openttd_rust_script_host_free(host) };
+        // SAFETY: `test_host` allocated it as its own shell, and nothing else frees it.
+        unsafe { crate::script_host::openttd_rust_script_host_free(instance.cast()) };
     }
     extern "C" fn load_on_stack(
         _: *mut ScriptUnwind,
-        host: *mut Host,
+        instance: *mut ScriptInstance,
         _: *mut OpenTTDScriptData,
     ) -> bool {
-        record("load_on_stack", host)
+        record("load_on_stack", instance)
     }
-    extern "C" fn save(_: *mut ScriptUnwind, host: *mut Host) -> bool {
-        record("save", host)
+    extern "C" fn save(_: *mut ScriptUnwind, instance: *mut ScriptInstance) -> bool {
+        record("save", instance)
     }
     extern "C" fn save_empty(_: *mut ScriptUnwind) -> bool {
         record("save_empty", std::ptr::null_mut())
@@ -455,9 +513,8 @@ pub(crate) mod tests {
 
     /// The recording table.
     pub(crate) static RECORDING: Services = Services {
-        companies,
         scanner,
-        world,
+        session,
         ai_initialize,
         ai_new,
         collect_garbage,

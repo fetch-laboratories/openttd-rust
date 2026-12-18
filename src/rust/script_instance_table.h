@@ -6,30 +6,29 @@
 #include <stdint.h>
 #include "service_defaults.hpp"
 
-struct OpenTTDCompanyServices;
 struct OpenTTDScriptHost;
-struct OpenTTDScriptInfo;
+class ScriptInfo;
+class ScriptInstance;
 struct OpenTTDScriptScannerServices;
-struct OpenTTDWorldServices;
+struct OpenTTDSessionServices;
 struct OpenTTDScriptData;
 struct ScriptUnwind;
 
 struct OpenTTDScriptInstanceServices {
-	const OpenTTDCompanyServices &(*companies)() noexcept OPENTTD_SERVICE_DEFAULT(companies);
 	const OpenTTDScriptScannerServices &(*scanner)() noexcept OPENTTD_SERVICE_DEFAULT(scanner);
-	const OpenTTDWorldServices &(*world)() noexcept OPENTTD_SERVICE_DEFAULT(world);
+	const OpenTTDSessionServices &(*session)() noexcept OPENTTD_SERVICE_DEFAULT(session);
 
-	bool (*ai_initialize)(ScriptUnwind *, OpenTTDScriptHost *, OpenTTDScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(ai_initialize);
+	bool (*ai_initialize)(ScriptUnwind *, ScriptInstance *, ScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(ai_initialize);
 	OpenTTDScriptHost *(*ai_new)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(ai_new);
-	bool (*collect_garbage)(ScriptUnwind *, OpenTTDScriptHost *) noexcept OPENTTD_SERVICE_DEFAULT(collect_garbage);
+	bool (*collect_garbage)(ScriptUnwind *, ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(collect_garbage);
 	size_t (*company_pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(company_pool_size);
-	void (*decrease_ops)(OpenTTDScriptHost *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(decrease_ops);
-	bool (*game_initialize)(ScriptUnwind *, OpenTTDScriptHost *, OpenTTDScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(game_initialize);
-	bool (*game_loop)(ScriptUnwind *, OpenTTDScriptHost *) noexcept OPENTTD_SERVICE_DEFAULT(game_loop);
+	void (*decrease_ops)(ScriptInstance *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(decrease_ops);
+	bool (*game_initialize)(ScriptUnwind *, ScriptInstance *, ScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(game_initialize);
+	bool (*game_loop)(ScriptUnwind *, ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(game_loop);
 	OpenTTDScriptHost *(*game_new)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(game_new);
-	void (*instance_delete)(OpenTTDScriptHost *) noexcept OPENTTD_SERVICE_DEFAULT(instance_delete);
-	bool (*load_on_stack)(ScriptUnwind *, OpenTTDScriptHost *, OpenTTDScriptData *) noexcept OPENTTD_SERVICE_DEFAULT(load_on_stack);
-	bool (*save)(ScriptUnwind *, OpenTTDScriptHost *) noexcept OPENTTD_SERVICE_DEFAULT(save);
+	void (*instance_delete)(ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(instance_delete);
+	bool (*load_on_stack)(ScriptUnwind *, ScriptInstance *, OpenTTDScriptData *) noexcept OPENTTD_SERVICE_DEFAULT(load_on_stack);
+	bool (*save)(ScriptUnwind *, ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(save);
 	bool (*save_empty)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(save_empty);
 };
 extern "C" void openttd_rust_script_instance_bind(const OpenTTDScriptInstanceServices *services);

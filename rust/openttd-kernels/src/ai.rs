@@ -29,7 +29,9 @@ use crate::script_event::ScriptTextEvent;
 use crate::script_event_types::ScriptEvent;
 use crate::script_host::Host;
 use crate::script_info::{Info, ScriptInfoKind};
-use crate::script_instance::{CompanyBackup, Raised, ScriptUnwind, Unwound, completed, services};
+use crate::script_instance::{
+    CompanyBackup, Raised, ScriptUnwind, Unwound, completed, info_shell, services, shell,
+};
 use crate::script_scanner::ScriptScanner;
 use crate::services_assert::native_assert;
 use crate::window_func::{
@@ -174,11 +176,11 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
     }
     // SAFETY: The module's contract.
     unsafe { (*slot(company)).instance = host };
-    completed((l.ai_initialize)(unwind, host, info))?;
+    completed((l.ai_initialize)(unwind, shell(host), info_shell(info)))?;
     // SAFETY: As above.
     let data = unsafe { (*config).to_load_data };
     /* The original reads `Company::Get(company)->ai_instance` again after `Initialize`. */
-    completed((l.load_on_stack)(unwind, instance(company), data))?;
+    completed((l.load_on_stack)(unwind, shell(instance(company)), data))?;
     // SAFETY: As above.
     unsafe { (*config).clear_load_data() };
 
@@ -233,7 +235,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
             let _framerate =
                 unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::ai(index)) };
             cur_company.change(index);
-            result = completed((l.game_loop)(unwind, instance(index)));
+            result = completed((l.game_loop)(unwind, shell(instance(index))));
             if result.is_err() {
                 return false;
             }
@@ -296,7 +298,7 @@ fn release_instance(l: &crate::script_instance::Services, company: CompanyID) {
     // SAFETY: The module's contract; the slot is emptied before the deletion reenters.
     let host = unsafe { std::mem::replace(&mut (*slot(company)).instance, std::ptr::null_mut()) };
     if !host.is_null() {
-        (l.instance_delete)(host);
+        (l.instance_delete)(shell(host));
     }
 }
 
@@ -601,7 +603,7 @@ pub(crate) fn save(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
         let host = instance(company);
         if !host.is_null() {
             let cur_company = CompanyBackup::with(s, company);
-            completed((l.save)(unwind, host))?;
+            completed((l.save)(unwind, shell(host)))?;
             cur_company.restore();
             return Ok(());
         }
