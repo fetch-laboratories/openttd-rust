@@ -58,8 +58,8 @@ fn resolve(
 
 /// `infrastructure.rail[railtype]`, indexed by the script `RailType`'s integer as the
 /// original indexes it, after its `(::RailType)railtype < RAILTYPE_END` check.
-#[allow(unsafe_code, reason = "a field-sized load of the live native counts")]
-#[allow(clippy::cast_sign_loss, reason = "the original's int subscript")]
+#[expect(unsafe_code, reason = "a field-sized load of the live native counts")]
+#[expect(clippy::cast_sign_loss, reason = "the original's int subscript")]
 fn rail_count(infrastructure: *const CompanyInfrastructure, railtype: RailType) -> u32 {
     // SAFETY: The module's contract; the subscript is the original's.
     unsafe {
@@ -72,8 +72,8 @@ fn rail_count(infrastructure: *const CompanyInfrastructure, railtype: RailType) 
 
 /// `infrastructure.road[roadtype]`, indexed by the script `RoadType`'s integer as the
 /// original indexes it, after its `(::RoadType)roadtype < ROADTYPE_END` check.
-#[allow(unsafe_code, reason = "a field-sized load of the live native counts")]
-#[allow(clippy::cast_sign_loss, reason = "the original's int subscript")]
+#[expect(unsafe_code, reason = "a field-sized load of the live native counts")]
+#[expect(clippy::cast_sign_loss, reason = "the original's int subscript")]
 fn road_count(infrastructure: *const CompanyInfrastructure, roadtype: RoadType) -> u32 {
     // SAFETY: The module's contract; the subscript is the original's.
     unsafe {
@@ -85,7 +85,7 @@ fn road_count(infrastructure: *const CompanyInfrastructure, roadtype: RoadType) 
 }
 
 /// `_settings_game.economy.infrastructure_maintenance`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the settings catalog's address of a live setting"
 )]
@@ -134,7 +134,7 @@ pub(crate) fn get_road_piece_count(
 
 /// `ScriptInfrastructure::GetInfrastructurePieceCount`: return the number of pieces of an
 /// infrastructure category for a company.
-#[allow(unsafe_code, reason = "the live company's counts")]
+#[expect(unsafe_code, reason = "the live company's counts")]
 pub(crate) fn get_infrastructure_piece_count(
     shared: &crate::services::Services,
     company: CompanyID,
@@ -144,8 +144,8 @@ pub(crate) fn get_infrastructure_piece_count(
         return 0;
     };
     match infra_type {
-        // SAFETY: The module's contract.
         Infrastructure::INFRASTRUCTURE_RAIL => {
+            // SAFETY: The module's contract.
             i64::from(unsafe { CompanyInfrastructure::get_rail_total(c) })
         }
 
@@ -169,7 +169,7 @@ pub(crate) fn get_infrastructure_piece_count(
 
 /// `ScriptInfrastructure::GetMonthlyRailCosts`: return the monthly maintenance costs of a
 /// specific rail type for a company.
-#[allow(unsafe_code, reason = "the live company's counts")]
+#[expect(unsafe_code, reason = "the live company's counts")]
 pub(crate) fn get_monthly_rail_costs(
     shared: &crate::services::Services,
     company: CompanyID,
@@ -195,7 +195,7 @@ pub(crate) fn get_monthly_rail_costs(
 
 /// `ScriptInfrastructure::GetMonthlyRoadCosts`: return the monthly maintenance costs of a
 /// specific road type for a company.
-#[allow(unsafe_code, reason = "the live company's counts")]
+#[expect(unsafe_code, reason = "the live company's counts")]
 pub(crate) fn get_monthly_road_costs(
     shared: &crate::services::Services,
     company: CompanyID,
@@ -229,7 +229,7 @@ pub(crate) fn get_monthly_road_costs(
 /// `ScriptInfrastructure::GetMonthlyInfrastructureCosts`: return the monthly maintenance
 /// costs of an infrastructure category for a company. The sums are `Money`'s saturating
 /// additions.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the live company's counts and the station tables"
 )]
@@ -312,7 +312,7 @@ pub(crate) fn get_monthly_infrastructure_costs(
 // integers.
 
 /// `ScriptInfrastructure::GetRailPieceCount`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_rail_piece_count(
     s: &Services,
@@ -323,7 +323,7 @@ pub extern "C" fn openttd_rust_script_infrastructure_rail_piece_count(
 }
 
 /// `ScriptInfrastructure::GetRoadPieceCount`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_road_piece_count(
     s: &Services,
@@ -334,7 +334,7 @@ pub extern "C" fn openttd_rust_script_infrastructure_road_piece_count(
 }
 
 /// `ScriptInfrastructure::GetInfrastructurePieceCount`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_piece_count(
     s: &Services,
@@ -345,7 +345,7 @@ pub extern "C" fn openttd_rust_script_infrastructure_piece_count(
 }
 
 /// `ScriptInfrastructure::GetMonthlyRailCosts`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_monthly_rail_costs(
     s: &Services,
@@ -356,7 +356,7 @@ pub extern "C" fn openttd_rust_script_infrastructure_monthly_rail_costs(
 }
 
 /// `ScriptInfrastructure::GetMonthlyRoadCosts`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_monthly_road_costs(
     s: &Services,
@@ -367,7 +367,7 @@ pub extern "C" fn openttd_rust_script_infrastructure_monthly_road_costs(
 }
 
 /// `ScriptInfrastructure::GetMonthlyInfrastructureCosts`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_infrastructure_monthly_costs(
     s: &Services,

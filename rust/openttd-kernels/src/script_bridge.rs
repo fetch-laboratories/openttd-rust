@@ -58,11 +58,9 @@ pub(crate) fn get_bridge_type(w: &World<'_>, tile: TileIndex) -> BridgeType {
 
 /// `ScriptBridge::BuildBridge`: build a bridge from one side of the river to the other side.
 /// For road, the two continuations build the road pieces at both ends.
-#[allow(
-    clippy::cast_possible_truncation,
+#[expect(
     clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    reason = "BuildBridge's SetCallbackVariable(index, tile.base()) and its script types passed to the uint8_t road_rail_type"
+    reason = "BuildBridge's SetCallbackVariable(index, tile.base()) stores the uint32_t tile in the int callback variable"
 )]
 pub(crate) fn build_bridge(
     w: &World<'_>,
@@ -151,7 +149,7 @@ pub(crate) fn build_bridge(
 }
 
 /// `ScriptBridge::_BuildBridgeRoad1`: internal function to help `BuildBridge` in case of road.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "_BuildBridgeRoad1's TileIndex(ScriptObject::GetCallbackVariable(index))"
 )]
@@ -178,7 +176,7 @@ pub(crate) fn _build_bridge_road1(w: &World<'_>, plan: &mut CommandPlan) -> bool
 }
 
 /// `ScriptBridge::_BuildBridgeRoad2`: internal function to help `BuildBridge` in case of road.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "_BuildBridgeRoad2's TileIndex(ScriptObject::GetCallbackVariable(index))"
 )]
@@ -362,7 +360,7 @@ pub extern "C" fn openttd_rust_script_bridge_build_bridge_road2(
 }
 
 /// `ScriptBridge::RemoveBridge`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_remove_bridge(
     plan: &mut CommandPlan,
@@ -440,7 +438,7 @@ mod tests {
     /// end head with the second piece as its continuation, and the second plans the road
     /// before the bridge's start head with none.
     #[test]
-    #[allow(
+    #[expect(
         clippy::used_underscore_items,
         reason = "the original's `_BuildBridgeRoad1` and `_BuildBridgeRoad2`"
     )]

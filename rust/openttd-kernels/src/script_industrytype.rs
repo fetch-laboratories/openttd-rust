@@ -19,7 +19,7 @@ pub(crate) const INDUSTRYTYPE_UNKNOWN: IndustryType = IndustryType::from_base(0x
 pub(crate) const INDUSTRYTYPE_TOWN: IndustryType = IndustryType::from_base(0xFF);
 
 /// `ScriptIndustryType::IsValidIndustryType`: checks whether the given industry-type is valid.
-#[allow(unsafe_code, reason = "reads the process-wide industry specification")]
+#[expect(unsafe_code, reason = "reads the process-wide industry specification")]
 pub(crate) fn is_valid_industry_type(industry_type: IndustryType) -> bool {
     if industry_type >= IndustryType::NUM_INDUSTRYTYPES {
         return false;
@@ -31,7 +31,7 @@ pub(crate) fn is_valid_industry_type(industry_type: IndustryType) -> bool {
 }
 
 /// [`is_valid_industry_type`] for the native `ScriptIndustryType::IsValidIndustryType` facade.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_industrytype_is_valid_industry_type(industry_type: u8) -> u8 {
     u8::from(is_valid_industry_type(IndustryType::from_base(

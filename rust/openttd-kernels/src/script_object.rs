@@ -55,7 +55,7 @@ pub(crate) trait PackCommand {
 }
 
 impl Destination for &mut CommandPlan {
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the size is at most COMMAND_PLAN_CAPACITY"
     )]

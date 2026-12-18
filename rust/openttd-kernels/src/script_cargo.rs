@@ -18,7 +18,7 @@ pub(crate) fn is_valid_cargo(cargo_type: CargoType) -> bool {
 }
 
 /// [`is_valid_cargo`] for the native `ScriptCargo::IsValidCargo` facade.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_cargo_is_valid_cargo(cargo_type: u8) -> u8 {
     u8::from(is_valid_cargo(CargoType::from_base(cargo_type)))

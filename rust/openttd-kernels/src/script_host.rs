@@ -531,7 +531,7 @@ fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
 
 /// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables, in the
 /// active instance's storage.
-#[allow(unsafe_code, reason = "the active instance's host owner")]
+#[expect(unsafe_code, reason = "the active instance's host owner")]
 pub(crate) fn set_callback_variable(index: i32, value: i32) {
     // SAFETY: the module's active-instance contract; the borrow ends here.
     store_callback_variable(unsafe { get_storage_owner() }, index, value);
@@ -540,11 +540,11 @@ pub(crate) fn set_callback_variable(index: i32, value: i32) {
 /// `ScriptObject::GetCallbackVariable`: get the variable that is used by callback functions to
 /// pass information. The index is unchecked, as `std::vector::operator[]` is; callers read an
 /// index they set before suspending.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the active instance's published callback values"
 )]
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "ScriptObject::GetCallbackVariable's callback_value[index]"
 )]
@@ -897,7 +897,7 @@ pub(crate) mod test_support {
     /// Run `f` with a fresh host executing as `company` active, with the default road and rail
     /// types, and free the host after. The context is process-wide: callers hold
     /// `town::tests::GLOBAL_LOCK`.
-    #[allow(unsafe_code, reason = "the process-wide active-instance context")]
+    #[expect(unsafe_code, reason = "the process-wide active-instance context")]
     pub(crate) fn with_active_host<R>(company: CompanyID, f: impl FnOnce() -> R) -> R {
         let mut owner = Owner::new(std::ptr::null_mut());
         owner.host.company = company;
@@ -907,23 +907,22 @@ pub(crate) mod test_support {
         // SAFETY: The caller serializes the context.
         let saved = unsafe { std::mem::replace(&mut (*CONTEXT.get()).active, host) };
         let result = f();
-        // SAFETY: As above; `host` came from `Box::into_raw` and nothing else holds it.
-        unsafe {
-            (*CONTEXT.get()).active = saved;
-            drop(Box::from_raw(host.cast::<Owner>()));
-        }
+        // SAFETY: As above.
+        unsafe { (*CONTEXT.get()).active = saved };
+        // SAFETY: `host` came from `Box::into_raw` and nothing else holds it.
+        drop(unsafe { Box::from_raw(host.cast::<Owner>()) });
         result
     }
 
     /// The active instance's callback variables.
-    #[allow(unsafe_code, reason = "the active instance's host owner")]
+    #[expect(unsafe_code, reason = "the active instance's host owner")]
     pub(crate) fn callback_values() -> Vec<i32> {
         // SAFETY: The module's active-instance contract; the borrow ends here.
         unsafe { get_storage_owner() }.callback_value.clone()
     }
 
     /// `ScriptObject::GetLastError` of the active instance.
-    #[allow(unsafe_code, reason = "the active instance's host")]
+    #[expect(unsafe_code, reason = "the active instance's host")]
     pub(crate) fn last_error() -> ScriptErrorType {
         // SAFETY: The module's active-instance contract.
         unsafe { (*get_storage()).last_error }

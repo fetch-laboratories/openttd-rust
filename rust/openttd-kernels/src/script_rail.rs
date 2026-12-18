@@ -214,7 +214,7 @@ pub(crate) fn get_current_rail_type() -> RailType {
 }
 
 /// `(::RailType)rail_type`: the script `RailType` as the game's.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the script API's (::RailType) casts of the script RailType"
@@ -410,7 +410,7 @@ pub(crate) fn build_rail_depot(
 }
 
 /// `ScriptRail::BuildRailStation`: build a rail station.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::BuildRailStation passes SQInteger counts to the command's uint8_t parameters"
@@ -516,16 +516,16 @@ pub(crate) struct BuildNewGRFRailStation {
 /// the two positions lie only `DoCommandPrep`, `Execute` and `DoCommandProcessResult`'s
 /// failed or done arm, which run no script code and no callback, and the storage's rail type
 /// is written only by `ScriptRail::SetCurrentRailType`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the answering GRF file, used before the loader's next reset"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "BuildNewGRFRailStation passes SQInteger counts and its std::min station size to uint8_t parameters"
 )]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one original body, `ScriptRail::BuildNewGRFRailStation`"
 )]
@@ -1641,7 +1641,7 @@ pub extern "C" fn openttd_rust_script_rail_build_new_grf_rail_station(
 }
 
 /// `ScriptRail::BuildRailWaypoint`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail_waypoint(
     plan: &mut CommandPlan,
@@ -1652,7 +1652,7 @@ pub extern "C" fn openttd_rust_script_rail_build_rail_waypoint(
 }
 
 /// `ScriptRail::RemoveRailWaypointTileRectangle`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle(
     plan: &mut CommandPlan,
@@ -1829,7 +1829,7 @@ pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: Rai
 }
 
 /// `ScriptRail::GetMaintenanceCostFactor`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_maintenance_cost_factor(
     s: &Services,

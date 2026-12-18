@@ -405,7 +405,7 @@ pub extern "C" fn openttd_rust_script_marine_build_water_depot(
 }
 
 /// `ScriptMarine::BuildDock`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_build_dock(
     plan: &mut CommandPlan,
@@ -422,7 +422,7 @@ pub extern "C" fn openttd_rust_script_marine_build_dock(
 }
 
 /// `ScriptMarine::BuildBuoy`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_build_buoy(
     plan: &mut CommandPlan,
@@ -433,7 +433,7 @@ pub extern "C" fn openttd_rust_script_marine_build_buoy(
 }
 
 /// `ScriptMarine::BuildLock`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_build_lock(
     plan: &mut CommandPlan,
@@ -444,7 +444,7 @@ pub extern "C" fn openttd_rust_script_marine_build_lock(
 }
 
 /// `ScriptMarine::BuildCanal`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_build_canal(
     plan: &mut CommandPlan,
@@ -455,7 +455,7 @@ pub extern "C" fn openttd_rust_script_marine_build_canal(
 }
 
 /// `ScriptMarine::RemoveWaterDepot`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_remove_water_depot(
     plan: &mut CommandPlan,
@@ -466,7 +466,7 @@ pub extern "C" fn openttd_rust_script_marine_remove_water_depot(
 }
 
 /// `ScriptMarine::RemoveDock`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_remove_dock(
     plan: &mut CommandPlan,
@@ -477,7 +477,7 @@ pub extern "C" fn openttd_rust_script_marine_remove_dock(
 }
 
 /// `ScriptMarine::RemoveBuoy`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_remove_buoy(
     plan: &mut CommandPlan,
@@ -488,7 +488,7 @@ pub extern "C" fn openttd_rust_script_marine_remove_buoy(
 }
 
 /// `ScriptMarine::RemoveLock`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_remove_lock(
     plan: &mut CommandPlan,
@@ -499,7 +499,7 @@ pub extern "C" fn openttd_rust_script_marine_remove_lock(
 }
 
 /// `ScriptMarine::RemoveCanal`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_remove_canal(
     plan: &mut CommandPlan,

@@ -27,7 +27,7 @@ pub(crate) const STATION_JOIN_ADJACENT: StationID = StationID::ADJACENT_STATION;
 
 /// `ScriptStation::IsValidStation`: checks whether the given station is valid and owned by
 /// you.
-#[allow(unsafe_code, reason = "reads the process-lifetime station tables")]
+#[expect(unsafe_code, reason = "reads the process-lifetime station tables")]
 pub(crate) fn is_valid_station(shared: &Services, station_id: StationID) -> bool {
     if !enforce_deity_or_company_mode_valid(shared) {
         return false;
@@ -48,7 +48,7 @@ pub(crate) fn is_valid_station(shared: &Services, station_id: StationID) -> bool
 }
 
 /// [`is_valid_station`] for the native `ScriptStation::IsValidStation` facade.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_station_is_valid_station(
     s: &script_host::Services,

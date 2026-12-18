@@ -415,7 +415,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location. The spec comes with the
     /// slot the walk found it at in its class, which `Insert` stored as its `index`.
     #[allow(unsafe_code)]
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the slot narrows to uint16_t, as Insert's static_cast of the spec's index"
     )]

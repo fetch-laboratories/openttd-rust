@@ -70,11 +70,9 @@ pub(crate) fn get_other_tunnel_end(w: &World<'_>, mut tile: TileIndex) -> TileIn
 
 /// `ScriptTunnel::BuildTunnel`: builds a tunnel starting at start. For road, the two
 /// continuations build the road pieces at both ends.
-#[allow(
-    clippy::cast_possible_truncation,
+#[expect(
     clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    reason = "BuildTunnel's SetCallbackVariable(0, start.base()) and its script types passed to the uint8_t road_rail_type"
+    reason = "BuildTunnel's SetCallbackVariable(0, start.base()) stores the uint32_t tile in the int callback variable"
 )]
 pub(crate) fn build_tunnel(
     w: &World<'_>,
@@ -139,7 +137,7 @@ pub(crate) fn build_tunnel(
 }
 
 /// `ScriptTunnel::_BuildTunnelRoad1`: internal function to help `BuildTunnel` in case of road.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "_BuildTunnelRoad1's TileIndex(ScriptObject::GetCallbackVariable(0))"
 )]
@@ -166,7 +164,7 @@ pub(crate) fn _build_tunnel_road1(w: &World<'_>, plan: &mut CommandPlan) -> bool
 }
 
 /// `ScriptTunnel::_BuildTunnelRoad2`: internal function to help `BuildTunnel` in case of road.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "_BuildTunnelRoad2's TileIndex(ScriptObject::GetCallbackVariable(0))"
 )]
@@ -269,7 +267,7 @@ pub extern "C" fn openttd_rust_script_tunnel_build_tunnel_road2(
 }
 
 /// `ScriptTunnel::RemoveTunnel`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tunnel_remove_tunnel(
     plan: &mut CommandPlan,

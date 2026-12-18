@@ -89,6 +89,7 @@ fn calc_closest_town_from_tile_in(
         return ptr::null();
     }
     let tid = find_nearest(s, map, tile);
+    // SAFETY: The kd-tree holds only live town IDs, so the owner record is live.
     let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(tid.base()))) };
     if map.distance_manhattan(tile, xy) < threshold {
         (s.town_by_id)(u32::from(tid.base()))
@@ -136,6 +137,7 @@ pub(crate) fn closest_town_from_tile_in(
                 }
                 native_assert!(world.assertions() => (s.town_next_id)(u32::from(tid.base())) == u32::from(tid.base()));
                 let town = (s.town_by_id)(u32::from(tid.base()));
+                // SAFETY: The road tile's town index names a live town.
                 let xy = unsafe { super::position((s.town_owner)(town)) };
                 if world.dimensions.distance_manhattan(tile, xy) >= threshold {
                     return ptr::null();

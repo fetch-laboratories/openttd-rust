@@ -858,7 +858,7 @@ pub(crate) fn _build_road_internal(
 
 /// `ScriptRoad::BuildRoad`: builds a road from the center of tile start to the center of tile
 /// end.
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadInternal`"
 )]
@@ -873,7 +873,7 @@ pub(crate) fn build_road(
 
 /// `ScriptRoad::BuildOneWayRoad`: builds a one-way road from the center of tile start to the
 /// center of tile end.
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadInternal`"
 )]
@@ -891,7 +891,7 @@ pub(crate) fn build_one_way_road(
 
 /// `ScriptRoad::BuildRoadFull`: builds a road from the edge of tile start to the edge of tile
 /// end (both included).
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadInternal`"
 )]
@@ -906,7 +906,7 @@ pub(crate) fn build_road_full(
 
 /// `ScriptRoad::BuildOneWayRoadFull`: builds a one-way road from the edge of tile start to the
 /// edge of tile end (both included).
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadInternal`"
 )]
@@ -1043,7 +1043,7 @@ pub(crate) fn _build_road_station_internal(
 }
 
 /// `ScriptRoad::BuildRoadStation`: builds a road bus or truck station.
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadStationInternal`"
 )]
@@ -1060,7 +1060,7 @@ pub(crate) fn build_road_station(
 
 /// `ScriptRoad::BuildDriveThroughRoadStation`: builds a drive-through road bus or truck
 /// station.
-#[allow(
+#[expect(
     clippy::used_underscore_items,
     reason = "the original's `_BuildRoadStationInternal`"
 )]
@@ -1454,7 +1454,7 @@ pub extern "C" fn openttd_rust_script_road_drive_through_back_tile(
 }
 
 /// `ScriptRoad::BuildRoad`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_build_road(
     plan: &mut CommandPlan,
@@ -1478,7 +1478,7 @@ pub extern "C" fn openttd_rust_script_road_build_one_way_road(
 }
 
 /// `ScriptRoad::BuildRoadFull`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_build_road_full(
     plan: &mut CommandPlan,
@@ -1490,7 +1490,7 @@ pub extern "C" fn openttd_rust_script_road_build_road_full(
 }
 
 /// `ScriptRoad::BuildOneWayRoadFull`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_build_one_way_road_full(
     plan: &mut CommandPlan,
@@ -1540,7 +1540,7 @@ pub extern "C" fn openttd_rust_script_road_build_road_station(
 }
 
 /// `ScriptRoad::BuildDriveThroughRoadStation`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_build_drive_through_road_station(
     plan: &mut CommandPlan,
@@ -1625,14 +1625,14 @@ pub extern "C" fn openttd_rust_script_road_max_speed(s: &Services, road_type: Ro
 }
 
 /// `ScriptRoad::GetRoadTramType`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_road_tram_type(roadtype: RoadType) -> u32 {
     u32::from(get_road_tram_type(roadtype).to_underlying())
 }
 
 /// `ScriptRoad::GetMaintenanceCostFactor`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_maintenance_cost_factor(
     s: &Services,

@@ -484,7 +484,7 @@ pub(crate) fn has_transport_type(
 }
 
 /// `ScriptTile::RaiseTile`: raise the given corners of the tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ScriptTile::RaiseTile's (::Slope)slope"
 )]
@@ -510,7 +510,7 @@ pub(crate) fn raise_tile(
 }
 
 /// `ScriptTile::LowerTile`: lower the given corners of the tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ScriptTile::LowerTile's (::Slope)slope"
 )]
@@ -661,7 +661,7 @@ pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: Bui
 }
 
 /// `ScriptTile::GetCargoAcceptance`: check how much cargo this tile accepts.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "GetCargoAcceptance passes SQInteger extents and (int)CA_UNMODIFIED to GetAcceptanceAroundTiles' int parameters"
@@ -702,7 +702,7 @@ pub(crate) fn get_cargo_acceptance(
 
 /// `ScriptTile::GetCargoProduction`: checks how many producers in the radius produces this
 /// cargo.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "GetCargoProduction passes SQInteger extents and (int)CA_UNMODIFIED to GetProductionAroundTiles' int parameters"
@@ -741,7 +741,7 @@ pub(crate) fn get_cargo_production(
 }
 
 /// `t->index` of a town `ClosestTownFromTile` returned, or `TownID::Invalid()`.
-#[allow(unsafe_code, reason = "the process-lifetime station command table")]
+#[expect(unsafe_code, reason = "the process-lifetime station command table")]
 fn town_index(shared: &crate::services::Services, town: *const TownHandle) -> TownID {
     if town.is_null() {
         return TownID::Invalid;
@@ -978,7 +978,7 @@ pub extern "C" fn openttd_rust_script_tile_build_cost(s: &Services, build_type: 
 }
 
 /// `ScriptTile::RaiseTile`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_raise_tile(
     plan: &mut CommandPlan,
@@ -990,7 +990,7 @@ pub extern "C" fn openttd_rust_script_tile_raise_tile(
 }
 
 /// `ScriptTile::LowerTile`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_lower_tile(
     plan: &mut CommandPlan,
@@ -1002,7 +1002,7 @@ pub extern "C" fn openttd_rust_script_tile_lower_tile(
 }
 
 /// `ScriptTile::LevelTiles`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_level_tiles(
     plan: &mut CommandPlan,
@@ -1019,7 +1019,7 @@ pub extern "C" fn openttd_rust_script_tile_level_tiles(
 }
 
 /// `ScriptTile::DemolishTile`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_demolish_tile(
     plan: &mut CommandPlan,
@@ -1030,7 +1030,7 @@ pub extern "C" fn openttd_rust_script_tile_demolish_tile(
 }
 
 /// `ScriptTile::PlantTree`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_plant_tree(
     plan: &mut CommandPlan,
@@ -1060,7 +1060,7 @@ pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
 }
 
 /// `ScriptTile::GetCargoAcceptance`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_cargo_acceptance(
     s: &Services,
@@ -1081,7 +1081,7 @@ pub extern "C" fn openttd_rust_script_tile_cargo_acceptance(
 }
 
 /// `ScriptTile::GetCargoProduction`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_cargo_production(
     s: &Services,
@@ -1102,14 +1102,14 @@ pub extern "C" fn openttd_rust_script_tile_cargo_production(
 }
 
 /// `ScriptTile::GetTownAuthority`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_town_authority(s: &Services, tile: TileIndex) -> u16 {
     get_town_authority(&script_host::world(s), tile).base()
 }
 
 /// `ScriptTile::GetClosestTown`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_closest_town(s: &Services, tile: TileIndex) -> u16 {
     get_closest_town(&script_host::world(s), tile).base()
