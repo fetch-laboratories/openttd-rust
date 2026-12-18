@@ -12,8 +12,9 @@
 //! [`Slot`] of `ai_config` or `game_config`: the new-game and current-game settings and
 //! each running AI. The native `ScriptConfig`, `AIConfig` and `GameConfig` are views of the
 //! record without members of their own, which the native GUI, settings and save code reach
-//! through the pointers these slots hand out. A record's address lasts until its slot
-//! releases it, as the original's `unique_ptr` target does, and moves with the slot when
+//! through the pointers these slots hand out; the native `ScriptConfigView` begins each
+//! view's C++ lifetime in the record's storage as it receives the pointer. A record's address
+//! lasts until its slot releases it, as the original's `unique_ptr` target does, and moves with the slot when
 //! two slots swap.
 //!
 //! Every entry runs under the game-state mutex or at startup, and no Rust borrow of a
@@ -398,12 +399,14 @@ impl ScriptConfig {
             let config_item = unsafe { config_item(self.info, &self.settings[index].name) };
             native_assert!(!config_item.is_null());
 
-            // The original reads the flags of the item it asserted on.
-            // SAFETY: An item of the live record, read once.
-            let flags = unsafe { (*config_item).flags };
-            let editable = yet_to_start || flags.test(ScriptConfigFlag::IN_GAME);
-            let visible =
-                s.settings().ai_developer_tools() || !flags.test(ScriptConfigFlag::DEVELOPER);
+            // Each flag read is on the right of its `||`, as in the original: with assertions
+            // off, a setting the rescanned script dropped is reset when neither is reached.
+            // SAFETY: An item of the live record, read only when `yet_to_start` is false.
+            let editable =
+                yet_to_start || unsafe { (*config_item).flags }.test(ScriptConfigFlag::IN_GAME);
+            // SAFETY: As above, read only when `ai_developer_tools` is off.
+            let visible = s.settings().ai_developer_tools()
+                || !unsafe { (*config_item).flags }.test(ScriptConfigFlag::DEVELOPER);
 
             if editable && visible {
                 self.settings.edit(|settings| settings.remove(index));
@@ -725,14 +728,12 @@ pub(crate) mod tests {
         ListEntry, Registry, openttd_rust_script_scanner_free, openttd_rust_script_scanner_new,
     };
     use std::cell::RefCell;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::MutexGuard;
 
-    /// Serializes the tests that use the process-wide registries and configuration slots.
-    static STATICS: Mutex<()> = Mutex::new(());
-
-    /// Hold the process-wide registries and slots for one test.
+    /// Hold the process-wide registries, slots and session state for one test: the lock
+    /// every test that writes the session's game mode takes.
     pub(crate) fn statics() -> MutexGuard<'static, ()> {
-        STATICS
+        crate::town::tests::GLOBAL_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -1004,6 +1005,51 @@ pub(crate) mod tests {
                 );
             }
         }
+        free_info(script);
+    }
+
+    /// Test 1, continued: a rescan found a newer version that dropped a stored setting, so
+    /// its item is null. With assertions off, `yet_to_start` and the developer tools spare
+    /// both flag reads, and the original erases the setting with the others.
+    #[test]
+    fn reset_editable_settings_erases_a_dropped_setting_without_assertions() {
+        if crate::services_assert::isolate_test_record(
+            "script_config::tests::reset_editable_settings_erases_a_dropped_setting_without_assertions",
+        ) {
+            return;
+        }
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
+            std::process::abort();
+        }
+        crate::services_assert::bind_test_table(not_reached, false);
+        let script = info(
+            6,
+            ScriptInfoKind::AI_INFO,
+            b"Dropped",
+            2,
+            vec![item(b"kept", 0, 10, 0, 0)],
+        );
+        let s = crate::services::Services {
+            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                ai_developer_tools: &true,
+                ..crate::settings_type::SettingAddresses::NULL
+            })),
+            ..crate::test_tables::SHARED
+        };
+        let mut config = ScriptConfig::new(ScriptInfoKind::AI_INFO);
+        config.info = script;
+        config.set_setting(b"kept", 5);
+        config.settings.edit(|settings| {
+            settings.insert(
+                0,
+                SettingValue {
+                    name: NativeVec::from_vec(b"gone".to_vec()),
+                    value: 5,
+                },
+            );
+        });
+        config.reset_editable_settings(&s, true);
+        assert!(config.settings.is_empty());
         free_info(script);
     }
 
