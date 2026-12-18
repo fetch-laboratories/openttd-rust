@@ -444,7 +444,7 @@
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn info_version | expect unsafe_code",
     "operation": "script_config::info_version",
     "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
-    "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
+    "reason": "The body reads the version field of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
   },
