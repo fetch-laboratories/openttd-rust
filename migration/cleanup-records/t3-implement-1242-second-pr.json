@@ -266,9 +266,9 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/session-console.cpp": 15
+      "tools/simulation/session-console.cpp": 16
     },
-    "reason": "#1242 PR 2: the session probe loads the rejected old saves as old games, prints each load's error message, loads an absent old save on its own, loads the TTO save after setting the generation seed it would otherwise keep from the clock-seeded startup world, then prints its title and runs it for a day; only the probe reaches the state between a rejected load and the next load, or sets the seed before a load.",
+    "reason": "#1242 PR 2: the session probe loads the rejected old saves as old games, prints each load's error message, loads an absent old save on its own, loads the TTO save after setting the generation seed it would otherwise keep from the clock-seeded startup world, then prints its title, unpauses it with the console command and runs it for a day; only the probe reaches the state between a rejected load and the next load, or sets the seed before a load.",
     "existing_alternatives": "A console script cannot: `load` only queues a mode switch and recovery enters the title game, which runs no start script.",
     "retiring_owner": "#1242's successors: the session lifecycle owner",
     "retirement_condition": "Retires with session-console.cpp when the session lifecycle and the load error path are ported."
