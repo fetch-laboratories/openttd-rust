@@ -952,53 +952,6 @@ pub unsafe extern "C" fn openttd_test_ship_find_water_region_path(
     path.len()
 }
 
-/// The ship node list's open-node heap (`CBinaryHeapT` over `CYapfShipNode`
-/// estimates) for tie and removal order, which no saved state records.
-/// Commands use bits 31..30: include, remove, update; low bits are node indices.
-/// The native test runs the same commands through the original `CBinaryHeapT`.
-/// # Safety
-/// `costs[nodes]`, `commands[count]` and `values[count]` are readable, `out[count]`
-/// writable; node indices and heap membership obey `Include`/`Remove` preconditions.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the native test's static_cast<uint32_t>(heap.Begin() - nodes.data())"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ship_heap_probe(
-    costs: *const i32,
-    nodes: usize,
-    commands: *const u32,
-    values: *const i32,
-    count: usize,
-    out: *mut u32,
-) {
-    let mut items: Vec<crate::yapf_node::Node<u32>> = (0..nodes)
-        .map(|index| {
-            let mut node = crate::yapf_node::Node::set(None, 0);
-            node.estimate = unsafe { costs.add(index).read() };
-            node
-        })
-        .collect();
-    let mut heap = crate::binaryheap::BinaryHeap::new(2048);
-    for step in 0..count {
-        let command = unsafe { commands.add(step).read() };
-        let index = (command & 0x3fff_ffff) as usize;
-        match command >> 30 {
-            0 => heap.include(index, |a, b| items[a].estimate < items[b].estimate),
-            1 => heap.remove(index, |a, b| items[a].estimate < items[b].estimate),
-            _ => {
-                heap.remove(index, |a, b| items[a].estimate < items[b].estimate);
-                items[index].estimate = unsafe { values.add(step).read() };
-                heap.include(index, |a, b| items[a].estimate < items[b].estimate);
-            }
-        }
-        unsafe {
-            out.add(step)
-                .write(heap.first().map_or(u32::MAX, |i| i as u32));
-        }
-    }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDShipYapfProbe" ["probe"] => ShipYapfProbe {

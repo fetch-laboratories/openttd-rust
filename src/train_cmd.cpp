@@ -12,7 +12,7 @@
 #include "articulated_vehicles.h"
 #include "command_func.h"
 #include "error_func.h"
-#include "pathfinder/yapf/yapf.hpp"
+#include "pathfinder/yapf/yapf.h"
 #include "news_func.h"
 #include "company_func.h"
 #include "newgrf_sound.h"

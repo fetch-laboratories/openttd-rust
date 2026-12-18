@@ -60,7 +60,7 @@ file(STRINGS "${CMAKE_SOURCE_DIR}/migration/baseline.json" baseline_line REGEX "
 string(REGEX REPLACE ".*\"commit\": \"([0-9a-f]+)\".*" "\\1" baseline_commit "${baseline_line}")
 find_package(Git REQUIRED)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reference")
-foreach(header table/roadveh_movement.h pathfinder/yapf/yapf_node_road.hpp)
+foreach(header table/roadveh_movement.h)
     get_filename_component(name "${header}" NAME)
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" show "${baseline_commit}:src/${header}"
@@ -74,5 +74,4 @@ foreach(header table/roadveh_movement.h pathfinder/yapf/yapf_node_road.hpp)
 endforeach()
 target_include_directories(openttd_test PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/reference"
-    "${CMAKE_SOURCE_DIR}/src/pathfinder/yapf"
 )

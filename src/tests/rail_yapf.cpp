@@ -10,95 +10,45 @@
 #include "../3rdparty/catch2/catch.hpp"
 #include "rail_yapf_protocol.hpp"
 #include "../train.h"
-#include "../pathfinder/yapf/yapf_base.hpp"
-#include "../pathfinder/yapf/yapf_node.hpp"
-#include "../pathfinder/yapf/nodelist.hpp"
-namespace RailYapfReference {
-struct Key {
-	uint32_t tile;
-	uint8_t td;
-	int CalcHash() const { return (this->tile << 4) | this->td; }
-	bool operator==(const Key &other) const { return this->tile == other.tile && this->td == other.td; }
-};
-struct Node : CYapfNodeT<Key, Node> {
-	void Set(uint32_t tile, uint8_t td, Node *parent)
-	{
-		this->key = {tile, td}; this->hash_next = nullptr; this->parent = parent;
-		this->cost = this->estimate = 0;
-	}
-};
-struct Follower {};
-class Search;
-struct Types {
-	using Tpf = Search;
-	using TrackFollower = Follower;
-	using NodeList = ::NodeList<Node, 6, 6>;
-	using VehicleType = Train;
-};
-class Search : public CYapfBaseT<Types> {
-public:
-	uint32_t goal, curve;
-	Search(uint32_t limit, uint32_t goal, uint32_t curve = 29) : goal(goal), curve(curve)
-	{
-		this->max_search_nodes = limit;
-		Node &node = this->CreateNewNode(); node.Set(RailYapfProbe::start, 0, nullptr); this->AddStartupNode(node);
-	}
-	bool PfNodeCacheFetch(Node &) { return false; }
-	void PfFollowNode(Node &parent)
-	{
-		const auto ft = RailYapfProbe::Follow(parent.key.tile, parent.key.td);
-		for (Trackdir td : SetTrackdirBitIterator(ft.new_td_bits)) {
-			Node &node = this->CreateNewNode(); node.Set(ft.new_tile.base(), td, &parent); this->AddNewNode(node, Follower{});
-		}
-	}
-	bool PfCalcCost(Node &node, const Follower *)
-	{
-		const uint8_t td = node.key.td;
-		node.cost = node.parent->cost + (td == 0 ? 100 : 71);
-		if (td != NextTrackdir(static_cast<Trackdir>(node.parent->key.td)) && (TrackdirCrossesTrackdirs(static_cast<Trackdir>(node.parent->key.td)) & TrackdirToTrackdirBits(static_cast<Trackdir>(td))) == TRACKDIR_BIT_NONE) node.cost += this->curve;
-		if (td == 0 && RailYapfProbe::hill && node.key.tile == RailYapfProbe::start - 2) node.cost += 50;
-		RailYapfProbe::Follow(node.key.tile, td);
-		return true;
-	}
-	bool PfCalcEstimate(Node &node) { const uint32_t target = RailYapfProbe::start - this->goal;
-		const auto exit = TrackdirToExitdir(static_cast<Trackdir>(node.key.td));
-		constexpr int ox[] = {-1, 0, 1, 0}, oy[] = {0, 1, 0, -1};
-		const int dx = abs(2 * int(node.key.tile % 128) + ox[exit] - 2 * int(target % 128));
-		const int dy = abs(2 * int(node.key.tile / 128) + oy[exit] - 2 * int(target / 128));
-		node.estimate = node.cost + (node.key.tile == target ? 0 : std::min(dx, dy) * 71 + (abs(dx - dy) - 1) * 50); return true; }
-	bool PfDetectDestination(Node &node) { return node.key.tile == RailYapfProbe::start - this->goal; }
-	char TransportTypeChar() const { return 'r'; }
-	uint32_t Calcs() const { return this->stats_cost_calcs; }
-	uint8_t Direction()
-	{
-		Node *node = this->GetBestNode(), *next = nullptr;
-		while (node != nullptr && node->parent != nullptr) { next = node; node = node->parent; }
-		return next == nullptr ? UINT8_MAX : next->key.td;
-	}
-};
-}
 TEST_CASE("Rail YAPF finite limit and heap ordering against unchanged reference")
 {
 	/* Loaded games clamp max_search_nodes to 500; the rail corpus closes at most
 	 * ten nodes. Forced choices isolate one-tile segments and equal priorities.
-	 * This compares the common C++ base/heap, not full C++ rail cost semantics,
-	 * physical tracks, train callbacks or reservation in a reachable world. */
-	for (uint32_t goal : {2, 5, 9}) for (uint32_t limit : {0, 1, 2, 7}) {
-		RailYapfProbe::goal = goal;
-		const auto result = RailYapfProbe::Run(limit);
-		const auto trace = RailYapfProbe::follows;
+	 * This compares the common base/heap, not full C++ rail cost semantics,
+	 * physical tracks, train callbacks or reservation in a reachable world.
+	 * Each row is what the unchanged CYapfBaseT gave over this fixture's
+	 * follower, the same costs and estimates, at merge 227 (a503eead70):
+	 * goal, limit, found, the first trackdir (UINT8_MAX for none), num_steps,
+	 * OpenCount, ClosedCount, stats_cost_calcs and the best node's cost when found. */
+	struct Row { uint32_t goal, limit; uint8_t found, td; int32_t num_steps, open, closed, cost_calcs, cost; };
+	static constexpr Row rows[] = {
+		{2, 0, 1, 0, 5, 9, 4, 12, 200},
+		{2, 1, 0, 0, 2, 6, 1, 6, 0},
+		{2, 2, 0, 0, 3, 8, 2, 9, 0},
+		{2, 7, 1, 0, 5, 9, 4, 12, 200},
+		{5, 0, 1, 0, 14, 27, 13, 39, 500},
+		{5, 1, 0, 0, 2, 6, 1, 6, 0},
+		{5, 2, 0, 0, 3, 8, 2, 9, 0},
+		{5, 7, 0, 0, 8, 18, 7, 24, 0},
+		{9, 0, 1, 0, 26, 51, 25, 75, 900},
+		{9, 1, 0, 0, 2, 6, 1, 6, 0},
+		{9, 2, 0, 0, 3, 8, 2, 9, 0},
+		{9, 7, 0, 0, 8, 18, 7, 24, 0},
+	};
+	for (const Row &row : rows) {
+		CAPTURE(row.goal, row.limit);
+		RailYapfProbe::goal = row.goal;
+		const auto result = RailYapfProbe::Run(row.limit);
 		RailYapfProbe::follows.clear();
-		RailYapfReference::Search reference{limit, goal};
-		const bool found = reference.FindPath(nullptr);
-		CHECK(result.found == static_cast<uint8_t>(found));
-		CHECK(result.td == reference.Direction());
+		CHECK(result.found == row.found);
+		CHECK(result.td == row.td);
 
-		CHECK(result.num_steps == reference.num_steps);
-		CHECK(result.open == reference.nodes.OpenCount());
-		CHECK(result.closed == reference.nodes.ClosedCount());
-		CHECK(static_cast<uint32_t>(result.cost_calcs) == reference.Calcs());
-		CHECK(result.limits == static_cast<uint32_t>(!found && limit != 0));
-		if (found) CHECK(result.cost == reference.GetBestNode()->cost);
+		CHECK(result.num_steps == row.num_steps);
+		CHECK(result.open == row.open);
+		CHECK(result.closed == row.closed);
+		CHECK(result.cost_calcs == row.cost_calcs);
+		CHECK(result.limits == static_cast<uint32_t>(row.found == 0 && row.limit != 0));
+		if (row.found != 0) CHECK(result.cost == row.cost);
 	}
 }
 TEST_CASE("Rail YAPF live global cache invalidation after tile mutation")
@@ -116,9 +66,6 @@ TEST_CASE("Rail YAPF live global cache invalidation after tile mutation")
 	CHECK(RailYapfProbe::Run(0, 100, true).found == 1);
 	CHECK(RailYapfProbe::stats.flushes == 1);
 	CHECK(RailYapfProbe::stats.cost_calcs > 0);
-	RailYapfReference::Search reference{0, 3, 100};
-	CHECK(reference.FindPath(nullptr));
-	CHECK(RailYapfProbe::stats.cost == reference.GetBestNode()->cost);
 	CHECK(RailYapfProbe::stats.cost == 350);
 	RailYapfProbe::hill = false;
 	openttd_rust_rail_invalidate(INVALID_TILE.base(), INVALID_TRACK);
