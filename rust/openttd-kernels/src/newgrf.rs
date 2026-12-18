@@ -1398,13 +1398,7 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
     // SAFETY: Every index below `grf_files_size()` is a live file, and the loader adds or
     // removes none while this runs.
     let file = |index: usize| unsafe { GRFFileRef::of(shared, grf_file_at(index)) };
-    // `int num_grfs = (uint)_grf_files.size();`
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "`int num_grfs = (uint)_grf_files.size()` (newgrf.cpp FinalisePriceBaseMultipliers)"
-    )]
-    let num_grfs = grf_files_size() as u32 as i32;
+    let num_grfs = num_grfs();
     let at = |i: i32| file(i.cast_unsigned() as usize);
 
     // Evaluate grf overrides
@@ -1511,6 +1505,15 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
     for i in 0..grf_files_size() {
         decide_price_scope(file(i));
     }
+}
+
+/// `FinalisePriceBaseMultipliers`' `int num_grfs = (uint)_grf_files.size()`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`int num_grfs = (uint)_grf_files.size()` (newgrf.cpp FinalisePriceBaseMultipliers)"
+)]
+fn num_grfs() -> i32 {
+    (grf_files_size() as u32).cast_signed()
 }
 
 /// `PR_BEGIN` to `PR_END`, in order.
