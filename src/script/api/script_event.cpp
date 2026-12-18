@@ -22,8 +22,3 @@
 	return openttd_rust_script_event_pop(&ScriptObject::GetStorage());
 }
 
-/* static */ void ScriptEventController::InsertEvent(ScriptEvent *event)
-{
-	openttd_rust_script_event_push(&ScriptObject::GetStorage(), ScriptObjectRef(event).release());
-}
-

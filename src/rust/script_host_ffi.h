@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "call_ffi.h"
+#include "rust_vector.h"
 #include "abi-record-script.h"
 struct OpenTTDCommandCost;
 struct OpenTTDScriptHostServices;
@@ -43,6 +44,10 @@ const OpenTTDScriptHostServices &GetRustScriptHostServices() noexcept;
  * caller's frame between these steps; no Rust borrow spans one. Predicates return 0 or 1. */
 extern "C" {
 OpenTTDScriptContext *OPENTTD_RUST_CALL openttd_rust_script_context();
+void OPENTTD_RUST_CALL openttd_rust_script_error_register_map(uint32_t internal_string_id, uint32_t ai_error_msg);
+void OPENTTD_RUST_CALL openttd_rust_script_error_register_map_string(uint32_t ai_error_msg, OpenTTDByteSpan message);
+OpenTTDByteSpan OPENTTD_RUST_CALL openttd_rust_script_error_last_string();
+void OPENTTD_RUST_CALL openttd_rust_script_log(int32_t level, const uint8_t *message, size_t size);
 OpenTTDScriptHost *OPENTTD_RUST_CALL openttd_rust_script_host_new(ScriptInstance *);
 void OPENTTD_RUST_CALL openttd_rust_script_host_free(OpenTTDScriptHost *);
 OpenTTDScriptStep OPENTTD_RUST_CALL openttd_rust_script_loop(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
@@ -56,7 +61,6 @@ void OPENTTD_RUST_CALL openttd_rust_script_set_result(const uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_script_command_prep(const OpenTTDScriptHostServices *, OpenTTDScriptPrep *);
 void OPENTTD_RUST_CALL openttd_rust_script_command_result(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, bool, bool, OpenTTDScriptProcessed *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_command_done(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, const OpenTTDScriptCommandCallback *);
-void OPENTTD_RUST_CALL openttd_rust_script_event_push(OpenTTDScriptHost *, ScriptEvent *);
 ScriptEvent *OPENTTD_RUST_CALL openttd_rust_script_event_pop(OpenTTDScriptHost *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_event_waiting(OpenTTDScriptHost *);
 }

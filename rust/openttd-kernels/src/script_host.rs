@@ -92,6 +92,10 @@ crate::abi::shared_records! {
         pub callback_value: *mut i32,
         /// Element count of `callback_value`.
         pub callback_value_size: usize,
+        /// Log data storage: the instance's log lines, oldest first.
+        pub log_data: *mut crate::script_log::LogLine,
+        /// Line count of `log_data`.
+        pub log_data_size: usize,
         /// Costs the script is tracking (`OverflowSafeInt64`).
         pub costs: i64,
         /// Cost of the last command.
@@ -175,15 +179,12 @@ crate::abi::shared_records! {
 pub struct Services {
     /// Shared command, company and result services.
     pub command: &'static CommandServices,
-    /// `ScriptError::StringToError`.
-    pub string_to_error: extern "C" fn(StringID) -> ScriptErrorType,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptHostServices" ["script"] => Services {
         command,
-        string_to_error,
     };
 }
 
@@ -201,6 +202,8 @@ struct Owner {
     callback_value: Vec<i32>,
     /// Event queue for this script.
     event_queue: VecDeque<*mut ScriptEvent>,
+    /// Log data storage, published as `host.log_data`.
+    log_data: Vec<crate::script_log::LogLine>,
 }
 
 impl Owner {
@@ -217,6 +220,8 @@ impl Owner {
                 last_cmd_ret_size: 0,
                 callback_value: std::ptr::null_mut(),
                 callback_value_size: 0,
+                log_data: std::ptr::null_mut(),
+                log_data_size: 0,
                 costs: 0,
                 last_cost: 0,
                 suspend: 0,
@@ -242,6 +247,7 @@ impl Owner {
             last_cmd_ret: Vec::new(),
             callback_value: Vec::new(),
             event_queue: VecDeque::new(),
+            log_data: Vec::new(),
         })
     }
 }
@@ -297,6 +303,27 @@ unsafe fn get_storage_owner<'a>() -> &'a mut Owner {
 pub(crate) fn set_last_error(last_error: ScriptErrorType) {
     // SAFETY: the module's active-instance contract.
     unsafe { (*get_storage()).last_error = last_error };
+}
+
+/// `ScriptObject::GetLogData` of the active instance, edited by `edit`, then published:
+/// the root company and what `edit` returned. The borrow ends before the return.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
+pub(crate) fn with_log_data<R>(
+    edit: impl FnOnce(&mut Vec<crate::script_log::LogLine>) -> R,
+) -> (CompanyID, R) {
+    // SAFETY: the module's active-instance contract; the borrow ends with this entry.
+    let o = unsafe { get_storage_owner() };
+    let result = edit(&mut o.log_data);
+    o.host.log_data = o.log_data.as_mut_ptr();
+    o.host.log_data_size = o.log_data.len();
+    (o.host.root_company, result)
+}
+
+/// `ScriptObject::GetLastError`: get the latest stored result of a command.
+#[allow(unsafe_code, reason = "the active instance's host")]
+pub(crate) fn get_last_error() -> ScriptErrorType {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).last_error }
 }
 
 /// `ScriptObject::SetLastCost`: set the cost of the last command.
@@ -609,9 +636,9 @@ fn do_command_process_result(
 
     /* We failed; set the error and bail out */
     if !(c.success)(res) {
-        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
-            res,
-        ))));
+        set_last_error(crate::script_error::string_to_error(StringID::from_base(
+            (c.error_message)(res),
+        )));
         return done(Outcome::FAILED, 0);
     }
 
@@ -679,9 +706,9 @@ fn do_command_callback(
         increase_do_command_costs((c.money)(result));
         set_last_cost((c.money)(result));
     } else {
-        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
-            result,
-        ))));
+        set_last_error(crate::script_error::string_to_error(StringID::from_base(
+            (c.error_message)(result),
+        )));
     }
 
     // SAFETY: the module's active-instance contract; the borrow ends at the statement.

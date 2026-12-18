@@ -24,6 +24,7 @@
 #include "fontcache.h"
 #include "language.h"
 
+#include "ai/ai.hpp"
 #include "ai/ai_info.hpp"
 #include "game/game.hpp"
 #include "game/game_info.hpp"
@@ -313,11 +314,12 @@ void SurveyCompanies(nlohmann::json &survey)
 {
 	for (const Company *c : Company::Iterate()) {
 		auto &company = survey[fmt::format("{}", c->index.base())];
-		if (c->ai_info == nullptr) {
+		const AIInfo *info = AI::GetInfo(c->index);
+		if (info == nullptr) {
 			company["type"] = "human";
 		} else {
 			company["type"] = "ai";
-			company["script"] = fmt::format("{}.{}", c->ai_info->GetName(), c->ai_info->GetVersion());
+			company["script"] = fmt::format("{}.{}", info->GetName(), info->GetVersion());
 		}
 
 		for (VehicleType type = VEH_BEGIN; type < VEH_COMPANY_END; type++) {

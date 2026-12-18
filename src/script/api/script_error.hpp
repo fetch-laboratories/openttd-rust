@@ -200,14 +200,6 @@ public:
 	static std::optional<std::string> GetLastErrorString();
 
 	/**
-	 * Get the error based on the OpenTTD StringID.
-	 * @api -all
-	 * @param internal_string_id The string to convert.
-	 * @return The script equivalent error message.
-	 */
-	static ScriptErrorType StringToError(StringID internal_string_id);
-
-	/**
 	 * Map an internal OpenTTD error message to its script equivalent.
 	 * @api -all
 	 * @param internal_string_id The OpenTTD StringID used for an error.
@@ -222,13 +214,6 @@ public:
 	 * @param message The string representation of this error message, used for debug purposes.
 	 */
 	static void RegisterErrorMapString(ScriptErrorType ai_error_msg, std::string_view message);
-
-private:
-	using ScriptErrorMap = std::map<StringID, ScriptErrorType>; ///< The type for mapping between error (internal OpenTTD) StringID to the script error type.
-	using ScriptErrorMapString = std::map<ScriptErrorType, std::string_view>; ///< The type for mapping between error type and textual representation.
-
-	static ScriptErrorMap error_map;              ///< The mapping between error (internal OpenTTD) StringID to the script error type.
-	static ScriptErrorMapString error_map_string; ///< The mapping between error type and textual representation.
 };
 
 #endif /* SCRIPT_ERROR_HPP */

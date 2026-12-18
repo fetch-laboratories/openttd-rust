@@ -15,6 +15,7 @@
 
 /**
  * Main AI class. Contains all functions needed to start, stop, save and load AIs.
+ * The AI core is Rust's (`ai.rs`); these are its facades for the C++ callers.
  */
 class AI {
 public:
@@ -29,23 +30,6 @@ public:
 	 * @param company At which slot the AI company should start.
 	 */
 	static void StartNew(CompanyID company);
-
-	/**
-	 * Called every game-tick to let AIs do something.
-	 */
-	static void GameLoop();
-
-	/**
-	 * Get the current AI tick.
-	 */
-	static uint GetTick();
-
-	/**
-	 * Stop a company to be controlled by an AI.
-	 * @param company The company from which the AI needs to detach.
-	 * @pre Company::IsValidAiID(company)
-	 */
-	static void Stop(CompanyID company);
 
 	/**
 	 * Suspend the AI and then pause execution of the script. The script
@@ -74,11 +58,6 @@ public:
 	static bool IsPaused(CompanyID company);
 
 	/**
-	 * Kill any and all AIs we manage.
-	 */
-	static void KillAll();
-
-	/**
 	 * Initialize the AI system.
 	 */
 	static void Initialize();
@@ -90,25 +69,28 @@ public:
 	static void Uninitialize(bool keepConfig);
 
 	/**
-	 * Reset all AIConfigs, and make them reload their AIInfo.
-	 * If the AIInfo could no longer be found, an error is reported to the user.
-	 */
-	static void ResetConfig();
-
-	/**
 	 * Queue a new event for an AI.
 	 */
 	static void NewEvent(CompanyID company, ScriptEvent *event);
 
 	/**
-	 * Broadcast a new event to all active AIs.
-	 */
-	static void BroadcastNewEvent(ScriptEvent *event, CompanyID skip_company = CompanyID::Invalid());
-
-	/**
 	 * Save data from an AI to a savegame.
 	 */
 	static void Save(CompanyID company);
+
+	/**
+	 * The instance of a company's running AI: `Company::ai_instance` of the original.
+	 * @param company The company.
+	 * @return The instance, or nullptr.
+	 */
+	static class AIInstance *GetInstance(CompanyID company);
+
+	/**
+	 * The info of a company's running AI: `Company::ai_info` of the original.
+	 * @param company The company.
+	 * @return The info, or nullptr.
+	 */
+	static class AIInfo *GetInfo(CompanyID company);
 
 	/** Wrapper function for AIScanner::GetAIConsoleList */
 	static void GetConsoleList(std::string &output, bool newest_only);
@@ -135,10 +117,6 @@ public:
 	/** Wrapper function for AIScanner::HasAI */
 	static bool HasAI(const ContentInfo &ci, bool md5sum);
 	static bool HasAILibrary(const ContentInfo &ci, bool md5sum);
-private:
-	static uint frame_counter; ///< Tick counter for the AI code
-	static std::unique_ptr<AIScannerInfo> scanner_info; ///< ScriptScanner instance that is used to find AIs
-	static std::unique_ptr<AIScannerLibrary> scanner_library; ///< ScriptScanner instance that is used to find AI Libraries
 };
 
 #endif /* AI_HPP */

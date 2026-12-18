@@ -364,9 +364,20 @@ pub(crate) mod tests {
     extern "C" fn game_new(_: *mut ScriptUnwind) -> *mut Host {
         new_host("game_new")
     }
+    thread_local! {
+        /// Called at each `instance_delete`, before the host goes.
+        static ON_DELETE: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
+    }
+    /// Call `observe` at each `instance_delete`, to read state at its observation point.
+    pub(crate) fn on_delete(observe: Option<fn()>) {
+        ON_DELETE.set(observe);
+    }
     #[allow(unsafe_code, reason = "frees the host `new_host` allocated")]
     extern "C" fn instance_delete(host: *mut Host) {
         record("instance_delete", host);
+        if let Some(observe) = ON_DELETE.get() {
+            observe();
+        }
         // SAFETY: `new_host` allocated it and nothing else frees it.
         unsafe { crate::script_host::openttd_rust_script_host_free(host) };
     }

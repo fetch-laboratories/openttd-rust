@@ -35,9 +35,18 @@
 #include "../misc/endian_buffer.hpp"
 #include "../rust/command_cost_services.h"
 #include "../rust/command_services_ffi.h"
+#include "../rust/company_adapter.h"
 #include "../rust/script_host_table.h"
+#include "../rust/script_instance_table.h"
+#include "../rust/world_generation_ffi.h"
+#include "../ai/ai_info.hpp"
+#include "../ai/ai_instance.hpp"
+#include "../game/game_info.hpp"
+#include "../game/game_instance.hpp"
+#include "script_scanner.hpp"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDScriptHostServices.hpp"
+#include "abi-visit-OpenTTDScriptInstanceServices.hpp"
 
 #include "../safeguards.h"
 
@@ -45,15 +54,88 @@ const OpenTTDScriptHostServices &GetRustScriptHostServices() noexcept
 {
 	static const OpenTTDScriptHostServices services{
 		.command = &GetRustCommandServices(),
-		.string_to_error = [](uint32_t message) noexcept { return ScriptError::StringToError(StringID{message}); },
 	};
 	return services;
 }
 
 /* script_error.rs mirrors these error values. */
-static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_PRECONDITION_FAILED == 2 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4);
+static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_UNKNOWN == 1 && ScriptError::ERR_PRECONDITION_FAILED == 2 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4 && ScriptError::ERR_NEWGRF_SUPPLIED_ERROR == 5);
 
-bool CheckAbi_script_instance() { return AbiServicesComplete(GetRustScriptHostServices()); }
+/**
+ * Run a VM frame for a Rust core: what it raises goes to the core's caller's exception slot.
+ * @param unwind The caller's exception slot.
+ * @param frame The frame.
+ * @return Whether it returned without raising.
+ */
+template <typename F>
+static bool RustScriptLeaf(ScriptUnwind *unwind, F &&frame) noexcept
+{
+	try {
+		frame();
+	} catch (...) {
+		*reinterpret_cast<std::exception_ptr *>(unwind) = std::current_exception();
+		return false;
+	}
+	return true;
+}
+
+/**
+ * `std::make_unique<T>()` of an instance for a Rust core: the new instance's host, which the
+ * core's slot owns until its `instance_delete`, or nullptr when the construction raised.
+ * @param unwind The caller's exception slot.
+ * @return The host.
+ */
+template <typename T>
+static OpenTTDScriptHost *RustNewInstance(ScriptUnwind *unwind) noexcept
+{
+	OpenTTDScriptHost *host = nullptr;
+	RustScriptLeaf(unwind, [&] { host = &(new T())->GetStorage(); });
+	return host;
+}
+
+/** The VM statements of the instance's bodies that Rust owns. */
+struct RustScriptInstanceFrames {
+	/**
+	 * `ScriptInstance::CollectGarbage`'s collection, after Rust's test of the host.
+	 * @param instance The instance.
+	 */
+	static void CollectGarbage(ScriptInstance &instance)
+	{
+		ScriptObject::ActiveInstance active(instance);
+		instance.engine->CollectGarbage();
+	}
+
+	/**
+	 * Suspend script: the first statement of `ScriptInstance::Pause`.
+	 * @param instance The instance.
+	 */
+	static void DecreaseOps(ScriptInstance &instance)
+	{
+		Squirrel::DecreaseOps(instance.engine->GetVM(), _settings_game.script.script_max_opcode_till_suspend);
+	}
+};
+
+/* Each frame is the original's own statement over the VM or the script save stream, which no Rust port has. */
+static const OpenTTDScriptInstanceServices _rust_script_instance_services{
+	.companies = []() noexcept { return &GetRustCompanyServices(); },
+	.scanner = []() noexcept { return &GetRustScriptScannerServices(); },
+	.world = []() noexcept { return &GetRustWorldServices(); },
+
+	.ai_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(host->instance)->Initialize(static_cast<AIInfo *>(info->shell)); }); },
+	.ai_new = RustNewInstance<AIInstance>,
+	.collect_garbage = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { RustScriptInstanceFrames::CollectGarbage(*host->instance); }); },
+	.decrease_ops = [](OpenTTDScriptHost *host) noexcept { RustScriptInstanceFrames::DecreaseOps(*host->instance); },
+	.game_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(host->instance)->Initialize(static_cast<GameInfo *>(info->shell)); }); },
+	.game_loop = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->GameLoop(); }); },
+	.game_new = RustNewInstance<GameInstance>,
+	.instance_delete = [](OpenTTDScriptHost *host) noexcept { delete host->instance; },
+	.load_on_stack = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->LoadOnStack(reinterpret_cast<ScriptInstance::ScriptData *>(data)); }); },
+	.save = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->Save(); }); },
+	.save_empty = [](ScriptUnwind *unwind) noexcept { return RustScriptLeaf(unwind, [] { ScriptInstance::SaveEmpty(); }); },
+};
+[[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);
+
+bool CheckAbi_script_instance() { return AbiServicesComplete(GetRustScriptHostServices()) && AbiServicesComplete(_rust_script_instance_services); }
 
 /**
  * Callback called by squirrel when a script uses "print" and for error messages.
@@ -294,14 +376,6 @@ void ScriptInstance::GameLoop()
 	}
 }
 
-void ScriptInstance::CollectGarbage()
-{
-	if (this->host->is_started && !this->IsDead()) {
-		ScriptObject::ActiveInstance active(*this);
-		this->engine->CollectGarbage();
-	}
-}
-
 /* static */ void ScriptInstance::DoCommandReturn(ScriptInstance &instance)
 {
 	instance.engine->InsertResult(ScriptObject::GetLastCommandRes());
@@ -354,11 +428,9 @@ OpenTTDScriptHost &ScriptInstance::GetStorage()
 	return *this->host;
 }
 
-ScriptLogTypes::LogData &ScriptInstance::GetLogData()
+ScriptLogTypes::LogData ScriptInstance::GetLogData()
 {
-	ScriptObject::ActiveInstance active(*this);
-
-	return ScriptObject::GetLogData();
+	return {this->host->log_data, this->host->log_data_size};
 }
 
 /*
@@ -609,11 +681,6 @@ void ScriptInstance::Pause()
 	this->host->is_paused = true;
 }
 
-void ScriptInstance::Unpause()
-{
-	this->host->is_paused = false;
-}
-
 bool ScriptInstance::IsPaused()
 {
 	return this->host->is_paused;
@@ -851,13 +918,6 @@ bool ScriptInstance::DoCommandCallback(const CommandCost &result, const CommandD
 	Debug(script, 6, "SetLastCommand company={:02d} cmd={} data={}", this->host->root_company, CMD_END, FormatArrayAsHex({}));
 
 	return true;
-}
-
-void ScriptInstance::InsertEvent(class ScriptEvent *event)
-{
-	ScriptObject::ActiveInstance active(*this);
-
-	ScriptEventController::InsertEvent(event);
 }
 
 size_t ScriptInstance::GetAllocatedMemory() const

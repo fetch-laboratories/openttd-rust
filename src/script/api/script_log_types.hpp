@@ -10,6 +10,9 @@
 #ifndef SCRIPT_LOG_TYPES_HPP
 #define SCRIPT_LOG_TYPES_HPP
 
+#include <span>
+#include "../../rust/script_host_ffi.h"
+
 namespace ScriptLogTypes {
 	/**
 	 * Log levels; The value is also feed to Debug() lvl.
@@ -25,22 +28,19 @@ namespace ScriptLogTypes {
 	};
 
 	/**
-	 * Internal representation of the log-data inside the script.
+	 * Internal representation of the log-data inside the script: a Rust record (`script_log.rs`).
 	 *  This has no use for you, as script writer.
 	 * @api -all
 	 */
-	struct LogLine {
-		std::string text; ///< The text
-		ScriptLogType type; ///< Text type
-		uint width; ///< The text width
-	};
+	using LogLine = OpenTTDScriptLogLine;
 
 	/**
-	 * Internal representation of the log-data inside the script.
+	 * Internal representation of the log-data inside the script: the lines the instance's host
+	 * publishes, valid until the script logs again.
 	 *  This has no use for you, as script writer.
 	 * @api -all
 	 */
-	using LogData = std::deque<LogLine>; ///< The log type
+	using LogData = std::span<LogLine>; ///< The log type
 };
 
 #endif /* SCRIPT_LOG_TYPES_HPP */

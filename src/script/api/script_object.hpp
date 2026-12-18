@@ -364,11 +364,6 @@ protected:
 	 */
 	static OpenTTDScriptHost &GetStorage() { assert(GetRustScriptContext().active != nullptr); return *GetRustScriptContext().active; }
 
-	/**
-	 * Get the reference to the log message storage.
-	 */
-	static ScriptLogTypes::LogData &GetLogData();
-
 private:
 	/* Helper functions for DoCommand. */
 	static std::tuple<bool, bool, bool, bool> DoCommandPrep();

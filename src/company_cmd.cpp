@@ -49,6 +49,7 @@
 #include "table/company_face.h"
 
 #include "rust/company_adapter.h"
+#include "rust/script_core_ffi.h"
 #include "rust/command_cost_services.h"
 #include "rust/company_identity_ffi.h"
 #include "rust/tile_owner_services.h"
@@ -88,8 +89,8 @@ Company::~Company()
 {
 	if (!CleaningPool()) CloseCompanyWindows(this->index);
 
-	/* Release the configuration of the company's running AI: after the window work, and before the AI instance is destroyed. */
-	openttd_rust_ai_config_release(this->index.base());
+	/* Release the company's running AI: its configuration, info and instance, in the order the members were destroyed. */
+	openttd_rust_ai_release(this->index.base());
 }
 
 /**
@@ -280,10 +281,9 @@ void ResetCompanyLivery(Company *c)
  */
 Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid())
 {
-	/* Rust returns before AI::StartNew, whose script memory policy can throw. */
-	OpenTTDCompanyStartup frame{.is_ai = is_ai, .company = company.base(), .stage = 0, .index = UINT32_MAX, .created = nullptr};
-	while (openttd_rust_company_startup(&GetRustCompanyServices(), &frame)) AI::StartNew(CompanyID(frame.index));
-	return frame.created;
+	Company *c = nullptr;
+	RustScriptFrame([&](ScriptUnwind *unwind) { c = openttd_rust_company_startup(&GetRustCompanyServices(), unwind, is_ai, company.base()); });
+	return c;
 }
 
 /** Start a new competitor company if possible. */
@@ -367,14 +367,10 @@ void CompanyAdminRemove(CompanyID company_id, CompanyRemoveReason reason)
  */
 CommandCost CmdCompanyCtrl(DoCommandFlags flags, CompanyCtrlAction cca, CompanyID company_id, CompanyRemoveReason reason, ClientID client_id)
 {
-	OpenTTDCompanyControl frame{
-		.args = {.cca = static_cast<uint8_t>(cca), .company_id = company_id.base(), .reason = static_cast<uint8_t>(reason), .client_id = static_cast<uint32_t>(client_id)},
-		.flags = flags.base(), .stage = 0, .startup = {.is_ai = true, .company = CompanyID::Invalid().base(), .stage = 0, .index = UINT32_MAX, .created = nullptr},
-	};
+	const OpenTTDCmdCompanyCtrl args{.cca = static_cast<uint8_t>(cca), .company_id = company_id.base(), .reason = static_cast<uint8_t>(reason), .client_id = static_cast<uint32_t>(client_id)};
 	CommandCost result;
 	RustTileOwnerContext ownership;
-	/* Rust returns before AI::StartNew, whose script memory policy can throw. */
-	while (openttd_rust_company_control(&GetRustCompanyServices(), &ownership.view, RustCommandCost(&result), &frame)) AI::StartNew(CompanyID(frame.startup.index));
+	RustScriptFrame([&](ScriptUnwind *unwind) { openttd_rust_company_control(&GetRustCompanyServices(), &ownership.view, RustCommandCost(&result), unwind, flags.base(), &args); });
 	return result;
 }
 

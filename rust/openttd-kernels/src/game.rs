@@ -7,7 +7,7 @@
 
 //! Implementation of Game (`game/game_core.cpp`, `game/game.hpp`): the Game Script core.
 //!
-//! [`Core`] holds `Game`'s statics: the tick counter, the two scanners, and the running
+//! [`GameCore`] holds `Game`'s statics: the tick counter, the two scanners, and the running
 //! Game Script's instance host and info. It is one process-wide static that native code
 //! reads in place through `openttd_rust_game_core`.
 //!
@@ -37,7 +37,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 crate::abi::shared_records! {
     fn abi_record;
     /// `Game`'s statics.
-    "OpenTTDGameCore" ["script_core"] => pub struct Core {
+    "OpenTTDGameCore" ["script_core"] => pub struct GameCore {
         /// Tick counter for the Game code.
         pub frame_counter: u32,
         /// Scanner for Game scripts.
@@ -52,7 +52,7 @@ crate::abi::shared_records! {
 }
 
 /// The Game Script core; the module's contract.
-static CORE: GameState<Core> = GameState::new(Core {
+static CORE: GameState<GameCore> = GameState::new(GameCore {
     frame_counter: 0,
     scanner_info: std::ptr::null_mut(),
     scanner_library: std::ptr::null_mut(),
@@ -63,7 +63,7 @@ static CORE: GameState<Core> = GameState::new(Core {
 /// The Game Script core, which native code reads in place.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_core() -> *mut Core {
+pub extern "C" fn openttd_rust_game_core() -> *mut GameCore {
     CORE.get()
 }
 

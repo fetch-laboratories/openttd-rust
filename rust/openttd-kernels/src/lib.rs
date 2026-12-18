@@ -261,6 +261,7 @@ mod script_info;
 mod script_infrastructure;
 mod script_instance;
 mod script_list;
+mod script_log;
 mod script_map;
 mod script_marine;
 mod script_object;

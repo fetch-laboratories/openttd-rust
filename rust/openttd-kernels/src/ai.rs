@@ -7,7 +7,7 @@
 
 //! Implementation of AI (`ai/ai_core.cpp`, `ai/ai.hpp`): the AI core.
 //!
-//! [`Core`] holds `AI`'s statics and, for each company, the running AI that the original
+//! [`AiCore`] holds `AI`'s statics and, for each company, the running AI that the original
 //! keeps in `Company::ai_instance` and `Company::ai_info`: the host of the native instance
 //! and the info record. It is one process-wide static that native code reads in place
 //! through `openttd_rust_ai_core`. A slot is filled only while its company is live:
@@ -40,14 +40,14 @@ use crate::window_type::{WindowClass, WindowNumber};
 crate::abi::shared_records! {
     fn abi_record;
     /// One company's running AI: the original's `Company::ai_instance` and `Company::ai_info`.
-    "OpenTTDAICompany" ["script_core"] => pub struct Slot {
+    "OpenTTDAICompany" ["script_core"] => pub struct AiCompany {
         /// The host of the AI's instance, or null.
         pub instance: *mut Host,
         /// The AI's info, or null.
         pub info: *mut Info,
     }
     /// `AI`'s statics, and each company's running AI by company index.
-    "OpenTTDAICore" ["script_core"] => pub struct Core {
+    "OpenTTDAICore" ["script_core"] => pub struct AiCore {
         /// Tick counter for the AI code.
         pub frame_counter: u32,
         /// ScriptScanner instance that is used to find AIs.
@@ -55,11 +55,11 @@ crate::abi::shared_records! {
         /// ScriptScanner instance that is used to find AI Libraries.
         pub scanner_library: *mut ScriptScanner => class,
         /// Each company's running AI.
-        pub companies: [Slot; MAX_COMPANIES as usize] => "OpenTTDAICompany[MAX_COMPANIES]",
+        pub companies: [AiCompany; MAX_COMPANIES as usize] => "OpenTTDAICompany[MAX_COMPANIES]",
     }
 }
 
-impl Slot {
+impl AiCompany {
     /// An empty slot.
     const EMPTY: Self = Self {
         instance: std::ptr::null_mut(),
@@ -68,27 +68,27 @@ impl Slot {
 }
 
 /// The AI core; the module's contract.
-static CORE: GameState<Core> = GameState::new(Core {
+static CORE: GameState<AiCore> = GameState::new(AiCore {
     frame_counter: 0,
     scanner_info: std::ptr::null_mut(),
     scanner_library: std::ptr::null_mut(),
-    companies: [Slot::EMPTY; MAX_COMPANIES as usize],
+    companies: [AiCompany::EMPTY; MAX_COMPANIES as usize],
 });
 
 /// The AI core, which native code reads in place.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_core() -> *mut Core {
+pub extern "C" fn openttd_rust_ai_core() -> *mut AiCore {
     CORE.get()
 }
 
 /// The slot of `company`.
-fn slot(company: CompanyID) -> *mut Slot {
+fn slot(company: CompanyID) -> *mut AiCompany {
     // The index is below `MAX_COMPANIES` for every company the original names here.
     CORE.get()
         .cast::<u8>()
-        .wrapping_add(std::mem::offset_of!(Core, companies))
-        .cast::<Slot>()
+        .wrapping_add(std::mem::offset_of!(AiCore, companies))
+        .cast::<AiCompany>()
         .wrapping_add(usize::from(company.base()))
 }
 
@@ -643,4 +643,4 @@ pub extern "C" fn openttd_rust_ai_instance_release(company: CompanyID) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,1 +1,78 @@
-//! Tests of the Game Script core.
+//! Tests of the Game Script core against `game_core.cpp`: the client and missing-instance
+//! returns, the collection tick, the deity company around the frame, a raise, the save and
+//! the reset of the instance. The fixture is the AI core's.
+
+use super::*;
+use crate::ai::tests::{CURRENT, Fixture, NETWORKING, SERVER};
+use crate::script_instance::tests::{raise, take};
+
+/// Give the core a running instance's host.
+#[expect(unsafe_code, reason = "stores the host in the core")]
+fn running() -> *mut Host {
+    let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
+    // SAFETY: The module's contract, serialized by the fixture's lock.
+    unsafe {
+        (*CORE.get()).instance = host;
+        (*CORE.get()).frame_counter = 0;
+    }
+    host
+}
+
+/// The tick runs only for a running instance off a network client, as the deity company,
+/// and collects every 256 ticks after the restore; a raise returns before the collection.
+#[test]
+#[expect(unsafe_code, reason = "sets the host's fields and the core's counter")]
+fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
+    let _fixture = Fixture::new();
+    assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
+    assert!(take().is_empty(), "no instance");
+    let host = running();
+    // SAFETY: The test's live host.
+    unsafe { (*host).is_started = true };
+    NETWORKING.set(true);
+    assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
+    assert!(take().is_empty(), "a client");
+    SERVER.set(true);
+    for _ in 0..256 {
+        assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
+    }
+    let calls = take();
+    assert_eq!(calls.iter().filter(|&&c| c == "game_loop").count(), 256);
+    assert_eq!(calls.last(), Some(&"collect_garbage"));
+    assert_eq!(CURRENT.get(), 0x10);
+
+    // SAFETY: Serialized by the fixture.
+    unsafe { (*CORE.get()).frame_counter = 255 };
+    raise("game_loop");
+    assert_eq!(game_loop(std::ptr::null_mut()), Err(Raised));
+    assert_eq!(take(), ["game_loop"]);
+    assert_eq!(CURRENT.get(), 0x10, "the backup restores on the raise");
+    reset_instance();
+    assert_eq!(take(), ["instance_delete"]);
+    assert!(instance().is_null());
+}
+
+/// A client or a missing instance saves empty; a server saves the instance as the deity.
+#[test]
+fn save_and_pause_follow_the_instance() {
+    let _fixture = Fixture::new();
+    assert_eq!(save(std::ptr::null_mut()), Ok(()));
+    assert_eq!(take(), ["save_empty"]);
+    assert!(!is_paused());
+    pause();
+    assert!(take().is_empty(), "no instance to pause");
+    running();
+    NETWORKING.set(true);
+    assert_eq!(save(std::ptr::null_mut()), Ok(()));
+    assert_eq!(take(), ["save_empty"]);
+    NETWORKING.set(false);
+    assert_eq!(save(std::ptr::null_mut()), Ok(()));
+    assert_eq!(take(), ["save"]);
+    pause();
+    assert_eq!(take(), ["decrease_ops"]);
+    assert!(is_paused());
+    unpause();
+    assert!(!is_paused());
+    reset_instance();
+    take();
+}

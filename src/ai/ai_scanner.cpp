@@ -36,17 +36,13 @@ void AIScannerInfo::Initialize()
 
 void AIScannerInfo::SetDummyAI(std::unique_ptr<class AIInfo> &&info)
 {
-	openttd_rust_script_scanner_set_dummy_ai(this->registry.get(), GetRustScriptScannerServices(), info.release());
+	ScriptInfo *shell = info.release();
+	openttd_rust_script_scanner_set_dummy_ai(this->registry.get(), GetRustScriptScannerServices(), shell == nullptr ? nullptr : &shell->Record());
 }
 
 void AIScannerInfo::RegisterAPI(class Squirrel &engine)
 {
 	AIInfo::RegisterAPI(engine);
-}
-
-AIInfo *AIScannerInfo::SelectRandomAI() const
-{
-	return static_cast<AIInfo *>(openttd_rust_script_scanner_select_random_ai(this->registry.get()));
 }
 
 void AIScannerLibrary::Initialize()

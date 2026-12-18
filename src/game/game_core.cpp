@@ -5,222 +5,104 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file game_core.cpp Implementation of Game. */
+/** @file game_core.cpp Implementation of Game: the facades of the Rust Game Script core (`game.rs`). */
 
 #include "../stdafx.h"
-#include "../core/backup_type.hpp"
-#include "../company_base.h"
-#include "../company_func.h"
-#include "../network/network.h"
-#include "../window_func.h"
-#include "../framerate_type.h"
 #include "game.hpp"
 #include "game_scanner.hpp"
-#include "game_config.hpp"
 #include "game_instance.hpp"
 #include "game_info.hpp"
+#include "../script/api/script_object.hpp"
+#include "../rust/script_core_ffi.h"
 
 #include "../safeguards.h"
 
-/* static */ uint Game::frame_counter = 0;
-/* static */ GameInfo *Game::info = nullptr;
-/* static */ std::unique_ptr<GameInstance> Game::instance = nullptr;
-/* static */ std::unique_ptr<GameScannerInfo> Game::scanner_info = nullptr;
-/* static */ std::unique_ptr<GameScannerLibrary> Game::scanner_library = nullptr;
-
-/* static */ void Game::GameLoop()
-{
-	if (_networking && !_network_server) {
-		PerformanceMeasurer::SetInactive(PFE_GAMESCRIPT);
-		return;
-	}
-	if (Game::instance == nullptr) {
-		PerformanceMeasurer::SetInactive(PFE_GAMESCRIPT);
-		return;
-	}
-
-	PerformanceMeasurer framerate(PFE_GAMESCRIPT);
-
-	Game::frame_counter++;
-
-	Backup<CompanyID> cur_company(_current_company);
-	cur_company.Change(OWNER_DEITY);
-	Game::instance->GameLoop();
-	cur_company.Restore();
-
-	/* Occasionally collect garbage */
-	if ((Game::frame_counter & 255) == 0) {
-		Game::instance->CollectGarbage();
-	}
-}
-
 /* static */ void Game::Initialize()
 {
-	if (Game::instance != nullptr) Game::Uninitialize(true);
-
-	Game::frame_counter = 0;
-
-	if (Game::scanner_info == nullptr) {
-		TarScanner::DoScan(TarScanner::Mode::Game);
-		Game::scanner_info = std::make_unique<GameScannerInfo>();
-		Game::scanner_info->Initialize();
-		Game::scanner_library = std::make_unique<GameScannerLibrary>();
-		Game::scanner_library->Initialize();
-	}
+	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_initialize(unwind); });
 }
 
 /* static */ void Game::StartNew()
 {
-	if (Game::instance != nullptr) return;
-
-	/* Don't start GameScripts in intro */
-	if (_game_mode == GM_MENU) return;
-
-	/* Clients shouldn't start GameScripts */
-	if (_networking && !_network_server) return;
-
-	GameConfig *config = GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME);
-	GameInfo *info = config->GetInfo();
-	if (info == nullptr) return;
-
-	config->AnchorUnchangeableSettings();
-
-	Backup<CompanyID> cur_company(_current_company);
-	cur_company.Change(OWNER_DEITY);
-
-	Game::info = info;
-	Game::instance = std::make_unique<GameInstance>();
-	Game::instance->Initialize(info);
-	Game::instance->LoadOnStack(config->GetToLoadData());
-	config->SetToLoadData(nullptr);
-
-	cur_company.Restore();
-
-	InvalidateWindowClassesData(WC_SCRIPT_DEBUG, -1);
+	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_start_new(unwind); });
 }
 
 /* static */ void Game::Uninitialize(bool keepConfig)
 {
-	Backup<CompanyID> cur_company(_current_company);
-
-	Game::ResetInstance();
-
-	cur_company.Restore();
-
-	if (keepConfig) {
-		Rescan();
-	} else {
-		Game::scanner_info.reset();
-		Game::scanner_library.reset();
-
-		openttd_rust_game_config_reset_all();
-	}
+	RustScriptFrame([=](ScriptUnwind *unwind) { openttd_rust_game_uninitialize(unwind, keepConfig); });
 }
 
 /* static */ void Game::Pause()
 {
-	if (Game::instance != nullptr) Game::instance->Pause();
+	openttd_rust_game_pause();
 }
 
 /* static */ void Game::Unpause()
 {
-	if (Game::instance != nullptr) Game::instance->Unpause();
+	openttd_rust_game_unpause();
 }
 
 /* static */ bool Game::IsPaused()
 {
-	return Game::instance != nullptr? Game::instance->IsPaused() : false;
+	return openttd_rust_game_is_paused() != 0;
 }
 
 /* static */ void Game::NewEvent(ScriptEvent *event)
 {
 	ScriptObjectRef counter(event);
-
-	/* Clients should ignore events */
-	if (_networking && !_network_server) {
-		return;
-	}
-
-	/* Check if Game instance is alive */
-	if (Game::instance == nullptr) {
-		return;
-	}
-
-	/* Queue the event */
-	Backup<CompanyID> cur_company(_current_company, OWNER_DEITY);
-	Game::instance->InsertEvent(event);
-	cur_company.Restore();
+	openttd_rust_game_new_event(event);
 }
 
-/* static */ void Game::ResetConfig()
+/* static */ GameInfo *Game::GetInfo()
 {
-	/* Check for both newgame as current game if we can reload the GameInfo inside
-	 *  the GameConfig. If not, remove the Game from the list. */
-	ScriptInfo *found = nullptr;
-	ScriptConfigReset reset = openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_GAME, &found);
-	if (reset == ScriptConfigReset::Lost) {
-		if (Game::instance != nullptr) Game::ResetInstance();
-	} else if (reset == ScriptConfigReset::Found && Game::instance != nullptr) {
-		Game::info = static_cast<GameInfo *>(found);
-	}
-	openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_NEWGAME, nullptr);
+	OpenTTDScriptInfo *info = RustGameCore().info;
+	return info == nullptr ? nullptr : static_cast<GameInfo *>(info->shell);
 }
 
 /* static */ void Game::Rescan()
 {
-	TarScanner::DoScan(TarScanner::Mode::Game);
-
-	Game::scanner_info->RescanDir();
-	Game::scanner_library->RescanDir();
-	Game::ResetConfig();
-
-	InvalidateWindowData(WC_SCRIPT_LIST, 0, 1);
-	SetWindowClassesDirty(WC_SCRIPT_DEBUG);
-	InvalidateWindowClassesData(WC_SCRIPT_SETTINGS);
-	InvalidateWindowClassesData(WC_GAME_OPTIONS);
+	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_rescan(unwind); });
 }
-
 
 /* static */ void Game::Save()
 {
-	if (Game::instance != nullptr && (!_networking || _network_server)) {
-		Backup<CompanyID> cur_company(_current_company, OWNER_DEITY);
-		Game::instance->Save();
-		cur_company.Restore();
-	} else {
-		GameInstance::SaveEmpty();
-	}
+	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_save(unwind); });
 }
 
 /* static */ void Game::GetConsoleList(std::string &output, bool newest_only)
 {
-	Game::scanner_info->GetConsoleList(output, newest_only);
+	Game::GetScannerInfo()->GetConsoleList(output, newest_only);
 }
 
 /* static */ void Game::GetConsoleLibraryList(std::string &output)
 {
-	Game::scanner_library->GetConsoleList(output, true);
+	Game::GetScannerLibrary()->GetConsoleList(output, true);
 }
 
 /* static */ const ScriptInfoList *Game::GetInfoList()
 {
-	return Game::scanner_info->GetInfoList();
+	return Game::GetScannerInfo()->GetInfoList();
 }
 
 /* static */ const ScriptInfoList *Game::GetUniqueInfoList()
 {
-	return Game::scanner_info->GetUniqueInfoList();
+	return Game::GetScannerInfo()->GetUniqueInfoList();
 }
 
 /* static */ GameLibrary *Game::FindLibrary(const std::string &library, int version)
 {
-	return Game::scanner_library->FindLibrary(library, version);
+	return Game::GetScannerLibrary()->FindLibrary(library, version);
+}
+
+/* static */ GameInstance *Game::GetInstance()
+{
+	OpenTTDScriptHost *host = RustGameCore().instance;
+	return host == nullptr ? nullptr : static_cast<GameInstance *>(host->instance);
 }
 
 /* static */ void Game::ResetInstance()
 {
-	Game::instance.reset();
-	Game::info = nullptr;
+	openttd_rust_game_reset_instance();
 }
 
 /**
@@ -231,19 +113,19 @@
  */
 /* static */ bool Game::HasGame(const ContentInfo &ci, bool md5sum)
 {
-	return Game::scanner_info->HasScript(ci, md5sum);
+	return Game::GetScannerInfo()->HasScript(ci, md5sum);
 }
 
 /* static */ bool Game::HasGameLibrary(const ContentInfo &ci, bool md5sum)
 {
-	return Game::scanner_library->HasScript(ci, md5sum);
+	return Game::GetScannerLibrary()->HasScript(ci, md5sum);
 }
 
 /* static */ GameScannerInfo *Game::GetScannerInfo()
 {
-	return Game::scanner_info.get();
+	return static_cast<GameScannerInfo *>(RustGameCore().scanner_info);
 }
 /* static */ GameScannerLibrary *Game::GetScannerLibrary()
 {
-	return Game::scanner_library.get();
+	return static_cast<GameScannerLibrary *>(RustGameCore().scanner_library);
 }

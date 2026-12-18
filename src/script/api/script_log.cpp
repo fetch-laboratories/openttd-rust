@@ -10,9 +10,6 @@
 #include "../../stdafx.h"
 #include "script_log_types.hpp"
 #include "script_log.hpp"
-#include "../../debug.h"
-#include "../../window_func.h"
-#include "../../string_func.h"
 
 #include "../../safeguards.h"
 
@@ -33,29 +30,5 @@
 
 /* static */ void ScriptLog::Log(ScriptLogTypes::ScriptLogType level, const std::string &message)
 {
-	ScriptLogTypes::LogData &logdata = ScriptObject::GetLogData();
-
-	/* Limit the log to 400 lines. */
-	if (logdata.size() >= 400U) logdata.pop_front();
-
-	auto &line = logdata.emplace_back();
-	line.type = level;
-
-	/* Cut string after first \n */
-	line.text = message.substr(0, message.find_first_of('\n'));
-
-	char logc;
-
-	switch (level) {
-		case ScriptLogTypes::LOG_SQ_ERROR: logc = 'S'; break;
-		case ScriptLogTypes::LOG_ERROR:    logc = 'E'; break;
-		case ScriptLogTypes::LOG_SQ_INFO:  logc = 'P'; break;
-		case ScriptLogTypes::LOG_WARNING:  logc = 'W'; break;
-		case ScriptLogTypes::LOG_INFO:     logc = 'I'; break;
-		default:                           logc = '?'; break;
-	}
-
-	/* Also still print to debug window */
-	Debug(script, level, "[{}] [{}] {}", ScriptObject::GetRootCompany(), logc, line.text);
-	InvalidateWindowClassesData(WC_SCRIPT_DEBUG, ScriptObject::GetRootCompany());
+	openttd_rust_script_log(level, reinterpret_cast<const uint8_t *>(message.data()), message.size());
 }

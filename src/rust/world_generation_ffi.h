@@ -10,6 +10,7 @@
 #include "disaster_ffi.h"
 #include "clock_ffi.h"
 struct OpenTTDWorldFrame;
+struct ScriptUnwind;
 struct Randomizer;
 struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
@@ -46,8 +47,6 @@ struct OpenTTDWorldServices {
 	void (*random_seed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_seed);
 	void (*reset_object)() noexcept OPENTTD_SERVICE_DEFAULT(reset_object);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
-	bool (*script_exists)() noexcept OPENTTD_SERVICE_DEFAULT(script_exists);
-	bool (*script_sleeping)() noexcept OPENTTD_SERVICE_DEFAULT(script_sleeping);
 	void (*scroll)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(scroll);
 	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);
 	void (*set_modal)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_modal);
@@ -75,8 +74,7 @@ struct OpenTTDWorldServices {
 	void (*object_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_end);
 	void (*restore_company)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(restore_company);
 	bool (*save)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(save);
-	bool (*script_loop)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_loop);
-	bool (*script_start)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_start);
+	ScriptUnwind *(*script_unwind)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(script_unwind);
 	bool (*session_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(session_end);
 	OpenTTDSessionFrame *(*session_frame)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(session_frame);
 	bool (*set_progress)(OpenTTDWorldFrame *, GenWorldProgress, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_progress);

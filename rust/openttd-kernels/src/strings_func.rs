@@ -36,6 +36,15 @@ pub fn get_string_tab(str: StringID) -> StringTab {
     result
 }
 
+/// `GetStringIndex`: extract the `StringIndex` from a `StringID`.
+#[must_use]
+pub fn get_string_index(str: StringID) -> StringIndexInTab {
+    StringIndexInTab::from_base(
+        str.base()
+            .wrapping_sub(u32::from(get_string_tab(str).to_underlying()) << TAB_SIZE_BITS),
+    )
+}
+
 /// `MakeStringID`: create a `StringID` from the string tab `tab` and the index `index` of the
 /// string within that tab.
 #[must_use]

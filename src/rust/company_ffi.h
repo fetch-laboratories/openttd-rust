@@ -31,29 +31,10 @@ struct OpenTTDSubsidyServices;
 struct OpenTTDTileOwnerContext;
 struct OpenTTDVehicle;
 struct StoryPage;
+struct ScriptUnwind;
 
 /* Company IDs, owners, vehicle types, price bases and expenses cross as uint8_t;
  * tiles as uint32_t; Money as int64_t. Layouts are checked by the generated ABI probes. */
-
-/* Caller-owned stack continuations. They exist only where AI::StartNew can raise
- * a script memory-policy Script_FatalError (AIInstance::Initialize registers the
- * API and loads compatibility scripts before ScriptInstance::Initialize's catch).
- * Rust returns before that call; if it throws, the frame is abandoned. */
-/** The frame of DoStartupNewCompany(is_ai, company); index is UINT32_MAX and created nullptr when no company was created. */
-struct OpenTTDCompanyStartup {
-	bool is_ai;
-	uint8_t company;
-	uint8_t stage;
-	uint32_t index;
-	Company *created;
-};
-/** The frame of CmdCompanyCtrl: its arguments, its DoCommandFlags and CCA_NEW_AI's startup. */
-struct OpenTTDCompanyControl {
-	OpenTTDCmdCompanyCtrl args;
-	uint16_t flags;
-	uint8_t stage;
-	OpenTTDCompanyStartup startup;
-};
 
 /** The finance services the money paths of other owners share. */
 struct OpenTTDCompanyFinanceServices {
@@ -67,7 +48,7 @@ struct OpenTTDCompanyFinanceServices {
 /**
  * The tables and the native callees of the company bodies. Every service is a typed
  * noexcept C++ call; environmental failures terminate inside it. Services that
- * reenter or delete (delete_*, allocate_company, ai_stop) run after Rust has ended
+ * reenter or delete (delete_*, allocate_company) run after Rust has ended
  * every raw field access they may invalidate. A slot that takes a company takes the
  * live Company the Rust caller resolved.
  */
@@ -82,8 +63,6 @@ struct OpenTTDCompanyServices {
 	const OpenTTDSignServices &(*signs)() noexcept OPENTTD_SERVICE_DEFAULT(signs);
 	const OpenTTDStationLifecycleServices *(OPENTTD_RUST_CALL *station_lifecycle)() noexcept OPENTTD_SERVICE_DEFAULT(station_lifecycle);
 	const OpenTTDSubsidyServices *(OPENTTD_RUST_CALL *subsidies)() noexcept OPENTTD_SERVICE_DEFAULT(subsidies);
-	bool (OPENTTD_RUST_CALL *ai_can_start_new)() noexcept OPENTTD_SERVICE_DEFAULT(ai_can_start_new);
-	void (OPENTTD_RUST_CALL *ai_stop)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(ai_stop);
 	Company *(OPENTTD_RUST_CALL *allocate_company)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(allocate_company);
 	bool (OPENTTD_RUST_CALL *allow_list_add)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_add);
 	bool (OPENTTD_RUST_CALL *allow_list_remove)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_remove);
@@ -93,6 +72,7 @@ struct OpenTTDCompanyServices {
 	void (OPENTTD_RUST_CALL *close_construction_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_construction_windows);
 	void (OPENTTD_RUST_CALL *company_admin_remove)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(company_admin_remove);
 	size_t (OPENTTD_RUST_CALL *company_count)() noexcept OPENTTD_SERVICE_DEFAULT(company_count);
+	size_t (OPENTTD_RUST_CALL *company_pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(company_pool_size);
 	void (OPENTTD_RUST_CALL *delete_company)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(delete_company);
 	void (OPENTTD_RUST_CALL *delete_goal)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(delete_goal);
 	void (OPENTTD_RUST_CALL *delete_story_page)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(delete_story_page);
@@ -144,12 +124,10 @@ void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_available_money(const OpenTTDCompanyServices *, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 void openttd_rust_company_check_tile_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_company_startup_abi(const OpenTTDCompanyServices *, OpenTTDCompanyStartup *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *a0, OpenTTDCompanyStartup *a1) { return openttd_rust_company_startup_abi(a0, a1) != 0; }
+Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout_abi(const OpenTTDCompanyServices *);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout(const OpenTTDCompanyServices *a0) { return openttd_rust_company_competitor_timeout_abi(a0) != 0; }
-uint8_t OPENTTD_RUST_CALL openttd_rust_company_control_abi(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, OpenTTDCompanyControl *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_company_control(const OpenTTDCompanyServices *a0, const OpenTTDTileOwnerContext *a1, OpenTTDCommandCost *a2, OpenTTDCompanyControl *a3) { return openttd_rust_company_control_abi(a0, a1, a2, a3) != 0; }
+void OPENTTD_RUST_CALL openttd_rust_company_control(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, ScriptUnwind *, uint16_t, const OpenTTDCmdCompanyCtrl *);
 void openttd_rust_company_allow_list(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, OpenTTDByteSpan);
 int32_t openttd_rust_company_service_interval(const OpenTTDCompanyServices *, const Company *, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_company_give_money(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, int64_t, uint8_t);

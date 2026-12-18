@@ -105,13 +105,6 @@ public:
 	static ScriptEvent *GetNextEvent();
 
 	/**
-	 * Insert an event to the queue for the company.
-	 * @param event The event to insert.
-	 * @api -all
-	 */
-	static void InsertEvent(ScriptEvent *event);
-
-	/**
 	 * Free the event pointer.
 	 * @api -all
 	 */

@@ -270,7 +270,6 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		fixture.finance.networking = FixtureNetworking;
 		companies.network_server = FixtureServer;
 		companies.new_competitor_timeout_has_fired = []() noexcept { return true; };
-		companies.ai_can_start_new = []() noexcept { return true; };
 		companies.company_count = []() noexcept -> size_t { return 0; };
 		fixture.max_competitors = 2;
 		fixture.services.company = &companies;

@@ -18,6 +18,8 @@
 #include "rust/newgrf_vehicle_ffi.h"
 #include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
+#include "rust/company_ffi.h"
+#include "rust/script_instance_table.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
@@ -101,11 +103,18 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *) noexcept { fixture->messages[2]++; },
 		.delete_vehicle_news = [](uint32_t, uint8_t) noexcept { fixture->messages[3]++; },
 	};
+	/* The reference counts AI::NewEvent; the candidate creates the event once for it, and its
+	 * AI core then returns before any queue, as for a network client. */
 	static const OpenTTDScriptEventServices events{
-		.ai_new = [](uint8_t, const OpenTTDScriptEvent *) noexcept { fixture->messages[1]++; },
+		.event_new = [](const OpenTTDScriptEvent *) noexcept { fixture->messages[1]++; return reinterpret_cast<ScriptEvent *>(&fixture->record); },
+		.event_release = [](ScriptEvent *) noexcept {},
 	};
+	static const OpenTTDCompanyFinanceServices client_finance{.networking = []() noexcept { return true; }};
+	static const OpenTTDCompanyServices client{.finance = &client_finance, .network_server = []() noexcept { return false; }};
+	static const OpenTTDScriptInstanceServices instances{.companies = []() noexcept { return &client; }};
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);
+	openttd_rust_script_instance_bind(&instances);
 	AircraftTestAirportServices().fta = [](const AirportSpec *) noexcept -> const AirportFTAClass * { return reinterpret_cast<const AirportFTAClass *>(&fixture->blocks); };
 	leaves.rotation = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
 	leaves.airport_width = leaves.airport_height = [](const OpenTTDStation *) noexcept { return uint8_t{7}; };

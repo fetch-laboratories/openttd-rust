@@ -112,10 +112,10 @@ void CcAI(Commands cmd, const CommandCost &result, const CommandDataBuffer &data
 	 * when the company does not exist anymore.
 	 */
 	const Company *c = Company::GetIfValid(_current_company);
-	if (c == nullptr || c->ai_instance == nullptr) return;
+	if (c == nullptr || AI::GetInstance(c->index) == nullptr) return;
 
-	if (c->ai_instance->DoCommandCallback(result, data, std::move(result_data), cmd)) {
-		c->ai_instance->Continue();
+	if (AI::GetInstance(c->index)->DoCommandCallback(result, data, std::move(result_data), cmd)) {
+		AI::GetInstance(c->index)->Continue();
 	}
 }
 
