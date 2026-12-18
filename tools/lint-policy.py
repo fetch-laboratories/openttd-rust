@@ -25,6 +25,7 @@ from cleanup_contract import (
     checked_carries,
     context,
     default_event,
+    folded_records,
     pending_fails,
     retire,
     review_state,
@@ -232,7 +233,11 @@ def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
 
 
 def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
-    """Each suppressed rule's site and its attribute's `reason` text."""
+    """Each suppressed rule's site and its attribute's `reason` text.
+
+    A site spells `allow` and `expect` alike as `allow`: the Clippy ratchet
+    holds the keyword, and lint policy counts suppressions.
+    """
     rows = []
     masked = without_comments(text, path, strings=True)
     scopes = attribute_scopes(path, text)
@@ -249,7 +254,8 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
                 scope = "module"
             for rule in rules.split(","):
                 if rule.strip():
-                    site = f"{path} | {scope} | {allow[1]} {rule.strip()}"
+                    # `expect` is spelled `allow`: one key and count for both.
+                    site = f"{path} | {scope} | allow {rule.strip()}"
                     rows.append((site, reason[1].strip() if reason else ""))
     return rows
 
@@ -387,13 +393,95 @@ def code_tokens(node: Node) -> list[str]:
         current = stack.pop()
         if current.type in COMMENTS:
             continue
-        if current.type.endswith("_literal") or current.type == "token_tree":
+        if (names := lint_list(current)) is not None:
+            tokens += names
+        elif current.type.endswith("_literal") or current.type == "token_tree":
             tokens.append(current.text.decode())
         elif current.child_count == 0:
             tokens.append(current.text.decode())
         else:
             stack.extend(reversed(current.children))
     return tokens
+
+
+def attribute_tokens(node: Node) -> list[str]:
+    """An attribute's leaf tokens, each literal spelled in full, without
+    comments; its token trees are read through, unlike a macro's input."""
+    tokens, stack = [], [node]
+    while stack:
+        current = stack.pop()
+        if current.type in COMMENTS:
+            continue
+        if current.type.endswith("_literal") or current.child_count == 0:
+            tokens.append(current.text.decode())
+        else:
+            stack.extend(reversed(current.children))
+    return tokens
+
+
+def lint_call(name: Node, arguments: Node) -> list[str] | None:
+    """`allow(...)` or `expect(...)` in an attribute position read as its lint
+    list alone, or None for any other meta item."""
+    if name.type != "identifier" or name.text.decode() not in ("allow", "expect"):
+        return None
+    if arguments.type != "token_tree":
+        return None
+    rules: list[list[str]] = [[]]
+    for token in attribute_tokens(arguments)[1:-1]:
+        if token == ",":
+            rules.append([])
+        else:
+            rules[-1].append(token)
+    names = ["".join(rule) for rule in rules if rule and rule[0] != "reason"]
+    return ["lints(", *names, ")"]
+
+
+def meta_tokens(items: list[Node]) -> tuple[list[str], bool]:
+    """The tokens of a meta item list, each lint call in an attribute
+    position folded, and whether one was: `cfg_attr` attributes nest such a
+    list, while a macro's input, such as `stringify!(allow(x))`, is kept."""
+    tokens: list[str] = []
+    found = False
+    index = 0
+    while index < len(items):
+        item, following = items[index], items[index + 1 : index + 2]
+        if following and (folded := lint_call(item, following[0])) is not None:
+            tokens += folded
+            found = True
+            index += 2
+            continue
+        if (
+            following
+            and item.type == "identifier"
+            and item.text.decode() == "cfg_attr"
+            and following[0].type == "token_tree"
+        ):
+            inner, nested = meta_tokens(list(following[0].children))
+            tokens += ["cfg_attr", *inner]
+            found = found or nested
+            index += 2
+            continue
+        tokens += attribute_tokens(item)
+        index += 1
+    return tokens, found
+
+
+def lint_list(node: Node) -> list[str] | None:
+    """The tokens of an attribute holding `allow(...)` or `expect(...)` at an
+    attribute position, itself or inside `cfg_attr`, each such call read as
+    its lint list alone; None for any other node.
+
+    The keyword and the `reason` are wording, as a comment is: converting an
+    accepted item's `allow` to an `expect` with a reason leaves its code. The
+    rest of the attribute, such as a `cfg_attr` condition, a sibling's literal
+    or a macro's input, keeps every token and byte.
+    """
+    if node.type != "attribute":
+        return None
+    tokens, found = meta_tokens(
+        [child for child in node.children if child.type not in COMMENTS]
+    )
+    return tokens if found else None
 
 
 def same_code(path: str, old: str, new: str, scope: str) -> bool:
@@ -449,7 +537,8 @@ def suppression_errors(
     added = {site: n for site, n in (after - before).items() if site not in reasoned}
     if not added:
         return [], []
-    contract = context(base_ref)
+    author, proposals, comments, head = context(base_ref)
+    contract = (author, folded_records(proposals), comments, head)
     errors = []
     ready = []
     for tool, suffix in (("rust", ".rs"), ("python", ".py")):

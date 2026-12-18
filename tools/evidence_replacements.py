@@ -212,6 +212,14 @@ def run_rust(
     """Cargo succeeds with zero matches; require an exact, nonempty test run."""
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(target_dir or root / "build-rust/cargo"))
+    sanitized: list[str] = []
+    if "RUSTFLAGS" in env:
+        # A sanitized run's flags: build as its Cargo tests do, reusing them.
+        import migration
+
+        if env["RUSTFLAGS"] == migration.RUST_SANITIZER_FLAGS:
+            sanitized = migration.sanitized_cargo_options()
+            env |= migration.SANITIZED_TEST_ENVIRONMENT
     result = subprocess.run(
         [
             cargo,
@@ -221,6 +229,7 @@ def run_rust(
             "--locked",
             "-p",
             "openttd-kernels",
+            *sanitized,
             *rust_selector(check, root),
             "--",
             "--exact",

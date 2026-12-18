@@ -29,6 +29,7 @@
 #include "rust/services_rail.h"
 #include "rust/services_map.h"
 #include "rust/services_cargo.h"
+#include "rust/station_definition_table.h"
 #include "timer/timer_game_calendar.h"
 
 #include "table/strings.h"
@@ -49,19 +50,13 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.animation_triggers = RustStationAnimationTriggers,
 		.build_date = RustStationBuildDate<BaseStation>,
 		.cached_anim_triggers = RustStationCachedAnimTriggers,
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
-		.cargo_threshold = [](const StationSpec *s) noexcept { return s->cargo_threshold; },
-		.cargo_triggers = RustStationCargoTriggers,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.flags = [](const StationSpec *s) noexcept { return s->flags.base(); },
-		.get_sprite_group = RustCargoGRFFilePropsGetSpriteGroup,
 		.get_station_tile_random_bits = RustStationTileRandomBits,
-		.grf_prop = [](const StationSpec *s) noexcept { return &s->grf_prop; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.random_bits = RustStationRandomBits<BaseStation>,
 		.set_random_bits = RustStationSetRandomBits,
@@ -69,11 +64,18 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.spritegroups_cargo = RustCargoGRFFilePropsSpritegroupsCargo,
-		.spritegroups_size = RustCargoGRFFilePropsSpritegroupsSize,
 		.waiting_random_triggers = RustStationWaitingTriggers<BaseStation>,
 	};
 
+	return services;
+}
+
+const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
+{
+	extern const DrawTileSpriteSpan _station_display_datas_rail[8];
+	static const OpenTTDStationDefinitionServices services{
+		.origin = _station_display_datas_rail,
+	};
 	return services;
 }
 
@@ -315,8 +317,10 @@ bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID 
 		sprites = GetStationTileLayout(StationType::Rail, tile + axis);
 	} else {
 		layout = &statspec->renderdata[(tile < statspec->renderdata.size()) ? tile + axis : (uint)axis];
-		if (!layout->NeedsPreprocessing()) {
-			sprites = layout;
+		if (!NeedsPreprocessing(*layout)) {
+			/* The layout has no virtual table; draw its ground and sequence. */
+			tmp_rail_layout = DrawTileSpriteSpan{layout->ground, layout->seq};
+			sprites = &tmp_rail_layout;
 			layout = nullptr;
 		}
 	}

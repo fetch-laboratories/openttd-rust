@@ -4,12 +4,16 @@
 use crate::bitmath_func::gb;
 use crate::cargo_type::CargoType;
 use crate::direction_type::Axis;
+use crate::gfx_type::PalSpriteID;
+use crate::industrytype::NativeVec;
 use crate::map_func::World;
+use crate::services_assert::native_assert;
+use crate::sprite::DrawTileSeqStruct;
 use crate::tile_type::TileIndex;
 
 /// `TileLayoutFlags`: flags to enable register usage in sprite layouts.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileLayoutFlags(u8);
 crate::enum_type::impl_underlying!(TileLayoutFlags, u8);
 impl TileLayoutFlags {
@@ -91,9 +95,10 @@ impl std::ops::Not for TileLayoutFlags {
     }
 }
 
-/// `TileLayoutRegisters`: additional modifiers for items in sprite layouts, stored in place
-/// in a C++ `NewGRFSpriteLayout::registers`.
+/// `TileLayoutRegisters`: additional modifiers for items in sprite layouts, stored in a
+/// `NewGRFSpriteLayout::registers`.
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TileLayoutRegisters {
     /// Flags defining which members are valid and to be used.
     pub flags: TileLayoutFlags,
@@ -124,6 +129,61 @@ crate::abi::layouts! {
 
 /// Maximum value for var 10.
 pub const TLR_MAX_VAR10: u32 = 7;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `NewGRFSpriteLayout`: `NewGRF` supplied spritelayout. In contrast to `DrawTileSprites`
+    /// this struct is for allocated layouts on the heap; it frees them on destruction.
+    ///
+    /// The original derives it from `DrawTileSprites`, whose `GetSequence` is virtual; the
+    /// record has no virtual table, and its C++ readers that draw it as a `DrawTileSprites`
+    /// build a `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
+    /// with both vectors empty, is the original's default.
+    #[derive(Clone, Debug, Default)]
+    "NewGRFSpriteLayout" ["newgrf_sprite_layout"] => pub struct NewGRFSpriteLayout {
+        /// Palette and sprite for the ground.
+        pub ground: PalSpriteID => "PalSpriteID",
+        /// The building sprites.
+        pub seq: NativeVec<DrawTileSeqStruct> => "RustVector<DrawTileSeqStruct>",
+        /// The register modifiers, the ground sprite's first; empty when none are used.
+        pub registers: NativeVec<TileLayoutRegisters> => "RustVector<TileLayoutRegisters>",
+        /// Number of sprites in all referenced spritesets. If these numbers are inconsistent,
+        /// then this is 0 and the real values are in `registers`.
+        pub consistent_max_offset: u32 => "uint",
+    }
+}
+
+impl NewGRFSpriteLayout {
+    /// `NewGRFSpriteLayout::Allocate`: allocate a spritelayout for `num_sprites` building
+    /// sprites (not counting the terminator).
+    pub(crate) fn allocate(&mut self, num_sprites: u32) {
+        native_assert!(self.seq.is_empty());
+
+        self.seq
+            .resize(num_sprites as usize, DrawTileSeqStruct::default());
+    }
+
+    /// `NewGRFSpriteLayout::AllocateRegisters`: allocate memory for register modifiers.
+    pub(crate) fn allocate_registers(&mut self) {
+        native_assert!(self.registers.is_empty());
+
+        // 1 for the ground sprite
+        self.registers
+            .resize(1 + self.seq.len(), TileLayoutRegisters::default());
+    }
+}
+
+/// `TileLayoutSpriteGroup::~TileLayoutSpriteGroup`'s destruction of its `dts`: free the
+/// layout's two vectors. The group stays a C++ pool item, so its deletion crosses as this call.
+///
+/// # Safety
+/// `layout` is the live layout of a group being destroyed, dropped once and not read after.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export that drops the record in place")]
+pub unsafe extern "C" fn openttd_rust_sprite_layout_drop(layout: *mut NewGRFSpriteLayout) {
+    // SAFETY: The caller's contract.
+    unsafe { std::ptr::drop_in_place(layout) };
+}
 
 /// `IndustryTileOverrideManager::CheckValidNewID`.
 pub(crate) fn industry_tile_check_valid_new_id(testid: u16) -> bool {
@@ -185,6 +245,44 @@ pub(crate) fn get_company_info(
     (shared.get_company_info)(owner.base(), l)
 }
 
+/// `ConvertBooleanCallback`: converts a callback result into a boolean. For grf version < 8
+/// the result is checked for zero or non-zero. For grf version >= 8 the callback result must
+/// be 0 or 1. True if `cb_res != 0`.
+pub(crate) fn convert_boolean_callback(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    cbid: crate::newgrf_callbacks::CallbackID,
+    cb_res: u16,
+) -> bool {
+    // We do not know what to return.
+    crate::services_assert::native_assert!(cb_res != crate::newgrf_callbacks::CALLBACK_FAILED);
+    if grffile.grf_version() < 8 {
+        return cb_res != 0;
+    }
+    if cb_res > 1 {
+        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+    }
+    cb_res != 0
+}
+
+/// `Convert8bitBooleanCallback`: converts a callback result into a boolean. For grf version
+/// < 8 the first 8 bit of the result are checked for zero or non-zero. For grf version >= 8
+/// the callback result must be 0 or 1. True if `cb_res != 0`.
+pub(crate) fn convert_8bit_boolean_callback(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    cbid: crate::newgrf_callbacks::CallbackID,
+    cb_res: u16,
+) -> bool {
+    // We do not know what to return.
+    crate::services_assert::native_assert!(cb_res != crate::newgrf_callbacks::CALLBACK_FAILED);
+    if grffile.grf_version() < 8 {
+        return gb(u32::from(cb_res), 0, 8) != 0;
+    }
+    if cb_res > 1 {
+        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+    }
+    cb_res != 0
+}
+
 /// `FixedGRFFileProps::GetFirstSpriteGroupOf` and `VariableGRFFileProps::GetFirstSpriteGroupOf`:
 /// get the first existing `SpriteGroup` from a list of options, or null if none exists. `Tkey`
 /// is the props' key type and `get` its `GetSpriteGroup`, called in the order of `indices`.
@@ -237,6 +335,71 @@ pub struct LabelObject<T> {
     pub label: T,
     /// Subtype of type (road or tram).
     pub subtype: u8,
+}
+
+#[cfg(test)]
+mod convert_tests {
+    use crate::newgrf::{GRFFile, GRFFileRef};
+    use crate::newgrf_callbacks::CallbackID;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// The `ErrorUnknownCallbackResult` reports: GRF ID, callback and result.
+        static REPORTS: RefCell<Vec<(u32, u16, u16)>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn record(grfid: u32, cbid: CallbackID, cb_res: u16) {
+        REPORTS.with(|reports| {
+            reports
+                .borrow_mut()
+                .push((grfid, cbid.to_underlying(), cb_res));
+        });
+    }
+
+    /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
+    /// reports nothing; a version-8 file takes 0 and 1 silently, and reports a larger result
+    /// once, with the file's GRF ID, the callback and the result, before reading it as true.
+    /// `ConvertBooleanCallback` reads the whole result of a version-7 file and reports as the
+    /// 8-bit form does for version 8.
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own file record")]
+    fn boolean_callbacks_follow_the_grf_version() {
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                error_unknown_callback_result: record,
+                ..crate::test_tables::SHARED
+            }));
+        let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
+        let mut record = GRFFile::new();
+        record.grfid = 0x1234_5678;
+        record.grf_version = 7;
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+        assert!(!convert(0x0100));
+        assert!(convert(0x0101));
+        // `ConvertBooleanCallback` reads the whole result below version 8.
+        assert!(super::convert_boolean_callback(file, callback, 0x0100));
+        assert!(!super::convert_boolean_callback(file, callback, 0));
+        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
+        record.grf_version = 8;
+        // SAFETY: As above.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+        assert!(!convert(0));
+        assert!(convert(1));
+        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
+        assert!(convert(2));
+        assert!(!super::convert_boolean_callback(file, callback, 0));
+        assert!(super::convert_boolean_callback(file, callback, 1));
+        assert!(super::convert_boolean_callback(file, callback, 3));
+        assert_eq!(
+            REPORTS.with(|reports| reports.borrow().clone()),
+            [
+                (0x1234_5678, callback.to_underlying(), 2),
+                (0x1234_5678, callback.to_underlying(), 3)
+            ]
+        );
+    }
 }
 
 #[cfg(test)]

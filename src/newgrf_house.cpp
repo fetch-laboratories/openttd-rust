@@ -22,6 +22,7 @@
 #include "newgrf_animation_base.h"
 #include "newgrf_cargo.h"
 #include "station_base.h"
+#include "rust/house_definition_table.h"
 #include "rust/house_ffi.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
@@ -31,16 +32,6 @@
 
 #include "safeguards.h"
 
-static OpenTTDHouseSearchSpec HouseSearchSpec(uint16_t house) noexcept
-{
-	const auto *s = RustHouseSpec(house);
-	return {.grfid = RustSpecGRFID(s), .local = RustSpecLocalID(s), .house_class = RustTownHouseClass(s), .has_file = RustSpecHasGRFFile(s)};
-}
-static OpenTTDHouseNearbySpec HouseNearbySpec(uint16_t house) noexcept
-{
-	const auto *s = RustHouseSpec(house);
-	return {.file = RustSpecGRFFile(s), .local = RustSpecLocalID(s), .house_class = RustTownHouseClass(s)};
-}
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 {
 	static const OpenTTDHouseResolverServices services{
@@ -55,11 +46,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.age = RustHouseAge,
 		.random_bits = RustHouseRandomBits,
 		.random_triggers = RustHouseRandomTriggers,
-		.search_spec = HouseSearchSpec,
-		.nearby_spec = HouseNearbySpec,
-		.file_identity = [](uint16_t house) noexcept -> OpenTTDHouseFileIdentity { const auto *spec = RustHouseSpec(house); return {.grfid = RustSpecGRFID(spec), .has_file = RustSpecHasGRFFile(spec)}; },
-		.badges = RustHouseBadgeView,
-		.spec_house = [](const HouseSpec *spec) noexcept -> uint16_t { return spec - HouseSpec::Get(0); },
 	};
 	return services;
 }
@@ -67,42 +53,15 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 HouseOverrideManager _house_mngr(NEW_HOUSE_OFFSET, NUM_HOUSES, INVALID_HOUSE_ID);
 
 extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
-std::vector<HouseSpec> _house_specs;
 
-/**
- * Get a reference to all HouseSpecs.
- * @return Reference to vector of all HouseSpecs.
- */
-std::vector<HouseSpec> &HouseSpec::Specs()
+const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept
 {
-	return _house_specs;
+	static const OpenTTDHouseDefinitionServices services{
+		.origin = _original_house_specs,
+		.resolver = &GetHouseResolverServices(),
+	};
+	return services;
 }
-
-/**
- * Gets the index of this spec.
- * @return The index.
- */
-HouseID HouseSpec::Index() const
-{
-	return static_cast<HouseID>(this - _house_specs.data());
-}
-
-/**
- * Get the spec for a house ID.
- * @param house_id The ID of the house.
- * @return The HouseSpec associated with the ID.
- */
-HouseSpec *HouseSpec::Get(size_t house_id)
-{
-	/* Empty house if index is out of range -- this might happen if NewGRFs are changed. */
-	static HouseSpec empty = {};
-
-	assert(house_id < NUM_HOUSES);
-	if (house_id >= _house_specs.size()) return &empty;
-	return &_house_specs[house_id];
-}
-
-/* Reset and initialise house specs. */
 
 /**
  * Construct a resolver for a house.
@@ -125,7 +84,7 @@ HouseScopeResolver::HouseScopeResolver(ResolverObject &ro, HouseID house_id, Til
 HouseResolverObject::HouseResolverObject(HouseID house_id, TileIndex tile, Town *town,
 		CallbackID callback, uint32_t param1, uint32_t param2,
 		bool not_yet_constructed, uint8_t initial_random_bits, CargoTypes watched_cargo_triggers, int view)
-	: SpecializedResolverObject<HouseRandomTriggers>(openttd_rust_house_spec_grf(house_id), callback, param1, param2),
+	: SpecializedResolverObject<HouseRandomTriggers>(GetHouseSpec(house_id)->grf_prop.grffile, callback, param1, param2),
 	house_scope(*this, house_id, tile, town, not_yet_constructed, initial_random_bits, watched_cargo_triggers, view),
 	town_scope(*this, town, not_yet_constructed) // Don't access StorePSA if house is not yet constructed.
 {
@@ -170,7 +129,7 @@ uint16_t GetHouseCallback(CallbackID callback, uint32_t param1, uint32_t param2,
 
 static void DrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, uint8_t stage, HouseID house_id)
 {
-	const HouseSpec *hs = HouseSpec::Get(house_id);
+	const HouseSpec *hs = GetHouseSpec(house_id);
 	PaletteID palette = GetColourPalette(hs->random_colour[TileHash2Bit(ti->x, ti->y)]);
 	if (hs->callback_mask.Test(HouseCallbackMask::Colour)) {
 		uint16_t callback = GetHouseCallback(CBID_HOUSE_COLOUR, 0, 0, house_id, Town::GetByTile(ti->tile), ti->tile);
@@ -195,7 +154,7 @@ static void DrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, ui
 
 void DrawNewHouseTile(TileInfo *ti, HouseID house_id)
 {
-	const HouseSpec *hs = HouseSpec::Get(house_id);
+	const HouseSpec *hs = GetHouseSpec(house_id);
 
 	if (ti->tileh != SLOPE_FLAT) {
 		bool draw_old_one = true;

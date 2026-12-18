@@ -952,53 +952,6 @@ pub unsafe extern "C" fn openttd_test_ship_find_water_region_path(
     path.len()
 }
 
-/// The ship node list's open-node heap (`CBinaryHeapT` over `CYapfShipNode`
-/// estimates) for tie and removal order, which no saved state records.
-/// Commands use bits 31..30: include, remove, update; low bits are node indices.
-/// The native test runs the same commands through the original `CBinaryHeapT`.
-/// # Safety
-/// `costs[nodes]`, `commands[count]` and `values[count]` are readable, `out[count]`
-/// writable; node indices and heap membership obey `Include`/`Remove` preconditions.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the native test's static_cast<uint32_t>(heap.Begin() - nodes.data())"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ship_heap_probe(
-    costs: *const i32,
-    nodes: usize,
-    commands: *const u32,
-    values: *const i32,
-    count: usize,
-    out: *mut u32,
-) {
-    let mut items: Vec<crate::yapf_node::Node<u32>> = (0..nodes)
-        .map(|index| {
-            let mut node = crate::yapf_node::Node::set(None, 0);
-            node.estimate = unsafe { costs.add(index).read() };
-            node
-        })
-        .collect();
-    let mut heap = crate::binaryheap::BinaryHeap::new(2048);
-    for step in 0..count {
-        let command = unsafe { commands.add(step).read() };
-        let index = (command & 0x3fff_ffff) as usize;
-        match command >> 30 {
-            0 => heap.include(index, |a, b| items[a].less(&items[b])),
-            1 => heap.remove(index, |a, b| items[a].less(&items[b])),
-            _ => {
-                heap.remove(index, |a, b| items[a].less(&items[b]));
-                items[index].estimate = unsafe { values.add(step).read() };
-                heap.include(index, |a, b| items[a].less(&items[b]));
-            }
-        }
-        unsafe {
-            out.add(step)
-                .write(heap.first().map_or(u32::MAX, |i| i as u32));
-        }
-    }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDShipYapfProbe" ["probe"] => ShipYapfProbe {
@@ -1082,6 +1035,24 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
     }
 }
 
+/// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_house_specs_resize(count: usize) {
+    // SAFETY: Fixtures run serialized; no view of the vector outlives the call.
+    unsafe { crate::house::house_specs() }.resize(count, crate::house::HouseSpec::EMPTY);
+}
+/// `*target = *source` of two house specs for a fixture: a deep copy, badges included.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_house_spec_copy(
+    target: *mut crate::house::HouseSpec,
+    source: *const crate::house::HouseSpec,
+) {
+    if std::ptr::eq(target, source) {
+        return;
+    }
+    // SAFETY: Two distinct live specs.
+    unsafe { (*target).clone_from(&*source) };
+}
 /// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
 /// The record's storage stays the caller's.
 /// # Safety
@@ -1112,4 +1083,47 @@ pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
 ) -> *const crate::newgrf_text_type::GRFTextList {
     // SAFETY: The module's contract: the wrapper is live for the call.
     unsafe { &*text }.list().cast_const()
+}
+
+/// `*spec = StationSpec()` for a fixture's own storage, which holds no spec yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_station_spec_default(
+    spec: *mut crate::newgrf_station::StationSpec,
+) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
+    unsafe { spec.write(crate::newgrf_station::StationSpec::DEFAULT) };
+}
+/// The destruction of a fixture's own `StationSpec`, which frees its vectors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_station_spec_drop(
+    spec: *mut crate::newgrf_station::StationSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
+/// `*spec = RoadStopSpec{}` for a fixture's own storage, which holds no spec yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_road_stop_spec_default(
+    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
+) {
+    // SAFETY: The module's contract: the fixture's storage holds no live spec.
+    unsafe { spec.write(crate::newgrf_roadstop::RoadStopSpec::DEFAULT) };
+}
+/// The destruction of a fixture's own `RoadStopSpec`, which frees its vectors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_road_stop_spec_drop(
+    spec: *mut crate::newgrf_roadstop::RoadStopSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
+/// `grf_prop.SetSpriteGroup(cargo, group)` of a station or road-stop spec's props.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_grf_props_sprite(
+    props: *mut crate::engine::bindings::GrfProps,
+    cargo: u8,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+) {
+    crate::engine::bindings::GrfPropsRef(props)
+        .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }

@@ -17,7 +17,7 @@ use crate::newgrf_loading::TEST_TABLE as LOADING_TEST_TABLE;
 use crate::newgrf_spritegroup::{
     DeterministicSpriteGroupAdjust, TestProductionGroup, construction_table,
 };
-use crate::test_tables::{SHARED, unreachable1, unreachable2};
+use crate::test_tables::{SHARED, unreachable2};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -30,12 +30,7 @@ struct Deterministic {
     default_result: RefCell<DeterministicSpriteGroupResult>,
 }
 /// A test's `TileLayoutSpriteGroup`, which is its own `dts`.
-struct LayoutNode {
-    sequence: u32,
-    /// `ground.sprite` and `ground.pal`.
-    ground: [u32; 2],
-    consistent_max_offset: u32,
-}
+type LayoutNode = NewGRFSpriteLayout;
 /// A group of the test's pool. Its address is its cell's (`RefCell::as_ptr`), through which
 /// Action 2 writes the members while no Rust borrow of the cell is live; every Rust access is
 /// a checked borrow.
@@ -174,38 +169,10 @@ extern "C" fn deterministic_ranges_emplace_back(
 }
 extern "C" fn deterministic_set_error_group(_: *const SpriteGroup, _: *const SpriteGroup) {}
 extern "C" fn tile_layout_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Layout(Rc::new(RefCell::new(LayoutNode {
-        sequence: 0,
-        ground: [0; 2],
-        consistent_max_offset: 0,
-    }))))
+    push(Node::Layout(Rc::new(RefCell::new(LayoutNode::default()))))
 }
 extern "C" fn dts(group: *const SpriteGroup) -> *mut NewGRFSpriteLayout {
     layout_of(group).as_ptr().cast()
-}
-/// Each layout is its group, a test's `LayoutNode`.
-extern "C" fn allocate(layout: *mut NewGRFSpriteLayout, count: u32) {
-    layout_of(layout.cast()).borrow_mut().sequence = count;
-}
-extern "C" fn layout_storage(layout: *mut NewGRFSpriteLayout) -> LayoutStorage {
-    // The members' addresses derive from the cell's pointer, not from a borrow.
-    let layout = layout_of(layout.cast()).as_ptr();
-    LayoutStorage {
-        ground: layout
-            .wrapping_byte_add(std::mem::offset_of!(LayoutNode, ground))
-            .cast(),
-        consistent_max_offset: layout
-            .wrapping_byte_add(std::mem::offset_of!(LayoutNode, consistent_max_offset))
-            .cast(),
-    }
-}
-/// Each image is a layout's `ground`, two words.
-extern "C" fn pal_sprite_storage(image: *mut PalSpriteID) -> PalSpriteStorage {
-    let image = image.cast::<u32>();
-    PalSpriteStorage {
-        sprite: image,
-        pal: image.wrapping_add(1),
-    }
 }
 extern "C" fn industry_production_sprite_group_new() -> *const SpriteGroup {
     push(Node::Production(Rc::new(RefCell::new(
@@ -249,8 +216,6 @@ extern "C" fn common() -> *const newgrf_spritegroup::Services {
 }
 
 const SERVICES: Services = Services {
-    allocate,
-    allocate_registers: unreachable1,
     callback_result_sprite_group_new,
     deterministic_adjusts_emplace_back,
     deterministic_ranges_emplace_back,
@@ -262,9 +227,6 @@ const SERVICES: Services = Services {
     get,
     index: index_of,
     industry_production_sprite_group_new,
-    is_parent_sprite: unreachable1,
-    layout_storage,
-    pal_sprite_storage,
     randomized_groups_push_back: unreachable2,
     randomized_groups_reserve: unreachable2,
     randomized_set_cmp_mode: unreachable2,
@@ -278,11 +240,7 @@ const SERVICES: Services = Services {
     real_loading_push_back: unreachable2,
     real_loading_reserve: unreachable2,
     real_sprite_group_new: crate::test_tables::unreachable0,
-    registers: unreachable2,
-    registers_empty: unreachable1,
     result_sprite_group_new: unreachable2,
-    seq: unreachable2,
-    sequence_storage: unreachable1,
     set_nfo_line,
     tile_layout_sprite_group_new,
 };
@@ -483,8 +441,11 @@ fn partial_reads_publication_and_interner() {
     assert_eq!(left, 1);
     assert_eq!(count(), before + 1);
     let layout = layout_of(handle(before));
-    assert_eq!(layout.borrow().sequence, 1);
-    assert_eq!(layout.borrow().ground, [1, 0]);
+    assert_eq!(layout.borrow().seq.len(), 1);
+    assert_eq!(
+        layout.borrow().ground,
+        crate::gfx_type::PalSpriteID { sprite: 1, pal: 0 }
+    );
     assert!(slot(205).is_null());
 
     // Too many production inputs disables the file with the original's error data.

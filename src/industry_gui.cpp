@@ -2482,7 +2482,7 @@ struct CargoesRow {
 		} else {
 			/* Houses only display what is demanded. */
 			for (uint i = 0; i < cargo_fld->u.cargo.num_cargoes; i++) {
-				for (const auto &hs : HouseSpec::Specs()) {
+				for (const auto &hs : GetHouseSpecs()) {
 					if (!hs.enabled) continue;
 
 					for (uint j = 0; j < lengthof(hs.accepts_cargo); j++) {
@@ -2688,7 +2688,7 @@ struct IndustryCargoesWindow : public Window {
 		for (const CargoType cargo_type : cargoes) {
 			if (!IsValidCargoType(cargo_type)) continue;
 
-			for (const auto &hs : HouseSpec::Specs()) {
+			for (const auto &hs : GetHouseSpecs()) {
 				if (!hs.enabled || !hs.building_availability.Any(climate_mask)) continue;
 
 				for (uint j = 0; j < lengthof(hs.accepts_cargo); j++) {

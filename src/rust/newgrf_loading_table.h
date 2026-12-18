@@ -7,6 +7,7 @@
 struct ObjectSpec;
 struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
+struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDIndustryDefinitionServices;
 struct OpenTTDAirportDefinitionServices;
@@ -35,8 +36,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDHouseDefinitionServices *houses;
 	const OpenTTDIndustryDefinitionServices *industry;
 	const OpenTTDObjectClassServices *object_classes;
-	const OpenTTDRoadStopClassServices *roadstop_classes;
-	const OpenTTDStationClassServices *station_classes;
 	const OpenTTDStationDefinitionServices *stations;
 	const OpenTTDGrfTextServices *text;
 	const OpenTTDTypeRegistryServices *types;

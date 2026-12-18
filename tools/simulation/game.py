@@ -16,12 +16,14 @@ from typing import IO, Any, Literal, cast
 from validation_execution import file_lock
 
 from .configuration import configuration
+from .console_settings import refuse_unsaved
 from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
     ROLES,
     ROOT,
     RUNTIME_DIRECTORIES,
     Executed,
+    ExitStatus,
     GameArgs,
     GameEnvironment,
     Install,
@@ -34,6 +36,8 @@ from .models import (
 from .registry import hook_modules, sanitized
 from .savegame import viewport_input
 
+# Each executed game's folder records its exit status and build here.
+EXIT_STATUS = "exit-status.json"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
 
@@ -133,9 +137,19 @@ def install_ai(scenario: Scenario, run_dir: Path, name: str, parameters: str) ->
 
 
 def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
-    """Write a game's configuration, module files and console script."""
+    """Write a game's configuration, module files and console script.
+
+    Every scenario game's folder is made here, so a console line that sets a
+    setting no save holds is refused here, before any game of any mode starts.
+    """
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
+    # A game is recorded before its preparation can fail (#1241): a reference
+    # stop reads every game a scenario attempted, launched or not.
+    (run_dir / EXIT_STATUS).write_text(
+        json.dumps(ExitStatus(exit=None, build=str(build)))
+    )
+    refuse_unsaved(scenario)
     write_config(scenario, build, run_dir)
     for module in hook_modules(scenario, "install"):
         cast(Install, module.install)(scenario, run_dir)
@@ -317,6 +331,12 @@ def prepare_game(
 def execute_game(plan: Plan) -> Executed:
     """Execute an already prepared game; leave output decoding to read_game."""
     run_dir, command = plan["dir"], plan["command"]
+    # How this folder's game ended, and for which role's build: a reference
+    # stop is proven from the folders of every game a scenario ran (#1241).
+    # The record exists from before the launch, so a launch that raises
+    # leaves a game with no exit, never no game.
+    status = ExitStatus(exit=None, build=str(plan["build"]))
+    (run_dir / EXIT_STATUS).write_text(json.dumps(status))
     with (
         game_slot(),
         open(run_dir / "stdout.log", "wb") as out,
@@ -342,6 +362,8 @@ def execute_game(plan: Plan) -> Executed:
         except subprocess.TimeoutExpired:
             code = "timeout"
         seconds = round(time.monotonic() - started, 3)
+    status["exit"] = code
+    (run_dir / EXIT_STATUS).write_text(json.dumps(status))
     return {
         "instructions": plan["instructions"],
         "dir": run_dir,

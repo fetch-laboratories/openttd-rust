@@ -33,6 +33,7 @@ from simulation import (
     community_ai,
     community_newgrf,
     configuration,
+    console_settings,
     engines,
     legacy_saves,
     newgrf_loading,
@@ -40,8 +41,10 @@ from simulation import (
     old_saves,
     platform_subset,
     reference_counts,
+    reference_stops,
     registry,
     runtime,
+    sanitizers,
     savegame,
     scenario_runner,
     stations,
@@ -51,6 +54,7 @@ from simulation import (
     game as game_module,
 )
 from simulation import instructions as ir
+from simulation import models as simulate_models
 from simulation.instructions import SPEED_BUDGETS, speed_budget
 
 import migration
@@ -833,6 +837,7 @@ class ContinuedRunTests(unittest.TestCase):
             "CANDIDATE_BUILD = ROOT / 'build-rust'\n"
             "SANITIZE = False\n"
             "def reference_lock(shared=False): return nullcontext()\n"
+            "def candidate_lock(build, shared=False): return nullcontext()\n"
             "def environment(): return {}\n"
             "def git(*args): return 'commit' if args[0] == 'rev-parse' else ''\n"
         )
@@ -1127,6 +1132,39 @@ class ContinuedRunTests(unittest.TestCase):
                     lines[0].startswith("Continue refused: link input"), lines
                 )
                 self.assertIn(str(path.resolve()), lines[0])
+
+    def test_a_sanitized_run_records_the_ordinary_tree_for_its_probes(self) -> None:
+        """#1241: a probe links the ordinary candidate tree in a sanitized
+        run; a second call finds that tree's inputs in the record."""
+        from simulation import continuation
+
+        sanitized = self.root / "build-rust-sanitized"
+        (sanitized / "lang").mkdir(parents=True)
+        (sanitized / "lang/english.lng").write_text("candidate text")
+        (sanitized / "openttd-rust").write_text("sanitized game")
+        vars(self.driver).update(SANITIZE=True, CANDIDATE_BUILD=sanitized)
+        ordinary = self.root / "build-rust"
+        self.cut_after_two()
+        record = json.loads((self.run_dir / "run.json").read_text())
+        self.assertIn(str((ordinary / "openttd-rust").resolve()), record["links"])
+        self.during = lambda: continuation.native_inputs(ordinary)
+        self.assertEqual(self.main()[0], 1)
+        self.assertEqual(
+            json.loads((self.run_dir / "report.json").read_text())["calls"], 2
+        )
+        self.assertEqual(self.ran, ["a", "b", "c", "c", "d", "e"])
+
+    def test_an_unfinished_version_1_record_is_refused_by_its_version(self) -> None:
+        kept = self.cut_after_two()
+        record = json.loads((self.run_dir / "run.json").read_text())
+        (self.run_dir / "run.json").write_text(json.dumps(dict(record, version=1)))
+        code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "Continue refused: record version: recorded 1, this code reads 2", output
+        )
+        kept["run.json"] = (self.run_dir / "run.json").read_bytes()
+        self.assertEqual(self.files(), kept)
 
     def test_windows_imports_the_child_without_fcntl(self) -> None:
         """Review finding 1: `simulate.py platform` imports these modules."""
@@ -4109,6 +4147,740 @@ class InputViewportTests(unittest.TestCase):
                     root / "run",
                     10,
                 )
+
+
+class ConsoleSettingTests(unittest.TestCase):
+    """A console `setting` line no save holds is refused before any game (#1240)."""
+
+    # setUp replaces it; the scenario inventory test reads the real list.
+    SCENARIO_MODULES = staticmethod(registry.scenario_modules)
+
+    TABLES = {
+        "gui_settings.ini": (
+            "[defaults]\nflags    =\n\n[SDTC_BOOL]\nvar      = gui.smooth_scroll\n"
+            "flags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+        ),
+        "world_settings.ini": (
+            "[templates]\nSDT_VAR = SDT_VAR($var, $flags)\n[defaults]\nflags    =\n"
+            "[SDT_VAR]\nvar      = game_creation.map_x\n"
+            "flags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+            "[SDT_BOOL]\nvar      = difficulty.disasters\n"
+        ),
+        "currency_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::NotInSave, SettingFlag::NoNetworkSync\n"
+            "[SDT_VAR]\nvar      = rate\n"
+        ),
+        "company_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::PerCompany\n"
+            "[SDT_BOOL]\nvar      = engine_renew\n"
+        ),
+        "misc_settings.ini": (
+            "[defaults]\nflags    = SettingFlag::NotInSave\n"
+            '[SDTG_OMANY]\nname     = ""savegame_format""\nvar      = _savegame_format\n'
+        ),
+    }
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = Path(scratch.name)
+        self.tables = self.out / "reference/src/table/settings"
+        self.tables.mkdir(parents=True)
+        for name, text in self.TABLES.items():
+            (self.tables / name).write_text(text)
+        self.periodic = True
+        self.launched: list[str] = []
+        for target, name, value in (
+            (
+                console_settings,
+                "configuration",
+                lambda: SimpleNamespace(reference=self.out / "reference"),
+            ),
+            (game_module, "sanitized", lambda: False),
+            (game_module, "hook_modules", self.hooks),
+            (registry, "scenario_modules", lambda: []),
+            (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
+            (scenario_runner, "compare_saves", lambda *args: []),
+            (
+                scenario_runner,
+                "read_save",
+                lambda path: {"PATS": {"elements": [(0, b"")]}},
+            ),
+            (scenario_runner, "decode_element", lambda chunk, element: {}),
+            (game_module, "execute_game", self.execute),
+            (game_module, "read_game", self.read),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.prepare_console: list[str] | None = None
+
+    def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
+        """A preparation hook that launches a game with its own console."""
+
+        def prepare(
+            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+        ) -> simulate.Scenario:
+            if self.prepare_console is not None:
+                game_module.run_game(
+                    cast(
+                        simulate.Scenario, dict(scenario, console=self.prepare_console)
+                    ),
+                    binaries["reference"],
+                    self.out,
+                    self.out / "preparation",
+                    10,
+                    {},
+                    False,
+                )
+            return scenario
+
+        return [SimpleNamespace(prepare=prepare)] if hook == "prepare" else []
+
+    def execute(self, plan: simulate.Plan) -> simulate.Executed:
+        self.launched.append(plan["dir"].name)
+        return simulate.Executed(
+            exit=0,
+            dir=plan["dir"],
+            instructions=None,
+            seconds=1.0,
+            command=plan["command"],
+        )
+
+    def read(self, executed: simulate.Executed) -> simulate.Run:
+        folder = executed["dir"]
+        periodic = [folder / "dmp_cmds_1.sav"] if self.periodic else []
+        return simulate.Run(
+            **executed,
+            snapshots=[*periodic, folder / "exit.sav"],
+            log=[],
+            stdout=b"",
+            sanitizer=None,
+        )
+
+    def run_lines(self, console: list[str], *, preparation: bool) -> simulate.Result:
+        if preparation:
+            self.prepare_console, console = console, []
+        else:
+            self.prepare_console = None
+        scenario = {
+            "name": "console",
+            "kind": "play",
+            "seed": 1,
+            "ticks": 74,
+            "short_checkpoint": True,
+            "console": console,
+        }
+        return simulate.run_scenario(
+            cast(simulate.Scenario, scenario),
+            {role: self.out / "bin" / role for role in simulate.ROLES},
+            {role: self.out for role in simulate.ROLES},
+            self.out / "runs",
+            20,
+            10,
+            {},
+        )
+
+    def test_an_unsaved_or_unknown_setting_is_refused_before_any_game(self) -> None:
+        for line, why in (
+            ("setting game_creation.map_x 9", "sets a setting no save's PATS holds"),
+            ("setting gui.smooth_scroll 0", "sets a setting no save's PATS holds"),
+            ("setting rate 2", "sets a setting no save's PATS holds"),
+            ("setting savegame_format none", "sets a setting no save's PATS holds"),
+            ("setting engine_renew 1", "sets a setting no save's PATS holds"),
+            ('"setting" gui.smooth_scroll 0', "sets a setting no save's PATS holds"),
+            ("set_ting gui.smooth_scroll 0", "sets a setting no save's PATS holds"),
+            ("setting disasters 1", "names no setting in full"),
+            ("setting difficulty.unknown 1", "names no setting in full"),
+        ):
+            for periodic, preparation in (
+                (True, False),
+                (False, False),
+                (True, True),
+            ):
+                self.periodic = periodic
+                self.launched.clear()
+                with self.subTest(
+                    line=line, periodic=periodic, preparation=preparation
+                ):
+                    result = self.run_lines([line], preparation=preparation)
+                    self.assertFalse(result["passed"])
+                    self.assertEqual(
+                        result["problems"],
+                        [
+                            "harness error: RuntimeError: console: console line"
+                            f" {line!r} {why}:"
+                            " set it through the scenario's settings"
+                        ],
+                    )
+                    self.assertEqual(self.launched, [])
+
+    def test_a_saved_setting_missing_from_the_save_still_fails(self) -> None:
+        result = self.run_lines(["setting difficulty.disasters 1"], preparation=False)
+        self.assertFalse(result["passed"])
+        self.assertIn(
+            "reference: difficulty.disasters is None, not 1, in dmp_cmds_1.sav",
+            result["problems"],
+        )
+        self.assertEqual(len(self.launched), 4)
+
+    def test_the_tables_give_each_entry_its_full_name_and_flag(self) -> None:
+        self.assertEqual(
+            console_settings.saved_settings(self.tables),
+            {
+                "gui.smooth_scroll": False,
+                "game_creation.map_x": False,
+                "difficulty.disasters": True,
+                "rate": False,
+                "savegame_format": False,
+                "engine_renew": False,
+            },
+        )
+
+    def test_each_console_setting_of_the_scenarios_is_saved(self) -> None:
+        """Each scenario's console, as the scenario list gives it, sets only
+        settings the pinned original saves in `PATS`. Lines a preparation hook
+        writes are refused at their game's launch, which the tests above
+        exercise in a preparation game."""
+        tables = migration.REFERENCE / "src/table/settings"
+        if not tables.is_dir():
+            self.skipTest("the reference worktree is absent")
+        with patch.object(registry, "scenario_modules", self.SCENARIO_MODULES):
+            scenarios = registry.scenario_list(soak=True)
+        consoles = [(s["name"], s.get("console", [])) for s in scenarios]
+        lines = [
+            line
+            for _, console in consoles
+            for line in console
+            if console_settings.setting_line(line)
+        ]
+        self.assertTrue(lines)
+        for name, console in consoles:
+            with self.subTest(scenario=name):
+                self.assertEqual(console_settings.unsaved_lines(console, tables), [])
+
+    def test_a_saved_setting_in_a_preparation_game_launches(self) -> None:
+        self.prepare_console = None
+        result = self.run_lines(["setting difficulty.disasters 1"], preparation=True)
+        self.assertIn("preparation", self.launched)
+        self.assertNotIn("harness error", "\n".join(result["problems"]))
+
+    def test_definition_reload_sets_smooth_scroll_in_the_configuration(self) -> None:
+        scenario = cast(
+            simulate.Scenario,
+            {"name": "engines-types-definitions", "settings": {"gui": {"x": "1"}}},
+        )
+        run = {
+            "exit": 0,
+            "log": [
+                f"ENGINE types-case definitions-{label} true"
+                for label in engines.DEFINITION_CAPTURE
+            ],
+            "snapshots": [self.out / "exit.sav"],
+        }
+        built: list[simulate.Scenario] = []
+
+        def capture(build: Callable[[str], simulate.Scenario], *args: object) -> object:
+            built.extend(build(role) for role in simulate.ROLES)
+            return {role: run for role in simulate.ROLES}
+
+        with (
+            patch.object(engines.core, "capture_pair", side_effect=capture),
+            patch.object(engines, "compare_saves", return_value=[]),
+        ):
+            reload = engines.definition_reload(
+                cast(engines.Scenario, scenario),
+                {},
+                {},
+                self.out,
+                10,
+                {},
+                cast(simulate.Result, {}),
+            )
+        for each in [*built, reload]:
+            self.assertEqual(
+                each["settings"], {"gui": {"x": "1", "smooth_scroll": "false"}}
+            )
+            self.assertFalse(
+                [line for line in each["console"] if line.startswith("setting gui.")]
+            )
+            console_settings.refuse_unsaved(each)
+
+
+class SanitizedLaunchTests(unittest.TestCase):
+    """#1241: sanitized games' stack, protocol games' options and the Rust
+    evidence tests' build."""
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
+    def test_the_launcher_raises_a_sanitized_games_stack(self) -> None:
+        import resource
+
+        _, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        before = resource.getrlimit(resource.RLIMIT_STACK)
+        wanted = 1 << 30 if hard == resource.RLIM_INFINITY else min(1 << 30, hard)
+        for options, expected in (
+            ({"ASAN_OPTIONS": "detect_leaks=0"}, wanted),
+            ({}, before[0]),
+        ):
+            env = {k: v for k, v in os.environ.items() if k != "ASAN_OPTIONS"} | options
+            with self.subTest(options=options):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(simulate.ROOT / "tools/simulation/game_launcher.py"),
+                        sys.executable,
+                        "-c",
+                        "import resource; print(resource.getrlimit(resource.RLIMIT_STACK)[0])",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    check=False,
+                )
+                if os.geteuid() == 0:
+                    self.skipTest("the launcher refuses to run as root")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(int(result.stdout), expected)
+        self.assertEqual(resource.getrlimit(resource.RLIMIT_STACK), before)
+
+    def popen(self, environments: list[dict[str, str]]) -> Callable[..., Any]:
+        def start(command: list[str], **options: object) -> SimpleNamespace:
+            environments.append(cast(dict[str, str], options["env"]))
+            return SimpleNamespace(stdout=io.StringIO(""))
+
+        return start
+
+    def test_protocol_games_turn_leak_detection_off_when_sanitized(self) -> None:
+        from simulation import admin_protocol, network_protocol
+
+        with tempfile.TemporaryDirectory() as scratch:
+            out = Path(scratch)
+            for sanitize in (True, False):
+                environments: list[dict[str, str]] = []
+                with (
+                    self.subTest(sanitize=sanitize),
+                    patch.object(network_protocol, "sanitized", return_value=sanitize),
+                    patch.object(subprocess, "Popen", self.popen(environments)),
+                    patch.object(
+                        network_protocol.core,
+                        "rows",
+                        return_value=[{"tick_counter": 1}],
+                    ),
+                ):
+                    folder = out / f"admin-{sanitize}"
+                    folder.mkdir()
+                    admin_protocol.launch(out / "openttd", folder, [], 10, {})
+                    network_protocol.start(
+                        out / "openttd",
+                        out / f"client-{sanitize}",
+                        out / "source.sav",
+                        "127.0.0.1",
+                        1,
+                        "client",
+                        10,
+                        {},
+                    )
+                    self.assertEqual(len(environments), 2)
+                    for env in environments:
+                        if sanitize:
+                            self.assertIn("detect_leaks=0", env["ASAN_OPTIONS"])
+                        else:
+                            self.assertNotIn("ASAN_OPTIONS", env)
+
+    def test_run_rust_builds_as_the_sanitized_cargo_tests_do(self) -> None:
+        import evidence_replacements
+
+        commands: list[tuple[list[str], dict[str, str]]] = []
+
+        def run(command: list[str], **options: object) -> SimpleNamespace:
+            commands.append((command, cast(dict[str, str], options["env"])))
+            return SimpleNamespace(
+                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
+            )
+
+        target = ["--target", "x86_64-unknown-linux-gnu"]
+        directory = ["--target-dir", str(migration.CANDIDATE_BUILD / "cargo-tests")]
+        for flags in (migration.RUST_SANITIZER_FLAGS, None):
+            commands.clear()
+            environment = {k: v for k, v in os.environ.items() if k != "RUSTFLAGS"}
+            if flags:
+                environment["RUSTFLAGS"] = flags
+            with (
+                self.subTest(flags=flags),
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(evidence_replacements.subprocess, "run", run),
+                patch.object(
+                    evidence_replacements, "rust_selector", return_value=["t"]
+                ),
+                patch.object(
+                    migration,
+                    "rust_configuration",
+                    return_value={"target": target[1]},
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                evidence_replacements.run_rust("rust:lib:t")
+            [(command, env)] = commands
+            joined = " ".join(command)
+            if flags:
+                self.assertIn(" ".join(target + directory), joined)
+                self.assertEqual(env["ASAN_OPTIONS"], "detect_leaks=0")
+            else:
+                self.assertNotIn("--target", command)
+                self.assertNotIn("--target-dir", command)
+                self.assertEqual(
+                    env["CARGO_TARGET_DIR"],
+                    os.environ.get(
+                        "CARGO_TARGET_DIR", str(simulate.ROOT / "build-rust/cargo")
+                    ),
+                )
+
+
+ASAN_STOP = """=================================================================
+==75306==ERROR: AddressSanitizer: stack-use-after-scope on address 0x73ec7f538984 at pc 0x5848240ea3b3 bp 0x7fff7cfea500 sp 0x7fff7cfea4f0
+READ of size 2 at 0x73ec7f538984 thread T0
+    #0 0x5848240ea3b2 in OrthogonalTileIterator::OrthogonalTileIterator(OrthogonalTileArea const&) ../reference/openttd/src/tilearea_type.h:179
+    #1 0x584828c574e2 in OrthogonalTileArea::begin() const ../reference/openttd/src/tilearea.cpp:155
+    #2 0x584828fd65f2 in PlaceTreeGroupAroundTile(StrongType::Typedef<unsigned int, TileIndexTag, StrongType::Compare, StrongType::Integer, StrongType::Compatible<int>, StrongType::Compatible<long> >, TreeType, unsigned int, unsigned int, bool) ../reference/openttd/src/tree_cmd.cpp:455
+    #3 0x5848295edffe in GroundTreeProbe tools/simulation/landscape-console.hpp:105
+"""
+ASSERTION_STOP = (
+    "  Crash:\n    Reason: Assertion failed at line 164 of"
+    " ../reference/openttd/src/core/pool_type.hpp: index < this->first_unused\n"
+)
+
+
+PREPARE_RUN_DIR = game_module.prepare_run_dir
+WRITE_CONFIG = game_module.write_config
+
+
+class ReferenceStopTests(unittest.TestCase):
+    """#1241: a sanitized reference its own memory error stops is a recorded
+    reference stop, and the candidate then runs the scenario in both roles.
+    The proofs are copied from #893's kept logs."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = Path(scratch.name)
+        self.binaries: dict[str, Path] = {
+            role: self.out / "bin" / role for role in simulate.ROLES
+        }
+        self.builds: dict[str, Path] = {
+            role: self.out / f"{role}-runtime" for role in simulate.ROLES
+        }
+        for build in self.builds.values():
+            build.mkdir()
+        # Where the reference stops ("final", "preparation" or None), with
+        # which proof and status, and the faults of the other games.
+        self.stop: str | None = "final"
+        self.proof = "asan"
+        # None gives each stop's own exit.
+        self.proof_status: int | str | None = None
+        self.candidate_fault: str | None = None
+        self.second_fault: str | None = None
+        self.preparation = False
+        self.reference_fails_final = False
+        for target, name, value in (
+            (reference_stops, "sanitized", lambda: True),
+            (game_module, "sanitized", lambda: False),
+            (game_module, "hook_modules", self.hooks),
+            (scenario_runner, "hook_modules", self.hooks),
+            (registry, "scenario_modules", lambda: []),
+            (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
+            (scenario_runner, "compare_saves", lambda *args: []),
+            (game_module.subprocess, "run", self.game),
+            (game_module, "prepare_run_dir", self.prepare_run_dir),
+            (game_module, "write_config", self.write_config),
+            (game_module, "read_game", self.read),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
+        def prepare(
+            scenario: simulate.Scenario,
+            binaries: dict[str, Path],
+            builds: dict[str, Path],
+            out: Path,
+            *options: object,  # The timeout, env and result.
+        ) -> simulate.Scenario:
+            if self.preparation:
+                runs = game_module.capture_pair(
+                    scenario,
+                    binaries,
+                    builds,
+                    out / scenario["name"] / "input",
+                    10,
+                    cast(dict[str, str], options[1]),
+                )
+                if any(run["exit"] for run in runs.values()):
+                    raise RuntimeError("missing landscape command output")
+            return scenario
+
+        def check(
+            scenario: simulate.Scenario,
+            run: simulate.Run,
+            mode: str,
+            role: str,
+            result: simulate.Result,
+        ) -> None:
+            game_module.branch_witnesses(scenario, run, role, "stop", ["branch"])
+
+        def environment(scenario: simulate.Scenario) -> dict[str, str]:
+            return game_module.WITNESS_ENVIRONMENT if scenario.get("witnesses") else {}
+
+        module = SimpleNamespace(
+            prepare=prepare, check=check, game_environment=environment
+        )
+        return [module] if hasattr(module, hook) else []
+
+    def game(
+        self, command: list[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        """One game: its exit status and files, by its role, stage and pass."""
+        out = cast(io.BufferedWriter, options["stdout"])
+        folder = Path(out.name).parent
+        env = cast(dict[str, str], options["env"])
+        role = Path(command[2]).name
+        stage = "preparation" if "input" in folder.parts else "final"
+        if simulate_models.CANDIDATE_BOTH in env:
+            code = self.second_game(folder, stage)
+        elif role == "reference":
+            code = self.reference_game(folder, stage, out)
+        else:
+            code = self.candidate_game(folder)
+        if "OPENTTD_WITNESS" in env and self.second_fault != "counter":
+            (folder / "branch-witnesses.json").write_text('{"stop.branch": 1}')
+        return subprocess.CompletedProcess(command, code)
+
+    @staticmethod
+    def report(folder: Path, name: str, text: str) -> None:
+        (folder / "sanitizer").mkdir(exist_ok=True)
+        (folder / "sanitizer" / name).write_text(text)
+
+    def reference_game(self, folder: Path, stage: str, out: io.BufferedWriter) -> int:
+        """The first pass's reference: it stops where the record says."""
+        if stage != self.stop:
+            return int(stage == "final" and self.reference_fails_final)
+        if self.proof == "asan":
+            self.report(folder, "report.75306", ASAN_STOP)
+        elif self.proof == "assertion":
+            out.write(ASSERTION_STOP.encode())
+        if self.proof_status == "timeout":
+            # The harness kills the game with its proof already written.
+            raise subprocess.TimeoutExpired("openttd", 10)
+        if self.proof_status is None:
+            return sanitizers.REFERENCE_STOPS[self.name].exit
+        return int(self.proof_status)
+
+    def candidate_game(self, folder: Path) -> int:
+        """The first pass's candidate, clean unless a fault is set."""
+        if self.candidate_fault == "report":
+            self.report(folder, "report.1", "==1==ERROR: x")
+        if self.candidate_fault == "launch":
+            raise OSError("exec format error")
+        return int(self.candidate_fault == "exit")
+
+    def second_game(self, folder: Path, stage: str) -> int:
+        """A second-pass game: the candidate, in either role."""
+        if self.second_fault == f"report {stage}":
+            self.report(folder, "report.2", "==2==ERROR: y")
+        return int(self.second_fault == "exit" and stage == "final")
+
+    def candidate_setup(self, build: Path, fault: str) -> None:
+        """A first-pass candidate game whose setup fails at `fault`."""
+        if self.candidate_fault == fault and build == self.builds["candidate"]:
+            raise RuntimeError(f"candidate {fault} failed")
+
+    def prepare_run_dir(
+        self, scenario: simulate.Scenario, build: Path, run_dir: Path
+    ) -> None:
+        if "reference-stops" not in run_dir.parts:
+            self.candidate_setup(build, "folder")
+        PREPARE_RUN_DIR(scenario, build, run_dir)
+
+    def write_config(
+        self, scenario: simulate.Scenario, build: Path, run_dir: Path
+    ) -> None:
+        if "reference-stops" not in run_dir.parts:
+            self.candidate_setup(build, "config")
+        WRITE_CONFIG(scenario, build, run_dir)
+
+    def read(self, executed: simulate.Executed) -> simulate.Run:
+        folder = executed["dir"]
+        desync = self.second_fault == "desync" and "reference-stops" in folder.parts
+        return simulate.Run(
+            **executed,
+            snapshots=[folder / "exit.sav"],
+            log=["[desync: cache]"] if desync else [],
+            stdout=b"",
+            sanitizer=None,
+        )
+
+    def run_stop(self, name: str = "landscape-commands-control") -> simulate.Result:
+        self.name = name
+        scenario = {
+            "name": name,
+            "kind": "play",
+            "seed": 1,
+            "ticks": 74,
+            "short_checkpoint": True,
+        }
+        with contextlib.redirect_stdout(io.StringIO()):
+            return reference_stops.run(
+                scenario_runner.run_scenario,
+                cast(simulate.Scenario, scenario),
+                self.binaries,
+                self.builds,
+                self.out / "runs",
+                20,
+                10,
+                {},
+            )
+
+    def test_a_proven_stop_runs_the_candidate_in_both_roles(self) -> None:
+        for name, proof, preparation in (
+            ("landscape-commands-control", "asan", False),
+            ("landscape-commands-reload", "asan", True),
+            ("town-data-import", "assertion", False),
+            ("town-data-import-reload", "assertion", True),
+        ):
+            with self.subTest(name=name):
+                self.proof, self.preparation = proof, preparation
+                self.stop = "preparation" if preparation else "final"
+                result = self.run_stop(name)
+                self.assertTrue(result["passed"], result["problems"])
+                self.assertEqual(
+                    result["reference_stop"],
+                    {
+                        "site": sanitizers.REFERENCE_STOPS[name].site,
+                        "reason": sanitizers.REFERENCE_STOPS[name].reason,
+                    },
+                )
+                self.assertFalse((self.out / "runs" / name).exists())
+                self.assertFalse((self.out / "runs/reference-stops" / name).exists())
+
+    def failed(self, *contains: str) -> None:
+        result = self.run_stop()
+        self.assertFalse(result["passed"])
+        self.assertNotIn("reference_stop", result)
+        shown = "\n".join(result["problems"])
+        for text in contains:
+            self.assertIn(text, shown)
+
+    def test_a_stop_without_its_proof_or_beside_a_failed_candidate_fails(self) -> None:
+        # The proof's own game ended well; the reference failed elsewhere.
+        self.proof_status, self.stop, self.preparation = 0, "preparation", True
+        self.reference_fails_final = True
+        self.failed("not proven", "reference exited with 1")
+        self.stop, self.preparation, self.reference_fails_final = "final", False, False
+        self.proof_status, self.proof = None, "none"
+        self.failed("not proven", "reference exited with 1")
+        self.proof = "asan"
+        # The harness's timeout and an outside kill are not the recorded stop.
+        self.proof_status = "timeout"
+        self.failed("not proven", "reference exited with timeout")
+        self.proof_status = -9
+        self.failed("not proven", "reference exited with -9")
+        self.proof_status = None
+        for fault, shown in (
+            ("exit", "candidate game snapshots/candidate exited with 1"),
+            ("report", "candidate game snapshots/candidate left report.1"),
+            (
+                "launch",
+                "candidate game snapshots/candidate did not complete its launch",
+            ),
+            (
+                "config",
+                "candidate game snapshots/candidate did not complete its launch",
+            ),
+            ("folder", "no candidate game ran beside snapshots/reference"),
+        ):
+            with self.subTest(fault=fault):
+                self.candidate_fault = fault
+                # The second pass would pass, but the first pass decides.
+                self.failed(shown)
+
+    def test_a_stop_that_did_not_occur_is_stale(self) -> None:
+        self.stop = None
+        self.failed("did not occur: the record is stale")
+
+    def test_the_second_pass_must_be_clean(self) -> None:
+        for fault, shown in (
+            ("report final", "sanitizer report snapshots/candidate/sanitizer/report.2"),
+            (
+                "report preparation",
+                "sanitizer report input/reference/capture/sanitizer",
+            ),
+            ("exit", "snapshots: candidate exited with 1"),
+            ("desync", "logged '[desync: cache]'"),
+            ("counter", "candidate wrote no branch-witnesses.json"),
+        ):
+            with self.subTest(fault=fault):
+                self.second_fault = fault
+                self.preparation = fault == "report preparation"
+                result = self.run_stop()
+                self.assertFalse(result["passed"])
+                self.assertIn("reference_stop", result)
+                self.assertIn(shown, "\n".join(result["problems"]))
+
+    def test_the_second_pass_links_both_adapters_from_the_candidate_tree(self) -> None:
+        from simulation import console_adapter
+
+        linked: list[Path] = []
+        trees = {
+            "REFERENCE_BUILD": self.out / "ref",
+            "CANDIDATE_BUILD": self.out / "cand",
+        }
+
+        def build(native: Path, target: Path, env: dict[str, str]) -> Path:
+            linked.append(native)
+            return target / "adapter"
+
+        same: dict[str, Path] = {
+            role: self.binaries["candidate"] for role in simulate.ROLES
+        }
+        with (
+            patch.object(migration, "REFERENCE_BUILD", trees["REFERENCE_BUILD"]),
+            patch.object(migration, "CANDIDATE_BUILD", trees["CANDIDATE_BUILD"]),
+            patch.object(
+                migration, "reference_lock", lambda shared: contextlib.nullcontext()
+            ),
+            patch.object(
+                migration,
+                "candidate_lock",
+                lambda tree, shared: contextlib.nullcontext(),
+            ),
+        ):
+            for env, expected in (
+                ({simulate_models.CANDIDATE_BOTH: "1"}, [trees["CANDIDATE_BUILD"]] * 2),
+                ({}, [trees["REFERENCE_BUILD"]] * 2),
+            ):
+                linked.clear()
+                console_adapter.prepared_console(
+                    "towns", build, same, self.builds, self.out / "adapters", env
+                )
+                self.assertEqual(linked, expected)
+
+    def test_the_summary_counts_reference_stops_apart(self) -> None:
+        result = {"passed": True, "snapshots": 1, "scenario": "a"}
+        stopped = dict(
+            result, scenario="b", reference_stop={"site": "S", "reason": "r"}
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            simulation_cli.summary(
+                {"results": [result, stopped], "seconds": 1, "passed": True}, self.out
+            )
+        self.assertIn(
+            "Simulation: 1/2 scenarios equal, 1 reference stops", output.getvalue()
+        )
+        self.assertEqual(
+            simulation_cli.sanitizer_summary([result, stopped])["reference_stops"],
+            {"S": ["b"]},
+        )
 
 
 if __name__ == "__main__":

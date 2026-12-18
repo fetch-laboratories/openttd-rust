@@ -30,7 +30,7 @@ uint8_t openttd_rust_ship_path_get(const OpenTTDShipPath *, size_t);
 void openttd_rust_ship_path_set(OpenTTDShipPath *, size_t, uint8_t);
 void openttd_rust_ship_path_push(OpenTTDShipPath *, uint8_t);
 void openttd_rust_ship_path_clear(OpenTTDShipPath *);
-/* Native test probes: the production searches over a test's own input and a ship whose current order the probe gives, and the ship node list's heap. */
+/* Native test probes: the production searches over a test's own input and a ship whose current order the probe gives. */
 struct OpenTTDShipYapfProbe {
 	OpenTTDShipYapfInput input;
 	uint8_t order_type;
@@ -40,6 +40,5 @@ struct OpenTTDShipYapfProbe {
 uint8_t openttd_test_ship_choose_ship_track(const OpenTTDSharedServices *, OpenTTDShipYapfProbe *, uint32_t, uint16_t, uint16_t, OpenTTDShipPath *);
 uint8_t openttd_test_ship_check_ship_reverse(const OpenTTDSharedServices *, const OpenTTDShipYapfProbe *, uint8_t *);
 size_t openttd_test_ship_find_water_region_path(const OpenTTDSharedServices *, const OpenTTDShipYapfProbe *, uint32_t, int32_t, OpenTTDWaterPatch *, size_t);
-void openttd_test_ship_heap_probe(const int32_t *, size_t, const uint32_t *, const int32_t *, size_t, uint32_t *);
 }
 #endif

@@ -329,7 +329,7 @@ impl<'a> Founding<'a> {
                 self.leaves,
                 self.shared,
                 town.state,
-                (self.leaves.house_count)() as usize,
+                crate::house::house_specs().len(),
             );
         };
         // Spread growth across ticks so even if there are many

@@ -12,12 +12,11 @@ use crate::debug::{Bytes, grf_msg};
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
-use crate::newgrf_class::{ClassIndex, ClassSpec, NewGRFClass};
+use crate::newgrf_class::NewGRFClass;
 use crate::newgrf_config::{GRFConfigFlag, GRFStatus};
 use crate::newgrf_loading::{self as loading, Services, cur_grffile};
-use crate::newgrf_station::StationClassID;
+use crate::newgrf_station::StationSpec;
 use crate::newgrf_text_type::GRFStringID;
-use crate::station_cmd::RailSpec;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::string_validation::make_valid;
 use crate::table::strings::{
@@ -311,14 +310,11 @@ pub(crate) fn feature_new_name(
                                     local
                                 );
                             } else {
-                                // SAFETY: The module's contract: the spec is live, and so is its
-                                // class table.
-                                let class_index = StationClassID::from_index(unsafe {
-                                    (RailSpec::services().class_index)(spec)
-                                });
+                                // SAFETY: The module's contract: the spec is live.
+                                let class_index = unsafe { (*spec).class_index };
                                 let string =
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
-                                NewGRFClass::<RailSpec>::get(class_index).set_name(string);
+                                NewGRFClass::<StationSpec>::get(class_index).set_name(string);
                             }
                         }
 
@@ -339,9 +335,7 @@ pub(crate) fn feature_new_name(
                                 let string =
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
-                                unsafe {
-                                    (specs.station().name)(spec).write(string.base());
-                                }
+                                unsafe { (*spec).name = string };
                             }
                         }
 
@@ -386,7 +380,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.house().name)(spec).write(string.base());
+                                    (*spec).building_name = string;
                                 }
                             }
                         }

@@ -8,9 +8,8 @@
 //! Shared typed `NewGRF` specification leaves (`spec_services_ffi.h`), one native
 //! table per spec type, reached through `Services::newgrf_specs`. Specs stay
 //! native and live for each synchronous call; every table is process-lifetime.
-use crate::house::HouseSpec;
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
+use crate::station_cmd::AirportSpec;
 use crate::{newgrf_airport::AirportTileSpec, objects::ObjectSpec};
 
 /// C++ `std::vector<BadgeID>`, a spec's `badges`.
@@ -177,10 +176,7 @@ impl<S, T> SpecServices<S, T> {
 pub struct Specs {
     airport: *const SpecServices<AirportSpec, u8>,
     airport_tile: *const SpecServices<AirportTileSpec, u8>,
-    house: *const SpecServices<HouseSpec, u8>,
     object: *const SpecServices<ObjectSpec, u16>,
-    road_stop: *const SpecServices<RoadSpec, u16>,
-    station: *const SpecServices<RailSpec, u16>,
 }
 
 macro_rules! spec_tables {
@@ -200,63 +196,7 @@ macro_rules! spec_tables {
 spec_tables! {
     airport: AirportSpec, u8;
     airport_tile: AirportTileSpec, u8;
-    house: HouseSpec, u8;
     object: ObjectSpec, u16;
-    road_stop: RoadSpec, u16;
-    station: RailSpec, u16;
-}
-
-/// Test-only spec tables whose house table answers `grffile` and `get_sprite_group`, and
-/// `override_id` with `INVALID_HOUSE_ID` (no house is overridden), and whose other members are
-/// unreachable; the other spec types have no table.
-#[cfg(test)]
-pub(crate) fn house_test_specs(
-    grffile: extern "C" fn(*const HouseSpec) -> *const crate::newgrf::GRFFile,
-    get_sprite_group: extern "C" fn(
-        *const HouseSpec,
-        bool,
-    ) -> *const crate::newgrf_spritegroup::SpriteGroup,
-) -> &'static Specs {
-    use crate::test_tables::{unreachable1, unreachable2, unreachable3};
-    extern "C" fn no_override(_: *const HouseSpec) -> u16 {
-        crate::house::INVALID_HOUSE_ID
-    }
-    let standard = Box::leak(Box::new(StandardServices {
-        has_sprite_groups: unreachable1,
-        set_sprite_group: unreachable3,
-        get_sprite_group,
-    }));
-    let substitute = Box::leak(Box::new(SubstituteServices {
-        enabled: unreachable1,
-        override_id: no_override,
-        set_enabled: unreachable2,
-        set_override_id: unreachable2,
-        set_subst_id: unreachable2,
-        subst_id: unreachable1,
-    }));
-    let house = Box::leak(Box::new(SpecServices {
-        animated: std::ptr::null(),
-        animation: std::ptr::null(),
-        badge_list: unreachable1,
-        badges: unreachable1,
-        grffile,
-        grfid: unreachable1,
-        has_grf_file: unreachable1,
-        local_id: unreachable1,
-        name: unreachable1,
-        set_grf_file: unreachable2,
-        set_local_id: unreachable2,
-        standard,
-        substitute,
-    }));
-    Box::leak(Box::new(Specs {
-        airport: std::ptr::null(),
-        airport_tile: std::ptr::null(),
-        house,
-        object: std::ptr::null(),
-        road_stop: std::ptr::null(),
-        station: std::ptr::null(),
-    }))
 }
 
 /// Spec tables whose only reachable airport-tile leaves are `badges` and
@@ -293,36 +233,23 @@ pub(crate) fn airport_tile_test_specs(
     Box::leak(Box::new(Specs {
         airport: std::ptr::null(),
         airport_tile,
-        house: std::ptr::null(),
         object: std::ptr::null(),
-        road_stop: std::ptr::null(),
-        station: std::ptr::null(),
     }))
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, house, object, road_stop, station };
+    "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, object };
     "OpenTTDAirportSpecServices" ["probe"] => SpecServices<AirportSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
     "OpenTTDAirportTileSpecServices" ["probe"] => SpecServices<AirportTileSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDHouseSpecServices" ["probe"] => SpecServices<HouseSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
     "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDRoadStopSpecServices" ["probe"] => SpecServices<RoadSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDStationSpecServices" ["probe"] => SpecServices<RailSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
     "OpenTTDAirportTileSpecAnimated" ["probe"] => AnimatedServices<AirportTileSpec> { callback_mask, frames, speed, status };
-    "OpenTTDHouseSpecAnimated" ["probe"] => AnimatedServices<HouseSpec> { callback_mask, frames, speed, status };
     "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
-    "OpenTTDRoadStopSpecAnimated" ["probe"] => AnimatedServices<RoadSpec> { callback_mask, frames, speed, status };
-    "OpenTTDStationSpecAnimated" ["probe"] => AnimatedServices<RailSpec> { callback_mask, frames, speed, status };
     "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
-    "OpenTTDRoadStopSpecAnimation" ["probe"] => AnimationServices<RoadSpec, u16> { set_frames, set_speed, set_status, set_triggers };
-    "OpenTTDStationSpecAnimation" ["probe"] => AnimationServices<RailSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDAirportSpecStandard" ["probe"] => StandardServices<AirportSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDAirportTileSpecStandard" ["probe"] => StandardServices<AirportTileSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
-    "OpenTTDHouseSpecStandard" ["probe"] => StandardServices<HouseSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDObjectSpecStandard" ["probe"] => StandardServices<ObjectSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
     "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
-    "OpenTTDHouseSpecSubstitute" ["probe"] => SubstituteServices<HouseSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
 }

@@ -11,12 +11,12 @@ use crate::bridge_type::BridgePillarFlags;
 use crate::bridge_type::{BridgePieces, NUM_BRIDGE_MIDDLE_PIECES};
 use crate::debug::grf_msg;
 use crate::direction_type::Axis;
-use crate::gfx_type::{PaletteID, SpriteID};
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
-use crate::newgrf_loading::Services;
+
 use crate::newgrf_stringmapping::add_string_for_mapping;
 use crate::newgrf_text_type::GRFStringID;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
@@ -34,7 +34,6 @@ use crate::timer_game_calendar::{CalendarTime, CalendarYear};
     reason = "TimerGameCalendar::Year(buf.ReadDWord()), the int32_t from the uint32_t"
 )]
 pub(crate) fn bridge_change_info(
-    s: &Services,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
@@ -95,7 +94,7 @@ pub(crate) fn bridge_change_info(
             }
 
             // Bridge sprite tables
-            0x0D => bridge_sprite_tables(s, bridge, buf)?,
+            0x0D => bridge_sprite_tables(bridge, buf)?,
 
             // Flags; bit 0 - disable far pillars
             0x0E => bridge.set_flags(buf.read_byte()?),
@@ -159,7 +158,6 @@ pub(crate) fn bridge_change_info(
 
 /// Property 0x0D of `BridgeChangeInfo`: bridge sprite tables.
 fn bridge_sprite_tables(
-    s: &Services,
     bridge: BridgeSpecRef<'_>,
     buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
@@ -200,7 +198,7 @@ fn bridge_sprite_tables(
             let pal = PaletteID::from(buf.read_word()?);
 
             let entry = bridge.sprite_table_entry(piece, usize::from(sprite));
-            store_sprite(s, entry, image, pal);
+            store_sprite(entry, image, pal);
         }
         tableid = tableid.wrapping_add(1);
     }
@@ -213,23 +211,16 @@ fn bridge_sprite_tables(
 }
 
 /// `entry->sprite = image; entry->pal = pal; MapSpriteMappingRecolour(entry)` of a sprite
-/// table entry, through the Action 2 table's view of a `PalSpriteID`.
+/// table entry.
 #[allow(
     unsafe_code,
     reason = "stores to the live sprite table entry the bridge slot returned"
 )]
-fn store_sprite(
-    s: &Services,
-    entry: *mut crate::newgrf_layout::PalSpriteID,
-    image: SpriteID,
-    pal: PaletteID,
-) {
+fn store_sprite(entry: *mut PalSpriteID, image: SpriteID, pal: PaletteID) {
     // SAFETY: The module's contract: `entry` is a live entry of the table, which nothing
     // resizes before the stores below, each a field-sized store.
-    unsafe {
-        let storage = (s.action2().pal_sprite_storage)(entry);
-        storage.sprite.write(image);
-        storage.pal.write(pal);
-        crate::newgrf_act2::map_sprite_mapping_recolour(&storage);
-    }
+    unsafe { (*entry).sprite = image };
+    // SAFETY: As above.
+    unsafe { (*entry).pal = pal };
+    crate::newgrf_act2::map_sprite_mapping_recolour(entry);
 }

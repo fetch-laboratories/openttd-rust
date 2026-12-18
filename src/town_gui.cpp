@@ -1374,12 +1374,12 @@ void DrawHouseInGUI(int x, int y, HouseID house_id, int view)
 			/* Houses don't necessarily need new graphics. If they don't have a
 			 * spritegroup associated with them, then the sprite for the substitute
 			 * house id is drawn instead. */
-			const HouseSpec *spec = HouseSpec::Get(house_id);
+			const HouseSpec *spec = GetHouseSpec(house_id);
 			if (spec->grf_prop.HasSpriteGroups()) {
 				DrawNewHouseTileInGUI(x, y, spec, house_id, view);
 				return;
 			} else {
-				house_id = HouseSpec::Get(house_id)->grf_prop.subst_id;
+				house_id = GetHouseSpec(house_id)->grf_prop.subst_id;
 			}
 		}
 
@@ -1399,7 +1399,7 @@ void DrawHouseInGUI(int x, int y, HouseID house_id, int view)
 	int x_delta = ScaleSpriteTrad(TILE_PIXELS);
 	int y_delta = ScaleSpriteTrad(TILE_PIXELS / 2);
 
-	const HouseSpec *hs = HouseSpec::Get(house_id);
+	const HouseSpec *hs = GetHouseSpec(house_id);
 	if (hs->building_flags.Test(BuildingFlag::Size2x2)) {
 		draw(x, y - y_delta - y_delta, house_id, view); // North corner.
 		draw(x + x_delta, y - y_delta, house_id + 1, view); // West corner.
@@ -1424,7 +1424,7 @@ void DrawHouseInGUI(int x, int y, HouseID house_id, int view)
 static StringID GetHouseName(const HouseSpec *hs)
 {
 	std::array<int32_t, 1> regs100;
-	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, 1, 0, hs->Index(), nullptr, INVALID_TILE, regs100, true);
+	uint16_t callback_res = GetHouseCallback(CBID_HOUSE_CUSTOM_NAME, 1, 0, GetHouseIndex(hs), nullptr, INVALID_TILE, regs100, true);
 	if (callback_res != CALLBACK_FAILED && callback_res != 0x400) {
 		StringID new_name = STR_NULL;
 		if (callback_res == 0x40F) {
@@ -1510,14 +1510,14 @@ public:
 
 	int GetTypeCount(int cls_id) const override
 	{
-		if (cls_id < GetClassCount()) return static_cast<int>(HouseSpec::Specs().size());
+		if (cls_id < GetClassCount()) return static_cast<int>(GetHouseSpecs().size());
 		return 0;
 	}
 
 	PickerItem GetPickerItem(int cls_id, int id) const override
 	{
-		const auto *spec = HouseSpec::Get(id);
-		if (!spec->grf_prop.HasGrfFile()) return {0, spec->Index(), cls_id, id};
+		const auto *spec = GetHouseSpec(id);
+		if (!spec->grf_prop.HasGrfFile()) return {0, GetHouseIndex(spec), cls_id, id};
 		return {spec->grf_prop.grfid, spec->grf_prop.local_id, cls_id, id};
 	}
 
@@ -1529,7 +1529,7 @@ public:
 
 	StringID GetTypeName(int cls_id, int id) const override
 	{
-		const HouseSpec *spec = HouseSpec::Get(id);
+		const HouseSpec *spec = GetHouseSpec(id);
 		if (spec == nullptr) return INVALID_STRING_ID;
 		if (!spec->enabled) return INVALID_STRING_ID;
 		if (!spec->building_availability.Any(climate_mask)) return INVALID_STRING_ID;
@@ -1544,7 +1544,7 @@ public:
 
 	std::span<const BadgeID> GetTypeBadges(int cls_id, int id) const override
 	{
-		const auto *spec = HouseSpec::Get(id);
+		const auto *spec = GetHouseSpec(id);
 		if (spec == nullptr) return {};
 		if (!spec->enabled) return {};
 		if (!spec->building_availability.Any(climate_mask)) return {};
@@ -1559,7 +1559,7 @@ public:
 
 	bool IsTypeAvailable(int, int id) const override
 	{
-		const HouseSpec *hs = HouseSpec::Get(id);
+		const HouseSpec *hs = GetHouseSpec(id);
 		return hs->enabled;
 	}
 
@@ -1574,7 +1574,7 @@ public:
 		for (auto it = id_count.begin(); it != id_count.end(); ++it) {
 			if (*it == 0) continue;
 			HouseID house = static_cast<HouseID>(std::distance(id_count.begin(), it));
-			const HouseSpec *hs = HouseSpec::Get(house);
+			const HouseSpec *hs = GetHouseSpec(house);
 			int class_index = GetClassIdFromHouseZone(hs->building_availability);
 			items.insert({0, house, class_index, house});
 		}
@@ -1584,11 +1584,11 @@ public:
 	{
 		if (src.empty()) return src;
 
-		const auto &specs = HouseSpec::Specs();
+		const auto &specs = GetHouseSpecs();
 		std::set<PickerItem> dst;
 		for (const auto &item : src) {
 			if (item.grfid == 0) {
-				const HouseSpec *hs = HouseSpec::Get(item.local_id);
+				const HouseSpec *hs = GetHouseSpec(item.local_id);
 				if (hs == nullptr) continue;
 				int class_index = GetClassIdFromHouseZone(hs->building_availability);
 				dst.emplace(item.grfid, item.local_id, class_index, item.local_id);
@@ -1600,7 +1600,7 @@ public:
 					dst.emplace(item.grfid, item.local_id, -1, -1);
 				} else {
 					int class_index = GetClassIdFromHouseZone(it->building_availability);
-					dst.emplace(item.grfid, item.local_id, class_index, it->Index());
+					dst.emplace(item.grfid, item.local_id, class_index, GetHouseIndex(it));
 				}
 			}
 		}
@@ -1622,7 +1622,7 @@ static CargoTypes GetProducedCargoOfHouse(const HouseSpec *hs)
 	CargoTypes produced{};
 	if (hs->callback_mask.Test(HouseCallbackMask::ProduceCargo)) {
 		for (uint i = 0; i < 256; i++) {
-			uint16_t callback = GetHouseCallback(CBID_HOUSE_PRODUCE_CARGO, i, 0, hs->Index(), nullptr, INVALID_TILE, {}, true);
+			uint16_t callback = GetHouseCallback(CBID_HOUSE_PRODUCE_CARGO, i, 0, GetHouseIndex(hs), nullptr, INVALID_TILE, {}, true);
 
 			if (callback == CALLBACK_FAILED || callback == CALLBACK_HOUSEPRODCARGO_END) break;
 
@@ -1777,7 +1777,7 @@ struct BuildHouseWindow : public PickerWindow {
 		this->PickerWindow::OnInvalidateData(data, gui_scope);
 		if (!gui_scope) return;
 
-		const HouseSpec *spec = HouseSpec::Get(HousePickerCallbacks::sel_type);
+		const HouseSpec *spec = GetHouseSpec(HousePickerCallbacks::sel_type);
 
 		PickerInvalidations pi(data);
 		if (pi.Test(PickerInvalidation::Position)) {
@@ -1797,8 +1797,8 @@ struct BuildHouseWindow : public PickerWindow {
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
-		const HouseSpec *spec = HouseSpec::Get(HousePickerCallbacks::sel_type);
-		Command<CMD_PLACE_HOUSE>::Post(STR_ERROR_CAN_T_BUILD_HOUSE, CcPlaySound_CONSTRUCTION_OTHER, tile, spec->Index(), BuildHouseWindow::house_protected, BuildHouseWindow::replace);
+		const HouseSpec *spec = GetHouseSpec(HousePickerCallbacks::sel_type);
+		Command<CMD_PLACE_HOUSE>::Post(STR_ERROR_CAN_T_BUILD_HOUSE, CcPlaySound_CONSTRUCTION_OTHER, tile, GetHouseIndex(spec), BuildHouseWindow::house_protected, BuildHouseWindow::replace);
 	}
 
 	const IntervalTimer<TimerWindow> view_refresh_interval = {std::chrono::milliseconds(2500), [this](auto) {

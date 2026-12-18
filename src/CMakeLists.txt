@@ -251,7 +251,6 @@ add_files(
     rust/company_adapter.cpp
     rust/services.cpp
     rust/airport_definitions.cpp
-    rust/station_definitions.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
     rust/vehicle_services.h
@@ -498,7 +497,6 @@ add_files(
     station_gui.cpp
     station_gui.h
     station_kdtree.h
-    station_layout_type.h
     station_map.h
     station_type.h
     statusbar_gui.cpp

@@ -32,7 +32,7 @@ impl World<'_> {
     /// array.
     #[inline]
     pub(crate) fn get_house_type(&self, t: TileIndex) -> HouseID {
-        crate::house::get_translated_house_id(self.shared, self.get_clean_house_type(t))
+        crate::house::get_translated_house_id(self.get_clean_house_type(t))
     }
 
     /// `SetHouseType`: set the house type.

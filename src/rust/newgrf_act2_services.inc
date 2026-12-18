@@ -17,8 +17,6 @@ static_assert(INDUSTRY_NUM_INPUTS == 16 && INDUSTRY_NUM_OUTPUTS == 16 && INDUSTR
 const OpenTTDAction2Services &GetRustAction2Services() noexcept
 {
 	static const OpenTTDAction2Services services{
-		.allocate = [](NewGRFSpriteLayout *dts, uint32_t num_sprites) noexcept { dts->Allocate(num_sprites); },
-		.allocate_registers = [](NewGRFSpriteLayout *dts) noexcept { dts->AllocateRegisters(); },
 		.callback_result_sprite_group_new = [](uint16_t value) noexcept -> const SpriteGroup * { assert(CallbackResultSpriteGroup::CanAllocateItem()); return new CallbackResultSpriteGroup(value); },
 		.deterministic_adjusts_emplace_back = [](const SpriteGroup *group) noexcept { return &const_cast<DeterministicSpriteGroup *>(static_cast<const DeterministicSpriteGroup *>(group))->adjusts.emplace_back(); },
 		.deterministic_ranges_emplace_back = [](const SpriteGroup *group) noexcept { return &const_cast<DeterministicSpriteGroup *>(static_cast<const DeterministicSpriteGroup *>(group))->ranges.emplace_back(); },
@@ -30,9 +28,6 @@ const OpenTTDAction2Services &GetRustAction2Services() noexcept
 		.get = [](uint32_t index) noexcept -> const SpriteGroup * { return SpriteGroup::Get(SpriteGroupID(index)); },
 		.index = [](const SpriteGroup *group) noexcept { return group->index.base(); },
 		.industry_production_sprite_group_new = []() noexcept -> const SpriteGroup * { assert(IndustryProductionSpriteGroup::CanAllocateItem()); return new IndustryProductionSpriteGroup(); },
-		.is_parent_sprite = [](const DrawTileSeqStruct *seq) noexcept { return seq->IsParentSprite(); },
-		.layout_storage = [](NewGRFSpriteLayout *dts) noexcept { return OpenTTDLayoutStorage{&dts->ground, &dts->consistent_max_offset}; },
-		.pal_sprite_storage = [](PalSpriteID *grf_sprite) noexcept { return OpenTTDPalSpriteStorage{&grf_sprite->sprite, &grf_sprite->pal}; },
 		.randomized_groups_push_back = [](const SpriteGroup *group, const SpriteGroup *result) noexcept { const_cast<RandomizedSpriteGroup *>(static_cast<const RandomizedSpriteGroup *>(group))->groups.push_back(result); },
 		.randomized_groups_reserve = [](const SpriteGroup *group, size_t count) noexcept { const_cast<RandomizedSpriteGroup *>(static_cast<const RandomizedSpriteGroup *>(group))->groups.reserve(count); },
 		.randomized_set_cmp_mode = [](const SpriteGroup *group, uint8_t cmp_mode) noexcept { const_cast<RandomizedSpriteGroup *>(static_cast<const RandomizedSpriteGroup *>(group))->cmp_mode = static_cast<RandomizedSpriteGroupCompareMode>(cmp_mode); },
@@ -46,11 +41,7 @@ const OpenTTDAction2Services &GetRustAction2Services() noexcept
 		.real_loading_push_back = [](const SpriteGroup *group, const SpriteGroup *result) noexcept { const_cast<RealSpriteGroup *>(static_cast<const RealSpriteGroup *>(group))->loading.push_back(result); },
 		.real_loading_reserve = [](const SpriteGroup *group, size_t count) noexcept { const_cast<RealSpriteGroup *>(static_cast<const RealSpriteGroup *>(group))->loading.reserve(count); },
 		.real_sprite_group_new = []() noexcept -> const SpriteGroup * { assert(RealSpriteGroup::CanAllocateItem()); return new RealSpriteGroup(); },
-		.registers = [](NewGRFSpriteLayout *dts, uint32_t index) noexcept { return &dts->registers[index]; },
-		.registers_empty = [](const NewGRFSpriteLayout *dts) noexcept { return dts->registers.empty(); },
 		.result_sprite_group_new = [](SpriteID sprite, uint8_t num_sprites) noexcept -> const SpriteGroup * { assert(ResultSpriteGroup::CanAllocateItem()); return new ResultSpriteGroup(sprite, num_sprites); },
-		.seq = [](NewGRFSpriteLayout *dts, uint32_t index) noexcept { return &dts->seq[index]; },
-		.sequence_storage = [](DrawTileSeqStruct *seq) noexcept { return OpenTTDSequenceStorage{&seq->image, &seq->origin.x, &seq->origin.y, &seq->origin.z, &seq->extent.x, &seq->extent.y, &seq->extent.z}; },
 		.set_nfo_line = [](const SpriteGroup *group, uint32_t nfo_line) noexcept { const_cast<SpriteGroup *>(group)->nfo_line = nfo_line; },
 		.tile_layout_sprite_group_new = []() noexcept -> const SpriteGroup * { assert(TileLayoutSpriteGroup::CanAllocateItem()); return new TileLayoutSpriteGroup(); },
 	};

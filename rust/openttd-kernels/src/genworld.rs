@@ -853,7 +853,7 @@ pub(crate) fn generate_world(
                 growth,
                 &*town.shared,
                 std::ptr::null_mut(),
-                (growth.house_count)() as usize,
+                crate::house::house_specs().len(),
             );
         }
         (s.string_widths)();

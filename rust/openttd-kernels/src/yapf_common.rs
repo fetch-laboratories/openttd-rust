@@ -5,12 +5,51 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared helpers from `pathfinder/yapf/yapf_common.hpp`.
+//! YAPF origins and the octile distance cost (`pathfinder/yapf/yapf_common.hpp`).
+use crate::bitmath_func::{find_first_bit, kill_first_bit_u16};
 use crate::map_func::Map;
 use crate::pathfinder_type::{YAPF_TILE_CORNER_LENGTH, YAPF_TILE_LENGTH};
 use crate::tile_type::TileIndex;
 use crate::track_func::trackdir_to_exitdir;
-use crate::track_type::Trackdir;
+use crate::track_type::{Trackdir, TrackdirBits};
+use crate::yapf_base::Yapf;
+use crate::yapf_node::TrackNode;
+
+/// `CYapfOriginTileT::SetOrigin`: set origin tile / trackdir mask.
+pub(crate) fn set_origin<Y: Yapf>(pf: &mut Y, tile: TileIndex, trackdirs: TrackdirBits)
+where
+    Y::Node: TrackNode,
+{
+    let is_choice = TrackdirBits::from_underlying(kill_first_bit_u16(trackdirs.to_underlying()))
+        != TrackdirBits::TRACKDIR_BIT_NONE;
+    let mut tdb = trackdirs;
+    while tdb != TrackdirBits::TRACKDIR_BIT_NONE {
+        let td = Trackdir::from_underlying(find_first_bit(u64::from(tdb.to_underlying())));
+        pf.add_startup_node(Y::Node::set(None, tile, td, is_choice));
+        tdb = TrackdirBits::from_underlying(kill_first_bit_u16(tdb.to_underlying()));
+    }
+}
+
+/// `CYapfOriginTileTwoWayT::SetOrigin`: set origin (tiles, trackdirs, etc.).
+pub(crate) fn set_origin_two_way<Y: Yapf>(
+    pf: &mut Y,
+    forward_tile: TileIndex,
+    forward_td: Trackdir,
+    reverse_tile: TileIndex,
+    reverse_td: Trackdir,
+    reverse_penalty: i32,
+) where
+    Y::Node: TrackNode,
+{
+    if forward_tile != TileIndex::INVALID_TILE && forward_td != Trackdir::INVALID_TRACKDIR {
+        pf.add_startup_node(Y::Node::set(None, forward_tile, forward_td, false));
+    }
+    if reverse_tile != TileIndex::INVALID_TILE && reverse_td != Trackdir::INVALID_TRACKDIR {
+        let mut node = Y::Node::set(None, reverse_tile, reverse_td, false);
+        node.set_cost(reverse_penalty);
+        pf.add_startup_node(node);
+    }
+}
 
 /// `OctileDistanceCost`: calculates the octile distance cost between a starting
 /// tile / trackdir and a destination tile.

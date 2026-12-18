@@ -12,7 +12,6 @@
 #include "services_industry.h"
 #include "services_rail.h"
 #include "company_services.h"
-#include "waypoint_layout.h"
 
 const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 {
@@ -25,8 +24,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.authority = &GetRustTownAuthorityServices(),
 		.spread = RustStationSpread,
 		.default_bridge_info = [](uint8_t type) noexcept -> OpenTTDStationBridgeInfo { auto info = GetStationBridgeableTileInfo(static_cast<StationType>(type)); return {info.data(), info.size()}; },
-		.rail_bridge_info = [](const StationSpec *spec) noexcept -> OpenTTDStationBridgeInfo { return {spec->bridgeable_info.data(), RustStationBridgeInfoCount(spec)}; },
-		.road_bridge_info = [](const RoadStopSpec *spec) noexcept -> OpenTTDStationBridgeInfo { return {spec->bridgeable_info.data(), RustStationBridgeInfoCount(spec)}; },
 		.tile_area = [](const BaseStation *st, uint8_t type) noexcept -> OpenTTDStationArea { const auto area = st->GetTileArea(static_cast<StationType>(type)); return {area.tile.base(), area.w, area.h}; },
 		.rail_spec = RustAnimationRailSpec,
 		.links = &_rust_station_links,
@@ -54,9 +51,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.flip_airport_closed = [](BaseStation *st) noexcept { Station::From(st)->airport.blocks.Flip(AirportBlock::AirportClosed); },
 		.distant_join = RustStationDistantJoin,
 		.rail_association = &GetStationAssociationServices(),
-		.rail_spec_info = [](const StationSpec *spec) noexcept -> OpenTTDRailStationSpecInfo { return {spec->disallowed_platforms, spec->disallowed_lengths, spec->callback_mask.Test(StationCallbackMask::SlopeCheck), spec->callback_mask.Test(StationCallbackMask::Avail)}; },
-		.rail_layout = [](const StationSpec *spec, uint16_t key) noexcept -> OpenTTDByteSpan { if (spec == nullptr) return {nullptr, 0}; auto it = spec->layouts.find(key); if (it == spec->layouts.end()) return {nullptr, 0}; return {it->second.data(), it->second.size()}; },
-		.rail_boolean = RustStationConvert8bitBoolean,
 		.set_train_area = [](BaseStation *st, OpenTTDStationArea area) noexcept { st->train_station = TileArea(TileIndex{area.tile}, area.w, area.h); },
 		.last_train = RustVehicleLast<Train>,
 		.train = &GetTrainServices(),
@@ -66,17 +60,13 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.close_station_inspect = RustStationCloseInspect,
 		.set_custom_rail_index = [](uint32_t tile, uint8_t index) noexcept { SetCustomStationSpecIndex(TileIndex{tile}, index); },
 		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetStationTileRandomBits(TileIndex{tile}, bits); },
-		.tile_flag_count = RustStationTileFlagCount,
-		.tile_flags = [](const StationSpec *spec, uint8_t gfx) noexcept { return spec->tileflags[gfx].base(); },
 		.set_tile_flags = [](uint32_t tile, bool blocked, bool pylons, bool wires) noexcept { SetStationTileBlocked(TileIndex{tile}, blocked); SetStationTileHavePylons(TileIndex{tile}, pylons); SetStationTileHaveWires(TileIndex{tile}, wires); },
 		.reset_facilities = RustStationResetFacilities,
 		.orders_dirty = []() noexcept { SetWindowClassesDirty(WC_VEHICLE_ORDERS); },
 		.vehicle = &GetRustVehicleServices(),
 				.stop_on_town_road = RustStationStopOnTownRoad,
 		.stop_on_competitor_road = RustStationStopOnCompetitorRoad,
-		.road_spec_info = [](const RoadStopSpec *spec) noexcept -> OpenTTDRoadStationSpecInfo { return {spec->stop_type, spec->flags.Test(RoadStopSpecFlag::DriveThroughOnly), spec->callback_mask.Test(RoadStopCallbackMask::Avail)}; },
 		.stops_available = [](size_t count) noexcept { return RoadStop::CanAllocateItem(count); },
-		.road_boolean = RustRoadStopConvert8bitBoolean,
 		.new_stop = [](uint32_t tile) noexcept { return new RoadStop(TileIndex{tile}); },
 		.set_stop_head = [](BaseStation *st, bool truck, RoadStop *head) noexcept { (truck ? Station::From(st)->truck_stops : Station::From(st)->bus_stops) = head; },
 		.set_stop_next = [](RoadStop *stop, RoadStop *next) noexcept { stop->next = next; },
@@ -151,8 +141,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.string_id = RustStationStringID,
 		.waypoint_available = RustWaypointAvailable,
 		.waypoint_default_name = RustWaypointDefaultName,
-		.waypoint_layout_gfx = [](OpenTTDWaypointLayout *frame, bool first) noexcept { if (first) frame->iterator.emplace(frame->layout->begin()); return *(*frame->iterator)++; },
-		.waypoint_layout_init = [](OpenTTDWaypointLayout *frame, const StationSpec *spec, uint8_t count) noexcept { frame->layout.emplace(spec, count, 1); },
 		.waypoint_view_invalidate = RustWaypointViewInvalidate,
 	};
 	return services;

@@ -69,7 +69,6 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 #include "road_func.h"
-#include "station_layout_type.h"
 
 #include "widgets/station_widget.h"
 #include "widgets/misc_widget.h"
@@ -331,39 +330,6 @@ static std::span<const BridgeableTileInfo> GetStationBridgeableTileInfo(StationT
  * @param new_ta the current (and if all is fine new) tile area of the rail part of the station
  * @return Succeeded or failed command.
  */
-
-RailStationTileLayout::RailStationTileLayout(const StationSpec *spec, uint8_t platforms, uint8_t length) : platforms(platforms), length(length)
-{
-	if (spec == nullptr) return;
-
-	/* Look for a predefined layout for the required size. */
-	auto found = spec->layouts.find(GetStationLayoutKey(platforms, length));
-	if (found != std::end(spec->layouts)) this->layout = found->second;
-}
-
-StationGfx RailStationTileLayout::Iterator::operator*() const
-{
-	/* Use predefined layout if it exists. Mask bit zero which will indicate axis. */
-	if (!stl.layout.empty()) return this->stl.layout[this->position] & ~1;
-
-	if (this->stl.length == 1) {
-		/* Special case for 1-long platforms, all bare platforms except one small building. */
-		return this->position == ((this->stl.platforms - 1) / 2) ? 2 : 0;
-	}
-
-	if ((this->position < this->stl.length && (this->stl.platforms % 2 == 1))) {
-		/* Number of tracks is odd, make the first platform bare with a small building. */
-		return this->position == ((this->stl.length - 1) / 2) ? 2 : 0;
-	}
-
-	if (this->stl.length > 4 && ((this->position % this->stl.length) == 0 || (this->position % this->stl.length) == this->stl.length - 1)) {
-		/* Station is longer than 4 tiles, place bare platforms at either end. */
-		return 0;
-	}
-
-	/* None of the above so must be north or south part of larger station. */
-	return (((this->position / this->stl.length) % 2) == (this->stl.platforms % 2)) ? 4 : 6;
-}
 
 /**
  * Find a nearby station that joins this station.
@@ -826,8 +792,10 @@ static void DrawTile_Station(TileInfo *ti)
 				/* Ensure the chosen tile layout is valid for this custom station */
 				if (!statspec->renderdata.empty()) {
 					layout = &statspec->renderdata[tile_layout < statspec->renderdata.size() ? tile_layout : (uint)GetRailStationAxis(ti->tile)];
-					if (!layout->NeedsPreprocessing()) {
-						t = layout;
+					if (!NeedsPreprocessing(*layout)) {
+						/* The layout has no virtual table; draw its ground and sequence. */
+						tmp_layout = DrawTileSpriteSpan{layout->ground, layout->seq};
+						t = &tmp_layout;
 						layout = nullptr;
 					}
 				}
@@ -1139,7 +1107,7 @@ void FillTileDescRailStation(TileIndex tile, TileDesc &td)
 		td.station_class = StationClass::Get(spec->class_index)->name;
 		td.station_name  = spec->name;
 
-		if (spec->grf_prop.HasGrfFile()) {
+		if (spec->grf_prop.grffile != nullptr) {
 			const GRFConfig *gc = GetGRFConfig(spec->grf_prop.grfid);
 			td.grf = GetName(*gc);
 		}
@@ -1334,9 +1302,7 @@ extern const TileTypeProcs _tile_type_station_procs = {
 #include "abi-visit-OpenTTDStationServices.hpp"
 #include "abi-visit-OpenTTDStationLinks.hpp"
 #include "abi-visit-OpenTTDStationCommandServices.hpp"
-#include "rust/station_definitions_ffi.h"
 #include "abi-visit-OpenTTDStationAssociationServices.hpp"
-#include "abi-visit-OpenTTDStationDefinitionServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
 #include "abi-visit-OpenTTDStationLifecycleServices.hpp"
 #include "abi-visit-OpenTTDBaseStationServices.hpp"
@@ -1354,6 +1320,5 @@ bool CheckAbi_station_cmd()
 		AbiServicesComplete(_rust_station_services) &&
 		AbiServicesComplete(_rust_station_links) &&
 		AbiServicesComplete(GetRustStationCommandServices()) &&
-		AbiServicesComplete(GetStationAssociationServices()) &&
-		AbiServicesComplete(GetStationDefinitionServices());
+		AbiServicesComplete(GetStationAssociationServices());
 }

@@ -386,8 +386,6 @@ pub struct Services {
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
     // Towns.
-    /// `HouseSpec::Get`.
-    pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
     /// `Town::Get(id)`, as its shell.
     pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
     /// `Town::GetNumItems()`.
@@ -465,8 +463,7 @@ pub struct Services {
         *mut crate::bridge::BridgeSpec,
         usize,
         usize,
-    )
-        -> *mut crate::newgrf_layout::PalSpriteID,
+    ) -> *mut crate::gfx_type::PalSpriteID,
     /// `BridgeSpec::sprite_table[piece].resize(size)`.
     pub bridge_spec_sprite_table_piece_resize:
         extern "C" fn(*mut crate::bridge::BridgeSpec, usize, usize),
@@ -531,14 +528,6 @@ pub struct Services {
     pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
-    /// `&HouseSpec::building_name`, which a string mapping stores to.
-    pub house_spec_building_name:
-        extern "C" fn(*mut crate::house::HouseSpec) -> *mut crate::strings_type::StringID,
-    /// `delete spec` of a `HouseSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub house_spec_delete: extern "C" fn(*mut crate::house::HouseSpec),
-    /// `new HouseSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub house_spec_new:
-        extern "C" fn(*const crate::house::HouseSpec) -> *mut crate::house::HouseSpec,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
     pub language_metadata_get_case_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
@@ -557,10 +546,6 @@ pub struct Services {
     pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u8),
     /// Store `ObjectSpec::class_index` of a live spec.
     pub object_spec_set_class_index: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
-    /// `delete spec` of a `RoadStopSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub road_stop_spec_delete: extern "C" fn(*mut crate::station_cmd::RoadSpec),
-    /// `new RoadStopSpec()` for a `GRFFile` (`std::make_unique`).
-    pub road_stop_spec_new: extern "C" fn() -> *mut crate::station_cmd::RoadSpec,
     /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
     pub sound_entry_assign: extern "C" fn(
         *mut crate::sound_type::SoundEntry,
@@ -588,10 +573,6 @@ pub struct Services {
     pub sound_entry_set_volume: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
-    /// `delete spec` of a `StationSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub station_spec_delete: extern "C" fn(*mut crate::station_cmd::RailSpec),
-    /// `new StationSpec()` for a `GRFFile` (`std::make_unique`).
-    pub station_spec_new: extern "C" fn() -> *mut crate::station_cmd::RailSpec,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
     // Native library operations.
@@ -623,10 +604,10 @@ pub struct Services {
     pub fatal_error: extern "C" fn(*const u8, usize),
     /// Native `NOT_REACHED`.
     pub not_reached: crate::services_assert::NotReached,
-    /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
-    /// the native `DumpTarget` and node and segment `Dump` templates, which
-    /// #725 retires.
-    pub yapf_rail_dump_state: unsafe extern "C" fn(*const u32, u32),
+    /// The rail search's `DumpState` after its two `DumpBase` calls: writes
+    /// the two texts into `yapf1.txt` and `yapf2.txt`. File access is C++'s
+    /// until the port of `fileio.cpp` retires it.
+    pub yapf_rail_dump_state: unsafe extern "C" fn(ByteSpan, ByteSpan),
 }
 /// Station visitor: context, station, its service owner and its index.
 pub type StationVisitor = unsafe extern "C" fn(
@@ -908,7 +889,6 @@ crate::abi::layouts! {
         station_had_vehicle_of_type_field,
         waypoint_is_single_tile,
         // Towns.
-        house_spec_get,
         town_by_id,
         town_count,
         town_next_id,
@@ -964,9 +944,6 @@ crate::abi::layouts! {
         get_or_create_badge,
         get_sound,
         grf_boolean_callback,
-        house_spec_building_name,
-        house_spec_delete,
-        house_spec_new,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
         mark_badge_seen,
@@ -975,8 +952,6 @@ crate::abi::layouts! {
         object_spec_new,
         object_spec_set_callback_mask,
         object_spec_set_class_index,
-        road_stop_spec_delete,
-        road_stop_spec_new,
         sound_entry_assign,
         sound_entry_set_file,
         sound_entry_set_file_offset,
@@ -985,8 +960,6 @@ crate::abi::layouts! {
         sound_entry_set_source,
         sound_entry_set_volume,
         sprite_groups,
-        station_spec_delete,
-        station_spec_new,
         terrain_type,
         // Native library operations.
         kdtree_partition,
@@ -1177,7 +1150,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.
-        house_spec_get: crate::test_tables::unreachable1,
         town_by_id: crate::test_tables::unreachable1,
         town_count: count0,
         town_next_id: word,
@@ -1233,9 +1205,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_or_create_badge: crate::test_tables::unreachable2,
         get_sound: crate::test_tables::unreachable1,
         grf_boolean_callback: crate::test_tables::unreachable3,
-        house_spec_building_name: crate::test_tables::unreachable1,
-        house_spec_delete: crate::test_tables::unreachable1,
-        house_spec_new: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
         mark_badge_seen: crate::test_tables::unreachable2,
@@ -1244,8 +1213,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         object_spec_new: crate::test_tables::unreachable0,
         object_spec_set_callback_mask: crate::test_tables::unreachable2,
         object_spec_set_class_index: crate::test_tables::unreachable2,
-        road_stop_spec_delete: crate::test_tables::unreachable1,
-        road_stop_spec_new: crate::test_tables::unreachable0,
         sound_entry_assign: crate::test_tables::unreachable3,
         sound_entry_set_file: crate::test_tables::unreachable3,
         sound_entry_set_file_offset: crate::test_tables::unreachable3,
@@ -1254,8 +1221,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         sound_entry_set_source: crate::test_tables::unreachable3,
         sound_entry_set_volume: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
-        station_spec_delete: crate::test_tables::unreachable1,
-        station_spec_new: crate::test_tables::unreachable0,
         terrain_type: crate::test_tables::unreachable1,
         // Native library operations.
         kdtree_partition: crate::test_tables::unreachable2,

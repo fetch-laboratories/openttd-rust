@@ -188,7 +188,6 @@ fn activation(
             F::GSF_STATIONS => {
                 let c = stations::StationChangeCtx {
                     s: &*s.stations,
-                    loading: s,
                     grffile: file(),
                 };
                 stations::station_change_info(&c, first, last, prop, buf)
@@ -197,7 +196,7 @@ fn activation(
                 crate::newgrf_act0_canals::canal_change_info(file(), first, last, prop, buf)
             }
             F::GSF_BRIDGES => {
-                crate::newgrf_act0_bridges::bridge_change_info(s, file(), first, last, prop, buf)
+                crate::newgrf_act0_bridges::bridge_change_info(file(), first, last, prop, buf)
             }
             F::GSF_HOUSES => crate::house_definition::town_house_change_info(
                 &*s.houses,
@@ -240,9 +239,7 @@ fn activation(
             F::GSF_TRAMTYPES => {
                 types::road_type_change_info(file(), first, last, prop, buf, RoadTramType::RTT_TRAM)
             }
-            F::GSF_ROADSTOPS => {
-                stations::road_stop_change_info(&*s.stations, file(), first, last, prop, buf)
-            }
+            F::GSF_ROADSTOPS => stations::road_stop_change_info(file(), first, last, prop, buf),
             F::GSF_BADGES => {
                 crate::newgrf_act0_badges::badge_change_info(file(), first, last, prop, buf)
             }

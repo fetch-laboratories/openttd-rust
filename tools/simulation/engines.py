@@ -1164,12 +1164,15 @@ def definition_reload(
 ) -> Scenario:
     # The main viewport's smooth scroll steps by real time (#880), so a save
     # taken mid-scroll differs between runs; without it a scroll lands at once.
-    steady = "setting gui.smooth_scroll 0"
+    # No save holds the setting, so `openttd.cfg` sets it before the save loads.
+    settings = scenario.get("settings", {})
+    steady = {**settings, "gui": {**settings.get("gui", {}), "smooth_scroll": "false"}}
 
     def build(role: str) -> Scenario:
         return {
             **scenario,
-            "console": [steady, "engines_scenario types-definitions-build", "unpause"],
+            "settings": steady,
+            "console": ["engines_scenario types-definitions-build", "unpause"],
             "ticks": 74,
         }
 
@@ -1212,5 +1215,6 @@ def definition_reload(
         **scenario,
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [steady, "engines_scenario types-definitions-reload", "unpause"],
+        "settings": steady,
+        "console": ["engines_scenario types-definitions-reload", "unpause"],
     }

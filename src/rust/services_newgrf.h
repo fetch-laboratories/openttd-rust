@@ -32,19 +32,8 @@ inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t t
 inline int32_t RustHouseAge(uint32_t tile) noexcept { return GetHouseAge(TileIndex{tile}).base(); }
 inline uint8_t RustHouseRandomBits(uint32_t tile) noexcept { return GetHouseRandomBits(TileIndex{tile}); }
 inline uint8_t RustHouseRandomTriggers(uint32_t tile) noexcept { return GetHouseRandomTriggers(TileIndex{tile}).base(); }
-inline const HouseSpec *RustHouseSpec(uint16_t house) noexcept { return HouseSpec::Get(house); }
-inline size_t RustHouseSpecCount() noexcept { return HouseSpec::Specs().size(); }
-inline uint32_t RustHouseSpecCount32() noexcept { return static_cast<uint32_t>(RustHouseSpecCount()); }
-inline uint8_t RustTownHousePopulation(const HouseSpec *spec) noexcept { return spec->population; }
-inline uint16_t RustHouseAvailability(const HouseSpec *spec) noexcept { return spec->building_availability.base(); }
-inline int32_t RustHouseMinYear(const HouseSpec *spec) noexcept { return spec->min_year.base(); }
-inline uint8_t RustTownHouseFlags(const HouseSpec *spec) noexcept { return spec->building_flags.base(); }
 /** `spec->callback_mask`, its storage widened to `uint16_t`. */
 template <typename Spec> inline uint16_t RustSpecCallbackMask(const Spec *spec) noexcept { return spec->callback_mask.base(); }
-inline uint64_t RustHouseWatched(const HouseSpec *spec) noexcept { return spec->watched_cargoes; }
-inline uint64_t RustHouseWatchedByID(uint16_t house) noexcept { return RustHouseWatched(RustHouseSpec(house)); }
-inline uint16_t RustTownHouseClass(const HouseSpec *spec) noexcept { return spec->class_id; }
-inline uint16_t RustTownHouseClass(uint16_t house) noexcept { return RustTownHouseClass(RustHouseSpec(house)); }
 
 
 /* These synchronous field reads borrow live native objects. Callers retain
@@ -62,8 +51,6 @@ inline uint32_t *RustSpecName(Spec *spec) noexcept
 	else if constexpr (requires { spec->building_name; }) return &spec->building_name;
 	else return nullptr;
 }
-template <typename Spec>
-inline void RustSpecSetCargoGroup(Spec *spec, CargoType cargo, const SpriteGroup *group) noexcept { spec->grf_prop.SetSpriteGroup(cargo, group); }
 template <typename Spec> inline bool RustSpecEnabled(const Spec *spec) noexcept { return spec->enabled; }
 template <typename Spec> inline void RustSpecSetEnabled(Spec *spec, bool value) noexcept { spec->enabled = value; }
 template <typename Spec> inline void RustSpecSetOverride(Spec *spec, uint16_t value) noexcept { spec->grf_prop.override_id = value; }
@@ -78,7 +65,6 @@ template <typename Spec>
 inline void RustSpecSetLocalID(Spec *spec, uint16_t id) noexcept { spec->grf_prop.local_id = id; }
 template <typename Spec>
 inline bool RustSpecHasGRFFile(const Spec *spec) noexcept { return spec->grf_prop.HasGrfFile(); }
-inline const GRFFile *RustHouseGrf(uint16_t house) noexcept { return RustSpecGRFFile(RustHouseSpec(house)); }
 template <typename Spec>
 inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
 
@@ -88,7 +74,6 @@ inline uint32_t RustNearbyTileInformation(uint32_t tile, bool version8) noexcept
 inline uint32_t RustTerrainType(uint32_t tile) noexcept { return GetTerrainType(TileIndex(tile)); }
 template <typename Spec>
 inline OpenTTDBadgeSpan RustSpecBadgeView(const Spec *spec) noexcept { return {spec->badges.data(), spec->badges.size()}; }
-inline OpenTTDBadgeSpan RustHouseBadgeView(uint16_t house) noexcept { return RustSpecBadgeView(RustHouseSpec(house)); }
 
 /* Preserve native default-livery and nullable-file translation behavior. */
 inline uint32_t RustCompanyInfo(uint8_t owner, const Livery *livery) noexcept { return GetCompanyInfo(CompanyID(owner), livery); }
@@ -103,17 +88,12 @@ template <typename Spec> inline uint32_t RustSpecGRFID(const Spec *spec) noexcep
 template <typename Spec> inline uint16_t RustSpecLocalID(const Spec *spec) noexcept { return spec->grf_prop.local_id; }
 template <typename Spec> inline const SpriteGroup *RustSpecSpriteGroup(const Spec *spec, bool live) noexcept { return spec->grf_prop.GetSpriteGroup(live); }
 
-inline size_t RustCargoGRFFilePropsSpritegroupsSize(const CargoGRFFileProps *props) noexcept { return props->spritegroups.size(); }
-inline uint8_t RustCargoGRFFilePropsSpritegroupsCargo(const CargoGRFFileProps *props, size_t index) noexcept { return props->spritegroups[index].first; }
-inline const SpriteGroup *RustCargoGRFFilePropsGetSpriteGroup(const CargoGRFFileProps *props, uint8_t cargo) noexcept { return props->GetSpriteGroup(cargo); }
 
 /* Borrowed GRF files remain native and live for the synchronous conversion.
  * A town shell is live for resolution (or null for a prototype); no Rust
  * owner borrow spans it. No C++ exception crosses Rust; environmental
  * failures terminate. */
 inline bool OpenTTDConvertBooleanCallback(const GRFFile *grf, uint16_t callback, uint16_t result) noexcept { return ConvertBooleanCallback(grf, callback, result); }
-inline bool OpenTTDConvert8bitBooleanCallback(const GRFFile *grf, uint16_t callback, uint16_t result) noexcept { return Convert8bitBooleanCallback(grf, callback, result); }
-inline bool RustHouseConvert8bitBoolean(uint16_t house, uint16_t callback, uint16_t result) noexcept { return OpenTTDConvert8bitBooleanCallback(RustHouseGrf(house), callback, result); }
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 /* Typed adapters retain the existing per-component table signatures. */
 inline void RustUnknownCallbackResult(uint32_t grfid, uint16_t callback, uint16_t result) noexcept { ErrorUnknownCallbackResult(grfid, callback, result); }

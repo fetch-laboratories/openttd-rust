@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer
-from .network_protocol import Peer, StepExpired, clean_up
+from .network_protocol import Peer, StepExpired, clean_up, sanitizer_environment
 
 NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
@@ -393,7 +393,8 @@ def launch(
             "XDG_CONFIG_HOME": str(folder / "config"),
             "XDG_CACHE_HOME": str(folder / "cache"),
             "SDL_VIDEODRIVER": "offscreen",
-        },
+        }
+        | sanitizer_environment(folder),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -37,8 +37,6 @@ rebound | RustStationSpread | src/station.cpp | spread
 rebound | RustStationStationTown | src/economy.cpp | station_town
 rebound | RustStationStationTown | src/rust/station_command_services.hpp | station_town
 rebound | RustStationStationTown | src/town_cmd.cpp | station_town
-rebound | RustStationTileFlagCount | src/rust/station_command_services.hpp | tile_flag_count
-rebound | RustStationTileFlagCount | src/rust/station_definitions.cpp | station_tileflags_size
 rebound | RustSubsidyServices | src/economy.cpp | subsidies
 rebound | RustSubsidyServices | src/industry_cmd.cpp | subsidies
 rebound | RustSubsidyServices | src/rust/company_adapter.cpp | subsidies

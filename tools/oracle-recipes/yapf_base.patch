@@ -1,0 +1,221 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,218 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only observations of YAPF's search loop, open-list heap and desync dump. */
++#include "stdafx.h"
++#include "map_func.h"
++#include "track_func.h"
++#include "signal_type.h"
++#include "transport_type.h"
++#include "core/enum_type.hpp"
++#include "misc/dbg_helpers.h"
++#include <cstdio>
++#include <deque>
++/* CYapfNodeKeyExitDir::Set reads TrackdirToExitdir's table. */
++#include "table/track_data.h"
++[[noreturn]] void NOT_REACHED(const std::source_location) { std::abort(); }
++/* dbg_helpers.cpp's TileStr reads a 64 by 64 map, the Rust rail tests' fixture. */
++uint Map::log_x = 6;
++uint Map::log_y = 6;
++uint Map::size_x = 64;
++uint Map::size_y = 64;
++uint Map::size = 64 * 64;
++uint Map::tile_mask = 64 * 64 - 1;
++/* dbg_helpers.cpp defines TileStr without a declaration in a header. */
++std::string TileStr(TileIndex tile);
++#include "pathfinder/yapf/yapf_type.hpp"
++#include "pathfinder/yapf/nodelist.hpp"
++#include "pathfinder/yapf/yapf_node.hpp"
++/* CYapfBaseT reads its node limit from the settings and prints at yapf level 3. */
++struct YAPFSettings { uint32_t max_search_nodes; };
++static struct { struct { YAPFSettings yapf; } pf; } _settings_game;
++static int _debug_yapf_level = 0;
++#define Debug(category, level, ...) do {} while (false)
++#include "yapf-base-original.inc"
++;
++/* Only the rail node's IterateTiles template, which nothing instantiates, names the train. */
++struct Train;
++#include "yapf-node-rail-original.inc"
++static void Print(const char *stream, const std::string &text)
++{
++	size_t start = 0;
++	while (start < text.size()) {
++		size_t end = text.find('\n', start);
++		printf("%s %s\n", stream, text.substr(start, end - start).c_str());
++		start = end + 1;
++	}
++}
++/* ShipYapfLimitReference, the retired native case's chain: node i follows to i + 1 at cost 100 a node. */
++namespace Chain {
++struct Key {
++	uint32_t index;
++	int CalcHash() const { return this->index; }
++	bool operator==(const Key &other) const { return this->index == other.index; }
++	void Dump(DumpTarget &dmp) const { dmp.WriteValue("index", this->index); }
++};
++struct Node : CYapfNodeT<Key, Node> {
++	void Set(uint32_t index, Node *parent)
++	{
++		this->key = {index};
++		this->hash_next = nullptr;
++		this->parent = parent;
++		this->cost = this->estimate = 0;
++	}
++};
++struct Follower {};
++struct Vehicle { UnitID unitnumber; };
++class Search;
++struct Types {
++	using Tpf = Search;
++	using TrackFollower = Follower;
++	using NodeList = ::NodeList<Node, 10, 12>;
++	using VehicleType = Vehicle;
++};
++class Search : public CYapfBaseT<Types> {
++public:
++	uint32_t follows = 0, goal;
++	int max_cost;
++	Search(int limit, uint32_t goal, int max_cost = 0) : goal(goal), max_cost(max_cost)
++	{
++		this->max_search_nodes = limit;
++		Node &node = this->CreateNewNode();
++		node.Set(0, nullptr);
++		this->AddStartupNode(node);
++	}
++	bool PfNodeCacheFetch(Node &) { return false; }
++	void PfFollowNode(Node &parent)
++	{
++		++this->follows;
++		Node &node = this->CreateNewNode();
++		node.Set(parent.key.index + 1, &parent);
++		this->AddNewNode(node, Follower{});
++	}
++	bool PfCalcCost(Node &node, const Follower *)
++	{
++		node.cost = node.parent->cost + 100;
++		return this->max_cost == 0 || node.cost <= this->max_cost;
++	}
++	bool PfCalcEstimate(Node &node) { node.estimate = node.cost; return true; }
++	bool PfDetectDestination(Node &node) { return node.key.index == this->goal; }
++	char TransportTypeChar() const { return 'w'; }
++	void Print()
++	{
++		const bool found = this->FindPath(nullptr);
++		const Node *open = this->nodes.GetBestOpenNode();
++		const Node *best = this->GetBestNode();
++		printf("chain %d %u %d %d %d %d %d %d %d\n", found, this->follows, this->num_steps, this->nodes.OpenCount(), this->nodes.ClosedCount(),
++			open == nullptr ? -1 : static_cast<int>(open->key.index), best == nullptr ? -1 : static_cast<int>(best->key.index),
++			best == nullptr ? -1 : best->cost, this->stats_cost_calcs);
++	}
++};
++}
++/* ShipYapfProbe::Run's commands: include, remove or re-estimate one of 64 nodes, then the heap's minimum. */
++static void Heap()
++{
++	struct Node { int32_t estimate; bool operator<(const Node &other) const { return this->estimate < other.estimate; } };
++	std::array<Node, 64> nodes{};
++	std::array<bool, 64> included{};
++	CBinaryHeapT<Node> heap{2048};
++	uint32_t random = 17;
++	for (size_t step = 0; step < 2000; ++step) {
++		random = random * 1664525 + 1013904223;
++		const size_t id = (random >> 16) % nodes.size();
++		const uint32_t operation = !included[id] ? 0 : (random & 1) ? 1 : 2;
++		const int32_t cost = static_cast<int32_t>((random >> 8) % 7);
++		if (operation == 0) { heap.Include(&nodes[id]); included[id] = true; }
++		else if (operation == 1) { heap.Remove(heap.FindIndex(nodes[id])); included[id] = false; }
++		else { heap.Remove(heap.FindIndex(nodes[id])); nodes[id].estimate = cost; heap.Include(&nodes[id]); }
++		printf("heap %d\n", heap.IsEmpty() ? -1 : static_cast<int>(heap.Begin() - nodes.data()));
++	}
++}
++static void Names()
++{
++	for (int td : {0, 7, 8, 15, 16, 254, 255}) printf("names %s\n", ValueStr(static_cast<Trackdir>(td)).c_str());
++	for (int dd : {0, 3, 4, 255}) printf("names %s\n", ValueStr(static_cast<DiagDirection>(dd)).c_str());
++	for (int t : {0, 5, 6, 255}) printf("names %s\n", ValueStr(static_cast<SignalType>(t)).c_str());
++	for (uint16_t reasons : {0x0000, 0x0001, 0x0180, 0x1FFF, 0x2000, 0x8021, 0xFFFF}) printf("names %s\n", ValueStr(EndSegmentReasons{reasons}).c_str());
++	for (uint32_t tile : {0U, 65U, 4095U, 0xFFFFFFFFU}) printf("names %s\n", TileStr(TileIndex{tile}).c_str());
++}
++/* Two rail searches' states, built by hand: each node's key, parent, costs, segment and flags. */
++static CYapfRailNode &Rail(CRailNodeList &nodes, uint32_t tile, int td, CYapfRailNode *parent, int cost, int estimate, CYapfRailSegment *segment)
++{
++	CYapfRailNode &n = nodes.CreateNewNode();
++	n.Set(parent, TileIndex{tile}, static_cast<Trackdir>(td), false);
++	n.cost = cost;
++	n.estimate = estimate;
++	n.segment = segment;
++	return n;
++}
++static void RailDump()
++{
++	std::deque<CYapfRailSegment> local, global;
++	auto segment = [](std::deque<CYapfRailSegment> &cache, uint32_t tile, int td, uint32_t last_tile, int last_td, int cost, uint16_t reasons) {
++		CYapfRailSegment &s = cache.emplace_back(CYapfNodeKeyTrackDir{});
++		s.key.value = (tile << 4) | td;
++		s.last_tile = TileIndex{last_tile};
++		s.last_td = static_cast<Trackdir>(last_td);
++		s.cost = cost;
++		s.end_segment_reason = EndSegmentReasons{reasons};
++		return &s;
++	};
++	CYapfRailSegment *l0 = segment(local, 100, 0, 99, 0, 100, 0x0010);
++	CYapfRailSegment *l1 = segment(local, 165, 1, 229, 1, 300, 0x4081);
++	l1->last_signal_tile = TileIndex{229};
++	l1->last_signal_td = TRACKDIR_Y_SE;
++	/* A global segment whose key is not its first node's. */
++	CYapfRailSegment *g0 = segment(global, 200, 8, 198, 8, 200, 0x0000);
++	{
++		CRailNodeList nodes;
++		CYapfRailNode &root = Rail(nodes, 100, 0, nullptr, 0, 500, l0);
++		nodes.InsertOpenNode(root);
++		CYapfRailNode &child = Rail(nodes, 99, 0, &root, 100, 450, g0);
++		child.num_signals_passed = 2;
++		child.last_signal_type = SIGTYPE_PBS_ONEWAY;
++		nodes.InsertOpenNode(child);
++		/* item 2's parent is item 4, dumped first inside item 2. */
++		CYapfRailNode &late_child = Rail(nodes, 98, 8, nullptr, 0, 0, g0);
++		nodes.InsertOpenNode(late_child);
++		CYapfRailNode &bare = Rail(nodes, INVALID_TILE.base(), INVALID_TRACKDIR, &child, 150, 460, nullptr);
++		nodes.InsertOpenNode(bare);
++		CYapfRailNode &flagged = Rail(nodes, 165, 1, &root, 300, 410, l1);
++		flagged.flags_u.flags_s.target_seen = true;
++		flagged.flags_u.flags_s.choice_seen = true;
++		flagged.flags_u.flags_s.last_signal_was_red = true;
++		flagged.last_red_signal_type = SIGTYPE_EXIT;
++		nodes.InsertOpenNode(flagged);
++		late_child.parent = &flagged;
++		late_child.cost = 400;
++		late_child.estimate = 420;
++		/* The new node a rejected child left. */
++		Rail(nodes, 166, 13, &late_child, 480, 520, l1);
++		DumpTarget dmp;
++		dmp.WriteStructT("nodes", &nodes);
++		dmp.WriteValue("num_steps", 7);
++		Print("dump1", dmp.m_out);
++	}
++	{
++		CRailNodeList nodes;
++		nodes.InsertOpenNode(Rail(nodes, 100, 0, nullptr, 0, 0, l0));
++		DumpTarget dmp;
++		dmp.WriteStructT("nodes", &nodes);
++		dmp.WriteValue("num_steps", 1);
++		Print("dump2", dmp.m_out);
++	}
++}
++int main()
++{
++	for (auto [limit, goal] : std::initializer_list<std::pair<int, uint32_t>>{{5120, 6000}, {256, 258}, {65536, 65538}, {5120, 5120}}) Chain::Search(limit, goal).Print();
++	{
++		/* No node limit; the cost cap rejects node 5, which stays in the reused new node. */
++		Chain::Search search(0, 6000, 400);
++		search.Print();
++		DumpTarget dmp;
++		search.DumpBase(dmp);
++		Print("slot", dmp.m_out);
++	}
++	Heap();
++	Names();
++	RailDump();
++	return 0;
++}

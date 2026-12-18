@@ -11,8 +11,6 @@
 struct OpenTTDTownCommandServices;
 struct OpenTTDResolverObject;
 struct ScopeResolver;
-struct HouseSpec;
-struct GRFFile;
 struct Station;
 struct OpenTTDTownScope {
 	Town *town;
@@ -29,9 +27,6 @@ struct OpenTTDHouseScope {
 	uint16_t initial_random_bits;
 	bool not_yet_constructed;
 };
-struct OpenTTDHouseSearchSpec { uint32_t grfid; uint16_t local, house_class; bool has_file; };
-struct OpenTTDHouseFileIdentity { uint32_t grfid; bool has_file; };
-struct OpenTTDHouseNearbySpec { const GRFFile *file; uint16_t local, house_class; };
 struct OpenTTDHouseCallbackArgs {
 	Town *town;
 	uint64_t watched_cargo_triggers;
@@ -51,17 +46,11 @@ struct OpenTTDHouseResolverServices {
 	int32_t (*age)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(age);
 	uint8_t (*random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
 	uint8_t (*random_triggers)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_triggers);
-	OpenTTDHouseSearchSpec (*search_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(search_spec);
-	OpenTTDHouseNearbySpec (*nearby_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(nearby_spec);
-	OpenTTDHouseFileIdentity (*file_identity)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(file_identity);
-	OpenTTDBadgeSpan (*badges)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badges);
-	uint16_t (*spec_house)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec_house);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {
 const OpenTTDHouseResolverServices *openttd_rust_house_resolver_exchange(const OpenTTDHouseResolverServices *);
 uint16_t openttd_rust_house_callback(const OpenTTDHouseCallbackArgs *, int32_t *, size_t);
-const GRFFile *openttd_rust_house_spec_grf(uint16_t);
 OpenTTDHouseScope openttd_rust_house_scope_new(uint16_t, uint32_t, Town *, bool, uint8_t, uint64_t, int32_t);
 OpenTTDTownScope openttd_rust_town_scope_new(Town *, bool);
 void openttd_rust_house_resolver_object(OpenTTDResolverObject *, uint16_t, uint32_t, bool);

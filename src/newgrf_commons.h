@@ -105,36 +105,27 @@ struct TileLayoutRegisters {
 
 static const uint TLR_MAX_VAR10 = 7; ///< Maximum value for var 10.
 
-/**
- * NewGRF supplied spritelayout.
- * In contrast to #DrawTileSprites this struct is for allocated
- * layouts on the heap. It allocates data and frees them on destruction.
+/*
+ * NewGRFSpriteLayout, the NewGRF supplied spritelayout, is defined in Rust (newgrf_commons.rs): an
+ * allocated layout on the heap, which frees its data on destruction. It has no virtual table; a
+ * reader that draws it as a DrawTileSprites builds a DrawTileSpriteSpan of its ground and seq.
  */
-struct NewGRFSpriteLayout : DrawTileSprites {
-	std::vector<DrawTileSeqStruct> seq{};
-	std::vector<TileLayoutRegisters> registers{};
+#include "rust/rust_vector.h"
+#include "abi-record-newgrf_sprite_layout.h"
 
-	/**
-	 * Number of sprites in all referenced spritesets.
-	 * If these numbers are inconsistent, then this is 0 and the real values are in \c registers.
-	 */
-	uint consistent_max_offset = 0;
+/** Free the two vectors of a layout whose owner is being destroyed (newgrf_commons.rs). */
+extern "C" void openttd_rust_sprite_layout_drop(NewGRFSpriteLayout *layout);
 
-	void Allocate(uint num_sprites);
-	void AllocateRegisters();
-
-	/**
-	 * Tests whether this spritelayout needs preprocessing by SpriteLayoutProcessor,
-	 * or whether it can be used directly.
-	 * @return true if preprocessing is needed
-	 */
-	bool NeedsPreprocessing() const
-	{
-		return !this->registers.empty();
-	}
-
-	std::span<const DrawTileSeqStruct> GetSequence() const override { return {this->seq.begin(), this->seq.end()}; }
-};
+/**
+ * Tests whether this spritelayout needs preprocessing by SpriteLayoutProcessor,
+ * or whether it can be used directly.
+ * @param layout The layout to test.
+ * @return true if preprocessing is needed
+ */
+inline bool NeedsPreprocessing(const NewGRFSpriteLayout &layout)
+{
+	return !layout.registers.empty();
+}
 
 /**
  * Add dynamic register values to a sprite layout.

@@ -565,17 +565,29 @@ def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
         "candidate-rust-tests",
         [
             "env",
-            "ASAN_OPTIONS=detect_leaks=0",
+            *(f"{key}={value}" for key, value in SANITIZED_TEST_ENVIRONMENT.items()),
             "cargo",
             "test",
             "--workspace",
             "--locked",
-            "--target",
-            execution.report["rust_configuration"]["target"],
-            "--target-dir",
-            str(build / "cargo-tests"),
+            *sanitized_cargo_options(build, execution.report["rust_configuration"]),
         ],
     )
+
+
+# Test fixtures leak their service tables on purpose, as the games do.
+SANITIZED_TEST_ENVIRONMENT = {"ASAN_OPTIONS": "detect_leaks=0"}
+
+
+def sanitized_cargo_options(
+    build: Path = CANDIDATE_BUILD, configuration: dict[str, Any] | None = None
+) -> list[str]:
+    """The sanitized Cargo tests' target and output directory, which every
+    sanitized Cargo test run shares: --target keeps the flags off the host's
+    build scripts and proc macros, and the directory keeps them out of the
+    ordinary build-rust/cargo cache."""
+    target = (configuration or rust_configuration(build))["target"]
+    return ["--target", target, "--target-dir", str(build / "cargo-tests")]
 
 
 def record_instruction_build(

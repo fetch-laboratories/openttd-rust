@@ -13,6 +13,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #endif
 #include "language.h"
 #include "house.h"
+#include "house-spec-fixture.hpp"
 #include "newgrf_airport.h"
 #include "newgrf_airporttiles.h"
 #include "newgrf_badge.h"
@@ -23,6 +24,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "road.h"
 #include "rail.h"
 #include "newgrf_station.h"
+#include "station-spec-fixture.hpp"
 #include "station_cmd.h"
 #include "landscape.h"
 #include "timer/timer_game_calendar.h"
@@ -151,7 +153,7 @@ static void GrfBindings(const char *phase)
 		Require(p.grfid == file->grfid && p.local_id == 0 && def == 145 && purchase == 146, "binding-standard");
 		fmt::print(stderr, "LOADING binding {} standard {} {:08X} {} {} {}\n", phase, feature, p.grfid, p.local_id, def, purchase);
 	};
-	standard(7, HouseSpec::Get(_house_mngr.GetID(0, file->grfid)));
+	standard(7, GetHouseSpec(_house_mngr.GetID(0, file->grfid)));
 	standard(9, GetIndustryTileSpec(_industile_mngr.GetID(0, file->grfid)));
 	standard(10, GetIndustrySpec(_industry_mngr.GetID(0, file->grfid)));
 	standard(13, AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));
@@ -159,10 +161,10 @@ static void GrfBindings(const char *phase)
 	standard(17, AirportTileSpec::Get(_airporttile_mngr.GetID(0, file->grfid)));
 	auto cargo_groups = [&](uint8_t feature, const auto *spec) {
 		const auto &p = spec->grf_prop;
-		int def = BindingResult(p.GetSpriteGroup(CargoGRFFileProps::SG_DEFAULT)), purchase = BindingResult(p.GetSpriteGroup(CargoGRFFileProps::SG_PURCHASE));
-		int na = BindingResult(p.GetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA));
+		int def = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT)), purchase = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE));
+		int na = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA));
 		Require(p.grfid == file->grfid && def == 145 && purchase == 146 && na == 146, "binding-station-first");
-		fmt::print(stderr, "LOADING binding {} station {} {:08X} {} {} {} {}\n", phase, feature, p.grfid, BindingResult(p.GetSpriteGroup(passengers)), def, purchase, na);
+		fmt::print(stderr, "LOADING binding {} station {} {:08X} {} {} {} {}\n", phase, feature, p.grfid, BindingResult(FixtureGetSpriteGroup(*spec, passengers)), def, purchase, na);
 	};
 	cargo_groups(4, &*file->stations[0]); cargo_groups(20, &*file->roadstops[0]);
 	for (uint16_t local : {0, 1, 2, 3, 27}) {
