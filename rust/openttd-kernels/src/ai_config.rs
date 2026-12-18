@@ -45,7 +45,7 @@ static CONFIGS: GameState<Configs> = GameState::new(Configs {
 ///
 /// # Safety
 /// The module's contract: the borrow ends within the entry, before any native call.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 unsafe fn configs() -> &'static mut Configs {
     // SAFETY: The caller's contract.
     unsafe { &mut *CONFIGS.get() }
@@ -67,7 +67,7 @@ fn settings_slot(
 }
 
 /// `AIConfig::GetConfig`: get the config of a company.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mut ScriptConfig {
     native_assert!(company < MAX_COMPANIES);
 
@@ -93,7 +93,7 @@ pub(crate) fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mu
 }
 
 /// `AIConfig::GetConfig` for C++ callers.
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_get(company: u8, source: u8) -> *mut ScriptConfig {
     get_config(
@@ -104,7 +104,7 @@ pub extern "C" fn openttd_rust_ai_config_get(company: u8, source: u8) -> *mut Sc
 
 /// `Company::Get(company)->ai_config.get()`: the configuration of the company's running
 /// AI, or null.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_running(company: u8) -> *mut ScriptConfig {
     // SAFETY: The module's contract; the borrow ends with the read.
@@ -113,7 +113,7 @@ pub extern "C" fn openttd_rust_ai_config_running(company: u8) -> *mut ScriptConf
 
 /// `AI::StartNew`'s configuration: the running one, or else a new one copied from the
 /// current game's, which `GetConfig` creates if there is none.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_start(company: u8) -> *mut ScriptConfig {
     let config = openttd_rust_ai_config_running(company);
@@ -134,7 +134,7 @@ pub extern "C" fn openttd_rust_ai_config_start(company: u8) -> *mut ScriptConfig
 
 /// `c->ai_config.reset()`: release the running configuration, from `AI::Stop` and
 /// `Company::~Company`.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_release(company: u8) {
     // SAFETY: The module's contract; the release frees load data through a callback that
@@ -144,7 +144,7 @@ pub extern "C" fn openttd_rust_ai_config_release(company: u8) {
 
 /// `Company::Get(index)->ai_config = std::make_unique<AIConfig>()`: the `AIPL` load's new
 /// running configuration.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_load_running(company: u8) -> *mut ScriptConfig {
     // SAFETY: As `openttd_rust_ai_config_release`.
@@ -154,7 +154,7 @@ pub extern "C" fn openttd_rust_ai_config_load_running(company: u8) -> *mut Scrip
 
 /// `std::swap(GetGameSettings().script_config.ai[a], GetGameSettings().script_config.ai[b])`:
 /// the configuration window's move buttons. The records keep their addresses.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_swap(a: u8, b: u8) {
     // SAFETY: The module's contract; the borrow ends with the swap.
@@ -169,7 +169,7 @@ pub extern "C" fn openttd_rust_ai_config_swap(a: u8, b: u8) {
 
 /// The settings slots of `AI::ResetConfig` for `company`: the current game's, forced to the
 /// exact version, then the new game's.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_reset_settings(company: u8) {
     /* Check for both newgame as current game if we can reload the AIInfo inside
@@ -186,7 +186,7 @@ pub extern "C" fn openttd_rust_ai_config_reset_settings(company: u8) {
 
 /// The configuration part of `AI::Uninitialize(false)`: reset both settings' slots of each
 /// company.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_reset_all() {
     let mut c = CompanyID::Begin;
@@ -201,7 +201,7 @@ pub extern "C" fn openttd_rust_ai_config_reset_all() {
 
 /// The AI part of `_settings_game = _settings_newgame`: copy every new-game slot that holds
 /// a configuration.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn publish_newgame() {
     // SAFETY: The module's contract; the copies call nothing.
     let configs = unsafe { configs() };
@@ -211,7 +211,7 @@ pub(crate) fn publish_newgame() {
 }
 
 /// `_settings_game.script_config.ai[c].reset()` of `MakeNewgameSettingsLive`.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn reset_game(company: CompanyID) {
     // SAFETY: As `openttd_rust_ai_config_release`.
     unsafe { configs() }.game.0[usize::from(company.base())].reset();
@@ -253,7 +253,7 @@ mod tests {
     /// running slot, then the current game's; a forced source ignores the running slot; an
     /// empty slot is created on first use and kept.
     #[test]
-    #[allow(unsafe_code, reason = "reads the slots' live records")]
+    #[expect(unsafe_code, reason = "reads the slots' live records")]
     fn get_config_picks_the_slot_and_creates_it() {
         let _statics = crate::script_config::tests::statics();
         clear();

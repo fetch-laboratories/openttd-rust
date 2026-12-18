@@ -34,7 +34,7 @@ static CONFIGS: GameState<Configs> = GameState::new(Configs {
 ///
 /// # Safety
 /// The module's contract: the borrow ends within the entry, before any native call.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 unsafe fn configs() -> &'static mut Configs {
     // SAFETY: The caller's contract.
     unsafe { &mut *CONFIGS.get() }
@@ -51,7 +51,7 @@ fn settings_slot(configs: &mut Configs, source: ScriptSettingSource) -> &mut Slo
 }
 
 /// `GameConfig::GetConfig`: get the config of the Game Script.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn get_config(source: ScriptSettingSource) -> *mut ScriptConfig {
     let mut source = source;
     if source == ScriptSettingSource::SSS_DEFAULT
@@ -65,7 +65,7 @@ pub(crate) fn get_config(source: ScriptSettingSource) -> *mut ScriptConfig {
 }
 
 /// `GameConfig::GetConfig` for C++ callers.
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_game_config_get(source: u8) -> *mut ScriptConfig {
     get_config(ScriptSettingSource::from_base(source))
@@ -74,7 +74,7 @@ pub extern "C" fn openttd_rust_game_config_get(source: u8) -> *mut ScriptConfig 
 /// A settings slot of `Game::ResetConfig`: the current game's, forced to the exact version,
 /// for `SSS_FORCE_GAME`, and the new game's for `SSS_FORCE_NEWGAME`. Returns how the slot
 /// was left, a `ScriptConfigReset`.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_game_config_reset_settings(source: u8) -> u8 {
     let source = ScriptSettingSource::from_base(source);
@@ -85,7 +85,7 @@ pub extern "C" fn openttd_rust_game_config_reset_settings(source: u8) -> u8 {
 }
 
 /// The configuration part of `Game::Uninitialize(false)`: reset both settings' slots.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_game_config_reset_all() {
     // SAFETY: The module's contract; a release frees load data through a callback that
@@ -97,7 +97,7 @@ pub extern "C" fn openttd_rust_game_config_reset_all() {
 
 /// The Game Script part of `_settings_game = _settings_newgame`: copy the new-game slot if
 /// it holds a configuration.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn publish_newgame() {
     // SAFETY: The module's contract; the copy calls nothing.
     let configs = unsafe { configs() };
@@ -105,7 +105,7 @@ pub(crate) fn publish_newgame() {
 }
 
 /// `_settings_game.script_config.game.reset()` of `MakeNewgameSettingsLive`.
-#[allow(unsafe_code, reason = "the process-wide slots")]
+#[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn reset_game() {
     // SAFETY: As `openttd_rust_game_config_reset_all`.
     unsafe { configs() }.game.reset();

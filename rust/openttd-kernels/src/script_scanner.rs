@@ -90,7 +90,7 @@ static REGISTRIES: GameState<[*mut Registry; 4]> = GameState::new([std::ptr::nul
 /// `AI::FindInfo` and `Game::FindInfo`, as the configs call them: the script of the info
 /// scanner of `kind` matching `name` and `version`, or null. The original reads the
 /// scanner without a check: a configuration changes only while its scanner exists.
-#[allow(unsafe_code, reason = "reads the process-wide scanner registry")]
+#[expect(unsafe_code, reason = "reads the process-wide scanner registry")]
 pub(crate) fn find_info(
     kind: ScriptInfoKind,
     name: &[u8],
@@ -557,7 +557,7 @@ fn compute_width(s: &[u8]) -> usize {
 }
 
 /// The shell's allocation of its registry.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the process-wide registry slot"
 )]

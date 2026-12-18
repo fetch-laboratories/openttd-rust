@@ -177,7 +177,7 @@ impl ScriptConfigReset {
 ///
 /// # Safety
 /// `info` is a live record.
-#[allow(unsafe_code, reason = "reads a live script record's setting list")]
+#[expect(unsafe_code, reason = "reads a live script record's setting list")]
 unsafe fn config_item(info: *const Info, name: &[u8]) -> *const ScriptConfigItem {
     // SAFETY: The caller's contract; the borrow ends with the search, which calls nothing.
     unsafe { &(*info).config_list }
@@ -262,7 +262,7 @@ impl ScriptConfig {
     }
 
     /// `info->GetVersion()`.
-    #[allow(unsafe_code, reason = "reads the live script record the config links")]
+    #[expect(unsafe_code, reason = "reads the live script record the config links")]
     fn info_version(&self) -> i32 {
         // SAFETY: A non-null `info` is a live record of its scanner: a rescan or a
         // scanner's release replaces or clears every link before its records go.
@@ -286,7 +286,7 @@ impl ScriptConfig {
     }
 
     /// `GetConfigList`'s list: the settings of the script, or none without a script.
-    #[allow(unsafe_code, reason = "reads the live script record the config links")]
+    #[expect(unsafe_code, reason = "reads the live script record the config links")]
     fn config_list(&self) -> &[ScriptConfigItem] {
         if self.info.is_null() {
             /* A config without a Script has no settings. */
@@ -303,7 +303,7 @@ impl ScriptConfig {
     /// setting may not be changed in game, we must "anchor" this value to what the setting
     /// would be at the time of starting. Otherwise changing the difficulty setting would
     /// change the setting's value (which isn't allowed).
-    #[allow(unsafe_code, reason = "reads the settings of the linked script record")]
+    #[expect(unsafe_code, reason = "reads the settings of the linked script record")]
     pub(crate) fn anchor_unchangeable_settings(&mut self) {
         let list: *const [ScriptConfigItem] = self.config_list();
         // SAFETY: The list of the linked record, or an empty one; `get_setting` and
@@ -320,7 +320,7 @@ impl ScriptConfig {
     /// `GetSetting`: the value of a setting for this config. It might fallback to its
     /// 'info' to find the default value (if not set or if not-custom difficulty level).
     /// Returns the (default) value of the setting, or -1 if the setting was not found.
-    #[allow(unsafe_code, reason = "reads the live script record the config links")]
+    #[expect(unsafe_code, reason = "reads the live script record the config links")]
     pub(crate) fn get_setting(&self, name: &[u8]) -> i32 {
         match self
             .settings
@@ -344,7 +344,7 @@ impl ScriptConfig {
     }
 
     /// `SetSetting`: set the value of a setting for this config.
-    #[allow(unsafe_code, reason = "reads the live script record the config links")]
+    #[expect(unsafe_code, reason = "reads the live script record the config links")]
     pub(crate) fn set_setting(&mut self, name: &[u8], value: i32) {
         /* You can only set Script specific settings if an Script is selected. */
         if self.info.is_null() {
@@ -384,7 +384,7 @@ impl ScriptConfig {
 
     /// `ResetEditableSettings`: reset only editable and visible settings to their default
     /// value.
-    #[allow(unsafe_code, reason = "reads the live script record the config links")]
+    #[expect(unsafe_code, reason = "reads the live script record the config links")]
     pub(crate) fn reset_editable_settings(
         &mut self,
         s: &crate::services::Services,
@@ -433,15 +433,12 @@ impl ScriptConfig {
             // comma does not start with a number in range.
             let digits = &to_process[..pos.unwrap_or(to_process.len())];
             let parsed = crate::integer::parse(digits, 10, 32, true, false);
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "the 32-bit value bits of a signed parse"
-            )]
+            // The parse masks a signed 32-bit result to its low 32 bits.
+            let [b0, b1, b2, b3, ..] = parsed.value_bits.to_le_bytes();
             let item_value = if parsed.length == 0 {
                 0
             } else {
-                parsed.value_bits as u32 as i32
+                i32::from_le_bytes([b0, b1, b2, b3])
             };
 
             self.set_setting(item_name, item_value);
@@ -519,7 +516,7 @@ impl Slot {
     }
 
     /// The destruction of a record a slot no longer holds.
-    #[allow(unsafe_code, reason = "frees a slot's own allocation")]
+    #[expect(unsafe_code, reason = "frees a slot's own allocation")]
     fn destroy(config: *mut ScriptConfig) {
         if !config.is_null() {
             // SAFETY: Every non-null slot value is a `Box` allocation that only this slot
@@ -531,7 +528,7 @@ impl Slot {
 
     /// The copy of `ScriptConfigSettings::operator=`: a null source slot leaves the target
     /// as it is.
-    #[allow(unsafe_code, reason = "reads a slot's live record")]
+    #[expect(unsafe_code, reason = "reads a slot's live record")]
     pub(crate) fn copy_from(&mut self, other: &Self) {
         if !other.0.is_null() {
             // SAFETY: A non-null slot holds a live record; the borrow ends with the copy.
@@ -545,7 +542,7 @@ impl Slot {
 /// configuration can reload its script inside the slot. If not, remove the script from the
 /// slot (which, for an AI, will assign a random new AI on reload). `force_exact_match` is
 /// set for the current game and not for the new game.
-#[allow(unsafe_code, reason = "changes a slot's live record")]
+#[expect(unsafe_code, reason = "changes a slot's live record")]
 pub(crate) fn reset_slot(slot: &Slot, force_exact_match: bool) -> ScriptConfigReset {
     let config = slot.get();
     // SAFETY: A non-null slot holds a live record, which nothing else borrows during the
@@ -583,7 +580,7 @@ pub(crate) fn reset_slot(slot: &Slot, force_exact_match: bool) -> ScriptConfigRe
 ///
 /// # Safety
 /// `config` is a live record a slot holds, and `name` is readable for the call.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_change(
     config: *mut ScriptConfig,
@@ -604,7 +601,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_change(
 ///
 /// # Safety
 /// `config` is a live record a slot holds.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_reset_info(
     config: *mut ScriptConfig,
@@ -618,7 +615,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_reset_info(
 ///
 /// # Safety
 /// As [`openttd_rust_script_config_reset_info`].
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_anchor_unchangeable_settings(
     config: *mut ScriptConfig,
@@ -631,7 +628,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_anchor_unchangeable_settings
 ///
 /// # Safety
 /// `config` is a live record a slot holds, and `name` is readable for the call.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_get_setting(
     config: *const ScriptConfig,
@@ -646,7 +643,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_get_setting(
 /// # Safety
 /// `config` is a live record a slot holds, and `name` is readable for the call and no
 /// view of the record's settings.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_set_setting(
     config: *mut ScriptConfig,
@@ -661,7 +658,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_set_setting(
 ///
 /// # Safety
 /// As [`openttd_rust_script_config_reset_info`].
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_reset_editable_settings(
     config: *mut ScriptConfig,
@@ -677,7 +674,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_reset_editable_settings(
 /// # Safety
 /// `config` is a live record a slot holds, and `value` is readable for the call and no
 /// view of the record.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_string_to_settings(
     config: *mut ScriptConfig,
@@ -692,7 +689,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_string_to_settings(
 ///
 /// # Safety
 /// `config` is a live record a slot holds, and `output` the caller's live `std::string`.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
     config: *const ScriptConfig,
@@ -709,7 +706,7 @@ pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
 /// # Safety
 /// `config` is a live record a slot holds, and `data` a native `ScriptData` that only
 /// `delete` frees, or null.
-#[allow(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_config_set_to_load_data(
     config: *mut ScriptConfig,
@@ -769,7 +766,7 @@ pub(crate) mod tests {
     }
 
     /// A script record of `kind` with `name`, `version` and `settings`, which the test frees.
-    #[allow(unsafe_code, reason = "fills the record it just allocated")]
+    #[expect(unsafe_code, reason = "fills the record it just allocated")]
     pub(crate) fn info(
         n: usize,
         kind: ScriptInfoKind,
@@ -808,7 +805,7 @@ pub(crate) mod tests {
     /// The registry of `kind`'s scanner, holding `scripts` in both lists as a scan leaves
     /// them: the list of all scripts under `name.version` and the unique list under the name
     /// of the highest version.
-    #[allow(unsafe_code, reason = "builds the registry it passes to the static")]
+    #[expect(unsafe_code, reason = "builds the registry it passes to the static")]
     pub(crate) fn registry(kind: ScriptInfoKind, scripts: &[*mut Info]) -> *mut Registry {
         let registry = openttd_rust_script_scanner_new(kind.base());
         let mut all = Vec::new();
@@ -844,7 +841,7 @@ pub(crate) mod tests {
     }
 
     /// Free a test registry and the records it lists.
-    #[allow(unsafe_code, reason = "frees the test's registry and records")]
+    #[expect(unsafe_code, reason = "frees the test's registry and records")]
     pub(crate) fn free(registry: *mut Registry, scripts: &[*mut Info]) {
         // SAFETY: The test's registry and records, freed once.
         unsafe {
@@ -856,7 +853,7 @@ pub(crate) mod tests {
     }
 
     /// Free a test record no registry lists.
-    #[allow(unsafe_code, reason = "frees the test's record")]
+    #[expect(unsafe_code, reason = "frees the test's record")]
     fn free_info(script: *mut Info) {
         // SAFETY: The test's record, freed once.
         unsafe { openttd_rust_script_info_free(script) };
@@ -1018,7 +1015,7 @@ pub(crate) mod tests {
     /// exact version or not; a lost one prints its kind's text, loses its info, settings and
     /// version and keeps its name. An empty or scriptless slot is not looked up.
     #[test]
-    #[allow(unsafe_code, reason = "reads the slots' live records")]
+    #[expect(unsafe_code, reason = "reads the slots' live records")]
     fn reset_slot_finds_or_removes_the_script() {
         let _statics = statics();
         let old = settings_script(3, ScriptInfoKind::AI_INFO, b"Here", 1);
