@@ -12,6 +12,7 @@ import json
 import shutil
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from typing import cast
 
 from .game import EXIT_STATUS
 from .models import CANDIDATE_BOTH, ROLES, Result, Scenario
@@ -66,22 +67,20 @@ def run(
     binaries: dict[str, Path],
     builds: dict[str, Path],
     out: Path,
-    limit: int,
-    timeout: int,
-    env: dict[str, str],
-    *rest: object,
+    *options: object,
 ) -> Result:
     """`runner`'s result, or for a listed sanitized scenario, its second
-    pass's with `reference_stop` added."""
+    pass's with `reference_stop` added. `options` are the runner's own from
+    its limit on: the limit, the timeout, the environment and the rest."""
     stop = REFERENCE_STOPS.get(scenario["name"]) if sanitized() else None
     if stop is None:
-        return runner(scenario, binaries, builds, out, limit, timeout, env, *rest)
+        return runner(scenario, binaries, builds, out, *options)
     name = scenario["name"]
     second_out = out / SECOND_PASS
     # A call cut off earlier may have left game folders: read only this call's.
     for folder in (out / name, second_out / name):
         shutil.rmtree(folder, ignore_errors=True)
-    first = runner(scenario, binaries, builds, out, limit, timeout, env, *rest)
+    first = runner(scenario, binaries, builds, out, *options)
     if first["passed"]:
         first["problems"].append(
             f"reference stop at {stop.site} did not occur: the record is stale"
@@ -91,15 +90,15 @@ def run(
     if problems := first_pass_problems(stop, out / name, builds):
         first["problems"] += problems
         return first
+    env = cast(dict[str, str], options[2])
     second = runner(
         scenario,
         {role: binaries["candidate"] for role in ROLES},
         {role: builds["candidate"] for role in ROLES},
         second_out,
-        limit,
-        timeout,
+        *options[:2],
         {**env, CANDIDATE_BOTH: "1"},
-        *rest,
+        *options[3:],
     )
     folder = second_out / name
     for _, game, _ in games(folder, builds):

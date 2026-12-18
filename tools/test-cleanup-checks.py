@@ -2120,7 +2120,11 @@ class ExpectFoldTests(unittest.TestCase):
             status, shown = self.policy(
                 root, base, ("/impl", [record], [comment], head)
             )
-            return status, shown, self.same_item(root, record["site"], accepted, head)
+            return (
+                status,
+                shown,
+                self.same_item(root, str(record["site"]), accepted, head),
+            )
 
     def test_an_accepted_unsafe_code_item_keeps_its_acceptance_as_expect(
         self,

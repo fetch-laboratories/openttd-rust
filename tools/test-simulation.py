@@ -1142,8 +1142,7 @@ class ContinuedRunTests(unittest.TestCase):
         (sanitized / "lang").mkdir(parents=True)
         (sanitized / "lang/english.lng").write_text("candidate text")
         (sanitized / "openttd-rust").write_text("sanitized game")
-        self.driver.SANITIZE = True
-        self.driver.CANDIDATE_BUILD = sanitized
+        vars(self.driver).update(SANITIZE=True, CANDIDATE_BUILD=sanitized)
         ordinary = self.root / "build-rust"
         self.cut_after_two()
         record = json.loads((self.run_dir / "run.json").read_text())
@@ -4243,6 +4242,7 @@ class ConsoleSettingTests(unittest.TestCase):
                     text = "".join(
                         re.escape(part.value)
                         if isinstance(part, ast.Constant)
+                        and isinstance(part.value, str)
                         else "[a-z0-9_]+"
                         for part in node.values
                     )
@@ -4284,7 +4284,13 @@ class ConsoleSettingTests(unittest.TestCase):
             patch.object(engines, "compare_saves", return_value=[]),
         ):
             reload = engines.definition_reload(
-                scenario, {}, {}, self.out, 10, {}, cast(simulate.Result, {})
+                cast(engines.Scenario, scenario),
+                {},
+                {},
+                self.out,
+                10,
+                {},
+                cast(simulate.Result, {}),
             )
         for each in [*built, reload]:
             self.assertEqual(
@@ -4448,8 +4454,12 @@ class ReferenceStopTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.out = Path(scratch.name)
-        self.binaries = {role: self.out / "bin" / role for role in simulate.ROLES}
-        self.builds = {role: self.out / f"{role}-runtime" for role in simulate.ROLES}
+        self.binaries: dict[str, Path] = {
+            role: self.out / "bin" / role for role in simulate.ROLES
+        }
+        self.builds: dict[str, Path] = {
+            role: self.out / f"{role}-runtime" for role in simulate.ROLES
+        }
         for build in self.builds.values():
             build.mkdir()
         # Where the reference stops ("final", "preparation" or None), with
@@ -4482,9 +4492,7 @@ class ReferenceStopTests(unittest.TestCase):
             binaries: dict[str, Path],
             builds: dict[str, Path],
             out: Path,
-            timeout: int,
-            env: dict[str, str],
-            *args: object,
+            *options: object,  # The timeout, env and result.
         ) -> simulate.Scenario:
             if self.preparation:
                 runs = game_module.capture_pair(
@@ -4493,7 +4501,7 @@ class ReferenceStopTests(unittest.TestCase):
                     builds,
                     out / scenario["name"] / "input",
                     10,
-                    env,
+                    cast(dict[str, str], options[1]),
                 )
                 if any(run["exit"] for run in runs.values()):
                     raise RuntimeError("missing landscape command output")
@@ -4524,38 +4532,43 @@ class ReferenceStopTests(unittest.TestCase):
         folder = Path(out.name).parent
         env = cast(dict[str, str], options["env"])
         role = Path(command[2]).name
-        second = simulate_models.CANDIDATE_BOTH in env
         stage = "preparation" if "input" in folder.parts else "final"
-        code = 0
-        fault = self.second_fault if second else None
-        if not second and role == "reference" and stage == self.stop:
-            code = self.proof_status
-            if self.proof == "asan":
-                (folder / "sanitizer").mkdir(exist_ok=True)
-                (folder / "sanitizer/report.75306").write_text(ASAN_STOP)
-            elif self.proof == "assertion":
-                out.write(ASSERTION_STOP.encode())
-        if (
-            not second
-            and role == "reference"
-            and stage == "final"
-            and self.reference_fails_final
-        ):
-            code = 1
-        if not second and role == "candidate":
-            if self.candidate_fault == "exit":
-                code = 1
-            elif self.candidate_fault == "report":
-                (folder / "sanitizer").mkdir(exist_ok=True)
-                (folder / "sanitizer/report.1").write_text("==1==ERROR: x")
-        if fault == "exit" and stage == "final":
-            code = 1
-        if fault == f"report {stage}":
-            (folder / "sanitizer").mkdir(exist_ok=True)
-            (folder / "sanitizer/report.2").write_text("==2==ERROR: y")
-        if "OPENTTD_WITNESS" in env and fault != "counter":
+        if simulate_models.CANDIDATE_BOTH in env:
+            code = self.second_game(folder, stage)
+        elif role == "reference":
+            code = self.reference_game(folder, stage, out)
+        else:
+            code = self.candidate_game(folder)
+        if "OPENTTD_WITNESS" in env and self.second_fault != "counter":
             (folder / "branch-witnesses.json").write_text('{"stop.branch": 1}')
         return subprocess.CompletedProcess(command, code)
+
+    @staticmethod
+    def report(folder: Path, name: str, text: str) -> None:
+        (folder / "sanitizer").mkdir(exist_ok=True)
+        (folder / "sanitizer" / name).write_text(text)
+
+    def reference_game(self, folder: Path, stage: str, out: io.BufferedWriter) -> int:
+        """The first pass's reference: it stops where the record says."""
+        if stage != self.stop:
+            return int(stage == "final" and self.reference_fails_final)
+        if self.proof == "asan":
+            self.report(folder, "report.75306", ASAN_STOP)
+        elif self.proof == "assertion":
+            out.write(ASSERTION_STOP.encode())
+        return self.proof_status
+
+    def candidate_game(self, folder: Path) -> int:
+        """The first pass's candidate, clean unless a fault is set."""
+        if self.candidate_fault == "report":
+            self.report(folder, "report.1", "==1==ERROR: x")
+        return int(self.candidate_fault == "exit")
+
+    def second_game(self, folder: Path, stage: str) -> int:
+        """A second-pass game: the candidate, in either role."""
+        if self.second_fault == f"report {stage}":
+            self.report(folder, "report.2", "==2==ERROR: y")
+        return int(self.second_fault == "exit" and stage == "final")
 
     def read(self, executed: simulate.Executed) -> simulate.Run:
         folder = executed["dir"]
@@ -4672,9 +4685,12 @@ class ReferenceStopTests(unittest.TestCase):
             linked.append(native)
             return target / "adapter"
 
-        same = {role: self.binaries["candidate"] for role in simulate.ROLES}
+        same: dict[str, Path] = {
+            role: self.binaries["candidate"] for role in simulate.ROLES
+        }
         with (
-            patch.multiple(migration, **trees),
+            patch.object(migration, "REFERENCE_BUILD", trees["REFERENCE_BUILD"]),
+            patch.object(migration, "CANDIDATE_BUILD", trees["CANDIDATE_BUILD"]),
             patch.object(
                 migration, "reference_lock", lambda shared: contextlib.nullcontext()
             ),
