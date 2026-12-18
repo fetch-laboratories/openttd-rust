@@ -119,3 +119,10 @@
 - Checks: the `legacy-*` scenarios load five pinned upstream title games and scenarios (versions 4, 18, 41, 136 and 194) and four edited variants in both games and compare the world each load upgraded; the session probe loads two variants the original rejects.
 - Limits: #1041 lists the conversions' arms no input reaches (`ConvertTownOwner`, headquarters bits, NewGRF and protected houses, drive-through stops before `SLV_72`, both water-class errors).
 - PRs: #1245.
+
+## Old-savegame reader and the old loader's map parts (#1242)
+
+- Rust owns: `oldloader.cpp`'s reader in `saveload/oldloader.rs` (run-length decoding, the `OldChunks` walk, the header's type, title and checksum, and the load's dispatch, error and pause) and `oldloader_sl.cpp`'s map parts in `saveload/oldloader_sl.rs` (`LoadOldMapPart1`, `LoadOldMapPart2`, `ReadTTDPatchFlags`, `ClearOldMap3`, `FixOldMapArray`, `FixTTDMapArray`, `FixTTOMapArray`). `LoadgameState`, with the reader's former file statics, and `OldChunks` are Rust-defined records both languages use in place.
+- C++ keeps: the `LoadOldSaveGame`, `GetOldSaveGameName`, `ReadByte`, `ReadUint16`, `ReadUint32` and `LoadChunk` facades; the native `OldChunks` tables and procedures, each in a `noexcept` frame Rust calls; `LoadTTDMain` and `LoadTTOMain` (the last pool owner), `LoadTTDPatchExtraChunks` and `LoadOldCustomString` (#1201), `main_chunk` with the difficulty table (phase 4); `Map::Allocate` (#565).
+- Limits (#1041): no save written by TTO, TTD or TTDPatch itself; no TTDPatch 1 header; no input reaches `FixTTOMapArray`'s rail and road subtype rejections or a throwing `Map::Allocate`.
+- PRs: #1250.

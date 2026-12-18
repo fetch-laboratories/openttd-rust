@@ -50,6 +50,8 @@ pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
 pub(crate) mod object;
 pub(crate) mod object_sl;
+pub(crate) mod oldloader;
+pub(crate) mod oldloader_sl;
 pub(crate) mod randomizer_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
@@ -74,6 +76,23 @@ impl SaveOrLoadResult {
     /// Error that was caught in the middle of updating game state, need to clear it. (can
     /// only happen during load)
     pub(crate) const SL_REINIT: Self = Self(2);
+}
+
+/// `SavegameType` in `saveload.h`: types of save games.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SavegameType(u8);
+impl SavegameType {
+    /// TTD  savegame (can be detected incorrectly)
+    pub(crate) const SGT_TTD: Self = Self(0);
+    /// TTDP savegame ( -//- ) (data at NW border)
+    pub(crate) const SGT_TTDP1: Self = Self(1);
+    /// TTDP savegame in new format (data at SE border)
+    pub(crate) const SGT_TTDP2: Self = Self(2);
+    /// TTO savegame
+    pub(crate) const SGT_TTO: Self = Self(4);
+    /// broken savegame (used internally)
+    pub(crate) const SGT_INVALID: Self = Self(0xFF);
 }
 
 /// Save in chunks of 128 KiB (`MEMORY_CHUNK_SIZE` in `saveload.cpp`).

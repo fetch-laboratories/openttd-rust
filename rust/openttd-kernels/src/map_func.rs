@@ -1033,6 +1033,11 @@ pub(crate) mod fixture {
             self.tile_mut(tile).kind = kind.to_underlying() << 4;
         }
 
+        /// This map's service table.
+        pub(crate) fn shared(&self) -> &crate::services::Services {
+            &self.shared
+        }
+
         /// Borrow a [`super::World`] backed by this map's tiles and service table.
         #[must_use]
         pub(crate) fn world(&self) -> super::World<'_> {

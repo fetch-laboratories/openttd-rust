@@ -980,6 +980,17 @@ static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &pa
 	}
 }
 
+/* Map::Allocate, for the old loader's LoadOldMapPart1 (oldloader_table.h): false when it threw, which the reader carries to LoadOldSaveGame's catch. */
+bool OPENTTD_RUST_CALL RustMapAllocate(uint32_t size_x, uint32_t size_y) noexcept
+{
+	try {
+		Map::Allocate(size_x, size_y);
+		return true;
+	} catch (...) {
+		return false;
+	}
+}
+
 static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
 {
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
