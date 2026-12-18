@@ -181,9 +181,9 @@ def missing(records: list[str]) -> list[str]:
 def company(records: list[str], who: str) -> list[str]:
     """What a company-mode role must show: an executed command that resumed after its own
     suspension beside its successful estimate, which returns at once; a refused command with its
-    error; the road bridge's two continuations building and connecting the road on the
-    open tile beyond each head; and the default station BuildNewGRFRailStation builds
-    with no NewGRF answering."""
+    error; the road bridge's successful build, whose two continuations build and connect the
+    road on the open tile beyond each head; and the default station BuildNewGRFRailStation
+    builds with no NewGRF answering."""
     commands = [m.groups() for r in records if (m := COMMAND.match(r))]
     estimates = {
         name
@@ -205,6 +205,10 @@ def company(records: list[str], who: str) -> list[str]:
     built = "end-road=1 start-road=1 end-connected=1 start-connected=1"
     if (
         f"{who}.exec bridge-road-approach-before {open_}" not in records
+        or not any(
+            role == f"{who}.exec" and name == "bridge-road-open" and result == "1"
+            for role, name, result, _, _ in commands
+        )
         or f"{who}.exec bridge-road-approach {built}" not in records
     ):
         problems.append(f"{who} road bridge with both approaches open, then built")
