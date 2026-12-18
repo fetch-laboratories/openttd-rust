@@ -271,9 +271,16 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		const uint8_t old_processing = spec->processing_time;
 		spec->callback_mask.Set(HouseCallbackMask::Destruction);
 		spec->processing_time = 5;
+		CallbackResultSpriteGroup unanswered(CALLBACK_FAILED);
 		for (uint16_t answer : {0, 1}) {
+			/* Only callback 21 answers; every other callback fails. */
 			CallbackResultSpriteGroup destroy(answer);
-			spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &destroy);
+			DeterministicSpriteGroup select;
+			select.size = DSG_SIZE_DWORD; select.var_scope = VSG_SCOPE_SELF;
+			select.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = 0xFFFF}};
+			select.ranges = {{{.group = &destroy}, CBID_HOUSE_DESTRUCTION, CBID_HOUSE_DESTRUCTION}};
+			select.default_result.group = &unanswered;
+			spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &select);
 			SetHouseProcessingTime(tile, 0);
 			bool standing = false;
 			HouseResolverTileLoop(tile, parts, &standing);

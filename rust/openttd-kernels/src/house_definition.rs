@@ -583,28 +583,25 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     unsafe_code,
     reason = "reads and writes the canonical specs under the module's contract"
 )]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the range-for over the vector, whose indices are below NUM_HOUSES"
-)]
 fn ensure_early_house(bitmask: HouseZones) {
-    // SAFETY: Serialized storage; the borrow ends at once, and neither loop makes a call
-    // that can reach the vector.
-    let count = unsafe { crate::house::house_specs() }.len();
+    // Neither loop makes a call that can reach the vector, so its data and length hold for
+    // both passes.
+    let (data, count) = {
+        // SAFETY: Serialized storage; the borrow ends at once.
+        let specs = unsafe { crate::house::house_specs() };
+        (specs.as_mut_ptr(), specs.len())
+    };
     let mut min_year = CalendarTime::MAX_YEAR;
-    for id in 0..count {
-        let hs = HouseSpec::get(id as HouseID);
-        // SAFETY (each load and store of `hs`): The module's contract: a live spec, read or
-        // written one field at a time.
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+    for hs in (0..count).map(|i| data.wrapping_add(i)) {
+        // SAFETY: The module's contract: a live element of the vector, one field at a time.
         if !unsafe { (*hs).enabled } {
             continue;
         }
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        // SAFETY: As above.
         if !unsafe { (*hs).building_availability }.all(bitmask) {
             continue;
         }
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        // SAFETY: As above.
         let year = unsafe { (*hs).min_year };
         if year < min_year {
             min_year = year;
@@ -613,19 +610,18 @@ fn ensure_early_house(bitmask: HouseZones) {
     if min_year == CalendarYear::from_base(0) {
         return;
     }
-    for id in 0..count {
-        let hs = HouseSpec::get(id as HouseID);
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+    for hs in (0..count).map(|i| data.wrapping_add(i)) {
+        // SAFETY: As above.
         if !unsafe { (*hs).enabled } {
             continue;
         }
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        // SAFETY: As above.
         if !unsafe { (*hs).building_availability }.all(bitmask) {
             continue;
         }
-        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        // SAFETY: As above.
         if unsafe { (*hs).min_year } == min_year {
-            // SAFETY: The module's contract: a live spec, read or written one field at a time.
+            // SAFETY: As above.
             unsafe { (*hs).min_year = CalendarTime::MIN_YEAR };
         }
     }

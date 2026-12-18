@@ -1079,26 +1079,27 @@ impl<'a> House<'a> {
          * account for this, as other structures should
          * draw the wall of the foundation in this case.
          */
-        let hs = HouseSpec::get(hid);
-        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-        if hid >= NEW_HOUSE_OFFSET
-            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-            && unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations)
-        {
-            let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-            let town = (self.h.town)(tile.base());
-            // SAFETY: Live town; no owner borrow spans the callback.
-            let callback_res = unsafe {
-                super::resolver::get_house_callback(callback, 0, 0, hid, town.shell, tile, false)
-            };
-            if callback_res != CALLBACK_FAILED
-                && !crate::newgrf_commons::convert_boolean_callback(
-                    self.spec_grffile(hs),
-                    callback,
-                    callback_res,
-                )
-            {
-                return Foundation::FOUNDATION_NONE;
+        if hid >= NEW_HOUSE_OFFSET {
+            let hs = HouseSpec::get(hid);
+            // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+            if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
+                let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
+                let town = (self.h.town)(tile.base());
+                // SAFETY: Live town; no owner borrow spans the callback.
+                let callback_res = unsafe {
+                    super::resolver::get_house_callback(
+                        callback, 0, 0, hid, town.shell, tile, false,
+                    )
+                };
+                if callback_res != CALLBACK_FAILED
+                    && !crate::newgrf_commons::convert_boolean_callback(
+                        self.spec_grffile(hs),
+                        callback,
+                        callback_res,
+                    )
+                {
+                    return Foundation::FOUNDATION_NONE;
+                }
             }
         }
         flattening_foundation(tileh)
