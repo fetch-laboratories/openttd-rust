@@ -549,6 +549,10 @@ fn ignore_road_stop_property(
     clippy::cast_possible_truncation,
     reason = "static_cast<RoadStopSpecFlags>(buf.ReadDWord()), whose storage is uint8_t"
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one original body, RoadStopChangeInfo (newgrf/newgrf_act0_roadstops.cpp)"
+)]
 pub(crate) unsafe fn road_stop_change_info(
     grffile: GRFFileRef<'_>,
     first: u32,
@@ -712,14 +716,14 @@ unsafe fn add_badge_to_specs(file: *const GRFFile, road_stops: bool, badge: Badg
     // reaches, borrowed for one push.
     unsafe {
         if road_stops {
-            for &spec in (*file).roadstops.iter() {
+            for &spec in &(*file).roadstops {
                 if !spec.is_null() {
                     (*spec).badges.push(badge);
                     any = true;
                 }
             }
         } else {
-            for &spec in (*file).stations.iter() {
+            for &spec in &(*file).stations {
                 if !spec.is_null() {
                     (*spec).badges.push(badge);
                     any = true;

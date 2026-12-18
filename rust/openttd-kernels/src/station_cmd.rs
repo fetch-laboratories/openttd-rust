@@ -1851,7 +1851,7 @@ impl Ctx<'_> {
         }
     }
     /// `GetStationTileFlags`: get station tile flags for the given `StationGfx`.
-    fn get_station_tile_flags(&self, gfx: StationGfx, statspec: *const StationSpec) -> TileFlags {
+    fn get_station_tile_flags(gfx: StationGfx, statspec: *const StationSpec) -> TileFlags {
         /* Default stations do not draw pylons under roofs (gfx >= 4) */
         if statspec.is_null() || usize::from(gfx.base()) >= tile_flag_count(statspec) {
             return if gfx.base() < 4 {
@@ -1865,7 +1865,7 @@ impl Ctx<'_> {
     }
     /// `SetRailStationTileFlags`: set rail station tile flags for the given tile.
     fn set_rail_station_tile_flags(&self, tile: TileIndex, statspec: *const StationSpec) {
-        let flags = self.get_station_tile_flags(
+        let flags = Self::get_station_tile_flags(
             crate::map_func::World::new(self.shared).get_station_gfx(tile),
             statspec,
         );
@@ -3311,7 +3311,6 @@ impl Ctx<'_> {
     /// `CmdBuildRoadStop`'s checks of a custom road stop spec against the stop
     /// type and drive-through flag.
     fn road_stop_spec_allows(
-        &self,
         roadstopspec: *const RoadStopSpec,
         stop_type: RoadStopType,
         is_drive_through: bool,
@@ -3381,7 +3380,7 @@ impl Ctx<'_> {
         }
         let roadstopspec = cls.get_spec(u32::from(spec_index));
         if !roadstopspec.is_null()
-            && !self.road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
+            && !Self::road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
         {
             return crate::command_func::cmd_error(cost);
         }
