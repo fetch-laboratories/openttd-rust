@@ -400,18 +400,6 @@ inline TrackdirBits DiagdirReachesTrackdirs(DiagDirection diagdir)
  */
 inline TrackBits DiagdirReachesTracks(DiagDirection diagdir) { return TrackdirBitsToTrackBits(DiagdirReachesTrackdirs(diagdir)); }
 
-/**
- * Checks if a given Track is diagonal
- *
- * @param track The given track to check
- * @return true if diagonal, else false
- */
-inline bool IsDiagonalTrack(Track track)
-{
-	assert(IsValidTrack(track));
-	return (track == TRACK_X) || (track == TRACK_Y);
-}
-
 
 /**
  * Checks if the given tracks overlap, ie form a crossing. Basically this
