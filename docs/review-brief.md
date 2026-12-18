@@ -67,7 +67,7 @@ Go through the plan one decision at a time, then its Done, Files, Size and Evide
 
 Do not redo the planner's design or propose a different approach where the plan's own meets the rules.
 
-Post one report as a comment on the issue, starting `Reviewed plan: #<issue> at <commit>` and attributed as every report is. Write it to a file under your worktree's `.local` and post or correct it with `python3 tools/ci.py report --issue <issue> --agent <your name> --body-file FILE`; run no hand-written `gh api` for it.
+Post one report as a comment on the issue, starting `Reviewed plan: #<issue> at <commit>` and attributed as every report is. Write it to a file under your worktree's `.local` and post or correct it with `python3 tools/ci.py report --issue <issue> --agent <your name> --body-file FILE` (each checkout creates a new comment and later writes from the same checkout replace only that one); run no hand-written `gh api` for it.
 
 - **Findings.** One to three sentences each: the decision or section, what is wrong, the command and result that show it, and the remedy.
 - **Claims tested.** One line for every claim you tested, true or false: the claim in a few words, the command, the result. List the claims you could not test.

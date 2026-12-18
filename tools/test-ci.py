@@ -32,6 +32,7 @@ import ci_log
 import preflight_stamp
 import quick_workflow
 import review_report
+import review_report_comment
 import review_start
 import source_fixture
 import status_comment
@@ -9283,15 +9284,21 @@ class ReportTests(unittest.TestCase):
     REPORT = review(HEAD, "/root/rev", "Disposition: accepted, whole PR behaviour")
 
     def run_report(
-        self, github: FakeComments, *argv: str, body: str | None = None
+        self,
+        github: FakeComments,
+        *argv: str,
+        body: str | None = None,
+        ledger: Path | None = None,
     ) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.md"
+            ledger_dir = ledger if ledger is not None else Path(directory) / "ledger"
             if body is not None:
                 path.write_text(body)
                 argv = (*argv, "--body-file", str(path))
             with (
                 patch.object(status_comment, "gh", side_effect=github.gh),
+                patch.object(review_report_comment, "ISSUE_LEDGER", ledger_dir),
                 # These reports sign m-1; ReviewerTests holds the model check.
                 patch.object(review_start, "review_models", return_value={"m-1"}),
                 patch.object(
@@ -9448,6 +9455,143 @@ class ReportTests(unittest.TestCase):
         self.assertIn("did not answer", out)
         self.assertIn("#issuecomment-2000", out)
         self.assertEqual([w[0] for w in github.writes], ["POST"])
+
+    def test_issue_plan_report_from_fresh_checkout_appends_even_with_existing_reports(
+        self,
+    ) -> None:
+        first = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nfindings to remediate"
+        second = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nplan accepted"
+        # Existing report from an earlier checkout: a fresh checkout posts a new comment.
+        github = FakeComments([(first, ACCOUNT)])
+        code, out, err = self.run_report(
+            github, "--issue", "171", "--agent", "/root/rev", body=second
+        )
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([w[0] for w in github.writes], ["POST"])
+        self.assertEqual(github.store[0]["body"], first)
+        self.assertEqual(github.store[1]["body"], second)
+        self.assertIn("#issuecomment-2001", out)
+        # With two existing reports on the issue, a third checkout still appends and refuses nothing.
+        code, out, err = self.run_report(
+            github, "--issue", "171", "--agent", "/root/rev", body=second
+        )
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([w[0] for w in github.writes], ["POST", "POST"])
+        self.assertEqual(len(github.store), 3)
+        # --show from a fresh checkout prints the newest and lists the others on stderr.
+        code, out, err = self.run_report(
+            github, "--issue", "171", "--agent", "/root/rev", "--show"
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), second)
+        self.assertIn("#issuecomment-1000", err)
+        self.assertIn("#issuecomment-2001", err)
+
+    def test_issue_plan_report_rewrite_from_same_checkout_patches_only_its_own(
+        self,
+    ) -> None:
+        earlier = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nfindings to remediate"
+        draft = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nfindings to remediate"
+        revised = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nplan accepted"
+        github = FakeComments([(earlier, ACCOUNT)])
+        with tempfile.TemporaryDirectory() as checkout_ledger:
+            ledger = Path(checkout_ledger)
+            code, _, err = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                body=draft,
+                ledger=ledger,
+            )
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual([w[0] for w in github.writes], ["POST"])
+            code, _, err = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                body=revised,
+                ledger=ledger,
+            )
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(
+                [(w[0], w[1]) for w in github.writes],
+                [
+                    ("POST", "repos/example/fork/issues/171/comments"),
+                    ("PATCH", "repos/example/fork/issues/comments/2001"),
+                ],
+            )
+            self.assertEqual(github.store[0]["body"], earlier)
+            self.assertEqual(github.store[1]["body"], revised)
+            code, out, err = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                "--show",
+                ledger=ledger,
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(out.strip(), revised)
+            self.assertIn("Report:", err)
+            self.assertIn("#issuecomment-2001", err)
+            self.assertIn("Other report:", err)
+            self.assertIn("#issuecomment-1000", err)
+
+    def test_issue_plan_report_timeout_excludes_earlier_identical_report(self) -> None:
+        plan = f"Reviewed plan: #171 at {HEAD}\n\n{attribution('/root/rev')}\n\nplan accepted"
+        # Timeout where the second copy landed: records the new comment, not the earlier one.
+        with tempfile.TemporaryDirectory() as ledger_dir:
+            ledger = Path(ledger_dir)
+            github = FakeComments([(plan, ACCOUNT)], post="times out")
+            code, out, _ = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                body=plan,
+                ledger=ledger,
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("#issuecomment-2001", out)
+            revised = plan.replace("plan accepted", "findings to remediate")
+            github.post = "ok"
+            code, _, err = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                body=revised,
+                ledger=ledger,
+            )
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(
+                github.writes[-1][1], "repos/example/fork/issues/comments/2001"
+            )
+            self.assertEqual(github.store[0]["body"], plan)
+            self.assertEqual(github.store[1]["body"], revised)
+        # Failure where nothing landed: fails and records nothing despite the identical earlier report.
+        with tempfile.TemporaryDirectory() as ledger_dir:
+            ledger = Path(ledger_dir)
+            github = FakeComments([(plan, ACCOUNT)], post="fails")
+            code, _, err = self.run_report(
+                github,
+                "--issue",
+                "171",
+                "--agent",
+                "/root/rev",
+                body=plan,
+                ledger=ledger,
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("run the same command again", err)
+            self.assertEqual(list(ledger.iterdir()), [])
 
 
 class AnnotationCheckTests(unittest.TestCase):
