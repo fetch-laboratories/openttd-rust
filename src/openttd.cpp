@@ -249,7 +249,7 @@ static void WriteSavegameInfo(const std::string &name)
 	if (_load_check_data.HasNewGrfs()) {
 		for (const auto &c : _load_check_data.grfconfig) {
 			format_append(message, "{:08X} {} {}\n", std::byteswap(c->ident.grfid),
-				FormatArrayAsHex(c->flags.Test(GRFConfigFlag::Compatible) ? c->original_md5sum : c->ident.md5sum), c->filename);
+				FormatArrayAsHex(c->flags.Test(GRFConfigFlag::Compatible) ? c->original_md5sum : c->ident.md5sum), RustBytesView(c->filename));
 		}
 	}
 
@@ -683,8 +683,8 @@ int openttd_main(std::span<std::string_view> arguments)
 		valid_graphics_set = BaseGraphics::SetSetByShortname(BaseGraphics::ini_data.shortname);
 		if (valid_graphics_set && !BaseGraphics::ini_data.extra_params.empty()) {
 			GRFConfig &extra_cfg = BaseGraphics::GetUsedSet()->GetOrCreateExtraConfig();
-			if (extra_cfg.IsCompatible(BaseGraphics::ini_data.extra_version)) {
-				extra_cfg.SetParams(BaseGraphics::ini_data.extra_params);
+			if (IsCompatible(extra_cfg, BaseGraphics::ini_data.extra_version)) {
+				SetParams(extra_cfg, BaseGraphics::ini_data.extra_params);
 			}
 		}
 	} else if (!BaseGraphics::ini_data.name.empty()) {

@@ -42,7 +42,6 @@
 #include "vehicle_base.h"
 #include "road.h"
 #include "newgrf_roadstop.h"
-#include "newgrf/newgrf_bytereader.h"
 #include "newgrf/newgrf_internal_vehicle.h"
 #include "newgrf/newgrf_internal.h"
 
@@ -151,8 +150,7 @@ void ResetPersistentNewGRFData()
  */
 void LoadNewGRFFile(GRFConfig &config, GrfLoadingStage stage, Subdirectory subdir, bool temporary)
 {
-	std::optional<SpriteFile> temporary_file;
-	openttd_rust_grf_load_file(&GetRustGrfLoadingServices(), &config, stage, subdir, temporary ? &temporary_file : nullptr);
+	openttd_rust_grf_load_file(&GetRustGrfLoadingServices(), &config, stage, subdir, temporary);
 }
 
 template <typename T>

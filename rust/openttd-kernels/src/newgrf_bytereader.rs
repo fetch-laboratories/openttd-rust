@@ -2,9 +2,7 @@
 //! `NewGRF` buffer reader (`newgrf/newgrf_bytereader.h`, `.cpp`).
 //!
 //! [`ByteReader`] reads the pseudo-sprite buffer of an action Rust interprets. A failed read
-//! is [`OTTDByteReaderSignal`], which returns through Rust to `DecodeSpecialSprite`. The
-//! C++ class stays for Action 0x14's handler, which `parse` hands the bytes [`ByteReader::tail`]
-//! names, until that handler's port.
+//! is [`OTTDByteReaderSignal`], which returns through Rust to `DecodeSpecialSprite`.
 //!
 //! The reader's contract, which its constructor takes: the buffer stays readable and its
 //! bytes unchanged for the reader's lifetime.
@@ -92,12 +90,6 @@ impl ByteReader {
     #[must_use]
     pub(crate) const fn has_data(&self, count: usize) -> bool {
         count <= self.remaining()
-    }
-
-    /// The bytes not yet read, which Action 0x14's C++ handler reads with its own C++
-    /// reader. It has no original: the original's handlers take the reader itself.
-    pub(crate) fn tail(&self) -> (*const u8, usize) {
-        (self.position(), self.remaining())
     }
 
     /// The address of the cursor, which a view at the end of the buffer starts at.
@@ -292,7 +284,8 @@ mod tests {
         assert_eq!(reader.remaining(), 0);
         let end = data.as_ptr().wrapping_add(data.len());
         assert_eq!(reader.read_string(), (end, 0));
-        assert_eq!(reader.tail(), (end, 0));
+        assert_eq!(reader.remaining(), 0);
+        assert!(reader.read_byte().is_err());
     }
 
     /// `ReadVarSize`'s `default: NOT_REACHED()`: a size of 3 ends at the native

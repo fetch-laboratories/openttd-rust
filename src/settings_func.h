@@ -29,7 +29,7 @@ void IniLoadWindowSettings(IniFile &ini, std::string_view grpname, WindowDesc *d
 void IniSaveWindowSettings(IniFile &ini, std::string_view grpname, WindowDesc *desc);
 
 StringList GetGRFPresetList();
-GRFConfigList LoadGRFPresetFromConfig(std::string_view config_name);
+OwnedGRFConfigList LoadGRFPresetFromConfig(std::string_view config_name);
 void SaveGRFPresetToConfig(std::string_view config_name, GRFConfigList &config);
 void DeleteGRFPresetFromConfig(std::string_view config_name);
 

@@ -15,6 +15,12 @@ struct RustVector {
 	bool empty() const { return this->count == 0; }
 	const T *begin() const { return this->items; }
 	const T *end() const { return this->items + this->count; }
+	T *begin() { return const_cast<T *>(this->items); }
+	T *end() { return const_cast<T *>(this->items) + this->count; }
+	T &front() { return const_cast<T &>(this->items[0]); }
+	const T &front() const { return this->items[0]; }
+	T &back() { return const_cast<T &>(this->items[this->count - 1]); }
+	const T &back() const { return this->items[this->count - 1]; }
 	T &operator[](size_t index) { return const_cast<T &>(this->items[index]); }
 	const T &operator[](size_t index) const { return this->items[index]; }
 	operator std::span<const T>() const { return {this->items, this->count}; }

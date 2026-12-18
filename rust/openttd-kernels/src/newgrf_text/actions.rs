@@ -42,10 +42,12 @@ pub(crate) fn translate_grf_strings(
     // S   text...   Zero-terminated strings
 
     let grfid = buf.read_dword()?;
-    let c = (s.global().get_grf_config)(grfid, u32::MAX).cast_const();
+    let c = crate::newgrf_config::get_grf_config(grfid, u32::MAX).cast_const();
+    // SAFETY: The module's contract: a non-null config is live; each read ends with its
+    // statement.
     if c.is_null()
-        || ((s.status)(c.cast()) != GRFStatus::GCS_INITIALISED
-            && (s.status)(c.cast()) != GRFStatus::GCS_ACTIVATED)
+        || (unsafe { (*c).status } != GRFStatus::GCS_INITIALISED
+            && unsafe { (*c).status } != GRFStatus::GCS_ACTIVATED)
     {
         grf_msg!(
             7,
@@ -55,13 +57,14 @@ pub(crate) fn translate_grf_strings(
         return Ok(());
     }
 
-    if (s.status)(c.cast()) == GRFStatus::GCS_INITIALISED {
+    // SAFETY: As above.
+    if unsafe { (*c).status } == GRFStatus::GCS_INITIALISED {
         // If the file is not active but will be activated later, give an error
         // and disable this file.
-        let error = loading::disable_grf(s, STR_NEWGRF_ERROR_LOAD_AFTER, None);
+        let error = loading::disable_grf(STR_NEWGRF_ERROR_LOAD_AFTER, None);
 
         let data = crate::strings_func::get_string(STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE, []);
-        (s.set_data)(error, data.as_ptr(), data.len());
+        crate::newgrf_config::set_error_data(error, data.as_ref());
 
         return Ok(());
     }
@@ -232,9 +235,11 @@ pub(crate) fn feature_new_name(
                     add(u32::from(id), new_scheme, true, name, STR_UNDEFINED);
                 } else {
                     // SAFETY: The module's contract: the current config is live.
-                    let static_access = s
-                        .flags(unsafe { (*loading::cur_gps()).grfconfig })
-                        .test(GRFConfigFlag::Static);
+                    let static_access = unsafe {
+                        (*loading::cur_grfconfig())
+                            .flags
+                            .test(GRFConfigFlag::Static)
+                    };
                     if let Some(e) = crate::engine_loading::get_new_engine(
                         s.engine(),
                         grffile,

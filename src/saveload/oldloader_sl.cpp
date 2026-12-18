@@ -1622,7 +1622,7 @@ static bool LoadTTDPatchExtraChunks(LoadgameState &ls, int)
 					uint32_t grfid = ReadUint32(ls);
 
 					if (ReadByte(ls) == 1) {
-						auto c = std::make_unique<GRFConfig>("TTDP game, no information");
+						auto c = MakeGRFConfig("TTDP game, no information");
 						c->ident.grfid = grfid;
 
 						Debug(oldloader, 3, "TTDPatch game using GRF file with GRFID {:08X}", std::byteswap(c->ident.grfid));

@@ -38,7 +38,6 @@ use crate::timer_game_calendar::{
 };
 use crate::timer_game_common::{calendar_date, calendar_date_fract, calendar_year};
 use crate::type_registry::{RailTypeLabels, RailTypeMap, RoadTypeLabels, RoadTypeMap};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 
 /// `CanalFeature`: list of different canal 'features'. Each feature gets an entry in the canal
@@ -1613,16 +1612,11 @@ fn decide_price_scope(file: GRFFileRef<'_>) {
     }
 }
 
-/// The global-variable table: the C++ global and `GRFConfig` readers `GetGlobalVariable`
-/// reads.
+/// The global-variable table: the C++ global `GetGlobalVariable` reads.
 #[repr(C)]
 pub struct Services {
-    /// `GetGRFConfig(grfid, mask)`.
-    pub(crate) get_grf_config: extern "C" fn(u32, u32) -> *mut c_void,
     /// `_openttd_newgrf_version`.
     openttd_newgrf_version: extern "C" fn() -> u32,
-    /// `GRFConfig::palette` of a non-null config.
-    pub(crate) palette: extern "C" fn(*const c_void) -> u8,
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -1636,7 +1630,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, openttd_newgrf_version, palette, shared };
+    "OpenTTDGlobalVariableServices" ["storage"] => Services { openttd_newgrf_version, shared };
 }
 
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
@@ -1646,7 +1640,12 @@ pub(crate) fn has_grf_misc_bit(bit: GrfMiscBit) -> bool {
 
 /// `GetGlobalVariable`: the value of global variable `param`, or `None` where the original
 /// returns false and leaves `*value` unwritten. Variables `0x0D`, `0x0E`, `0x1E` and `0x20`
-/// dereference `grffile`, as the original does.
+/// dereference `grffile`, as the original does; `0x0D` reads its config, which is live while
+/// the file is.
+#[expect(
+    unsafe_code,
+    reason = "the current file's config (the module's contract)"
+)]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -1711,8 +1710,9 @@ pub(crate) fn get_global_variable(
 
         // TTD Version, 00=DOS, 01=Windows
         0x0D => {
-            let config = (s.get_grf_config)(file().grfid(), u32::MAX);
-            u32::from((s.palette)(config) & GRFPalette::GRFP_USE_MASK.to_underlying())
+            let config = crate::newgrf_config::get_grf_config(file().grfid(), u32::MAX);
+            // SAFETY: The module's contract: the current file's config is live.
+            u32::from(unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying())
         }
 
         // Y-offset for train sprites
@@ -1896,9 +1896,7 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
 /// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    get_grf_config: crate::test_tables::unreachable2,
     openttd_newgrf_version: crate::test_tables::unreachable0,
-    palette: crate::test_tables::unreachable1,
     shared: std::ptr::null(),
 };
 

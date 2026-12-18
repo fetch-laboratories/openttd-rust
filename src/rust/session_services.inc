@@ -81,7 +81,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.reset_ai_config = [](uint8_t c) noexcept { _settings_game.script_config.ai[CompanyID(c)].reset(); },
 		.reset_file_mode = []() noexcept { _file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID); },
 		.reset_game_config = []() noexcept { _settings_game.script_config.game.reset(); },
-		.reset_grf = [](bool value) noexcept { ResetGRFConfig(value); },
 		.reset_session_stats = []() noexcept { _game_session_stats.start_time = std::chrono::steady_clock::now(); _game_session_stats.savegame_size = std::nullopt; },
 		.road_gui = []() noexcept { InitializeRoadGUI(); },
 		.scripts_enabled = []() noexcept {

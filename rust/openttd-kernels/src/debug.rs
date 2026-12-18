@@ -126,17 +126,19 @@ impl fmt::Display for Char {
     }
 }
 
-/// A signed integer formatted with `fmt`'s `{:x}`: a minus sign before the magnitude's digits,
-/// with zero padding after the sign, where Rust's `{:x}` writes the two's complement.
+/// A signed integer formatted with `fmt`'s `{:x}` or `{:X}`: a minus sign before the
+/// magnitude's digits, with zero padding after the sign, where Rust's hexadecimal formats
+/// write the two's complement.
 pub(crate) struct SignedHex(pub i32);
-impl fmt::LowerHex for SignedHex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl SignedHex {
+    /// The magnitude's digits from `alphabet`, padded as an integer of the value's sign.
+    fn pad(&self, f: &mut fmt::Formatter<'_>, alphabet: &[u8; 16]) -> fmt::Result {
         let mut digits = [0u8; 8];
         let mut magnitude = self.0.unsigned_abs();
         let mut start = digits.len();
         loop {
             start -= 1;
-            digits[start] = b"0123456789abcdef"[(magnitude % 16) as usize];
+            digits[start] = alphabet[(magnitude % 16) as usize];
             magnitude /= 16;
             if magnitude == 0 {
                 break;
@@ -145,6 +147,16 @@ impl fmt::LowerHex for SignedHex {
         // The digits are ASCII.
         let digits = std::str::from_utf8(&digits[start..]).unwrap_or_default();
         f.pad_integral(self.0 >= 0, "", digits)
+    }
+}
+impl fmt::LowerHex for SignedHex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.pad(f, b"0123456789abcdef")
+    }
+}
+impl fmt::UpperHex for SignedHex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.pad(f, b"0123456789ABCDEF")
     }
 }
 
@@ -310,7 +322,7 @@ pub(crate) mod tests {
     #[test]
     fn specifiers_match_fmt() {
         // Expected text is `fmt::format` of the same values.
-        let cases: [(Vec<u8>, &[u8]); 18] = [
+        let cases: [(Vec<u8>, &[u8]); 21] = [
             (format(format_args!("{}", 0u8)), b"0"),
             (format(format_args!("{}", u32::MAX)), b"4294967295"),
             (format(format_args!("{}", -5i32)), b"-5"),
@@ -338,6 +350,10 @@ pub(crate) mod tests {
                 format(format_args!("{:08x}", SignedHex(i32::MIN))),
                 b"-80000000",
             ),
+            // `{:02X}` of a signed `char`, as Action 0x14's messages print one.
+            (format(format_args!("{:02X}", SignedHex(-56))), b"-38"),
+            (format(format_args!("{:02X}", SignedHex(-5))), b"-5"),
+            (format(format_args!("{:02X}", SignedHex(0x0B))), b"0B"),
             (
                 format(format_args!(
                     "{}{}{}{}",

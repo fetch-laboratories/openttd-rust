@@ -115,11 +115,11 @@ static void AddGrfInfo(std::back_insert_iterator<std::string> &output_iterator, 
 	}
 
 	if (gc != nullptr) {
-		fmt::format_to(output_iterator, ", filename: {} (md5sum matches)", gc->filename);
+		fmt::format_to(output_iterator, ", filename: {} (md5sum matches)", RustBytesView(gc->filename));
 	} else {
 		gc = FindGRFConfig(grfid, FGCM_ANY);
 		if (gc != nullptr) {
-			fmt::format_to(output_iterator, ", filename: {} (matches GRFID only)", gc->filename);
+			fmt::format_to(output_iterator, ", filename: {} (matches GRFID only)", RustBytesView(gc->filename));
 		} else {
 			fmt::format_to(output_iterator, ", unknown GRF");
 		}
@@ -592,7 +592,7 @@ static std::vector<const GRFConfig *> GenerateGRFList(const GRFConfigList &grfc)
 {
 	std::vector<const GRFConfig *> list;
 	for (const auto &g : grfc) {
-		if (IsLoggableGrfConfig(*g)) list.push_back(g.get());
+		if (IsLoggableGrfConfig(*g)) list.push_back(g);
 	}
 
 	return list;
@@ -663,7 +663,7 @@ void Gamelog::GRFUpdate(const GRFConfigList &oldc, const GRFConfigList &newc)
 				this->GRFCompatible(nl[n]->ident);
 			}
 
-			if (og.param != ng.param) {
+			if (!std::ranges::equal(og.param, ng.param)) {
 				this->GRFParameters(ol[o]->ident.grfid);
 			}
 

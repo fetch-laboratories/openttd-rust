@@ -80,67 +80,6 @@ std::string TranslateTTDPatchCodes(uint32_t grfid, uint8_t language_id, bool all
 }
 
 /**
- * Add a new text to a GRFText list.
- * @param list The list where the text should be added to.
- * @param langid The The language of the new text.
- * @param text_to_add The text to add to the list.
- */
-static void AddGRFTextToList(GRFTextList &list, uint8_t langid, std::string_view text_to_add)
-{
-	/* Loop through all languages and see if we can replace a string */
-	for (auto &text : list) {
-		if (text.langid == langid) {
-			text.text = text_to_add;
-			return;
-		}
-	}
-
-	/* If a string wasn't replaced, then we must append the new string */
-	list.emplace_back(langid, std::string{text_to_add});
-}
-
-/**
- * Add a string to a GRFText list.
- * @param list The list where the text should be added to.
- * @param langid The language of the new text.
- * @param grfid The grfid where this string is defined.
- * @param allow_newlines Whether newlines are allowed in this string.
- * @param text_to_add The text to add to the list.
- * @note All text-codes will be translated.
- */
-void AddGRFTextToList(GRFTextList &list, uint8_t langid, uint32_t grfid, bool allow_newlines, std::string_view text_to_add)
-{
-	AddGRFTextToList(list, langid, TranslateTTDPatchCodes(grfid, langid, allow_newlines, text_to_add));
-}
-
-/**
- * Add a string to a GRFText list.
- * @param list The list where the text should be added to.
- * @param langid The language of the new text.
- * @param grfid The grfid where this string is defined.
- * @param allow_newlines Whether newlines are allowed in this string.
- * @param text_to_add The text to add to the list.
- * @note All text-codes will be translated.
- */
-void AddGRFTextToList(GRFTextWrapper &list, uint8_t langid, uint32_t grfid, bool allow_newlines, std::string_view text_to_add)
-{
-	if (list == nullptr) list = std::make_shared<GRFTextList>();
-	AddGRFTextToList(*list, langid, grfid, allow_newlines, text_to_add);
-}
-
-/**
- * Add a GRFText to a GRFText list. The text should  not contain any text-codes.
- * The text will be added as a 'default language'-text.
- * @param list The list where the text should be added to.
- * @param text_to_add The text to add to the list.
- */
-void AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add)
-{
-	if (list == nullptr) list = std::make_shared<GRFTextList>();
-	AddGRFTextToList(*list, 0x7F, text_to_add);
-}
-
-/**
  * Add the new read string into our structure.
  */
 StringID AddGRFString(uint32_t grfid, GRFStringID stringid, uint8_t langid_to_add, bool new_scheme, bool allow_newlines, std::string_view text_to_add, StringID def_string)
@@ -156,32 +95,6 @@ StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid)
 	return openttd_rust_grf_text_id(grfid, stringid.base());
 }
 
-
-/**
- * Get a C-string from a GRFText-list. If there is a translation for the
- * current language it is returned, otherwise the default translation
- * is returned. If there is neither a default nor a translation for the
- * current language nullptr is returned.
- * @param text_list The GRFTextList to get the string from.
- */
-std::optional<std::string_view> GetGRFStringFromGRFText(const GRFTextList &text_list)
-{
-	static_assert(std::is_standard_layout_v<GRFText> && offsetof(GRFText, langid) == 0);
-	size_t index = openttd_rust_grf_text_select(text_list.data(), text_list.size(), sizeof(GRFText));
-	return index == SIZE_MAX ? std::nullopt : std::optional<std::string_view>{text_list[index].text};
-}
-
-/**
- * Get a C-string from a GRFText-list. If there is a translation for the
- * current language it is returned, otherwise the default translation
- * is returned. If there is neither a default nor a translation for the
- * current language nullptr is returned.
- * @param text The GRFTextList to get the string from.
- */
-std::optional<std::string_view> GetGRFStringFromGRFText(const GRFTextWrapper &text)
-{
-	return text ? GetGRFStringFromGRFText(*text) : std::nullopt;
-}
 
 /**
  * Get a C-string from a stringid set by a newgrf.

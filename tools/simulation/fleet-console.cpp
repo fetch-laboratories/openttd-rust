@@ -56,6 +56,7 @@
 #include "rust/vehicle_services.h"
 #endif
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 
 [[noreturn]] static void FixtureAbort(int line) { fmt::print(stderr, "FLEET setup-failure {}\n", line); std::fflush(stderr); std::abort(); }
 static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b);
@@ -102,9 +103,9 @@ static void AttachmentCallbacks(Train *head)
 	FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(engine).grf_prop);
 	FixtureGRFFile grf;
 	grf.grfid = 0x156CA110;
-	auto config = std::make_unique<GRFConfig>("attachment-fixture.grf");
+	auto config = FixtureMakeGRFConfig("attachment-fixture.grf");
 	config->ident.grfid = grf.grfid;
-	_grfconfig.push_back(std::move(config));
+	FixtureAppend(_grfconfig, std::move(config));
 	EngineBindings(engine).grf_prop.grffile = &grf;
 	StringID text = AddGRFString(grf.grfid, GRFSTR_MISC_GRF_TEXT, 0x7F, true, false, "attachment text", STR_UNDEFINED);
 	StringID regtext = AddGRFString(grf.grfid, GRFStringID(0xD042), 0x7F, true, false, "attachment register", STR_UNDEFINED);
@@ -148,7 +149,7 @@ static void AttachmentCallbacks(Train *head)
 	props.Restore();
 	head->InvalidateNewGRFCacheOfChain();
 	delete observer; delete program; delete result;
-	_grfconfig.pop_back();
+	FixturePopBack(_grfconfig);
 }
 
 /* Arithmetic and default-drag inputs absent from stock traffic. The reference
@@ -1111,9 +1112,9 @@ static void VisualEffectProbe()
 	for (uint32_t index = 0; index < Map::Size(); ++index) { TileIndex t{index}; if (IsTileType(t, MP_CLEAR) && !IsBridgeAbove(t)) { tile.Change(FixtureRaw(t)); break; } }
 	Backup<int> x(FIXTURE_FIELD(v, x_pos), TileX(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), y(FIXTURE_FIELD(v, y_pos), TileY(FIXTURE_GET(v, Tile, tile)) * TILE_SIZE + 8), z(FIXTURE_FIELD(v, z_pos), 30);
 	FixtureGRFFile grf; grf.grf_version = 8; grf.grfid = 0x466EFFE0;
-	auto config = std::make_unique<GRFConfig>("effect-fixture.grf");
+	auto config = FixtureMakeGRFConfig("effect-fixture.grf");
 	config->ident.grfid = grf.grfid;
-	_grfconfig.push_back(std::move(config));
+	FixtureAppend(_grfconfig, std::move(config));
 	Backup<uint8_t> default_visual(e->VehInfo<RoadVehicleInfo>().visual_effect, VE_DEFAULT);
 	EngineBindings(e).grf_prop.grffile = &grf;
 	EngineFields(e).info.callback_mask.Set(VehicleCallbackMask::VisualEffect).Set(VehicleCallbackMask::SoundEffect);
@@ -1205,7 +1206,7 @@ static void VisualEffectProbe()
 		fmt::print(stderr, "FLEET effect-cache {} {} rng {}\n", callback, v->vcache.cached_vis_effect, SameRandom(before, after));
 	}
 	default_visual.Restore();
-	_grfconfig.pop_back();
+	FixturePopBack(_grfconfig);
 	props.Revert();
 	delete program; delete observer;
 	props.Restore(); mask.Restore(); smoke.Restore(); sound.Restore(); cache.Restore(); status.Restore(); speed.Restore(); tick.Restore(); direction.Restore(); length.Restore(); tile.Restore(); x.Restore(); y.Restore(); z.Restore();

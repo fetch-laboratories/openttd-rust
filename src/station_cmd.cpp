@@ -1141,7 +1141,7 @@ void FillTileDescRailStation(TileIndex tile, TileDesc &td)
 
 		if (spec->grf_prop.HasGrfFile()) {
 			const GRFConfig *gc = GetGRFConfig(spec->grf_prop.grfid);
-			td.grf = gc->GetName();
+			td.grf = GetName(*gc);
 		}
 	}
 
@@ -1161,10 +1161,10 @@ void FillTileDescAirport(TileIndex tile, TileDesc &td)
 
 	if (as->grf_prop.HasGrfFile()) {
 		const GRFConfig *gc = GetGRFConfig(as->grf_prop.grfid);
-		td.grf = gc->GetName();
+		td.grf = GetName(*gc);
 	} else if (ats->grf_prop.HasGrfFile()) {
 		const GRFConfig *gc = GetGRFConfig(ats->grf_prop.grfid);
-		td.grf = gc->GetName();
+		td.grf = GetName(*gc);
 	}
 }
 
@@ -1191,7 +1191,7 @@ static void GetTileDesc_Station(TileIndex tile, TileDesc &td)
 			const IndustrySpec *is = GetIndustrySpec(i->type);
 			td.owner[0] = i->owner;
 			str = is->name;
-			if (is->grf_prop.HasGrfFile()) td.grf = GetGRFConfig(is->grf_prop.grfid)->GetName();
+			if (is->grf_prop.HasGrfFile()) td.grf = GetName(*GetGRFConfig(is->grf_prop.grfid));
 			break;
 		}
 		case StationType::Dock:     str = STR_LAI_STATION_DESCRIPTION_SHIP_DOCK; break;

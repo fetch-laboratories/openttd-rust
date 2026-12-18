@@ -1,10 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file newgrf_loading_table.h The loader's table: the configs', errors', sprite files' and loader leaves Rust's loader calls; only the C++ that fills or calls it includes this header. */
+/** @file newgrf_loading_table.h The loader's table: the sprite files' and loader leaves Rust's loader calls; only the C++ that fills or calls it includes this header. */
 #ifndef RUST_NEWGRF_LOADING_TABLE_H
 #define RUST_NEWGRF_LOADING_TABLE_H
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
-#include "abi-record-grf_loading.h"
 struct ObjectSpec;
 struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
@@ -18,6 +17,10 @@ struct OpenTTDEngineServices;
 struct OpenTTDAction2Services;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyFinanceServices;
+/** Storage for LoadNewGRFFile's local std::optional<SpriteFile>, which only the leaves open_temporary and close_temporary touch. */
+struct alignas(16) TemporarySpriteFile {
+	std::byte storage[1024];
+};
 struct OpenTTDGrfLoadingServices {
 	const OpenTTDAction2Services *action2;
 	const OpenTTDAirportClassServices *airport_classes;
@@ -38,28 +41,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDGrfTextServices *text;
 	const OpenTTDTypeRegistryServices *types;
 
-	const std::string *(*filename)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(filename);
-	uint8_t (*flags)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
-	OpenTTDByteSpan (*get_name)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(get_name);
-	uint32_t (*grfid)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(grfid);
-	GRFTextWrapper *(*info)(GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(info);
-	OpenTTDByteSpan (*md5sum)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(md5sum);
-	GRFTextWrapper *(*name)(GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(name);
-	void (*set_flag)(GRFConfig *, GRFConfigFlag, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_flag);
-	void (*set_grfid)(GRFConfig *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_grfid);
-	void (*set_status)(GRFConfig *, GRFStatus) noexcept OPENTTD_SERVICE_DEFAULT(set_status);
-	GRFStatus (*status)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(status);
-	uint32_t (*version)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(version);
-
-	void (*clear_errors)(GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(clear_errors);
-	GRFError *(*errors_emplace_back)(GRFConfig *, StringID, uint32_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(errors_emplace_back);
-	GRFError *(*errors_find)(GRFConfig *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(errors_find);
-	size_t (*param_value_size)(const GRFError *) noexcept OPENTTD_SERVICE_DEFAULT(param_value_size);
-	void (*set_custom_message)(GRFError *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_custom_message);
-	void (*set_data)(GRFError *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_data);
-	void (*set_message)(GRFError *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(set_message);
-	void (*set_param_value)(GRFError *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_param_value);
-
 	void (*dup_sprite)(SpriteID, SpriteID) noexcept OPENTTD_SERVICE_DEFAULT(dup_sprite);
 	uint8_t (*get_container_version)(const SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(get_container_version);
 	size_t (*get_grf_sprite_offset)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_grf_sprite_offset);
@@ -75,21 +56,19 @@ struct OpenTTDGrfLoadingServices {
 	void (*skip_bytes)(SpriteFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_bytes);
 	bool (*skip_sprite_data)(SpriteFile *, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_sprite_data);
 
-	void (*add_grf_text_to_list)(GRFTextWrapper *, uint8_t, uint32_t, bool, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(add_grf_text_to_list);
-	GRFConfig *(*config_at)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(config_at);
-	bool (*exists)(const std::string *, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
-	size_t (*grfconfig_size)() noexcept OPENTTD_SERVICE_DEFAULT(grfconfig_size);
-	SpriteFile *(*open_cached)(const std::string *, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
-	SpriteFile *(*open_temporary)(const std::string *, Subdirectory, bool, void *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
-	OpenTTDGRFConfigParams (*param)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(param);
-	OpenTTDByteSpan (*std_string_view)(const std::string *) noexcept OPENTTD_SERVICE_DEFAULT(std_string_view);
+	bool (*calc_grf_md5sum)(const uint8_t *, size_t, Subdirectory, MD5Hash *) noexcept OPENTTD_SERVICE_DEFAULT(calc_grf_md5sum);
+	void (*close_temporary)(TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(close_temporary);
+	bool (*exists)(const uint8_t *, size_t, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
+	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
+	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
+	SpriteFile *(*open_cached)(const uint8_t *, size_t, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
+	SpriteFile *(*open_temporary)(const uint8_t *, size_t, Subdirectory, bool, TemporarySpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
+	void (*update_newgrf_scan_status)(uint32_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(update_newgrf_scan_status);
 	void (*user_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(user_error);
 
 	uint8_t (*display_opt)() noexcept OPENTTD_SERVICE_DEFAULT(display_opt);
 	void (*set_display_opt)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_display_opt);
 	void (*set_tick_counter)(uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tick_counter);
-
-	bool (*static_grf_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(static_grf_info);
 
 	void (*bind_objects_to_classes)() noexcept OPENTTD_SERVICE_DEFAULT(bind_objects_to_classes);
 	void (*clean_spritegroups)() noexcept OPENTTD_SERVICE_DEFAULT(clean_spritegroups);

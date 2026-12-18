@@ -56,7 +56,6 @@ pub struct Services {
     /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
     /// changes.
     pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-    pub grf: &'static crate::newgrf_loading::Services,
     pub info: extern "C" fn(*mut c_void) -> *mut c_void,
     pub join_date: extern "C" fn(*mut c_void) -> i32,
     pub map_begin: extern "C" fn(*mut c_void) -> *mut PacketWriter,
@@ -92,7 +91,6 @@ crate::abi::layouts! {
         company_allows_client,
         enable_encryption,
         get_client_ip,
-        grf,
         info,
         join_date,
         map_begin,
@@ -769,7 +767,8 @@ pub(crate) fn send_newgrf_check(
     );
     server::set_status(socket, ClientStatus::STATUS_NEWGRFS_CHECK);
 
-    if (s.grf.config_at)(0).is_null() {
+    let configs = crate::newgrf_config::grfconfig();
+    if crate::newgrf_config::list_len(configs) == 0 {
         /* There are no NewGRFs, so they're welcome. */
         return send_welcome(s, f, socket, work);
     }
@@ -782,43 +781,30 @@ pub(crate) fn send_newgrf_check(
             crate::network_config::TCP_MTU,
         )
     };
-    let is_static = |config| {
-        s.grf
-            .flags(config)
+    // SAFETY: The current configs are live while the server sends the check, which changes
+    // none of them; each read ends with its statement.
+    let is_static = |config: *const crate::newgrf_config::GRFConfig| unsafe {
+        (*config)
+            .flags
             .test(crate::newgrf_config::GRFConfigFlag::Static)
     };
 
     let mut grf_count = 0_u32;
-    let mut cursor = 0;
-    loop {
-        let c = (s.grf.config_at)(cursor);
-        if c.is_null() {
-            break;
-        }
-        if !is_static(c) {
+    for cursor in 0..crate::newgrf_config::list_len(configs) {
+        if !is_static(crate::newgrf_config::list_at(configs, cursor)) {
             grf_count += 1;
         }
-        cursor += 1;
     }
     #[allow(clippy::cast_possible_truncation)]
     p.send_uint8(grf_count as u8);
 
-    cursor = 0;
-    loop {
-        let c = (s.grf.config_at)(cursor);
-        if c.is_null() {
-            break;
-        }
+    for cursor in 0..crate::newgrf_config::list_len(configs) {
+        let c = crate::newgrf_config::list_at(configs, cursor);
         if !is_static(c) {
-            let md5sum = (s.grf.md5sum)(c);
-            // SAFETY: The native `GRFConfig::ident.md5sum` is a live `MD5Hash`.
-            let ident = crate::newgrf_config::GRFIdentifier {
-                grfid: (s.grf.grfid)(c),
-                md5sum: unsafe { md5sum.data.cast::<crate::md5::MD5Hash>().read_unaligned() },
-            };
+            // SAFETY: As above.
+            let ident = unsafe { (*c).ident };
             crate::network_game_info::serialize_grf_identifier(&mut p, &ident);
         }
-        cursor += 1;
     }
 
     packet_send(f, socket, &mut p);

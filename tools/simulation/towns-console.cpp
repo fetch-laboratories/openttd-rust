@@ -634,6 +634,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 }
 #include "saveload/saveload.cpp"
 #include "storage-console.inc"
+#include "grf-config-fixture.hpp"
 /* File-loaded house definitions exercise production parsing, publication and growth. */
 static constexpr uint32_t HOUSE_DEFINITION_GRF = 0x37373448; // H477 in file byte order.
 static void HouseDefinitionNeed(bool value, const char *name)
@@ -786,12 +787,12 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	}
 	if (args.size() < 4) return false;
 	SetRandomSeed(0x47700001);
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	for (const char *name : {"houses", "conflict", "colours", "cargo", "badges", "oversized", "invalid-id", "reject"}) {
-		auto config = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
+		auto config = FixtureMakeGRFConfig(std::string(args[2]) + "/" + name + ".grf");
 		HouseDefinitionNeed(FillGRFDetails(*config, false, NO_DIRECTORY), "file-scan");
 		config->flags.Reset(GRFConfigFlag::InitOnly);
-		_grfconfig.push_back(std::move(config));
+		FixtureAppend(_grfconfig, std::move(config));
 	}
 	_house_mngr.mappings[124] = {.grfid = HOUSE_DEFINITION_GRF, .entity_id = 12, .substitute_id = 7};
 	_house_mngr.mappings[126] = {.grfid = HOUSE_DEFINITION_GRF, .entity_id = 13, .substitute_id = 8};
@@ -833,7 +834,7 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 		HouseID id = GetCleanHouseType(tile);
 		if (_house_mngr.GetGRFID(id) == HOUSE_DEFINITION_GRF) substitutes.emplace_back(tile, _house_mngr.GetSubstituteID(id));
 	}
-	std::erase_if(_grfconfig, [](const auto &config) { return config->ident.grfid == HOUSE_DEFINITION_GRF; });
+	FixtureEraseGRFConfigs(_grfconfig, [](const GRFConfig *config) { return config->ident.grfid == HOUSE_DEFINITION_GRF; });
 	ReloadNewGRFData();
 	HouseDefinitionNeed(!substitutes.empty() && _house_mngr.GetID(0, HOUSE_DEFINITION_GRF) == before, "missing-keeps-hids");
 	/* GetHouseType applies any remaining GRF override to the stored substitute. */

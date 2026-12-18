@@ -7,6 +7,11 @@
 
 //! Shared definitions from `newgrf_text_type.h`, with `LanguageMap::GetMapping` and
 //! `GetReverseMapping` (`newgrf_text.cpp`).
+//!
+//! A [`GRFTextWrapper`] is the original's `std::shared_ptr<GRFTextList>`: its copies share one
+//! list and its count, and any holder may change the list. The count and the list change only
+//! under the game-state mutex or during serialized startup, and the list is changed through
+//! its raw pointer, never through a `&mut` while another holder exists.
 use crate::industrytype::NativeVec;
 
 /// GRF-internal string ID, distinct from an `OpenTTD` string ID.
@@ -26,15 +31,23 @@ impl std::ops::Add<u32> for GRFStringID {
         Self(self.0.wrapping_add(rhs))
     }
 }
-/// `GRFTextWrapper`: a reference-counted `GRFTextList`, a C++ `std::shared_ptr` opaque to
-/// Rust.
-#[repr(C)]
-pub struct GRFTextWrapper {
-    _private: [u8; 0],
-}
-
 crate::abi::shared_records! {
     fn abi_record;
+    /// `GRFText`: a GRF text with associated language ID.
+    #[derive(Clone, Debug)]
+    "GRFText" ["newgrf_text_type"] => pub struct GRFText {
+        /// The language associated with this `GRFText`.
+        pub langid: u8,
+        /// The actual (translated) text.
+        pub text: NativeVec<u8> => "RustVector<uint8_t>",
+    }
+    /// `GRFTextWrapper`: reference counted wrapper around a `GRFText` pointer. Null holds no
+    /// list.
+    #[derive(Debug)]
+    "GRFTextWrapper" ["newgrf_text_type"] => pub struct GRFTextWrapper {
+        /// The shared list and its count, or null.
+        pub shared: *mut GRFTextShared => "struct GRFTextShared *",
+    }
     /// `LanguageMap::Mapping`: mapping between `NewGRF` and `OpenTTD` IDs.
     #[derive(Clone, Copy, Default, Debug)]
     "LanguageMapping" ["newgrf_text_type"] => pub struct LanguageMapping {
@@ -65,3 +78,98 @@ crate::abi::shared_records! {
 
 /// Thorn indicates a Unicode string to NFO.
 pub const NFO_UTF8_IDENTIFIER: u32 = 0x00DE;
+
+/// `GRFTextList`: a GRF text with a list of translations.
+pub type GRFTextList = NativeVec<GRFText>;
+
+/// The pointee of a [`GRFTextWrapper`]: the list and the number of wrappers that hold it.
+#[derive(Debug)]
+pub struct GRFTextShared {
+    /// The number of wrappers holding the list.
+    count: usize,
+    /// The list.
+    list: GRFTextList,
+}
+
+impl GRFTextWrapper {
+    /// An empty `std::shared_ptr`.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            shared: std::ptr::null_mut(),
+        }
+    }
+
+    /// `get()`: the shared list, or null.
+    #[must_use]
+    #[expect(unsafe_code, reason = "the address of a live shared pointee's list")]
+    pub(crate) fn list(&self) -> *mut GRFTextList {
+        if self.shared.is_null() {
+            return std::ptr::null_mut();
+        }
+        // The field's address, without a reference to the shared pointee.
+        // SAFETY: The module's contract: a non-null pointer names a live pointee.
+        unsafe { &raw mut (*self.shared).list }
+    }
+
+    /// `if (list == nullptr) list = std::make_shared<GRFTextList>()`: the list, made when
+    /// there was none.
+    pub(crate) fn make_list(&mut self) -> *mut GRFTextList {
+        if self.shared.is_null() {
+            self.shared = Box::into_raw(Box::new(GRFTextShared {
+                count: 1,
+                list: GRFTextList::new(),
+            }));
+        }
+        self.list()
+    }
+
+    /// `operator=(const std::shared_ptr &)`: share `src`'s list, releasing the one held
+    /// before. Sharing with itself changes nothing.
+    pub(crate) fn assign(&mut self, src: &Self) {
+        let shared = src.clone();
+        *self = shared;
+    }
+}
+
+impl Default for GRFTextWrapper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for GRFTextWrapper {
+    /// The copy constructor: one more holder of the same list.
+    #[expect(unsafe_code, reason = "the shared count of a live pointee")]
+    fn clone(&self) -> Self {
+        if !self.shared.is_null() {
+            // SAFETY: The module's contract: a non-null pointer names a live pointee, whose
+            // count changes under the mutex.
+            unsafe { (*self.shared).count += 1 };
+        }
+        Self {
+            shared: self.shared,
+        }
+    }
+}
+
+impl Drop for GRFTextWrapper {
+    /// The destructor: the last holder frees the list.
+    #[expect(
+        unsafe_code,
+        reason = "the shared count of a live pointee and its release by the last holder"
+    )]
+    fn drop(&mut self) {
+        if self.shared.is_null() {
+            return;
+        }
+        // SAFETY: The module's contract: a non-null pointer names a live pointee from
+        // `make_list`, whose count changes under the mutex; the last holder owns it.
+        unsafe {
+            (*self.shared).count -= 1;
+            if (*self.shared).count == 0 {
+                drop(Box::from_raw(self.shared));
+            }
+        }
+    }
+}

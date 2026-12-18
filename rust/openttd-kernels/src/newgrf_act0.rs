@@ -26,7 +26,6 @@ use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_UNKNOW
 /// `HandleChangeInfoResult`: whether the caller stops parsing the action after property
 /// `property` of `feature` returned `cir`.
 pub(crate) fn handle_change_info_result(
-    s: &Services,
     caller: &str,
     cir: ChangeInfoResult,
     feature: GrfSpecFeature,
@@ -64,7 +63,6 @@ pub(crate) fn handle_change_info_result(
 
             // No debug message for an invalid ID, as it has already been output
             let error = disable_grf(
-                s,
                 if cir == ChangeInfoResult::CIR_INVALID_ID {
                     STR_NEWGRF_ERROR_INVALID_ID
                 } else {
@@ -73,7 +71,7 @@ pub(crate) fn handle_change_info_result(
                 None,
             );
             if cir != ChangeInfoResult::CIR_INVALID_ID {
-                (s.set_param_value)(error, 1, u32::from(property));
+                crate::newgrf_config::set_error_param_value(error, 1, u32::from(property));
             }
             true
         }
@@ -203,7 +201,6 @@ fn activation(
             }
             F::GSF_HOUSES => crate::house_definition::town_house_change_info(
                 &*s.houses,
-                s,
                 file(),
                 first,
                 last,
@@ -219,7 +216,7 @@ fn activation(
                 buf,
             ),
             F::GSF_INDUSTRYTILES => {
-                industries::industrytiles_change_info(file(), first, last, prop, buf, s)
+                industries::industrytiles_change_info(file(), first, last, prop, buf)
             }
             F::GSF_INDUSTRIES => {
                 industries::industries_change_info(file(), first, last, prop, buf, s)
@@ -324,7 +321,7 @@ pub(crate) fn feature_change_info(
             buf,
             GrfLoadingStage::GLS_ACTIVATION,
         )?;
-        if handle_change_info_result(s, "FeatureChangeInfo", cir, feature, prop) {
+        if handle_change_info_result("FeatureChangeInfo", cir, feature, prop) {
             return Ok(());
         }
     }
@@ -332,10 +329,11 @@ pub(crate) fn feature_change_info(
 }
 
 /// `SafeChangeInfo`: Action 0x00 (`GLS_SAFETYSCAN`).
-pub(crate) fn safe_change_info(
-    s: &Services,
-    buf: &mut ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
+#[expect(
+    unsafe_code,
+    reason = "a config `GetGRFConfig` returns (the module's contract)"
+)]
+pub(crate) fn safe_change_info(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     let numprops = buf.read_byte()?;
     let numinfo = u32::from(buf.read_byte()?);
@@ -356,8 +354,11 @@ pub(crate) fn safe_change_info(
             for _ in 0..numinfo {
                 let source = buf.read_dword()?;
                 buf.read_dword()?; // dest
-                let grfconfig = (s.global().get_grf_config)(source, u32::MAX);
-                if !grfconfig.is_null() && !s.flags(grfconfig.cast()).test(GRFConfigFlag::Static) {
+                let grfconfig = crate::newgrf_config::get_grf_config(source, u32::MAX);
+                // SAFETY: The module's contract: a non-null config is live.
+                if !grfconfig.is_null()
+                    && !unsafe { (*grfconfig).flags.test(GRFConfigFlag::Static) }
+                {
                     is_safe = false;
                     break;
                 }
@@ -368,7 +369,7 @@ pub(crate) fn safe_change_info(
         }
     }
 
-    grf_unsafe(s);
+    grf_unsafe();
     Ok(())
 }
 
@@ -411,7 +412,7 @@ pub(crate) fn reserve_change_info(
             buf,
             GrfLoadingStage::GLS_RESERVE,
         )?;
-        if handle_change_info_result(s, "ReserveChangeInfo", cir, feature, prop) {
+        if handle_change_info_result("ReserveChangeInfo", cir, feature, prop) {
             return Ok(());
         }
     }

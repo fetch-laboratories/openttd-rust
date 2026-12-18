@@ -288,7 +288,7 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 
 	if (hs->grf_prop.HasGrfFile()) {
 		const GRFConfig *gc = GetGRFConfig(hs->grf_prop.grfid);
-		td.grf = gc->GetName();
+		td.grf = GetName(*gc);
 	}
 
 	td.owner[0] = OWNER_TOWN;

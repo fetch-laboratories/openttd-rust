@@ -24,6 +24,7 @@ use crate::engine_type::EngineMiscFlag;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_type::{FontSize, SpriteID};
+use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
 use crate::newgrf::{
@@ -31,13 +32,10 @@ use crate::newgrf::{
     ShoreReplacement, TramReplacement,
 };
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
-use crate::newgrf_config::{
-    GRFConfig, GRFConfigFlag, GRFConfigFlags, GRFError, GRFPalette, GRFStatus,
-};
+use crate::newgrf_config::{GRFConfig, GRFConfigFlag, GRFError, GRFPalette, GRFStatus};
 use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
 use crate::newgrf_internal::MAX_SPRITEGROUP;
 use crate::newgrf_spritegroup::SpriteGroup;
-use crate::newgrf_text_type::GRFTextWrapper;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
@@ -47,7 +45,6 @@ use crate::sprites::{
     SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
     SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
 };
-use crate::string_type::StdString;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_NEWGRF_ERROR_FORCEFULLY_DISABLED, STR_NEWGRF_ERROR_GRM_FAILED, STR_NEWGRF_ERROR_MSG_FATAL,
@@ -59,7 +56,8 @@ use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_economy::EconomyYear;
 use crate::vehicle_type::VehicleType;
 use std::collections::BTreeMap;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
+use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
 
 /// `SEEK_SET` (`<cstdio>`), the origin `SpriteFile::SeekTo` takes.
@@ -101,22 +99,17 @@ crate::abi::layouts! {
     "OpenTTDGrfProcessingState" ["grf_loading"] => GrfProcessingState {
         stage, spriteid, file, grffile, grfconfig, nfo_line, skip_sprites, spritegroups
     };
+    "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
         generic, global, houses, industry, object_classes, roadstop_classes,
         station_classes, stations, text, types,
-        filename, flags, get_name, grfid, info, md5sum, name, set_flag, set_grfid, set_status,
-        status, version,
-        clear_errors, errors_emplace_back, errors_find, param_value_size, set_custom_message,
-        set_data,
-        set_message, set_param_value,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
-        add_grf_text_to_list, config_at, exists, grfconfig_size, open_cached,
-        open_temporary, param, std_string_view, user_error,
+        calc_grf_md5sum, close_temporary, exists, exit_game, game_loop_pause, open_cached,
+        open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
-        static_grf_info,
         bind_objects_to_classes, clean_spritegroups, finalise_badges, industry_legend,
         initialize_sounds, linkstats_legend, reset_badges, reset_bridges, reset_currencies,
         reset_faces, reset_objects, set_object_entity_spec, sort_industries
@@ -376,51 +369,6 @@ pub struct Services {
     /// The type registry's table.
     pub(crate) types: *const crate::type_registry::Services,
 
-    /// `&GRFConfig::filename`, live while the config is.
-    filename: extern "C" fn(*const GRFConfig) -> *const StdString,
-    /// `GRFConfig::flags`, read through [`Services::flags`].
-    flags: extern "C" fn(*const GRFConfig) -> u8,
-    /// `GRFConfig::GetName()`, borrowed: the name text of `GRFConfig::name`, or the
-    /// filename, both live while the config is unchanged.
-    get_name: extern "C" fn(*const GRFConfig) -> ByteSpan,
-    /// `GRFConfig::ident.grfid`.
-    pub(crate) grfid: extern "C" fn(*const GRFConfig) -> u32,
-    /// `&GRFConfig::info`.
-    info: extern "C" fn(*mut GRFConfig) -> *mut GRFTextWrapper,
-    /// `GRFConfig::ident.md5sum`, live while the config is.
-    pub(crate) md5sum: extern "C" fn(*const GRFConfig) -> ByteSpan,
-    /// `&GRFConfig::name`.
-    name: extern "C" fn(*mut GRFConfig) -> *mut GRFTextWrapper,
-    /// `GRFConfig::flags.Set(flag, set)`.
-    set_flag: extern "C" fn(*mut GRFConfig, GRFConfigFlag, bool),
-    /// Store `GRFConfig::ident.grfid`.
-    set_grfid: extern "C" fn(*mut GRFConfig, u32),
-    /// Store `GRFConfig::status`.
-    pub(crate) set_status: extern "C" fn(*mut GRFConfig, GRFStatus),
-    /// `GRFConfig::status`.
-    pub(crate) status: extern "C" fn(*const GRFConfig) -> GRFStatus,
-    /// `GRFConfig::version`.
-    version: extern "C" fn(*const GRFConfig) -> u32,
-
-    /// `GRFConfig::errors.clear()`.
-    clear_errors: extern "C" fn(*mut GRFConfig),
-    /// `GRFConfig::errors.emplace_back(severity, nfo_line, message)`: the new error.
-    pub(crate) errors_emplace_back:
-        extern "C" fn(*mut GRFConfig, StringID, u32, StringID) -> *mut GRFError,
-    /// `std::ranges::find(GRFConfig::errors, nfo_line, &GRFError::nfo_line)`: the error, or
-    /// null for the end.
-    pub(crate) errors_find: extern "C" fn(*mut GRFConfig, u32) -> *mut GRFError,
-    /// `GRFError::param_value.size()`.
-    pub(crate) param_value_size: extern "C" fn(*const GRFError) -> usize,
-    /// Store `GRFError::custom_message`.
-    pub(crate) set_custom_message: extern "C" fn(*mut GRFError, *const u8, usize),
-    /// Store `GRFError::data`.
-    pub(crate) set_data: extern "C" fn(*mut GRFError, *const u8, usize),
-    /// Store `GRFError::message`.
-    pub(crate) set_message: extern "C" fn(*mut GRFError, StringID),
-    /// Store `GRFError::param_value[index]`.
-    pub(crate) set_param_value: extern "C" fn(*mut GRFError, usize, u32),
-
     /// `DupSprite(old_spr, new_spr)` (`spritecache.cpp`).
     pub(crate) dup_sprite: extern "C" fn(SpriteID, SpriteID),
     /// `SpriteFile::GetContainerVersion`.
@@ -450,25 +398,32 @@ pub struct Services {
     /// `SkipSpriteData` (`spritecache.cpp`).
     pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
-    /// `AddGRFTextToList(list, langid, grfid, allow_newlines, text_to_add)` (`newgrf_text.cpp`).
-    add_grf_text_to_list: extern "C" fn(*mut GRFTextWrapper, u8, u32, bool, *const u8, usize),
-    /// `_grfconfig[index]`, or null past the end.
-    pub(crate) config_at: extern "C" fn(usize) -> *mut GRFConfig,
+    /// `CalcGRFMD5Sum(config, subdir)` (`newgrf_config.cpp`), which reads the file named
+    /// `filename` and stores its digest in `*md5sum`: whether the sum was computed.
+    calc_grf_md5sum:
+        extern "C" fn(*const u8, usize, Subdirectory, *mut crate::md5::MD5Hash) -> bool,
+    /// The destructor of the `std::optional<SpriteFile>` in `storage`, which `open_temporary`
+    /// filled.
+    close_temporary: extern "C" fn(*mut TemporarySpriteFile),
     /// `FioCheckFileExists(filename, subdir)` (`fileio.cpp`).
-    exists: extern "C" fn(*const StdString, Subdirectory) -> bool,
-    /// `_grfconfig.size()`.
-    grfconfig_size: extern "C" fn() -> usize,
+    exists: extern "C" fn(*const u8, usize, Subdirectory) -> bool,
+    /// `_exit_game`.
+    exit_game: extern "C" fn() -> bool,
+    /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
+    game_loop_pause: extern "C" fn(),
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
-    open_cached: extern "C" fn(*const StdString, Subdirectory, bool) -> *mut SpriteFile,
-    /// Construct a `SpriteFile(filename, subdir, palette_remap)` in the caller's
-    /// `std::optional<SpriteFile>`.
-    open_temporary:
-        extern "C" fn(*const StdString, Subdirectory, bool, *mut c_void) -> *mut SpriteFile,
-    /// `GRFConfig::param`, live while the config is unchanged. `GRFConfig` is C++ until #1192's
-    /// fourth PR, which retires this reader.
-    param: extern "C" fn(*const GRFConfig) -> GRFConfigParams,
-    /// The bytes of a live `std::string`, valid until it changes.
-    std_string_view: extern "C" fn(*const StdString) -> ByteSpan,
+    open_cached: extern "C" fn(*const u8, usize, Subdirectory, bool) -> *mut SpriteFile,
+    /// Construct a `std::optional<SpriteFile>` holding `SpriteFile(filename, subdir,
+    /// palette_remap)` in the caller's `storage`: the file.
+    open_temporary: extern "C" fn(
+        *const u8,
+        usize,
+        Subdirectory,
+        bool,
+        *mut TemporarySpriteFile,
+    ) -> *mut SpriteFile,
+    /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
+    update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     /// `UserError("{}", message)`, which does not return.
     user_error: extern "C" fn(*const u8, usize),
 
@@ -478,9 +433,6 @@ pub struct Services {
     set_display_opt: extern "C" fn(u8),
     /// Store `TimerGameTick::counter`.
     set_tick_counter: extern "C" fn(u64),
-
-    /// `GrfActionHandler<0x14>::FileScan`.
-    static_grf_info: extern "C" fn(*const u8, usize) -> bool,
 
     /// `ObjectSpec::BindToClasses()` (`newgrf_object.cpp`), over `_object_specs`.
     bind_objects_to_classes: extern "C" fn(),
@@ -511,10 +463,52 @@ pub struct Services {
     sort_industries: extern "C" fn(),
 }
 
+/// Storage for the `std::optional<SpriteFile>` local of `LoadNewGRFFile`, which C++ checks
+/// is large and aligned enough. Only `open_temporary` and `close_temporary` touch its bytes.
+#[repr(C, align(16))]
+pub struct TemporarySpriteFile {
+    /// The optional's bytes.
+    storage: [MaybeUninit<u8>; 1024],
+}
+
 impl Services {
-    /// `GRFConfig::flags`.
-    pub(crate) fn flags(&self, config: *const GRFConfig) -> GRFConfigFlags {
-        GRFConfigFlags::from_base((self.flags)(config))
+    /// `FioCheckFileExists(filename, subdir)`.
+    pub(crate) fn exists(&self, filename: &[u8], subdir: Subdirectory) -> bool {
+        (self.exists)(filename.as_ptr(), filename.len(), subdir)
+    }
+
+    /// `CalcGRFMD5Sum(config, subdir)`: the file named by the config's filename is read and
+    /// its digest stored in the config's `ident.md5sum`. Whether the sum was computed.
+    #[expect(unsafe_code, reason = "a live config (the module's contract)")]
+    pub(crate) fn calc_grf_md5sum(&self, config: *mut GRFConfig, subdir: Subdirectory) -> bool {
+        // SAFETY: The module's contract: the config is live, and the leaf reads the name and
+        // writes the digest, two fields that do not overlap, through their addresses.
+        let (filename, md5sum) = unsafe {
+            (
+                (*config).filename.as_slice(),
+                &raw mut (*config).ident.md5sum,
+            )
+        };
+        (self.calc_grf_md5sum)(filename.as_ptr(), filename.len(), subdir, md5sum)
+    }
+
+    /// `_exit_game`.
+    pub(crate) fn exit_game(&self) -> bool {
+        (self.exit_game)()
+    }
+
+    /// `UpdateNewGRFScanStatus(num, config->GetName())`.
+    #[expect(unsafe_code, reason = "a live config (the module's contract)")]
+    pub(crate) fn update_newgrf_scan_status(&self, num: u32, config: *const GRFConfig) {
+        // SAFETY: The module's contract: the config is live, and the leaf copies the name
+        // before it changes anything.
+        let name = unsafe { &*config }.get_name();
+        (self.update_newgrf_scan_status)(num, name.as_ptr(), name.len());
+    }
+
+    /// `VideoDriver::GetInstance()->GameLoopPause()`.
+    pub(crate) fn game_loop_pause(&self) {
+        (self.game_loop_pause)();
     }
 
     /// The shared table.
@@ -599,15 +593,31 @@ impl Services {
     }
 }
 
-/// `error->data = config->GetName()`: one assignment from the borrowed name.
-fn set_data_to_name(s: &Services, error: *mut GRFError, config: *const GRFConfig) {
-    let name = (s.get_name)(config);
-    (s.set_data)(error, name.data, name.size);
+/// `error->data = config->GetName()`. The error and the config are live, and the error may
+/// be the config's own.
+#[expect(
+    unsafe_code,
+    reason = "a live error and config (the module's contract)"
+)]
+fn set_data_to_name(error: *mut GRFError, config: *const GRFConfig) {
+    // SAFETY: The module's contract: the name is copied before the error's data is written.
+    let name = unsafe { &*config }.get_name().to_vec();
+    // SAFETY: As above.
+    unsafe { (*error).data = NativeVec::from_vec(name) };
 }
 
 /// The bytes of `GRFConfig::filename`, which the caller reads before the config changes.
-fn filename_view(s: &Services, config: *const GRFConfig) -> ByteSpan {
-    (s.std_string_view)((s.filename)(config))
+#[expect(unsafe_code, reason = "a live config (the module's contract)")]
+fn filename_view(config: *const GRFConfig) -> ByteSpan {
+    // SAFETY: The module's contract.
+    ByteSpan::of(unsafe { &(*config).filename })
+}
+
+/// `_cur_gps.grfconfig`.
+#[expect(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
+pub(crate) fn cur_grfconfig() -> *mut GRFConfig {
+    // SAFETY: The module's contract.
+    unsafe { (*cur_gps()).grfconfig }
 }
 
 /// `StrMakeValid(name)` of a name read from a pseudo sprite.
@@ -634,16 +644,13 @@ fn clear_temporary_new_grf_data(gf: *mut GRFFile) {
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-pub(crate) fn disable_grf(
-    s: &Services,
-    message: StringID,
-    config: Option<NonNull<GRFConfig>>,
-) -> *mut GRFError {
+pub(crate) fn disable_grf(message: StringID, config: Option<NonNull<GRFConfig>>) -> *mut GRFError {
     let gps = cur_gps();
     let file;
     let config = if let Some(config) = config {
         let config = config.as_ptr();
-        file = crate::newgrf::get_file_by_grfid((s.grfid)(config));
+        // SAFETY: The module's contract: the config is live.
+        file = crate::newgrf::get_file_by_grfid(unsafe { (*config).ident.grfid });
         config
     } else {
         // SAFETY: The module's contract.
@@ -652,7 +659,8 @@ pub(crate) fn disable_grf(
         unsafe { (*gps).grfconfig }
     };
 
-    (s.set_status)(config, GRFStatus::GCS_DISABLED);
+    // SAFETY: The module's contract.
+    unsafe { (*config).status = GRFStatus::GCS_DISABLED };
     if !file.is_null() {
         clear_temporary_new_grf_data(file);
     }
@@ -667,13 +675,15 @@ pub(crate) fn disable_grf(
 
     // SAFETY: As above.
     let nfo_line = unsafe { (*gps).nfo_line };
-    let mut it = (s.errors_find)(config, nfo_line);
-    if it.is_null() {
-        it = (s.errors_emplace_back)(config, STR_NEWGRF_ERROR_MSG_FATAL, nfo_line, message);
-    }
-    // SAFETY: As above.
+    let it = crate::newgrf_config::find_or_emplace_error(
+        config,
+        STR_NEWGRF_ERROR_MSG_FATAL,
+        nfo_line,
+        message,
+    );
+    // SAFETY: As above; the error is live until the config's errors next change.
     if config == unsafe { (*gps).grfconfig } {
-        (s.set_param_value)(it, 0, unsafe { (*gps).nfo_line });
+        unsafe { (*it).param_value[0] = (*gps).nfo_line };
     }
     it
 }
@@ -685,10 +695,9 @@ pub(crate) fn disable_grf(
 /// unwanted results. Disabling the `NewGRF` gives the best result as no `NewGRF` author can
 /// complain about that.
 #[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
-fn disable_static_new_grf_influencing_non_static_new_grfs(s: &Services, c: NonNull<GRFConfig>) {
-    let error = disable_grf(s, STR_NEWGRF_ERROR_STATIC_GRF_CAUSES_DESYNC, Some(c));
-    // SAFETY: The module's contract.
-    set_data_to_name(s, error, unsafe { (*cur_gps()).grfconfig });
+fn disable_static_new_grf_influencing_non_static_new_grfs(c: NonNull<GRFConfig>) {
+    let error = disable_grf(STR_NEWGRF_ERROR_STATIC_GRF_CAUSES_DESYNC, Some(c));
+    set_data_to_name(error, cur_grfconfig());
 }
 
 /// `GRFUnsafe`: set the current `NewGRF` as unsafe for static use. Used during safety scan on
@@ -697,28 +706,12 @@ fn disable_static_new_grf_influencing_non_static_new_grfs(s: &Services, c: NonNu
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-pub(crate) fn grf_unsafe(s: &Services) {
+pub(crate) fn grf_unsafe() {
     // SAFETY: The module's contract; each access ends with its statement.
-    (s.set_flag)(
-        unsafe { (*cur_gps()).grfconfig },
-        GRFConfigFlag::Unsafe,
-        true,
-    );
+    unsafe { (*cur_grfconfig()).flags.set(GRFConfigFlag::Unsafe) };
 
     // Skip remainder of GRF
     unsafe { (*cur_gps()).skip_sprites = -1 };
-}
-
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `std::span<const uint32_t>` over `GRFConfig::param`.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDGRFConfigParams" ["grf_loading"] => pub struct GRFConfigParams {
-        /// The first parameter.
-        pub data: *const u32 => "const uint32_t *",
-        /// The number of parameters.
-        pub len: usize,
-    }
 }
 
 /// `InitNewGRFFile`: prepare loading a `NewGRF` file with its config, which names it and gives
@@ -727,10 +720,10 @@ crate::abi::shared_records! {
     unsafe_code,
     reason = "the config's live name and parameters, and the loader's static (the module's contract)"
 )]
-fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
+fn init_new_grf_file(config: *const GRFConfig) {
     // SAFETY: The config's name is live, and the borrow ends with the lookup, which makes no
     // call.
-    let newfile = crate::newgrf::get_file_by_filename(unsafe { filename_view(s, config).bytes() });
+    let newfile = crate::newgrf::get_file_by_filename(unsafe { filename_view(config).bytes() });
     if !newfile.is_null() {
         // We already loaded it once.
         // SAFETY: The module's contract.
@@ -739,14 +732,12 @@ fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
     }
 
     native_assert!(crate::newgrf::grf_files_have_room()); // We must not invalidate pointers.
-    // SAFETY: The config's name is live while the record copies it.
-    let filename = unsafe { filename_view(s, config).bytes() }.to_vec();
-    let grfid = (s.grfid)(config);
-    let params = (s.param)(config);
-    // SAFETY: The span borrows the config's live parameters until the record copies them; an
-    // empty `std::vector`'s data may be null.
-    let params = unsafe { crate::game_state::ffi_slice(params.data, params.len) };
-    let file = GRFFile::from_config(filename, grfid, params);
+    // SAFETY: The module's contract: the config is live while the record copies its name,
+    // grfID and parameters, and the borrow makes no call.
+    let file = {
+        let config = unsafe { &*config };
+        GRFFile::from_config(config.filename.to_vec(), config.ident.grfid, &config.param)
+    };
     // SAFETY: The module's contract.
     unsafe { (*cur_gps()).grffile = crate::newgrf::grf_files_emplace_back(file) };
 }
@@ -797,19 +788,18 @@ fn reset_new_grf(s: &Services) {
     // We store pointers to GRFFiles in many places, so need to ensure that the pointers do not
     // become invalid due to vector reallocation. Should not happen due to loading taking place
     // in multiple stages, but reserving when the size is known is good practice anyway.
-    crate::newgrf::grf_files_reserve((s.grfconfig_size)());
+    crate::newgrf::grf_files_reserve(crate::newgrf_config::list_len(
+        crate::newgrf_config::grfconfig(),
+    ));
 }
 
 /// `ResetNewGRFErrors`: clear all `NewGRF` errors.
-fn reset_new_grf_errors(s: &Services) {
-    let mut i = 0;
-    loop {
-        let c = (s.config_at)(i);
-        if c.is_null() {
-            break;
-        }
-        (s.clear_errors)(c);
-        i += 1;
+#[expect(unsafe_code, reason = "the current configs (the module's contract)")]
+fn reset_new_grf_errors() {
+    let list = crate::newgrf_config::grfconfig();
+    for i in 0..crate::newgrf_config::list_len(list) {
+        // SAFETY: The module's contract; the borrow ends with the statement.
+        unsafe { (*crate::newgrf_config::list_at(list, i)).errors.clear() };
     }
 }
 
@@ -905,7 +895,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     reset_new_grf(s);
 
     // Reset NewGRF errors.
-    reset_new_grf_errors(s);
+    reset_new_grf_errors();
 
     // Set up the default cargo types
     crate::cargo_registry::setup_cargo_for_climate(s.cargo(), s.shared().settings().landscape());
@@ -1169,7 +1159,7 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     // Get (or create) the override for the next sprite.
     // SAFETY: The module's contract.
     let location = GRFLocation {
-        grfid: (s.grfid)(unsafe { (*gps).grfconfig }),
+        grfid: unsafe { (*(*gps).grfconfig).ident.grfid },
         nfoline: unsafe { (*gps).nfo_line }.wrapping_add(1),
     };
     // SAFETY: The module's contract: no other borrow of the overrides is live, and the
@@ -1389,17 +1379,16 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     } else if param == 0x88 {
         // GRF ID checks
 
-        let mut c = NonNull::new((s.global().get_grf_config)(cond_val, mask).cast::<GRFConfig>());
+        let mut c = NonNull::new(crate::newgrf_config::get_grf_config(cond_val, mask));
 
-        // SAFETY: The module's contract.
+        // SAFETY: The module's contract: each config is live; each read ends with its
+        // statement.
         if let Some(config) = c
-            && s.flags(config.as_ptr()).test(GRFConfigFlag::Static)
-            && !s
-                .flags(unsafe { (*gps).grfconfig })
-                .test(GRFConfigFlag::Static)
+            && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
+            && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
             && (s.finance.networking)()
         {
-            disable_static_new_grf_influencing_non_static_new_grfs(s, config);
+            disable_static_new_grf_influencing_non_static_new_grfs(config);
             c = None;
         }
 
@@ -1413,11 +1402,11 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         }
 
         // Every test but 0x0A has a config here.
-        let status = || {
-            (s.status)(
-                c.expect("config presence checked before calling status")
-                    .as_ptr(),
-            )
+        // SAFETY: The module's contract: the config is live.
+        let status = || unsafe {
+            (*c.expect("config presence checked before calling status")
+                .as_ptr())
+            .status
         };
         match condtype {
             // Tests 0x06 to 0x0A are only for param 0x88, GRFID checks
@@ -1530,8 +1519,8 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         } else {
             GRFStatus::GCS_ACTIVATED
         };
-        if (s.status)(unsafe { (*gps).grfconfig }) != expected {
-            disable_grf(s, STR_NULL, None);
+        if unsafe { (*(*gps).grfconfig).status } != expected {
+            disable_grf(STR_NULL, None);
         }
     }
     Ok(())
@@ -1549,15 +1538,15 @@ fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
     let name = buf.read_string();
 
     // SAFETY: The module's contract; each access ends with its statement.
-    (s.set_grfid)(unsafe { (*gps).grfconfig }, grfid);
+    unsafe { (*(*gps).grfconfig).ident.grfid = grfid };
 
     if !(2..=8).contains(&grf_version) {
-        (s.set_flag)(unsafe { (*gps).grfconfig }, GRFConfigFlag::Invalid, true);
+        unsafe { (*(*gps).grfconfig).flags.set(GRFConfigFlag::Invalid) };
         debug!(
             grf,
             0,
             "{}: NewGRF \"{}\" (GRFID {:08X}) uses GRF version {}, which is incompatible with this version of OpenTTD.",
-            Bytes(unsafe { filename_view(s, (*gps).grfconfig).bytes() }),
+            Bytes(unsafe { filename_view((*gps).grfconfig).bytes() }),
             Bytes(&str_make_valid(name)),
             grfid.swap_bytes(),
             grf_version
@@ -1566,27 +1555,29 @@ fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
 
     // GRF IDs starting with 0xFF are reserved for internal TTDPatch use
     if gb(grfid, 0, 8) == 0xFF {
-        (s.set_flag)(unsafe { (*gps).grfconfig }, GRFConfigFlag::System, true);
+        unsafe { (*(*gps).grfconfig).flags.set(GRFConfigFlag::System) };
     }
 
-    (s.add_grf_text_to_list)(
-        (s.name)(unsafe { (*gps).grfconfig }),
+    // SAFETY: The pseudo sprite's bytes outlive the call, and the config is live.
+    crate::newgrf_text::add_grf_text_to_wrapper(
+        s.text(),
+        unsafe { &raw mut (*(*gps).grfconfig).name },
         0x7F,
         grfid,
         false,
-        name.0,
-        name.1,
+        unsafe { std::slice::from_raw_parts(name.0, name.1) },
     );
 
     if buf.has_data(1) {
-        let info = buf.read_string();
-        (s.add_grf_text_to_list)(
-            (s.info)(unsafe { (*gps).grfconfig }),
+        let info = buf.read_string_bytes();
+        // SAFETY: As above.
+        crate::newgrf_text::add_grf_text_to_wrapper(
+            s.text(),
+            unsafe { &raw mut (*(*gps).grfconfig).info },
             0x7F,
             grfid,
             true,
-            info.0,
-            info.1,
+            info,
         );
     }
 
@@ -1615,9 +1606,9 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
 
     // SAFETY: The module's contract; each access ends with its statement.
     if unsafe { (*gps).stage } < GrfLoadingStage::GLS_RESERVE
-        && (s.status)(unsafe { (*gps).grfconfig }) != GRFStatus::GCS_UNKNOWN
+        && unsafe { (*(*gps).grfconfig).status } != GRFStatus::GCS_UNKNOWN
     {
-        disable_grf(s, STR_NEWGRF_ERROR_MULTIPLE_ACTION_8, None);
+        disable_grf(STR_NEWGRF_ERROR_MULTIPLE_ACTION_8, None);
         return Ok(());
     }
 
@@ -1634,14 +1625,13 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
     }
 
     grffile.set_grf_version(version);
-    (s.set_status)(
-        unsafe { (*gps).grfconfig },
-        if unsafe { (*gps).stage } < GrfLoadingStage::GLS_RESERVE {
+    unsafe {
+        (*(*gps).grfconfig).status = if (*gps).stage < GrfLoadingStage::GLS_RESERVE {
             GRFStatus::GCS_INITIALISED
         } else {
             GRFStatus::GCS_ACTIVATED
-        },
-    );
+        };
+    }
 
     // Do swap the GRFID for displaying purposes since people expect that
     let config = unsafe { (*gps).grfconfig };
@@ -1652,18 +1642,18 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
         version,
         grfid.swap_bytes(),
         Bytes(&str_make_valid(name)),
-        if (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.to_underlying() != 0 {
+        if unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0 {
             "Windows"
         } else {
             "DOS"
         },
-        (s.version)(config)
+        unsafe { (*config).version }
     );
     Ok(())
 }
 
 /// `SafeParamSet`: Action 0x0D (`GLS_SAFETYSCAN`).
-fn safe_param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+fn safe_param_set(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     let target = buf.read_byte()?;
 
     // Writing GRF parameters and some bits of 'misc GRF features' are safe.
@@ -1675,7 +1665,7 @@ fn safe_param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteRead
     // are loaded, it should be okay. If the GRF tried to use the slots it
     // reserved, it would be marked unsafe anyway. GRM for (e.g. bridge)
     // sprites  is considered safe.
-    grf_unsafe(s);
+    grf_unsafe();
     Ok(())
 }
 
@@ -1848,7 +1838,7 @@ fn perform_grm(
             count,
             r#type
         );
-        disable_grf(s, STR_NEWGRF_ERROR_GRM_FAILED, None);
+        disable_grf(STR_NEWGRF_ERROR_GRM_FAILED, None);
         return u32::MAX;
     }
 
@@ -2037,7 +2027,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                     "ParamSet: GRM: Unable to allocate {} sprites; try changing NewGRF order",
                                     count
                                 );
-                                disable_grf(s, STR_NEWGRF_ERROR_GRM_FAILED, None);
+                                disable_grf(STR_NEWGRF_ERROR_GRM_FAILED, None);
                                 return Ok(());
                             }
 
@@ -2174,22 +2164,22 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             // SAFETY: The module's contract: a non-null file is live.
             let file =
                 unsafe { GRFFileRef::new(s.shared(), crate::newgrf::get_file_by_grfid(data)) };
-            let c = NonNull::new((s.global().get_grf_config)(data, u32::MAX).cast::<GRFConfig>());
+            let c = NonNull::new(crate::newgrf_config::get_grf_config(data, u32::MAX));
+            // SAFETY: The module's contract: each config is live; each read ends with its
+            // statement.
             if let Some(config) = c
-                && s.flags(config.as_ptr()).test(GRFConfigFlag::Static)
-                && !s
-                    .flags(unsafe { (*gps).grfconfig })
-                    .test(GRFConfigFlag::Static)
+                && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
+                && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
                 && (s.finance.networking)()
             {
                 // Disable the read GRF if it is a static NewGRF.
-                disable_static_new_grf_influencing_non_static_new_grfs(s, config);
+                disable_static_new_grf_influencing_non_static_new_grfs(config);
                 src1 = 0;
             } else if let (Some(file), Some(c)) = (file, c)
-                && (s.status)(c.as_ptr()) != GRFStatus::GCS_DISABLED
+                && unsafe { (*c.as_ptr()).status } != GRFStatus::GCS_DISABLED
             {
                 if src1 == 0xFE {
-                    src1 = (s.version)(c.as_ptr());
+                    src1 = unsafe { (*c.as_ptr()).version };
                 } else {
                     src1 = file.get_param(src1);
                 }
@@ -2274,9 +2264,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             bits.reset(GrfMiscBit::TrainWidth32Pixels);
 
             // Only copy safe bits for static grfs
-            if s.flags(unsafe { (*gps).grfconfig })
-                .test(GRFConfigFlag::Static)
-            {
+            if unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) } {
                 let safe_bits = GrfMiscBits::from_element(GrfMiscBit::SecondRockyTileSet);
 
                 let mut misc_grf_features = crate::newgrf::misc_grf_features();
@@ -2315,7 +2303,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
 /// `SafeGRFInhibit`: Action 0x0E (`GLS_SAFETYSCAN`).
 #[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
-fn safe_grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+fn safe_grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0E> <num> <grfids...>
     //
     // B num           Number of GRFIDs that follow
@@ -2328,8 +2316,8 @@ fn safe_grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteRe
 
         // GRF is unsafe it if tries to deactivate other GRFs
         // SAFETY: The module's contract.
-        if grfid != (s.grfid)(unsafe { (*cur_gps()).grfconfig }) {
-            grf_unsafe(s);
+        if grfid != unsafe { (*cur_grfconfig()).ident.grfid } {
+            grf_unsafe();
             return Ok(());
         }
     }
@@ -2338,7 +2326,7 @@ fn safe_grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteRe
 
 /// `GRFInhibit`: Action 0x0E.
 #[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
-fn grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+fn grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0E> <num> <grfids...>
     //
     // B num           Number of GRFIDs that follow
@@ -2348,7 +2336,7 @@ fn grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderS
 
     for _ in 0..num {
         let grfid = buf.read_dword()?;
-        let file = NonNull::new((s.global().get_grf_config)(grfid, u32::MAX).cast::<GRFConfig>());
+        let file = NonNull::new(crate::newgrf_config::get_grf_config(grfid, u32::MAX));
 
         // Unset activation flag
         // SAFETY: The module's contract; each access ends with its statement.
@@ -2359,10 +2347,10 @@ fn grf_inhibit(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderS
                 2,
                 "GRFInhibit: Deactivating file '{}'",
                 // SAFETY: The config is live during the message.
-                Bytes(unsafe { filename_view(s, file.as_ptr()).bytes() })
+                Bytes(unsafe { filename_view(file.as_ptr()).bytes() })
             );
-            let error = disable_grf(s, STR_NEWGRF_ERROR_FORCEFULLY_DISABLED, Some(file));
-            set_data_to_name(s, error, unsafe { (*cur_gps()).grfconfig });
+            let error = disable_grf(STR_NEWGRF_ERROR_FORCEFULLY_DISABLED, Some(file));
+            set_data_to_name(error, cur_grfconfig());
         }
     }
     Ok(())
@@ -2427,19 +2415,6 @@ pub(crate) fn is_grm_reserved_sprite(
     false
 }
 
-/// One C++ action handler's call: `ParseGrfAction` returns false where the handler threw.
-fn parse(
-    handler: extern "C" fn(*const u8, usize) -> bool,
-    buf: &ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
-    let (data, len) = buf.tail();
-    if handler(data, len) {
-        Ok(())
-    } else {
-        Err(OTTDByteReaderSignal)
-    }
-}
-
 /// `InvokeGrfActionHandler::Invoke`: the handler of `action` in `stage`, `funcs` with each
 /// action's `switch (stage)`. The stages the original fills with empty handlers share one
 /// arm; any other stage takes the switch's `NOT_REACHED`.
@@ -2470,7 +2445,7 @@ fn invoke_grf_action_handler(
         stage.to_underlying()
     );
     match (action, stage) {
-        (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(s, buf),
+        (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(buf),
         (0x00, G::GLS_RESERVE) => crate::newgrf_act0::reserve_change_info(s, buf),
         (0x00, G::GLS_ACTIVATION) => crate::newgrf_act0::feature_change_info(s, buf),
         (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(s, buf),
@@ -2480,7 +2455,7 @@ fn invoke_grf_action_handler(
         ) => crate::newgrf_act1::skip_act1(buf),
         (0x02, G::GLS_ACTIVATION) => crate::newgrf_act2::new_sprite_group(s, buf),
         (0x03 | 0x0F | 0x11, G::GLS_SAFETYSCAN) => {
-            grf_unsafe(s);
+            grf_unsafe();
             Ok(())
         }
         (0x03, G::GLS_ACTIVATION) => crate::newgrf_act3::loading::feature_map_sprite_group(s, buf),
@@ -2507,10 +2482,10 @@ fn invoke_grf_action_handler(
             crate::newgrf_actc::grf_comment(buf);
             Ok(())
         }
-        (0x0D, G::GLS_SAFETYSCAN) => safe_param_set(s, buf),
+        (0x0D, G::GLS_SAFETYSCAN) => safe_param_set(buf),
         (0x0D, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => param_set(s, buf),
-        (0x0E, G::GLS_SAFETYSCAN) => safe_grf_inhibit(s, buf),
-        (0x0E, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => grf_inhibit(s, buf),
+        (0x0E, G::GLS_SAFETYSCAN) => safe_grf_inhibit(buf),
+        (0x0E, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => grf_inhibit(buf),
         // SAFETY: The module's contract.
         (0x0F, G::GLS_INIT) => unsafe { crate::newgrf_townname::feature_town_name(s, buf) },
         (0x10, G::GLS_LABELSCAN) => define_goto_label(s, buf),
@@ -2524,7 +2499,7 @@ fn invoke_grf_action_handler(
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
         ) => crate::newgrf_act12::skip_act12(buf),
         (0x13, G::GLS_ACTIVATION) => crate::newgrf_text::actions::translate_grf_strings(s, buf),
-        (0x14, G::GLS_FILESCAN) => parse(s.static_grf_info, buf),
+        (0x14, G::GLS_FILESCAN) => crate::newgrf_act14::static_grf_info(s, buf),
         // The empty handlers of the six stages.
         (
             _,
@@ -2554,7 +2529,7 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
     let gps = cur_gps();
     // SAFETY: The module's contract; each access ends with its statement.
     let location = GRFLocation {
-        grfid: (s.grfid)(unsafe { (*gps).grfconfig }),
+        grfid: unsafe { (*(*gps).grfconfig).ident.grfid },
         nfoline: unsafe { (*gps).nfo_line },
     };
     // The override's bytes stay in place until `AfterLoadGRFs` clears the map, and no action
@@ -2597,7 +2572,7 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
             1,
             "DecodeSpecialSprite: Tried to read past end of pseudo-sprite data"
         );
-        disable_grf(s, STR_NEWGRF_ERROR_READ_BOUNDS, None);
+        disable_grf(STR_NEWGRF_ERROR_READ_BOUNDS, None);
     }
 }
 
@@ -2654,7 +2629,7 @@ fn load_new_grf_file_from_file(
         grf,
         2,
         "LoadNewGRFFile: Reading NewGRF-file '{}'",
-        Bytes(unsafe { filename_view(s, config).bytes() })
+        Bytes(unsafe { filename_view(config).bytes() })
     );
 
     let grf_container_version = (s.get_container_version)(file);
@@ -2717,7 +2692,7 @@ fn load_new_grf_file_from_file(
                 // Limit the special sprites to 1 MiB.
                 if num > 1024 * 1024 {
                     grf_msg!(0, "LoadNewGRFFile: Unexpectedly large sprite, disabling");
-                    disable_grf(s, STR_NEWGRF_ERROR_UNEXPECTED_SPRITE, None);
+                    disable_grf(STR_NEWGRF_ERROR_UNEXPECTED_SPRITE, None);
                     break;
                 }
 
@@ -2734,7 +2709,7 @@ fn load_new_grf_file_from_file(
         } else {
             if unsafe { (*gps).skip_sprites } == 0 {
                 grf_msg!(0, "LoadNewGRFFile: Unexpected sprite, disabling");
-                disable_grf(s, STR_NEWGRF_ERROR_UNEXPECTED_SPRITE, None);
+                disable_grf(STR_NEWGRF_ERROR_UNEXPECTED_SPRITE, None);
                 break;
             }
 
@@ -2755,23 +2730,21 @@ fn load_new_grf_file_from_file(
 
 /// `LoadNewGRFFile`: load a particular `NewGRF`. `config` is the configuration of the to be
 /// loaded `NewGRF`, `stage` the loading stage of the `NewGRF`, `subdir` the sub directory to
-/// find the `NewGRF` in. `temporary` is the caller's `std::optional<SpriteFile>` when the
-/// `NewGRF`/sprite file is to be loaded temporarily and should be closed immediately,
-/// contrary to loading the `SpriteFile` and having it cached by the `SpriteCache`, and null
-/// otherwise.
+/// find the `NewGRF` in. `temporary` is set when the `NewGRF`/sprite file is to be loaded
+/// temporarily and should be closed immediately, contrary to loading the `SpriteFile` and
+/// having it cached by the `SpriteCache`; the temporary file lives in this frame, as the
+/// original's local `std::optional<SpriteFile>` does.
 #[allow(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-fn load_new_grf_file(
+pub(crate) fn load_new_grf_file(
     s: &Services,
     config: *mut GRFConfig,
     stage: GrfLoadingStage,
     subdir: Subdirectory,
-    temporary: *mut c_void,
+    temporary: bool,
 ) {
-    let filename = (s.filename)(config);
-
     // A .grf file is activated only if it was active when the game was
     // started.  If a game is loaded, only its active .grfs will be
     // reactivated, unless "loadallgraphics on" is used.  A .grf file is
@@ -2786,40 +2759,54 @@ fn load_new_grf_file(
         && stage != GrfLoadingStage::GLS_LABELSCAN
     {
         // SAFETY: The config's name is live during the lookup, which makes no call.
-        let file =
-            crate::newgrf::get_file_by_filename(unsafe { (s.std_string_view)(filename).bytes() });
+        let file = crate::newgrf::get_file_by_filename(unsafe { filename_view(config).bytes() });
         // SAFETY: The module's contract; each access ends with its statement.
         unsafe { (*cur_gps()).grffile = file };
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
-            let name = unsafe { (s.std_string_view)(filename).bytes() };
+            let name = unsafe { filename_view(config).bytes() };
             let message =
                 crate::debug::format(format_args!("File '{}' lost in cache.\n", Bytes(name)));
             (s.user_error)(message.as_ptr(), message.len());
         }
-        if stage == GrfLoadingStage::GLS_RESERVE && (s.status)(config) != GRFStatus::GCS_INITIALISED
+        // SAFETY: As above.
+        if stage == GrfLoadingStage::GLS_RESERVE
+            && unsafe { (*config).status } != GRFStatus::GCS_INITIALISED
         {
             return;
         }
         if stage == GrfLoadingStage::GLS_ACTIVATION
-            && !s.flags(config).test(GRFConfigFlag::Reserved)
+            && !unsafe { (*config).flags.test(GRFConfigFlag::Reserved) }
         {
             return;
         }
     }
 
+    // SAFETY: As above.
     let needs_palette_remap =
-        (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
-    if temporary.is_null() {
-        let file = (s.open_cached)(filename, subdir, needs_palette_remap);
+        unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
+    // SAFETY: The config's name is live while the leaf builds the file, which copies it.
+    let filename = filename_view(config);
+    if temporary {
+        let mut temporary_file = TemporarySpriteFile {
+            storage: [MaybeUninit::uninit(); 1024],
+        };
+        let file = (s.open_temporary)(
+            filename.data,
+            filename.size,
+            subdir,
+            needs_palette_remap,
+            &raw mut temporary_file,
+        );
         load_new_grf_file_from_file(s, config, stage, file);
+        (s.close_temporary)(&raw mut temporary_file);
     } else {
-        let file = (s.open_temporary)(filename, subdir, needs_palette_remap, temporary);
+        let file = (s.open_cached)(filename.data, filename.size, subdir, needs_palette_remap);
         load_new_grf_file_from_file(s, config, stage, file);
     }
 }
 
-/// [`load_new_grf_file`] for C++'s `LoadNewGRFFile` facade, which holds the temporary file.
+/// [`load_new_grf_file`] for C++'s `LoadNewGRFFile` facade.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_load_file(
@@ -2827,7 +2814,7 @@ pub extern "C" fn openttd_rust_grf_load_file(
     config: *mut GRFConfig,
     stage: GrfLoadingStage,
     subdir: Subdirectory,
-    temporary: *mut c_void,
+    temporary: bool,
 ) {
     load_new_grf_file(s, config, stage, subdir, temporary);
 }
@@ -3126,16 +3113,13 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     // and a previously disabled NewGRF becomes usable. If it would not
     // be reset, the NewGRF would remain disabled even though it should
     // have been enabled.
-    let mut i = 0;
-    loop {
-        let c = (s.config_at)(i);
-        if c.is_null() {
-            break;
+    let configs = crate::newgrf_config::grfconfig();
+    for i in 0..crate::newgrf_config::list_len(configs) {
+        let c = crate::newgrf_config::list_at(configs, i);
+        // SAFETY: The module's contract; each access ends with its statement.
+        if unsafe { (*c).status } != GRFStatus::GCS_NOT_FOUND {
+            unsafe { (*c).status = GRFStatus::GCS_UNKNOWN };
         }
-        if (s.status)(c) != GRFStatus::GCS_NOT_FOUND {
-            (s.set_status)(c, GRFStatus::GCS_UNKNOWN);
-        }
-        i += 1;
     }
 
     // SAFETY: The module's contract; each access ends with its statement.
@@ -3148,16 +3132,12 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     while stage <= GrfLoadingStage::GLS_ACTIVATION {
         // Set activated grfs back to will-be-activated between reservation- and
         // activation-stage. This ensures that action7/9 conditions 0x06 - 0x0A work correctly.
-        let mut i = 0;
-        loop {
-            let c = (s.config_at)(i);
-            if c.is_null() {
-                break;
+        for i in 0..crate::newgrf_config::list_len(configs) {
+            let c = crate::newgrf_config::list_at(configs, i);
+            // SAFETY: The module's contract; each access ends with its statement.
+            if unsafe { (*c).status } == GRFStatus::GCS_ACTIVATED {
+                unsafe { (*c).status = GRFStatus::GCS_INITIALISED };
             }
-            if (s.status)(c) == GRFStatus::GCS_ACTIVATED {
-                (s.set_status)(c, GRFStatus::GCS_INITIALISED);
-            }
-            i += 1;
         }
 
         if stage == GrfLoadingStage::GLS_RESERVE {
@@ -3178,18 +3158,18 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         let mut num_non_static = 0;
 
         unsafe { (*gps).stage = stage };
-        let mut i = 0;
-        loop {
-            let c = (s.config_at)(i);
-            if c.is_null() {
-                break;
-            }
-            i += 1;
-            if (s.status)(c) == GRFStatus::GCS_DISABLED || (s.status)(c) == GRFStatus::GCS_NOT_FOUND
+        for i in 0..crate::newgrf_config::list_len(configs) {
+            let c = crate::newgrf_config::list_at(configs, i);
+            // SAFETY: The module's contract: the config is live, and no reference to it spans
+            // a call; each access ends with its statement.
+            if unsafe { (*c).status } == GRFStatus::GCS_DISABLED
+                || unsafe { (*c).status } == GRFStatus::GCS_NOT_FOUND
             {
                 continue;
             }
-            if stage > GrfLoadingStage::GLS_INIT && s.flags(c).test(GRFConfigFlag::InitOnly) {
+            if stage > GrfLoadingStage::GLS_INIT
+                && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
+            {
                 continue;
             }
 
@@ -3198,31 +3178,33 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
             } else {
                 Subdirectory::NEWGRF_DIR
             };
-            if !(s.exists)((s.filename)(c), subdir) {
+            if !s.exists(unsafe { filename_view(c).bytes() }, subdir) {
                 debug!(
                     grf,
                     0,
                     "NewGRF file is missing '{}'; disabling",
-                    Bytes(unsafe { filename_view(s, c).bytes() })
+                    Bytes(unsafe { filename_view(c).bytes() })
                 );
-                (s.set_status)(c, GRFStatus::GCS_NOT_FOUND);
+                unsafe { (*c).status = GRFStatus::GCS_NOT_FOUND };
                 continue;
             }
 
             if stage == GrfLoadingStage::GLS_LABELSCAN {
-                init_new_grf_file(s, c);
+                init_new_grf_file(c);
             }
 
-            if !s.flags(c).test(GRFConfigFlag::Static) && !s.flags(c).test(GRFConfigFlag::System) {
+            if !unsafe { (*c).flags.test(GRFConfigFlag::Static) }
+                && !unsafe { (*c).flags.test(GRFConfigFlag::System) }
+            {
                 if num_non_static == crate::network_config::NETWORK_MAX_GRF_COUNT {
                     debug!(
                         grf,
                         0,
                         "'{}' is not loaded as the maximum number of non-static GRFs has been reached",
-                        Bytes(unsafe { filename_view(s, c).bytes() })
+                        Bytes(unsafe { filename_view(c).bytes() })
                     );
-                    (s.set_status)(c, GRFStatus::GCS_DISABLED);
-                    (s.errors_emplace_back)(
+                    unsafe { (*c).status = GRFStatus::GCS_DISABLED };
+                    crate::newgrf_config::emplace_error(
                         c,
                         STR_NEWGRF_ERROR_MSG_FATAL,
                         0,
@@ -3235,13 +3217,14 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
             num_grfs += 1;
 
-            load_new_grf_file(s, c, stage, subdir, ptr::null_mut());
+            load_new_grf_file(s, c, stage, subdir, false);
             if stage == GrfLoadingStage::GLS_RESERVE {
-                (s.set_flag)(c, GRFConfigFlag::Reserved, true);
+                unsafe { (*c).flags.set(GRFConfigFlag::Reserved) };
             } else if stage == GrfLoadingStage::GLS_ACTIVATION {
-                (s.set_flag)(c, GRFConfigFlag::Reserved, false);
+                unsafe { (*c).flags.reset(GRFConfigFlag::Reserved) };
                 native_assert!(
-                    crate::newgrf::get_file_by_grfid((s.grfid)(c)) == unsafe { (*gps).grffile }
+                    crate::newgrf::get_file_by_grfid(unsafe { (*c).ident.grfid })
+                        == unsafe { (*gps).grffile }
                 );
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
                 crate::cargo_registry::build_cargo_translation_map(cur_grffile(s));
@@ -3251,7 +3234,8 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                     "LoadNewGRF: Currently {} sprites are loaded",
                     unsafe { (*gps).spriteid }
                 );
-            } else if stage == GrfLoadingStage::GLS_INIT && s.flags(c).test(GRFConfigFlag::InitOnly)
+            } else if stage == GrfLoadingStage::GLS_INIT
+                && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
             {
                 // We're not going to activate this, so free whatever data we allocated
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
@@ -3314,28 +3298,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     text: std::ptr::null(),
     types: std::ptr::null(),
 
-    filename: crate::test_tables::unreachable1,
-    flags: crate::test_tables::unreachable1,
-    get_name: crate::test_tables::unreachable1,
-    grfid: crate::test_tables::unreachable1,
-    info: crate::test_tables::unreachable1,
-    md5sum: crate::test_tables::unreachable1,
-    name: crate::test_tables::unreachable1,
-    set_flag: crate::test_tables::unreachable3,
-    set_grfid: crate::test_tables::unreachable2,
-    set_status: crate::test_tables::unreachable2,
-    status: crate::test_tables::unreachable1,
-    version: crate::test_tables::unreachable1,
-
-    clear_errors: crate::test_tables::unreachable1,
-    errors_emplace_back: crate::test_tables::unreachable4,
-    errors_find: crate::test_tables::unreachable2,
-    param_value_size: crate::test_tables::unreachable1,
-    set_custom_message: crate::test_tables::unreachable3,
-    set_data: crate::test_tables::unreachable3,
-    set_message: crate::test_tables::unreachable2,
-    set_param_value: crate::test_tables::unreachable3,
-
     dup_sprite: crate::test_tables::unreachable2,
     get_container_version: crate::test_tables::unreachable1,
     get_grf_sprite_offset: crate::test_tables::unreachable1,
@@ -3351,21 +3313,19 @@ pub(crate) const TEST_TABLE: Services = Services {
     skip_bytes: crate::test_tables::unreachable2,
     skip_sprite_data: crate::test_tables::unreachable3,
 
-    add_grf_text_to_list: crate::test_tables::unreachable6,
-    config_at: crate::test_tables::unreachable1,
-    exists: crate::test_tables::unreachable2,
-    grfconfig_size: crate::test_tables::unreachable0,
-    param: crate::test_tables::unreachable1,
-    open_cached: crate::test_tables::unreachable3,
-    open_temporary: crate::test_tables::unreachable4,
-    std_string_view: crate::test_tables::unreachable1,
+    calc_grf_md5sum: crate::test_tables::unreachable4,
+    close_temporary: crate::test_tables::unreachable1,
+    exists: crate::test_tables::unreachable3,
+    exit_game: crate::test_tables::unreachable0,
+    game_loop_pause: crate::test_tables::unreachable0,
+    open_cached: crate::test_tables::unreachable4,
+    open_temporary: crate::test_tables::unreachable5,
+    update_newgrf_scan_status: crate::test_tables::unreachable3,
     user_error: crate::test_tables::unreachable2,
 
     display_opt: crate::test_tables::unreachable0,
     set_display_opt: crate::test_tables::unreachable1,
     set_tick_counter: crate::test_tables::unreachable1,
-
-    static_grf_info: crate::test_tables::unreachable2,
 
     bind_objects_to_classes: crate::test_tables::unreachable0,
     clean_spritegroups: crate::test_tables::unreachable0,
