@@ -156,13 +156,14 @@
 {
 	/* Check for both newgame as current game if we can reload the GameInfo inside
 	 *  the GameConfig. If not, remove the Game from the list. */
-	ScriptConfigReset reset = openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_GAME);
+	ScriptInfo *found = nullptr;
+	ScriptConfigReset reset = openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_GAME, &found);
 	if (reset == ScriptConfigReset::Lost) {
 		if (Game::instance != nullptr) Game::ResetInstance();
 	} else if (reset == ScriptConfigReset::Found && Game::instance != nullptr) {
-		Game::info = GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME)->GetInfo();
+		Game::info = static_cast<GameInfo *>(found);
 	}
-	openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_NEWGAME);
+	openttd_rust_game_config_reset_settings(GameConfig::SSS_FORCE_NEWGAME, nullptr);
 }
 
 /* static */ void Game::Rescan()

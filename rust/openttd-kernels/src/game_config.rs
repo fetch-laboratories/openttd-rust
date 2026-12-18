@@ -13,8 +13,10 @@
 
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
-use crate::script_config::{ScriptConfig, ScriptSettingSource, Slot, reset_slot};
-use crate::script_info::ScriptInfoKind;
+use crate::script_config::{
+    ScriptConfig, ScriptConfigReset, ScriptSettingSource, Slot, reset_slot,
+};
+use crate::script_info::{ScriptInfo, ScriptInfoKind};
 
 /// The owners of the Game Script configurations.
 struct Configs {
@@ -73,15 +75,28 @@ pub extern "C" fn openttd_rust_game_config_get(source: u8) -> *mut ScriptConfig 
 
 /// A settings slot of `Game::ResetConfig`: the current game's, forced to the exact version,
 /// for `SSS_FORCE_GAME`, and the new game's for `SSS_FORCE_NEWGAME`. Returns how the slot
-/// was left, a `ScriptConfigReset`.
+/// was left, a `ScriptConfigReset`; when the script was found and `found` is not null, it
+/// receives the script's info, `GetInfo()` of the slot, for `Game::info`.
+///
+/// # Safety
+/// `found` is null or writable.
 #[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_config_reset_settings(source: u8) -> u8 {
+pub unsafe extern "C" fn openttd_rust_game_config_reset_settings(
+    source: u8,
+    found: *mut *mut ScriptInfo,
+) -> u8 {
     let source = ScriptSettingSource::from_base(source);
     // SAFETY: The module's contract; the borrow ends with the reset, which calls only the
     // scanner lookup, `Debug` and a load-data release.
     let slot = settings_slot(unsafe { configs() }, source);
-    reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME).base()
+    let reset = reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME);
+    if reset == ScriptConfigReset::FOUND && !found.is_null() {
+        // SAFETY: A found slot holds a live record linked to a live info record; `found` is
+        // the caller's.
+        unsafe { *found = (*(*slot.get()).info).shell };
+    }
+    reset.base()
 }
 
 /// The configuration part of `Game::Uninitialize(false)`: reset both settings' slots.

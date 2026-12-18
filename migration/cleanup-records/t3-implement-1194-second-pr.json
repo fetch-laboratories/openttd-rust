@@ -47,7 +47,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn configs | expect unsafe_code",
     "operation": "ai_config::configs",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -59,7 +59,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn get_config | expect unsafe_code",
     "operation": "ai_config::get_config",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -71,7 +71,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_get | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_get",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -83,7 +83,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_load_running | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_load_running",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -95,7 +95,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_release | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_release",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -107,7 +107,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_all | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_reset_all",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -119,7 +119,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_settings | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_reset_settings",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -131,7 +131,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_running | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_running",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -143,7 +143,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_start | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_start",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -155,7 +155,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_swap | expect unsafe_code",
     "operation": "ai_config::openttd_rust_ai_config_swap",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -167,7 +167,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn publish_newgame | expect unsafe_code",
     "operation": "ai_config::publish_newgame",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -179,7 +179,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | fn reset_game | expect unsafe_code",
     "operation": "ai_config::reset_game",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -191,7 +191,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/ai_config.rs | mod tests > fn get_config_picks_the_slot_and_creates_it | expect unsafe_code",
     "operation": "ai_config::get_config_picks_the_slot_and_creates_it",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -203,7 +203,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn configs | expect unsafe_code",
     "operation": "game_config::configs",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -215,7 +215,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn get_config | expect unsafe_code",
     "operation": "game_config::get_config",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -227,7 +227,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_get | expect unsafe_code",
     "operation": "game_config::openttd_rust_game_config_get",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -239,7 +239,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_all | expect unsafe_code",
     "operation": "game_config::openttd_rust_game_config_reset_all",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -251,7 +251,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_settings | expect unsafe_code",
     "operation": "game_config::openttd_rust_game_config_reset_settings",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -263,7 +263,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn publish_newgame | expect unsafe_code",
     "operation": "game_config::publish_newgame",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -275,7 +275,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/game_config.rs | fn reset_game | expect unsafe_code",
     "operation": "game_config::reset_game",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -285,21 +285,9 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/script_config.rs | fn config_item | expect unsafe_code",
-    "operation": "script_config::config_item",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
-    "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
-    "retiring_owner": "Phase 6, with the scanner shells that own the info records",
-    "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_anchor_unchangeable_settings | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_anchor_unchangeable_settings",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -311,7 +299,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_change | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_change",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -323,7 +311,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_get_setting | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_get_setting",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -335,7 +323,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_reset_editable_settings | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_reset_editable_settings",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -347,7 +335,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_reset_info | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_reset_info",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -359,7 +347,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_set_setting | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_set_setting",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -371,7 +359,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_set_to_load_data | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_set_to_load_data",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -383,7 +371,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_settings_to_string | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_settings_to_string",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -395,7 +383,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn openttd_rust_script_config_string_to_settings | expect unsafe_code",
     "operation": "script_config::openttd_rust_script_config_string_to_settings",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "`#[unsafe(no_mangle)]` exports the body to the member-less C++ views `ScriptConfig`, `AIConfig` and `GameConfig` or to the AI and Game cores, which still call it (#1194's PR 2 plan, Decisions 3 and 7).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the export's last native caller is Rust and the export is deleted."
@@ -407,7 +395,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | fn reset_slot | expect unsafe_code",
     "operation": "script_config::reset_slot",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -419,7 +407,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn anchor_unchangeable_settings | expect unsafe_code",
     "operation": "script_config::anchor_unchangeable_settings",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -431,7 +419,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn config_list | expect unsafe_code",
     "operation": "script_config::config_list",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -443,7 +431,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn get_setting | expect unsafe_code",
     "operation": "script_config::get_setting",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -455,7 +443,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn info_version | expect unsafe_code",
     "operation": "script_config::info_version",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -467,7 +455,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn reset_editable_settings | expect unsafe_code",
     "operation": "script_config::reset_editable_settings",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -479,7 +467,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl ScriptConfig > fn set_setting | expect unsafe_code",
     "operation": "script_config::set_setting",
-    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which outlives every configuration that links it until the scanner's reset, as the original's `ScriptInfo *`.",
+    "source_contract": "The record's `info` is null or a live `Info` record of the registry (`script_scanner.rs`), which is live while a configuration links it: a rescan frees the old records before `ResetConfig` relinks the slots, and no configuration is read between the two, as the original's `ScriptInfo *`.",
     "reason": "The body reads the setting list of the script record the configuration links, through the raw pointer the original's `ScriptInfo *` becomes (#1194's PR 2 plan, Decision 1).",
     "retiring_owner": "Phase 6, with the scanner shells that own the info records",
     "retirement_condition": "When the registry owns the info records as Rust values and a configuration links one by a safe handle."
@@ -491,7 +479,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl Slot > fn copy_from | expect unsafe_code",
     "operation": "script_config::copy_from",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -503,7 +491,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | impl Slot > fn destroy | expect unsafe_code",
     "operation": "script_config::destroy",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
@@ -515,7 +503,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free | expect unsafe_code",
     "operation": "script_config::free",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -527,7 +515,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free_info | expect unsafe_code",
     "operation": "script_config::free_info",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -539,7 +527,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | mod tests > fn info | expect unsafe_code",
     "operation": "script_config::info",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -551,7 +539,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | mod tests > fn registry | expect unsafe_code",
     "operation": "script_config::registry",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -563,7 +551,7 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/script_config.rs | mod tests > fn reset_slot_finds_or_removes_the_script | expect unsafe_code",
     "operation": "script_config::reset_slot_finds_or_removes_the_script",
-    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and only the main thread touches the slots. The tests build records and registries by hand and free them themselves.",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
     "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
     "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When the records it builds are owned values with no raw pointer."
@@ -591,5 +579,29 @@
     "reason": "`Change` and `ResetInfo` find the registry themselves, without a Rust-to-C++-to-Rust bounce through `AI::FindInfo` (#1194's PR 2 plan, Decision 5).",
     "retiring_owner": "Phase 6, with the scanner shells and their VM constructor frames",
     "retirement_condition": "When the registry is a Rust-owned value the scanners no longer allocate through a native shell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/ai_config.rs | fn running | expect unsafe_code",
+    "operation": "ai_config::running",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
+    "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
+    "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
+    "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/ai_config.rs | fn swap | expect unsafe_code",
+    "operation": "ai_config::swap",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup.",
+    "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
+    "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
+    "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
   }
 ]

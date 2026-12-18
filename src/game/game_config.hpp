@@ -22,16 +22,6 @@ public:
 	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT) { return ScriptConfigView<GameConfig>(openttd_rust_game_config_get(source)); }
 
 	class GameInfo *GetInfo() const { return static_cast<class GameInfo *>(ScriptConfig::GetInfo()); }
-
-	/**
-	 * When ever the Game Scanner is reloaded, all infos become invalid. This
-	 *  function tells GameConfig about this.
-	 * @param force_exact_match If true try to find the exact same version
-	 *   as specified. If false any version is ok.
-	 * @return \c true if the reset was successful, \c false if the Game was no longer
-	 *  found.
-	 */
-	bool ResetInfo(bool force_exact_match) { return openttd_rust_script_config_reset_info(this, force_exact_match) != 0; }
 };
 
 static_assert(std::is_trivially_copyable_v<GameConfig> && std::is_trivially_destructible_v<GameConfig>);

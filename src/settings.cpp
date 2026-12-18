@@ -2039,4 +2039,3 @@ void IConsoleListSettings(std::string_view prefilter)
 
 	IConsolePrint(CC_HELP, "Use 'setting' command to change a value.");
 }
-

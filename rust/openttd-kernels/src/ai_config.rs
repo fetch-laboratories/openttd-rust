@@ -104,6 +104,12 @@ pub extern "C" fn openttd_rust_ai_config_get(company: CompanyID, source: u8) -> 
 #[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_running(company: CompanyID) -> *mut ScriptConfig {
+    running(company)
+}
+
+/// `Company::Get(company)->ai_config.get()`: the running AI's configuration, or null.
+#[expect(unsafe_code, reason = "the process-wide slots")]
+fn running(company: CompanyID) -> *mut ScriptConfig {
     // SAFETY: The module's contract; the borrow ends with the read.
     unsafe { configs() }.running.0[usize::from(company.base())].get()
 }
@@ -113,7 +119,7 @@ pub extern "C" fn openttd_rust_ai_config_running(company: CompanyID) -> *mut Scr
 #[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_start(company: CompanyID) -> *mut ScriptConfig {
-    let config = openttd_rust_ai_config_running(company);
+    let config = running(company);
     if !config.is_null() {
         return config;
     }
@@ -148,9 +154,16 @@ pub extern "C" fn openttd_rust_ai_config_load_running(company: CompanyID) -> *mu
 
 /// `std::swap(GetGameSettings().script_config.ai[a], GetGameSettings().script_config.ai[b])`:
 /// the configuration window's move buttons. The records keep their addresses.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_swap(a: u8, b: u8) {
+pub extern "C" fn openttd_rust_ai_config_swap(a: CompanyID, b: CompanyID) {
+    swap(a, b);
+}
+
+/// `std::swap` of the AI slots of `a` and `b` in `GetGameSettings()`: the new game's in the
+/// menu, the current game's otherwise.
+#[expect(unsafe_code, reason = "the process-wide slots")]
+fn swap(a: CompanyID, b: CompanyID) {
     // SAFETY: The module's contract; the borrow ends with the swap.
     let configs = unsafe { configs() };
     let slots = if crate::session::game_mode() == GameMode::GM_MENU {
@@ -158,7 +171,7 @@ pub extern "C" fn openttd_rust_ai_config_swap(a: u8, b: u8) {
     } else {
         &mut configs.game
     };
-    slots.0.swap(usize::from(a), usize::from(b));
+    slots.0.swap(usize::from(a.base()), usize::from(b.base()));
 }
 
 /// The settings slots of `AI::ResetConfig` for `company`: the current game's, forced to the
@@ -247,7 +260,7 @@ mod tests {
     fn swap_in(mode: GameMode, a: u8, b: u8) {
         let saved = crate::session::game_mode();
         crate::session::set_game_mode(mode);
-        openttd_rust_ai_config_swap(a, b);
+        swap(c(a), c(b));
         crate::session::set_game_mode(saved);
     }
 
