@@ -1283,12 +1283,14 @@ impl<'a> House<'a> {
             };
             self.engine(t).build_town_house(
                 id,
-                tile,
-                hs,
-                house,
-                random_bits,
-                house_completed,
-                args.is_protected,
+                super::BuildTownHouse {
+                    tile,
+                    hs,
+                    house,
+                    random_bits,
+                    house_completed,
+                    is_protected: args.is_protected,
+                },
             );
         }
     }

@@ -1087,6 +1087,17 @@ impl TownGrowthResult {
     const SearchStopped: Self = Self(1);
     const Continue: Self = Self(2);
 }
+/// `BuildTownHouse`'s arguments after the town, in the original's order: the tile, the spec
+/// `hs` of the house `house`, its random bits and whether it is built completed and protected.
+#[derive(Clone, Copy)]
+pub(crate) struct BuildTownHouse {
+    pub(crate) tile: TileIndex,
+    pub(crate) hs: *const HouseSpec,
+    pub(crate) house: HouseID,
+    pub(crate) random_bits: u8,
+    pub(crate) house_completed: bool,
+    pub(crate) is_protected: bool,
+}
 /// The construction state `MakeTownHouse` writes into every part of a house.
 #[derive(Clone, Copy)]
 struct HouseConstruction {
@@ -2754,17 +2765,16 @@ impl Engine<'_> {
             },
         );
     }
-    /// `BuildTownHouse`: build a house at this tile.
-    fn build_town_house(
-        &self,
-        t: TownID,
-        tile: TileIndex,
-        hs: *const HouseSpec,
-        house: HouseID,
-        random_bits: u8,
-        house_completed: bool,
-        is_protected: bool,
-    ) {
+    /// `BuildTownHouse`: build a house at this tile, for the town `t`.
+    fn build_town_house(&self, t: TownID, args: BuildTownHouse) {
+        let BuildTownHouse {
+            tile,
+            hs,
+            house,
+            random_bits,
+            house_completed,
+            is_protected,
+        } = args;
         /* build the house */
         self.set_num_houses(self.num_houses().wrapping_add(1));
         let mut construction_counter = 0;
@@ -3016,12 +3026,14 @@ impl Engine<'_> {
             self.set_flags(self.flags() | oneof);
             self.build_town_house(
                 t,
-                tile,
-                hs,
-                house,
-                random_bits,
-                false,
-                extra_flags().test(HouseExtraFlag::BuildingIsProtected),
+                BuildTownHouse {
+                    tile,
+                    hs,
+                    house,
+                    random_bits,
+                    house_completed: false,
+                    is_protected: extra_flags().test(HouseExtraFlag::BuildingIsProtected),
+                },
             );
             return true;
         }

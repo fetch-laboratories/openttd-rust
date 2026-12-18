@@ -303,10 +303,11 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
+   "tools/simulation/house-resolver-console.inc": 45,
    "tools/simulation/house-spec-fixture.hpp": 13,
-   "tools/simulation/towns-console.cpp": 1
+   "tools/simulation/towns-console.cpp": 3
   },
-  "reason": "#1227 PR 1: the consoles compile against the reference and the candidate, whose house specs differ in storage; one header names both roles' accessors (as grf-file-fixture.hpp does for GRFFile), and the definition check observes property 12's building name, which no fixture observed.",
+  "reason": "#1227 PR 1: the consoles compile against the reference and the candidate, whose house specs differ in storage; one header names both roles' accessors (as grf-file-fixture.hpp does for GRFFile). The definition check observes property 12's building name and the file badge FinaliseBadges adds, and the resolver probe reads variable 0x7A over a populated badge list and runs callback 21 through the house tile loop with both answers; no existing fixture observed these.",
   "existing_alternatives": "Per-console #ifdef blocks would repeat the same shims in five files.",
   "retiring_owner": "#736",
   "retirement_condition": "Retires with the native consoles (#736, phase 5)."
