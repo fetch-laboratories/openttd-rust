@@ -583,16 +583,16 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     unsafe_code,
     reason = "reads and writes the canonical specs under the module's contract"
 )]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the range-for over the vector, whose indices are below NUM_HOUSES"
+)]
 fn ensure_early_house(bitmask: HouseZones) {
     // SAFETY: Serialized storage; the borrow ends at once, and neither loop makes a call
     // that can reach the vector.
     let count = unsafe { crate::house::house_specs() }.len();
     let mut min_year = CalendarTime::MAX_YEAR;
     for id in 0..count {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a vector index below NUM_HOUSES"
-        )]
         let hs = HouseSpec::get(id as HouseID);
         // SAFETY (each load and store of `hs`): The module's contract: a live spec, read or
         // written one field at a time.
@@ -614,10 +614,6 @@ fn ensure_early_house(bitmask: HouseZones) {
         return;
     }
     for id in 0..count {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a vector index below NUM_HOUSES"
-        )]
         let hs = HouseSpec::get(id as HouseID);
         // SAFETY: The module's contract: a live spec, read or written one field at a time.
         if !unsafe { (*hs).enabled } {
