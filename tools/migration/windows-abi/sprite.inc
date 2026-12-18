@@ -17,8 +17,9 @@ static void SpriteLayouts()
 	 * first word as the data pointer and its second as the length, which this standard library must hold. */
 	static const DrawTileSeqStruct sequence[3]{};
 	const DrawTileSpriteSpan span{PalSpriteID{}, std::span<const DrawTileSeqStruct>(sequence, 3)};
-	const auto *words = reinterpret_cast<const uintptr_t *>(&span.seq);
-	CHECK(sizeof(span.seq) == 2 * sizeof(uintptr_t));
+	static_assert(sizeof(span.seq) == 2 * sizeof(uintptr_t));
+	uintptr_t words[2];
+	std::memcpy(words, &span.seq, sizeof(words));
 	CHECK(words[0] == reinterpret_cast<uintptr_t>(span.seq.data()));
 	CHECK(words[1] == span.seq.size());
 }

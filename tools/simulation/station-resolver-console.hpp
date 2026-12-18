@@ -361,7 +361,21 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		for (BadgeID badge : badges) list += fmt::format(" {}", badge.base());
 		fmt::print(stderr, "STCMD definitions-badges {}{}\n", label, list);
 	}
+	/* AddBadgeToSpecs visits the file's vectors, so unpublished specs get the badge too. */
+	for (size_t i = 0; i < file->stations.size(); i++) {
+		const StationSpec *spec = std::to_address(file->stations[i]);
+		if (spec == nullptr) continue;
+		StationNeed(!spec->badges.empty() && spec->badges.back() == file_badge->index, __LINE__);
+	}
+	for (size_t i = 0; i < file->roadstops.size(); i++) {
+		const RoadStopSpec *spec = std::to_address(file->roadstops[i]);
+		if (spec == nullptr) continue;
+		StationNeed(!spec->badges.empty() && spec->badges.back() == file_badge->index, __LINE__);
+	}
+	fmt::print(stderr, "STCMD definitions-badges-file {} {}\n", file->stations.size(), file->roadstops.size());
 	StationNeed(rail->bridgeable_info.size() == 3 && rail->bridgeable_info[2].height == 6 && rail->bridgeable_info[1].disallowed_pillars.base() == 2 && road->bridgeable_info[5].height == 6, __LINE__);
+	/* Properties 13 and 14 carry seven tiles each: the sixth is the last stored, the seventh is read and discarded, and the cost property after it reads its own bytes. */
+	StationNeed(road->bridgeable_info[5].disallowed_pillars.base() == 6 && road->build_cost_multiplier == 0x20 && road->clear_cost_multiplier == 0x18, __LINE__);
 	fmt::print(stderr, "STCMD definitions-layout {} {} {} {} {}\n", rail->renderdata.size(), extra->renderdata.size(), rail->tileflags[0].base(), rail->tileflags[1].base(), rail->bridgeable_info[2].height);
 	/* Property 09's four zero bytes take the original layout of the tile: the second of the rail spec's three. */
 	{
@@ -408,8 +422,15 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		auto build_way = [&](DoCommandFlags flags) { return Command<CMD_BUILD_RAIL_WAYPOINT>::Do(flags, at(8, 2), AXIS_X, 1, 1, way->class_index, way->index, NEW_STATION, true); };
 		price = checked("definition-way-test", build_way(test)); StationNeed(price == checked("definition-way-exec", build_way(exec)), __LINE__);
 		waypoint = Waypoint::GetByTile(at(8, 2)); waypoint->name = "Definitions waypoint";
-		/* A two-tile waypoint of the spec's custom layout for two platforms of one tile, whose pieces differ from the default ones (2, 0). */
-		for (uint y : {2, 3}) checked("definition-way-long-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(20, y), RAILTYPE_RAIL, TRACK_X, false));
+		/* A two-tile waypoint of the spec's custom layout for two platforms of one tile, whose pieces differ from the default ones (2, 0),
+		 * under a bridge that the spec allows above the custom pieces 0 and 6 but not above piece 2. The bridge check reads the pieces of the
+		 * same layout: three platforms, which have no custom layout, take the default pieces (0, 2, 0) and fail under the bridge. */
+		for (uint y : {2, 3, 4}) checked("definition-way-long-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(20, y), RAILTYPE_RAIL, TRACK_X, false));
+		checked("definition-way-long-bridge", Command<CMD_BUILD_BRIDGE>::Do(exec, at(20, 5), at(20, 1), TRANSPORT_RAIL, BridgeType{0}, RAILTYPE_RAIL));
+		StationNeed(way->bridgeable_info.size() == 7 && way->bridgeable_info[0].height == 1 && way->bridgeable_info[2].height == 0 && way->bridgeable_info[6].height == 1, __LINE__);
+		const CommandCost default_pieces = Command<CMD_BUILD_RAIL_WAYPOINT>::Do(test, at(20, 2), AXIS_X, 1, 3, way->class_index, way->index, NEW_STATION, true);
+		StationCost("definition-way-default-pieces", default_pieces);
+		StationNeed(default_pieces.Failed() && default_pieces.GetErrorMessage() == STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST, __LINE__);
 		checked("definition-way-long", Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, at(20, 2), AXIS_X, 1, 2, way->class_index, way->index, NEW_STATION, true));
 		StationNeed(GetStationGfx(at(20, 2)) == 0 && GetStationGfx(at(20, 3)) == 6, __LINE__);
 		fmt::print(stderr, "STCMD definitions-way-layout {} {}\n", GetStationGfx(at(20, 2)), GetStationGfx(at(20, 3)));

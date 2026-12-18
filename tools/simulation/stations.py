@@ -1599,6 +1599,8 @@ def definition_grfs(folder: Path, reordered: bool = False) -> None:
                 (0x12, dword(1)),
                 # A two-tile waypoint layout whose pieces differ from the default ones.
                 (0x0E, b"\1\2\0\6\0\0"),
+                # Bridges may pass over the custom pieces 0 and 6, not over the default 2.
+                (0x20, b"\7\1\1\0\0\0\0\1"),
             ],
         ),
         # An advanced layout with one building sprite whose sprite offset comes from register
@@ -1620,7 +1622,8 @@ def definition_grfs(folder: Path, reordered: bool = False) -> None:
                 (0x0F, b"\2"),
                 (0x10, word(1)),
                 (0x13, b"\7\1\2\3\4\5\6\7"),
-                (0x14, b"\2\1\2"),
+                # Seven tiles of pillars: the seventh byte is read and discarded.
+                (0x14, b"\7\1\2\3\4\5\6\7"),
                 (0x15, b"\x20\x18"),
             ],
         ),
