@@ -687,7 +687,6 @@ pub(crate) fn disable_grf(message: StringID, config: Option<NonNull<GRFConfig>>)
 /// We could just tell the `NewGRF` querying that the file doesn't exist, but that might give
 /// unwanted results. Disabling the `NewGRF` gives the best result as no `NewGRF` author can
 /// complain about that.
-#[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
 fn disable_static_new_grf_influencing_non_static_new_grfs(c: NonNull<GRFConfig>) {
     let error = disable_grf(STR_NEWGRF_ERROR_STATIC_GRF_CAUSES_DESYNC, Some(c));
     set_data_to_name(error, cur_grfconfig());
@@ -3140,7 +3139,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let mut stage = GrfLoadingStage::GLS_LABELSCAN;
     while stage <= GrfLoadingStage::GLS_ACTIVATION {
         // Set activated grfs back to will-be-activated between reservation- and
-        // SAFETY: The module's contract; the access ends with its statement.
         // activation-stage. This ensures that action7/9 conditions 0x06 - 0x0A work correctly.
         for i in 0..crate::newgrf_config::list_len(configs) {
             let c = crate::newgrf_config::list_at(configs, i);
@@ -3159,7 +3157,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 // LV4cut modifies LV4
                 (0x4D65_6F20_u32.swap_bytes(), 0x4D65_6F17_u32.swap_bytes()),
             ];
-            // SAFETY: The module's contract; the access ends with its statement.
             for grf_override in DEFAULT_GRF_OVERRIDES {
                 crate::engine_loading::set_new_grf_override(grf_override.0, grf_override.1);
             }
@@ -3181,20 +3178,17 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
             if stage > GrfLoadingStage::GLS_INIT
                 && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
             {
-                // SAFETY: The module's contract; the access ends with its statement.
                 continue;
             }
 
             let subdir = if num_grfs < num_baseset {
                 Subdirectory::BASESET_DIR
             } else {
-                // SAFETY: The module's contract; the access ends with its statement.
                 Subdirectory::NEWGRF_DIR
             };
             if !s.exists(unsafe { filename_view(c).bytes() }, subdir) {
                 debug!(
                     grf,
-                    // SAFETY: The module's contract; the access ends with its statement.
                     0,
                     "NewGRF file is missing '{}'; disabling",
                     Bytes(unsafe { filename_view(c).bytes() })
@@ -3205,16 +3199,13 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
             if stage == GrfLoadingStage::GLS_LABELSCAN {
                 init_new_grf_file(c);
-                // SAFETY: The module's contract; the access ends with its statement.
             }
 
             if !unsafe { (*c).flags.test(GRFConfigFlag::Static) }
                 && !unsafe { (*c).flags.test(GRFConfigFlag::System) }
             {
-                // SAFETY: The module's contract; the access ends with its statement.
                 if num_non_static == crate::network_config::NETWORK_MAX_GRF_COUNT {
                     debug!(
-                        // SAFETY: The module's contract; the access ends with its statement.
                         grf,
                         0,
                         "'{}' is not loaded as the maximum number of non-static GRFs has been reached",
@@ -3223,9 +3214,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                     unsafe { (*c).status = GRFStatus::GCS_DISABLED };
                     crate::newgrf_config::emplace_error(
                         c,
-                        // SAFETY: The module's contract; the access ends with its statement.
                         STR_NEWGRF_ERROR_MSG_FATAL,
-                        // SAFETY: The module's contract; the access ends with its statement.
                         0,
                         STR_NEWGRF_ERROR_TOO_MANY_NEWGRFS_LOADED,
                     );
@@ -3233,10 +3222,8 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 }
                 num_non_static += 1;
             }
-            // SAFETY: The module's contract; the access ends with its statement.
 
             num_grfs += 1;
-            // SAFETY: The module's contract; the access ends with its statement.
 
             load_new_grf_file(s, c, stage, subdir, false);
             if stage == GrfLoadingStage::GLS_RESERVE {
@@ -3256,15 +3243,11 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                     // SAFETY: The module's contract; the access ends with its statement.
                     unsafe { (*gps).spriteid }
                 );
-            // SAFETY: The module's contract; the access ends with its statement.
             } else if stage == GrfLoadingStage::GLS_INIT
                 && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
-            // SAFETY: The module's contract; the access ends with its statement.
             {
-                // SAFETY: The module's contract; the access ends with its statement.
                 // We're not going to activate this, so free whatever data we allocated
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
-                // SAFETY: The module's contract; the access ends with its statement.
             }
         }
         stage.increment();
@@ -3275,11 +3258,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     unsafe {
         (*gps).grfconfig = ptr::null_mut();
         (*gps).grffile = ptr::null_mut();
-        // SAFETY: The module's contract; the access ends with its statement.
     }
 
     // Pseudo sprite processing is finished; free temporary stuff
-    // SAFETY: The module's contract; the access ends with its statement.
     GrfProcessingState::clear_data_for_next_file();
 
     // Call any functions that should be run after GRFs have been loaded.
@@ -3287,7 +3268,6 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
     // Now revert back to the original situation
     timer::set_calendar_year(year);
-    // SAFETY: The module's contract; the access ends with its statement.
     timer::set_calendar_date(date);
     timer::set_calendar_date_fract(date_fract);
 

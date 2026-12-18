@@ -59,8 +59,8 @@ fn texts(text: &[u8]) -> GRFTextWrapper {
         (*list).push(GRFText {
             langid: 0x7F,
             text: NativeVec::from_vec(text.to_vec()),
-        })
-    };
+        });
+    }
     wrapper
 }
 
@@ -396,8 +396,8 @@ fn parameter_values_and_defaults() {
         (*c).param_info.push(OptionalGRFParameterInfo {
             has_value: true,
             value: past.clone(),
-        })
-    };
+        });
+    }
     set_parameter_defaults(c);
     assert_eq!(param(), Vec::<u32>::new());
     // SAFETY: As above.
@@ -434,8 +434,8 @@ fn clone_shares_texts_and_copies_the_rest() {
         crate::newgrf_text::openttd_rust_grf_text_wrapper_add_default(
             &raw mut copy.name,
             ByteSpan::of(b"renamed"),
-        )
-    };
+        );
+    }
     assert_eq!(
         crate::newgrf_text::get_grf_string_from_grf_text_wrapper(&c.name),
         Some(&b"renamed"[..])

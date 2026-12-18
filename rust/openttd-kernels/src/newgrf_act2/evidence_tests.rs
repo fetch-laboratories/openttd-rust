@@ -347,8 +347,8 @@ impl Fixture {
         unsafe {
             let config = (*cur_gps()).grfconfig;
             (*config).errors.clear();
-            (*config).status = GRFStatus::GCS_UNKNOWN
-        };
+            (*config).status = GRFStatus::GCS_UNKNOWN;
+        }
         // SAFETY: `bytes` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
         let done = (self.action)(&self.loading, &mut reader).is_ok();

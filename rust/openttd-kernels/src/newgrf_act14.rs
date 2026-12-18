@@ -578,8 +578,8 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
                     value: GRFParameterInfo::new(id as u8),
                 };
             }
-            *CUR_PARAMETER.get() = &raw mut (*param_info.as_mut_ptr().add(index)).value
-        };
+            *CUR_PARAMETER.get() = &raw mut (*param_info.as_mut_ptr().add(index)).value;
+        }
         // Read all parameter-data and process each node.
         if !handle_nodes(s, buf, &TAGS_PARAMETERS)? {
             return Ok(false);
@@ -677,10 +677,11 @@ fn handle_node(
     subtags: &[AllowedSubtags],
 ) -> Handled {
     for tag in subtags {
+        // Visitor to get a subtag handler's type.
         if tag.id != id.swap_bytes() || tag.handler.type_letter() != r#type {
             continue;
         }
-        // evaluate_visitor
+        // Visitor to evaluate a subtag handler.
         return match tag.handler {
             Handler::Data(handler) => {
                 let len = usize::from(buf.read_word()?);
