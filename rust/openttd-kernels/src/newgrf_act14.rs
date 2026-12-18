@@ -70,8 +70,8 @@ struct AllowedSubtags {
 }
 
 /// A multi-character literal such as `'NAME'`: its characters, the first the most significant.
-const fn tag(id: &[u8; 4]) -> u32 {
-    u32::from_be_bytes(*id)
+const fn tag(id: [u8; 4]) -> u32 {
+    u32::from_be_bytes(id)
 }
 
 /// `_cur_parameter`: the parameter which info is currently changed by the newgrf.
@@ -147,17 +147,17 @@ fn change_grf_url(s: &Services, langid: u8, str: &[u8]) -> bool {
 /// Callback function for 'INFO'->'NPAR' to set the number of valid parameters.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_num_used_params(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 1 {
+    if len == 1 {
+        let value = buf.read_byte()?.min(GRFConfig::MAX_NUM_PARAMS);
+        // SAFETY: The module's contract.
+        unsafe { (*cur_grfconfig()).num_valid_params = value };
+    } else {
         grf_msg!(
             2,
             "StaticGRFInfo: expected only 1 byte for 'INFO'->'NPAR' but got {}, ignoring this field",
             len
         );
         buf.skip(len)?;
-    } else {
-        let value = buf.read_byte()?.min(GRFConfig::MAX_NUM_PARAMS);
-        // SAFETY: The module's contract.
-        unsafe { (*cur_grfconfig()).num_valid_params = value };
     }
     Ok(true)
 }
@@ -171,14 +171,7 @@ fn char_value(data: u8) -> SignedHex {
 /// Callback function for 'INFO'->'PALS' to set the number of valid parameters.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 1 {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected only 1 byte for 'INFO'->'PALS' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if len == 1 {
         let data = buf.read_byte()?;
         let pal = match data {
             b'*' | b'A' => GRFPalette::GRFP_GRF_ANY,
@@ -200,6 +193,13 @@ fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
                 (*cur_grfconfig()).palette |= pal.to_underlying();
             }
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected only 1 byte for 'INFO'->'PALS' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
     Ok(true)
 }
@@ -207,14 +207,7 @@ fn change_grf_palette(len: usize, buf: &mut ByteReader) -> Handled {
 /// Callback function for 'INFO'->'BLTR' to set the blitter info.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_blitter(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 1 {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected only 1 byte for 'INFO'->'BLTR' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if len == 1 {
         let data = buf.read_byte()?;
         let pal = match data {
             b'8' => GRFPalette::GRFP_BLT_UNSET,
@@ -233,6 +226,13 @@ fn change_grf_blitter(len: usize, buf: &mut ByteReader) -> Handled {
             (*cur_grfconfig()).palette &= !GRFPalette::GRFP_BLT_MASK.to_underlying();
             (*cur_grfconfig()).palette |= pal.to_underlying();
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected only 1 byte for 'INFO'->'BLTR' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
     Ok(true)
 }
@@ -240,14 +240,7 @@ fn change_grf_blitter(len: usize, buf: &mut ByteReader) -> Handled {
 /// Callback function for 'INFO'->'VRSN' to the version of the `NewGRF`.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_version(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 4 {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected 4 bytes for 'INFO'->'VRSN' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if len == 4 {
         // Set min_loadable_version as well (default to minimal compatibility)
         let version = buf.read_dword()?;
         // SAFETY: The module's contract; each access ends with its statement.
@@ -255,6 +248,13 @@ fn change_grf_version(len: usize, buf: &mut ByteReader) -> Handled {
             (*cur_grfconfig()).min_loadable_version = version;
             (*cur_grfconfig()).version = version;
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected 4 bytes for 'INFO'->'VRSN' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
     Ok(true)
 }
@@ -262,14 +262,7 @@ fn change_grf_version(len: usize, buf: &mut ByteReader) -> Handled {
 /// Callback function for 'INFO'->'MINV' to the minimum compatible version of the `NewGRF`.
 #[expect(unsafe_code, reason = "the scanned config (the module's contract)")]
 fn change_grf_min_version(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 4 {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected 4 bytes for 'INFO'->'MINV' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if len == 4 {
         let config = cur_grfconfig();
         let min_version = buf.read_dword()?;
         // SAFETY: The module's contract; each access ends with its statement.
@@ -289,6 +282,13 @@ fn change_grf_min_version(len: usize, buf: &mut ByteReader) -> Handled {
             );
             unsafe { (*config).min_loadable_version = (*config).version };
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected 4 bytes for 'INFO'->'MINV' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
     Ok(true)
 }
@@ -326,14 +326,7 @@ fn change_grf_param_description(s: &Services, langid: u8, str: &[u8]) -> bool {
 /// Callback function for 'INFO'->'PARAM'->`param_num`->'TYPE' to set the typeof a parameter.
 #[expect(unsafe_code, reason = "the current parameter (the module's contract)")]
 fn change_grf_param_type(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 1 {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected 1 byte for 'INFO'->'PARA'->'TYPE' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if len == 1 {
         let r#type = GRFParameterType::from_underlying(buf.read_byte()?);
         if r#type < GRFParameterType::PTYPE_END {
             // SAFETY: The module's contract.
@@ -345,6 +338,13 @@ fn change_grf_param_type(len: usize, buf: &mut ByteReader) -> Handled {
                 r#type.to_underlying()
             );
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected 1 byte for 'INFO'->'PARA'->'TYPE' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
     Ok(true)
 }
@@ -389,14 +389,7 @@ fn change_grf_param_limits(len: usize, buf: &mut ByteReader) -> Handled {
 /// use.
 #[expect(unsafe_code, reason = "the current parameter (the module's contract)")]
 fn change_grf_param_mask(len: usize, buf: &mut ByteReader) -> Handled {
-    if !(1..=3).contains(&len) {
-        grf_msg!(
-            2,
-            "StaticGRFInfo: expected 1 to 3 bytes for 'INFO'->'PARA'->'MASK' but got {}, ignoring this field",
-            len
-        );
-        buf.skip(len)?;
-    } else {
+    if (1..=3).contains(&len) {
         let param_nr = buf.read_byte()?;
         if param_nr >= GRFConfig::MAX_NUM_PARAMS {
             grf_msg!(
@@ -418,6 +411,13 @@ fn change_grf_param_mask(len: usize, buf: &mut ByteReader) -> Handled {
                 unsafe { (*parameter).num_bit = num_bit.min(32 - (*parameter).first_bit) };
             }
         }
+    } else {
+        grf_msg!(
+            2,
+            "StaticGRFInfo: expected 1 to 3 bytes for 'INFO'->'PARA'->'MASK' but got {}, ignoring this field",
+            len
+        );
+        buf.skip(len)?;
     }
 
     Ok(true)
@@ -429,17 +429,17 @@ fn change_grf_param_mask(len: usize, buf: &mut ByteReader) -> Handled {
     reason = "the scanned config and its current parameter (the module's contract)"
 )]
 fn change_grf_param_default(len: usize, buf: &mut ByteReader) -> Handled {
-    if len != 4 {
+    if len == 4 {
+        let def_value = buf.read_dword()?;
+        // SAFETY: The module's contract.
+        unsafe { (*cur_parameter()).def_value = def_value };
+    } else {
         grf_msg!(
             2,
             "StaticGRFInfo: expected 4 bytes for 'INFO'->'PARA'->'DEFA' but got {}, ignoring this field",
             len
         );
         buf.skip(len)?;
-    } else {
-        let def_value = buf.read_dword()?;
-        // SAFETY: The module's contract.
-        unsafe { (*cur_parameter()).def_value = def_value };
     }
     // SAFETY: As above.
     unsafe { (*cur_grfconfig()).has_param_defaults = true };
@@ -497,31 +497,31 @@ fn change_grf_param_value_names(s: &Services, buf: &mut ByteReader) -> Handled {
 /// Action14 parameter tags
 static TAGS_PARAMETERS: [AllowedSubtags; 7] = [
     AllowedSubtags {
-        id: tag(b"NAME"),
+        id: tag(*b"NAME"),
         handler: Handler::Text(change_grf_param_name),
     },
     AllowedSubtags {
-        id: tag(b"DESC"),
+        id: tag(*b"DESC"),
         handler: Handler::Text(change_grf_param_description),
     },
     AllowedSubtags {
-        id: tag(b"TYPE"),
+        id: tag(*b"TYPE"),
         handler: Handler::Data(change_grf_param_type),
     },
     AllowedSubtags {
-        id: tag(b"LIMI"),
+        id: tag(*b"LIMI"),
         handler: Handler::Data(change_grf_param_limits),
     },
     AllowedSubtags {
-        id: tag(b"MASK"),
+        id: tag(*b"MASK"),
         handler: Handler::Data(change_grf_param_mask),
     },
     AllowedSubtags {
-        id: tag(b"VALU"),
+        id: tag(*b"VALU"),
         handler: Handler::Branch(change_grf_param_value_names),
     },
     AllowedSubtags {
-        id: tag(b"DFLT"),
+        id: tag(*b"DFLT"),
         handler: Handler::Data(change_grf_param_default),
     },
 ];
@@ -584,46 +584,46 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
 /// Action14 tags for the INFO node
 static TAGS_INFO: [AllowedSubtags; 9] = [
     AllowedSubtags {
-        id: tag(b"NAME"),
+        id: tag(*b"NAME"),
         handler: Handler::Text(change_grf_name),
     },
     AllowedSubtags {
-        id: tag(b"DESC"),
+        id: tag(*b"DESC"),
         handler: Handler::Text(change_grf_description),
     },
     AllowedSubtags {
-        id: tag(b"URL_"),
+        id: tag(*b"URL_"),
         handler: Handler::Text(change_grf_url),
     },
     AllowedSubtags {
-        id: tag(b"NPAR"),
+        id: tag(*b"NPAR"),
         handler: Handler::Data(change_grf_num_used_params),
     },
     AllowedSubtags {
-        id: tag(b"PALS"),
+        id: tag(*b"PALS"),
         handler: Handler::Data(change_grf_palette),
     },
     AllowedSubtags {
-        id: tag(b"BLTR"),
+        id: tag(*b"BLTR"),
         handler: Handler::Data(change_grf_blitter),
     },
     AllowedSubtags {
-        id: tag(b"VRSN"),
+        id: tag(*b"VRSN"),
         handler: Handler::Data(change_grf_version),
     },
     AllowedSubtags {
-        id: tag(b"MINV"),
+        id: tag(*b"MINV"),
         handler: Handler::Data(change_grf_min_version),
     },
     AllowedSubtags {
-        id: tag(b"PARA"),
+        id: tag(*b"PARA"),
         handler: Handler::Branch(handle_parameter_info),
     },
 ];
 
 /// Action14 root tags
 static TAGS_ROOT: [AllowedSubtags; 1] = [AllowedSubtags {
-    id: tag(b"INFO"),
+    id: tag(*b"INFO"),
     handler: Handler::Span(&TAGS_INFO),
 }];
 

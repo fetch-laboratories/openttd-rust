@@ -66,8 +66,8 @@ fn texts(text: &[u8]) -> GRFTextWrapper {
 
 #[test]
 fn find_grf_config_ranks_by_mode() {
-    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     const G: u32 = 0x0102_0304;
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let all = ALL_GRFS.get();
     // The first config of the GRF ID is invalid and the newest.
     let mut invalid = config(G, 1, 5);
@@ -219,8 +219,18 @@ fn is_good_grf_config_list_copies_the_scanned_config() {
     assert_eq!(c.ident.md5sum, [9; 16]);
     assert_eq!(c.status, GRFStatus::GCS_UNKNOWN);
 
+    clear_lists();
+}
+
+#[test]
+fn is_good_grf_config_list_ranks_the_outcomes() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    push(ALL_GRFS.get(), config(1, 1, 7));
+    let mut compatible = config(2, 3, 8);
+    compatible.min_loadable_version = 1;
+    push(ALL_GRFS.get(), compatible);
+    let list = GRFCONFIG_NEWGAME.get();
     // The exact match alone is all good; a compatible one is compatible.
-    clear_grf_config_list(list);
     push(list, config(1, 1, 0));
     assert_eq!(
         is_good_grf_config_list(list),
@@ -370,7 +380,10 @@ fn parameter_values_and_defaults() {
     // 0xFF clamps to nothing above max_value (u32::MAX); SB writes it over three bits at 4.
     assert_eq!(param(), [100, 0, 0xFF0]);
     assert_eq!(value(&bits), 7);
-    assert_eq!(DIRTY.load(Ordering::SeqCst), before + 3);
+    // Another test may have bound its table first; each call dirties the window through ours.
+    if std::ptr::eq(crate::window_func::services(), &raw const WINDOWS) {
+        assert_eq!(DIRTY.load(Ordering::SeqCst), before + 3);
+    }
 
     // Defaults clear the parameters first, then apply only with has_param_defaults.
     // SAFETY: The test owns the config, and no body runs during the pushes.
@@ -386,7 +399,7 @@ fn parameter_values_and_defaults() {
         });
     }
     set_parameter_defaults(c);
-    assert!(param().is_empty());
+    assert_eq!(param(), Vec::<u32>::new());
     // SAFETY: As above.
     unsafe { (*c).has_param_defaults = true };
     set_parameter_defaults(c);

@@ -285,7 +285,7 @@ mod tests {
         let end = data.as_ptr().wrapping_add(data.len());
         assert_eq!(reader.read_string(), (end, 0));
         assert_eq!(reader.remaining(), 0);
-        assert!(reader.read_byte().is_err());
+        reader.read_byte().unwrap_err();
     }
 
     /// `ReadVarSize`'s `default: NOT_REACHED()`: a size of 3 ends at the native

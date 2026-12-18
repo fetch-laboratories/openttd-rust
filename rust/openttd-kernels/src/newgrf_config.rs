@@ -536,7 +536,7 @@ impl GRFConfig {
 
     /// `FinalizeParameterInfo`: finalize Action 14 info after file scan is finished.
     pub(crate) fn finalize_parameter_info(&mut self) {
-        for info in self.param_info.iter_mut() {
+        for info in &mut self.param_info {
             if !info.has_value {
                 continue;
             }
@@ -1320,19 +1320,19 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_replace(
     delete_config(old);
 }
 
-/// `list.erase(list.begin() + first, list.begin() + last)`: the erased configs are freed.
+/// `list.erase(list.begin() + first, list.begin() + end)`: the erased configs are freed.
 ///
 /// # Safety
-/// `list` names a live list and `first <= last <=` its length.
+/// `list` names a live list and `first <= end <=` its length.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's live list")]
 pub unsafe extern "C" fn openttd_rust_grf_config_list_erase(
     list: *mut GRFConfigList,
     first: usize,
-    last: usize,
+    end: usize,
 ) {
     edit_list(list, |list| {
-        for config in list.drain(first..last) {
+        for config in list.drain(first..end) {
             delete_config(config);
         }
     });

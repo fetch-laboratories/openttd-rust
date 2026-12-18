@@ -732,9 +732,9 @@ fn init_new_grf_file(config: *const GRFConfig) {
     }
 
     native_assert!(crate::newgrf::grf_files_have_room()); // We must not invalidate pointers.
-    // SAFETY: The module's contract: the config is live while the record copies its name,
-    // grfID and parameters, and the borrow makes no call.
     let file = {
+        // SAFETY: The module's contract: the config is live while the record copies its name,
+        // grfID and parameters, and the borrow makes no call.
         let config = unsafe { &*config };
         GRFFile::from_config(config.filename.to_vec(), config.ident.grfid, &config.param)
     };
@@ -2785,7 +2785,7 @@ pub(crate) fn load_new_grf_file(
     // SAFETY: As above.
     let needs_palette_remap =
         unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
-    // SAFETY: The config's name is live while the leaf builds the file, which copies it.
+    // The config's name is live while the leaf builds the file, which copies it.
     let filename = filename_view(config);
     if temporary {
         let mut temporary_file = TemporarySpriteFile {
