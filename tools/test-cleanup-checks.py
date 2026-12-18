@@ -2138,13 +2138,13 @@ class ExpectFoldTests(unittest.TestCase):
                 self.assertEqual(same, 0)
 
     def test_a_conditional_lint_attribute_keeps_its_condition(self) -> None:
-        """`cfg_attr(unix, allow(X))` becoming `expect` keeps the item's code;
-        a changed condition does not."""
-        source = self.UNSAFE.format().replace(
-            "#[allow(unsafe_code)]", "#[cfg_attr(unix, allow(unsafe_code))]"
-        )
+        """`cfg_attr(unix, allow(X), ...)` becoming `expect` keeps the item's
+        code; a changed condition or sibling literal does not."""
+        sibling = 'export_name = "review  symbol"'
+        original = f"cfg_attr(unix, allow(unsafe_code), {sibling})"
+        source = self.UNSAFE.format().replace("allow(unsafe_code)", original)
         site = "rust/x.rs | fn read | allow unsafe_code"
-        converted = f"cfg_attr(unix, expect(unsafe_code, {self.REASON}))"
+        converted = f"cfg_attr(unix, expect(unsafe_code, {self.REASON}), {sibling})"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             initialize(root, {"rust/x.rs": source})
@@ -2157,10 +2157,13 @@ class ExpectFoldTests(unittest.TestCase):
                     converted.replace("unix", "windows"),
                     POLICY.ITEM_DIFFERS,
                 ),
+                (
+                    "sibling literal",
+                    converted.replace("review  symbol", "review symbol"),
+                    POLICY.ITEM_DIFFERS,
+                ),
             ):
-                (root / "rust/x.rs").write_text(
-                    source.replace("cfg_attr(unix, allow(unsafe_code))", attribute)
-                )
+                (root / "rust/x.rs").write_text(source.replace(original, attribute))
                 head = commit(root)
                 with self.subTest(change=name):
                     self.assertEqual(self.same_item(root, site, accepted, head), same)

@@ -34,19 +34,33 @@ def games(
         yield roles.get(record["build"]), path.parent, record["exit"]
 
 
+def beside(folder: Path, game: Path) -> Path | None:
+    """The candidate game that ran beside a reference game in the same stage:
+    its folder with the role's part renamed, or None for a stage that runs the
+    reference alone, such as `towns.prepare_founding`'s capture."""
+    parts = game.relative_to(folder).parts
+    if "reference" not in parts:
+        return None
+    index = parts.index("reference")
+    return folder.joinpath(*parts[:index], "candidate", *parts[index + 1 :])
+
+
 def first_pass_problems(
     stop: ReferenceStop, folder: Path, builds: Mapping[str, Path]
 ) -> list[str]:
     """Why a failed first pass is not the recorded stop alone."""
     problems = []
-    proven = False
+    proofs = []
+    candidates = set()
     for role, game, code in games(folder, builds):
         where = game.relative_to(folder)
         if role == "reference":
-            # The game's own failing exit: not a timeout, nor a failed launch.
-            stopped = isinstance(code, int) and code != 0
-            proven = proven or (stopped and stop.proven(game))
-        elif code is None:
+            # The stop's own exit: not a timeout, a kill nor a failed launch.
+            if code == stop.exit and stop.proven(game):
+                proofs.append(game)
+            continue
+        candidates.add(game)
+        if code is None:
             problems.append(
                 f"reference stop: candidate game {where} did not complete its launch"
             )
@@ -58,12 +72,19 @@ def first_pass_problems(
             problems.append(
                 f"reference stop: candidate game {where} left {reports[0].name}"
             )
-    if not proven:
+    if not proofs:
         problems.insert(
             0,
             f"reference stop at {stop.site} not proven: no reference game"
-            " folder holds its proof with the game's own failing exit",
+            f" folder holds its proof with the stop's exit {stop.exit}",
         )
+    for proof in proofs:
+        candidate = beside(folder, proof)
+        if candidate is not None and candidate not in candidates:
+            problems.append(
+                f"reference stop: no candidate game ran beside"
+                f" {proof.relative_to(folder)}"
+            )
     return problems
 
 

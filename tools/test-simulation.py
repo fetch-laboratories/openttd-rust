@@ -4289,6 +4289,7 @@ class ConsoleSettingTests(unittest.TestCase):
             ("setting savegame_format none", "sets a setting no save's PATS holds"),
             ("setting engine_renew 1", "sets a setting no save's PATS holds"),
             ('"setting" gui.smooth_scroll 0', "sets a setting no save's PATS holds"),
+            ("set_ting gui.smooth_scroll 0", "sets a setting no save's PATS holds"),
             ("setting disasters 1", "names no setting in full"),
             ("setting difficulty.unknown 1", "names no setting in full"),
         ):
@@ -4549,6 +4550,10 @@ ASSERTION_STOP = (
 )
 
 
+PREPARE_RUN_DIR = game_module.prepare_run_dir
+WRITE_CONFIG = game_module.write_config
+
+
 class ReferenceStopTests(unittest.TestCase):
     """#1241: a sanitized reference its own memory error stops is a recorded
     reference stop, and the candidate then runs the scenario in both roles.
@@ -4570,7 +4575,8 @@ class ReferenceStopTests(unittest.TestCase):
         # which proof and status, and the faults of the other games.
         self.stop: str | None = "final"
         self.proof = "asan"
-        self.proof_status: int | str = 1
+        # None gives each stop's own exit.
+        self.proof_status: int | str | None = None
         self.candidate_fault: str | None = None
         self.second_fault: str | None = None
         self.preparation = False
@@ -4584,6 +4590,8 @@ class ReferenceStopTests(unittest.TestCase):
             (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
             (scenario_runner, "compare_saves", lambda *args: []),
             (game_module.subprocess, "run", self.game),
+            (game_module, "prepare_run_dir", self.prepare_run_dir),
+            (game_module, "write_config", self.write_config),
             (game_module, "read_game", self.read),
         ):
             patcher = patch.object(target, name, value)
@@ -4663,6 +4671,8 @@ class ReferenceStopTests(unittest.TestCase):
         if self.proof_status == "timeout":
             # The harness kills the game with its proof already written.
             raise subprocess.TimeoutExpired("openttd", 10)
+        if self.proof_status is None:
+            return sanitizers.REFERENCE_STOPS[self.name].exit
         return int(self.proof_status)
 
     def candidate_game(self, folder: Path) -> int:
@@ -4679,6 +4689,25 @@ class ReferenceStopTests(unittest.TestCase):
             self.report(folder, "report.2", "==2==ERROR: y")
         return int(self.second_fault == "exit" and stage == "final")
 
+    def candidate_setup(self, build: Path, fault: str) -> None:
+        """A first-pass candidate game whose setup fails at `fault`."""
+        if self.candidate_fault == fault and build == self.builds["candidate"]:
+            raise RuntimeError(f"candidate {fault} failed")
+
+    def prepare_run_dir(
+        self, scenario: simulate.Scenario, build: Path, run_dir: Path
+    ) -> None:
+        if "reference-stops" not in run_dir.parts:
+            self.candidate_setup(build, "folder")
+        PREPARE_RUN_DIR(scenario, build, run_dir)
+
+    def write_config(
+        self, scenario: simulate.Scenario, build: Path, run_dir: Path
+    ) -> None:
+        if "reference-stops" not in run_dir.parts:
+            self.candidate_setup(build, "config")
+        WRITE_CONFIG(scenario, build, run_dir)
+
     def read(self, executed: simulate.Executed) -> simulate.Run:
         folder = executed["dir"]
         desync = self.second_fault == "desync" and "reference-stops" in folder.parts
@@ -4691,6 +4720,7 @@ class ReferenceStopTests(unittest.TestCase):
         )
 
     def run_stop(self, name: str = "landscape-commands-control") -> simulate.Result:
+        self.name = name
         scenario = {
             "name": name,
             "kind": "play",
@@ -4746,13 +4776,15 @@ class ReferenceStopTests(unittest.TestCase):
         self.reference_fails_final = True
         self.failed("not proven", "reference exited with 1")
         self.stop, self.preparation, self.reference_fails_final = "final", False, False
-        self.proof_status, self.proof = 1, "none"
+        self.proof_status, self.proof = None, "none"
         self.failed("not proven", "reference exited with 1")
         self.proof = "asan"
-        # A timeout is the harness's kill, not the recorded stop.
+        # The harness's timeout and an outside kill are not the recorded stop.
         self.proof_status = "timeout"
         self.failed("not proven", "reference exited with timeout")
-        self.proof_status = 1
+        self.proof_status = -9
+        self.failed("not proven", "reference exited with -9")
+        self.proof_status = None
         for fault, shown in (
             ("exit", "candidate game snapshots/candidate exited with 1"),
             ("report", "candidate game snapshots/candidate left report.1"),
@@ -4760,6 +4792,11 @@ class ReferenceStopTests(unittest.TestCase):
                 "launch",
                 "candidate game snapshots/candidate did not complete its launch",
             ),
+            (
+                "config",
+                "candidate game snapshots/candidate did not complete its launch",
+            ),
+            ("folder", "no candidate game ran beside snapshots/reference"),
         ):
             with self.subTest(fault=fault):
                 self.candidate_fault = fault

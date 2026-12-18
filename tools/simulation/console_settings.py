@@ -61,9 +61,10 @@ def console_tokens(line: str) -> list[str]:
 
 def setting_line(line: str) -> tuple[str, str] | None:
     """The name and value a console line sets with `setting`, or None: the
-    command changes a setting only with exactly those two arguments."""
+    command changes a setting only with exactly those two arguments, and
+    `IConsole::CmdGet` finds a command with its underscores removed."""
     tokens = console_tokens(line)
-    if len(tokens) == 3 and tokens[0] == "setting":
+    if len(tokens) == 3 and tokens[0].replace("_", "") == "setting":
         return tokens[1], tokens[2]
     return None
 

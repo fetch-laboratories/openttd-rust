@@ -137,6 +137,8 @@ class ReferenceStop:
     function: str = ""
     # A line of the game's stdout.log, whole, with the path before `src/` left out.
     line: str = ""
+    # The exit status the stop gives the game, and no other.
+    exit: int = 1
 
     def proven(self, folder: Path) -> bool:
         if self.kind:
@@ -174,12 +176,17 @@ TREE_GROUP = ReferenceStop(
     reason="a range for over an area returned by reference from an ended temporary",
     kind="stack-use-after-scope",
     function="PlaceTreeGroupAroundTile",
+    # ASan's own exit after a report: `exitcode` defaults to 1, unset here.
+    exit=1,
 )
 TOWN_DATA = ReferenceStop(
     site="LoadTownData (src/genworld.cpp)",
     reason="reads an uninitialized town ID when a spiral lies outside the map",
     line="Reason: Assertion failed at line 164 of src/core/pool_type.hpp:"
     " index < this->first_unused",
+    # `FatalErrorI` aborts; the crash handler writes its log, then `_exit(2)`
+    # (`HandleCrash` in src/os/unix/crashlog_unix.cpp).
+    exit=2,
 )
 # The original's own stops, by scenario; each sanitized run proves them again.
 REFERENCE_STOPS = {

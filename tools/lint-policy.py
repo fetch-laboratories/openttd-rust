@@ -404,9 +404,19 @@ def code_tokens(node: Node) -> list[str]:
     return tokens
 
 
-# A lint attribute's call, as `rust_attributes` finds it, at the top of an
-# attribute or inside `cfg_attr`.
-LINT_CALL = re.compile(r"\b(allow|expect)\s*\(([^)]*)\)")
+def attribute_tokens(node: Node) -> list[str]:
+    """An attribute's leaf tokens, each literal spelled in full, without
+    comments; its token trees are read through, unlike a macro's input."""
+    tokens, stack = [], [node]
+    while stack:
+        current = stack.pop()
+        if current.type in COMMENTS:
+            continue
+        if current.type.endswith("_literal") or current.child_count == 0:
+            tokens.append(current.text.decode())
+        else:
+            stack.extend(reversed(current.children))
+    return tokens
 
 
 def lint_list(node: Node) -> list[str] | None:
@@ -415,24 +425,39 @@ def lint_list(node: Node) -> list[str] | None:
 
     The keyword and the `reason` are wording, as a comment is: converting an
     accepted item's `allow` to an `expect` with a reason leaves its code. The
-    rest of the attribute, such as a `cfg_attr` condition, stays as written.
+    rest of the attribute, such as a `cfg_attr` condition or a sibling's
+    literal, keeps every token and byte.
     """
     if node.type != "attribute":
         return None
-    source = node.text.decode()
-    text = without_comments(source, "x.rs")
-    calls = list(LINT_CALL.finditer(without_comments(source, "x.rs", strings=True)))
-    if not calls:
-        return None
-    tokens: list[str] = []
-    last = 0
-    for call in calls:
-        tokens += text[last : call.start()].split()
-        rules = re.sub(r",?\s*reason\s*=.*", "", call[2], flags=re.S)
-        names = [re.sub(r"\s+", "", rule) for rule in rules.split(",") if rule.strip()]
-        tokens += ["lints(", *names, ")"]
-        last = call.end()
-    return tokens + text[last:].split()
+    tokens = attribute_tokens(node)
+    folded: list[str] = []
+    found = False
+    index = 0
+    while index < len(tokens):
+        if tokens[index] not in ("allow", "expect") or tokens[
+            index + 1 : index + 2
+        ] != ["("]:
+            folded.append(tokens[index])
+            index += 1
+            continue
+        end, depth = index + 1, 0
+        while end < len(tokens):
+            depth += {"(": 1, ")": -1}.get(tokens[end], 0)
+            if depth == 0:
+                break
+            end += 1
+        rules: list[list[str]] = [[]]
+        for token in tokens[index + 2 : end]:
+            if token == ",":
+                rules.append([])
+            else:
+                rules[-1].append(token)
+        names = ["".join(rule) for rule in rules if rule and rule[0] != "reason"]
+        folded += ["lints(", *names, ")"]
+        found = True
+        index = end + 1
+    return folded if found else None
 
 
 def same_code(path: str, old: str, new: str, scope: str) -> bool:
