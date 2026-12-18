@@ -314,12 +314,28 @@ mod tests {
         // storage, emptied.
         std::thread::spawn(move || {
             let mut next = NodeList::<TestNode>::retained();
-            assert_eq!(next.capacities(), retained);
+            // `fill` removes one key from the open map. A removal leaves a
+            // tombstone where its slot's group is full, and the map's capacity
+            // counts it until the map is cleared. A group is 8 slots wide on
+            // arm64 and 16 on x86-64, so the emptied open map has the retained
+            // capacity, or one more for that removal.
+            let (item_capacity, open_capacity, closed_capacity, queue_capacity) = next.capacities();
+            assert_eq!(
+                (item_capacity, closed_capacity, queue_capacity),
+                (retained.0, retained.2, retained.3)
+            );
+            assert!(
+                open_capacity == retained.1 || open_capacity == retained.1 + 1,
+                "open map capacity {open_capacity} after {}",
+                retained.1
+            );
             assert_eq!(next.items.as_ptr() as usize, items);
             assert!(
                 next.items.is_empty() && next.open_nodes.is_empty() && next.closed_nodes.is_empty()
             );
             assert_eq!(next.get_best_open_node(), None);
+            // The same keys in the same storage leave the same tombstone, so
+            // the refilled list has exactly the retained capacities.
             fill(&mut next);
             assert_eq!(next.capacities(), retained);
         })
