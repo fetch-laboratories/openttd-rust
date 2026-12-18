@@ -359,7 +359,11 @@ pub(crate) fn get_terrain_type(w: &World<'_>, tile: TileIndex) -> TerrainType {
         return TerrainType::TERRAIN_NORMAL;
     }
 
-    match crate::newgrf_commons::get_terrain_type(w, tile, crate::newgrf_commons::TileContext::TCX_NORMAL) {
+    match crate::newgrf_commons::get_terrain_type(
+        w,
+        tile,
+        crate::newgrf_commons::TileContext::TCX_NORMAL,
+    ) {
         1 => TerrainType::TERRAIN_DESERT,
         2 => TerrainType::TERRAIN_RAINFOREST,
         4 => TerrainType::TERRAIN_SNOW,

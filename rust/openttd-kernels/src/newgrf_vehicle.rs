@@ -1462,7 +1462,7 @@ unsafe fn vehicle_get_variable(
             if v.r#type() != VehicleType::VEH_TRAIN {
                 return (s.vehicle.engine)(v)
                     .badges()
-                    .get_badge_variable_result(shared, grffile, parameter);
+                    .get_badge_variable_result(grffile, parameter);
             }
 
             /* Look up badge index. */
@@ -1491,7 +1491,7 @@ unsafe fn vehicle_get_variable(
                 let grffile = unsafe { ro_grffile(s, ro) };
                 return crate::rail::get_rail_type_info(shared, rt)
                     .badges()
-                    .get_badge_variable_result(shared, grffile, parameter);
+                    .get_badge_variable_result(grffile, parameter);
             }
             if v.r#type() == VehicleType::VEH_ROAD {
                 let rt = World::new(shared)
@@ -1501,7 +1501,7 @@ unsafe fn vehicle_get_variable(
                 let types = crate::type_availability::services(shared);
                 return crate::road::get_road_type_info(types, rt)
                     .badges()
-                    .get_badge_variable_result(shared, grffile, parameter);
+                    .get_badge_variable_result(grffile, parameter);
             }
             return u32::MAX;
         }
@@ -1511,7 +1511,7 @@ unsafe fn vehicle_get_variable(
             let grffile = unsafe { ro_grffile(s, ro) };
             return (s.vehicle.engine)(v)
                 .badges()
-                .get_badge_variable_result(shared, grffile, parameter);
+                .get_badge_variable_result(grffile, parameter);
         }
 
         0xFE | 0xFF => {
@@ -1991,7 +1991,7 @@ pub(crate) unsafe fn get_variable(
                 let grffile = unsafe { ro_grffile(s, ro) };
                 return engine()
                     .badges()
-                    .get_badge_variable_result(shared, grffile, parameter);
+                    .get_badge_variable_result(grffile, parameter);
             }
 
             // Date of last service

@@ -195,9 +195,9 @@ static void GrfBindings(const char *phase)
 		const RoadTypeInfo *road = GetRoadTypeInfo(feature == 18 ? file->roadtype_map[0] : file->tramtype_map[0]);
 		leaf(feature, road->grffile[0], road->group[0]);
 	}
-	const auto &badge = GetBadge(FixtureBadgeMap(*file, 0).value())->grf_prop;
-	Require(badge.grfid == file->grfid && BindingResult(badge.GetSpriteGroup(GSF_TRAINS)) == 146 && BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)) == 145, "binding-badge");
-	fmt::print(stderr, "LOADING binding {} badge {} {}\n", phase, BindingResult(badge.GetSpriteGroup(GSF_TRAINS)), BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)));
+	const Badge &badge = *GetBadge(FixtureBadgeMap(*file, 0).value());
+	Require(badge.grf_prop.grfid == file->grfid && BindingResult(FixtureBadgeSpriteGroup(badge, GSF_TRAINS)) == 146 && BindingResult(FixtureBadgeSpriteGroup(badge, GSF_DEFAULT)) == 145, "binding-badge");
+	fmt::print(stderr, "LOADING binding {} badge {} {}\n", phase, BindingResult(FixtureBadgeSpriteGroup(badge, GSF_TRAINS)), BindingResult(FixtureBadgeSpriteGroup(badge, GSF_DEFAULT)));
 	auto generic = GetAiPurchaseCallbackResult(GSF_ROADVEHICLES, passengers, 0, IT_AI_UNKNOWN, IT_AI_TOWN, 1, AICE_ROAD_CHECK_ENGINE, 1, 1);
 	Require(generic.first != nullptr && generic.first->grfid == ID("BH52") && generic.second == 152, "binding-generic-order");
 	fmt::print(stderr, "LOADING binding {} generic {:08X} {}\n", phase, generic.first->grfid, generic.second);
@@ -511,7 +511,7 @@ static void Action0Records(const char *phase)
 		fmt::print(stderr, "LOADING act0 {} object {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, local, ObjectClass::Get(spec->class_index)->global_id, ObjectClass::Get(spec->class_index)->name, spec->name, spec->climate.base(), spec->size, spec->build_cost_multiplier, spec->clear_cost_multiplier, spec->introduction_date, spec->end_of_life_date, spec->flags.base(), spec->animation.frames, to_underlying(spec->animation.status), spec->animation.speed, spec->animation.triggers.base(), spec->callback_mask.base(), spec->height, spec->views, spec->generate_amount, BadgeIDs(spec->badges), FixtureHas2CC());
 	}
 	for (const char *label : {"t/a", "t/b", "t/c", "t/d", "t/e"}) {
-		const Badge *badge = GetBadgeByLabel(label);
+		const Badge *badge = FixtureGetBadgeByLabel(label);
 		fmt::print(stderr, "LOADING act0 {} badge {} {} {} {}\n", phase, label, badge == nullptr ? -1 : static_cast<int>(badge->index.base()), badge == nullptr ? 0 : badge->flags.base(), badge == nullptr ? 0 : badge->features.base());
 	}
 	/* A file that defines no object leaves its multiplier of an object price to every file. */

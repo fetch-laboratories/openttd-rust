@@ -146,6 +146,14 @@ impl NativeVec<u32> {
         }
     }
 }
+impl NativeVec<crate::newgrf_badge_type::BadgeID> {
+    pub(crate) fn badge_view(&self) -> crate::newgrf_specs::BadgeSpan {
+        crate::newgrf_specs::BadgeSpan {
+            data: self.items.cast(),
+            len: self.count,
+        }
+    }
+}
 impl<T: std::fmt::Debug> std::fmt::Debug for NativeVec<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list().entries(self.as_slice()).finish()
@@ -540,7 +548,8 @@ pub extern "C" fn openttd_rust_industry_specs() -> *mut IndustrySpec {
 pub extern "C" fn openttd_rust_industry_tile_specs() -> *mut IndustryTileSpec {
     get_industry_tile_spec(IndustryGfx::from_base(0))
 }
-/// `AddBadgeToSpecs` over the file's industry or industry-tile specs; whether any exists.
+/// [`add_badge_to_specs`], for the industry definitions console, which reads whether a file
+/// still stages specs (#635).
 ///
 /// # Safety
 /// Serialized by the game-state mutex.
@@ -556,7 +565,7 @@ pub unsafe extern "C" fn openttd_rust_industry_file_badge_abi(
 ///
 /// # Safety
 /// Serialized by the game-state mutex.
-unsafe fn add_badge_to_specs(file: *const GRFFile, tiles: bool, badge: BadgeID) -> bool {
+pub(crate) unsafe fn add_badge_to_specs(file: *const GRFFile, tiles: bool, badge: BadgeID) -> bool {
     let Some(specs) = (unsafe { (*FILES.get()).get_mut(&(file as usize)) }) else {
         return false;
     };

@@ -673,7 +673,11 @@ pub(crate) unsafe fn house_get_variable(
             )
         }
         // Terrain type.
-        0x43 => crate::newgrf_commons::get_terrain_type(world(), tile, crate::newgrf_commons::TileContext::TCX_NORMAL),
+        0x43 => crate::newgrf_commons::get_terrain_type(
+            world(),
+            tile,
+            crate::newgrf_commons::TileContext::TCX_NORMAL,
+        ),
         // Number of this type of building on the map.
         0x44 => unsafe {
             get_num_houses(

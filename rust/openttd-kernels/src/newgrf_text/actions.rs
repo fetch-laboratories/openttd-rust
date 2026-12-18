@@ -276,14 +276,18 @@ pub(crate) fn feature_new_name(
                             id
                         ),
                         Some(found) => {
-                            let badge = crate::newgrf_badge::get_badge(s.shared(), found);
-                            badge.set_name(add(
-                                feature_overlay | u32::from(id),
-                                true,
-                                false,
+                            let badge = crate::newgrf_badge::get_badge(found);
+                            crate::raw_field::write_field!(
+                                badge,
                                 name,
-                                STR_UNDEFINED,
-                            ));
+                                add(
+                                    feature_overlay | u32::from(id),
+                                    true,
+                                    false,
+                                    name,
+                                    STR_UNDEFINED,
+                                )
+                            );
                         }
                     }
                 }

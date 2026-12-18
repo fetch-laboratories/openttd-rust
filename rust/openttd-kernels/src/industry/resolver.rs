@@ -456,11 +456,7 @@ pub(crate) fn industries_get_variable(
         match variable {
             0x7A => {
                 let badges = unsafe { (*get_industry_spec(c.r#type())).badges.badge_view() };
-                return badges.get_badge_variable_result(
-                    s.shared(),
-                    s.resolver_grffile(ro),
-                    parameter,
-                );
+                return badges.get_badge_variable_result(s.resolver_grffile(ro), parameter);
             }
             0x80 => return c.tile().base(),
             0x81 => return gb(c.tile().base(), 8, 8),
@@ -471,7 +467,13 @@ pub(crate) fn industries_get_variable(
             // Number of the layout
             0x86 => return u32::from(unsafe { (*i).metadata.selected_layout }),
             // Ground type
-            0x87 => return crate::newgrf_commons::get_terrain_type(&crate::map_func::World::new(s.shared()), c.tile(), crate::newgrf_commons::TileContext::TCX_NORMAL),
+            0x87 => {
+                return crate::newgrf_commons::get_terrain_type(
+                    &crate::map_func::World::new(s.shared()),
+                    c.tile(),
+                    crate::newgrf_commons::TileContext::TCX_NORMAL,
+                );
+            }
             // Town zone
             0x88 => {
                 return u32::from(
@@ -715,7 +717,7 @@ pub(crate) fn industries_get_variable(
         }
         0x7A => {
             let badges = unsafe { (*get_industry_spec(c.r#type())).badges.badge_view() };
-            badges.get_badge_variable_result(s.shared(), s.resolver_grffile(ro), parameter)
+            badges.get_badge_variable_result(s.resolver_grffile(ro), parameter)
         }
         // Get a variable from the persistent storage
         0x7C => {
@@ -845,7 +847,11 @@ pub(crate) fn industry_tile_get_variable(
             }
         }
         // Terrain type
-        0x41 => crate::newgrf_commons::get_terrain_type(&crate::map_func::World::new(s.shared()), c.tile(), crate::newgrf_commons::TileContext::TCX_NORMAL),
+        0x41 => crate::newgrf_commons::get_terrain_type(
+            &crate::map_func::World::new(s.shared()),
+            c.tile(),
+            crate::newgrf_commons::TileContext::TCX_NORMAL,
+        ),
         // Current town zone of the tile in the nearest town
         0x42 => {
             let town = crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX);
@@ -912,7 +918,7 @@ pub(crate) fn industry_tile_get_variable(
         0x7A => {
             let gfx = crate::industry_map::get_industry_gfx(s.shared(), c.tile());
             let badges = unsafe { (*get_industry_tile_spec(gfx)).badges.badge_view() };
-            badges.get_badge_variable_result(s.shared(), s.resolver_grffile(ro), parameter)
+            badges.get_badge_variable_result(s.resolver_grffile(ro), parameter)
         }
         _ => unhandled_variable(
             variable,
@@ -1912,7 +1918,11 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
             RegisterSpan::EMPTY,
         );
         if res != CALLBACK_FAILED {
-            return !crate::newgrf_commons::convert_boolean_callback(grffile, CallbackID::CBID_INDUSTRY_REFUSE_CARGO, res);
+            return !crate::newgrf_commons::convert_boolean_callback(
+                grffile,
+                CallbackID::CBID_INDUSTRY_REFUSE_CARGO,
+                res,
+            );
         }
     }
     false

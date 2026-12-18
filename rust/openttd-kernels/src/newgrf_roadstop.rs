@@ -400,7 +400,11 @@ pub(crate) unsafe fn get_variable(
                 0
             } else {
                 u32::from(world.tile_slope(this_tile).to_underlying()) << 8
-                    | crate::newgrf_commons::get_terrain_type(&world, this_tile, crate::newgrf_commons::TileContext::TCX_NORMAL)
+                    | crate::newgrf_commons::get_terrain_type(
+                        &world,
+                        this_tile,
+                        crate::newgrf_commons::TileContext::TCX_NORMAL,
+                    )
             };
         }
 
@@ -524,7 +528,11 @@ pub(crate) unsafe fn get_variable(
                     crate::direction_type::Axis::INVALID_AXIS,
                 );
             }
-            return crate::newgrf_commons::get_nearby_tile_information(&world, tile, grffile().grf_version() >= 8);
+            return crate::newgrf_commons::get_nearby_tile_information(
+                &world,
+                tile,
+                grffile().grf_version() >= 8,
+            );
         }
 
         /* Road stop info of nearby tiles */
@@ -640,11 +648,8 @@ pub(crate) unsafe fn get_variable(
         }
 
         0x7A => {
-            return (shared.specs().road_stop().badges)(roadstopspec).get_badge_variable_result(
-                shared,
-                grffile(),
-                parameter,
-            );
+            return (shared.specs().road_stop().badges)(roadstopspec)
+                .get_badge_variable_result(grffile(), parameter);
         }
 
         // facilities

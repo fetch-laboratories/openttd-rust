@@ -911,7 +911,9 @@ pub(crate) fn get_foundation_industry(
             if callback_res != CALLBACK_FAILED
                 && !crate::newgrf_commons::convert_boolean_callback(
                     // SAFETY: As above; the original dereferences the file untested.
-                    unsafe { crate::newgrf::GRFFileRef::of(shared, (*indts).grf_prop.grffile.cast()) },
+                    unsafe {
+                        crate::newgrf::GRFFileRef::of(shared, (*indts).grf_prop.grffile.cast())
+                    },
                     CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
                     callback_res,
                 )
@@ -962,7 +964,9 @@ pub(crate) unsafe fn terraform_tile_industry(
                     || !crate::newgrf_commons::convert_boolean_callback(
                         // SAFETY: The spec's file is live, and the original dereferences it
                         // untested.
-                        unsafe { crate::newgrf::GRFFileRef::of(shared, (*itspec).grf_prop.grffile.cast()) },
+                        unsafe {
+                            crate::newgrf::GRFFileRef::of(shared, (*itspec).grf_prop.grffile.cast())
+                        },
                         CallbackID::CBID_INDTILE_AUTOSLOPE,
                         res,
                     )

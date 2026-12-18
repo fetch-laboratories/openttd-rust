@@ -31,11 +31,26 @@ impl BadgeSpan {
     /// `GetBadgeVariableResult(grffile, badges, parameter)`.
     pub(crate) fn get_badge_variable_result(
         self,
-        shared: &crate::services::Services,
         grffile: crate::newgrf::GRFFileRef<'_>,
         parameter: u32,
     ) -> u32 {
-        (shared.get_badge_variable_result)(grffile.as_ptr().cast(), self.data, self.len, parameter)
+        crate::newgrf_badge::get_badge_variable_result(grffile, self.ids(), parameter)
+    }
+
+    /// The badge IDs the span borrows, live for one synchronous call that does not write the
+    /// native vector.
+    #[allow(unsafe_code, reason = "the live native badge vector the span borrows")]
+    pub(crate) fn ids<'a>(self) -> &'a [crate::newgrf_badge_type::BadgeID] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: The span borrows `len` live badge IDs for this synchronous call.
+        unsafe {
+            std::slice::from_raw_parts(
+                self.data.cast::<crate::newgrf_badge_type::BadgeID>(),
+                self.len,
+            )
+        }
     }
 
     /// `std::ranges::find(badges, index) != std::end(badges)`: whether the span holds `index`.

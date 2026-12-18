@@ -2,13 +2,15 @@
 //! `NewGRF` Action 0x00 handler for badges (`newgrf/newgrf_act0_badges.cpp`).
 //!
 //! The body runs under the loader's contract (`newgrf_loading.rs`'s module comment). A badge
-//! `GetBadge` returns is not kept across `GetOrCreateBadge`, which may grow the badges.
+//! `GetBadge` returns is not kept across `GetOrCreateBadge`, which may grow the badges, and is
+//! written by a field-sized store.
 use crate::debug::grf_msg;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_badge::{get_badge, get_or_create_badge};
 use crate::newgrf_badge_type::BadgeFlags;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
+use crate::raw_field::{read_field, write_field};
 
 /// `BadgeChangeInfo`: define properties for badges.
 ///
@@ -18,6 +20,10 @@ use crate::newgrf_internal::ChangeInfoResult;
     reason = "the badge map's uint16_t key, which every tag below last < UINT16_MAX fits, and \
               static_cast<BadgeFlags>(buf.ReadDWord()), the uint8_t set from the uint32_t"
 )]
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses of the live badge (the module's contract)"
+)]
 pub(crate) fn badge_change_info(
     grffile: GRFFileRef<'_>,
     first: u32,
@@ -26,7 +32,6 @@ pub(crate) fn badge_change_info(
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
-    let shared = grffile.shared();
 
     if last >= u32::from(u16::MAX) {
         grf_msg!(
@@ -50,27 +55,24 @@ pub(crate) fn badge_change_info(
         }
 
         let badge = if prop == 0x08 {
-            None
+            std::ptr::null_mut()
         } else {
-            it.map(|index| get_badge(shared, index))
+            it.map_or(std::ptr::null_mut(), get_badge)
         };
 
         match prop {
             // Label
             0x08 => {
                 let label = buf.read_string_bytes();
-                let index = get_or_create_badge(shared, label);
+                let index = read_field!(get_or_create_badge(label), index);
                 grffile.set_badge_map(id as u16, index);
             }
 
             // Flags
             0x09 => {
-                let flags = buf.read_dword()?;
-                // Always a badge: an undefined tag returned above.
-                if let Some(badge) = badge {
-                    // `static_cast<BadgeFlags>`, which truncates to the set's byte.
-                    badge.set_flags(BadgeFlags::from_base(flags as u8));
-                }
+                // Always a badge: an undefined tag returned above. `static_cast<BadgeFlags>`,
+                // which truncates to the set's byte.
+                write_field!(badge, flags, BadgeFlags::from_base(buf.read_dword()? as u8));
             }
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,

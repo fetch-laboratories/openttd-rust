@@ -4,11 +4,14 @@
  * default member values; the candidate's is a Rust record (newgrf.rs) with none, whose
  * vectors Rust frees. FixtureGRFFile starts zeroed and frees its specs and vectors in the
  * candidate, FixtureAssign copies a list into a member by its elements, and FixtureGetParam
- * is GRFFile::GetParam's bounds-checked read.
+ * is GRFFile::GetParam's bounds-checked read. The badges are a Rust record and vector in the
+ * candidate (newgrf_badge.rs): FixtureGetOrCreateBadge, FixtureGetBadgeByLabel and
+ * FixtureBadgeSpriteGroup stand for the original functions the candidate no longer declares.
  */
 #ifndef GRF_FILE_FIXTURE_HPP
 #define GRF_FILE_FIXTURE_HPP
 #include "newgrf.h"
+#include "newgrf_badge.h"
 #include <algorithm>
 #include <optional>
 #ifdef WITH_RUST
@@ -34,6 +37,19 @@ inline void FixtureAssign(RustVector<T> &member, const R &values)
 }
 template <typename T>
 inline void FixtureAssign(RustVector<T> &member, std::initializer_list<T> values) { FixtureAssign(member, std::vector<T>(values)); }
+extern "C" uint32_t openttd_rust_badge_get_or_create(const uint8_t *, size_t);
+/** GetOrCreateBadge(label).index: the index of the badge with `label`, created if absent. */
+inline BadgeID FixtureGetOrCreateBadge(std::string_view label) { return BadgeID{openttd_rust_badge_get_or_create(reinterpret_cast<const uint8_t *>(label.data()), label.size())}; }
+/** GetBadgeByLabel: the badge with `label`, or nullptr. */
+inline const Badge *FixtureGetBadgeByLabel(std::string_view label)
+{
+	for (const Badge &badge : GetBadges()) {
+		if (RustBytesView(badge.label) == label) return &badge;
+	}
+	return nullptr;
+}
+/** `badge.grf_prop.GetSpriteGroup(feature)`. */
+inline const SpriteGroup *FixtureBadgeSpriteGroup(const Badge &badge, GrfSpecFeature feature) { return GetSpriteGroup(badge.grf_prop, feature); }
 /** GetFileByGRFID: the loaded file with `grfid`, or nullptr. */
 inline GRFFile *GetFileByGRFID(uint32_t grfid)
 {
@@ -44,6 +60,9 @@ inline GRFFile *GetFileByGRFID(uint32_t grfid)
 }
 #else
 using FixtureGRFFile = GRFFile;
+inline BadgeID FixtureGetOrCreateBadge(std::string_view label) { return GetOrCreateBadge(label).index; }
+inline const Badge *FixtureGetBadgeByLabel(std::string_view label) { return GetBadgeByLabel(label); }
+inline const SpriteGroup *FixtureBadgeSpriteGroup(const Badge &badge, GrfSpecFeature feature) { return badge.grf_prop.GetSpriteGroup(feature); }
 template <typename V, typename R>
 inline void FixtureAssign(V &member, const R &values) { member.assign(std::begin(values), std::end(values)); }
 template <typename V, typename T>

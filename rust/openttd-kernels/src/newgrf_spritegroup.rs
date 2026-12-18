@@ -429,7 +429,7 @@ impl ScopeClass {
     pub const TOWN: Self = Self(6);
     /// `AirportScopeResolver`.
     pub const AIRPORT: Self = Self(7);
-    /// A C++ class with no Rust body: canals, rail and road types, badges and fixtures.
+    /// A C++ class with no Rust body: canals, rail and road types and fixtures.
     pub const UNPORTED: Self = Self(8);
     /// `RoadStopScopeResolver`.
     pub const ROAD_STOP: Self = Self(9);
@@ -439,6 +439,8 @@ impl ScopeClass {
     pub const AIRPORT_TILE: Self = Self(11);
     /// `GenericScopeResolver`.
     pub const GENERIC: Self = Self(12);
+    /// `BadgeScopeResolver`.
+    pub const BADGE: Self = Self(13);
 }
 
 /// The class of a [`ResolverObject`]: which original subclass of `ResolverObject` it is.
@@ -457,7 +459,7 @@ impl ResolverClass {
     pub const INDUSTRIES: Self = Self(3);
     /// `IndustryTileResolverObject`.
     pub const INDUSTRY_TILE: Self = Self(4);
-    /// A C++ class with no Rust body: canals, rail and road types, badges and fixtures.
+    /// A C++ class with no Rust body: canals, rail and road types and fixtures.
     pub const UNPORTED: Self = Self(5);
     /// `RoadStopResolverObject`.
     pub const ROAD_STOP: Self = Self(6);
@@ -475,6 +477,8 @@ impl ResolverClass {
     pub const OBJECT: Self = Self(12);
     /// `CargoResolverObject`.
     pub const CARGO: Self = Self(13);
+    /// `BadgeResolverObject`.
+    pub const BADGE: Self = Self(14);
 }
 
 /// The Rust state of a scope, by its class.
@@ -503,6 +507,8 @@ pub union ScopeData {
     pub roadstop: *mut crate::newgrf_roadstop::RoadStopScopeResolver,
     /// `GenericScopeResolver`.
     pub generic: *const crate::newgrf_generic::GenericScopeResolver,
+    /// `BadgeScopeResolver`.
+    pub badge: *const crate::newgrf_badge::BadgeScopeResolver,
 }
 
 crate::abi::shared_records! {
@@ -777,6 +783,9 @@ impl ScopeResolver {
                     variable,
                     &mut *available,
                 ),
+                ScopeClass::BADGE => {
+                    crate::newgrf_badge::get_variable(self.data.badge, variable, available)
+                }
                 ScopeClass::UNPORTED => (s.variable)(self.native, variable, parameter, available),
                 // Default implementation has no available variables.
                 _ => scope_default_variable(variable, available),
@@ -1151,6 +1160,13 @@ impl ResolverObject {
                         (*scopes).default_scope,
                     );
                 }
+                ResolverClass::BADGE => {
+                    return crate::newgrf_badge::get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        (*scopes).default_scope,
+                    );
+                }
                 ResolverClass::UNPORTED => (s.scope)(native, scope.0, relative).cast(),
                 _ => return (*scopes).default_scope,
             };
@@ -1380,6 +1396,7 @@ impl ResolverObject {
                 ResolverClass::STATION => GrfSpecFeature::GSF_STATIONS,
                 ResolverClass::AIRPORT => GrfSpecFeature::GSF_AIRPORTS,
                 ResolverClass::AIRPORT_TILE => GrfSpecFeature::GSF_AIRPORTTILES,
+                ResolverClass::BADGE => GrfSpecFeature::GSF_BADGES,
                 _ => GrfSpecFeature::GSF_INVALID,
             }
         }
@@ -1423,6 +1440,9 @@ impl ResolverObject {
                 ResolverClass::AIRPORT_TILE => crate::newgrf_airport::airport_tile_get_debug_id(
                     (*scopes).self_scope.data.airport_tile,
                 ),
+                ResolverClass::BADGE => {
+                    crate::newgrf_badge::get_debug_id((*scopes).self_scope.data.badge)
+                }
                 _ => 0,
             }
         }
@@ -2259,6 +2279,8 @@ pub struct Services {
     num_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
     /// `&IndustryProductionSpriteGroup::num_output`.
     num_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+    /// `ResultSpriteGroup::num_sprites`.
+    num_sprites: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The object table.
     object: *const crate::objects::ObjectServices,
     /// `RandomizedSpriteGroup::var_scope`.
@@ -2286,6 +2308,8 @@ pub struct Services {
     scope_binding: unsafe extern "C" fn(*mut NativeScopeResolver, *mut ScopeResolver),
     /// `DeterministicSpriteGroup::size`.
     size: unsafe extern "C" fn(*const SpriteGroup) -> u8,
+    /// `ResultSpriteGroup::sprite`.
+    sprite: unsafe extern "C" fn(*const SpriteGroup) -> u32,
     /// The persistent storage table.
     storage: *const crate::newgrf_storage::Services,
     /// The virtual `ScopeResolver::StorePSA` of an unported class.
@@ -2300,6 +2324,23 @@ pub struct Services {
     vehicle: *const crate::newgrf_vehicle::Services,
     /// `&IndustryProductionSpriteGroup::version`.
     version: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+}
+
+/// `ResultSpriteGroup::num_sprites` of the result group `group`, through the group-member
+/// leaf of the record C++ still stores; it retires with the sprite-group records (#1192's
+/// sixth PR).
+#[allow(unsafe_code, reason = "a leaf over the live native group")]
+pub(crate) fn result_num_sprites(s: &Services, group: *const SpriteGroup) -> u8 {
+    // SAFETY: The module's contract: a resolved result group is live.
+    unsafe { (s.num_sprites)(group) }
+}
+
+/// `ResultSpriteGroup::sprite` of the result group `group`, through the group-member leaf of
+/// the record C++ still stores; it retires with the sprite-group records (#1192's sixth PR).
+#[allow(unsafe_code, reason = "a leaf over the live native group")]
+pub(crate) fn result_sprite(s: &Services, group: *const SpriteGroup) -> u32 {
+    // SAFETY: The module's contract: a resolved result group is live.
+    unsafe { (s.sprite)(group) }
 }
 
 /// An `IndustryProductionSpriteGroup`, whose members are read in place through the
@@ -2625,6 +2666,7 @@ crate::abi::layouts! {
         native,
         num_input,
         num_output,
+        num_sprites,
         object,
         randomized_var_scope,
         random_bits,
@@ -2637,6 +2679,7 @@ crate::abi::layouts! {
         scope,
         scope_binding,
         size,
+        sprite,
         storage,
         store_psa,
         subtract_input,
@@ -2694,6 +2737,7 @@ pub(crate) const TEST_TABLE: Services = {
         native: unreachable2,
         num_input: unreachable1,
         num_output: unreachable1,
+        num_sprites: unreachable1,
         object: ptr::null(),
         randomized_var_scope: unreachable1,
         random_bits: unreachable1,
@@ -2706,6 +2750,7 @@ pub(crate) const TEST_TABLE: Services = {
         scope: unreachable3,
         scope_binding: unreachable2,
         size: unreachable1,
+        sprite: unreachable1,
         storage: ptr::null(),
         store_psa: unreachable3,
         subtract_input: unreachable1,

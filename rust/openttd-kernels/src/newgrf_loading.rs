@@ -28,7 +28,7 @@ use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
 use crate::newgrf::{
-    GRFFile, GRFFileRef, GrfLoadingStage, GrfMiscBit, GrfMiscBits, GrfSpecFeature,
+    GRFFile, GRFFileRef, GrfLoadingStage, GrfMiscBit, GrfMiscBits, GrfSpecFeature, GrfSpecFeatures,
     ShoreReplacement, TramReplacement,
 };
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
@@ -110,8 +110,8 @@ crate::abi::layouts! {
         calc_grf_md5sum, close_temporary, exists, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
-        bind_objects_to_classes, clean_spritegroups, finalise_badges, industry_legend,
-        initialize_sounds, linkstats_legend, reset_badges, reset_bridges, reset_currencies,
+        add_badge_classes_to_configuration, bind_objects_to_classes, clean_spritegroups,
+        industry_legend, initialize_sounds, linkstats_legend, reset_bridges, reset_currencies,
         reset_faces, reset_objects, set_object_entity_spec, sort_industries
     };
 }
@@ -432,20 +432,19 @@ pub struct Services {
     /// Store `TimerGameTick::counter`.
     set_tick_counter: extern "C" fn(u64),
 
+    /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
+    /// badge windows, which retires with them (#3, phase 5).
+    add_badge_classes_to_configuration: extern "C" fn(),
     /// `ObjectSpec::BindToClasses()` (`newgrf_object.cpp`), over `_object_specs`.
     bind_objects_to_classes: extern "C" fn(),
     /// `_spritegroup_pool.CleanPool()`.
     clean_spritegroups: extern "C" fn(),
-    /// `FinaliseBadges` (`newgrf.cpp`).
-    finalise_badges: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
     /// `InitializeSoundPool` (`newgrf_sound.cpp`).
     initialize_sounds: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
     linkstats_legend: extern "C" fn(),
-    /// `ResetBadges` (`newgrf_badge.cpp`).
-    reset_badges: extern "C" fn(),
     /// `ResetBridges` (`tunnelbridge_cmd.cpp`).
     reset_bridges: extern "C" fn(),
     /// `ResetCurrencies` (`currency.cpp`).
@@ -818,7 +817,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
         crate::newgrf_townname::clean_up_grf_town_names();
     }
 
-    (s.reset_badges)();
+    crate::newgrf_badge::reset_badges();
 
     // Copy/reset original engine info data
     crate::engine_loading::setup_engines(engine);
@@ -2897,6 +2896,137 @@ fn activate_old_tram_depot(s: &Services) {
     }
 }
 
+/// `AddBadgeToSpecs`: add the badge `badge`, of global ID `index`, to each spec of
+/// `count` slots that `get` returns, through the spec type's native badge list `badge_list`,
+/// and mark the badge as used by `feature` for each spec it is added to.
+fn add_badge_to_specs<S>(
+    shared: &crate::services::Services,
+    count: usize,
+    get: impl Fn(usize) -> *mut S,
+    badge_list: extern "C" fn(*mut S) -> *mut crate::newgrf_specs::BadgeList,
+    feature: GrfSpecFeature,
+    badge: *mut crate::newgrf_badge::Badge,
+    index: crate::newgrf_badge_type::BadgeID,
+) {
+    for id in 0..count {
+        let spec = get(id);
+        if spec.is_null() {
+            continue;
+        }
+        (shared.badge_list_push_back)(badge_list(spec), index.base());
+        add_badge_features(badge, GrfSpecFeatures::from_elements(&[feature]));
+    }
+}
+
+/// `badge.features.Set(features)` of the live badge `badge`, one field-sized load and store.
+#[expect(unsafe_code, reason = "field-sized accesses of the live badge")]
+fn add_badge_features(badge: *mut crate::newgrf_badge::Badge, features: GrfSpecFeatures) {
+    let mut current = crate::raw_field::read_field!(badge, features);
+    current.set_all(features);
+    crate::raw_field::write_field!(badge, features, current);
+}
+
+/// `FinaliseBadges`: finish up applying badges to things.
+///
+/// Each file's badge is looked up once and kept as a raw pointer through the file's work: no
+/// push creates a badge, so the badge vector does not move, and every write is a field-sized
+/// store through the pointer.
+#[expect(
+    unsafe_code,
+    reason = "a handle over each live file (the module's contract)"
+)]
+fn finalise_badges(s: &Services) {
+    use crate::newgrf_badge::{apply_badge_features_to_class_badges, get_badge_by_label};
+    let shared = s.shared();
+    let specs = shared.specs();
+    for index in 0..crate::newgrf::grf_files_size() {
+        let file = crate::newgrf::grf_file_at(index);
+        // SAFETY: The module's contract: the file is live, and only the handle reaches it.
+        let grffile = unsafe { GRFFileRef::of(shared, file) };
+        let label =
+            crate::debug::format(format_args!("newgrf/{:08x}", grffile.grfid().swap_bytes()));
+        let badge = get_badge_by_label(&label);
+        if badge.is_null() {
+            continue;
+        }
+        let badge_index = crate::raw_field::read_field!(badge, index);
+
+        add_badge_features(
+            badge,
+            crate::engine_loading::finalise_file_badges(s.engine(), file, badge_index),
+        );
+
+        add_badge_to_specs(
+            shared,
+            grffile.stations_size(),
+            |id| grffile.stations_get(id),
+            specs.station().badge_list,
+            GrfSpecFeature::GSF_STATIONS,
+            badge,
+            badge_index,
+        );
+        if crate::house_definition::add_badge_to_house_specs(grffile, badge_index) {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_HOUSES]),
+            );
+        }
+        // SAFETY: The module's contract.
+        if unsafe { crate::industrytype::add_badge_to_specs(file, false, badge_index) } {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_INDUSTRIES]),
+            );
+        }
+        // SAFETY: The module's contract.
+        if unsafe { crate::industrytype::add_badge_to_specs(file, true, badge_index) } {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_INDUSTRYTILES]),
+            );
+        }
+        add_badge_to_specs(
+            shared,
+            grffile.objectspec_size(),
+            |id| grffile.objectspec_get(id),
+            specs.object().badge_list,
+            GrfSpecFeature::GSF_OBJECTS,
+            badge,
+            badge_index,
+        );
+        add_badge_to_specs(
+            shared,
+            grffile.airportspec_size(),
+            |id| grffile.airportspec_get(id),
+            specs.airport().badge_list,
+            GrfSpecFeature::GSF_AIRPORTS,
+            badge,
+            badge_index,
+        );
+        add_badge_to_specs(
+            shared,
+            grffile.airtspec_size(),
+            |id| grffile.airtspec_get(id),
+            specs.airport_tile().badge_list,
+            GrfSpecFeature::GSF_AIRPORTTILES,
+            badge,
+            badge_index,
+        );
+        add_badge_to_specs(
+            shared,
+            grffile.roadstops_size(),
+            |id| grffile.roadstops_get(id),
+            specs.road_stop().badge_list,
+            GrfSpecFeature::GSF_ROADSTOPS,
+            badge,
+            badge_index,
+        );
+    }
+
+    apply_badge_features_to_class_badges();
+    (s.add_badge_classes_to_configuration)();
+}
+
 /// `AfterLoadGRFs`: finish loading `NewGRFs` and execute needed post-processing.
 #[allow(
     unsafe_code,
@@ -2919,7 +3049,7 @@ fn after_load_grfs(s: &Services) {
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { &mut *GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE.get() }.clear();
 
-    (s.finalise_badges)();
+    finalise_badges(s);
 
     // Polish cargoes
     crate::cargo_registry::finalise_cargo_array(s.cargo());
@@ -3357,13 +3487,12 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_display_opt: crate::test_tables::unreachable1,
     set_tick_counter: crate::test_tables::unreachable1,
 
+    add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     bind_objects_to_classes: crate::test_tables::unreachable0,
     clean_spritegroups: crate::test_tables::unreachable0,
-    finalise_badges: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     initialize_sounds: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
-    reset_badges: crate::test_tables::unreachable0,
     reset_bridges: crate::test_tables::unreachable0,
     reset_currencies: crate::test_tables::unreachable0,
     reset_faces: crate::test_tables::unreachable0,

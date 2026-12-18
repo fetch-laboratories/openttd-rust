@@ -2641,7 +2641,8 @@ fn get_nearby_object_tile_information(
     let is_same_object =
         map.is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
 
-    crate::newgrf_commons::get_nearby_tile_information(map, tile, grf_version8) | u32::from(is_same_object) << 8
+    crate::newgrf_commons::get_nearby_tile_information(map, tile, grf_version8)
+        | u32::from(is_same_object) << 8
 }
 
 /// `GetClosestObject`: get the closest object of a given type. `tile` is the tile to start
@@ -2777,7 +2778,7 @@ pub(crate) unsafe fn get_variable(
             0x48 => return u32::from(scope.view),
 
             0x7A => {
-                return badges().get_badge_variable_result(c.shared, grffile(), parameter);
+                return badges().get_badge_variable_result(grffile(), parameter);
             }
 
             // Disallow the rest:
@@ -2808,7 +2809,11 @@ pub(crate) unsafe fn get_variable(
         // Tile information.
         0x41 => {
             u32::from(map.tile_slope(scope.tile).to_underlying()) << 8
-                | crate::newgrf_commons::get_terrain_type(&map, scope.tile, crate::newgrf_commons::TileContext::TCX_NORMAL)
+                | crate::newgrf_commons::get_terrain_type(
+                    &map,
+                    scope.tile,
+                    crate::newgrf_commons::TileContext::TCX_NORMAL,
+                )
         }
 
         // Construction date
@@ -2917,7 +2922,7 @@ pub(crate) unsafe fn get_variable(
             scope.obj,
         ),
 
-        0x7A => badges().get_badge_variable_result(c.shared, grffile(), parameter),
+        0x7A => badges().get_badge_variable_result(grffile(), parameter),
 
         _ => unhandled(),
     }

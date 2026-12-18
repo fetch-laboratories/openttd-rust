@@ -233,7 +233,7 @@ static void AirportDefinitionPartialReads()
 		file.airtspec[0]->animation.frames = 0; file.airtspec[0]->animation.status = AnimationStatus::NoAnimation;
 		StationNeed(read(true, 0, 1, 0x0F, std::span(animation).first(n)).second && file.airtspec[0]->animation.frames == (n ? 7 : 0) && file.airtspec[0]->animation.status == AnimationStatus::NoAnimation, __LINE__);
 	}
-	BadgeID badge = GetOrCreateBadge("owner492/partial").index; FixtureAssign(file.badge_list, {badge});
+	BadgeID badge = FixtureGetOrCreateBadge("owner492/partial"); FixtureAssign(file.badge_list, {badge});
 	const std::array<uint8_t, 4> badges{2, 0, 0, 0};
 	StationNeed(read(true, 0, 1, 0x12, badges).second && file.airtspec[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_TRAMTYPES) && !GetBadge(badge)->features.Test(GSF_AIRPORTTILES), __LINE__);
 	StationNeed(read(false, 0, 1, 0x12, badges).second && spec->badges.empty() && GetBadge(badge)->features.Test(GSF_AIRPORTS), __LINE__);

@@ -79,9 +79,9 @@ GUIBadgeClasses::GUIBadgeClasses(GrfSpecFeature feature) : UsedBadgeClasses(feat
 		Dimension size = GetBadgeMaximalDimension(class_index, feature);
 		if (size.width == 0) continue;
 
-		const auto [config, sort_order] = GetBadgeClassConfigItem(feature, class_badge->label);
+		const auto [config, sort_order] = GetBadgeClassConfigItem(feature, RustBytesView(class_badge->label));
 
-		this->gui_classes.emplace_back(class_index, config.column, config.show_icon, sort_order, size, class_badge->label);
+		this->gui_classes.emplace_back(class_index, config.column, config.show_icon, sort_order, size, RustBytesView(class_badge->label));
 		if (size.width != 0 && config.show_icon) max_column = std::max(max_column, config.column);
 	}
 
@@ -369,7 +369,7 @@ DropDownList BuildBadgeClassConfigurationList(const GUIBadgeClasses &gui_classes
 		const Badge *badge = GetClassBadge(badge_class_index);
 		if (!badge->flags.Test(BadgeFlag::HasText)) continue;
 
-		const auto [config, _] = GetBadgeClassConfigItem(gui_classes.GetFeature(), badge->label);
+		const auto [config, _] = GetBadgeClassConfigItem(gui_classes.GetFeature(), RustBytesView(badge->label));
 		list.push_back(std::make_unique<DropDownListToggleItem>(config.show_filter, BADGE_CLICK_TOGGLE_FILTER, COLOUR_YELLOW, bg_colour, GetString(badge->name), badge_class_index.base()));
 	}
 
@@ -385,7 +385,7 @@ DropDownList BuildBadgeClassConfigurationList(const GUIBadgeClasses &gui_classes
 static void BadgeClassToggleVisibility(GrfSpecFeature feature, Badge &class_badge, int click_result, BadgeFilterChoices &choices)
 {
 	auto config = GetBadgeClassConfiguration(feature);
-	auto it = std::ranges::find(config, class_badge.label, &BadgeClassConfigItem::label);
+	auto it = std::ranges::find(config, RustBytesView(class_badge.label), &BadgeClassConfigItem::label);
 	if (it == std::end(config)) return;
 
 	if (click_result == BADGE_CLICK_TOGGLE_ICON) it->show_icon = !it->show_icon;
@@ -406,7 +406,7 @@ static void BadgeClassMovePrevious(GrfSpecFeature feature, Badge &class_badge)
 	if (gui_classes.GetClasses().empty()) return;
 
 	auto config = GetBadgeClassConfiguration(feature);
-	auto it = std::ranges::find(config, class_badge.label, &BadgeClassConfigItem::label);
+	auto it = std::ranges::find(config, RustBytesView(class_badge.label), &BadgeClassConfigItem::label);
 	if (it == std::end(config)) return;
 
 	auto pos_cur = std::ranges::find(gui_classes.GetClasses(), class_badge.class_index, &GUIBadgeClasses::Element::class_index);
@@ -436,7 +436,7 @@ static void BadgeClassMoveNext(GrfSpecFeature feature, Badge &class_badge, uint 
 	if (gui_classes.GetClasses().empty()) return;
 
 	auto config = GetBadgeClassConfiguration(feature);
-	auto it = std::ranges::find(config, class_badge.label, &BadgeClassConfigItem::label);
+	auto it = std::ranges::find(config, RustBytesView(class_badge.label), &BadgeClassConfigItem::label);
 	if (it == std::end(config)) return;
 
 	auto pos_cur = std::ranges::find(gui_classes.GetClasses(), class_badge.class_index, &GUIBadgeClasses::Element::class_index);
@@ -568,7 +568,7 @@ std::pair<WidgetID, WidgetID> AddBadgeDropdownFilters(Window *window, WidgetID c
 	UsedBadgeClasses used(feature);
 
 	for (BadgeClassID class_index : used.Classes()) {
-		const auto [config, _] = GetBadgeClassConfigItem(feature, GetClassBadge(class_index)->label);
+		const auto [config, _] = GetBadgeClassConfigItem(feature, RustBytesView(GetClassBadge(class_index)->label));
 		if (!config.show_filter) continue;
 
 		container->Add(std::make_unique<NWidgetBadgeFilter>(colour, widget, feature, class_index));

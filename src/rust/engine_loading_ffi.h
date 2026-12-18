@@ -36,7 +36,6 @@ struct OpenTTDEngineLoadingServices {
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
 void RustVehicleOrderSort(uint16_t *, size_t) noexcept;
 extern "C" {
-uint32_t openttd_rust_engine_file_badge(const OpenTTDEngineLoadingServices *, const GRFFile *, uint32_t);
 uint8_t openttd_rust_engine_reset_config_abi(const OpenTTDEngineLoadingServices *);
 extern "C++" inline bool openttd_rust_engine_reset_config(const OpenTTDEngineLoadingServices *a0) { return openttd_rust_engine_reset_config_abi(a0) != 0; }
 void openttd_rust_engine_set_override(uint32_t, uint32_t);

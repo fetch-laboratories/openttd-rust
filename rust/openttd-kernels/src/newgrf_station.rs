@@ -844,11 +844,8 @@ pub(crate) unsafe fn get_variable(
             }
 
             0x7A => {
-                return (shared.specs().station().badges)(statspec).get_badge_variable_result(
-                    shared,
-                    grffile(),
-                    parameter,
-                );
+                return (shared.specs().station().badges)(statspec)
+                    .get_badge_variable_result(grffile(), parameter);
             }
 
             // Build date, clamped to a 16 bit value
@@ -886,12 +883,15 @@ pub(crate) unsafe fn get_variable(
         },
 
         0x42 => {
-            crate::newgrf_commons::get_terrain_type(&world, this_tile, crate::newgrf_commons::TileContext::TCX_NORMAL)
-                | (u32::from(crate::type_registry::get_reverse_rail_type_translation(
-                    world.get_rail_type(this_tile),
-                    // SAFETY: A spec's file is live while the spec is.
-                    unsafe { GRFFileRef::new(shared, s.grffile(statspec)) },
-                )) << 8)
+            crate::newgrf_commons::get_terrain_type(
+                &world,
+                this_tile,
+                crate::newgrf_commons::TileContext::TCX_NORMAL,
+            ) | (u32::from(crate::type_registry::get_reverse_rail_type_translation(
+                world.get_rail_type(this_tile),
+                // SAFETY: A spec's file is live while the spec is.
+                unsafe { GRFFileRef::new(shared, s.grffile(statspec)) },
+            )) << 8)
         }
         // Station owner
         0x43 => crate::newgrf_commons::get_company_info(
@@ -973,12 +973,15 @@ pub(crate) unsafe fn get_variable(
                 && has_bit(tileh.to_underlying(), Corner::CORNER_W.to_underlying())
                     != has_bit(tileh.to_underlying(), Corner::CORNER_E.to_underlying());
 
-            crate::newgrf_commons::get_nearby_tile_information(&world, tile, grffile().grf_version() >= 8)
-                ^ if swap {
-                    u32::from(Slope::SLOPE_EW.to_underlying())
-                } else {
-                    0
-                }
+            crate::newgrf_commons::get_nearby_tile_information(
+                &world,
+                tile,
+                grffile().grf_version() >= 8,
+            ) ^ if swap {
+                u32::from(Slope::SLOPE_EW.to_underlying())
+            } else {
+                0
+            }
         }
 
         // Station info of nearby tiles
@@ -1061,11 +1064,8 @@ pub(crate) unsafe fn get_variable(
             0xFFFE
         }
 
-        0x7A => (shared.specs().station().badges)(statspec).get_badge_variable_result(
-            shared,
-            grffile(),
-            parameter,
-        ),
+        0x7A => (shared.specs().station().badges)(statspec)
+            .get_badge_variable_result(grffile(), parameter),
 
         /* General station variables */
         0x82 => 50,

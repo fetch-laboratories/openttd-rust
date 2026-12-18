@@ -575,7 +575,7 @@ impl AirportScopeResolver {
                 // and the original dereferences it unchecked.
                 let grffile = unsafe { GRFFileRef::of(shared, (*ro).grffile) };
                 return (shared.specs().airport().badges)(spec)
-                    .get_badge_variable_result(shared, grffile, parameter);
+                    .get_badge_variable_result(grffile, parameter);
             }
             _ => {}
         }
@@ -1025,7 +1025,11 @@ impl AirportTileScopeResolver {
         let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
         match variable {
             /* Terrain type */
-            0x41 => crate::newgrf_commons::get_terrain_type(&world(), this_tile, crate::newgrf_commons::TileContext::TCX_NORMAL),
+            0x41 => crate::newgrf_commons::get_terrain_type(
+                &world(),
+                this_tile,
+                crate::newgrf_commons::TileContext::TCX_NORMAL,
+            ),
 
             /* Current town zone of the tile in the nearest town */
             0x42 => {
@@ -1093,11 +1097,8 @@ impl AirportTileScopeResolver {
             0x7A => {
                 // SAFETY: The caller's contract.
                 let ats = unsafe { (*scope).ats };
-                (shared.specs().airport_tile().badges)(ats).get_badge_variable_result(
-                    shared,
-                    grffile(),
-                    parameter,
-                )
+                (shared.specs().airport_tile().badges)(ats)
+                    .get_badge_variable_result(grffile(), parameter)
             }
 
             _ => {
@@ -1731,7 +1732,6 @@ mod tests {
     use crate::station_map::StationGfx;
     use crate::tile_type::TileIndex;
     use std::cell::Cell;
-    use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
@@ -1764,21 +1764,11 @@ mod tests {
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         COMMANDS.load(Ordering::SeqCst)
     }
-    static BADGE_READS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn badges(_: *const crate::newgrf_airport::AirportTileSpec) -> BadgeSpan {
         BadgeSpan {
             data: ptr::null(),
             len: 0,
         }
-    }
-    extern "C" fn get_badge_variable_result(
-        _: *const c_void,
-        _: *const u32,
-        _: usize,
-        parameter: u32,
-    ) -> u32 {
-        BADGE_READS.fetch_add(1, Ordering::SeqCst);
-        parameter ^ 0x5A
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -1786,7 +1776,7 @@ mod tests {
     }
 
     /// The tables the tests use: the command table answers `st->airport.tile` and
-    /// `st->airport.type`, the shared table a file's GRFID and the badge variable.
+    /// `st->airport.type`, the shared table a file's GRFID and an empty badge list.
     fn tables() -> Services {
         COMMANDS.store(
             Box::leak(Box::new(crate::station_cmd::CommandServicesTable {
@@ -1798,7 +1788,6 @@ mod tests {
         );
         let shared = Box::leak(Box::new(crate::services::Services {
             station_commands,
-            get_badge_variable_result,
             newgrf_specs: crate::newgrf_specs::airport_tile_test_specs(
                 badges,
                 crate::test_tables::unreachable1,
@@ -1943,8 +1932,9 @@ mod tests {
     }
 
     /// `AirportTileScopeResolver::GetVariable`: `assert(this->st != nullptr)` before every
-    /// variable. A station passes it and reads the badge variable through the resolver's file;
-    /// a null station ends at the native assertion.
+    /// variable. A station passes it and reads the badge variable through the resolver's file,
+    /// whose fourth badge the tile's empty list lacks; a null station ends at the native
+    /// assertion.
     #[test]
     #[allow(unsafe_code, reason = "stand-in station and file in an isolated child")]
     fn tile_variable_asserts_its_station() {
@@ -1955,6 +1945,11 @@ mod tests {
         let s = tables();
         let record = crate::newgrf::GRFFile {
             grfid: 0x3931_2345,
+            badge_list: crate::industrytype::NativeVec::from_vec(
+                [1, 2, 3, 4]
+                    .map(crate::newgrf_badge_type::BadgeID::from_base)
+                    .to_vec(),
+            ),
             ..crate::newgrf::GRFFile::new()
         };
         let ro = ResolverObject::new(&raw const record, CallbackID::CBID_NO_CALLBACK, 0, 0);
@@ -1976,10 +1971,7 @@ mod tests {
                 &raw mut available,
             )
         };
-        assert_eq!(
-            (value, available, BADGE_READS.load(Ordering::SeqCst)),
-            (3 ^ 0x5A, true, 1)
-        );
+        assert_eq!((value, available), (0, true));
         scope.st = ptr::null_mut();
         // SAFETY: As above.
         unsafe {

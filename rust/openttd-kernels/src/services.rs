@@ -416,21 +416,10 @@ pub struct Services {
     pub allocate_sound: extern "C" fn(u32) -> *mut crate::sound_type::SoundEntry,
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
-    /// `badge->flags = static_cast<BadgeFlags>(flags)` of a badge `GetBadge` returned.
-    pub badge_set_flags: extern "C" fn(*mut crate::newgrf_badge::Badge, u8),
-    /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
-    pub badge_set_grf_file:
-        extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
-    /// `badge->grf_prop.local_id = local_id` of a badge `GetBadge` returned.
-    pub badge_set_local_id: extern "C" fn(*mut crate::newgrf_badge::Badge, u16),
-    /// `badge->name = name` of a badge `GetBadge` returned.
-    pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
-    /// `badge->grf_prop.SetSpriteGroup(feature, group)` of a badge `GetBadge` returned.
-    pub badge_set_sprite_group: extern "C" fn(
-        *mut crate::newgrf_badge::Badge,
-        u8,
-        *const crate::newgrf_spritegroup::SpriteGroup,
-    ),
+    /// `badges.push_back(index)` of a spec's native badge list, for `FinaliseBadges`. It retires
+    /// as #1227's second to fourth PRs and #638 move the station, road stop, airport, airport
+    /// tile and object specs to Rust.
+    pub badge_list_push_back: extern "C" fn(*mut crate::newgrf_specs::BadgeList, u32),
     /// `BridgeSpec::ctrl_flags`.
     pub bridge_spec_ctrl_flags: extern "C" fn(*const crate::bridge::BridgeSpec) -> u8,
     /// `&_bridge[id]`, unchecked.
@@ -475,13 +464,6 @@ pub struct Services {
     /// `&BridgeSpec::transport_name[index]`, which a string mapping stores to.
     pub bridge_spec_transport_name:
         extern "C" fn(*mut crate::bridge::BridgeSpec, usize) -> *mut crate::strings_type::StringID,
-    /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
-    pub copyable_badges: extern "C" fn(
-        crate::newgrf_specs::BadgeSpan,
-        crate::newgrf_specs::BadgeSpan,
-        u8,
-        *mut u32,
-    ) -> usize,
     /// `_currency_specs[index].code.clear()`.
     pub currency_spec_code_clear: extern "C" fn(usize),
     /// Store `_currency_specs[index].name`.
@@ -498,10 +480,6 @@ pub struct Services {
     pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
     /// Store `_currency_specs[index].to_euro`.
     pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
-    /// `GetBadge(index)`: the badge of a global ID, or null.
-    pub get_badge: extern "C" fn(u32) -> *mut crate::newgrf_badge::Badge,
-    /// `GetBadgeVariableResult` for a non-null file and a badge list.
-    pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
     /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
     /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
     pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
@@ -520,8 +498,6 @@ pub struct Services {
     pub get_language: extern "C" fn(u8) -> *const crate::language::LanguageMetadata,
     /// `GetNumSounds()` (`newgrf_sound.cpp`).
     pub get_num_sounds: extern "C" fn() -> u32,
-    /// `GetOrCreateBadge(label).index` (`newgrf_badge.cpp`).
-    pub get_or_create_badge: extern "C" fn(*const u8, usize) -> u32,
     /// `GetSound(sound_id)` (`newgrf_sound.cpp`): the entry, or null past the end.
     pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
@@ -530,8 +506,6 @@ pub struct Services {
     /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
     pub language_metadata_get_gender_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
-    /// `MarkBadgeSeen(index, feature)` (`newgrf_badge.cpp`).
-    pub mark_badge_seen: extern "C" fn(u32, u8),
     /// `delete spec` of a `ObjectSpec` a `GRFFile` owns (`~unique_ptr`).
     pub object_spec_delete: extern "C" fn(*mut crate::objects::ObjectSpec),
     /// `new ObjectSpec()` for a `GRFFile` (`std::make_unique`).
@@ -903,11 +877,7 @@ crate::abi::layouts! {
         airport_tile_spec_new,
         allocate_sound,
         badge_list_assign,
-        badge_set_flags,
-        badge_set_grf_file,
-        badge_set_local_id,
-        badge_set_name,
-        badge_set_sprite_group,
+        badge_list_push_back,
         bridge_spec_ctrl_flags,
         bridge_spec_get,
         bridge_spec_material,
@@ -925,7 +895,6 @@ crate::abi::layouts! {
         bridge_spec_sprite_table_resize,
         bridge_spec_sprite_table_size,
         bridge_spec_transport_name,
-        copyable_badges,
         currency_spec_code_clear,
         currency_spec_set_name,
         currency_spec_set_prefix,
@@ -934,17 +903,13 @@ crate::abi::layouts! {
         currency_spec_set_suffix,
         currency_spec_set_symbol_pos,
         currency_spec_set_to_euro,
-        get_badge,
-        get_badge_variable_result,
         get_company_info,
         get_error_message_from_location_callback_result,
         get_language,
         get_num_sounds,
-        get_or_create_badge,
         get_sound,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
-        mark_badge_seen,
         object_spec_delete,
         object_spec_new,
         object_spec_set_callback_mask,
@@ -1164,11 +1129,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         airport_tile_spec_new: crate::test_tables::unreachable1,
         allocate_sound: crate::test_tables::unreachable1,
         badge_list_assign: crate::test_tables::unreachable3,
-        badge_set_flags: crate::test_tables::unreachable2,
-        badge_set_grf_file: crate::test_tables::unreachable2,
-        badge_set_local_id: crate::test_tables::unreachable2,
-        badge_set_name: crate::test_tables::unreachable2,
-        badge_set_sprite_group: crate::test_tables::unreachable3,
+        badge_list_push_back: crate::test_tables::unreachable2,
         bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
         bridge_spec_get: crate::test_tables::unreachable1,
         bridge_spec_material: crate::test_tables::unreachable1,
@@ -1186,7 +1147,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         bridge_spec_sprite_table_resize: crate::test_tables::unreachable2,
         bridge_spec_sprite_table_size: crate::test_tables::unreachable1,
         bridge_spec_transport_name: crate::test_tables::unreachable2,
-        copyable_badges: crate::test_tables::unreachable4,
         currency_spec_code_clear: crate::test_tables::unreachable1,
         currency_spec_set_name: crate::test_tables::unreachable2,
         currency_spec_set_prefix: crate::test_tables::unreachable3,
@@ -1195,17 +1155,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         currency_spec_set_suffix: crate::test_tables::unreachable3,
         currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
         currency_spec_set_to_euro: crate::test_tables::unreachable2,
-        get_badge: crate::test_tables::unreachable1,
-        get_badge_variable_result: crate::test_tables::unreachable4,
         get_company_info: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
         get_language: crate::test_tables::unreachable1,
         get_num_sounds: crate::test_tables::unreachable0,
-        get_or_create_badge: crate::test_tables::unreachable2,
         get_sound: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
-        mark_badge_seen: crate::test_tables::unreachable2,
         object_spec_delete: crate::test_tables::unreachable1,
         object_spec_new: crate::test_tables::unreachable0,
         object_spec_set_callback_mask: crate::test_tables::unreachable2,

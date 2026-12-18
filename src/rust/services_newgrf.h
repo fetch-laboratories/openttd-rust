@@ -94,14 +94,4 @@ inline const SpriteGroup *RustCargoGRFFilePropsGetSpriteGroup(const CargoGRFFile
 
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 
-/** Caller owns output for destination.len + source.len IDs; no engine field is accessed. */
-inline size_t RustCopyableBadges(OpenTTDBadgeSpan destination, OpenTTDBadgeSpan source, GrfSpecFeature feature, BadgeID *output) noexcept
-{
-	std::vector<BadgeID> values;
-	if (destination.len != 0) values.assign(destination.data, destination.data + destination.len);
-	AppendCopyableBadgeList(values, {source.data, source.len}, feature);
-	std::ranges::copy(values, output);
-	return values.size();
-}
-
 #endif /* RUST_SERVICES_NEWGRF_H */

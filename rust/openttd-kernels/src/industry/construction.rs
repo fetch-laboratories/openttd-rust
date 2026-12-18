@@ -194,7 +194,11 @@ fn cargo_callbacks(
             unsafe { crate::newgrf::GRFFileRef::of(shared, (*indspec).grf_prop.grffile.cast()) };
         if grffile.grf_version() >= 8 && res >= 0x100 {
             unsafe {
-                crate::newgrf_commons::error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                crate::newgrf_commons::error_unknown_callback_result(
+                    (*indspec).grf_prop.grfid,
+                    callback,
+                    res,
+                );
             };
             break;
         }
@@ -234,7 +238,11 @@ fn cargo_callbacks(
         if !is_listed {
             // Cargo not in spec, error in NewGRF.
             unsafe {
-                crate::newgrf_commons::error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                crate::newgrf_commons::error_unknown_callback_result(
+                    (*indspec).grf_prop.grfid,
+                    callback,
+                    res,
+                );
             };
             break;
         }
@@ -248,7 +256,11 @@ fn cargo_callbacks(
         if duplicate {
             // Duplicate cargo.
             unsafe {
-                crate::newgrf_commons::error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                crate::newgrf_commons::error_unknown_callback_result(
+                    (*indspec).grf_prop.grfid,
+                    callback,
+                    res,
+                );
             };
             break;
         }

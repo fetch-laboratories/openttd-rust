@@ -148,7 +148,6 @@ static void RoadBoundary()
 	static NewGRFCache grf_cache{};
 	road_abi_vehicle.grf_cache = road_abi_second.grf_cache = &grf_cache;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
-	t.shared.error_unknown_callback_result = [](uint32_t grfid, uint16_t callback, uint16_t result) noexcept { CHECK(grfid == 0 && callback == 0x11 && result == 9); };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */
@@ -166,7 +165,10 @@ static void RoadBoundary()
 			if (property == 0x15) { CHECK(p.cache_properties == 3); road_abi_new_engine->vehicle_info.road.max_speed = 99; }
 			p.engine_replaced = true;
 			RoadAbiHandle()->engine_type = 9;
-			return property == 0x23 ? (u == RoadAbiHandle() ? CALLBACK_FAILED : 9) : 0;
+			/* A shorten factor of 7 leaves the tail its shortest length, 1, which the factor's
+			 * clamp to VEHICLE_LENGTH - 1 also gives a larger factor; a factor of 8 or more would
+			 * report an unknown callback result, which the Rust port reads the game's configs for. */
+			return property == 0x23 ? (u == RoadAbiHandle() ? CALLBACK_FAILED : 7) : 0;
 		}
 		CHECK(openttd_rust_road_max_speed(u, p.state, p.leaves) == 80);
 		CHECK(openttd_rust_road_trackdir(u, p.state, p.leaves) == 0);

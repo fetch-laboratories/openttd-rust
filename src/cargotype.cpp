@@ -248,8 +248,6 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.set_town_production_cargoes = [](uint8_t tpe, const CargoSpec **data, size_t count) noexcept { CargoSpec::town_production_cargoes[tpe] = {data, count}; },
 		.sort = [](const CargoSpec **data, size_t count) noexcept { std::sort(data, data + count, &CargoSpecClassSorter); },
 
-		.num_sprites = [](const SpriteGroup *group) noexcept { return static_cast<const ResultSpriteGroup *>(group)->num_sprites; },
-		.sprite = [](const SpriteGroup *group) noexcept { return static_cast<const ResultSpriteGroup *>(group)->sprite; },
 	};
 	return services;
 }

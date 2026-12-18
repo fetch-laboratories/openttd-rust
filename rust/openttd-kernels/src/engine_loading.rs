@@ -1360,20 +1360,26 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             VehicleType::VEH_TRAIN => {
                 let railtypes = e.rail_veh_info().railtypes();
                 for rt in railtypes.iter() {
-                    crate::engine::bindings::append_copyable_badge_list(
-                        shared,
-                        e,
-                        rail_type_badges(s, rt),
-                        GrfSpecFeature::GSF_TRAINS,
-                    );
+                    let src = rail_type_badges(s, rt);
+                    e.edit_badges(|badges| {
+                        crate::newgrf_badge::append_copyable_badge_list(
+                            badges,
+                            src.ids(),
+                            GrfSpecFeature::GSF_TRAINS,
+                        );
+                    });
                 }
             }
-            VehicleType::VEH_ROAD => crate::engine::bindings::append_copyable_badge_list(
-                shared,
-                e,
-                road_type_badges(s, e.road_veh_info().roadtype()),
-                GrfSpecFeature::GSF_ROADVEHICLES,
-            ),
+            VehicleType::VEH_ROAD => {
+                let src = road_type_badges(s, e.road_veh_info().roadtype());
+                e.edit_badges(|badges| {
+                    crate::newgrf_badge::append_copyable_badge_list(
+                        badges,
+                        src.ids(),
+                        GrfSpecFeature::GSF_ROADVEHICLES,
+                    );
+                });
+            }
             _ => {}
         }
 
@@ -1487,7 +1493,7 @@ fn road_type_badges(s: &Services, rt: RoadType) -> crate::newgrf_specs::BadgeSpa
 /// `FinaliseBadges`' engine loop for the badge of `file`: append `badge` to every engine
 /// from `file`, returning the features of those engines' types.
 #[allow(unsafe_code, reason = "the live record's badge vector")]
-fn finalise_file_badges(
+pub(crate) fn finalise_file_badges(
     s: &Services,
     file: *const GRFFile,
     badge: crate::newgrf_badge_type::BadgeID,
@@ -1500,24 +1506,13 @@ fn finalise_file_badges(
         // SAFETY: The engine is live (the module's contract) and nothing else borrows its
         // badge vector during the push.
         unsafe {
-            (*e.as_ptr().cast_mut()).bindings.badges.push(badge.base());
+            (*e.as_ptr().cast_mut()).bindings.badges.push(badge);
         }
         features.set(GrfSpecFeature::from_underlying(
             GrfSpecFeature::GSF_TRAINS.to_underlying() + e.r#type().to_underlying(),
         ));
     }
     features
-}
-
-/// [`finalise_file_badges`] for `FinaliseBadges`, which stays C++ until the badge port.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_file_badge(
-    s: &Services,
-    file: *const GRFFile,
-    badge: u32,
-) -> u32 {
-    finalise_file_badges(s, file, crate::newgrf_badge_type::BadgeID::from_base(badge)).base()
 }
 
 /* Vehicle purchase list order (newgrf_engine.cpp) */

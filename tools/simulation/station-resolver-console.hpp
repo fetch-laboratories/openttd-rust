@@ -278,8 +278,8 @@ static void StationDefinitionPartialReads()
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x15, {23}) && file.roadstops[0]->build_cost_multiplier == 23 && file.roadstops[0]->clear_cost_multiplier == 16, __LINE__);
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x13, {7, 4, 5, 6}) && file.roadstops[0]->bridgeable_info[2].height == 6, __LINE__);
 	StationNeed(!read(GSF_ROADSTOPS, 0, 2, 0xFE, {99}), __LINE__);
-	BadgeID badge = GetOrCreateBadge("owner484/partial").index;
-	BadgeID skipped = GetOrCreateBadge("owner484/skipped").index;
+	BadgeID badge = FixtureGetOrCreateBadge("owner484/partial");
+	BadgeID skipped = FixtureGetOrCreateBadge("owner484/skipped");
 	FixtureAssign(file.badge_list, {badge, skipped});
 	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x16, {1, 0, 1, 0}) && !GetBadge(skipped)->features.Test(GSF_ROADSTOPS), __LINE__);
 	StationNeed(read(GSF_STATIONS, 0, 1, 0x1F, {2, 0, 0, 0}) && file.stations[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_STATIONS), __LINE__);

@@ -248,7 +248,8 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                     if crate::genworld::generating() {
                         genworld()
                     } else {
-                        let ground = world.asserted(move |m| crate::tree_map::get_tree_ground(m, tile));
+                        let ground =
+                            world.asserted(move |m| crate::tree_map::get_tree_ground(m, tile));
                         (ground == TreeGround::TREE_GROUND_SNOW_DESERT
                             || ground == TreeGround::TREE_GROUND_ROUGH_SNOW)
                             && world.asserted(move |m| crate::tree_map::get_tree_density(m, tile))
@@ -417,7 +418,11 @@ pub extern "C" fn openttd_rust_terrain_type(
 ) -> u32 {
     // SAFETY: The facade passes the shared table, and a game-state entry holds the map.
     let world = World::new(unsafe { &*shared });
-    get_terrain_type(&world, TileIndex::from_base(tile), TileContext::from_underlying(context))
+    get_terrain_type(
+        &world,
+        TileIndex::from_base(tile),
+        TileContext::from_underlying(context),
+    )
 }
 
 /// `ConvertBooleanCallback`, for the C++ facade the drawing builders call.
@@ -432,7 +437,11 @@ pub extern "C" fn openttd_rust_convert_boolean_callback(
     // SAFETY: The facade passes the shared table and the callback's live file, which the
     // original dereferences untested.
     let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
-    u8::from(convert_boolean_callback(grffile, CallbackID::from_underlying(cbid), cb_res))
+    u8::from(convert_boolean_callback(
+        grffile,
+        CallbackID::from_underlying(cbid),
+        cb_res,
+    ))
 }
 
 /// `Convert8bitBooleanCallback`, for the C++ facade the station and road stop windows call.
@@ -446,7 +455,11 @@ pub extern "C" fn openttd_rust_convert_8bit_boolean_callback(
 ) -> u8 {
     // SAFETY: As `openttd_rust_convert_boolean_callback`.
     let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
-    u8::from(convert_8bit_boolean_callback(grffile, CallbackID::from_underlying(cbid), cb_res))
+    u8::from(convert_8bit_boolean_callback(
+        grffile,
+        CallbackID::from_underlying(cbid),
+        cb_res,
+    ))
 }
 
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
@@ -514,6 +527,45 @@ pub(crate) fn get_first_sprite_group_of<Tkey: Copy, const N: usize>(
     std::ptr::null()
 }
 
+/// An entry of `VariableGRFFileProps::spritegroups`, whose lookups and insert have one
+/// definition for every key type: one vector of key and group, sorted by key and found by
+/// lower bound.
+pub(crate) trait VariableGRFFilePropsEntry: Copy {
+    /// The key's integer.
+    fn key(self) -> u8;
+    /// The sprite group.
+    fn group(self) -> *const crate::newgrf_spritegroup::SpriteGroup;
+    /// An entry of `key` and `group`.
+    fn new(key: u8, group: *const crate::newgrf_spritegroup::SpriteGroup) -> Self;
+}
+
+/// `VariableGRFFileProps::GetSpriteGroup`: the sprite group at the specified index, or null if
+/// not present.
+pub(crate) fn variable_props_get_sprite_group<E: VariableGRFFilePropsEntry>(
+    spritegroups: &[E],
+    index: u8,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
+    let it = spritegroups.partition_point(|entry| entry.key() < index);
+    match spritegroups.get(it) {
+        Some(entry) if entry.key() == index => entry.group(),
+        _ => std::ptr::null(),
+    }
+}
+
+/// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
+pub(crate) fn variable_props_set_sprite_group<E: VariableGRFFilePropsEntry>(
+    spritegroups: &mut Vec<E>,
+    index: u8,
+    spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
+) {
+    let it = spritegroups.partition_point(|entry| entry.key() < index);
+    if it == spritegroups.len() || spritegroups[it].key() != index {
+        spritegroups.insert(it, E::new(index, spritegroup));
+    } else {
+        spritegroups[it] = E::new(index, spritegroup);
+    }
+}
+
 /// `StandardSpriteGroup`: standard sprite groups.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -558,7 +610,7 @@ mod callback_tests {
     use crate::newgrf::{GRFFile, GRFFileRef};
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
-    use crate::news_func::testing::{Effect, Parameter, encoded, take, Param};
+    use crate::news_func::testing::{Effect, Param, Parameter, encoded, take};
     use crate::table::strings::{STR_NEWGRF_BUGGY, STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT};
 
     /// Run `f` with the current config list holding one config of `grfid`, named by its
@@ -594,9 +646,11 @@ mod callback_tests {
                     if string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base() =>
                 {
                     match params.as_slice() {
-                        [Parameter::Empty, Parameter::Integer(cbid), Parameter::Integer(res)] => {
-                            Some((*cbid, *res))
-                        }
+                        [
+                            Parameter::Empty,
+                            Parameter::Integer(cbid),
+                            Parameter::Integer(res),
+                        ] => Some((*cbid, *res)),
                         _ => panic!("unexpected parameters {params:?}"),
                     }
                 }
@@ -667,8 +721,12 @@ mod callback_tests {
         };
         let expected_lines = [
             format!("S{}:grf-a1b2c3d4", STR_NEWGRF_BUGGY.base()).into_bytes(),
-            format!("S{}:_,{cbid},{}", STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(), 0x1FF)
-                .into_bytes(),
+            format!(
+                "S{}:_,{cbid},{}",
+                STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT.base(),
+                0x1FF
+            )
+            .into_bytes(),
         ];
 
         let mut clear = (Vec::new(), Vec::new());
@@ -716,6 +774,239 @@ mod callback_tests {
             }]
         );
         assert_eq!(set.1, expected_lines);
+    }
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    use super::{TileContext, get_terrain_type};
+    use crate::landscape_type::LandscapeType;
+    use crate::map_func::fixture::TestMap;
+    use crate::services::FoundationSlope;
+    use crate::slope_type::{Foundation, Slope};
+    use crate::tile_type::{TileIndex, TileType};
+
+    /// `ApplyFoundation` of a flat tile with no foundation, the only call `GetBridgeHeight`
+    /// makes for the test's flat bridge heads.
+    extern "C" fn no_foundation(f: Foundation, s: Slope) -> FoundationSlope {
+        assert_eq!((f, s), (Foundation::FOUNDATION_NONE, Slope::SLOPE_FLAT));
+        FoundationSlope { z: 0, slope: s }
+    }
+
+    /// The tiles of the test, at (1 + i, 1) of an 8 by 8 map.
+    const CLEAR_SNOW: u32 = 9;
+    const CLEAR_THIN_SNOW: u32 = 10;
+    const RAIL_SNOW: u32 = 11;
+    const RAIL_HALF_SNOW: u32 = 12;
+    const ROAD_SNOW: u32 = 13;
+    const TREES_SNOW: u32 = 14;
+    const TREES_THIN_SNOW: u32 = 17;
+    const TREES_ROUGH_SNOW: u32 = 18;
+    const TREES_SHORE: u32 = 19;
+    const BRIDGE_SNOW: u32 = 20;
+    const BRIDGE_BARE: u32 = 21;
+    const HOUSE: u32 = 22;
+    const WATER: u32 = 25;
+    const RAIL_BARE: u32 = 26;
+
+    /// The map: every tile at `height`, the test's tiles as their names say, `MP_VOID` at
+    /// (0, 0) and every other tile bare `MP_CLEAR`.
+    fn map(height: u8, landscape: &'static u8, snow_line: &'static u8) -> TestMap {
+        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            landscape,
+            snow_line_height: snow_line,
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        let mut map = TestMap::new(3, 3).with_shared(|s| {
+            s.settings = settings;
+            s.apply_foundation = no_foundation;
+        });
+        for index in 0..64 {
+            map.tile_mut(TileIndex::from_base(index)).height = height;
+        }
+        let t = TileIndex::from_base;
+        map.set_tile_type(t(0), TileType::MP_VOID);
+        // A clear tile with snow (m3 bit 4) of density 2, and one of density 1.
+        map.tile_mut(t(CLEAR_SNOW)).m3 = 16;
+        map.tile_mut(t(CLEAR_SNOW)).m5 = 2;
+        map.tile_mut(t(CLEAR_THIN_SNOW)).m3 = 16;
+        map.tile_mut(t(CLEAR_THIN_SNOW)).m5 = 1;
+        // Rail with snow (ground 12), with snow on its upper half tile only (14), and bare.
+        for (tile, ground) in [(RAIL_SNOW, 12), (RAIL_HALF_SNOW, 14), (RAIL_BARE, 0)] {
+            map.set_tile_type(t(tile), TileType::MP_RAILWAY);
+            map.tile_mut(t(tile)).m4 = ground;
+        }
+        // A road on snow (m7 bit 5).
+        map.set_tile_type(t(ROAD_SNOW), TileType::MP_ROAD);
+        map.extended_mut(t(ROAD_SNOW)).m7 = 1 << 5;
+        // Trees: ground in m2 bits 6 to 8, density in bits 4 and 5.
+        for (tile, ground, density) in [
+            (TREES_SNOW, 2, 2),
+            (TREES_THIN_SNOW, 2, 1),
+            (TREES_ROUGH_SNOW, 4, 3),
+            (TREES_SHORE, 3, 3),
+        ] {
+            map.set_tile_type(t(tile), TileType::MP_TREES);
+            map.tile_mut(t(tile)).m2 = ground << 6 | density << 4;
+        }
+        // Two flat bridge heads along X, one on snow (m7 bit 5).
+        for tile in [BRIDGE_SNOW, BRIDGE_BARE] {
+            map.set_tile_type(t(tile), TileType::MP_TUNNELBRIDGE);
+            map.tile_mut(t(tile)).m5 = 0x80;
+        }
+        map.extended_mut(t(BRIDGE_SNOW)).m7 = 1 << 5;
+        map.set_tile_type(t(HOUSE), TileType::MP_HOUSE);
+        map.set_tile_type(t(WATER), TileType::MP_WATER);
+        map
+    }
+
+    /// `GetTerrainType` of each test tile, in a context.
+    fn terrain(map: &TestMap, context: TileContext) -> Vec<(u32, u32)> {
+        let world = map.world();
+        [
+            0,
+            CLEAR_SNOW,
+            CLEAR_THIN_SNOW,
+            RAIL_SNOW,
+            RAIL_HALF_SNOW,
+            RAIL_BARE,
+            ROAD_SNOW,
+            TREES_SNOW,
+            TREES_THIN_SNOW,
+            TREES_ROUGH_SNOW,
+            TREES_SHORE,
+            BRIDGE_SNOW,
+            BRIDGE_BARE,
+            HOUSE,
+            WATER,
+            1,
+        ]
+        .into_iter()
+        .map(|tile| (tile, get_terrain_type(&world, TileIndex::from_base(tile), context)))
+        .collect()
+    }
+
+    /// `GetTerrainType` in arctic: outside world generation each tile type reads its own snow
+    /// state (the clear and tree arms only from a density of 2, the rail arm's half tile snow
+    /// only with `TCX_UPPER_HALFTILE`), while houses, void and water compare their height with
+    /// the snow line; during world generation the clear, rail, road, tree and tunnel or bridge
+    /// arms compare the height instead, except a bridge asked about `TCX_ON_BRIDGE`, which
+    /// always compares the bridge's height, one above its flat head. Tropic answers the tropic
+    /// zone and temperate 0. The original compares strictly above the snow line.
+    #[test]
+    fn get_terrain_type_follows_the_original() {
+        static ARCTIC: u8 = 1;
+        static TROPIC: u8 = 2;
+        static TEMPERATE: u8 = 0;
+        static SNOW_LINE: u8 = 2;
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(LandscapeType::Arctic.to_underlying(), ARCTIC);
+        let generating = crate::genworld::generating();
+
+        // At the snow line: no height test answers snow, but a bridge one above it does.
+        let at_line = map(2, &ARCTIC, &SNOW_LINE);
+        crate::genworld::set_generating(false);
+        let snow = |tiles: &[u32]| -> Vec<(u32, u32)> {
+            terrain(&at_line, TileContext::TCX_NORMAL)
+                .into_iter()
+                .map(|(tile, _)| (tile, if tiles.contains(&tile) { 4 } else { 0 }))
+                .collect()
+        };
+        assert_eq!(
+            terrain(&at_line, TileContext::TCX_NORMAL),
+            snow(&[CLEAR_SNOW, RAIL_SNOW, ROAD_SNOW, TREES_SNOW, TREES_ROUGH_SNOW, BRIDGE_SNOW])
+        );
+        assert_eq!(
+            terrain(&at_line, TileContext::TCX_UPPER_HALFTILE),
+            snow(&[
+                CLEAR_SNOW,
+                RAIL_SNOW,
+                RAIL_HALF_SNOW,
+                ROAD_SNOW,
+                TREES_SNOW,
+                TREES_ROUGH_SNOW,
+                BRIDGE_SNOW
+            ])
+        );
+        assert_eq!(
+            terrain(&at_line, TileContext::TCX_ON_BRIDGE),
+            snow(&[
+                CLEAR_SNOW,
+                RAIL_SNOW,
+                ROAD_SNOW,
+                TREES_SNOW,
+                TREES_ROUGH_SNOW,
+                BRIDGE_SNOW,
+                BRIDGE_BARE
+            ])
+        );
+        crate::genworld::set_generating(true);
+        assert_eq!(terrain(&at_line, TileContext::TCX_NORMAL), snow(&[]));
+        assert_eq!(
+            terrain(&at_line, TileContext::TCX_ON_BRIDGE),
+            snow(&[BRIDGE_SNOW, BRIDGE_BARE])
+        );
+        drop(at_line);
+
+        // Below the snow line, a bridge is not above it either.
+        let below = map(1, &ARCTIC, &SNOW_LINE);
+        let all = terrain(&below, TileContext::TCX_ON_BRIDGE);
+        assert!(all.iter().all(|&(_, terrain)| terrain == 0), "{all:?}");
+        crate::genworld::set_generating(false);
+        drop(below);
+
+        // Above the snow line: the height tests answer snow, and the snow state is read only
+        // outside world generation.
+        let above = map(3, &ARCTIC, &SNOW_LINE);
+        let snow_above = |tiles: &[u32]| -> Vec<(u32, u32)> {
+            terrain(&above, TileContext::TCX_NORMAL)
+                .into_iter()
+                .map(|(tile, _)| (tile, if tiles.contains(&tile) { 4 } else { 0 }))
+                .collect()
+        };
+        assert_eq!(
+            terrain(&above, TileContext::TCX_NORMAL),
+            snow_above(&[
+                0,
+                CLEAR_SNOW,
+                RAIL_SNOW,
+                ROAD_SNOW,
+                TREES_SNOW,
+                TREES_ROUGH_SNOW,
+                BRIDGE_SNOW,
+                HOUSE,
+                WATER
+            ])
+        );
+        crate::genworld::set_generating(true);
+        assert!(
+            terrain(&above, TileContext::TCX_NORMAL)
+                .iter()
+                .all(|&(_, terrain)| terrain == 4)
+        );
+        crate::genworld::set_generating(false);
+        drop(above);
+
+        // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.
+        let mut tropic = map(3, &TROPIC, &SNOW_LINE);
+        tropic.tile_mut(TileIndex::from_base(1)).kind |= 1;
+        tropic.tile_mut(TileIndex::from_base(HOUSE)).kind |= 2;
+        let zones: Vec<(u32, u32)> = terrain(&tropic, TileContext::TCX_NORMAL)
+            .into_iter()
+            .filter(|&(_, terrain)| terrain != 0)
+            .collect();
+        assert_eq!(zones, [(HOUSE, 2), (1, 1)]);
+        drop(tropic);
+        let temperate = map(3, &TEMPERATE, &SNOW_LINE);
+        assert!(
+            terrain(&temperate, TileContext::TCX_NORMAL)
+                .iter()
+                .all(|&(_, terrain)| terrain == 0)
+        );
+        drop(temperate);
+        crate::genworld::set_generating(generating);
     }
 }
 
