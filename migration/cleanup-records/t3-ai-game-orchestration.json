@@ -775,7 +775,7 @@
   "site": "rust/openttd-kernels/src/script_host.rs | fn log_data_snapshot | expect unsafe_code",
   "operation": "script_host::log_data_snapshot",
   "source_contract": "`script_host.rs`'s contract: the active instance's host is live and its owner reached by no other borrow during the entry.",
-  "reason": "`log_data_snapshot` reads or edits the active instance's host owner: the last error and the log lines (#1194's PR 3 plan, Decisions 7 and 8).",
+  "reason": "`log_data_snapshot` borrows the active instance's host owner only to copy each log line's text, type and width into owned values for the tests; it runs no caller code during the borrow (#1194's PR 3 plan, Decision 8).",
   "retiring_owner": "Phase 6 (G6), with the instance shells",
   "retirement_condition": "When the hosts are owned values of Rust instances."
  },
@@ -906,10 +906,10 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn companies | expect unsafe_code",
   "operation": "script_instance::companies",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`companies` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
+  "source_contract": "The command table's `company` binding returns the process-lifetime company table, which C++ binds once and never frees.",
+  "reason": "`companies` dereferences the process-lifetime company table pointer that the command post's command table binding returns, the existing route to `GetRustCompanyServices` (#1194's PR 3 plan, Decision 2; porting finding 4).",
+  "retiring_owner": "The company table's owner, with the command table's binding",
+  "retirement_condition": "When the company table is reached as a Rust reference rather than a native pointer."
  },
  {
   "kind": "suppression",
@@ -918,10 +918,10 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn world | expect unsafe_code",
   "operation": "script_instance::world",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`world` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
+  "source_contract": "The session table's `world` binding returns the process-lifetime world generation table, which C++ binds once and never frees.",
+  "reason": "`world` dereferences the process-lifetime world generation table pointer that the command post's session table binding returns, the existing route to `GetRustWorldServices` (#1194's PR 3 plan, Decision 2; porting finding 4).",
+  "retiring_owner": "The world generation table's owner (phase 4), with the session table's binding",
+  "retirement_condition": "When the world generation table is reached as a Rust reference rather than a native pointer."
  },
  {
   "kind": "suppression",
