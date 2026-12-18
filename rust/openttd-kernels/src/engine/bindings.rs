@@ -14,8 +14,7 @@ use crate::newgrf::GRFFile;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_spritegroup::SpriteGroup;
-use crate::raw_field::{read_field, write_field};
-use crate::services::Services;
+use crate::raw_field::read_field;
 use crate::services_assert::native_assert;
 use crate::vehicle::EngineRef;
 use std::ffi::c_void;
@@ -51,14 +50,18 @@ crate::abi::shared_records! {
     }
 }
 impl crate::newgrf_commons::VariableGRFFilePropsEntry for CargoBinding {
-    fn key(self) -> u8 {
-        self.cargo
+    type Key = CargoType;
+    fn key(self) -> CargoType {
+        CargoType::from_base(self.cargo)
     }
     fn group(self) -> *const SpriteGroup {
         self.group
     }
-    fn new(key: u8, group: *const SpriteGroup) -> Self {
-        Self { cargo: key, group }
+    fn new(key: CargoType, group: *const SpriteGroup) -> Self {
+        Self {
+            cargo: key.base(),
+            group,
+        }
     }
 }
 impl Drop for Bindings {
@@ -93,15 +96,16 @@ impl GrfPropsRef {
 
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// grf props.
-    pub(crate) fn set_grf_file(self, shared: &Services, grffile: *const GRFFile) {
-        write_field!(self.0, grffile, grffile.cast());
-        let grfid = if grffile.is_null() {
-            0
-        } else {
-            // SAFETY: A non-null file passed to the setter is live (the loader's file).
-            unsafe { crate::newgrf::GRFFileRef::of(shared, grffile) }.grfid()
-        };
-        write_field!(self.0, grfid, grfid);
+    pub(crate) fn set_grf_file(self, grffile: *const GRFFile) {
+        // SAFETY: The record is live and nothing else borrows it; a non-null file passed to
+        // the setter is the loader's live file.
+        unsafe {
+            crate::newgrf_commons::set_grf_file(
+                (&raw mut (*self.0).grffile).cast(),
+                &raw mut (*self.0).grfid,
+                grffile,
+            );
+        }
     }
 
     /// `VariableGRFFileProps::GetSpriteGroup`: the sprite group at the specified index, or
@@ -109,7 +113,7 @@ impl GrfPropsRef {
     pub(crate) fn get_sprite_group(self, index: CargoType) -> *const SpriteGroup {
         // SAFETY: The record is live; the borrow ends before the return.
         let spritegroups = unsafe { &(*self.0).spritegroups }.as_slice();
-        crate::newgrf_commons::variable_props_get_sprite_group(spritegroups, index.base())
+        crate::newgrf_commons::variable_props_get_sprite_group(spritegroups, index)
     }
 
     /// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
@@ -118,7 +122,7 @@ impl GrfPropsRef {
         unsafe { &mut (*self.0).spritegroups }.edit(|spritegroups| {
             crate::newgrf_commons::variable_props_set_sprite_group(
                 spritegroups,
-                index.base(),
+                index,
                 spritegroup,
             );
         });
@@ -193,6 +197,6 @@ pub(crate) fn set_custom_engine_sprites(
 
 /// `SetEngineGRF`: tie a `GRFFile` entry to an engine, to allow us to retrieve GRF parameters
 /// etc during a game.
-pub(crate) fn set_engine_grf(shared: &Services, e: EngineRef, file: *const GRFFile) {
-    e.grf_prop().set_grf_file(shared, file);
+pub(crate) fn set_engine_grf(e: EngineRef, file: *const GRFFile) {
+    e.grf_prop().set_grf_file(file);
 }

@@ -166,7 +166,7 @@ struct OpenTTDSharedServices {
 	AirportTileSpec *(*airport_tile_spec_new)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile_spec_new);
 	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
-	void (*badge_list_push_back)(std::vector<BadgeID> *, BadgeID) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_push_back);
+	void (*badge_list_push_back)(std::vector<BadgeID> *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_push_back);
 	uint8_t (*bridge_spec_ctrl_flags)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_ctrl_flags);
 	BridgeSpec *(*bridge_spec_get)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_get);
 	StringID *(*bridge_spec_material)(BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_material);

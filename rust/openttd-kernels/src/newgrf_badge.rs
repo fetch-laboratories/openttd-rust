@@ -98,15 +98,16 @@ impl Badge {
 }
 
 impl crate::newgrf_commons::VariableGRFFilePropsEntry for BadgeSpriteGroup {
-    fn key(self) -> u8 {
-        self.first.to_underlying()
+    type Key = GrfSpecFeature;
+    fn key(self) -> GrfSpecFeature {
+        self.first
     }
     fn group(self) -> *const SpriteGroup {
         self.second
     }
-    fn new(key: u8, group: *const SpriteGroup) -> Self {
+    fn new(key: GrfSpecFeature, group: *const SpriteGroup) -> Self {
         Self {
-            first: GrfSpecFeature::from_underlying(key),
+            first: key,
             second: group,
         }
     }
@@ -129,10 +130,7 @@ impl BadgeGRFProps {
     fn get_sprite_group(props: *const Self, feature: GrfSpecFeature) -> *const SpriteGroup {
         // SAFETY: The module's contract; the borrow ends with the lookup, which makes no call.
         let spritegroups = unsafe { &*std::ptr::addr_of!((*props).spritegroups) };
-        crate::newgrf_commons::variable_props_get_sprite_group(
-            spritegroups.as_slice(),
-            feature.to_underlying(),
-        )
+        crate::newgrf_commons::variable_props_get_sprite_group(spritegroups.as_slice(), feature)
     }
 
     /// `VariableGRFFileProps::SetSpriteGroup` of the live props at `props`.
@@ -145,28 +143,23 @@ impl BadgeGRFProps {
         // SAFETY: The module's contract; nothing else borrows the vector during the edit,
         // which makes no call.
         unsafe { &mut *std::ptr::addr_of_mut!((*props).spritegroups) }.edit(|spritegroups| {
-            crate::newgrf_commons::variable_props_set_sprite_group(
-                spritegroups,
-                feature.to_underlying(),
-                group,
-            );
+            crate::newgrf_commons::variable_props_set_sprite_group(spritegroups, feature, group);
         });
     }
 
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// the props at `props`.
-    #[expect(
-        unsafe_code,
-        reason = "field-sized stores to the live props and a load of the file"
-    )]
+    #[expect(unsafe_code, reason = "the addresses of the live props' members")]
     pub(crate) fn set_grf_file(props: *mut Self, grffile: *const GRFFile) {
-        write_field!(props, grffile, grffile);
-        let grfid = if grffile.is_null() {
-            0
-        } else {
-            read_field!(grffile, grfid)
-        };
-        write_field!(props, grfid, grfid);
+        // SAFETY: The module's contract: the props and the loader's file are live, and
+        // nothing else borrows the props.
+        unsafe {
+            crate::newgrf_commons::set_grf_file(
+                &raw mut (*props).grffile,
+                &raw mut (*props).grfid,
+                grffile,
+            );
+        }
     }
 }
 
@@ -180,7 +173,7 @@ static SPECS: GameState<NativeVec<Badge>> = GameState::new(NativeVec::new());
 fn specs() -> (*mut Badge, usize) {
     // SAFETY: The module's contract; the borrow ends with this statement.
     let specs = unsafe { &mut *SPECS.get() };
-    (specs.as_slice().as_ptr().cast_mut(), specs.len())
+    (specs.as_mut_ptr(), specs.len())
 }
 
 /// `GetBadges().size()`.
@@ -511,7 +504,7 @@ pub(crate) fn get_badge_sprite(
     badge: *const Badge,
     feature: GrfSpecFeature,
     introduction_date: Option<CalendarDate>,
-    remap: u32,
+    remap: crate::gfx_type::PaletteID,
 ) -> BadgeSprite {
     let s = shared.sprite_groups();
     let mut object = BadgeResolverObject::new(badge, feature, introduction_date);

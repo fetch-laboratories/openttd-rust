@@ -223,7 +223,7 @@ fn vehicle_map_sprite_group(
                 CargoGRFFileProps::SG_DEFAULT,
                 spritegroup(groupid),
             );
-            set_engine_grf(s.shared(), e, grffile.as_ptr());
+            set_engine_grf(e, grffile.as_ptr());
         }
     }
     Ok(())

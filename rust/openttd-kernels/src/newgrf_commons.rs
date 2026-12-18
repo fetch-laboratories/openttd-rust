@@ -550,23 +550,25 @@ pub(crate) fn get_first_sprite_group_of<Tkey: Copy, const N: usize>(
     std::ptr::null()
 }
 
-/// An entry of `VariableGRFFileProps::spritegroups`, whose lookups and insert have one
+/// An entry of `VariableGRFFileProps<Tkey>::spritegroups`, whose lookups and insert have one
 /// definition for every key type: one vector of key and group, sorted by key and found by
 /// lower bound.
 pub(crate) trait VariableGRFFilePropsEntry: Copy {
-    /// The key's integer.
-    fn key(self) -> u8;
+    /// `Tkey`, the props' key type.
+    type Key: Copy + Ord;
+    /// The key.
+    fn key(self) -> Self::Key;
     /// The sprite group.
     fn group(self) -> *const crate::newgrf_spritegroup::SpriteGroup;
     /// An entry of `key` and `group`.
-    fn new(key: u8, group: *const crate::newgrf_spritegroup::SpriteGroup) -> Self;
+    fn new(key: Self::Key, group: *const crate::newgrf_spritegroup::SpriteGroup) -> Self;
 }
 
 /// `VariableGRFFileProps::GetSpriteGroup`: the sprite group at the specified index, or null if
 /// not present.
 pub(crate) fn variable_props_get_sprite_group<E: VariableGRFFilePropsEntry>(
     spritegroups: &[E],
-    index: u8,
+    index: E::Key,
 ) -> *const crate::newgrf_spritegroup::SpriteGroup {
     let it = spritegroups.partition_point(|entry| entry.key() < index);
     match spritegroups.get(it) {
@@ -578,7 +580,7 @@ pub(crate) fn variable_props_get_sprite_group<E: VariableGRFFilePropsEntry>(
 /// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
 pub(crate) fn variable_props_set_sprite_group<E: VariableGRFFilePropsEntry>(
     spritegroups: &mut Vec<E>,
-    index: u8,
+    index: E::Key,
     spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     let it = spritegroups.partition_point(|entry| entry.key() < index);
@@ -586,6 +588,28 @@ pub(crate) fn variable_props_set_sprite_group<E: VariableGRFFilePropsEntry>(
         spritegroups.insert(it, E::new(index, spritegroup));
     } else {
         spritegroups[it] = E::new(index, spritegroup);
+    }
+}
+
+/// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with grf
+/// props, through the props' `grffile` and `grfid` members, one field-sized store each.
+///
+/// # Safety
+/// Both members are of live props nothing else borrows, and a non-null `grffile` is live.
+#[expect(unsafe_code, reason = "field-sized stores to the caller's live props")]
+pub(crate) unsafe fn set_grf_file(
+    grffile_member: *mut *const crate::newgrf::GRFFile,
+    grfid_member: *mut u32,
+    grffile: *const crate::newgrf::GRFFile,
+) {
+    // SAFETY: The caller's contract.
+    unsafe {
+        grffile_member.write(grffile);
+        grfid_member.write(if grffile.is_null() {
+            0
+        } else {
+            std::ptr::addr_of!((*grffile).grfid).read()
+        });
     }
 }
 

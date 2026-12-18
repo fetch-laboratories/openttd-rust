@@ -32,11 +32,12 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
+      "tools/migration/windows-abi/road.inc": 12,
       "tools/simulation/animation-console.hpp": 4,
       "tools/simulation/grf-file-fixture.hpp": 14,
-      "tools/simulation/newgrf-loading-console.cpp": 39
+      "tools/simulation/newgrf-loading-console.cpp": 43
     },
-    "reason": "#1192 PR 5 Evidence: the loading console prints the badge table, the classes, GetBadgeSprite's results and FinaliseBadges' spec badges; grf-file-fixture.hpp stands for GetOrCreateBadge, GetBadgeByLabel, the props' GetSpriteGroup and the label in the candidate, which no longer declares them; the objects console observes ErrorUnknownCallbackResult through DebugPrint, which both roles reach, since Rust callers no longer reach the C++ symbol it wrapped.",
+    "reason": "#1192 PR 5 Evidence: the loading console prints the badge table, the classes, GetBadgeSprite's results and FinaliseBadges' spec badges; grf-file-fixture.hpp stands for GetOrCreateBadge, GetBadgeByLabel, the props' GetSpriteGroup and the label in the candidate, which no longer declares them; the objects console observes ErrorUnknownCallbackResult through DebugPrint, which both roles reach, since Rust callers no longer reach the C++ symbol it wrapped; the road ABI probe gives ErrorUnknownCallbackResult's Rust body a config and records its diagnostic through the news table.",
     "existing_alternatives": "None: the native loading and objects consoles are the scenarios' only observers of these bodies.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the native consoles."
@@ -46,6 +47,18 @@
     "tool": "rust",
     "from": "rust/openttd-kernels/src/newgrf_commons.rs | mod convert_tests > fn boolean_callbacks_follow_the_grf_version | allow unsafe_code",
     "to": "rust/openttd-kernels/src/newgrf_commons.rs | mod callback_tests > fn boolean_callbacks_follow_the_grf_version | allow unsafe_code"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/industrytype.rs | impl SubstituteProps > fn set_grf_file | allow unsafe_code",
+    "operation": "industrytype::set_grf_file",
+    "source_contract": "The caller's props are live and unborrowed, and a non-null file is the loader's live file",
+    "reason": "#1192 PR 5 review: GRFFilePropsBase::SetGRFFile has one definition in newgrf_commons.rs, which the badge, engine and substitute props call with their members' addresses.",
+    "retiring_owner": "#1192's sixth PR and phase 5 (#3), as the records the item reaches move to Rust owners",
+    "retirement_condition": "Retires when the item reaches its records through typed Rust owners rather than raw pointers."
   },
   {
     "kind": "suppression",
@@ -472,6 +485,18 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_commons.rs | fn set_grf_file | allow unsafe_code",
+    "operation": "newgrf_commons::set_grf_file",
+    "source_contract": "The caller's props are live and unborrowed, and a non-null file is the loader's live file",
+    "reason": "#1192 PR 5 review: GRFFilePropsBase::SetGRFFile has one definition in newgrf_commons.rs, which the badge, engine and substitute props call with their members' addresses.",
+    "retiring_owner": "#1192's sixth PR and phase 5 (#3), as the records the item reaches move to Rust owners",
+    "retirement_condition": "Retires when the item reaches its records through typed Rust owners rather than raw pointers."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
     "site": "rust/openttd-kernels/src/newgrf_commons.rs | mod callback_tests > fn with_config | allow unsafe_code",
     "operation": "newgrf_commons::with_config",
     "source_contract": "Tests: the test's own records, live for the test under the lock that serializes the process-wide badges and configs",
@@ -508,8 +533,8 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/newgrf_specs.rs | impl BadgeSpan > fn ids | allow unsafe_code",
-    "operation": "newgrf_specs::ids",
+    "site": "rust/openttd-kernels/src/newgrf_specs.rs | impl BadgeSpan > fn with_ids | allow unsafe_code",
+    "operation": "newgrf_specs::with_ids",
     "source_contract": "newgrf_specs.rs's contract: a span borrows a live native badge vector for one synchronous call",
     "reason": "#1192 PR 5 Decision 5: GetBadgeVariableResult's port reads a native spec's badge vector as a slice for one synchronous call.",
     "retiring_owner": "#1192's sixth PR and phase 5 (#3), as the records the item reaches move to Rust owners",

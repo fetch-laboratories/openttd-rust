@@ -541,7 +541,7 @@ pub(crate) fn get_new_engine(
         if engine != EngineID::Invalid {
             let e = get(s.capabilities, engine);
             if !e.grf_prop().has_grf_file() {
-                e.grf_prop().set_grf_file(shared, file.as_ptr());
+                e.grf_prop().set_grf_file(file.as_ptr());
             }
             return Some(e);
         }
@@ -553,7 +553,7 @@ pub(crate) fn get_new_engine(
         let e = get(s.capabilities, engine);
 
         if !e.grf_prop().has_grf_file() {
-            e.grf_prop().set_grf_file(shared, file.as_ptr());
+            e.grf_prop().set_grf_file(file.as_ptr());
             grf_msg!(
                 5,
                 "Replaced engine at index {} for GRFID {:x}, type {}, index {}",
@@ -580,7 +580,7 @@ pub(crate) fn get_new_engine(
 
     // ... it's not, so create a new one based off an existing engine
     let e = EngineRef::of((s.construct)(r#type.to_underlying(), internal_id));
-    e.grf_prop().set_grf_file(shared, file.as_ptr());
+    e.grf_prop().set_grf_file(file.as_ptr());
 
     // Reserve the engine slot
     let substitute_id = (internal_id as u8).min(s.engine_counts(r#type));
@@ -1361,23 +1361,27 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                 let railtypes = e.rail_veh_info().railtypes();
                 for rt in railtypes.iter() {
                     let src = rail_type_badges(s, rt);
-                    e.edit_badges(|badges| {
-                        crate::newgrf_badge::append_copyable_badge_list(
-                            badges,
-                            src.ids(),
-                            GrfSpecFeature::GSF_TRAINS,
-                        );
+                    src.with_ids(|src| {
+                        e.edit_badges(|badges| {
+                            crate::newgrf_badge::append_copyable_badge_list(
+                                badges,
+                                src,
+                                GrfSpecFeature::GSF_TRAINS,
+                            );
+                        });
                     });
                 }
             }
             VehicleType::VEH_ROAD => {
                 let src = road_type_badges(s, e.road_veh_info().roadtype());
-                e.edit_badges(|badges| {
-                    crate::newgrf_badge::append_copyable_badge_list(
-                        badges,
-                        src.ids(),
-                        GrfSpecFeature::GSF_ROADVEHICLES,
-                    );
+                src.with_ids(|src| {
+                    e.edit_badges(|badges| {
+                        crate::newgrf_badge::append_copyable_badge_list(
+                            badges,
+                            src,
+                            GrfSpecFeature::GSF_ROADVEHICLES,
+                        );
+                    });
                 });
             }
             _ => {}

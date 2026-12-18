@@ -230,9 +230,16 @@ impl SubstituteProps {
     }
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// grf props.
+    #[expect(unsafe_code, reason = "the props' own members and the live file")]
     pub(crate) fn set_grf_file(&mut self, grffile: Option<crate::newgrf::GRFFileRef<'_>>) {
-        self.grffile = grffile.map_or(std::ptr::null(), |grffile| grffile.as_ptr().cast());
-        self.grfid = grffile.map_or(0, crate::newgrf::GRFFileRef::grfid);
+        // SAFETY: The members are this record's, and a file handle names a live file.
+        unsafe {
+            crate::newgrf_commons::set_grf_file(
+                (&raw mut self.grffile).cast(),
+                &raw mut self.grfid,
+                grffile.map_or(std::ptr::null(), |grffile| grffile.as_ptr()),
+            );
+        }
     }
     /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
     #[allow(
