@@ -22,32 +22,32 @@
 //! record is read through its pointer and no Rust reference to it lives across a call; a body
 //! that no reentry writes may copy the fields it reads once at its start.
 use crate::base_station_base;
+use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
+use crate::engine::bindings::GrfProps;
 use crate::game_state::GameState;
 use crate::house::HouseZone;
+use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
-use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
-use crate::newgrf_class::{ClassSpec, Registry};
-use crate::bridge_type::BridgeableTileInfo;
-use crate::engine::bindings::GrfProps;
-use crate::industrytype::NativeVec;
 use crate::newgrf_animation_type::StationAnimationInfo;
 use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
+use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
-use crate::strings_type::StringID;
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
 use crate::newgrf_station::{clamp_build_date, commands, stations};
-use crate::road_type::{RoadTramType, RoadType};
 use crate::raw_field::read_field;
+use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::station::BaseStation;
+use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_road_stop_spec_index;
 use crate::station_type::{
@@ -152,7 +152,8 @@ pub struct Services {
     /// `BaseStation::roadstop_speclist.size()`.
     pub(crate) roadstop_speclist_size: extern "C" fn(*mut BaseStation) -> usize,
     /// `BaseStation::roadstop_speclist[index].spec`.
-    pub(crate) roadstop_speclist_spec: extern "C" fn(*mut BaseStation, usize) -> *const RoadStopSpec,
+    pub(crate) roadstop_speclist_spec:
+        extern "C" fn(*mut BaseStation, usize) -> *const RoadStopSpec,
     /// Store `BaseStation::cached_roadstop_anim_triggers`.
     pub(crate) set_cached_roadstop_anim_triggers: extern "C" fn(*mut BaseStation, u16),
     /// Store `BaseStation::cached_roadstop_cargo_triggers`.
@@ -166,7 +167,8 @@ pub struct Services {
     pub(crate) set_roadstop_speclist:
         extern "C" fn(*mut BaseStation, usize, *const RoadStopSpec, u32, u16),
     /// Store `BaseStation::roadstop_speclist[index].spec`.
-    pub(crate) set_roadstop_speclist_spec: extern "C" fn(*mut BaseStation, usize, *const RoadStopSpec),
+    pub(crate) set_roadstop_speclist_spec:
+        extern "C" fn(*mut BaseStation, usize, *const RoadStopSpec),
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -1093,34 +1095,57 @@ impl AnimationBase for RoadStopAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_speed(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_frames(spec: *const RoadStopSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
-    fn animation_status(spec: *const RoadStopSpec) -> crate::newgrf_animation_type::AnimationStatus {
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
+    fn animation_status(
+        spec: *const RoadStopSpec,
+    ) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn callback_mask(spec: *const RoadStopSpec) -> RoadStopCallbackMasks {
         read_field!(spec, callback_mask)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grffile(spec: *const RoadStopSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grfid(spec: *const RoadStopSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
 }
 
 /// `AnimateRoadStopTile`: animate the road stop tile `tile`.
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
     let ss = get_road_stop_spec(tile);
     if ss.is_null() {
@@ -1229,7 +1254,10 @@ pub extern "C" fn openttd_rust_trigger_roadstop(
     clippy::cast_possible_truncation,
     reason = "random_bits &= ~reseed and st->random_bits &= ~whole_reseed keep the original's implicit narrowing"
 )]
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 pub(crate) fn trigger_road_stop_randomisation(
     st: *mut BaseStation,
     tile: TileIndex,
@@ -1279,15 +1307,12 @@ pub(crate) fn trigger_road_stop_randomisation(
         /* Cargo taken "will only be triggered if all of those
          * cargo types have no more cargo waiting." */
         if trigger == StationRandomTrigger::CargoTaken
-            && (read_field!(ss, cargo_triggers) & !empty_mask)
-                != CargoTypes::from_base(0)
+            && (read_field!(ss, cargo_triggers) & !empty_mask) != CargoTypes::from_base(0)
         {
             return;
         }
 
-        if !is_valid_cargo_type(cargo_type)
-            || read_field!(ss, cargo_triggers).has_bit(cargo_type)
-        {
+        if !is_valid_cargo_type(cargo_type) || read_field!(ss, cargo_triggers).has_bit(cargo_type) {
             let world = World::new(shared);
             let mut object = RoadStopResolverObject::new(
                 RoadStopScopeResolver::new(
@@ -1455,8 +1480,15 @@ pub extern "C" fn openttd_rust_roadstop_allocate(
 /// `AssignSpecToRoadStop`: assign a previously allocated `RoadStopSpec` specindex to a
 /// station. `spec` is the spec to assign, `st` the station to allocate it to and `specindex`
 /// the spec index of the allocation.
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
-pub(crate) fn assign_spec_to_road_stop(spec: *const RoadStopSpec, st: *mut BaseStation, specindex: u8) {
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
+pub(crate) fn assign_spec_to_road_stop(
+    spec: *const RoadStopSpec,
+    st: *mut BaseStation,
+    specindex: u8,
+) {
     if specindex == 0 {
         return;
     }
@@ -1543,7 +1575,10 @@ pub extern "C" fn openttd_rust_roadstop_deallocate(st: *mut BaseStation, specind
 
 /// `RoadStopUpdateCachedTriggers`: update the cached animation trigger bitmask for the station
 /// `st`.
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
     let s = services();
     s.set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
@@ -1630,7 +1665,10 @@ pub const ROADSTOP_CLASS_LABEL_WAYPOINT: u32 = u32::from_be_bytes(*b"WAYP");
 pub(crate) type RoadStopClass = crate::newgrf_class::NewGRFClass<RoadStopSpec>;
 
 static ROADSTOP_REGISTRY: GameState<Registry<RoadStopSpec>> = GameState::new(Registry::new());
-#[expect(unsafe_code, reason = "field reads and stores of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads and stores of a live spec, under the module's contract"
+)]
 impl ClassSpec for RoadStopSpec {
     type Index = RoadStopClassID;
     fn registry() -> *mut Registry<Self> {
@@ -1774,7 +1812,6 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
     }
 }
 
-
 impl RoadStopSpec {
     /// `RoadStopSpec{}`: the member initialisers of `newgrf_roadstop.h`, and everything else
     /// zero or empty. `class_index` and `index` are unset in the original until property 08 and
@@ -1790,12 +1827,10 @@ impl RoadStopSpec {
         },
         name: StringID::from_base(0),
         stop_type: RoadStopAvailabilityType::ROADSTOPTYPE_ALL,
-        draw_mode: RoadStopDrawModes(
-            crate::base_bitset_type::set_u8(
-                crate::base_bitset_type::set_u8(0, RoadStopDrawMode::Road.0),
-                RoadStopDrawMode::Overlay.0,
-            ),
-        ),
+        draw_mode: RoadStopDrawModes(crate::base_bitset_type::set_u8(
+            crate::base_bitset_type::set_u8(0, RoadStopDrawMode::Road.0),
+            RoadStopDrawMode::Overlay.0,
+        )),
         callback_mask: RoadStopCallbackMasks::EMPTY,
         flags: RoadStopSpecFlags(0),
         cargo_triggers: CargoTypes::from_base(0),
@@ -1839,7 +1874,10 @@ impl RoadStopView {
 
 /// `RoadStopSpec::GetBuildCost`: get the cost for building a road stop of this type.
 #[allow(unsafe_code, reason = "the module's contract")]
-pub(crate) fn get_build_cost(spec: *const RoadStopSpec, category: crate::economy_type::Price) -> i64 {
+pub(crate) fn get_build_cost(
+    spec: *const RoadStopSpec,
+    category: crate::economy_type::Price,
+) -> i64 {
     let shared = services().shared();
     crate::economy_func::get_price(
         shared,
@@ -1853,7 +1891,10 @@ pub(crate) fn get_build_cost(spec: *const RoadStopSpec, category: crate::economy
 
 /// `RoadStopSpec::GetClearCost`: get the cost for clearing a road stop of this type.
 #[allow(unsafe_code, reason = "the module's contract")]
-pub(crate) fn get_clear_cost(spec: *const RoadStopSpec, category: crate::economy_type::Price) -> i64 {
+pub(crate) fn get_clear_cost(
+    spec: *const RoadStopSpec,
+    category: crate::economy_type::Price,
+) -> i64 {
     let shared = services().shared();
     crate::economy_func::get_price(
         shared,

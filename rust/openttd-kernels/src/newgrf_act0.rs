@@ -239,9 +239,7 @@ fn activation(
             F::GSF_TRAMTYPES => {
                 types::road_type_change_info(file(), first, last, prop, buf, RoadTramType::RTT_TRAM)
             }
-            F::GSF_ROADSTOPS => {
-                stations::road_stop_change_info(file(), first, last, prop, buf)
-            }
+            F::GSF_ROADSTOPS => stations::road_stop_change_info(file(), first, last, prop, buf),
             F::GSF_BADGES => {
                 crate::newgrf_act0_badges::badge_change_info(file(), first, last, prop, buf)
             }

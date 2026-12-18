@@ -253,4 +253,3 @@ crate::abi::layouts! {
     "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
     "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
 }
-

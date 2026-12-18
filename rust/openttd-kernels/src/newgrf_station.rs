@@ -20,26 +20,25 @@
 //! and written through its pointer, field by field, and no Rust reference to it lives across a
 //! call.
 use crate::bitmath_func::{gb, has_bit, sb, set_bit};
+use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
+use crate::engine::bindings::GrfProps;
 use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
 use crate::map_func::World;
 use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
+use crate::newgrf_animation_type::StationAnimationInfo;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, StationCallbackMask, StationCallbackMasks,
 };
 use crate::newgrf_class::{ClassSpec, Registry};
-use crate::bridge_type::BridgeableTileInfo;
-use crate::engine::bindings::GrfProps;
-use crate::industrytype::NativeVec;
-use crate::newgrf_animation_type::StationAnimationInfo;
-use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::{CargoGRFFileProps, NewGRFSpriteLayout, get_nearby_tile};
-use crate::strings_type::StringID;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
@@ -50,6 +49,7 @@ use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station::BaseStation;
+use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
 use crate::station_type::{
@@ -1084,12 +1084,12 @@ pub(crate) unsafe fn get_variable(
         }
 
         0x7A => crate::newgrf_badge::get_badge_variable_result(
-                    grffile(),
-                    // SAFETY: The module's contract: the badge vector of a live spec,
-                    // borrowed for the search alone, which makes no call.
-                    unsafe { (*statspec).badges.as_slice() },
-                    parameter,
-                ),
+            grffile(),
+            // SAFETY: The module's contract: the badge vector of a live spec,
+            // borrowed for the search alone, which makes no call.
+            unsafe { (*statspec).badges.as_slice() },
+            parameter,
+        ),
 
         /* General station variables */
         0x82 => 50,
@@ -1645,7 +1645,8 @@ unsafe fn station_resolver_object_body(
         let count = unsafe { (*statspec).grf_prop.spritegroups.len() };
         for i in 0..count {
             // SAFETY: As above; `i` is below the count.
-            let cargo = CargoType::from_base(unsafe { (&(*statspec).grf_prop.spritegroups)[i].cargo });
+            let cargo =
+                CargoType::from_base(unsafe { (&(*statspec).grf_prop.spritegroups)[i].cargo });
             if cargo < CargoType::NUM_CARGO && cargo_count(st, cargo) > 0 {
                 ctype = cargo;
                 break;
@@ -1863,27 +1864,45 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_speed(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.speed)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_frames(spec: *const StationSpec) -> u8 {
         read_field!(spec, animation.frames)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn animation_status(spec: *const StationSpec) -> crate::newgrf_animation_type::AnimationStatus {
         read_field!(spec, animation.status)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn callback_mask(spec: *const StationSpec) -> StationCallbackMasks {
         read_field!(spec, callback_mask)
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grffile(spec: *const StationSpec) -> *const crate::newgrf::GRFFile {
         read_field!(spec, grf_prop.grffile).cast()
     }
-    #[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+    #[expect(
+        unsafe_code,
+        reason = "field reads of a live spec, under the module's contract"
+    )]
     fn grfid(spec: *const StationSpec) -> u32 {
         read_field!(spec, grf_prop.grfid)
     }
@@ -1991,7 +2010,10 @@ fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
 }
 
 /// `AnimateStationTile`: animate the custom station tile `tile`.
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 pub(crate) fn animate_station_tile(tile: TileIndex) {
     let s = services();
     let shared = s.shared();
@@ -2115,7 +2137,10 @@ pub extern "C" fn openttd_rust_trigger_station(
     clippy::cast_possible_truncation,
     reason = "random_bits &= ~reseed and st->random_bits &= ~whole_reseed keep the original's implicit narrowing"
 )]
-#[expect(unsafe_code, reason = "field reads of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads of a live spec, under the module's contract"
+)]
 pub(crate) fn trigger_station_randomisation(
     st: *mut BaseStation,
     trigger_tile: TileIndex,
@@ -2183,8 +2208,7 @@ pub(crate) fn trigger_station_randomisation(
             /* Cargo taken "will only be triggered if all of those
              * cargo types have no more cargo waiting." */
             if trigger == StationRandomTrigger::CargoTaken
-                && (read_field!(ss, cargo_triggers) & !empty_mask)
-                    != CargoTypes::from_base(0)
+                && (read_field!(ss, cargo_triggers) & !empty_mask) != CargoTypes::from_base(0)
             {
                 continue;
             }
@@ -2325,7 +2349,10 @@ pub const STATION_CLASS_LABEL_DEFAULT: u32 = u32::from_be_bytes(*b"DFLT");
 pub(crate) type StationClass = crate::newgrf_class::NewGRFClass<StationSpec>;
 
 static STATION_REGISTRY: GameState<Registry<StationSpec>> = GameState::new(Registry::new());
-#[expect(unsafe_code, reason = "field reads and stores of a live spec, under the module's contract")]
+#[expect(
+    unsafe_code,
+    reason = "field reads and stores of a live spec, under the module's contract"
+)]
 impl ClassSpec for StationSpec {
     type Index = StationClassID;
     fn registry() -> *mut Registry<Self> {
@@ -2453,7 +2480,6 @@ impl TileFlags {
     }
 }
 
-
 impl StationSpec {
     /// `StationSpec()`: every member zero or empty, `animation` at `AnimationInfo`'s
     /// defaults. The original leaves `class_index` and `index` unset until property 08 and
@@ -2538,7 +2564,11 @@ mod tests {
     #[test]
     fn layouts_by_key_insert_replace_and_find_as_the_original_map() {
         let mut spec = StationSpec::DEFAULT;
-        for (key, bytes) in [(0x0302_u16, &[1_u8, 2, 3][..]), (0x0201, &[4, 5]), (0x0101, &[6])] {
+        for (key, bytes) in [
+            (0x0302_u16, &[1_u8, 2, 3][..]),
+            (0x0201, &[4, 5]),
+            (0x0101, &[6]),
+        ] {
             let layout = spec.layout_entry(key);
             assert!(layout.is_empty());
             *layout = NativeVec::from_vec(bytes.to_vec());

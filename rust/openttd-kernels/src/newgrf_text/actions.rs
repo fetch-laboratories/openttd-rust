@@ -15,8 +15,8 @@ use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_class::NewGRFClass;
 use crate::newgrf_config::{GRFConfigFlag, GRFStatus};
 use crate::newgrf_loading::{self as loading, Services, cur_grffile};
-use crate::newgrf_text_type::GRFStringID;
 use crate::newgrf_station::StationSpec;
+use crate::newgrf_text_type::GRFStringID;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::string_validation::make_valid;
 use crate::table::strings::{

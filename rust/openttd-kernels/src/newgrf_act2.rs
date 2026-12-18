@@ -543,7 +543,7 @@ pub(crate) fn read_sprite_layout(
             let seq = (*dts).seq.as_mut_ptr().add(i as usize);
 
             flags = read_sprite_layout_sprite(
-            buf,
+                buf,
                 ReadSpriteLayoutSprite {
                     read_flags: has_flags,
                     invert_action1_flag: false,

@@ -103,7 +103,10 @@ impl ClassIndex for crate::newgrf_object::ObjectClassID {
 /// The spec type of one `NewGRFClass` instantiation: its `Tindex`, its registry, the reads
 /// of its spec the generic class code makes, and the specialisations the original writes per
 /// instantiation.
-#[expect(unsafe_code, reason = "the spec reads take a live spec, which the callers guarantee")]
+#[expect(
+    unsafe_code,
+    reason = "the spec reads take a live spec, which the callers guarantee"
+)]
 pub(crate) trait ClassSpec: Sized + 'static {
     /// `Tindex`.
     type Index: ClassIndex;
@@ -161,7 +164,9 @@ macro_rules! native_class_spec_reads {
         unsafe fn class_index(spec: *const Self) -> Self::Index {
             use crate::newgrf_class::{ClassIndex, NativeClassSpec};
             // SAFETY: The caller's contract.
-            Self::Index::from_index(unsafe { (<Self as NativeClassSpec>::services().class_index)(spec) })
+            Self::Index::from_index(unsafe {
+                (<Self as NativeClassSpec>::services().class_index)(spec)
+            })
         }
         #[allow(unsafe_code)]
         unsafe fn set_index(spec: *mut Self, index: u16) {

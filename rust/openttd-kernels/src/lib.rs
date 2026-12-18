@@ -414,7 +414,8 @@ pub use newgrf_roadstop::{
 };
 pub use newgrf_spritegroup::SpriteGroupID;
 pub use newgrf_station::{
-    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, TileFlag, TileFlags,
+    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, TileFlag,
+    TileFlags,
 };
 pub use newgrf_storage::PersistentStorageID;
 pub use settings_type::IndustryDensity;

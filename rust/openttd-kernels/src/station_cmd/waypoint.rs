@@ -481,11 +481,7 @@ impl Ctx<'_> {
     }
     /// `CmdBuildRailWaypoint`: convert existing rail to a waypoint, e.g. build a
     /// waypoint station over a piece of rail.
-    fn cmd_build_rail_waypoint(
-        &self,
-        call: WaypointCall<'_>,
-        args: CmdBuildRailWaypoint,
-    ) {
+    fn cmd_build_rail_waypoint(&self, call: WaypointCall<'_>, args: CmdBuildRailWaypoint) {
         w::hit(w::WAYPOINT_BUILD_RAIL);
         let (cost, ret, flags) = (call.cost, call.ret, call.flags);
         let (start_tile, axis, width, height) =
@@ -818,7 +814,10 @@ impl Ctx<'_> {
                 wp,
                 roadstops
                     .cached_roadstop_anim_triggers(wp)
-                    .with(crate::raw_field::read_field!(roadstopspec, animation.triggers)),
+                    .with(crate::raw_field::read_field!(
+                        roadstopspec,
+                        animation.triggers
+                    )),
             );
         }
         self.reset_delete_counter(wp);

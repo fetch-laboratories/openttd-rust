@@ -33,14 +33,14 @@ use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;
 use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
+use crate::newgrf_roadstop::{RoadStopClass, RoadStopSpec};
 use crate::newgrf_spritegroup::SpriteGroup;
+use crate::newgrf_station::{StationClass, StationSpec};
 use crate::objects::ObjectSpec;
 use crate::rail::RailTypeSpriteGroup;
 use crate::rail_type::RailType;
 use crate::road::RoadTypeSpriteGroup;
 use crate::road_type::{RoadTramType, RoadType};
-use crate::newgrf_roadstop::{RoadStopClass, RoadStopSpec};
-use crate::newgrf_station::{StationClass, StationSpec};
 use crate::station_cmd::AirportSpec;
 use crate::vehicle_type::VehicleType;
 use std::marker::PhantomData;
@@ -529,7 +529,10 @@ impl<'a, T> CargoTypeMapSpriteGroupHandler<'a, T> {
 
 /// The specs `CargoTypeMapSpriteGroupHandler` maps: `T` with its `GetSpec<T>` and its
 /// `Tclass::Assign`.
-#[expect(unsafe_code, reason = "`Assign` takes a live spec, which the callers guarantee")]
+#[expect(
+    unsafe_code,
+    reason = "`Assign` takes a live spec, which the callers guarantee"
+)]
 trait CargoTypeMapSpec {
     /// `GetSpec<T>(grffile, local_id)`: the spec of `local_id`, or null if the file has none.
     fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
@@ -600,7 +603,11 @@ impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandl
         if spec.is_null() {
             grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", local_id);
         } else if T::grf_prop(spec).has_grf_file() {
-            grf_msg!(1, "MapSpriteGroup: {} mapped multiple times, skipping", local_id);
+            grf_msg!(
+                1,
+                "MapSpriteGroup: {} mapped multiple times, skipping",
+                local_id
+            );
         } else {
             let grf_prop = T::grf_prop(spec);
             grf_prop.set_sprite_group(CargoGRFFileProps::SG_DEFAULT, group);

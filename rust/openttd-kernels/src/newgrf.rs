@@ -23,6 +23,8 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
 use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
+use crate::newgrf_roadstop::RoadStopSpec;
+use crate::newgrf_station::StationSpec;
 use crate::newgrf_text_type::LanguageMap;
 use crate::objects::ObjectSpec;
 use crate::rail::get_rail_type_info;
@@ -31,8 +33,6 @@ use crate::road_type::{RoadType, RoadTypeLabel};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
-use crate::newgrf_roadstop::RoadStopSpec;
-use crate::newgrf_station::StationSpec;
 use crate::station_cmd::AirportSpec;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{

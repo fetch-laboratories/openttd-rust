@@ -85,15 +85,15 @@ use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 pub(crate) mod waypoint;
-use crate::map_func::Map;
-use crate::newgrf_roadstop::RoadStopAvailabilityType;
 use crate::bridge_type::BridgeableTileInfo;
+use crate::map_func::Map;
+use crate::newgrf_callbacks::StationCallbackMask;
+use crate::newgrf_roadstop::RoadStopAvailabilityType;
 use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
-use crate::newgrf_callbacks::StationCallbackMask;
 use crate::newgrf_station::{TileFlag, TileFlags};
-use crate::raw_field::read_field;
 use crate::rail_cmd::RailCommandServices;
+use crate::raw_field::read_field;
 use crate::road_stop::{
     RoadStopServices, Stop, clear_drive_through, get_by_tile as road_stop_by_tile,
     make_drive_through,
@@ -173,7 +173,10 @@ pub(crate) fn rail_station_tile_layout(
     /* Look for a predefined layout for the required size. */
     let key = crate::newgrf_station::get_station_layout_key(platforms, length);
     // SAFETY: The module's contract: a non-null spec is live; the borrow ends at the return.
-    unsafe { (*spec).find_layout(key) }.map_or(crate::services::ByteSpan::EMPTY, crate::services::ByteSpan::of)
+    unsafe { (*spec).find_layout(key) }.map_or(
+        crate::services::ByteSpan::EMPTY,
+        crate::services::ByteSpan::of,
+    )
 }
 
 /// `statspec->tileflags.size()` of a live spec.
@@ -2178,10 +2181,16 @@ impl Ctx<'_> {
             /* Perform NewStation checks */
 
             /* Check if the station size is permitted */
-            if has_bit(read_field!(statspec, disallowed_platforms), (numtracks - 1).min(7)) {
+            if has_bit(
+                read_field!(statspec, disallowed_platforms),
+                (numtracks - 1).min(7),
+            ) {
                 return cost.error(STR_ERROR_STATION_DISALLOWED_NUMBER_TRACKS);
             }
-            if has_bit(read_field!(statspec, disallowed_lengths), (plat_len - 1).min(7)) {
+            if has_bit(
+                read_field!(statspec, disallowed_lengths),
+                (plat_len - 1).min(7),
+            ) {
                 return cost.error(STR_ERROR_STATION_DISALLOWED_LENGTH);
             }
             /* Check if the station is buildable */
@@ -2930,7 +2939,8 @@ impl Ctx<'_> {
     /// `CheckBuildAbove_Station`.
     fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
         let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
-        let mut bridgeable_info = (self.s.default_bridge_info)(station_type.to_underlying()).as_slice();
+        let mut bridgeable_info =
+            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice();
         match station_type {
             StationType::Rail | StationType::RailWaypoint => {
                 let spec = (self.s.rail_spec)(tile.base());
@@ -3320,7 +3330,8 @@ impl Ctx<'_> {
             return false;
         }
         is_drive_through
-            || !read_field!(roadstopspec, flags).test(crate::newgrf_roadstop::RoadStopSpecFlag::DriveThroughOnly)
+            || !read_field!(roadstopspec, flags)
+                .test(crate::newgrf_roadstop::RoadStopSpecFlag::DriveThroughOnly)
     }
     /// `CmdBuildRoadStop`: build a bus or truck stop.
     fn cmd_build_road_stop(

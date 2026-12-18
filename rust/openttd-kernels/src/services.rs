@@ -463,8 +463,7 @@ pub struct Services {
         *mut crate::bridge::BridgeSpec,
         usize,
         usize,
-    )
-        -> *mut crate::gfx_type::PalSpriteID,
+    ) -> *mut crate::gfx_type::PalSpriteID,
     /// `BridgeSpec::sprite_table[piece].resize(size)`.
     pub bridge_spec_sprite_table_piece_resize:
         extern "C" fn(*mut crate::bridge::BridgeSpec, usize, usize),

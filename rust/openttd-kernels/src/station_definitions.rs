@@ -24,8 +24,7 @@ use crate::newgrf_callbacks::{RoadStopCallbackMasks, StationCallbackMasks};
 use crate::newgrf_commons::NewGRFSpriteLayout;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_roadstop::{
-    RoadStopAvailabilityType, RoadStopClass, RoadStopClassID, RoadStopDrawModes,
-    RoadStopSpecFlags,
+    RoadStopAvailabilityType, RoadStopClass, RoadStopClassID, RoadStopDrawModes, RoadStopSpecFlags,
 };
 use crate::newgrf_station::{
     StationClass, StationClassID, StationSpec, StationSpecFlags, TileFlag, TileFlags,
@@ -113,7 +112,10 @@ fn station_or_null(grffile: GRFFileRef<'_>, id: u16) -> *mut StationSpec {
 ///
 /// # Safety
 /// The module's contract.
-#[expect(unsafe_code, reason = "reads and writes the file's live specs in place")]
+#[expect(
+    unsafe_code,
+    reason = "reads and writes the file's live specs in place"
+)]
 #[expect(
     clippy::too_many_lines,
     reason = "one original body, StationChangeInfo (newgrf/newgrf_act0_stations.cpp)"
@@ -173,8 +175,10 @@ pub(crate) unsafe fn station_change_info(
 
                     // Swap classid because we read it in BE meaning WAYP or DFLT
                     let classid = buf.read_dword()?;
-                    (*statspec).class_index =
-                        StationClass::allocate(classid.swap_bytes(), StationClassID::STAT_CLASS_MAX);
+                    (*statspec).class_index = StationClass::allocate(
+                        classid.swap_bytes(),
+                        StationClassID::STAT_CLASS_MAX,
+                    );
                 }
 
                 // Define sprite layout
@@ -232,7 +236,7 @@ pub(crate) unsafe fn station_change_info(
                             (*dtss).extent.z = buf.read_byte()?;
 
                             newgrf_act2::read_sprite_layout_sprite(
-                            buf,
+                                buf,
                                 ReadSpriteLayoutSprite {
                                     read_flags: false,
                                     invert_action1_flag: true,
@@ -456,12 +460,10 @@ pub(crate) unsafe fn station_change_info(
                 0x1E => {
                     let tiles = usize::from(buf.read_extended_byte()?);
                     let flags = std::slice::from_raw_parts(buf.read_bytes(tiles)?, tiles);
-                    (*statspec)
-                        .tileflags
-                        .edit(|tileflags| {
-                            tileflags.clear();
-                            tileflags.extend(flags.iter().copied().map(TileFlags::from_base));
-                        });
+                    (*statspec).tileflags.edit(|tileflags| {
+                        tileflags.clear();
+                        tileflags.extend(flags.iter().copied().map(TileFlags::from_base));
+                    });
                 }
 
                 // Badge list
@@ -539,7 +541,10 @@ fn ignore_road_stop_property(
 ///
 /// # Safety
 /// The module's contract.
-#[expect(unsafe_code, reason = "reads and writes the file's live specs in place")]
+#[expect(
+    unsafe_code,
+    reason = "reads and writes the file's live specs in place"
+)]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "static_cast<RoadStopSpecFlags>(buf.ReadDWord()), whose storage is uint8_t"
@@ -639,7 +644,8 @@ pub(crate) unsafe fn road_stop_change_info(
 
                 // Animation triggers
                 0x10 => {
-                    (*rs).animation.triggers = StationAnimationTriggers::from_base(buf.read_word()?);
+                    (*rs).animation.triggers =
+                        StationAnimationTriggers::from_base(buf.read_word()?);
                 }
 
                 // Callback mask

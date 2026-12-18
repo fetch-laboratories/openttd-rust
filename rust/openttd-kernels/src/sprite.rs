@@ -103,4 +103,3 @@ crate::abi::layouts! {
     "DrawTileSpriteSpan" ["sprite"] => DrawTileSpriteSpan { ground, seq };
     "SpriteBounds" ["sprite"] => SpriteBounds { origin, extent, offset };
 }
-
