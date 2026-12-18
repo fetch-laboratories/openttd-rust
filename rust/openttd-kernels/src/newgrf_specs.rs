@@ -42,13 +42,20 @@ impl BadgeSpan {
         self.with_ids(|ids| ids.contains(&index))
     }
 
-    /// Run `f` over the badge IDs the span borrows; the borrow ends with `f`, which writes no
-    /// native badge vector.
-    #[expect(unsafe_code, reason = "the live native badge vector the span borrows")]
-    pub(crate) fn with_ids<R>(
+    /// `AppendCopyableBadgeList(dst, badges, feature)`: append the span's copyable badges that
+    /// `dst`, a Rust-owned list, lacks.
+    pub(crate) fn append_copyable_to(
         self,
-        f: impl FnOnce(&[crate::newgrf_badge_type::BadgeID]) -> R,
-    ) -> R {
+        dst: &mut Vec<crate::newgrf_badge_type::BadgeID>,
+        feature: crate::newgrf::GrfSpecFeature,
+    ) {
+        self.with_ids(|ids| crate::newgrf_badge::append_copyable_badge_list(dst, ids, feature));
+    }
+
+    /// Run `f` over the badge IDs the span borrows. Each caller is an operation of this type
+    /// whose `f` neither writes a native badge vector nor calls anything that could.
+    #[expect(unsafe_code, reason = "the live native badge vector the span borrows")]
+    fn with_ids<R>(self, f: impl FnOnce(&[crate::newgrf_badge_type::BadgeID]) -> R) -> R {
         // SAFETY: The span borrows `len` live badge IDs for this synchronous call, and `f`
         // writes no badge vector.
         f(unsafe {

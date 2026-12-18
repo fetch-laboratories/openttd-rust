@@ -1361,27 +1361,15 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                 let railtypes = e.rail_veh_info().railtypes();
                 for rt in railtypes.iter() {
                     let src = rail_type_badges(s, rt);
-                    src.with_ids(|src| {
-                        e.edit_badges(|badges| {
-                            crate::newgrf_badge::append_copyable_badge_list(
-                                badges,
-                                src,
-                                GrfSpecFeature::GSF_TRAINS,
-                            );
-                        });
+                    e.edit_badges(|badges| {
+                        src.append_copyable_to(badges, GrfSpecFeature::GSF_TRAINS);
                     });
                 }
             }
             VehicleType::VEH_ROAD => {
                 let src = road_type_badges(s, e.road_veh_info().roadtype());
-                src.with_ids(|src| {
-                    e.edit_badges(|badges| {
-                        crate::newgrf_badge::append_copyable_badge_list(
-                            badges,
-                            src,
-                            GrfSpecFeature::GSF_ROADVEHICLES,
-                        );
-                    });
+                e.edit_badges(|badges| {
+                    src.append_copyable_to(badges, GrfSpecFeature::GSF_ROADVEHICLES);
                 });
             }
             _ => {}

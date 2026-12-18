@@ -60,6 +60,7 @@ static OpenTTDVehicle road_abi_second{}, road_abi_hidden{};
 static OpenTTDEngine *road_abi_engine, *road_abi_new_engine;
 static GRFFile road_abi_grf{};
 static uint32_t road_abi_unknown_results = 0;
+static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
 static int road_abi_stop; ///< Its address is the opaque road stop shell.
 /* The road controller calls the Rust road stop owner directly; these native
@@ -157,15 +158,24 @@ static void RoadBoundary()
 	static OpenTTDNewsServices news{};
 	news.get_string = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
 		if (string == STR_NEWGRF_BUGGY) {
-			CHECK(count == 1 && args[0].kind == 2 && std::string_view(reinterpret_cast<const char *>(args[0].bytes), args[0].length) == "road-abi");
+			CHECK(count == 1 && args[0].kind == 2);
+			road_abi_unknown_file.assign(reinterpret_cast<const char *>(args[0].bytes), args[0].length);
 		} else {
-			CHECK(string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT && count == 3 && args[0].kind == 0 && args[1].value == 0x11 && args[2].value == 9);
+			/* The report names the engine the length was read for: the replacement, which every lookup returns once a property callback has replaced it. */
+			CHECK(string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT && count == 3 && args[0].kind == 0 && args[1].value == 0x11 && args[2].value == 9 && road_abi_unknown_file == "road-abi-new");
 			++road_abi_unknown_results;
 		}
 		sink(target, nullptr, 0);
 	};
 	openttd_rust_news_bind(&news);
-	openttd_rust_grf_config_list_append(openttd_rust_grfconfig(), openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>("road-abi"), 8}));
+	/* Each engine's file has its own GRF ID and config, so the report's file shows which engine it names. */
+	road_abi_engine->bindings.grf_prop.grfid = 0x52414231;
+	road_abi_new_engine->bindings.grf_prop.grfid = 0x52414232;
+	for (auto [name, grfid] : {std::pair<std::string_view, uint32_t>{"road-abi", 0x52414231}, {"road-abi-new", 0x52414232}}) {
+		GRFConfig *config = openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(name.data()), name.size()});
+		config->ident.grfid = grfid;
+		openttd_rust_grf_config_list_append(openttd_rust_grfconfig(), config);
+	}
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */

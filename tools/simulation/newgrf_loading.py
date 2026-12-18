@@ -1512,6 +1512,9 @@ SPEC_FEATURES = {
     "airtile": 17,
     "roadstop": 20,
 }
+# The features of BD52's file badge: each spec kind above, and the houses, industry tiles
+# and industries, whose specs the console reads only through this mask.
+FILE_BADGE_FEATURES = (*SPEC_FEATURES.values(), 7, 9, 10)
 # The spec rows the console must print: GRF ID, kind and local ID.
 SPEC_ROWS = {("BD52", kind, "0") for kind in SPEC_FEATURES} | {
     ("BN52", "station", "0"),
@@ -1539,6 +1542,8 @@ def badge_spec_rows_differ(
         SPEC_ROWS
     ):
         return "spec rows"
+    if any(not files[0].features & 1 << feature for feature in FILE_BADGE_FEATURES):
+        return "file badge features"
     file_badge = files[0]
     for row in specs:
         want = (
