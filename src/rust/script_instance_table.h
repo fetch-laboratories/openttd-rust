@@ -10,13 +10,11 @@ struct OpenTTDScriptHost;
 class ScriptInfo;
 class ScriptInstance;
 struct OpenTTDScriptScannerServices;
-struct OpenTTDSessionServices;
 struct OpenTTDScriptData;
 struct ScriptUnwind;
 
 struct OpenTTDScriptInstanceServices {
 	const OpenTTDScriptScannerServices &(*scanner)() noexcept OPENTTD_SERVICE_DEFAULT(scanner);
-	const OpenTTDSessionServices &(*session)() noexcept OPENTTD_SERVICE_DEFAULT(session);
 
 	bool (*ai_initialize)(ScriptUnwind *, ScriptInstance *, ScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(ai_initialize);
 	OpenTTDScriptHost *(*ai_new)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(ai_new);

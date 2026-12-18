@@ -38,7 +38,6 @@
 #include "../rust/command_services_ffi.h"
 #include "../rust/script_host_table.h"
 #include "../rust/script_instance_table.h"
-#include "../rust/session_ffi.h"
 #include "../ai/ai_info.hpp"
 #include "../ai/ai_instance.hpp"
 #include "../game/game_info.hpp"
@@ -108,7 +107,6 @@ struct RustScriptInstanceFrames {
 /* Each frame is the original's own statement over the VM or the script save stream, which no Rust port has. */
 static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 	.scanner = GetRustScriptScannerServices,
-	.session = GetRustSessionServices,
 
 	.ai_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(instance)->Initialize(static_cast<AIInfo *>(info)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
