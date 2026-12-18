@@ -12,7 +12,7 @@ Building, local checks and the comparison harness. CI is in [CI](ci.md).
 | Original | OpenTTD 15.3, `14ec60f248547d4d062a1160f0fc26d742319888`, pinned in `migration/baseline.json` |
 | Shared reference worktree and build | `.local/reference/openttd` and `.local/build-reference` in the main checkout |
 | Candidate build | `build-rust` in each worktree; the game is `build-rust/openttd-rust` |
-| Rust crates | `rust/openttd-kernels`; `rust/openttd-strgen`, the master language file's string-ID assignment |
+| Rust crates | `rust/openttd-core`, shared host-buildable primitives; `rust/openttd-kernels`, the staticlib game umbrella; `rust/openttd-strgen`, the master language file's string-ID assignment (target layout in [workspace crate boundaries](design/reader-pool-placement.md#workspace-crate-boundaries)) |
 
 - Read the original from any worktree with `python3 tools/migration.py original show FILE[:A-B]` or `original grep PATTERN [PATH ...]`, which run `git show <baseline commit>:src/FILE` and `git grep PATTERN <baseline commit> -- src/`; `original path` prints the reference worktree after checking it is clean and at the pin.
 - Direct CMake builds need the pinned commit object for the native-test oracle headers: `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
@@ -67,7 +67,7 @@ sudo apt-get install build-essential cmake ninja-build python3 pkg-config \
 | `python3 tools/lint-policy.py --base-ref origin/rust-migration` | Weaker lint configuration, new Rust `allow`/`expect` or Python `noqa` sites. |
 | `python3 tools/growth-ratchet.py --base-ref origin/rust-migration` | Growth in tools C++, fork-added `src/` test C++, Rust exports and callback fields. With `--event push`, each first-parent merge of the range is judged against its own first parent and its own PR's records. |
 | `python3 tools/refactor-proof.py --base-ref origin/rust-migration` | A claimed release-archive equivalence that does not hold. |
-| `python3 tools/code-standards-inventory.py --gate origin/rust-migration` | A Rust file under `rust/openttd-kernels/src/` gaining a raw adapter or export call, an internal `execute: bool` parameter, a `GameState<Vec<...>>` scratch pool or a command over seven parameters, against the merge base; a file new since the base is compared with empty text. No list names the files (#1221). |
+| `python3 tools/code-standards-inventory.py --gate origin/rust-migration` | A game-crate Rust file under `rust/*/src/` (excluding tool crates such as `openttd-strgen`) gaining a raw adapter or export call, an internal `execute: bool` parameter, a `GameState<Vec<...>>` scratch pool or a command over seven parameters, against the merge base; a file new since the base is compared with empty text. No list names the files (#1221, multi-crate in #1256). |
 
 - Function length, nesting and cognitive complexity are not measured ([ADR 0024](adr/0024-lint-ratchet-scope.md)).
 - When a ratchet reports `rename not recorded` or `debt not recorded`, or lint policy prints a ready carry, run the same command with `--write`.
