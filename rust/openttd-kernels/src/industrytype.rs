@@ -237,7 +237,7 @@ impl SubstituteProps {
             crate::newgrf_commons::set_grf_file(
                 (&raw mut self.grffile).cast(),
                 &raw mut self.grfid,
-                grffile.map_or(std::ptr::null(), |grffile| grffile.as_ptr()),
+                grffile.map_or(std::ptr::null(), crate::newgrf::GRFFileRef::as_ptr),
             );
         }
     }
