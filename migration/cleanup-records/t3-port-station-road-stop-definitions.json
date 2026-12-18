@@ -571,12 +571,12 @@
   "kind": "suppression",
   "tool": "rust",
   "before": 0,
-  "after": 4,
-  "site": "rust/openttd-kernels/src/newgrf_class.rs | module | expect unsafe_code",
-  "operation": "newgrf_class::native_class_spec_reads",
-  "source_contract": "Every entry but Reset runs after the reset that installs the class table, under the game-state mutex; the class code passes only specs in a class, which are live native specs",
-  "reason": "#1227 PR 2: the macro implements ClassSpec's four spec reads (class_index, set index, local_id, grfid) for the airport and object specs over the native leaves their class table names; each expanded function expects unsafe_code for its leaf call.",
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_class.rs | impl<T> Services<T> > fn shared | expect unsafe_code",
+  "operation": "newgrf_class::Services::shared",
+  "source_contract": "C++ fills the airport and object class tables with the process-lifetime shared table, under the game-state mutex",
+  "reason": "#1227 PR 2: the shared table of an airport or object class table, which the class code's local_id and grfid reads of those specs reach; the former inline dereference in get_by_grf.",
   "retiring_owner": "#1227 PR 3, #638",
-  "retirement_condition": "Retires when the airport and object specs move to Rust and their class reads become field reads."
+  "retirement_condition": "Retires when the airport and object specs move to Rust and their class tables go."
  }
 ]

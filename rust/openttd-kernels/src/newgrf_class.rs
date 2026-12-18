@@ -152,33 +152,23 @@ pub(crate) trait NativeClassSpec: ClassSpec {
 /// Implement [`ClassSpec`]'s spec reads for a [`NativeClassSpec`] over its leaves.
 macro_rules! native_class_spec_reads {
     () => {
-        #[expect(unsafe_code, reason = "the native leaf of a live spec")]
         fn class_index(spec: *const Self) -> Self::Index {
             use crate::newgrf_class::{ClassIndex, NativeClassSpec};
-            // SAFETY: The caller's contract.
-            Self::Index::from_index(unsafe {
-                (<Self as NativeClassSpec>::services().class_index)(spec)
-            })
+            Self::Index::from_index((<Self as NativeClassSpec>::services().class_index)(spec))
         }
-        #[expect(unsafe_code, reason = "the native leaf of a live spec")]
         fn set_index(spec: *mut Self, index: u16) {
             use crate::newgrf_class::NativeClassSpec;
-            // SAFETY: The caller's contract.
-            unsafe { (<Self as NativeClassSpec>::services().set_index)(spec, index) };
+            (<Self as NativeClassSpec>::services().set_index)(spec, index);
         }
-        #[expect(unsafe_code, reason = "the class table's shared table")]
         fn local_id(spec: *const Self) -> u16 {
             use crate::newgrf_class::NativeClassSpec;
-            // SAFETY: The class table names the process-lifetime shared table.
-            let shared = unsafe { &*<Self as NativeClassSpec>::services().shared };
-            (<Self as NativeClassSpec>::SPEC_SERVICES(shared.specs()).local_id)(spec)
+            let services = <Self as NativeClassSpec>::services();
+            (<Self as NativeClassSpec>::SPEC_SERVICES(services.shared().specs()).local_id)(spec)
         }
-        #[expect(unsafe_code, reason = "the class table's shared table")]
         fn grfid(spec: *const Self) -> u32 {
             use crate::newgrf_class::NativeClassSpec;
-            // SAFETY: The class table names the process-lifetime shared table.
-            let shared = unsafe { &*<Self as NativeClassSpec>::services().shared };
-            (<Self as NativeClassSpec>::SPEC_SERVICES(shared.specs()).grfid)(spec)
+            let services = <Self as NativeClassSpec>::services();
+            (<Self as NativeClassSpec>::SPEC_SERVICES(services.shared().specs()).grfid)(spec)
         }
     };
 }
@@ -190,13 +180,22 @@ pub(crate) use native_class_spec_reads;
 #[repr(C)]
 pub struct Services<T> {
     /// `static_cast<uint16_t>(spec->class_index)`.
-    pub class_index: unsafe extern "C" fn(*const T) -> u16,
+    pub class_index: extern "C" fn(*const T) -> u16,
     /// `spec->index = index`.
-    pub set_index: unsafe extern "C" fn(*mut T, u16),
+    pub set_index: extern "C" fn(*mut T, u16),
     /// The object table, which only the object instantiation's `IsUIAvailable` reads; null
     /// for the others.
     pub object: *const crate::objects::ObjectServices,
     pub(crate) shared: *const crate::services::Services,
+}
+
+impl<T> Services<T> {
+    /// The shared table the class table names.
+    #[expect(unsafe_code, reason = "the process-lifetime shared table")]
+    pub(crate) fn shared(&self) -> &crate::services::Services {
+        // SAFETY: C++ points it at the process-lifetime shared table.
+        unsafe { &*self.shared }
+    }
 }
 
 /// A class of a registry, the `NewGRFClass *` that `Get` returns, with its Rust-only members.
@@ -924,7 +923,7 @@ mod tests {
         views: u8,
     }
     #[allow(unsafe_code)]
-    unsafe extern "C" fn class_index<T>(spec: *const T) -> u16 {
+    extern "C" fn class_index<T>(spec: *const T) -> u16 {
         // SAFETY: Every spec the tests pass is a live `StandIn`.
         unsafe { (*spec.cast::<StandIn>()).class_index }
     }
