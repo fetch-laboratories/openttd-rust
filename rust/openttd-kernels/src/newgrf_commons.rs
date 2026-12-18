@@ -882,7 +882,12 @@ mod terrain_tests {
             1,
         ]
         .into_iter()
-        .map(|tile| (tile, get_terrain_type(&world, TileIndex::from_base(tile), context)))
+        .map(|tile| {
+            (
+                tile,
+                get_terrain_type(&world, TileIndex::from_base(tile), context),
+            )
+        })
         .collect()
     }
 
@@ -916,7 +921,14 @@ mod terrain_tests {
         };
         assert_eq!(
             terrain(&at_line, TileContext::TCX_NORMAL),
-            snow(&[CLEAR_SNOW, RAIL_SNOW, ROAD_SNOW, TREES_SNOW, TREES_ROUGH_SNOW, BRIDGE_SNOW])
+            snow(&[
+                CLEAR_SNOW,
+                RAIL_SNOW,
+                ROAD_SNOW,
+                TREES_SNOW,
+                TREES_ROUGH_SNOW,
+                BRIDGE_SNOW
+            ])
         );
         assert_eq!(
             terrain(&at_line, TileContext::TCX_UPPER_HALFTILE),

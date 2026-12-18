@@ -71,8 +71,14 @@ fn get_or_create_badge_creates_classes_first() {
         b"colour/blue".to_vec()
     );
     assert_eq!(get_badge(BadgeID::from_base(69)), std::ptr::null_mut());
-    assert_eq!(label(get_class_badge(BadgeClassID::from_base(1))), b"colour");
-    assert_eq!(get_class_badge(BadgeClassID::from_base(66)), std::ptr::null_mut());
+    assert_eq!(
+        label(get_class_badge(BadgeClassID::from_base(1))),
+        b"colour"
+    );
+    assert_eq!(
+        get_class_badge(BadgeClassID::from_base(66)),
+        std::ptr::null_mut()
+    );
     assert_eq!(label(get_badge_by_label(b"x7")), b"x7");
     assert_eq!(get_badge_by_label(b"x64"), std::ptr::null_mut());
     reset_badges();

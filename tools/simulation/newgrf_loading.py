@@ -1396,7 +1396,11 @@ def badge_rows_differ(rows: dict[str, list[str]], classes: list[str]) -> str:
             int(row[1]) >= len(classes) or classes[int(row[1])] != row[0]
         ):
             return "class list at " + label
-    if rows["u/x"][4] != "true" or rows["u"][4] != "false" or not int(rows["u"][2]) & 32:
+    if (
+        rows["u/x"][4] != "true"
+        or rows["u"][4] != "false"
+        or not int(rows["u"][2]) & 32
+    ):
         return "class text of u"
     return ""
 
@@ -1407,7 +1411,9 @@ def badge_sprite_rows_differ(rows: list[list[str]]) -> str:
     and the badge with no binding give sprite 0, and only sprite/d's UseCompanyColour takes
     the remap 0x1234 (4660); the others PAL_NONE. Each row: label, feature, date, sprite,
     palette. Returns the first rule broken, or ''."""
-    found = {(row[0], int(row[1]), int(row[2])): (int(row[3]), int(row[4])) for row in rows}
+    found = {
+        (row[0], int(row[1]), int(row[2])): (int(row[3]), int(row[4])) for row in rows
+    }
     if len(found) != 36 or len(rows) != 36:
         return "rows"
     early = found[("sprite/a", 0, BADGE_DATE - 1)][0]
@@ -1431,7 +1437,13 @@ def badge_sprite_rows_differ(rows: list[list[str]]) -> str:
 
 
 # The feature of each C++ spec kind the console prints the badges of.
-SPEC_FEATURES = {"station": 4, "object": 15, "airport": 13, "airtile": 17, "roadstop": 20}
+SPEC_FEATURES = {
+    "station": 4,
+    "object": 15,
+    "airport": 13,
+    "airtile": 17,
+    "roadstop": 20,
+}
 
 
 def badge_spec_rows_differ(
@@ -2520,7 +2532,9 @@ def binding_fixtures(folder: Path) -> None:
     # labelled by the file's GRF ID in hex, and every spec gets the property badge, after
     # which FinaliseBadges appends the file badge.
     main.append(
-        change(0x08, 0, 2, [(0x18, b"prop/a\0newgrf/" + b"BD52".hex().encode() + b"\0")])
+        change(
+            0x08, 0, 2, [(0x18, b"prop/a\0newgrf/" + b"BD52".hex().encode() + b"\0")]
+        )
     )
     main += [
         grf_property(feature, 0, prop, word(1) + word(0))
