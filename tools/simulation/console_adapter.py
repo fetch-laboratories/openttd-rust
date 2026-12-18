@@ -175,6 +175,7 @@ def prepared_console(
 
     from . import continuation
     from .core import RUNTIME_DIRECTORIES
+    from .models import CANDIDATE_BOTH
     from .runtime import prepared_adapter
 
     executables: dict[str, Path] = {}
@@ -182,7 +183,10 @@ def prepared_console(
         target = folder / role
         executable = prepared_adapter(kind, role, builds, target)
         if executable is None:
-            reference = role == "reference" or binaries[role] == binaries["reference"]
+            # A reference stop's second pass links the candidate for both roles.
+            reference = env.get(CANDIDATE_BOTH) != "1" and (
+                role == "reference" or binaries[role] == binaries["reference"]
+            )
             native = (
                 migration.REFERENCE_BUILD if reference else migration.CANDIDATE_BUILD
             )

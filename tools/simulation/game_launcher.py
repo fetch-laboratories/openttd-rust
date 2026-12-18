@@ -6,6 +6,9 @@ import os
 import sys
 import uuid
 
+# A sanitized game's stack: ASan's redzones and kept frames deepen it.
+SANITIZED_STACK = 1 << 30
+
 
 def main() -> None:
     if sys.platform != "linux":
@@ -24,6 +27,16 @@ def main() -> None:
         # Root and privileged capabilities can bypass this limit. Never silently
         # run threaded jobs and reintroduce wall-time-dependent pause iterations.
         sys.exit("RLIMIT_NPROC did not prevent threads; run as an unprivileged user")
+    if "ASAN_OPTIONS" in os.environ:
+        # A limit sets no behaviour: every sanitized game gets the same one, or
+        # the hard limit where that is lower.
+        _, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        stack = (
+            SANITIZED_STACK
+            if hard == resource.RLIM_INFINITY
+            else min(SANITIZED_STACK, hard)
+        )
+        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
     if prefix := os.environ.get("OPENTTD_COVERAGE_PREFIX"):
         os.environ["GCOV_PREFIX"] = os.path.join(prefix, uuid.uuid4().hex)
         os.environ["GCOV_PREFIX_STRIP"] = "0"

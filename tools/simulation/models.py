@@ -108,6 +108,27 @@ class PlainSpeed(TypedDict):
     budget: NotRequired[Any]
 
 
+# Set in the environment of a reference stop's second pass, which runs the
+# candidate in both roles (#1241): its adapters link the candidate tree and its
+# candidate role keeps its branch counters, though the binaries are equal.
+CANDIDATE_BOTH = "OPENTTD_HARNESS_CANDIDATE_BOTH"
+
+
+class ExitStatus(TypedDict):
+    """`exit-status.json` in an executed game's folder: its exit, None while
+    the launch has not completed, and the build of the role it ran for."""
+
+    exit: int | Literal["timeout"] | None
+    build: str
+
+
+class StopRecord(TypedDict):
+    """A result's reference stop: the original's site and why it stops."""
+
+    site: str
+    reason: str
+
+
 class Result(TypedDict):
     """One scenario's report entry. Mode-, role- and family-specific keys go
     through findings(); a TypedDict names only literal keys."""
@@ -124,6 +145,8 @@ class Result(TypedDict):
     instruction_speed: NotRequired[Any]
     plain_commands: NotRequired[dict[Role, list[str]]]
     sanitizer: NotRequired[dict[str, Any]]
+    # A sanitized scenario whose reference its own memory error stops (#1241).
+    reference_stop: NotRequired[StopRecord]
     passed: NotRequired[bool]
     seconds: NotRequired[float]
 
