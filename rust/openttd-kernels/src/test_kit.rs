@@ -1,0 +1,452 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Shared safe test utilities: RAII thread-local guards and in-memory `CommandCostServices`.
+//!
+//! Prefer these helpers over per-file `CommandCostServices` mocks and hand-rolled `Drop` guards
+//! when writing new unit tests. For in-memory tile maps, see [`crate::map_func::fixture::TestMap`].
+
+#![forbid(unsafe_code)]
+
+use crate::company_type::Owner;
+use crate::economy_type::ExpensesType;
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandCostStorage, Cost};
+use crate::strings_type::StringID;
+use crate::tile_type::TileIndex;
+use std::cell::{Cell, RefCell};
+use std::thread::LocalKey;
+
+/// Temporarily replaces a thread-local `Cell<T>` value and restores the prior value on drop,
+/// including when a test unwinds.
+pub(crate) struct ScopedTls<T: Copy + 'static> {
+    key: &'static LocalKey<Cell<T>>,
+    previous: T,
+}
+
+impl<T: Copy + 'static> ScopedTls<T> {
+    /// Replace `key`'s value with `value` until the returned guard is dropped.
+    #[must_use]
+    pub(crate) fn set(key: &'static LocalKey<Cell<T>>, value: T) -> Self {
+        Self {
+            key,
+            previous: key.replace(value),
+        }
+    }
+}
+
+impl<T: Copy + 'static> Drop for ScopedTls<T> {
+    fn drop(&mut self) {
+        self.key.set(self.previous);
+    }
+}
+
+/// Snapshot of an in-memory fake `CommandCost` manipulated through [`FAKE_COMMAND_COSTS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RecordedCost {
+    /// Accumulated cost amount.
+    pub(crate) cost: i64,
+    /// Expense category (`ExpensesType::INVALID_EXPENSES` when unset).
+    pub(crate) expense: ExpensesType,
+    /// Primary error string (`INVALID_STRING_ID` when succeeded).
+    pub(crate) error: StringID,
+    /// Extra error string (`INVALID_STRING_ID` when unset).
+    pub(crate) extra_error: StringID,
+    /// Optional numeric parameter attached by `error_param`.
+    pub(crate) error_param: Option<u64>,
+    /// Optional owner attached by `error_owner` or `encode_owned_by`.
+    pub(crate) error_owner: Option<Owner>,
+    /// Optional tile attached by `encode_owned_by`.
+    pub(crate) error_tile: Option<TileIndex>,
+    /// Whether `set_encoded_message` was called (with its byte count).
+    pub(crate) encoded_message_len: Option<usize>,
+}
+
+impl Default for RecordedCost {
+    fn default() -> Self {
+        Self {
+            cost: 0,
+            expense: ExpensesType::INVALID_EXPENSES,
+            error: StringID::INVALID_STRING_ID,
+            extra_error: StringID::INVALID_STRING_ID,
+            error_param: None,
+            error_owner: None,
+            error_tile: None,
+            encoded_message_len: None,
+        }
+    }
+}
+
+impl RecordedCost {
+    /// Whether no error message is recorded.
+    #[must_use]
+    pub(crate) const fn succeeded(self) -> bool {
+        self.error.base() == StringID::INVALID_STRING_ID.base()
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static COST_SLOTS: RefCell<Vec<Option<RecordedCost>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn alloc_slot(initial: RecordedCost) -> *mut CommandCost {
+    COST_SLOTS.with_borrow_mut(|slots| {
+        let index = if let Some(free) = slots.iter().position(Option::is_none) {
+            slots[free] = Some(initial);
+            free
+        } else {
+            slots.push(Some(initial));
+            slots.len() - 1
+        };
+        std::ptr::without_provenance_mut(index + 1)
+    })
+}
+
+fn free_slot(ptr: *mut CommandCost) {
+    let index = ptr
+        .addr()
+        .checked_sub(1)
+        .expect("fake CommandCost pointer must be non-null");
+    COST_SLOTS.with_borrow_mut(|slots| {
+        slots[index] = None;
+    });
+}
+
+fn with_slot<R>(ptr: *const CommandCost, body: impl FnOnce(&RecordedCost) -> R) -> R {
+    let index = ptr
+        .addr()
+        .checked_sub(1)
+        .expect("fake CommandCost pointer must be non-null");
+    COST_SLOTS.with_borrow(|slots| {
+        let slot = slots[index]
+            .as_ref()
+            .expect("fake CommandCost slot must be live");
+        body(slot)
+    })
+}
+
+fn with_slot_mut<R>(ptr: *mut CommandCost, body: impl FnOnce(&mut RecordedCost) -> R) -> R {
+    let index = ptr
+        .addr()
+        .checked_sub(1)
+        .expect("fake CommandCost pointer must be non-null");
+    COST_SLOTS.with_borrow_mut(|slots| {
+        let slot = slots[index]
+            .as_mut()
+            .expect("fake CommandCost slot must be live");
+        body(slot)
+    })
+}
+
+extern "C" fn fake_construct(_: *mut CommandCostStorage) -> *mut CommandCost {
+    alloc_slot(RecordedCost::default())
+}
+
+extern "C" fn fake_destroy(ptr: *mut CommandCost) {
+    free_slot(ptr);
+}
+
+extern "C" fn fake_zero(ptr: *mut CommandCost) {
+    with_slot_mut(ptr, |s| *s = RecordedCost::default());
+}
+
+extern "C" fn fake_error(ptr: *mut CommandCost, msg: u32) {
+    with_slot_mut(ptr, |s| {
+        *s = RecordedCost {
+            error: StringID::from_base(msg),
+            ..RecordedCost::default()
+        };
+    });
+}
+
+extern "C" fn fake_error_extra(ptr: *mut CommandCost, msg: u32, extra: u32) {
+    with_slot_mut(ptr, |s| {
+        *s = RecordedCost {
+            error: StringID::from_base(msg),
+            extra_error: StringID::from_base(extra),
+            ..RecordedCost::default()
+        };
+    });
+}
+
+extern "C" fn fake_error_param(ptr: *mut CommandCost, msg: u32, param: u64) {
+    with_slot_mut(ptr, |s| {
+        *s = RecordedCost {
+            error: StringID::from_base(msg),
+            error_param: Some(param),
+            ..RecordedCost::default()
+        };
+    });
+}
+
+extern "C" fn fake_error_owner(ptr: *mut CommandCost, owner: Owner) {
+    with_slot_mut(ptr, |s| s.error_owner = Some(owner));
+}
+
+extern "C" fn fake_encode_owned_by(ptr: *mut CommandCost, owner: Owner, tile: TileIndex) {
+    with_slot_mut(ptr, |s| {
+        s.error_owner = Some(owner);
+        s.error_tile = Some(tile);
+    });
+}
+
+extern "C" fn fake_make_error(ptr: *mut CommandCost, msg: u32) {
+    with_slot_mut(ptr, |s| s.error = StringID::from_base(msg));
+}
+
+extern "C" fn fake_expense_money(ptr: *mut CommandCost, expense: u8, cost: i64) {
+    with_slot_mut(ptr, |s| {
+        *s = RecordedCost {
+            cost,
+            expense: ExpensesType::from_underlying(expense),
+            ..RecordedCost::default()
+        };
+    });
+}
+
+extern "C" fn fake_amount(ptr: *mut CommandCost, amount: i64) {
+    with_slot_mut(ptr, |s| s.cost = s.cost.saturating_add(amount));
+}
+
+extern "C" fn fake_add(dst: *mut CommandCost, src: *mut CommandCost) {
+    let incoming = with_slot(src.cast_const(), |s| *s);
+    with_slot_mut(dst, |s| {
+        if !incoming.succeeded() {
+            if s.succeeded() {
+                *s = incoming;
+            }
+            return;
+        }
+        s.cost = s.cost.saturating_add(incoming.cost);
+        if s.expense == ExpensesType::INVALID_EXPENSES {
+            s.expense = incoming.expense;
+        }
+    });
+}
+
+extern "C" fn fake_move_cost(dst: *mut CommandCost, src: *mut CommandCost) {
+    let incoming = with_slot(src.cast_const(), |s| *s);
+    with_slot_mut(dst, |s| *s = incoming);
+}
+
+extern "C" fn fake_success(ptr: *const CommandCost) -> bool {
+    with_slot(ptr, |s| s.succeeded())
+}
+
+extern "C" fn fake_error_message(ptr: *const CommandCost) -> u32 {
+    with_slot(ptr, |s| s.error.base())
+}
+
+extern "C" fn fake_money(ptr: *const CommandCost) -> i64 {
+    with_slot(ptr, |s| s.cost)
+}
+
+extern "C" fn fake_expense(ptr: *const CommandCost) -> ExpensesType {
+    with_slot(ptr, |s| s.expense)
+}
+
+extern "C" fn fake_set_encoded_message(ptr: *mut CommandCost, msg: ByteSpan) {
+    with_slot_mut(ptr, |s| s.encoded_message_len = Some(msg.size));
+}
+
+/// Complete, pure-Rust in-memory `CommandCostServices` for unit tests.
+///
+/// Pair with [`FakeCost`] to inspect costs, expenses, and errors without hand-writing a
+/// per-file `CommandCostServices` mock.
+pub(crate) const FAKE_COMMAND_COSTS: CommandCostServices = CommandCostServices {
+    add: fake_add,
+    amount: fake_amount,
+    construct: fake_construct,
+    destroy: fake_destroy,
+    encode_owned_by: fake_encode_owned_by,
+    error: fake_error,
+    error_extra: fake_error_extra,
+    error_message: fake_error_message,
+    error_owner: fake_error_owner,
+    error_param: fake_error_param,
+    expense: fake_expense,
+    expense_money: fake_expense_money,
+    make_error: fake_make_error,
+    money: fake_money,
+    move_cost: fake_move_cost,
+    set_encoded_message: fake_set_encoded_message,
+    success: fake_success,
+    zero: fake_zero,
+};
+
+/// RAII handle for an in-memory `CommandCost` backed by [`FAKE_COMMAND_COSTS`].
+pub(crate) struct FakeCost {
+    ptr: *mut CommandCost,
+}
+
+impl FakeCost {
+    /// Allocate a zeroed successful cost slot.
+    #[must_use]
+    pub(crate) fn new() -> Self {
+        Self {
+            ptr: alloc_slot(RecordedCost::default()),
+        }
+    }
+
+    /// Raw opaque pointer accepted by [`FAKE_COMMAND_COSTS`] callbacks.
+    #[must_use]
+    pub(crate) const fn as_ptr(&self) -> *mut CommandCost {
+        self.ptr
+    }
+
+    /// Borrow as a [`Cost`] bound to [`FAKE_COMMAND_COSTS`].
+    #[must_use]
+    pub(crate) const fn cost(&self) -> Cost<'static> {
+        Cost(self.ptr, &FAKE_COMMAND_COSTS)
+    }
+
+    /// Current recorded state.
+    #[must_use]
+    pub(crate) fn state(&self) -> RecordedCost {
+        with_slot(self.ptr.cast_const(), |s| *s)
+    }
+}
+
+impl Drop for FakeCost {
+    fn drop(&mut self) {
+        free_slot(self.ptr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FAKE_COMMAND_COSTS, FakeCost, ScopedTls};
+    use crate::company_type::Owner;
+    use crate::economy_type::ExpensesType;
+    use crate::services::ByteSpan;
+    use crate::strings_type::StringID;
+    use crate::test_tables::{
+        const_default0, const_default1, const_false0, const_false1, const_true0, const_true1,
+        noop0, noop1, noop2, noop3,
+    };
+    use crate::tile_type::TileIndex;
+    use std::cell::Cell;
+
+    #[test]
+    fn scoped_tls_restores_on_normal_drop_and_unwind() {
+        thread_local! {
+            static VALUE: Cell<u32> = const { Cell::new(7) };
+        }
+        let guard = ScopedTls::set(&VALUE, 42);
+        assert_eq!(VALUE.get(), 42);
+        drop(guard);
+        assert_eq!(VALUE.get(), 7);
+        let unwind = std::panic::catch_unwind(|| {
+            let _guard = ScopedTls::set(&VALUE, 99);
+            assert_eq!(VALUE.get(), 99);
+            panic!("intentional unwind");
+        });
+        assert!(unwind.is_err());
+        assert_eq!(VALUE.get(), 7);
+    }
+
+    #[test]
+    fn fake_command_costs_tracks_amounts_errors_and_lifetimes() {
+        let a = FakeCost::new();
+        let b = FakeCost::new();
+        a.cost()
+            .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 150);
+        a.cost().add_cost(25);
+        assert!(a.cost().succeeded());
+        assert_eq!(a.cost().get_cost(), 175);
+        assert_eq!(a.state().expense, ExpensesType::EXPENSES_CONSTRUCTION);
+
+        b.cost().set(50);
+        a.cost().add_cost_from(b.cost());
+        assert_eq!(a.cost().get_cost(), 225);
+
+        b.cost()
+            .error_extra(StringID::from_base(11), StringID::from_base(22));
+        assert!(b.cost().failed());
+        assert_eq!(b.cost().get_error_message(), StringID::from_base(11));
+        assert_eq!(b.state().extra_error, StringID::from_base(22));
+
+        // Adding a failing cost replaces a succeeding cost; adding another error keeps the first.
+        a.cost().add_cost_from(b.cost());
+        assert_eq!(a.cost().get_error_message(), StringID::from_base(11));
+        b.cost().make_error(StringID::from_base(33));
+        a.cost().add_cost_from(b.cost());
+        assert_eq!(a.cost().get_error_message(), StringID::from_base(11));
+
+        // Parameter, owner, encoded message, move, construct/destroy, and zero callbacks.
+        (FAKE_COMMAND_COSTS.error_param)(b.as_ptr(), 44, 999);
+        (FAKE_COMMAND_COSTS.error_owner)(b.as_ptr(), Owner::from_base(3));
+        (FAKE_COMMAND_COSTS.encode_owned_by)(
+            b.as_ptr(),
+            Owner::from_base(4),
+            TileIndex::from_base(9),
+        );
+        (FAKE_COMMAND_COSTS.set_encoded_message)(b.as_ptr(), ByteSpan::of(b"msg"));
+        a.cost().take(b.cost());
+        assert_eq!(a.state().error_param, Some(999));
+        assert_eq!(a.state().error_owner, Some(Owner::from_base(4)));
+        assert_eq!(a.state().error_tile, Some(TileIndex::from_base(9)));
+        assert_eq!(a.state().encoded_message_len, Some(3));
+        assert_eq!(
+            (FAKE_COMMAND_COSTS.expense)(a.as_ptr()),
+            ExpensesType::INVALID_EXPENSES
+        );
+
+        a.cost().zero();
+        assert!(a.cost().succeeded());
+        assert_eq!(a.cost().get_error_message(), StringID::INVALID_STRING_ID);
+
+        let raw = super::fake_construct(std::ptr::null_mut());
+        (FAKE_COMMAND_COSTS.amount)(raw, 10);
+        assert_eq!((FAKE_COMMAND_COSTS.money)(raw), 10);
+        super::fake_destroy(raw);
+    }
+
+    #[test]
+    fn common_test_table_stubs_return_expected_defaults() {
+        noop0();
+        noop1(1_u8);
+        noop2(1_u8, 2_u8);
+        noop3(1_u8, 2_u8, 3_u8);
+        assert!(!const_false0());
+        assert!(!const_false1(0_u32));
+        assert!(const_true0());
+        assert!(const_true1(0_u32));
+        assert_eq!(const_default0::<u32>(), 0);
+        assert_eq!(const_default1::<u8, u64>(1), 0);
+    }
+
+    #[test]
+    fn test_map_exposes_extended_fields_and_restores_prior_fixture_on_drop() {
+        let mut outer = crate::map_func::fixture::TestMap::new(1, 1);
+        outer.set_tile_type(
+            TileIndex::from_base(0),
+            crate::tile_type::TileType::MP_WATER,
+        );
+        outer.extended_mut(TileIndex::from_base(0)).m8 = 0x1234;
+        assert_eq!(
+            outer.world().kind(TileIndex::from_base(0)),
+            crate::tile_type::TileType::MP_WATER
+        );
+        let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
+        inner.set_tile_type(TileIndex::from_base(0), crate::tile_type::TileType::MP_ROAD);
+        assert_eq!(
+            inner.world().kind(TileIndex::from_base(0)),
+            crate::tile_type::TileType::MP_ROAD
+        );
+        drop(inner);
+        // Dropping `inner` restored `outer`'s thread-local map fixture allocation.
+        assert_eq!(
+            outer.world().kind(TileIndex::from_base(0)),
+            crate::tile_type::TileType::MP_WATER
+        );
+        assert_eq!(
+            outer.world().types.m8(TileIndex::from_base(0)),
+            Some(0x1234)
+        );
+    }
+}

@@ -256,13 +256,10 @@ static void StationDefinitionPartialReads()
 	AutoRestoreBackup current(_cur_gps.grffile, &file);
 	AutoRestoreBackup skip(_cur_gps.skip_sprites, 0);
 	auto read = [&](GrfSpecFeature feature, uint32_t first, uint32_t last, int property, std::initializer_list<uint8_t> data) {
-		ByteReader reader(data.begin(), data.size());
-		int result = -1; bool bounds = false;
-		try {
-			result = feature == GSF_STATIONS ? GrfChangeInfoHandler<GSF_STATIONS>::Activation(first, last, property, reader) : GrfChangeInfoHandler<GSF_ROADSTOPS>::Activation(first, last, property, reader);
-		} catch (const OTTDByteReaderSignal &) { bounds = true; }
-		fmt::print(stderr, "STCMD definitions-partial {} {} {} {} {} {}\n", to_underlying(feature), property, first, result, bounds, reader.Remaining());
-		return bounds;
+		const std::span<const uint8_t> bytes{data.begin(), data.size()};
+		const ChangeInfoFixtureResult read = feature == GSF_STATIONS ? ChangeInfoFixture<GSF_STATIONS>(GLS_ACTIVATION, first, last, property, bytes) : ChangeInfoFixture<GSF_ROADSTOPS>(GLS_ACTIVATION, first, last, property, bytes);
+		fmt::print(stderr, "STCMD definitions-partial {} {} {} {} {} {}\n", to_underlying(feature), property, first, read.result, read.bounds, read.remaining);
+		return read.bounds;
 	};
 	StationNeed(read(GSF_STATIONS, 0, 1, 8, {'D', 'F'}) && file.stations[0] != nullptr, __LINE__);
 	StationNeed(!read(GSF_STATIONS, 0, 1, 8, {'D', 'F', 'L', 'T'}), __LINE__);

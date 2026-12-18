@@ -27,7 +27,6 @@
 #include "../town.h"
 #include "../newgrf_config.h"
 #include "../newgrf/newgrf_internal.h"
-#include "../newgrf/newgrf_stringmapping.h"
 #include "../rev.h"
 inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t tile) noexcept { PlayTileSound(file, sound, TileIndex{tile}); }
 inline int32_t RustHouseAge(uint32_t tile) noexcept { return GetHouseAge(TileIndex{tile}).base(); }
@@ -83,10 +82,6 @@ template <typename Spec> inline void RustSpecClearAnimation(Spec *spec) noexcept
 template <typename Spec> inline std::vector<BadgeID> *RustSpecBadgeList(Spec *spec) noexcept { return &spec->badges; }
 template <typename Spec>
 inline void RustSpecSetLocalID(Spec *spec, uint16_t id) noexcept { spec->grf_prop.local_id = id; }
-template <typename Spec>
-inline void RustSpecRegisterName(Spec *spec, uint16_t source) noexcept { AddStringForMapping(GRFStringID{source}, &spec->name); }
-template <typename Spec, void (*Publish)(const Spec *, StringID)>
-inline void RustSpecRegisterClassName(Spec *spec, uint16_t source) noexcept { AddStringForMapping(GRFStringID{source}, [spec](StringID name) { Publish(spec, name); }); }
 template <typename Spec>
 inline bool RustSpecHasGRFFile(const Spec *spec) noexcept { return spec->grf_prop.HasGrfFile(); }
 inline const GRFFile *RustHouseGrf(uint16_t house) noexcept { return RustSpecGRFFile(RustHouseSpec(house)); }

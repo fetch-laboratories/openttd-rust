@@ -89,36 +89,13 @@ impl BuildingFlags {
     /// Footprints extending along Y.
     pub const BUILDING_2_TILES_Y: Self =
         Self::from_element(BuildingFlag::Size1x2).with(Self::BUILDING_HAS_4_TILES);
-
-    /// Native element-to-set conversion.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn from_element(element: BuildingFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `Reset` of the given bits.
-    #[must_use]
-    pub const fn without(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
-    /// Native `Any` test.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: BuildingFlag) -> bool {
-        self.any(Self::from_element(element))
-    }
 }
 
-crate::base_bitset_type::impl_bitset_ops!(BuildingFlags);
+crate::base_bitset_type::impl_enum_bitset!(
+    BuildingFlags, BuildingFlag, u8;
+    from_element, with, without, any, test;
+    bitset_ops
+);
 
 /// Native `HouseZone` bit positions, retaining the full byte domain.
 #[repr(transparent)]
@@ -172,32 +149,6 @@ impl HouseZones {
         .with(Self::from_element(HouseZone::ClimateSubtropic))
         .with(Self::from_element(HouseZone::ClimateToyland));
 
-    /// Native element-to-set conversion.
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn from_element(element: HouseZone) -> Self {
-        Self((1_u64 << element.0) as u16)
-    }
-    /// Native set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    /// Native `Any` test.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native `All` test.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: HouseZone) -> bool {
-        self.any(Self::from_element(element))
-    }
     /// Native set iteration, visiting set elements in ascending bit order. Like the
     /// native `SetBitIterator`, it visits only the set bits.
     pub fn iter(self) -> impl Iterator<Item = HouseZone> {
@@ -213,7 +164,11 @@ impl HouseZones {
         })
     }
 }
-crate::base_bitset_type::impl_bitset_ops!(HouseZones);
+crate::base_bitset_type::impl_enum_bitset!(
+    HouseZones, HouseZone, u16;
+    from_element, with, any, all, test;
+    bitset_ops
+);
 
 /// Number of town zones in `house.h`.
 pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
@@ -240,19 +195,7 @@ impl HouseExtraFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlags(u8);
 crate::strong_typedef_type::impl_base!(HouseExtraFlags, u8);
-
-impl HouseExtraFlags {
-    /// Native element-to-set conversion.
-    #[must_use]
-    pub const fn from_element(element: HouseExtraFlag) -> Self {
-        Self(1 << element.0)
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: HouseExtraFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(HouseExtraFlags, HouseExtraFlag, u8; from_element, test);
 
 impl HouseSpec {
     /// `HouseSpec::Get`: get the spec for a house ID, through the shared table's one binding.

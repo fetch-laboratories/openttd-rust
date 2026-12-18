@@ -88,7 +88,7 @@ impl AirportMovingDataFlags {
     /// `Test`: whether the flag is set.
     #[must_use]
     pub const fn test(self, flag: AirportMovingDataFlag) -> bool {
-        self.0 & (1 << flag.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, flag.0)
     }
     /// `Any`: whether any of the flags is set.
     #[must_use]
@@ -214,12 +214,12 @@ impl AirportBlocks {
     /// The set holding one block.
     #[must_use]
     pub const fn from_element(block: AirportBlock) -> Self {
-        Self(1 << block.0)
+        Self(crate::base_bitset_type::set(0, block.0))
     }
     /// `Test`: whether the block is set.
     #[must_use]
     pub const fn test(self, block: AirportBlock) -> bool {
-        self.0 & (1 << block.0) != 0
+        crate::base_bitset_type::test(self.0, block.0)
     }
     /// `Any()`: whether any block is set.
     #[must_use]

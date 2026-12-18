@@ -480,7 +480,7 @@ impl SaveLoad {
             name: self.name.clone(),
             handler: match &self.handler {
                 Handler::None => Handler::None,
-                Handler::Skip(handler) => Handler::Skip(handler.clone()),
+                Handler::Skip(handler) => Handler::Skip(std::sync::Arc::clone(handler)),
             },
         }
     }

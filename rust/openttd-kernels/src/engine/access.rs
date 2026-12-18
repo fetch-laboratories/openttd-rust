@@ -1039,7 +1039,7 @@ impl AircraftVehicleInfoRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::records::{RoadVehicleInfo, VehicleInfo};
+    use crate::engine::records::VehicleInfo;
 
     extern "C" fn no_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 

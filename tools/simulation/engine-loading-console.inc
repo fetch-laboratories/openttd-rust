@@ -7,6 +7,7 @@
 #include "newgrf_engine.h"
 #include "newgrf_cargo.h"
 #include "newgrf/newgrf_internal_vehicle.h"
+#include "change-info-fixture.hpp"
 #include "vehicle_cmd.h"
 #include "order_cmd.h"
 #include "depot_base.h"
@@ -212,19 +213,19 @@ static void PropertiesReadFailures()
 {
 	GRFFile *file = GetFileByGRFID(0x4700A001);
 	Backup<GRFFile *> current(_cur_gps.grffile, file);
-	auto call = [](VehicleType type, uint first, uint last, int prop, ByteReader &reader) {
+	auto call = [](VehicleType type, uint first, uint last, int prop, std::span<const uint8_t> bytes) {
 		switch (type) {
-			case VEH_TRAIN: return GrfChangeInfoHandler<GSF_TRAINS>::Activation(first, last, prop, reader);
-			case VEH_ROAD: return GrfChangeInfoHandler<GSF_ROADVEHICLES>::Activation(first, last, prop, reader);
-			case VEH_SHIP: return GrfChangeInfoHandler<GSF_SHIPS>::Activation(first, last, prop, reader);
-			case VEH_AIRCRAFT: return GrfChangeInfoHandler<GSF_AIRCRAFT>::Activation(first, last, prop, reader);
+			case VEH_TRAIN: return ChangeInfoFixture<GSF_TRAINS>(GLS_ACTIVATION, first, last, prop, bytes);
+			case VEH_ROAD: return ChangeInfoFixture<GSF_ROADVEHICLES>(GLS_ACTIVATION, first, last, prop, bytes);
+			case VEH_SHIP: return ChangeInfoFixture<GSF_SHIPS>(GLS_ACTIVATION, first, last, prop, bytes);
+			case VEH_AIRCRAFT: return ChangeInfoFixture<GSF_AIRCRAFT>(GLS_ACTIVATION, first, last, prop, bytes);
 			default: FixtureAbort(__LINE__);
 		}
 	};
 	auto failed = [&](VehicleType type, uint last, int prop, std::span<const uint8_t> bytes) {
-		ByteReader reader(bytes.data(), bytes.size());
-		try { call(type, 500, last, prop, reader); } catch (const OTTDByteReaderSignal &) { return reader.Remaining(); }
-		FixtureAbort(__LINE__);
+		const ChangeInfoFixtureResult read = call(type, 500, last, prop, bytes);
+		if (!read.bounds) FixtureAbort(__LINE__);
+		return read.remaining;
 	};
 	const BadgeID old_badge = GetOrCreateBadge("vehicle/old").index, new_badge = GetOrCreateBadge("vehicle/new").index;
 	const auto old_list = file->badge_list; file->badge_list = {new_badge};
@@ -246,8 +247,8 @@ static void PropertiesReadFailures()
 	const auto &train = LoadingEngine(1, VEH_TRAIN, 500)->VehInfo<RailVehicleInfo>();
 	const bool loaded = train.max_speed == 80;
 	const std::array<uint8_t, 2> sentinel{0xff, 0xff};
-	ByteReader speed(sentinel.data(), sentinel.size());
-	LoadingRequire(loaded && call(VEH_TRAIN, 500, 501, 0x09, speed) == CIR_SUCCESS && speed.Remaining() == 0 && train.max_speed == 0, "properties-train-speed-sentinel");
+	const ChangeInfoFixtureResult speed = call(VEH_TRAIN, 500, 501, 0x09, sentinel);
+	LoadingRequire(loaded && speed.result == CIR_SUCCESS && speed.remaining == 0 && train.max_speed == 0, "properties-train-speed-sentinel");
 	file->badge_list = old_list;
 	current.Restore();
 	ReloadNewGRFData();

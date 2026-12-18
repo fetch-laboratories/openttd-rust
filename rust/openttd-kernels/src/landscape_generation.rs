@@ -1605,7 +1605,7 @@ impl World<'_> {
         w::hit(w::GENERATION_FIX_SLOPES);
         let view = self.view();
         let map = view.dimensions;
-        let max_height: u8 = self.settings().map_height_limit();
+        let max_height = self.settings().map_height_limit();
 
         /* Adjust height difference to maximum one horizontal/vertical change. */
         let width = map.size_x();

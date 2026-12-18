@@ -3,8 +3,10 @@ ApiAccounting <- AIAccounting;
 ApiBridge <- AIBridge;
 ApiBridgeList <- AIBridgeList;
 ApiBridgeList_Length <- AIBridgeList_Length;
+ApiCompany <- AICompany;
 ApiController <- AIController;
 ApiError <- AIError;
+ApiInfrastructure <- AIInfrastructure;
 ApiMap <- AIMap;
 ApiMarine <- AIMarine;
 ApiRail <- AIRail;
@@ -15,6 +17,7 @@ ApiStation <- AIStation;
 ApiTestMode <- AITestMode;
 ApiTile <- AITile;
 ApiTileList <- AITileList;
+ApiTown <- AITown;
 ApiTunnel <- AITunnel;
 require("probe.nut");
 

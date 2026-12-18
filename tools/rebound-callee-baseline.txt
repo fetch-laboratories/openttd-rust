@@ -22,9 +22,6 @@ rebound | RustIndustryNeutralBaseStation | src/station.cpp | industry_neutral
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | invalidate_grf
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | release_unit
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | flip_image
-rebound | RustSpecRegisterName | src/rust/airport_definitions.cpp | airport_name
-rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | road_name
-rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | station_name
 rebound | RustStationAirportTile | src/rust/station_command_services.hpp | airport_tile
 rebound | RustStationAirportTile | src/town_cmd.cpp | airport_tile
 rebound | RustStationAirportType | src/rust/station_command_services.hpp | airport_type

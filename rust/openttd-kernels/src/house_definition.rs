@@ -24,7 +24,7 @@ use crate::house_type::HouseID;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
@@ -74,7 +74,6 @@ pub struct Services {
     set_acceptance: extern "C" fn(Spec, u8, u8),
     set_colour: extern "C" fn(Spec, u8, u8),
     watched: extern "C" fn(Spec) -> u64,
-    map_string: extern "C" fn(Spec, u16),
     set_animation: extern "C" fn(Spec, u8, u8),
     resize_specs: extern "C" fn(usize),
     move_spec: extern "C" fn(Spec, u16),
@@ -108,13 +107,13 @@ crate::abi::layouts! {
     "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
     "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
     "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
 fn ignore_property(
     prop: i32,
-    reader: &mut ByteReaderRef<'_>,
+    reader: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         0x09 | 0x0b..=0x0f | 0x11 | 0x14..=0x16 | 0x18..=0x1d | 0x1f => {
@@ -157,7 +156,7 @@ pub(crate) fn town_house_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    reader: &mut ByteReaderRef<'_>,
+    reader: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     if last > u32::from(NUM_HOUSES_PER_GRF) {
         grf_msg!(
@@ -308,7 +307,11 @@ pub(crate) fn town_house_change_info(
             // Removal cost multiplier.
             0x11 => (s.set_removal)(spec, reader.read_byte()?),
             // Building name ID.
-            0x12 => (s.map_string)(spec, reader.read_word()?),
+            0x12 => crate::newgrf_stringmapping::add_string_for_mapping(
+                grffile,
+                crate::newgrf_text_type::GRFStringID::from_base(u32::from(reader.read_word()?)),
+                (s.shared().house_spec_building_name)(spec.cast_mut().cast()),
+            ),
             // Building availability mask.
             0x13 => (s.set_availability)(spec, HouseZones::from_base(reader.read_word()?).base()),
             // House callback mask.
@@ -483,12 +486,12 @@ pub(crate) fn town_house_change_info(
                 }
             }
             // Badge list.
-            0x24 => unsafe {
-                reader.assign_badge_list(
-                    crate::newgrf::GrfSpecFeature::GSF_HOUSES,
-                    (s.shared().specs().house().badge_list)(spec.cast_mut().cast()),
-                )?;
-            },
+            0x24 => crate::newgrf_act0::assign_badge_list(
+                grffile,
+                reader,
+                crate::newgrf::GrfSpecFeature::GSF_HOUSES,
+                (s.shared().specs().house().badge_list)(spec.cast_mut().cast()),
+            )?,
             _ => result = ChangeInfoResult::CIR_UNKNOWN,
         }
     }

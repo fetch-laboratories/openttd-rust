@@ -15,7 +15,6 @@
 use super::*;
 use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
-use crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID;
 use crate::test_tables::SHARED;
 use std::ptr::null_mut;
 use std::sync::Mutex;

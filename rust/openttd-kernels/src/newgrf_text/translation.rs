@@ -281,17 +281,17 @@ impl Strings {
             Destination::MappingPg(index) => self
                 .mapping_pg
                 .as_mut()
-                .unwrap()
+                .expect("MappingPg destination requires active mapping_pg")
                 .strings
                 .get_mut(&index)
-                .unwrap(),
+                .expect("MappingPg index was inserted when selected"),
             Destination::MappingC(index) => self
                 .mapping_c
                 .as_mut()
-                .unwrap()
+                .expect("MappingC destination requires active mapping_c")
                 .strings
                 .get_mut(&index)
-                .unwrap(),
+                .expect("MappingC index was inserted when selected"),
         }
     }
 
@@ -395,7 +395,7 @@ pub(crate) fn translate_ttdpatch_codes(
                 let string = consumer.read_uint16_le();
                 builder.put_utf8(SCC_NEWGRF_STRINL);
                 builder.put_utf8(
-                    map_grf_string_id(s, grfid, GRFStringID::from_base(u32::from(string))).base(),
+                    map_grf_string_id(grfid, GRFStringID::from_base(u32::from(string))).base(),
                 );
             }
             0x82..=0x84 => builder.put_utf8(SCC_NEWGRF_PRINT_WORD_DATE_LONG + c - 0x82),
@@ -475,7 +475,7 @@ pub(crate) fn translate_ttdpatch_codes(
                                 &mut builder.mapping_c
                             }
                             .as_mut()
-                            .unwrap();
+                            .expect("at least one choice list is active in else branch");
                             let index = if code == 0x10 {
                                 i32::from(consumer.read_uint8())
                             } else {
@@ -516,7 +516,7 @@ pub(crate) fn translate_ttdpatch_codes(
                             } else {
                                 builder.mapping_c.take()
                             }
-                            .unwrap();
+                            .expect("at least one choice list is active in else branch");
                             // Now we can start flushing everything and clean everything up.
                             mapping.flush(
                                 s,
@@ -651,9 +651,6 @@ pub(super) mod tests {
     extern "C" fn plural_form(_: *const LanguageMap) -> i32 {
         3
     }
-    extern "C" fn ttdp_string_id_to_ottd_string_id_mapping(string: u32) -> u32 {
-        0x20000 + string
-    }
     pub(crate) fn services() -> Services {
         Services {
             get_language_map,
@@ -662,7 +659,6 @@ pub(super) mod tests {
             num_cases: two,
             num_genders: two,
             plural_form,
-            ttdp_string_id_to_ottd_string_id_mapping,
         }
     }
     #[test]
@@ -670,7 +666,7 @@ pub(super) mod tests {
         let services = services();
         let cases: &[(&[u8], u8, bool, &[u8])] = &[
             (b"a\x00ignored", 1, true, b"a"),
-            (b"\x81\x01", 1, false, b"\xee\x81\xb4\xf0\xa0\x80\x80"),
+            (b"\x81\x01", 1, false, b"\xee\x81\xb4\x01"),
             (b"\x9a\x13\x80\x9a\x11D\x9a\x11ignored\x9a\x12", 99, false, b"Dignored"),
             (b"\x9a\x13\x80\x9a\x10\x07M\x9a\x12", 99, false, b""),
             (b"\x01X\x1fYZ\x0a\x0d\x0e\x0f\x80\x9e\x9f", 1, true, b"  \n\xee\x80\x85\xee\x80\x86\x7f\xe2\x82\xac\xc5\xb8"),

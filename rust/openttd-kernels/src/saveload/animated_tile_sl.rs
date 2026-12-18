@@ -57,7 +57,7 @@ fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>)
         animated_tiles.resize(animated_tiles.len() + count, 0);
         return copy_u32(
             services,
-            &mut animated_tiles[..],
+            animated_tiles,
             VarType::from(VarTypes::SLE_UINT32),
         );
     }

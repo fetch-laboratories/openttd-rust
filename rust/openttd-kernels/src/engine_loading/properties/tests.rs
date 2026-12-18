@@ -11,7 +11,6 @@ use crate::engine::records::{
 use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
-use crate::newgrf_bytereader::{ByteReader, NativeByteReader, Services as ReaderServices};
 use std::sync::Mutex;
 
 /// An original engine of `type`, with the record of that variant, defined by the stand-in
@@ -72,42 +71,6 @@ fn reset() {
     clear_mapping();
 }
 
-/// The reader table over a Rust [`ByteReader`], for the operations the handlers call here.
-fn reads() -> ReaderServices {
-    #[allow(unsafe_code)] // The test's own cursor.
-    unsafe extern "C" fn byte(reader: *mut NativeByteReader, out: *mut u8) -> bool {
-        // SAFETY: The test passes its cursor and an output byte.
-        let cursor = unsafe { &mut *reader.cast::<ByteReader>() };
-        cursor
-            .read_byte()
-            .map(|value| unsafe { out.write(value) })
-            .is_ok()
-    }
-    #[allow(unsafe_code)] // The test's own cursor.
-    unsafe extern "C" fn word(reader: *mut NativeByteReader, out: *mut u16) -> bool {
-        // SAFETY: The test passes its cursor and an output word.
-        let cursor = unsafe { &mut *reader.cast::<ByteReader>() };
-        cursor
-            .read_word()
-            .map(|value| unsafe { out.write(value) })
-            .is_ok()
-    }
-    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable5};
-    ReaderServices {
-        construct: unreachable3,
-        has_data: unreachable2,
-        peek_dword: unreachable2,
-        read_bytes: unreachable3,
-        read_byte: byte,
-        read_word: word,
-        read_dword: unreachable2,
-        skip: unreachable2,
-        assign_badges: unreachable3,
-        read_badge_ids: unreachable5,
-        skip_badges: unreachable1,
-    }
-}
-
 /// A vehicle type's handler.
 type Handler = fn(
     &Services,
@@ -115,7 +78,7 @@ type Handler = fn(
     u32,
     u32,
     i32,
-    &mut ByteReaderRef<'_>,
+    &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>;
 
 /// Runs `handler` on local ID 0 for `prop` over `bytes`, and returns its result and the bytes
@@ -127,15 +90,12 @@ fn run(
     prop: i32,
     bytes: &[u8],
 ) -> (Result<ChangeInfoResult, OTTDByteReaderSignal>, usize) {
-    let reads = reads();
-    // SAFETY: The cursor reads `bytes`, which outlive it.
-    let mut cursor = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-    // SAFETY: The cursor is exclusively borrowed for the view, and `reads` accepts it.
-    let mut buf = unsafe { ByteReaderRef::new((&raw mut cursor).cast(), &reads) };
+    // SAFETY: The reader reads `bytes`, which outlive it.
+    let mut buf = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
     // SAFETY: The stand-in file stands for the loader's current file.
     let grffile = unsafe { GRFFileRef::of(s.shared(), (&raw const FILE).cast()) };
     let result = handler(s, grffile, 0, 1, prop, &mut buf);
-    (result, cursor.remaining())
+    (result, buf.remaining())
 }
 
 /// A failed read leaves what its case stored before it, as the original's throw does: a CTT
@@ -160,7 +120,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
                 (*g).defaultcargo_grf = std::ptr::null();
             }
             let (result, remaining) = run(s, rail_vehicle_change_info, prop, bytes);
-            assert!(result.is_err());
+            result.unwrap_err();
             assert_eq!(remaining, 0);
             let counted = !bytes.is_empty();
             // SAFETY: The module's contract.
@@ -188,7 +148,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     // SAFETY: The module's contract.
     unsafe { (*g).defaultcargo_grf = std::ptr::null() };
     let (result, _) = run(s, rail_vehicle_change_info, 0x15, &[]);
-    assert!(result.is_err());
+    result.unwrap_err();
     // SAFETY: The module's contract.
     assert_eq!(unsafe { (*g).defaultcargo_grf }, file);
 
@@ -196,7 +156,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
         // SAFETY: The module's contract.
         unsafe { (*g).railtypelabels = vec![RailTypeLabel::RAILTYPE_LABEL_RAIL] };
         let (result, remaining) = run(s, rail_vehicle_change_info, 0x34, bytes);
-        assert!(result.is_err());
+        result.unwrap_err();
         assert_eq!(remaining, 0);
         // SAFETY: The module's contract.
         assert_eq!(
@@ -206,7 +166,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     }
 
     let (result, remaining) = run(s, rail_vehicle_change_info, 0x1A, &[0xFF, 1]);
-    assert!(result.is_err());
+    result.unwrap_err();
     assert_eq!(remaining, 1);
     // SAFETY: The test holds the lock.
     assert!(unsafe { (*LIST_ORDER_CHANGES.get()).is_empty() });

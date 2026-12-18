@@ -674,7 +674,7 @@ mod tests {
     /// Legacy quote/colon conversions, without and with code fixing.
     fn legacy_records(records: &mut Vec<String>) {
         let encoded = utf8(0xe000);
-        let e = &encoded[..];
+        let e = encoded.as_slice();
         let mut legacy_values: Vec<Vec<u8>> = vec![
             b"".to_vec(),
             b"text".to_vec(),
@@ -696,7 +696,7 @@ mod tests {
             cat(&[e, b"0:abc::\"\":-xyz"]),
         ];
         for marker in [utf8(0xe028), utf8(0xe02a)] {
-            let m = &marker[..];
+            let m = marker.as_slice();
             legacy_values.push(cat(&[m, b"1"]));
             legacy_values.push(cat(&[m, b"1:\"x:y\":", m, b"2"]));
             legacy_values.push(cat(&[e, b"0:\"", m, b":x\""]));
@@ -712,7 +712,12 @@ mod tests {
     fn negative_records(records: &mut Vec<String>) {
         let (encoded, internal, numeric, string) =
             (utf8(0xe000), utf8(0xe001), utf8(0xe002), utf8(0xe003));
-        let (e, i, n, st) = (&encoded[..], &internal[..], &numeric[..], &string[..]);
+        let (e, i, n, st) = (
+            encoded.as_slice(),
+            internal.as_slice(),
+            numeric.as_slice(),
+            string.as_slice(),
+        );
         let rs: &[u8] = b"\x1e";
         for value in [
             b"".to_vec(),
@@ -762,7 +767,12 @@ mod tests {
     fn replace_records(records: &mut Vec<String>) {
         let (encoded, internal, numeric, string) =
             (utf8(0xe000), utf8(0xe001), utf8(0xe002), utf8(0xe003));
-        let (e, i, n, st) = (&encoded[..], &internal[..], &numeric[..], &string[..]);
+        let (e, i, n, st) = (
+            encoded.as_slice(),
+            internal.as_slice(),
+            numeric.as_slice(),
+            string.as_slice(),
+        );
         let rs: &[u8] = b"\x1e";
         let replacements = [
             Token::E,
@@ -821,7 +831,7 @@ mod tests {
     /// Public serialization, clearing, replacement and default records.
     fn public_records(records: &mut Vec<String>) {
         let (encoded, internal) = (utf8(0xe000), utf8(0xe001));
-        let (e, i) = (&encoded[..], &internal[..]);
+        let (e, i) = (encoded.as_slice(), internal.as_slice());
         let rs: &[u8] = b"\x1e";
         let parameter_sets: Vec<Vec<Token>> = vec![
             vec![],

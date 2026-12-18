@@ -191,12 +191,12 @@ impl DemandCalculator {
         let mut chance = 0_u32;
 
         while !supplies.is_empty() && !demands.is_empty() {
-            let from_id = supplies.pop_front().unwrap();
+            let from_id = supplies.pop_front().expect("supplies non-empty");
 
             let mut i = 0;
             while i < num_demands {
                 native_assert!(!demands.is_empty());
-                let to_id = demands.pop_front().unwrap();
+                let to_id = demands.pop_front().expect("demands non-empty");
                 if from_id == to_id {
                     /* Only one node with supply and demand left */
                     if demands.is_empty() && supplies.is_empty() {
@@ -630,7 +630,8 @@ impl MultiCommodityFlow {
                 };
                 let distance_anno = if express { time } else { distance };
 
-                let dest = paths[usize::from(to.base())].unwrap();
+                let dest = paths[usize::from(to.base())]
+                    .expect("dijkstra allocates a path entry for every node");
                 let free_cap = capacity.wrapping_sub(edge.flow()).cast_signed();
                 if A::is_better(
                     &all_paths[dest],
@@ -731,7 +732,8 @@ impl MCF1stPass {
         let cycle_end = cycle_begin;
         loop {
             flow = flow.min(job.paths[cycle_begin].get_flow());
-            cycle_begin = path[usize::from(job.paths[cycle_begin].get_node().base())].unwrap();
+            cycle_begin = path[usize::from(job.paths[cycle_begin].get_node().base())]
+                .expect("every node on a cycle has a path entry");
             if cycle_begin == cycle_end {
                 break;
             }
@@ -747,7 +749,9 @@ impl MCF1stPass {
             let prev = job.paths[cycle_begin].get_node();
             job.paths[cycle_begin].reduce_flow(flow);
             if job.paths[cycle_begin].get_flow() == 0 {
-                let parent = job.paths[cycle_begin].get_parent().unwrap();
+                let parent = job.paths[cycle_begin]
+                    .get_parent()
+                    .expect("non-root path in cycle has a parent");
                 let parent_node = job.paths[parent].get_node();
                 let node_paths = &mut job.node(parent_node).paths;
                 if let Some(i) = node_paths.iter().position(|&p| p == cycle_begin) {
@@ -755,7 +759,8 @@ impl MCF1stPass {
                     node_paths.push_back(cycle_begin);
                 }
             }
-            cycle_begin = path[usize::from(prev.base())].unwrap();
+            cycle_begin =
+                path[usize::from(prev.base())].expect("every node on a cycle has a path entry");
             let to = job.paths[cycle_begin].get_node();
             let edge = job.node(prev).edge_position(to);
             job.node(prev).edges[edge].remove_flow(flow);
@@ -890,7 +895,7 @@ impl MCF1stPass {
                     if job.node(source).unsatisfied_demand_to(dest) > 0 {
                         let path = paths[usize::from(dest.base())];
                         native_assert!(path.is_some());
-                        let path = path.unwrap();
+                        let path = path.expect("dijkstra populates paths for every node");
                         /* Generally only allow paths that don't exceed the
                          * available capacity. But if no demand has been assigned
                          * yet, make an exception and allow any valid path *once*. */
@@ -971,7 +976,8 @@ impl MCF2ndPass {
 
                 let mut source_demand_left = false;
                 for dest in (0..size).map(NodeID::from_base) {
-                    let path = paths[usize::from(dest.base())].unwrap();
+                    let path = paths[usize::from(dest.base())]
+                        .expect("dijkstra populates paths for every node");
                     if job.node(source).unsatisfied_demand_to(dest) > 0
                         && job.paths[path].get_free_capacity() > i32::MIN
                     {

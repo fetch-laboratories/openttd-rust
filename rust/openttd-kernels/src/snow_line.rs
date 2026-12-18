@@ -19,9 +19,9 @@ use crate::services::Services;
 use std::ptr;
 
 /// Number of months in the snow line table.
-const SNOW_LINE_MONTHS: usize = 12;
+pub(crate) const SNOW_LINE_MONTHS: usize = 12;
 /// Number of days in each month in the snow line table.
-const SNOW_LINE_DAYS: usize = 32;
+pub(crate) const SNOW_LINE_DAYS: usize = 32;
 
 /// Structure describing the height of the snow line each day of the year.
 #[repr(C)]
@@ -34,11 +34,14 @@ pub struct SnowLine {
     pub lowest_value: u8,
 }
 
-/// The C++ leaf that deletes a record `SetSnowLine` released, as the original's
+/// The C++ leaves that allocate a record for the snow-line property, as the original's
+/// `std::make_unique<SnowLine>()` does, and delete a record `SetSnowLine` released, as its
 /// `std::unique_ptr` does.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Support {
+    /// `new SnowLine()`: a value-initialised record.
+    pub create: extern "C" fn() -> *mut SnowLine,
     /// `delete` of a record the snow-line property allocated.
     pub destroy: unsafe extern "C" fn(*mut SnowLine),
 }
@@ -167,5 +170,5 @@ pub extern "C" fn openttd_rust_snow_line_lowest(s: &Services) -> u8 {
 crate::abi::layouts! {
     fn abi_layout;
     "SnowLine" ["landscape"] => SnowLine { table, highest_value, lowest_value };
-    "OpenTTDSnowLineSupport" ["landscape"] => Support { destroy };
+    "OpenTTDSnowLineSupport" ["landscape"] => Support { create, destroy };
 }

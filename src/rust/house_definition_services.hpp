@@ -5,7 +5,6 @@
 #include "house_definition_ffi.h"
 #include "services_newgrf.h"
 #include "environment_services.h"
-#include "../newgrf/newgrf_stringmapping.h"
 #include "../table/strings.h"
 extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
 /* HouseSpec shells are mutable during serialized definition loading; no shell
@@ -31,7 +30,6 @@ inline const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexce
 		.set_acceptance = [](const HouseSpec *spec, uint8_t index, uint8_t amount) noexcept { MutableHouse(spec)->cargo_acceptance[index] = amount; },
 		.set_colour = [](const HouseSpec *spec, uint8_t index, uint8_t colour) noexcept { MutableHouse(spec)->random_colour[index] = static_cast<Colours>(colour); },
 		.watched = RustHouseWatched,
-		.map_string = [](const HouseSpec *spec, uint16_t id) noexcept { AddStringForMapping(GRFStringID{id}, &MutableHouse(spec)->building_name); },
 		.set_animation = [](const HouseSpec *spec, uint8_t frames, AnimationStatus status) noexcept { RustSpecAnimationFrames(MutableHouse(spec), frames); RustSpecAnimationStatus(MutableHouse(spec), static_cast<uint8_t>(status)); },
 		.resize_specs = [](size_t count) noexcept { HouseSpec::Specs().resize(count); },
 		.move_spec = [](const HouseSpec *spec, uint16_t id) noexcept { HouseSpec::Specs()[id] = std::move(*MutableHouse(spec)); },

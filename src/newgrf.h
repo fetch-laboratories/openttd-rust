@@ -217,8 +217,6 @@ void GrfMsgI(int severity, const std::string &msg);
 
 std::span<const GRFFile> GetAllGRFFiles();
 
-bool GetGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile);
-
 StringID MapGRFStringID(uint32_t grfid, GRFStringID str);
 void ShowNewGRFError();
 

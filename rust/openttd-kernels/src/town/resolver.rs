@@ -1491,12 +1491,12 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
         param1: u32,
         param2: u32,
         spec: *const HouseSpec,
-        town: *mut TownHandle,
+        obj: *mut TownHandle,
         tile: TileIndex,
         extra_data: CargoTypes,
     ) -> u16 {
         // SAFETY: The animation module's contract: a live town and a spec of the table.
-        unsafe { get_simple_house_callback(callback, param1, param2, spec, town, tile, extra_data) }
+        unsafe { get_simple_house_callback(callback, param1, param2, spec, obj, tile, extra_data) }
     }
     fn animation_speed(spec: *const HouseSpec) -> u8 {
         (services().shared().specs().house().animated().speed)(spec)
@@ -1559,10 +1559,10 @@ mod tests {
         shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
     ) {
         let array = fixture::array_of(shell);
-        // SAFETY: the storage the body just created.
         PUSHED_VALUES.with(|v| {
-            v.borrow_mut()
-                .push(unsafe { openttd_rust_storage256_get(array, 0) });
+            // SAFETY: the storage the body just created.
+            let value = unsafe { openttd_rust_storage256_get(array, 0) };
+            v.borrow_mut().push(value);
         });
         PSA_LIST.with(|l| l.borrow_mut().push(array));
     }
@@ -1638,8 +1638,8 @@ mod tests {
         };
         let read = |file: &*const c_void| {
             let mut available = true;
-            // SAFETY: as above.
             let ro = record(file);
+            // SAFETY: as above.
             let value = unsafe {
                 town_get_variable(
                     &s,

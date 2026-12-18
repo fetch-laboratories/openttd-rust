@@ -92,19 +92,47 @@ class Declaration(NamedTuple):
     width_type: str
 
 
-def rust_sources(root: Path) -> list[tuple[Path, str]]:
-    """Comment-stripped Rust sources in path order."""
+def crate_src_dirs(root: Path) -> list[tuple[str, Path]]:
+    """(crate module prefix, src directory) for each Rust workspace crate."""
+    rust = root / "rust"
+    if not rust.is_dir():
+        return []
+    result: list[tuple[str, Path]] = []
+    for src in sorted(rust.glob("*/src")):
+        if not src.is_dir():
+            continue
+        crate = src.parent.name
+        prefix = "" if crate == "openttd-kernels" else crate.replace("-", "_")
+        result.append((prefix, src))
+    return result
+
+
+def rust_source_paths(root: Path) -> list[Path]:
+    """Every Rust source file across workspace crates, in path order."""
     return [
-        (path, strip_comments(path.read_text(encoding="utf-8")))
-        for path in sorted((root / "rust/openttd-kernels/src").rglob("*.rs"))
+        path for _, src in crate_src_dirs(root) for path in sorted(src.rglob("*.rs"))
     ]
 
 
-def module_path(source: Path, src: Path) -> str:
-    """The crate module a Rust source defines: `a/b.rs` and `a/b/mod.rs` are `a::b`."""
+def rust_sources(root: Path) -> list[tuple[Path, str]]:
+    """Comment-stripped Rust sources across every workspace crate, in path order."""
+    return [
+        (path, strip_comments(path.read_text(encoding="utf-8")))
+        for path in rust_source_paths(root)
+    ]
+
+
+def module_path(source: Path, root: Path) -> str:
+    """The module a Rust source defines: `openttd-kernels` stays unprefixed, other crates
+    prefix with `<crate_ident>::`."""
+    rel = source.relative_to(root / "rust")
+    crate = rel.parts[0]
+    src = root / "rust" / crate / "src"
     parts = list(source.relative_to(src).with_suffix("").parts)
     if parts[-1] in ("lib", "mod"):
         parts.pop()
+    if crate != "openttd-kernels":
+        parts.insert(0, crate.replace("-", "_"))
     return "::".join(parts)
 
 
@@ -292,13 +320,16 @@ class Scalars:
     resolves in the module that declares it, and a module's `pub use` is followed.
     """
 
-    def __init__(self, sources: list[tuple[Path, str]], src: Path) -> None:
+    def __init__(self, sources: list[tuple[Path, str]], root: Path) -> None:
         self.types: dict[str, dict[str, str]] = defaultdict(dict)
         self.imports: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
         self.modules: defaultdict[str, list[str]] = defaultdict(list)
-        self.known: set[str] = {""}
+        self.crate_roots: set[str] = {
+            prefix for prefix, _ in crate_src_dirs(root) if prefix
+        }
+        self.known: set[str] = {""} | self.crate_roots
         for path, source in sources:
-            for module, _, code in module_texts(source, module_path(path, src)):
+            for module, _, code in module_texts(source, module_path(path, root)):
                 self.known.add(module)
                 for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
                     self.types[module][name] = inner
@@ -322,14 +353,16 @@ class Scalars:
         *segments, name = path.split("::")
         parts = module.split("::") if module else []
         if segments and segments[0] == "crate":
-            parts, segments = [], segments[1:]
+            parts = [parts[0]] if parts and parts[0] in self.crate_roots else []
+            segments = segments[1:]
         elif segments and segments[0] not in ("self", "super"):
             if "::".join([*parts, segments[0]]) not in self.known:
                 parts = [] if segments[0] not in self.imports[module] else parts
         for segment in segments:
             current = "::".join(parts)
             if segment == "super":
-                parts = parts[:-1]
+                if len(parts) > 1 or (parts and parts[0] not in self.crate_roots):
+                    parts = parts[:-1]
             elif segment != "self" and segment in self.imports[current]:
                 parts = self.through(current, segment, parts, following)
             elif segment != "self":
@@ -418,16 +451,15 @@ def shared_records(
 ) -> list[SharedRecord]:
     """C++ name, group, Rust name and (field, C++ type) pairs of each shared record."""
     sources = rust_sources(root)
-    scalars = Scalars(sources, root / "rust/openttd-kernels/src")
+    scalars = Scalars(sources, root)
     opaque: set[str] = set()
     for _, source in sources:
         opaque.update(OPAQUE.findall(source))
     found: list[tuple[str, str, str, str, str, str]] = []
-    src = root / "rust/openttd-kernels/src"
     texts = [
         pair
         for path, source in sources
-        for pair in module_texts(source, module_path(path, src))
+        for pair in module_texts(source, module_path(path, root))
     ]
     for module, text, code in texts:
         for block in record_blocks(text, code):
@@ -576,7 +608,7 @@ def record_header(group: str, entries: list[SharedRecord]) -> list[str]:
 def declarations(root: Path = ROOT) -> Iterator[Declaration]:
     """Yield C++ name, probe group, Rust type, field pairs and optional width."""
     seen = set()
-    for path in sorted((root / "rust/openttd-kernels/src").rglob("*.rs")):
+    for path in rust_source_paths(root):
         source = path.read_text(encoding="utf-8")
         if "layouts! {" not in source:
             continue

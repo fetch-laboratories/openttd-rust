@@ -770,6 +770,7 @@
   "tools/simulation/cargo-registry-console.inc",
   "tools/simulation/cargo-split-reference.cpp",
   "tools/simulation/cargomonitor-console.inc",
+  "tools/simulation/change-info-fixture.hpp",
   "tools/simulation/clock-fixture.hpp",
   "tools/simulation/clocks-console.cpp",
   "tools/simulation/clocks-native.cpp",

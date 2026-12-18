@@ -254,7 +254,7 @@ jobs:
     - name: Clippy at 32 bits
       env:
         CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
-      run: cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros
+      run: cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::semicolon_outside_block --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
     - name: Workspace Rust tests at 32 bits
       run: cargo test --workspace --locked --target "$RUST_TARGET"
 

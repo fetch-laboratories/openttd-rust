@@ -504,7 +504,7 @@ impl<'a> Commands<'a> {
                         bulldozer: ((*(*self.f.growth).houses)
                             .authority
                             .as_ref()
-                            .unwrap()
+                            .expect("house authority services are initialized")
                             .bulldozer)(),
                     },
                 );
@@ -774,11 +774,7 @@ pub unsafe extern "C" fn openttd_rust_town_text(state: *const State) -> ByteSpan
 /// # Safety
 /// Live owner; the bytes stay valid until the next text mutation.
 pub(crate) unsafe fn town_text(state: *const State) -> ByteSpan {
-    let text = unsafe { &(*state).text };
-    ByteSpan {
-        data: text.as_ptr(),
-        size: text.len(),
-    }
+    ByteSpan::of(unsafe { &(*state).text })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_set_text(state: *mut State, text: ByteSpan) {
@@ -790,9 +786,7 @@ pub unsafe extern "C" fn openttd_rust_town_set_text(state: *mut State, text: Byt
 pub(crate) unsafe fn set_town_text(state: *mut State, text: ByteSpan) {
     let target = unsafe { &mut (*state).text };
     target.clear();
-    if text.size != 0 {
-        target.extend_from_slice(unsafe { std::slice::from_raw_parts(text.data, text.size) });
-    }
+    target.extend_from_slice(unsafe { text.bytes() });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_text_command(

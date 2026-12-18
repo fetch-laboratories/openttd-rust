@@ -448,15 +448,8 @@ static bool HandleNodes(ByteReader &buf, std::span<const AllowedSubtags> subtags
  * Handle Action 0x14
  * @param buf Buffer.
  */
-static void StaticGRFInfo(ByteReader &buf)
+void StaticGRFInfo(ByteReader &buf)
 {
 	/* <14> <type> <id> <text/data...> */
 	HandleNodes(buf, _tags_root);
 }
-
-template <> void GrfActionHandler<0x14>::FileScan(ByteReader &buf) { StaticGRFInfo(buf); }
-template <> void GrfActionHandler<0x14>::SafetyScan(ByteReader &) { }
-template <> void GrfActionHandler<0x14>::LabelScan(ByteReader &) { }
-template <> void GrfActionHandler<0x14>::Init(ByteReader &) { }
-template <> void GrfActionHandler<0x14>::Reserve(ByteReader &) { }
-template <> void GrfActionHandler<0x14>::Activation(ByteReader &) { }

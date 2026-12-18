@@ -14,9 +14,10 @@
 pub struct Axis(u8);
 crate::enum_type::impl_underlying!(Axis, u8);
 
+/// Native `DiagDirection` with its unchanged uint8 representation.
+///
 /// Native byte enums use transparent carriers: every bit pattern remains valid
 /// across FFI, including source sentinels and values outside named variants.
-/// Native `DiagDirection` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirection(u8);

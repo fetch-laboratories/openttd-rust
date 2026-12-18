@@ -8,7 +8,7 @@
 //! statement, so no borrow of it lives across a leaf.
 use crate::debug::grf_msg;
 use crate::newgrf::GrfSpecFeature;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{GrfProcessingState, Services, cur_gps};
 
 /// The basic or extended set count and the entry count: `num_sets` and `first_set` are

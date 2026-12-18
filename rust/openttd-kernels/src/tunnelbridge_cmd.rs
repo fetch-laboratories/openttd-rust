@@ -25,6 +25,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{Price, TUNNELBRIDGE_TRACKBIT_FACTOR};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::house::HouseZone;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -37,6 +38,7 @@ use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type
 use crate::road_cmd::RoadCommandServices;
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
@@ -144,6 +146,17 @@ pub(crate) struct CmdBuildBridge {
     pub road_rail_type: u8,
 }
 
+impl PackCommand for CmdBuildBridge {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile_end.base())
+            .write_u32(self.tile_start.base())
+            .write_u8(self.transport_type.to_underlying())
+            .write_u32(self.bridge_type)
+            .write_u8(self.road_rail_type);
+    }
+}
+
 /// `CmdBuildTunnel`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildTunnel {
@@ -153,6 +166,15 @@ pub(crate) struct CmdBuildTunnel {
     pub transport_type: TransportType,
     /// Railtype or roadtype.
     pub road_rail_type: u8,
+}
+
+impl PackCommand for CmdBuildTunnel {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.start_tile.base())
+            .write_u8(self.transport_type.to_underlying())
+            .write_u8(self.road_rail_type);
+    }
 }
 
 /// `Company::Get(id)`, resolved at its first access in the entry.
@@ -2275,5 +2297,40 @@ mod tests {
         value.join().expect("GUI reader thread");
         assert_eq!(openttd_rust_tunnel_endtile(), 0x8765_4321);
         BUILD_TUNNEL_ENDTILE.store(before, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildBridge(flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type), BridgeType being uint
+        assert_eq!(
+            packed(&CmdBuildBridge {
+                tile_end: TileIndex::from_base(0x1413_1211),
+                tile_start: TileIndex::from_base(0x1817_1615),
+                transport_type: crate::transport_type::TransportType::from_underlying(0x19),
+                bridge_type: 0x1D1C_1B1A,
+                road_rail_type: 0x1E,
+            }),
+            [
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E
+            ]
+        );
+        // CmdBuildTunnel(flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
+        assert_eq!(
+            packed(&CmdBuildTunnel {
+                start_tile: TileIndex::from_base(0x2221_201F),
+                transport_type: crate::transport_type::TransportType::from_underlying(0x23),
+                road_rail_type: 0x24,
+            }),
+            [0x1F, 0x20, 0x21, 0x22, 0x23, 0x24]
+        );
     }
 }

@@ -1,8 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The rail and road type registry: the globals and bodies over `_railtypes` and `_roadtypes`
-//! of `rail_cmd.cpp` and `road_cmd.cpp`, the lookups by label of `rail.cpp` and `road.cpp`, the
-//! translations and saved label lists of `newgrf_railtype.cpp` and `newgrf_roadtype.cpp`, and
-//! the list growth of the `RAIL` and `ROTT` chunks' `Load` (`saveload/labelmaps_sl.cpp`).
+//! The rail and road type registry.
+//!
+//! Holds the globals and bodies over `_railtypes` and `_roadtypes` of `rail_cmd.cpp` and
+//! `road_cmd.cpp`, the lookups by label of `rail.cpp` and `road.cpp`, the translations and saved
+//! label lists of `newgrf_railtype.cpp` and `newgrf_roadtype.cpp`, and the list growth of the
+//! `RAIL` and `ROTT` chunks' `Load` (`saveload/labelmaps_sl.cpp`).
 //!
 //! `RailTypeInfo` and `RoadTypeInfo` stay C++ classes in `_railtypes` and `_roadtypes`. A body
 //! resolves an element once with its table's `spec` (`&_railtypes[rt]`), reads it through
@@ -19,8 +21,8 @@ use crate::engine_type::VehicleAccelerationModel;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::newgrf::{GRFFile, GRFFileRef};
-use crate::newgrf_bytereader::BadgeList;
 use crate::newgrf_commons::LabelObject;
+use crate::newgrf_specs::BadgeList;
 use crate::rail::{RailTypeFlag, RailTypeFlags, RailTypeInfo, RailTypeInfoRef, get_rail_type_info};
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road::{
@@ -207,9 +209,11 @@ impl RoadTypeMap {
     }
 }
 
-/// The rail half of the registry table: the C++ bodies over `_railtypes` and
-/// `_original_railtypes`, the sorted-list span GUI code reads, and the `RailTypeInfo` members
-/// Rust writes. Each element pointer is one `spec` returned.
+/// The rail half of the registry service table.
+///
+/// Holds the C++ bodies over `_railtypes` and `_original_railtypes`, the sorted-list span GUI
+/// code reads, and the `RailTypeInfo` members Rust writes. Each element pointer is one `spec`
+/// returned.
 #[repr(C)]
 pub struct RailServices {
     /// `*rti = RailTypeInfo{}`.

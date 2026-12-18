@@ -9,11 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_tile.hpp"
-#include "script_map.hpp"
 #include "script_town.hpp"
-#include "../../station_func.h"
-#include "../../town.h"
-#include "../../tree_map.h"
 #include "../../landscape_cmd.h"
 #include "../../terraform_cmd.h"
 #include "../../tree_cmd.h"
@@ -22,68 +18,42 @@
 
 /* static */ SQInteger ScriptTile::GetCargoAcceptance(TileIndex tile, CargoType cargo_type, SQInteger width, SQInteger height, SQInteger radius)
 {
-	if (!::IsValidTile(tile) || width <= 0 || height <= 0 || radius < 0 || !ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	CargoArray acceptance = ::GetAcceptanceAroundTiles(tile, width, height, _settings_game.station.modified_catchment ? radius : (int)CA_UNMODIFIED);
-	return acceptance[cargo_type];
+	return openttd_rust_script_tile_cargo_acceptance(&GetRustScriptHostServices(), tile.base(), cargo_type, width, height, radius);
 }
 
 /* static */ SQInteger ScriptTile::GetCargoProduction(TileIndex tile, CargoType cargo_type, SQInteger width, SQInteger height, SQInteger radius)
 {
-	if (!::IsValidTile(tile) || width <= 0 || height <= 0 || radius < 0 || !ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	CargoArray produced = ::GetProductionAroundTiles(tile, width, height, _settings_game.station.modified_catchment ? radius : (int)CA_UNMODIFIED);
-	return produced[cargo_type];
+	return openttd_rust_script_tile_cargo_production(&GetRustScriptHostServices(), tile.base(), cargo_type, width, height, radius);
 }
 
 /* static */ bool ScriptTile::RaiseTile(TileIndex tile, Slope slope)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_TERRAFORM_LAND>::Do(tile, (::Slope)slope, true);
+	return ScriptObject::DoPlanned<CMD_TERRAFORM_LAND>(nullptr, &openttd_rust_script_tile_raise_tile, tile.base(), static_cast<uint32_t>(slope));
 }
 
 /* static */ bool ScriptTile::LowerTile(TileIndex tile, Slope slope)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_TERRAFORM_LAND>::Do(tile, (::Slope)slope, false);
+	return ScriptObject::DoPlanned<CMD_TERRAFORM_LAND>(nullptr, &openttd_rust_script_tile_lower_tile, tile.base(), static_cast<uint32_t>(slope));
 }
 
 /* static */ bool ScriptTile::LevelTiles(TileIndex start_tile, TileIndex end_tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, start_tile < ScriptMap::GetMapSize());
-	EnforcePrecondition(false, end_tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_LEVEL_LAND>::Do(end_tile, start_tile, false, LM_LEVEL);
+	return ScriptObject::DoPlanned<CMD_LEVEL_LAND>(nullptr, &openttd_rust_script_tile_level_tiles, start_tile.base(), end_tile.base());
 }
 
 /* static */ bool ScriptTile::DemolishTile(TileIndex tile)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_tile_demolish_tile, tile.base());
 }
 
 /* static */ bool ScriptTile::PlantTree(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_PLANT_TREE>::Do(tile, tile, TREE_INVALID, false);
+	return ScriptObject::DoPlanned<CMD_PLANT_TREE>(nullptr, &openttd_rust_script_tile_plant_tree, tile.base());
 }
 
 /* static */ bool ScriptTile::PlantTreeRectangle(TileIndex tile, SQInteger width, SQInteger height)
 {
-	EnforceCompanyModeValid(false);
-	TileIndex end_tile{openttd_rust_script_tile_plant_tree_rectangle(&GetRustScriptHostServices(), tile.base(), width, height)};
-	if (end_tile == INVALID_TILE) return false;
-
-	return ScriptObject::Command<CMD_PLANT_TREE>::Do(tile, end_tile, TREE_INVALID, false);
+	return ScriptObject::DoPlanned<CMD_PLANT_TREE>(nullptr, &openttd_rust_script_tile_plant_tree_rectangle, tile.base(), width, height);
 }
 
 /* static */ bool ScriptTile::IsWithinTownInfluence(TileIndex tile, TownID town_id)
@@ -93,20 +63,10 @@
 
 /* static */ TownID ScriptTile::GetTownAuthority(TileIndex tile)
 {
-	if (!::IsValidTile(tile)) return TownID::Invalid();
-
-	Town *town = ::ClosestTownFromTile(tile, _settings_game.economy.dist_local_authority);
-	if (town == nullptr) return TownID::Invalid();
-
-	return town->index;
+	return TownID{openttd_rust_script_tile_town_authority(&GetRustScriptHostServices(), tile.base())};
 }
 
 /* static */ TownID ScriptTile::GetClosestTown(TileIndex tile)
 {
-	if (!::IsValidTile(tile)) return TownID::Invalid();
-
-	Town *town = ::ClosestTownFromTile(tile, UINT_MAX);
-	if (town == nullptr) return TownID::Invalid();
-
-	return town->index;
+	return TownID{openttd_rust_script_tile_closest_town(&GetRustScriptHostServices(), tile.base())};
 }

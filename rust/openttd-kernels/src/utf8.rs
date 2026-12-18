@@ -5,141 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `core/utf8.hpp` / `.cpp` byte codec and iterator positions. The original
-//! `char32_t` domain includes surrogate codepoints; it is not Rust `char`.
+//! `core/utf8.hpp` / `.cpp` FFI exports and oracle tests over `openttd-core::utf8`.
 
-use crate::bitmath_func::{gb, has_bit};
-
-/// By-value UTF-8 encoding result. Unused bytes are zero, including on failure.
-#[repr(C)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct Encoded {
-    /// Four bytes of storage, of which only `length` bytes are part of the encoding.
-    pub bytes: [u8; 4],
-    /// Encoded length, or zero for values at or above U+110000.
-    pub length: usize,
-}
-
-/// By-value first-sequence decoding result; both fields are zero on failure.
-#[repr(C)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct Decoded {
-    /// Number of bytes in the first sequence.
-    pub length: usize,
-    /// Original 32-bit codepoint, including surrogates.
-    pub codepoint: u32,
-}
-
-/// `IsUtf8Part`: check whether the byte is part of a UTF-8 sequence.
-pub fn is_utf8_part(byte: u8) -> bool {
-    gb(u32::from(byte), 6, 2) == 2
-}
-
-/// `EncodeUtf8`: binary data and length; length is zero outside its range.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the original's implicit conversions of bounded parts to char"
-)]
-pub fn encode(codepoint: u32) -> Encoded {
-    // Every conversion is bounded by the branch threshold or an explicit mask.
-    let mut result = Encoded {
-        bytes: [0; 4],
-        length: 0,
-    };
-    let part = |shift: u8| 0x80 + gb(codepoint, shift, 6) as u8;
-    if codepoint < 0x80 {
-        result.bytes[0] = codepoint as u8;
-        result.length = 1;
-    } else if codepoint < 0x800 {
-        result.bytes[0] = 0xc0 + gb(codepoint, 6, 5) as u8;
-        result.bytes[1] = part(0);
-        result.length = 2;
-    } else if codepoint < 0x10000 {
-        result.bytes[0] = 0xe0 + gb(codepoint, 12, 4) as u8;
-        result.bytes[1] = part(6);
-        result.bytes[2] = part(0);
-        result.length = 3;
-    } else if codepoint < 0x0011_0000 {
-        result.bytes[0] = 0xf0 + gb(codepoint, 18, 3) as u8;
-        result.bytes[1] = part(12);
-        result.bytes[2] = part(6);
-        result.bytes[3] = part(0);
-        result.length = 4;
-    }
-    result
-}
-
-/// `DecodeUtf8`: length and codepoint; zero length denotes invalid input.
-pub fn decode(bytes: &[u8]) -> Decoded {
-    let valid = |length, codepoint| Decoded { length, codepoint };
-    if !bytes.is_empty() && !has_bit(u32::from(bytes[0]), 7) {
-        /* Single byte character: 0xxxxxxx */
-        return valid(1, u32::from(bytes[0]));
-    } else if bytes.len() >= 2 && gb(u32::from(bytes[0]), 5, 3) == 6 {
-        if is_utf8_part(bytes[1]) {
-            /* Double byte character: 110xxxxx 10xxxxxx */
-            let codepoint = gb(u32::from(bytes[0]), 0, 5) << 6 | gb(u32::from(bytes[1]), 0, 6);
-            if codepoint >= 0x80 {
-                return valid(2, codepoint);
-            }
-        }
-    } else if bytes.len() >= 3 && gb(u32::from(bytes[0]), 4, 4) == 14 {
-        if is_utf8_part(bytes[1]) && is_utf8_part(bytes[2]) {
-            /* Triple byte character: 1110xxxx 10xxxxxx 10xxxxxx */
-            let codepoint = gb(u32::from(bytes[0]), 0, 4) << 12
-                | gb(u32::from(bytes[1]), 0, 6) << 6
-                | gb(u32::from(bytes[2]), 0, 6);
-            if codepoint >= 0x800 {
-                return valid(3, codepoint);
-            }
-        }
-    } else if bytes.len() >= 4
-        && gb(u32::from(bytes[0]), 3, 5) == 30
-        && is_utf8_part(bytes[1])
-        && is_utf8_part(bytes[2])
-        && is_utf8_part(bytes[3])
-    {
-        /* 4 byte character: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx */
-        let codepoint = gb(u32::from(bytes[0]), 0, 3) << 18
-            | gb(u32::from(bytes[1]), 0, 6) << 12
-            | gb(u32::from(bytes[2]), 0, 6) << 6
-            | gb(u32::from(bytes[3]), 0, 6);
-        if (0x10000..=0x0010_ffff).contains(&codepoint) {
-            return valid(4, codepoint);
-        }
-    }
-    valid(0, 0)
-}
-
-/// `Utf8View::iterator::operator++`: skip continuation bytes, including malformed runs.
-pub fn next(bytes: &[u8], position: usize) -> usize {
-    // The C++ facade asserts position < length, so this increment cannot overflow.
-    let mut position = position + 1;
-    while position < bytes.len() && is_utf8_part(bytes[position]) {
-        position += 1;
-    }
-    position
-}
-
-/// `Utf8View::iterator::operator--`: move to the beginning of the preceding codepoint.
-pub fn previous(bytes: &[u8], position: usize) -> usize {
-    // The C++ facade asserts position > 0; its iterator has position <= length.
-    let mut position = position - 1;
-    while position > 0 && is_utf8_part(bytes[position]) {
-        position -= 1;
-    }
-    position
-}
-
-/// `Utf8View::GetIterAtByte`: the offset may point inside a codepoint.
-pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
-    if offset >= bytes.len() {
-        return bytes.len();
-    }
-    /* Sanitize iterator to point to the start of a codepoint. */
-    // offset < length bounds offset + 1. This intentionally scans malformed runs.
-    previous(bytes, offset + 1)
-}
+pub use openttd_core::utf8::{Decoded, Encoded, at_byte, decode, encode, next, previous};
 
 /// Borrow input for one ABI call, accepting null only for an empty view.
 ///
@@ -152,11 +20,8 @@ pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
 /// raw-pointer slice. Nothing is retained after the call.
 #[allow(unsafe_code)]
 pub unsafe fn borrow<'a>(data: *const u8, length: usize) -> &'a [u8] {
-    if length == 0 {
-        return &[];
-    }
     // SAFETY: The ABI caller supplies the documented readable, immutable span.
-    unsafe { std::slice::from_raw_parts(data, length) }
+    unsafe { crate::services::ffi_slice(data, length) }
 }
 
 crate::abi::layouts! {
@@ -243,8 +108,9 @@ pub unsafe extern "C" fn openttd_rust_utf8_at_byte(
 /// the unchanged original (see `utf8/comparison-oracle.txt`) and replayed on the Rust codec.
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{at_byte, decode, encode, is_utf8_part, next, previous};
+    use super::{at_byte, decode, encode, next, previous};
     use crate::oracle;
+    use openttd_core::utf8::is_utf8_part;
     use std::fmt::Write as _;
 
     pub(crate) const ORACLE: &str = include_str!("utf8/comparison-oracle.txt");

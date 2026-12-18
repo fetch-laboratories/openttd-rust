@@ -106,6 +106,17 @@ RETIRED_THRESHOLDS = {
 }
 
 
+def lint_level(value: object) -> str | None:
+    """The lint level string of a Rust lint entry (`\"warn\"` or `{level = \"warn\"}`)."""
+    if isinstance(value, str) and value in RANK:
+        return value
+    if isinstance(value, dict) and set(value) <= {"level", "priority"}:
+        level = value.get("level")
+        if isinstance(level, str) and level in RANK:
+            return level
+    return None
+
+
 def permitted_change(key: str, before: object, after: object) -> bool:
     if key in RETIRED_THRESHOLDS and after is None:
         return True
@@ -125,8 +136,11 @@ def permitted_change(key: str, before: object, after: object) -> bool:
             and isinstance(after, list)
             and set(after) <= set(before)
         )
-    if isinstance(after, str) and after in RANK:
-        return RANK[after] >= RANK.get(str(before), 1)
+    if (after_level := lint_level(after)) is not None:
+        before_level = lint_level(before)
+        return (before is None or before_level is not None) and RANK[
+            after_level
+        ] >= RANK.get(before_level or "", 1)
     thresholds = (
         "too-many-lines-threshold",
         "too-many-arguments-threshold",
@@ -156,7 +170,12 @@ def config_errors(
         name = path + "." + key
         if before == after:
             continue
-        if isinstance(before, dict) and isinstance(after, dict):
+        if (
+            isinstance(before, dict)
+            and isinstance(after, dict)
+            and lint_level(before) is None
+            and lint_level(after) is None
+        ):
             errors.extend(config_errors(before, after, name))
         elif not permitted_change(key, before, after):
             errors.append(

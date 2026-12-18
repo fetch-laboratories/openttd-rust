@@ -74,6 +74,7 @@ impl LinkGraphJobID {
 }
 
 /// Special link-update modes from `linkgraph_type.h`.
+///
 /// Restricted links are served by vehicles with no-loading orders: cargo may
 /// arrive in those vehicles, but may not be generated or transferred at the
 /// source station. Separate restricted and unrestricted timestamps track when

@@ -213,10 +213,7 @@ mod tests {
         XY
     }
     extern "C" fn name(_: *const Depot) -> ByteSpan {
-        ByteSpan {
-            data: std::ptr::null(),
-            size: 0,
-        }
+        ByteSpan::EMPTY
     }
     extern "C" fn set_name(_: *mut Depot, _: ByteSpan) {
         call("set_name");
@@ -239,9 +236,6 @@ mod tests {
     }
     extern "C" fn zero(_: *mut CommandCost) {
         call("zero");
-    }
-    extern "C" fn success(_: *const CommandCost) -> bool {
-        true
     }
 
     /// A depot table of test doubles over a map whose tile `XY` is a road depot of company
@@ -299,7 +293,7 @@ mod tests {
                 ..crate::test_tables::COMMANDS
             })),
             costs: Box::leak(Box::new(crate::services::CommandCostServices {
-                success,
+                success: crate::test_tables::const_true1,
                 zero,
                 ..crate::test_tables::COMMAND_COSTS
             })),
@@ -330,14 +324,8 @@ mod tests {
             ..*s
         };
         let text = b"Depot";
-        let named = ByteSpan {
-            data: text.as_ptr(),
-            size: text.len(),
-        };
-        let reset = ByteSpan {
-            data: std::ptr::null(),
-            size: 0,
-        };
+        let named = ByteSpan::of(text);
+        let reset = ByteSpan::EMPTY;
         let list = WindowNumber::from_base(7 << 28 | 1 << 26 | 3 << 23 | 5);
         let expected = [
             Effect::SetWindowClassesDirty(WindowClass::WC_VEHICLE_ORDERS),

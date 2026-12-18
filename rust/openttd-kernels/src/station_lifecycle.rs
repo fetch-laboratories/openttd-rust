@@ -150,7 +150,8 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
 }
 /// `CMSAWater`: whether the tile is a water tile.
 fn cmsa_water(tile: TileIndex, m: &TileTypeAccess) -> bool {
-    m.read(tile) == TileType::MP_WATER && crate::water_map::is_water(m, tile).unwrap()
+    m.read(tile) == TileType::MP_WATER
+        && crate::water_map::is_water(m, tile).expect("tile is confirmed MP_WATER")
 }
 /// `CMSATree`: whether the tile is a tree tile.
 fn cmsa_tree(tile: TileIndex, m: &TileTypeAccess) -> bool {
@@ -306,8 +307,10 @@ pub(crate) fn generate_station_name(
         };
     }
     /* check elevation compared to town */
-    let z = crate::tile_map::get_tile_z(&m, tile, map.size_x(), size_y).unwrap();
-    let z2 = crate::tile_map::get_tile_z(&m, town_xy, map.size_x(), size_y).unwrap();
+    let z = crate::tile_map::get_tile_z(&m, tile, map.size_x(), size_y)
+        .expect("station tile is within map bounds");
+    let z2 = crate::tile_map::get_tile_z(&m, town_xy, map.size_x(), size_y)
+        .expect("town tile is within map bounds");
     if z < z2 && sni.is_available(STR_SV_STNAME_VALLEY) {
         return STR_SV_STNAME_VALLEY;
     }
@@ -432,7 +435,8 @@ pub(crate) unsafe fn tile_loop_station(
             // StationType::Dock: only handle the water part; then fall through.
             if crate::station_map::get_station_type(m, tile)
                 .is_some_and(|kind| kind == StationType::Dock)
-                && !crate::tile_map::is_tile_flat(m, tile, size_x, size_y).unwrap()
+                && !crate::tile_map::is_tile_flat(m, tile, size_x, size_y)
+                    .expect("dock tile is within map bounds")
             {
                 return;
             }
@@ -456,11 +460,13 @@ pub(crate) unsafe fn tile_loop_station(
             let change = match s.shared.settings().landscape() {
                 LandscapeType::Arctic => {
                     on_snow_or_desert()
-                        != (crate::tile_map::get_tile_z(m, tile, size_x, size_y).unwrap()
+                        != (crate::tile_map::get_tile_z(m, tile, size_x, size_y)
+                            .expect("road waypoint tile is within map bounds")
                             > i32::from(crate::snow_line::get_snow_line(s.shared)))
                 }
                 LandscapeType::Tropic => {
-                    crate::tile_map::get_tropic_zone(m, tile).unwrap()
+                    crate::tile_map::get_tropic_zone(m, tile)
+                        .expect("road waypoint tile is within map bounds")
                         == crate::tile_type::TropicZone::TROPICZONE_DESERT
                         && !on_snow_or_desert()
                 }

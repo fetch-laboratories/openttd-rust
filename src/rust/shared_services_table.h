@@ -5,6 +5,8 @@
 #include "services_ffi.h"
 #include "abi-record-setting_addresses.h"
 #include "../strings_type.h"
+#include "../direction_type.h"
+#include "../gfx_type.h"
 
 struct OpenTTDSettingAddresses;
 struct Livery;
@@ -63,6 +65,11 @@ enum Trackdir : uint8_t;
 struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
+struct OpenTTDTranslationTables;
+struct BridgeSpec;
+struct HouseSpec;
+struct ObjectSpec;
+struct LanguageMetadata;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;
@@ -86,6 +93,7 @@ struct OpenTTDSharedServices {
 	OpenTTDSnowLineSupport snow_line_support;
 	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
 	const OpenTTDStationCommandServices *(*station_commands)() noexcept OPENTTD_SERVICE_DEFAULT(station_commands);
+	const OpenTTDTranslationTables *translation_tables = nullptr;
 	const OpenTTDTypeAvailabilityServices *(*type_availability)() noexcept OPENTTD_SERVICE_DEFAULT(type_availability);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
 	/* Companies. */
@@ -159,19 +167,47 @@ struct OpenTTDSharedServices {
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	void (*add_string_for_mapping)(uint32_t, StringID *) noexcept OPENTTD_SERVICE_DEFAULT(add_string_for_mapping);
 	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
+	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
+	void (*badge_set_flags)(Badge *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_flags);
 	void (*badge_set_grf_file)(Badge *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_grf_file);
 	void (*badge_set_local_id)(Badge *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_local_id);
 	void (*badge_set_name)(Badge *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_name);
 	void (*badge_set_sprite_group)(Badge *, uint8_t, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_sprite_group);
+	uint8_t (*bridge_spec_ctrl_flags)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_ctrl_flags);
+	BridgeSpec *(*bridge_spec_get)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_get);
+	StringID *(*bridge_spec_material)(BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_material);
+	void (*bridge_spec_set_avail_year)(BridgeSpec *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_avail_year);
+	void (*bridge_spec_set_ctrl_flags)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_ctrl_flags);
+	void (*bridge_spec_set_flags)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_flags);
+	void (*bridge_spec_set_max_length)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_max_length);
+	void (*bridge_spec_set_min_length)(BridgeSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_min_length);
+	void (*bridge_spec_set_pillar_flags)(BridgeSpec *, size_t, Axis, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_pillar_flags);
+	void (*bridge_spec_set_price)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_price);
+	void (*bridge_spec_set_speed)(BridgeSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_set_speed);
+	bool (*bridge_spec_sprite_table_empty)(const BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_empty);
+	PalSpriteID *(*bridge_spec_sprite_table_entry)(BridgeSpec *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_entry);
+	void (*bridge_spec_sprite_table_piece_resize)(BridgeSpec *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_piece_resize);
+	void (*bridge_spec_sprite_table_resize)(BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_resize);
+	size_t (*bridge_spec_sprite_table_size)(const BridgeSpec *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_sprite_table_size);
+	StringID *(*bridge_spec_transport_name)(BridgeSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_spec_transport_name);
 	size_t (*copyable_badges)(OpenTTDBadgeSpan, OpenTTDBadgeSpan, GrfSpecFeature, BadgeID *) noexcept OPENTTD_SERVICE_DEFAULT(copyable_badges);
+	void (*currency_spec_code_clear)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_code_clear);
+	void (*currency_spec_set_name)(size_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_name);
+	void (*currency_spec_set_prefix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_prefix);
+	void (*currency_spec_set_rate)(size_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_rate);
+	void (*currency_spec_set_separator)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_separator);
+	void (*currency_spec_set_suffix)(size_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_suffix);
+	void (*currency_spec_set_symbol_pos)(size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_symbol_pos);
+	void (*currency_spec_set_to_euro)(size_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(currency_spec_set_to_euro);
 	void (*error_unknown_callback_result)(uint32_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(error_unknown_callback_result);
 	Badge *(*get_badge)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge);
 	uint32_t (*get_badge_variable_result)(const GRFFile *, const BadgeID *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge_variable_result);
 	uint32_t (*get_company_info)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(get_company_info);
 	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
+	const LanguageMetadata *(*get_language)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language);
 	uint32_t (*get_num_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(get_num_sounds);
+	uint32_t (*get_or_create_badge)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(get_or_create_badge);
 	SoundEntry *(*get_sound)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sound);
 	bool (*grf_boolean_callback)(const GRFFile *, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_boolean_callback);
 	uint8_t (*grf_cargo_map)(const GRFFile *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_cargo_map);
@@ -189,6 +225,9 @@ struct OpenTTDSharedServices {
 	size_t (*grf_file_airtspec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_airtspec_size);
 	GRFFile *(*grf_file_at_or_null)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_at_or_null);
 	uint32_t (*grf_file_badge_list)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list);
+	void (*grf_file_badge_list_clear)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list_clear);
+	void (*grf_file_badge_list_push_back)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list_push_back);
+	void (*grf_file_badge_list_reserve)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list_reserve);
 	size_t (*grf_file_badge_list_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list_size);
 	bool (*grf_file_badge_map_find)(const GRFFile *, uint16_t, uint32_t *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_map_find);
 	OpenTTDCargoLabels (*grf_file_cargo_list)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_cargo_list);
@@ -204,9 +243,14 @@ struct OpenTTDSharedServices {
 	void (*grf_file_housespec_shrink_to_fit)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_shrink_to_fit);
 	size_t (*grf_file_housespec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_size);
 	uint32_t (*grf_file_id)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_id);
+	void (*grf_file_language_map_case_map_push_back)(GRFFile *, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_language_map_case_map_push_back);
+	void (*grf_file_language_map_gender_map_push_back)(GRFFile *, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_language_map_gender_map_push_back);
+	void (*grf_file_language_map_set_plural_form)(GRFFile *, uint8_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_language_map_set_plural_form);
 	OpenTTDByteSpan (*grf_file_name)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_name);
 	uint16_t (*grf_file_num_sounds)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_num_sounds);
 	ObjectSpec *(*grf_file_objectspec_get)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_get);
+	ObjectSpec *(*grf_file_objectspec_make_unique)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_make_unique);
+	void (*grf_file_objectspec_resize)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_resize);
 	size_t (*grf_file_objectspec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_size);
 	void (*grf_file_param_resize)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_resize);
 	size_t (*grf_file_param_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_size);
@@ -218,6 +262,9 @@ struct OpenTTDSharedServices {
 	size_t (*grf_file_roadstops_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_roadstops_size);
 	OpenTTDRoadTypeLabels (*grf_file_roadtype_list)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_roadtype_list);
 	OpenTTDRoadTypeMap (*grf_file_roadtype_map)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_roadtype_map);
+	void (*grf_file_set_badge_map)(GRFFile *, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_badge_map);
+	void (*grf_file_set_canal_local_properties_callback_mask)(GRFFile *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_canal_local_properties_callback_mask);
+	void (*grf_file_set_canal_local_properties_flags)(GRFFile *, size_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_canal_local_properties_flags);
 	void (*grf_file_set_cargo_list)(GRFFile *, uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_cargo_list);
 	void (*grf_file_set_cargo_list_is_fallback)(GRFFile *, bool) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_cargo_list_is_fallback);
 	void (*grf_file_set_cargo_map)(GRFFile *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_cargo_map);
@@ -225,6 +272,7 @@ struct OpenTTDSharedServices {
 	void (*grf_file_set_grfid)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_grfid);
 	void (*grf_file_set_num_sounds)(GRFFile *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_num_sounds);
 	void (*grf_file_set_param)(GRFFile *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_param);
+	void (*grf_file_set_price_base_multipliers)(GRFFile *, size_t, int8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_price_base_multipliers);
 	void (*grf_file_set_sound_offset)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_sound_offset);
 	void (*grf_file_set_traininfo_vehicle_pitch)(GRFFile *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_traininfo_vehicle_pitch);
 	void (*grf_file_set_traininfo_vehicle_width)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_traininfo_vehicle_width);
@@ -240,7 +288,13 @@ struct OpenTTDSharedServices {
 	uint8_t (*grf_file_version)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_version);
 	uint32_t (*grf_parameter)(const GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_parameter);
 	int32_t (*grf_price_shift)(const GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_price_shift);
+	StringID *(*house_spec_building_name)(HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(house_spec_building_name);
+	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
+	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
+	void (*mark_badge_seen)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_badge_seen);
 	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
+	void (*object_spec_set_callback_mask)(ObjectSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_callback_mask);
+	void (*object_spec_set_class_index)(ObjectSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_class_index);
 	void (*sound_entry_assign)(SoundEntry *, size_t, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_assign);
 	void (*sound_entry_set_file)(SoundEntry *, size_t, SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file);
 	void (*sound_entry_set_file_offset)(SoundEntry *, size_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file_offset);

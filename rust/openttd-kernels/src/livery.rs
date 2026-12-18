@@ -94,39 +94,13 @@ impl LiveryFlag {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LiveryFlags(u8);
 
+crate::base_bitset_type::impl_enum_bitset!(
+    LiveryFlags, LiveryFlag, u8;
+    EMPTY, from_element, test, set_mut, set_to_mut, reset_mut, all, any;
+    bitset_ops
+);
+
 impl LiveryFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Set containing the named element (the element is a bit position).
-    #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "`EnumBitSet<Flag, uint8_t>` stores the element's bit in its `uint8_t`."
-    )]
-    pub const fn from_element(element: LiveryFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: LiveryFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-    /// Native `BaseBitSet::Set` of one element.
-    pub fn set(&mut self, element: LiveryFlag) {
-        self.0 |= Self::from_element(element).0;
-    }
-    /// Native `BaseBitSet::Set(value, set)`: set or reset one element.
-    pub fn set_to(&mut self, element: LiveryFlag, set: bool) {
-        if set {
-            self.set(element);
-        } else {
-            self.reset(element);
-        }
-    }
-    /// Native `BaseBitSet::Reset` of one element.
-    pub fn reset(&mut self, element: LiveryFlag) {
-        self.0 &= !Self::from_element(element).0;
-    }
     /// Native `BaseBitSet::Reset` of a set.
     pub fn reset_set(&mut self, other: Self) {
         self.0 &= !other.0;
@@ -135,19 +109,7 @@ impl LiveryFlags {
     pub fn reset_all(&mut self) {
         self.0 = 0;
     }
-    /// Native `BaseBitSet::All` of a set: whether every element of `other` is set.
-    #[must_use]
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-    /// Native `BaseBitSet::Any` of a set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
 }
-
-crate::base_bitset_type::impl_bitset_ops!(LiveryFlags);
 
 /// Information about a particular livery.
 #[repr(C)]

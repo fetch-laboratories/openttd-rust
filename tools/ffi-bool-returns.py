@@ -136,7 +136,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
-    paths = args.files or sorted((ROOT / "rust/openttd-kernels/src").rglob("*.rs"))
+    paths = args.files or sorted(
+        path
+        for src in sorted((ROOT / "rust").glob("*/src"))
+        if src.is_dir()
+        for path in src.rglob("*.rs")
+    )
     hits = violations({str(path): path.read_text() for path in paths})
     for hit in hits:
         print(hit)

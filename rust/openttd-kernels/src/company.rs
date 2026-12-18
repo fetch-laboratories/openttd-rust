@@ -2516,7 +2516,7 @@ pub(crate) fn change_ownership_of_company_items(
     // In all cases clear replace engine rules.
     // Even if it was copied, it could interfere with new owner's rules
     // `RemoveAllEngineReplacementForCompany(c)` is `RemoveAllEngineReplacement(&c->RenewalList())`.
-    // SAFETY: The live company's renewal list; the group table's deletions end with the call.
+    // The live company's renewal list; the group table's deletions end with the call.
     {
         crate::fleet::remove_all_engine_replacement(
             groups,

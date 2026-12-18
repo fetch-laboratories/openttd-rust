@@ -481,7 +481,7 @@ impl LinkGraph {
                 to.edges.push(BaseEdge::new(NodeID::from_base(
                     first.base().wrapping_add(e.dest_node.base()),
                 )));
-                let new_edge = to.edges.last_mut().unwrap();
+                let new_edge = to.edges.last_mut().expect("edge was just pushed");
                 new_edge.capacity = Self::scale(e.capacity, age, other_age);
                 new_edge.usage = Self::scale(e.usage, age, other_age);
                 // Scale takes uint, so the uint64_t travel time sum narrows before scaling.
@@ -545,8 +545,11 @@ impl LinkGraph {
                 .is_some_and(|edge| edge.dest_node == last_node)
             {
                 /* Change dest ID and move into the spot of the deleted edge. */
-                n.edges.last_mut().unwrap().dest_node = id;
-                let edge = *n.edges.last().unwrap();
+                n.edges
+                    .last_mut()
+                    .expect("last edge exists from check above")
+                    .dest_node = id;
+                let edge = *n.edges.last().expect("last edge exists from check above");
                 n.edges.insert(insert, edge);
                 n.edges.pop();
             }
@@ -771,7 +774,7 @@ pub unsafe extern "C" fn openttd_rust_live_node_append_edge(
     // SAFETY: This function's contract.
     let edges = &mut unsafe { &mut *graph }.nodes[usize::from(id)].edges;
     edges.push(BaseEdge::new(NodeID::INVALID_NODE));
-    edges.last_mut().unwrap()
+    edges.last_mut().expect("edge was just pushed")
 }
 /// `BaseEdge::BaseEdge`, for an edge C++ holds.
 ///

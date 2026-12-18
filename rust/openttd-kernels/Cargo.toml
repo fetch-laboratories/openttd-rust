@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 
 [features]
 native-test-support = []
@@ -19,16 +20,14 @@ crate-type = ["staticlib"]
 workspace = true
 
 [dependencies]
-blake2 = { features = ["zeroize"], version = "=0.11.0", default-features = false }
-chacha20 = { version = "=0.10.2", default-features = false, features = ["legacy", "xchacha", "zeroize"] }
-curve25519-dalek = { features = ["zeroize"], version = "=5.0.0", default-features = false }
-poly1305 = { features = ["zeroize"], version = "=0.9.1", default-features = false }
-sha2 = { features = ["zeroize"], version = "=0.11.1", default-features = false }
-subtle = { version = "=2.6.1", default-features = false }
-zeroize = { version = "=1.9.1", default-features = false }
+blake2 = { workspace = true, features = ["zeroize"] }
+chacha20 = { workspace = true, features = ["legacy", "xchacha", "zeroize"] }
+curve25519-dalek = { workspace = true, features = ["zeroize"] }
+openttd-core = { workspace = true }
+poly1305 = { workspace = true, features = ["zeroize"] }
+sha2 = { workspace = true, features = ["zeroize"] }
+subtle = { workspace = true }
+zeroize = { workspace = true }
 
 [build-dependencies]
-openttd-strgen = { path = "../openttd-strgen" }
-
-[dev-dependencies]
-openttd-strgen = { path = "../openttd-strgen" }
+openttd-strgen = { workspace = true }

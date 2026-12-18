@@ -157,28 +157,11 @@ fn convert_hex_to_bytes(
     true
 }
 
-/// Offsets for the C++ source substring; zero length selects a default null view.
-#[repr(C)]
-pub struct TrimResult {
-    /// First byte retained; zero when all bytes are trimmed.
-    pub offset: usize,
-    /// Retained length; zero means all trimmed or empty input.
-    pub length: usize,
-}
+pub use openttd_core::byte_strings::TrimResult;
 
 /// `StrTrimView`: return the retained substring or a default null view.
 fn str_trim_view(bytes: &[u8], set: &[u8]) -> TrimResult {
-    let Some(first) = bytes.iter().position(|byte| !set.contains(byte)) else {
-        return TrimResult {
-            offset: 0,
-            length: 0,
-        };
-    };
-    let last = bytes.iter().rposition(|byte| !set.contains(byte)).unwrap();
-    TrimResult {
-        offset: first,
-        length: last - first + 1,
-    }
+    openttd_core::byte_strings::trim_view_offsets(bytes, set)
 }
 
 /// `ConvertHexNibbleToByte`: a hex digit, or no value for the original -1.
@@ -309,12 +292,8 @@ pub unsafe extern "C" fn openttd_rust_bytes_lower(
     length: usize,
     offset: usize,
 ) -> u8 {
-    let bytes = if length == 0 {
-        &mut []
-    } else {
-        // SAFETY: Caller provides the exclusive initialized writable allocation.
-        unsafe { std::slice::from_raw_parts_mut(data, length) }
-    };
+    // SAFETY: Caller provides the exclusive initialized writable allocation.
+    let bytes = unsafe { crate::services::ffi_slice_mut(data, length) };
     u8::from(strtolower(bytes, offset))
 }
 
@@ -333,13 +312,9 @@ pub unsafe extern "C" fn openttd_rust_bytes_hex_encode(
     output: *mut u8,
 ) {
     // SAFETY: Caller provides disjoint input and twice-sized initialized output.
-    let bytes = unsafe { borrowed(data, length) };
-    let output = if length == 0 {
-        &mut []
-    } else {
-        // SAFETY: Exactly twice the input length, exclusive and disjoint.
-        unsafe { std::slice::from_raw_parts_mut(output, length * 2) }
-    };
+    let bytes = unsafe { crate::services::ffi_slice(data, length) };
+    // SAFETY: Exactly twice the input length, exclusive and disjoint.
+    let output = unsafe { crate::services::ffi_slice_mut(output, length * 2) };
     format_array_as_hex(bytes, output);
 }
 

@@ -8,8 +8,8 @@
 //! Inline helpers of `slope_func.h`.
 //! `services.cpp` asserts every value.
 
-/// Compatibility constants from the original type header.
-pub use crate::slope_type::*;
+/// Compatibility types and constants from the original type header.
+pub use crate::slope_type::{Corner, Foundation, Slope};
 
 use crate::direction_type::{Axis, DiagDirection};
 use crate::services_assert::native_assert;

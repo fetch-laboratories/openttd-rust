@@ -32,6 +32,7 @@ use crate::direction_type::Direction;
 use crate::direction_type::{Axis, DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
@@ -42,6 +43,7 @@ use crate::order_type::{OrderListID, OrderType};
 use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
+use crate::script_object::PackCommand;
 use crate::slope_type::Slope;
 use crate::station_type::AirportAnimationTrigger;
 use crate::station_type::StationAnimationTrigger;
@@ -82,7 +84,7 @@ use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
-mod waypoint;
+pub(crate) mod waypoint;
 use crate::map_func::Map;
 use crate::newgrf_roadstop::RoadStopAvailabilityType;
 use crate::newgrf_station::station_spec::{TileFlag, TileFlags};
@@ -705,7 +707,7 @@ impl<'a> Ctx<'a> {
         if check_bridge && crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
-        // SAFETY: the native output is a live command slot for this entry.
+        // The native output is a live command slot for this entry.
         self.command.no_vehicle(out.0, tile);
         if out.failed() {
             return;
@@ -1489,25 +1491,40 @@ pub unsafe extern "C" fn openttd_rust_station_open_close_airport(
 
 /// `CmdBuildRailStation`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildRailStation {
+pub(crate) struct CmdBuildRailStation {
     /// Northern most position of station dragging/placement.
-    tile_org: TileIndex,
+    pub(crate) tile_org: TileIndex,
     /// Railtype.
-    rt: RailType,
+    pub(crate) rt: RailType,
     /// Orientation (Axis).
-    axis: Axis,
+    pub(crate) axis: Axis,
     /// Number of tracks.
-    numtracks: u8,
+    pub(crate) numtracks: u8,
     /// Platform length.
-    plat_len: u8,
+    pub(crate) plat_len: u8,
     /// Custom station class.
-    spec_class: StationClassID,
+    pub(crate) spec_class: StationClassID,
     /// Custom station id.
-    spec_index: u16,
+    pub(crate) spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow stations directly adjacent to other stations.
-    adjacent: bool,
+    pub(crate) adjacent: bool,
+}
+
+impl PackCommand for CmdBuildRailStation {
+    const PACKED_SIZE: usize = 15;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile_org.base())
+            .write_u8(self.rt.to_underlying())
+            .write_u8(self.axis.to_underlying())
+            .write_u8(self.numtracks)
+            .write_u8(self.plat_len)
+            .write_u16(self.spec_class.to_underlying())
+            .write_u16(self.spec_index)
+            .write_u16(self.station_to_join.base())
+            .write_bool(self.adjacent);
+    }
 }
 
 impl Ctx<'_> {
@@ -1597,7 +1614,7 @@ impl Ctx<'_> {
     /// `reverse`.
     fn set_platform_reservation_at(&self, v: *mut crate::services::Train, reverse: bool, b: bool) {
         let handle = crate::pbs::Pbs::acquire(self.shared).handle(v);
-        // SAFETY: The reached platform update always supplies a live train shell.
+        // The reached platform update always supplies a live train shell.
         let vehicle = handle.vehicle();
         let tile = vehicle.tile();
         if self.is_rail_station_tile(tile) {
@@ -2810,29 +2827,46 @@ pub unsafe extern "C" fn openttd_rust_station_remove_rail_area(
 
 /// `CmdBuildRoadStop`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildRoadStop {
+pub(crate) struct CmdBuildRoadStop {
     /// Northernmost tile of the stop.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Width of the road stop.
-    width: u8,
+    pub(crate) width: u8,
     /// Length of the road stop.
-    length: u8,
+    pub(crate) length: u8,
     /// Type of road stop (bus/truck).
-    stop_type: RoadStopType,
+    pub(crate) stop_type: RoadStopType,
     /// False for normal stops, true for drive-through.
-    is_drive_through: bool,
+    pub(crate) is_drive_through: bool,
     /// Entrance direction (`DiagDirection`) for normal stops. Converted to the axis for drive-through stops.
-    ddir: DiagDirection,
+    pub(crate) ddir: DiagDirection,
     /// The roadtype.
-    rt: RoadType,
+    pub(crate) rt: RoadType,
     /// Road stop spec class.
-    spec_class: RoadStopClassID,
+    pub(crate) spec_class: RoadStopClassID,
     /// Road stop spec index.
-    spec_index: u16,
+    pub(crate) spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow stations directly adjacent to other stations.
-    adjacent: bool,
+    pub(crate) adjacent: bool,
+}
+
+impl PackCommand for CmdBuildRoadStop {
+    const PACKED_SIZE: usize = 17;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.width)
+            .write_u8(self.length)
+            .write_u8(self.stop_type.to_underlying())
+            .write_bool(self.is_drive_through)
+            .write_u8(self.ddir.to_underlying())
+            .write_u8(self.rt.to_underlying())
+            .write_u16(self.spec_class.to_underlying())
+            .write_u16(self.spec_index)
+            .write_u16(self.station_to_join.base())
+            .write_bool(self.adjacent);
+    }
 }
 
 impl Ctx<'_> {
@@ -4017,17 +4051,28 @@ impl Ctx<'_> {
 
 /// `CmdRemoveRoadStop`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRemoveRoadStop {
+pub(crate) struct CmdRemoveRoadStop {
     /// Northernmost tile of the removal area.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Width of the removal area.
-    width: u8,
+    pub(crate) width: u8,
     /// Height of the removal area.
-    height: u8,
+    pub(crate) height: u8,
     /// Type of stop (bus/truck).
-    stop_type: RoadStopType,
+    pub(crate) stop_type: RoadStopType,
     /// Remove roads of drive-through stops?
-    remove_road: bool,
+    pub(crate) remove_road: bool,
+}
+
+impl PackCommand for CmdRemoveRoadStop {
+    const PACKED_SIZE: usize = 8;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.width)
+            .write_u8(self.height)
+            .write_u8(self.stop_type.to_underlying())
+            .write_bool(self.remove_road);
+    }
 }
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
@@ -4789,13 +4834,62 @@ const DOCK_H_CHK: [u16; 4] = [1, 2, 1, 2];
 
 /// `CmdBuildDock`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildDock {
+pub(crate) struct CmdBuildDock {
     /// Tile where dock will be built.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow docks directly adjacent to other docks.
-    adjacent: bool,
+    pub(crate) adjacent: bool,
+}
+
+impl PackCommand for CmdBuildDock {
+    const PACKED_SIZE: usize = 7;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u16(self.station_to_join.base())
+            .write_bool(self.adjacent);
+    }
+}
+
+/// `CmdRemoveFromRailWaypoint`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveFromRailWaypoint {
+    /// Tile of waypoint piece to remove.
+    pub(crate) start: TileIndex,
+    /// Other edge of the rect to remove.
+    pub(crate) end: TileIndex,
+    /// If set keep the rail.
+    pub(crate) keep_rail: bool,
+}
+
+impl PackCommand for CmdRemoveFromRailWaypoint {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.start.base())
+            .write_u32(self.end.base())
+            .write_bool(self.keep_rail);
+    }
+}
+
+/// `CmdRemoveFromRailStation`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveFromRailStation {
+    /// Tile of station piece to remove.
+    pub(crate) start: TileIndex,
+    /// Other edge of the rect to remove.
+    pub(crate) end: TileIndex,
+    /// If set keep the rail.
+    pub(crate) keep_rail: bool,
+}
+
+impl PackCommand for CmdRemoveFromRailStation {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.start.base())
+            .write_u32(self.end.base())
+            .write_bool(self.keep_rail);
+    }
 }
 
 impl Ctx<'_> {
@@ -6447,6 +6541,95 @@ mod docking_tests {
                 assertions: true,
             },
             6,
+        );
+    }
+}
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildRailStation(flags, TileIndex tile_org, RailType rt, Axis axis, uint8_t numtracks, uint8_t plat_len, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildRailStation {
+                tile_org: TileIndex::from_base(0x1413_1211),
+                rt: crate::rail_type::RailType::from_underlying(0x15),
+                axis: crate::direction_type::Axis::from_underlying(0x16),
+                numtracks: 0x17,
+                plat_len: 0x18,
+                spec_class: crate::newgrf_station::StationClassID::from_underlying(0x1A19),
+                spec_index: 0x1C1B,
+                station_to_join: crate::station_type::StationID::from_base(0x1E1D),
+                adjacent: false,
+            }),
+            [
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,
+                0x00
+            ]
+        );
+        // CmdBuildRoadStop(flags, TileIndex tile, uint8_t width, uint8_t length, RoadStopType stop_type, bool is_drive_through, DiagDirection ddir, RoadType rt, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildRoadStop {
+                tile: TileIndex::from_base(0x2322_2120),
+                width: 0x24,
+                length: 0x25,
+                stop_type: crate::station_type::RoadStopType::from_underlying(0x26),
+                is_drive_through: false,
+                ddir: crate::direction_type::DiagDirection::from_underlying(0x28),
+                rt: crate::road_type::RoadType::from_underlying(0x29),
+                spec_class: crate::newgrf_roadstop::RoadStopClassID::from_underlying(0x2B2A),
+                spec_index: 0x2D2C,
+                station_to_join: crate::station_type::StationID::from_base(0x2F2E),
+                adjacent: true,
+            }),
+            [
+                0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x00, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D,
+                0x2E, 0x2F, 0x01
+            ]
+        );
+        // CmdRemoveRoadStop(flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
+        assert_eq!(
+            packed(&CmdRemoveRoadStop {
+                tile: TileIndex::from_base(0x3433_3231),
+                width: 0x35,
+                height: 0x36,
+                stop_type: crate::station_type::RoadStopType::from_underlying(0x37),
+                remove_road: true,
+            }),
+            [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x01]
+        );
+        // CmdBuildDock(flags, TileIndex tile, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildDock {
+                tile: TileIndex::from_base(0x3C3B_3A39),
+                station_to_join: crate::station_type::StationID::from_base(0x3E3D),
+                adjacent: false,
+            }),
+            [0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x00]
+        );
+        // CmdRemoveFromRailStation(flags, TileIndex start, TileIndex end, bool keep_rail)
+        assert_eq!(
+            packed(&CmdRemoveFromRailStation {
+                start: TileIndex::from_base(0x4342_4140),
+                end: TileIndex::from_base(0x4746_4544),
+                keep_rail: true,
+            }),
+            [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x01]
+        );
+        // CmdRemoveFromRailWaypoint(flags, TileIndex start, TileIndex end, bool keep_rail)
+        assert_eq!(
+            packed(&CmdRemoveFromRailWaypoint {
+                start: TileIndex::from_base(0x4C4B_4A49),
+                end: TileIndex::from_base(0x504F_4E4D),
+                keep_rail: false,
+            }),
+            [0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x00]
         );
     }
 }

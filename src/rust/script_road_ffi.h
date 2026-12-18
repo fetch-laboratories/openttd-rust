@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "call_ffi.h"
 #include "../tile_type.h"
+struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptList;
 extern "C" {
@@ -26,10 +27,6 @@ int64_t OPENTTD_RUST_CALL openttd_rust_script_road_neighbour_count(const OpenTTD
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_road_depot_front_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_road_station_front_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_road_drive_through_back_tile(const OpenTTDScriptHostServices *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint8_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_depot(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_station(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t, uint8_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_station(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_is_road_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_is_depot_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_is_station_tile(const OpenTTDScriptHostServices *, uint32_t);
@@ -37,10 +34,20 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_is_drive_through_tile(const O
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_is_type_available(const OpenTTDScriptHostServices *, int32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_has_type(const OpenTTDScriptHostServices *, uint32_t, int32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_tiles_connected(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_convert(const OpenTTDScriptHostServices *, uint32_t, uint32_t, int32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_full(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_depot(const OpenTTDScriptHostServices *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_script_road_type_list(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint8_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_convert_road_type(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, int32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_road(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_one_way_road(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_road_full(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_one_way_road_full(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_road_depot(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_road_station(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_build_drive_through_road_station(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_full(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_depot(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_station(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t);
+uint32_t OPENTTD_RUST_CALL openttd_rust_script_road_road_tram_type(int32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_road_maintenance_cost_factor(const OpenTTDScriptHostServices *, int32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_ROAD_FFI_H */

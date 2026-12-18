@@ -85,6 +85,28 @@ pub fn step(bytes: &[u8], settings: StringValidationSettings) -> Step {
     result
 }
 
+/// `StrMakeValid`'s default settings.
+pub const DEFAULT_SETTINGS: StringValidationSettings =
+    StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
+
+/// `StrMakeValid(str)`, with its default settings.
+pub fn str_make_valid(bytes: &[u8]) -> Vec<u8> {
+    make_valid(bytes, DEFAULT_SETTINGS)
+}
+
+/// `StrMakeValid(str)` of a string of at most `N` bytes, in place as the original's short
+/// string is: no decision writes more bytes than it consumes, so the result fits. Returns
+/// the buffer and the result's length.
+pub fn str_make_valid_fixed<const N: usize>(bytes: &[u8]) -> ([u8; N], usize) {
+    let mut output = [0; N];
+    let mut length = 0;
+    make_valid_into(bytes, DEFAULT_SETTINGS, |bytes| {
+        output[length..length + bytes.len()].copy_from_slice(bytes);
+        length += bytes.len();
+    });
+    (output, length)
+}
+
 /// `StrMakeValid(str, settings)`: the scan decisions of `step`, appended to a new string.
 pub fn make_valid(bytes: &[u8], settings: StringValidationSettings) -> Vec<u8> {
     let mut result = Vec::new();

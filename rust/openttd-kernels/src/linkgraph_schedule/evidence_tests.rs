@@ -18,7 +18,6 @@
 //! command reports the pause change, as the session pause state it leaves.
 use super::*;
 use crate::company_type::CompanyID;
-use crate::framerate_type::PerformanceElement;
 use crate::framerate_type::testing::{self as framerate, Effect};
 use crate::industrytype::NativeVec;
 use crate::linkgraph::{
@@ -26,13 +25,11 @@ use crate::linkgraph::{
     live::{LinkGraph, NativeGraph},
 };
 use crate::linkgraph_type::DistributionType;
-use crate::linkgraph_type::LinkGraphID;
-use crate::openttd::{PauseMode, PauseModes};
-use crate::pool::{NativeOps, PoolConfig, PoolCore, PoolDescriptor, PoolSlot};
+use crate::openttd::PauseModes;
+use crate::pool::{NativeOps, PoolConfig, PoolDescriptor, PoolSlot};
 use crate::services::{CommandCost, CommandCostStorage, CommandServices};
 use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
-use crate::timer_game_economy::EconomyDate;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::Ordering;

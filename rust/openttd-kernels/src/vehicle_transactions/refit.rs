@@ -352,8 +352,9 @@ unsafe fn refit_vehicle(
                     total.total = total.total.wrapping_add(u32::from(v.cargo_cap()));
                     if v.r#type() == VehicleType::VEH_AIRCRAFT {
                         // The original dereferences the shadow `Next()` untested.
-                        mail_total =
-                            mail_total.wrapping_add(u32::from(v.next().unwrap().cargo_cap()));
+                        mail_total = mail_total.wrapping_add(u32::from(
+                            v.next().expect("aircraft has a mail shadow").cargo_cap(),
+                        ));
                     }
                 }
                 break 'visit;
@@ -394,7 +395,7 @@ unsafe fn refit_vehicle(
                 let w = u.next();
                 native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards the shadow.
-                let w = w.unwrap();
+                let w = w.expect("aircraft has a mail shadow");
                 w.set_refit_cap(w.refit_cap().min(result.mail_capacity as u16));
                 w.set_cargo_cap(result.mail_capacity as u16);
                 unsafe { truncate(s, w, w.refit_cap()) };

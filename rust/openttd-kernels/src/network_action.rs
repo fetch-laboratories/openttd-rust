@@ -237,7 +237,7 @@ impl Actions {
                 Resume::RebootSend(cursor) => crate::network_lifecycle::reboot_send(
                     network.lifecycle,
                     network,
-                    session.unwrap(),
+                    session.expect("continuation binds session services"),
                     cursor,
                     self,
                 ),
@@ -249,7 +249,7 @@ impl Actions {
                     let _ = crate::network_lifecycle::server_start_after_close(
                         network.lifecycle,
                         network,
-                        session.unwrap(),
+                        session.expect("continuation binds session services"),
                         frame,
                     );
                 }
@@ -257,45 +257,72 @@ impl Actions {
                     crate::network_lifecycle::reconnect_end(network.lifecycle, frame);
                 }
                 Resume::SwitchNetwork(mode) => {
-                    let _ = crate::session::Session::new(session.unwrap(), frame)
-                        .switch_to_mode_server(mode, self);
+                    let _ = crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .switch_to_mode_server(mode, self);
                 }
                 Resume::SwitchStartup(mode) => {
-                    let _ = crate::session::Session::new(session.unwrap(), frame)
-                        .switch_to_mode_game(mode);
+                    let _ = crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .switch_to_mode_game(mode);
                 }
                 Resume::LoadRestore(mode) => {
-                    let _ = crate::session::Session::new(session.unwrap(), frame)
-                        .safe_load_restore(mode);
+                    let _ = crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .safe_load_restore(mode);
                 }
-                Resume::JoiningSocial => (session.unwrap().joining_social)(),
+                Resume::JoiningSocial => {
+                    (session
+                        .expect("continuation binds session services")
+                        .joining_social)();
+                }
                 Resume::SwitchLoad(mode) => {
-                    crate::session::Session::new(session.unwrap(), frame)
-                        .switch_to_mode_load_failed(mode);
+                    crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .switch_to_mode_load_failed(mode);
                 }
                 Resume::MapLoaded(game) => {
                     let status = crate::network_client::map_loaded(
                         network.client,
                         network,
-                        session.unwrap(),
+                        session.expect("continuation binds session services"),
                         game,
                         false,
                     );
                     self.set_status(status);
                 }
                 Resume::LoopSwitch => {
-                    let _ =
-                        crate::session::Session::new(session.unwrap(), frame).game_loop_switched();
+                    let _ = crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .game_loop_switched();
                 }
                 Resume::LoopState => {
-                    let _ = crate::session::Session::new(session.unwrap(), frame).game_loop_state();
+                    let _ = crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .game_loop_state();
                 }
                 Resume::LoopEnd => {
-                    crate::session::Session::new(session.unwrap(), frame).game_loop_end();
+                    crate::session::Session::new(
+                        session.expect("continuation binds session services"),
+                        frame,
+                    )
+                    .game_loop_end();
                 }
                 Resume::FrameReceived => {
                     let _ = crate::network_frame::game_loop_received(
-                        session.unwrap(),
+                        session.expect("continuation binds session services"),
                         network,
                         frame,
                         self.received(),
@@ -304,7 +331,7 @@ impl Actions {
                 }
                 Resume::ReceiveClients(cursor) => {
                     let _ = crate::network_socket::receive_clients(
-                        session.unwrap(),
+                        session.expect("continuation binds session services"),
                         network,
                         frame,
                         cursor,
@@ -319,7 +346,7 @@ impl Actions {
                 }
                 Resume::ReceivedPacket(game) => {
                     let _ = crate::network_dispatch::received_packet(
-                        session.unwrap(),
+                        session.expect("continuation binds session services"),
                         network,
                         game,
                         frame,

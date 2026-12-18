@@ -453,6 +453,34 @@ class RunTests(unittest.TestCase):
         with patch.dict(os.environ, {"CARGO_TARGET_DIR": exported}):
             self.assertNotIn("CARGO_TARGET_DIR", preflight.environment())
 
+    def test_execute_exports_preflight_base_to_steps(self) -> None:
+        seen_envs: list[dict[str, str]] = []
+
+        def fake_serial(
+            _chosen: list[preflight.Step],
+            env: dict[str, str],
+            _logs: Path,
+            _keep_going: bool,
+        ) -> preflight.Verdicts:
+            seen_envs.append(dict(env))
+            return preflight.Verdicts([], [])
+
+        options = argparse.Namespace(jobs=1, keep_going=False, step=["Only"])
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight, "serial", side_effect=fake_serial),
+            patch.object(preflight, "needs_slot", return_value=False),
+        ):
+            preflight.execute(
+                options,
+                [preflight.Step("Only", ["true"])],
+                Path(directory),
+                "headsha",
+                "basesha",
+            )
+        self.assertEqual(len(seen_envs), 1)
+        self.assertEqual(seen_envs[0].get("OPENTTD_PREFLIGHT_BASE"), "basesha")
+
     def run_steps(self, argv: list[str], timings: dict[str, float]) -> tuple:
         """main over three steps, the middle one failing, with these recorded
         timings: its code, commands, printed lines, saved timings and logs."""

@@ -34,7 +34,7 @@ use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::livery::LiveryScheme;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature, INVALID_GRFID, get_active_cargo_label};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
@@ -456,8 +456,8 @@ fn find_grf_id_override(grfid: u32) -> Option<u32> {
 /// overridden.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
 pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
-    // SAFETY: The module's contract; each borrow ends with its statement.
     if target_grfid == 0 {
+        // SAFETY: The module's contract; the borrow ends with this statement.
         unsafe { &mut *GRF_ID_OVERRIDES.get() }.remove(&source_grfid);
         grf_msg!(
             5,
@@ -465,6 +465,7 @@ pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
             source_grfid.swap_bytes()
         );
     } else {
+        // SAFETY: The module's contract; the borrow ends with this statement.
         unsafe { &mut *GRF_ID_OVERRIDES.get() }.insert(source_grfid, target_grfid);
         grf_msg!(
             5,
@@ -741,7 +742,7 @@ pub(crate) fn is_valid_newgrf_image_index(
 pub(crate) fn common_vehicle_change_info(
     ei: EngineInfoRef,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         // Introduction date

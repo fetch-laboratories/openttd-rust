@@ -304,15 +304,15 @@ impl SigFlags {
 
     /// The set holding one element.
     const fn from_flag(flag: SigFlag) -> Self {
-        Self(1 << flag.0)
+        Self(crate::base_bitset_type::set_u16(0, flag.0))
     }
     /// `EnumBitSet::Test`.
     const fn test(self, flag: SigFlag) -> bool {
-        self.0 & Self::from_flag(flag).0 != 0
+        crate::base_bitset_type::test(self.0 as u64, flag.0)
     }
     /// `EnumBitSet::Set`.
     fn set(&mut self, flag: SigFlag) {
-        self.0 |= Self::from_flag(flag).0;
+        self.0 = crate::base_bitset_type::set_u16(self.0, flag.0);
     }
     /// `EnumBitSet::Any`.
     const fn any(self, other: Self) -> bool {
