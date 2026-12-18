@@ -17,10 +17,11 @@
 //! the game-state mutex take and return; no borrow of the slot outlives the
 //! take or the return.
 use crate::binaryheap::BinaryHeap;
+use crate::dbg_helpers::DumpTarget;
 use crate::game_state::GameState;
 use crate::node_hash::NodeMap;
 use crate::services_assert::{native_assert, native_check, not_reached};
-use crate::yapf_node::YapfNode;
+use crate::yapf_node::{DumpNode, YapfNode};
 
 /// `NodeList`: hash table based node list multi-container class. Implements
 /// open list, closed list and priority queue for A-star pathfinder.
@@ -201,6 +202,21 @@ impl<N: YapfNode> NodeList<N> {
             self.closed_nodes.capacity(),
             self.open_queue.capacity(),
         )
+    }
+}
+
+impl<N: YapfNode> NodeList<N> {
+    /// `Dump`: helper for creating output of this array. The list holds one
+    /// `items`, so its identity is constant.
+    pub(crate) fn dump<C: ?Sized>(&self, dmp: &mut DumpTarget, ctx: &C)
+    where
+        N: DumpNode<C>,
+    {
+        dmp.write_struct_t_deque::<N>("data", Some(0), self.items.len(), |dmp, name, i| {
+            dmp.write_struct_t::<N>(name, Some(i), |dmp| {
+                self.items[i].dump(i, dmp, &self.items, ctx);
+            });
+        });
     }
 }
 

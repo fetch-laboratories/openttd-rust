@@ -66,6 +66,7 @@ mod container_func;
 mod control_codes;
 mod crypto;
 mod currency;
+mod dbg_helpers;
 mod debug;
 mod depot_cmd;
 mod depot_func;

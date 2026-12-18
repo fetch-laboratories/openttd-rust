@@ -984,12 +984,12 @@ pub unsafe extern "C" fn openttd_test_ship_heap_probe(
         let command = unsafe { commands.add(step).read() };
         let index = (command & 0x3fff_ffff) as usize;
         match command >> 30 {
-            0 => heap.include(index, |a, b| items[a].less(&items[b])),
-            1 => heap.remove(index, |a, b| items[a].less(&items[b])),
+            0 => heap.include(index, |a, b| items[a].estimate < items[b].estimate),
+            1 => heap.remove(index, |a, b| items[a].estimate < items[b].estimate),
             _ => {
-                heap.remove(index, |a, b| items[a].less(&items[b]));
+                heap.remove(index, |a, b| items[a].estimate < items[b].estimate);
                 items[index].estimate = unsafe { values.add(step).read() };
-                heap.include(index, |a, b| items[a].less(&items[b]));
+                heap.include(index, |a, b| items[a].estimate < items[b].estimate);
             }
         }
         unsafe {

@@ -113,6 +113,32 @@ impl std::ops::BitAnd for EndSegmentReasons {
     }
 }
 
+/// `ValueStr(EndSegmentReasons)`.
+impl crate::dbg_helpers::ValueStr for EndSegmentReasons {
+    fn value_str(self) -> String {
+        const END_SEGMENT_REASON_NAMES: [&str; 13] = [
+            "DEAD_END",
+            "RAIL_TYPE",
+            "INFINITE_LOOP",
+            "SEGMENT_TOO_LONG",
+            "CHOICE_FOLLOWS",
+            "DEPOT",
+            "WAYPOINT",
+            "STATION",
+            "SAFE_TILE",
+            "PATH_TOO_LONG",
+            "FIRST_TWO_WAY_RED",
+            "LOOK_AHEAD_END",
+            "TARGET_REACHED",
+        ];
+        format!(
+            "0x{:04X} ({})",
+            self.0,
+            crate::dbg_helpers::compose_name(u64::from(self.0), &END_SEGMENT_REASON_NAMES, "UNK")
+        )
+    }
+}
+
 /* What reasons mean that the target can be found and needs to be detected. */
 pub(crate) const ESRF_POSSIBLE_TARGET: EndSegmentReasons = EndSegmentReasons::of(&[
     EndSegmentReason::Depot,

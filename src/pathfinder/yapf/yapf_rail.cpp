@@ -9,52 +9,21 @@
 
 #include "../../stdafx.h"
 
-#include "yapf.hpp"
-#include "yapf_node_rail.hpp"
+#include "yapf.h"
+#include "../../fileio_type.h"
 
 #include "../../safeguards.h"
 
 #include "../../rust/rail_yapf_ffi.h"
-#include "../../rust/vehicle_services.h"
 
-void YapfRailDumpState(const uint32_t *words, uint32_t length) noexcept
+void YapfRailDumpState(OpenTTDByteSpan dmp1, OpenTTDByteSpan dmp2) noexcept
 {
-	/* The words rebuild the original's node and segment views for DumpTarget:
-	 * the file number, num_steps, then 17 words per node. */
-	struct Nodes {
-		std::deque<CYapfRailNode> items;
-		void Dump(DumpTarget &dmp) const { dmp.WriteStructT("data", &this->items); }
-	} nodes;
-	nodes.items.resize((length - 2) / 17);
-	std::deque<CYapfRailSegment> segments;
-	for (uint32_t i = 2; i < length; i += 17) {
-		auto &n = nodes.items[words[i]];
-		n.key.Set(TileIndex{words[i + 1]}, static_cast<Trackdir>(words[i + 2]));
-		n.parent = words[i + 3] == UINT32_MAX ? nullptr : &nodes.items[words[i + 3]];
-		n.cost = static_cast<int32_t>(words[i + 4]);
-		n.estimate = static_cast<int32_t>(words[i + 5]);
-		if (words[i + 16] == segments.size()) segments.emplace_back(n.key);
-		n.segment = &segments[words[i + 16]];
-		n.segment->last_tile = TileIndex{words[i + 6]};
-		n.segment->last_td = static_cast<Trackdir>(words[i + 7]);
-		n.segment->cost = static_cast<int32_t>(words[i + 8]);
-		n.segment->last_signal_tile = TileIndex{words[i + 9]};
-		n.segment->last_signal_td = static_cast<Trackdir>(words[i + 10]);
-		n.segment->end_segment_reason = EndSegmentReasons{static_cast<uint16_t>(words[i + 11])};
-		n.num_signals_passed = static_cast<uint16_t>(words[i + 12]);
-		n.flags_u.inherited_flags = 0;
-		n.flags_u.flags_s.target_seen = (words[i + 13] & 1) != 0;
-		n.flags_u.flags_s.choice_seen = (words[i + 13] & 2) != 0;
-		n.flags_u.flags_s.last_signal_was_red = (words[i + 13] & 4) != 0;
-		n.last_red_signal_type = static_cast<SignalType>(words[i + 14]);
-		n.last_signal_type = static_cast<SignalType>(words[i + 15]);
-	}
-	DumpTarget dmp;
-	dmp.WriteStructT("nodes", &nodes);
-	dmp.WriteValue("num_steps", words[1]);
-	auto file = FileHandle::Open(words[0] == 1 ? "yapf1.txt"sv : "yapf2.txt"sv, "wt");
-	assert(file.has_value());
-	fwrite(dmp.m_out.data(), 1, dmp.m_out.size(), *file);
+	auto f1 = FileHandle::Open("yapf1.txt"sv, "wt");
+	auto f2 = FileHandle::Open("yapf2.txt"sv, "wt");
+	assert(f1.has_value());
+	assert(f2.has_value());
+	fwrite(dmp1.data, 1, dmp1.size, *f1);
+	fwrite(dmp2.data, 1, dmp2.size, *f2);
 }
 
 void YapfNotifyTrackLayoutChange(TileIndex tile, Track track)

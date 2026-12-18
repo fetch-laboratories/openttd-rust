@@ -623,10 +623,10 @@ pub struct Services {
     pub fatal_error: extern "C" fn(*const u8, usize),
     /// Native `NOT_REACHED`.
     pub not_reached: crate::services_assert::NotReached,
-    /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
-    /// the native `DumpTarget` and node and segment `Dump` templates, which
-    /// #725 retires.
-    pub yapf_rail_dump_state: unsafe extern "C" fn(*const u32, u32),
+    /// The rail search's `DumpState` after its two `DumpBase` calls: writes
+    /// the two texts into `yapf1.txt` and `yapf2.txt`. File access is C++'s
+    /// until the port of `fileio.cpp` retires it.
+    pub yapf_rail_dump_state: unsafe extern "C" fn(ByteSpan, ByteSpan),
 }
 /// Station visitor: context, station, its service owner and its index.
 pub type StationVisitor = unsafe extern "C" fn(

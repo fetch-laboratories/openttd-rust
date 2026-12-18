@@ -13,12 +13,13 @@
 //! static, so each search compiles its own loop, as each template
 //! instantiation does.
 use crate::bitmath_func::{find_first_bit, kill_first_bit_u16};
+use crate::dbg_helpers::DumpTarget;
 use crate::debug::debug;
 use crate::follow_track::CFollowTrackT;
 use crate::nodelist::NodeList;
 use crate::services_assert::{native_assert, not_reached};
 use crate::track_type::{Trackdir, TrackdirBits};
-use crate::yapf_node::{TrackNode, YapfNode};
+use crate::yapf_node::{DumpNode, TrackNode, YapfNode};
 
 /// `CYapfBaseT`: the state of the base of all YAPF pathfinders.
 pub(crate) struct CYapfBaseT<N: YapfNode> {
@@ -51,6 +52,17 @@ impl<N: YapfNode> CYapfBaseT<N> {
             stats_cache_hits: 0,
             num_steps: 0,
         }
+    }
+}
+
+impl<N: YapfNode> CYapfBaseT<N> {
+    /// `DumpBase`. The base holds one node list, so its identity is constant.
+    pub(crate) fn dump_base<C: ?Sized>(&self, dmp: &mut DumpTarget, ctx: &C)
+    where
+        N: DumpNode<C>,
+    {
+        dmp.write_struct_t::<NodeList<N>>("nodes", Some(0), |dmp| self.nodes.dump(dmp, ctx));
+        dmp.write_value("num_steps", self.num_steps);
     }
 }
 

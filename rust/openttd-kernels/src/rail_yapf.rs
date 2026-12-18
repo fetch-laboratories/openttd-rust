@@ -9,9 +9,9 @@
 //!
 //! Includes cost calculation (`yapf_costrail.hpp`, `yapf_costbase.hpp`), destinations
 //! (`yapf_destrail.hpp`), segment cost cache (`yapf_costcache.hpp`), node
-//! (`yapf_node_rail.hpp`), two-way origin (`yapf_common.hpp`), main loop
-//! (`yapf_base.hpp`) and node list (`nodelist.hpp`). Lookup maps are never iterated.
-//! Heap ties follow `CBinaryHeapT`.
+//! (`yapf_node_rail.hpp`) and the desync dump (`DumpState`), over the two-way
+//! origin (`yapf_common.rs`), main loop (`yapf_base.rs`) and node list
+//! (`nodelist.rs`). Lookup maps are never iterated.
 //!
 //! Each entry is a synchronous call under the game-state mutex. A search loads
 //! the map descriptor once, at entry: no service it calls loads, resets or
@@ -21,9 +21,9 @@
 //! service call: callers copy what they need before the call and re-read after
 //! it.
 #![allow(unsafe_code)]
-use crate::binaryheap::BinaryHeap;
 use crate::bitmath_func::{find_first_bit, kill_first_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
+use crate::dbg_helpers::DumpTarget;
 use crate::debug::debug;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -31,6 +31,7 @@ use crate::follow_track::{CFollowTrackT, ErrorCode, get_speed_limit};
 use crate::game_state::GameState;
 use crate::map_func::World;
 use crate::node_hash::NodeMap;
+use crate::nodelist::NodeList;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::pathfinder_func::calc_closest_station_tile;
 use crate::pathfinder_type::{
@@ -39,8 +40,8 @@ use crate::pathfinder_type::{
 use crate::pbs::{PBSTileInfo, Pbs};
 use crate::rail_map::is_pbs_signal;
 use crate::rail_type::{RailType, RailTypes};
-use crate::services::Services;
-use crate::services_assert::{native_assert, native_check};
+use crate::services::{ByteSpan, Services};
+use crate::services_assert::native_assert;
 use crate::settings_type::SettingAddresses;
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::StationAnimationTrigger;
@@ -56,9 +57,10 @@ use crate::track_func::{
 use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::witness;
-use crate::yapf_common::octile_distance_cost;
+use crate::yapf_base::{CYapfBaseT, Yapf};
+use crate::yapf_common::{octile_distance_cost, set_origin_two_way};
 use crate::yapf_costbase::st_slope_cost;
-use crate::yapf_node::CYapfNodeKeyTrackDir;
+use crate::yapf_node::{CYapfNodeKeyTrackDir, DumpNode, TrackNode, YapfNode, dump_node_base};
 use crate::yapf_type::{
     ESRF_ABORT_PF_MASK, ESRF_CACHED_MASK, ESRF_POSSIBLE_TARGET, EndSegmentReason, EndSegmentReasons,
 };
@@ -74,10 +76,32 @@ impl CYapfRailSegmentKey {
     }
 }
 
-/// `CYapfRailSegment`: cached segment cost for rail YAPF. Its `key` is the
-/// global cache map's key, and only the map reads it.
+impl CYapfRailSegmentKey {
+    /// `GetTile`.
+    #[inline]
+    fn get_tile(self) -> TileIndex {
+        TileIndex::from_base(self.0 >> 4)
+    }
+    /// `GetTrackdir`.
+    #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the low four bits, as the original's (Trackdir) cast"
+    )]
+    fn get_trackdir(self) -> Trackdir {
+        Trackdir::from_underlying((self.0 & 0x0F) as u8)
+    }
+    /// `Dump`.
+    fn dump(self, dmp: &mut DumpTarget) {
+        dmp.write_tile("tile", self.get_tile());
+        dmp.write_enum_t("td", self.get_trackdir());
+    }
+}
+
+/// `CYapfRailSegment`: cached segment cost for rail YAPF.
 #[derive(Clone, Copy)]
 struct CYapfRailSegment {
+    key: CYapfRailSegmentKey,
     last_tile: TileIndex,
     last_td: Trackdir,
     cost: i32,
@@ -86,9 +110,11 @@ struct CYapfRailSegment {
     end_segment_reason: EndSegmentReasons,
 }
 impl CYapfRailSegment {
+    /// `CYapfRailSegment(const CYapfRailSegmentKey &key)`.
     #[inline]
-    fn new() -> Self {
+    fn new(key: CYapfRailSegmentKey) -> Self {
         Self {
+            key,
             last_tile: TileIndex::INVALID_TILE,
             last_td: Trackdir::INVALID_TRACKDIR,
             cost: -1,
@@ -96,6 +122,21 @@ impl CYapfRailSegment {
             last_signal_td: Trackdir::INVALID_TRACKDIR,
             end_segment_reason: EndSegmentReasons::default(),
         }
+    }
+}
+
+impl CYapfRailSegment {
+    /// `Dump`; `identity` is the segment's, which stands for its key's address.
+    fn dump(&self, dmp: &mut DumpTarget, identity: usize) {
+        dmp.write_struct_t::<CYapfRailSegmentKey>("key", Some(identity), |dmp| {
+            self.key.dump(dmp);
+        });
+        dmp.write_tile("last_tile", self.last_tile);
+        dmp.write_enum_t("last_td", self.last_td);
+        dmp.write_value("cost", self.cost);
+        dmp.write_tile("last_signal_tile", self.last_signal_tile);
+        dmp.write_enum_t("last_signal_td", self.last_signal_td);
+        dmp.write_enum_t("end_segment_reason", self.end_segment_reason);
     }
 }
 
@@ -114,6 +155,12 @@ impl CachedDataRef {
         global: false,
         index: u32::MAX,
     };
+    /// The segment's identity in a dump, in place of its address: `None` for
+    /// `nullptr`.
+    #[inline]
+    fn identity(self) -> Option<usize> {
+        (self != Self::NULL).then(|| ((self.index as usize) << 1) | usize::from(self.global))
+    }
 }
 
 /// `CYapfRailNode::flags_u`: the `inherited_flags` word whose first three
@@ -153,7 +200,7 @@ struct CYapfRailNode {
     last_red_signal_type: SignalType,
     last_signal_type: SignalType,
 }
-impl CYapfRailNode {
+impl TrackNode for CYapfRailNode {
     /// `CYapfRailNode::Set`, with the parent's index and value.
     #[inline]
     fn set(parent: Option<(usize, &Self)>, tile: TileIndex, td: Trackdir, is_choice: bool) -> Self {
@@ -197,79 +244,49 @@ impl CYapfRailNode {
         );
         n
     }
+    #[inline]
+    fn set_cost(&mut self, value: i32) {
+        self.cost = value;
+    }
 }
-
-/// `NodeList<CYapfRailNode, 8, 10>`: hash table based node list
-/// multi-container. Implements open list, closed list and priority queue for
-/// A-star pathfinder.
-struct NodeList {
-    /// Storage of the nodes.
-    items: Vec<CYapfRailNode>,
-    /// Hash table of pointers to open nodes.
-    open_nodes: NodeMap<CYapfNodeKeyTrackDir, usize>,
-    /// Hash table of pointers to closed nodes.
-    closed_nodes: NodeMap<CYapfNodeKeyTrackDir, usize>,
-    /// Priority queue of pointers to open nodes.
-    open_queue: BinaryHeap,
-    /// New node under construction.
-    new_node: Option<usize>,
+/// The context is the search's `*segment` reader.
+impl<C: Fn(CachedDataRef) -> CYapfRailSegment + ?Sized> DumpNode<C> for CYapfRailNode {
+    /// `Dump`.
+    fn dump(&self, item: usize, dmp: &mut DumpTarget, items: &[Self], segment: &C) {
+        dump_node_base(self, item, dmp, items, segment);
+        // `WriteStructT` tests the pointer before it reads the segment.
+        let identity = self.segment.identity();
+        dmp.write_struct_t::<CYapfRailSegment>("segment", identity, |dmp| {
+            segment(self.segment).dump(dmp, identity.unwrap_or_default());
+        });
+        dmp.write_value("num_signals_passed", self.num_signals_passed);
+        let yes_no = |flag| if self.flags_u.get(flag) { "Yes" } else { "No" };
+        dmp.write_value("target_seen", yes_no(CYapfRailNodeFlags::TARGET_SEEN));
+        dmp.write_value("choice_seen", yes_no(CYapfRailNodeFlags::CHOICE_SEEN));
+        dmp.write_value(
+            "last_signal_was_red",
+            yes_no(CYapfRailNodeFlags::LAST_SIGNAL_WAS_RED),
+        );
+        dmp.write_enum_t("last_red_signal_type", self.last_red_signal_type);
+    }
 }
-impl NodeList {
-    fn new() -> Self {
-        Self {
-            items: Vec::new(),
-            open_nodes: NodeMap::default(),
-            closed_nodes: NodeMap::default(),
-            open_queue: BinaryHeap::new(2048),
-            new_node: None,
-        }
-    }
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn open_count(&self) -> i32 {
-        self.open_nodes.len() as i32
-    }
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "HashTable::Count returns the original's int item count"
-    )]
-    fn closed_count(&self) -> i32 {
-        self.closed_nodes.len() as i32
-    }
-    /// `CreateNewNode`: allocate new data item from items. `Set` fills it.
+impl YapfNode for CYapfRailNode {
+    type Key = CYapfNodeKeyTrackDir;
     #[inline]
-    fn create_new_node(&mut self) -> usize {
-        if let Some(item) = self.new_node {
-            return item;
-        }
-        let item = self.items.len();
-        self.items.push(CYapfRailNode::set(
-            None,
-            TileIndex::INVALID_TILE,
-            Trackdir::INVALID_TRACKDIR,
-            false,
-        ));
-        self.new_node = Some(item);
-        item
+    fn key(&self) -> CYapfNodeKeyTrackDir {
+        self.key
     }
-    /// `GetBestOpenNode`: return the best open node.
     #[inline]
-    fn get_best_open_node(&self) -> Option<usize> {
-        self.open_queue.first()
+    fn parent(&self) -> Option<usize> {
+        self.parent
     }
-    /// `FindOpenNode`: return the open node specified by a key or nullptr if not found.
     #[inline]
-    fn find_open_node(&self, key: CYapfNodeKeyTrackDir) -> Option<usize> {
-        self.open_nodes.get(&key).copied()
+    fn cost(&self) -> i32 {
+        self.cost
     }
-    /// `FindClosedNode`: return the closed node specified by a key or nullptr if not found.
     #[inline]
-    fn find_closed_node(&self, key: CYapfNodeKeyTrackDir) -> Option<usize> {
-        self.closed_nodes.get(&key).copied()
+    fn estimate(&self) -> i32 {
+        self.estimate
     }
 }
 
@@ -303,7 +320,7 @@ impl CSegmentCostCacheT {
         } else {
             *found = false;
             let item = self.heap.len();
-            self.heap.push(CYapfRailSegment::new());
+            self.heap.push(CYapfRailSegment::new(key));
             self.map.insert(key, item);
             item
         }
@@ -550,7 +567,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
             pf.dest.dest_tile,
         ));
         native_assert!(pf.world.assertions() => n.parent
-                .is_some_and(|parent| n.estimate >= pf.nodes.items[parent].estimate));
+                .is_some_and(|parent| n.estimate >= pf.base.nodes.items[parent].estimate));
         true
     }
 }
@@ -599,21 +616,9 @@ struct CYapfRailT<'a, T: Types> {
     /// `GetVehicle()`, which `FindPath` sets; nothing reads it before.
     v: crate::train::Handle,
 
-    // `CYapfBaseT`.
-    /// Node list multi-container.
-    nodes: NodeList,
-    /// Pointer to the destination node found at last round.
-    best_dest_node: Option<usize>,
-    /// Here should be node closest to the destination if path not found.
-    best_intermediate_node: Option<usize>,
-    /// Maximum number of nodes we are allowed to visit before we give up.
-    max_search_nodes: i32,
-    /// Stats - how many node's costs were calculated.
-    stats_cost_calcs: i32,
-    /// Stats - how many node's costs were reused from cache.
-    stats_cache_hits: i32,
-    /// This is there for debugging purposes (hope it doesn't hurt).
-    num_steps: i32,
+    /// `CYapfBaseT`, over `NodeList<CYapfRailNode, 8, 10>`, which each
+    /// search allocates as the original does.
+    base: CYapfBaseT<CYapfRailNode>,
 
     // `CYapfCostRailT`.
     /// Maximum cost doesn't work with caching enabled (FS#2900).
@@ -684,13 +689,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             world: World::new(s),
             pbs: Pbs::acquire(s),
             v,
-            nodes: NodeList::new(),
-            best_dest_node: None,
-            best_intermediate_node: None,
-            max_search_nodes: max_search_nodes.cast_signed(),
-            stats_cost_calcs: 0,
-            stats_cache_hits: 0,
-            num_steps: 0,
+            base: CYapfBaseT::new(NodeList::new(), max_search_nodes.cast_signed()),
             max_cost: 0,
             disable_cache: false,
             sig_look_ahead_costs,
@@ -767,313 +766,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         self.set_segment(n.segment, segment);
     }
 
-    // `NodeList`.
-
-    /// `InsertOpenNode`: insert given item as open node (into `open_nodes` and `open_queue`).
-    #[inline]
-    fn insert_open_node(&mut self, item: usize) {
-        let key = self.nodes.items[item].key;
-        native_assert!(self.world.assertions() => !self.nodes.closed_nodes.contains_key(&key));
-        self.nodes.open_nodes.insert(key, item);
-        let items = &self.nodes.items;
-        self.nodes
-            .open_queue
-            .include(item, |a, b| items[a].estimate < items[b].estimate);
-        if self.nodes.new_node == Some(item) {
-            self.nodes.new_node = None;
-        }
-    }
-    /// `PopOpenNode`: remove and return the open node specified by a key.
-    #[inline]
-    fn pop_open_node(&mut self, key: CYapfNodeKeyTrackDir) -> usize {
-        let item = self.nodes.open_nodes.remove(&key);
-        native_check!(item.is_some());
-        let Some(item) = item else {
-            crate::services_assert::not_reached()
-        };
-        let items = &self.nodes.items;
-        self.nodes
-            .open_queue
-            .remove(item, |a, b| items[a].estimate < items[b].estimate);
-        item
-    }
-    /// `InsertClosedNode`: close node.
-    #[inline]
-    fn insert_closed_node(&mut self, item: usize) {
-        let key = self.nodes.items[item].key;
-        native_assert!(self.world.assertions() => !self.nodes.open_nodes.contains_key(&key));
-        self.nodes.closed_nodes.insert(key, item);
-    }
-
-    // `CYapfOriginTileTwoWayT`.
-
-    /// `SetOrigin`: set origin (tiles, trackdirs, etc.).
-    fn set_origin(
-        &mut self,
-        forward_tile: TileIndex,
-        forward_td: Trackdir,
-        reverse_tile: TileIndex,
-        reverse_td: Trackdir,
-        reverse_penalty: i32,
-    ) {
-        if forward_tile != TileIndex::INVALID_TILE && forward_td != Trackdir::INVALID_TRACKDIR {
-            let node = self.nodes.create_new_node();
-            self.nodes.items[node] = CYapfRailNode::set(None, forward_tile, forward_td, false);
-            self.add_startup_node(node);
-        }
-        if reverse_tile != TileIndex::INVALID_TILE && reverse_td != Trackdir::INVALID_TRACKDIR {
-            let node = self.nodes.create_new_node();
-            self.nodes.items[node] = CYapfRailNode::set(None, reverse_tile, reverse_td, false);
-            self.nodes.items[node].cost = reverse_penalty;
-            self.add_startup_node(node);
-        }
-    }
-
-    // `CYapfBaseT`.
-
-    /// `FindPath`: main pathfinder routine:
-    ///   - set startup node(s)
-    ///   - main loop that stops if:
-    ///      - the destination was found
-    ///      - or the open list is empty (no route to destination).
-    ///      - or the maximum amount of loops reached - `max_search_nodes` (default = 10000)
-    ///
-    /// Returns true if the path was found.
-    fn find_path(&mut self) -> bool {
-        loop {
-            self.num_steps = self.num_steps.wrapping_add(1);
-            let Some(best_open_node) = self.nodes.get_best_open_node() else {
-                break;
-            };
-
-            if self.pf_detect_destination(&self.nodes.items[best_open_node]) {
-                self.best_dest_node = Some(best_open_node);
-                break;
-            }
-
-            self.pf_follow_node(best_open_node);
-            if self.max_search_nodes != 0 && self.nodes.closed_count() >= self.max_search_nodes {
-                witness::hit(witness::RAIL_LIMIT_STOPS);
-                break;
-            }
-
-            self.pop_open_node(self.nodes.items[best_open_node].key);
-            self.insert_closed_node(best_open_node);
-        }
-
-        let destination_found = self.best_dest_node.is_some();
-
-        if crate::debug::level(|d| d.yapf) >= 3 {
-            let veh_idx = self
-                .v
-                .vehicle()
-                .unitnumber(crate::movement::table(self.s).vehicle().newgrf());
-            // `TransportTypeChar`
-            let ttc = 't';
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "the original's (float) casts of the int statistics"
-            )]
-            let cache_hit_ratio = if self.stats_cache_hits == 0 {
-                0.0_f32
-            } else {
-                f64::from(self.stats_cache_hits) as f32
-                    / f64::from(self.stats_cache_hits.wrapping_add(self.stats_cost_calcs)) as f32
-                    * 100.0_f32
-            };
-            let cost = self.best_dest_node.map_or(-1, |n| self.nodes.items[n].cost);
-            let dist = self.best_dest_node.map_or(-1, |n| {
-                let n = &self.nodes.items[n];
-                n.estimate.wrapping_sub(n.cost)
-            });
-
-            debug!(
-                yapf,
-                3,
-                "[YAPF{}]{}{:4} - {} rounds - {} open - {} closed - CHR {:4.1}% - C {} D {}",
-                ttc,
-                if destination_found { '-' } else { '!' },
-                veh_idx,
-                self.num_steps,
-                self.nodes.open_count(),
-                self.nodes.closed_count(),
-                cache_hit_ratio,
-                cost,
-                dist
-            );
-        }
-
-        if witness::enabled() {
-            witness::hit(if self.disable_cache {
-                witness::RAIL_UNCACHED
-            } else {
-                witness::RAIL_CACHED
-            });
-            witness::add(
-                witness::RAIL_PARTIAL_PATHS,
-                u64::from(!destination_found && self.best_intermediate_node.is_some()),
-            );
-            witness::add(witness::RAIL_BOUNDED_DEPOT, u64::from(self.max_cost != 0));
-            witness::add(witness::RAIL_FOUND, u64::from(destination_found));
-            witness::hit(if T::ALLOW_90DEG_TURNS {
-                witness::RAIL_ALLOW90
-            } else {
-                witness::RAIL_FORBID90
-            });
-        }
-
-        destination_found
-    }
-    /// `GetBestNode`: if path was found return the best node that has reached
-    /// the destination. Otherwise return the best visited node (which was
-    /// nearest to the destination).
-    #[inline]
-    fn get_best_node(&self) -> Option<usize> {
-        self.best_dest_node.or(self.best_intermediate_node)
-    }
-    /// `AddStartupNode`: add new node (created by `CreateNewNode` and filled
-    /// with data) into open list.
-    fn add_startup_node(&mut self, n: usize) {
-        native_assert!(self.world.assertions() => self.nodes.items[n].parent.is_none());
-        native_assert!(self.world.assertions() => self.num_steps == 0);
-
-        self.pf_node_cache_fetch(n);
-        /* insert the new node only if it is not there */
-        if self.nodes.find_open_node(self.nodes.items[n].key).is_none() {
-            self.insert_open_node(n);
-        }
-    }
-    /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
-    #[inline]
-    fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let is_choice =
-            TrackdirBits::from_underlying(kill_first_bit_u16(tf.new_td_bits.to_underlying()))
-                != TrackdirBits::TRACKDIR_BIT_NONE;
-        let mut rtds = tf.new_td_bits;
-        while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
-            let n = self.nodes.create_new_node();
-            let parent_node = self.nodes.items[parent];
-            self.nodes.items[n] =
-                CYapfRailNode::set(Some((parent, &parent_node)), tf.new_tile, td, is_choice);
-            self.add_new_node(n, tf);
-            rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
-        }
-    }
-    /// `AddNewNode`: called by `PfFollowNode` for each child node. Nodes are
-    /// evaluated here and added into open list.
-    fn add_new_node(&mut self, n: usize, follower: &CFollowTrackT) {
-        native_assert!(self.world.assertions() => self.nodes.items[n].parent.is_some());
-
-        /* evaluate the node */
-        let cached = self.pf_node_cache_fetch(n);
-        if cached {
-            self.stats_cache_hits = self.stats_cache_hits.wrapping_add(1);
-        } else {
-            self.stats_cost_calcs = self.stats_cost_calcs.wrapping_add(1);
-        }
-
-        let mut node = self.nodes.items[n];
-        let mut valid = self.pf_calc_cost(&mut node, follower);
-
-        if valid {
-            valid = T::PfDestination::pf_calc_estimate(self, &mut node);
-        }
-        self.nodes.items[n] = node;
-
-        /* have the cost or estimate callbacks marked this node as invalid? */
-        if !valid {
-            return;
-        }
-
-        /* The new node can be set as the best intermediate node only once we're
-         * certain it will be finalized by being inserted into the open list. */
-        let set_intermediate = self.max_search_nodes > 0
-            && self.best_intermediate_node.is_none_or(|i| {
-                let best = &self.nodes.items[i];
-                best.estimate.wrapping_sub(best.cost) > node.estimate.wrapping_sub(node.cost)
-            });
-
-        /* check new node against open list */
-        if let Some(open_node) = self.nodes.find_open_node(node.key) {
-            /* another node exists with the same key in the open list
-             * is it better than new one? */
-            if node.estimate < self.nodes.items[open_node].estimate {
-                /* update the old node by value from new one */
-                self.pop_open_node(node.key);
-                self.nodes.items[open_node] = node;
-                /* add the updated old node back to open list */
-                self.insert_open_node(open_node);
-                if set_intermediate {
-                    self.best_intermediate_node = Some(open_node);
-                }
-            }
-            return;
-        }
-
-        /* check new node against closed list */
-        if let Some(closed_node) = self.nodes.find_closed_node(node.key) {
-            /* another node exists with the same key in the closed list
-             * is it better than new one? */
-            let node_est = node.estimate;
-            let closed_est = self.nodes.items[closed_node].estimate;
-            if node_est < closed_est {
-                /* If this assert occurs, you have probably problem in
-                 * your Tderived::PfCalcCost() or Tderived::PfCalcEstimate().
-                 * The problem could be:
-                 *  - PfCalcEstimate() gives too large numbers
-                 *  - PfCalcCost() gives too small numbers
-                 *  - You have used negative cost penalty in some cases (cost bonus) */
-                crate::services_assert::not_reached();
-            }
-            return;
-        }
-        /* the new node is really new
-         * add it to the open list */
-        self.insert_open_node(n);
-        if set_intermediate {
-            self.best_intermediate_node = Some(n);
-        }
-    }
-
     // `CYapfSegmentCostCacheGlobalT`.
-
-    /// `PfNodeCacheFetch`: called by YAPF to attach cached or local segment
-    /// cost data to the given node. Returns true if globally cached data were
-    /// used or false if local data was used.
-    #[inline]
-    fn pf_node_cache_fetch(&mut self, n: usize) -> bool {
-        let key = CYapfRailSegmentKey::new(self.nodes.items[n].key);
-
-        if !self.can_use_global_cache(n) {
-            let item = self.local_cache.len();
-            self.local_cache.push(CYapfRailSegment::new());
-            self.connect_node_to_cached_data(
-                n,
-                CachedDataRef {
-                    global: false,
-                    index: index_u32(item),
-                },
-            );
-            return false;
-        }
-
-        let mut found = false;
-        // SAFETY: Serialized under the game-state mutex; the borrow ends here.
-        let item = unsafe {
-            (*GLOBAL_CACHES.get())[T::GLOBAL_CACHE]
-                .c
-                .get(key, &mut found)
-        };
-        self.connect_node_to_cached_data(
-            n,
-            CachedDataRef {
-                global: true,
-                index: index_u32(item),
-            },
-        );
-        found
-    }
 
     // `CYapfCostRailT`.
 
@@ -1360,6 +1053,427 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     fn set_max_cost(&mut self, max_cost: i32) {
         self.max_cost = max_cost;
     }
+    /// `CanUseGlobalCache`.
+    #[inline]
+    fn can_use_global_cache(&self, n: &CYapfRailNode) -> bool {
+        !self.disable_cache
+            && n.parent.is_some_and(|parent| {
+                usize::from(self.base.nodes.items[parent].num_signals_passed)
+                    >= self.sig_look_ahead_costs.len()
+            })
+    }
+    /// `ConnectNodeToCachedData`.
+    #[inline]
+    fn connect_node_to_cached_data(&mut self, n: &mut CYapfRailNode, ci: CachedDataRef) {
+        n.segment = ci;
+        let mut segment = self.segment(ci);
+        if segment.cost < 0 {
+            segment.last_tile = n.key.0.tile;
+            segment.last_td = n.key.0.td;
+            self.set_segment(ci, segment);
+        }
+    }
+    /// The witnesses of a finished `FindPath`, whose result is
+    /// `destination_found`.
+    fn witness_search(&self, destination_found: bool) {
+        if witness::enabled() {
+            witness::hit(if self.disable_cache {
+                witness::RAIL_UNCACHED
+            } else {
+                witness::RAIL_CACHED
+            });
+            witness::add(
+                witness::RAIL_PARTIAL_PATHS,
+                u64::from(!destination_found && self.base.best_intermediate_node.is_some()),
+            );
+            witness::add(witness::RAIL_BOUNDED_DEPOT, u64::from(self.max_cost != 0));
+            witness::add(witness::RAIL_FOUND, u64::from(destination_found));
+            witness::hit(if T::ALLOW_90DEG_TURNS {
+                witness::RAIL_ALLOW90
+            } else {
+                witness::RAIL_FORBID90
+            });
+        }
+    }
+    /// `DisableCache`.
+    fn disable_cache(&mut self, disable: bool) {
+        self.disable_cache = disable;
+    }
+
+    // `CYapfDestinationRailBase` and the destination providers.
+
+    /// `CYapfDestinationRailBase::SetDestination`.
+    fn set_destination_base(&mut self, override_rail_type: bool) {
+        self.compatible_railtypes = self.v.compatible_railtypes();
+        if override_rail_type {
+            self.compatible_railtypes =
+                self.compatible_railtypes
+                    .with(crate::rail::get_all_compatible_rail_types(
+                        self.s,
+                        self.v.railtypes(),
+                    ));
+        }
+    }
+
+    // The follow classes.
+
+    // `CYapfRailBase`.
+
+    /// `PruneIntermediateNodeBranch`: in some cases an intermediate node branch
+    /// should be pruned. The most prominent case is when a red EOL signal is
+    /// encountered, but there was a segment change (e.g. a rail type change)
+    /// before that. If the branch would not be pruned, the rail type change
+    /// location would remain the best intermediate node, and thus the vehicle
+    /// would still go towards the red EOL signal. `n` is the node under
+    /// evaluation, whose segment and parent its storage slot shares.
+    fn prune_intermediate_node_branch(&mut self, n: &CYapfRailNode) {
+        let mut intermediate_on_branch = false;
+        // `n` is the new node, which is not yet in the open list: no
+        // intermediate node can be it.
+        let mut current = Some(*n);
+        let mut current_index: Option<usize> = None;
+        while let Some(node) = current {
+            if self
+                .segment(node.segment)
+                .end_segment_reason
+                .test(EndSegmentReason::ChoiceFollows)
+            {
+                break;
+            }
+            if current_index.is_some() && current_index == self.base.best_intermediate_node {
+                intermediate_on_branch = true;
+            }
+            current_index = node.parent;
+            current = node.parent.map(|p| self.base.nodes.items[p]);
+        }
+        if intermediate_on_branch {
+            self.base.best_intermediate_node = current_index;
+        }
+    }
+
+    // `CYapfReserveTrack`.
+
+    /// `FindSafePositionProc`.
+    fn find_safe_position_proc(&mut self, tile: TileIndex, td: Trackdir) -> bool {
+        if self
+            .pbs
+            .is_safe_waiting_position(self.v, tile, td, true, !T::ALLOW_90DEG_TURNS)
+        {
+            self.res_dest_tile = tile;
+            self.res_dest_td = td;
+            return false; // Stop iterating segment
+        }
+        true
+    }
+    /// `ReserveRailStationPlatform`: reserve a railway platform. `tile`
+    /// contains the failed tile on abort.
+    fn reserve_rail_station_platform(&mut self, tile: &mut TileIndex, dir: DiagDirection) -> bool {
+        let start = *tile;
+        let diff = self.world.dimensions.tile_offs_by_diag_dir(dir);
+
+        loop {
+            if self.world.has_station_reservation(*tile) {
+                return false;
+            }
+            self.world.set_rail_station_reservation(*tile, true);
+            (self.s.mark_dirty)(tile.base());
+            *tile = self.world.dimensions.tile_add(*tile, diff);
+            if !(self.world.is_compatible_train_station_tile(*tile, start)
+                && *tile != self.origin_tile)
+            {
+                break;
+            }
+        }
+
+        let st = (self.pbs.0.station)(start.base());
+        crate::newgrf_station::trigger_station_randomisation(
+            st,
+            start,
+            StationRandomTrigger::PathReservation,
+            CargoType::INVALID_CARGO,
+        );
+        crate::newgrf_station::trigger_station_animation(
+            st,
+            start,
+            StationAnimationTrigger::PathReservation,
+            CargoType::INVALID_CARGO,
+        );
+
+        true
+    }
+    /// `ReserveSingleTrack`: try to reserve a single track/platform.
+    fn reserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
+        let rev_td = reverse_trackdir(td);
+        if self.world.is_rail_station_tile(tile) {
+            if !self.reserve_rail_station_platform(&mut tile, trackdir_to_exitdir(rev_td)) {
+                /* Platform could not be reserved, undo. */
+                self.res_fail_tile = tile;
+                self.res_fail_td = td;
+            }
+        } else {
+            if !self
+                .pbs
+                .try_reserve_rail_track(tile, trackdir_to_track(td), true)
+            {
+                /* Tile couldn't be reserved, undo. */
+                self.res_fail_tile = tile;
+                self.res_fail_td = td;
+                return false;
+            }
+
+            /* Green path signal opposing the path? Turn to red. */
+            if (self.pbs.0.has_pbs)(tile.base(), rev_td.to_underlying())
+                && self.world.get_signal_state_by_trackdir(tile, rev_td)
+                    == SignalState::SIGNAL_STATE_GREEN
+            {
+                self.signals_set_to_red.push((tile, rev_td));
+                self.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
+                (self.s.mark_dirty)(tile.base());
+                witness::hit(witness::RAIL_SIGNALS_RED);
+            }
+
+            if self.world.is_rail_waypoint_tile(tile) {
+                let st = (self.pbs.0.station)(tile.base());
+                crate::newgrf_station::trigger_station_randomisation(
+                    st,
+                    tile,
+                    StationRandomTrigger::PathReservation,
+                    CargoType::INVALID_CARGO,
+                );
+                crate::newgrf_station::trigger_station_animation(
+                    st,
+                    tile,
+                    StationAnimationTrigger::PathReservation,
+                    CargoType::INVALID_CARGO,
+                );
+            }
+        }
+
+        tile != self.res_dest_tile || td != self.res_dest_td
+    }
+    /// `UnreserveSingleTrack`: unreserve a single track/platform. Stops when
+    /// the previous failure is reached.
+    fn unreserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
+        if self.world.is_rail_station_tile(tile) {
+            let start = tile;
+            let diff = self
+                .world
+                .dimensions
+                .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(td)));
+            while (tile != self.res_fail_tile || td != self.res_fail_td)
+                && self.world.is_compatible_train_station_tile(tile, start)
+            {
+                self.world.set_rail_station_reservation(tile, false);
+                tile = self.world.dimensions.tile_add(tile, diff);
+            }
+        } else if tile != self.res_fail_tile || td != self.res_fail_td {
+            self.pbs.unreserve_rail_track(tile, trackdir_to_track(td));
+        }
+        (tile != self.res_dest_tile || td != self.res_dest_td)
+            && (tile != self.res_fail_tile || td != self.res_fail_td)
+    }
+    /// `SetSignalStateByTrackdir`.
+    fn set_signal_state_by_trackdir(&self, tile: TileIndex, td: Trackdir, state: SignalState) {
+        // SAFETY: The PBS table names the process-lifetime rail map table.
+        let rail = unsafe { &*self.pbs.0.rail };
+        (rail.set_signal_state)(tile.base(), td.to_underlying(), state.to_underlying());
+    }
+    /// `SetReservationTarget`: set the target to where the reservation should be extended.
+    #[inline]
+    fn set_reservation_target(&mut self, node: usize, tile: TileIndex, td: Trackdir) {
+        self.res_dest_node = node;
+        self.res_dest_tile = tile;
+        self.res_dest_td = td;
+    }
+    /// `FindSafePositionOnNode`: check the node for a possible reservation target.
+    #[inline]
+    fn find_safe_position_on_node(&mut self, node: usize) {
+        let parent = self.base.nodes.items[node].parent;
+        native_assert!(self.world.assertions() => parent.is_some());
+
+        /* We will never pass more than two signals, no need to check for a safe tile. */
+        if parent.is_some_and(|p| self.base.nodes.items[p].num_signals_passed >= 2) {
+            return;
+        }
+
+        if !self.iterate_tiles(node, Self::find_safe_position_proc) {
+            self.res_dest_node = node;
+        }
+    }
+    /// `TryReservePath`: try to reserve the path till the reservation target.
+    fn try_reserve_path(
+        &mut self,
+        mut target: Option<&mut PBSTileInfo>,
+        origin: TileIndex,
+    ) -> bool {
+        self.res_fail_tile = TileIndex::INVALID_TILE;
+        self.origin_tile = origin;
+
+        if let Some(target) = target.as_deref_mut() {
+            target.tile = self.res_dest_tile;
+            target.trackdir = self.res_dest_td;
+            target.okay = false;
+        }
+
+        witness::hit(witness::RAIL_RESERVE_ATTEMPTS);
+        /* Don't bother if the target is reserved. */
+        if !self
+            .pbs
+            .is_waiting_position_free(self.v, self.res_dest_tile, self.res_dest_td, false)
+        {
+            witness::hit(witness::RAIL_TARGET_BUSY);
+            return false;
+        }
+
+        self.signals_set_to_red.clear();
+        let mut node = self.res_dest_node;
+        while let Some(parent) = self.base.nodes.items[node].parent {
+            self.iterate_tiles(node, Self::reserve_single_track);
+            if self.res_fail_tile != TileIndex::INVALID_TILE {
+                /* Reservation failed, undo. */
+                let mut fail_node = self.res_dest_node;
+                let stop_tile = self.res_fail_tile;
+                loop {
+                    /* If this is the node that failed, stop at the failed tile. */
+                    self.res_fail_tile = if fail_node == node {
+                        stop_tile
+                    } else {
+                        TileIndex::INVALID_TILE
+                    };
+                    self.iterate_tiles(fail_node, Self::unreserve_single_track);
+                    if fail_node == node {
+                        break;
+                    }
+                    let Some(next) = self.base.nodes.items[fail_node].parent else {
+                        break;
+                    };
+                    fail_node = next;
+                }
+
+                /* Re-instate green path signals we turned to red. */
+                for &(sig_tile, td) in &self.signals_set_to_red {
+                    self.set_signal_state_by_trackdir(
+                        sig_tile,
+                        td,
+                        SignalState::SIGNAL_STATE_GREEN,
+                    );
+                    witness::hit(witness::RAIL_SIGNALS_RESTORED);
+                }
+
+                witness::hit(witness::RAIL_ROLLBACK);
+                return false;
+            }
+            node = parent;
+        }
+
+        if let Some(target) = target {
+            target.okay = true;
+        }
+
+        if self.can_use_global_cache(&self.base.nodes.items[self.res_dest_node]) {
+            yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
+        }
+
+        witness::hit(witness::RAIL_RESERVE_SUCCESS);
+        true
+    }
+    /// `CYapfRailNode::IterateTiles`, with the reservation's member function.
+    fn iterate_tiles(
+        &mut self,
+        node: usize,
+        func: fn(&mut Self, TileIndex, Trackdir) -> bool,
+    ) -> bool {
+        let mut follower = CFollowTrackT::vehicle(
+            TransportType::TRANSPORT_RAIL,
+            Some(self.v.vehicle()),
+            self.compatible_railtypes,
+            T::ALLOW_90DEG_TURNS,
+        );
+        let n = self.base.nodes.items[node];
+        let mut cur = n.key.0.tile;
+        let mut cur_td = n.key.0.td;
+
+        while cur != self.get_last_tile(&n) || cur_td != self.get_last_trackdir(&n) {
+            if !func(self, cur, cur_td) {
+                return false;
+            }
+
+            if !follower.follow(self.s, cur, cur_td) {
+                break;
+            }
+            cur = follower.new_tile;
+            native_assert!(self.world.assertions() => TrackdirBits::from_underlying(kill_first_bit_u16(
+                    follower.new_td_bits.to_underlying(),
+                )) == TrackdirBits::TRACKDIR_BIT_NONE);
+            cur_td = find_first_trackdir(follower.new_td_bits);
+        }
+
+        func(self, cur, cur_td)
+    }
+}
+
+impl<T: Types> Yapf for CYapfRailT<'_, T> {
+    type Node = CYapfRailNode;
+    type TrackFollower = CFollowTrackT;
+    const NODE_LIMIT_WITNESS: Option<usize> = Some(witness::RAIL_LIMIT_STOPS);
+
+    #[inline]
+    fn base(&self) -> &CYapfBaseT<CYapfRailNode> {
+        &self.base
+    }
+    #[inline]
+    fn base_mut(&mut self) -> &mut CYapfBaseT<CYapfRailNode> {
+        &mut self.base
+    }
+    /// `PfDetectDestination(Node &)`: called by YAPF to detect if node ends in
+    /// the desired destination.
+    #[inline]
+    fn pf_detect_destination(&self, n: &CYapfRailNode) -> bool {
+        T::PfDestination::pf_detect_destination_tile(
+            self,
+            self.get_last_tile(n),
+            self.get_last_trackdir(n),
+        )
+    }
+    /// `PfFollowNode`: called by YAPF to move from the given node to the next
+    /// tile. For each reachable trackdir on the new tile creates new node,
+    /// initializes it and adds it to the open list by calling `AddNewNode`.
+    #[inline]
+    fn pf_follow_node(&mut self, old_node: usize) {
+        let old = self.base.nodes.items[old_node];
+        if T::DO_TRACK_MASKING {
+            // `CYapfFollowAnySafeTileRailT`.
+            let mut follower = CFollowTrackT::vehicle(
+                TransportType::TRANSPORT_RAIL,
+                Some(self.v.vehicle()),
+                self.compatible_railtypes,
+                T::ALLOW_90DEG_TURNS,
+            );
+            if follower.follow(
+                self.s,
+                self.get_last_tile(&old),
+                self.get_last_trackdir(&old),
+            ) && follower.mask_reserved_tracks(self.pbs)
+            {
+                self.add_multiple_nodes(old_node, &follower);
+            }
+        } else {
+            // `CYapfFollowRailT` and `CYapfFollowAnyDepotRailT`.
+            let mut follower = CFollowTrackT::vehicle(
+                TransportType::TRANSPORT_RAIL,
+                Some(self.v.vehicle()),
+                RailTypes::INVALID_RAILTYPES,
+                T::ALLOW_90DEG_TURNS,
+            );
+            if follower.follow(
+                self.s,
+                self.get_last_tile(&old),
+                self.get_last_trackdir(&old),
+            ) {
+                self.add_multiple_nodes(old_node, &follower);
+            }
+        }
+    }
     /// `PfCalcCost`: called by YAPF to calculate the cost from the origin to
     /// the given node. Calculates only the cost of given node, adds it to the
     /// parent node cost and stores the result into `Node::cost` member.
@@ -1379,7 +1493,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         let segment = n.segment;
         let is_cached_segment = self.segment(segment).cost >= 0;
 
-        let parent_cost = n.parent.map_or(0, |p| self.nodes.items[p].cost);
+        let parent_cost = n.parent.map_or(0, |p| self.base.nodes.items[p].cost);
 
         /* Each node cost contains 2 or 3 main components:
          *  1. Transition cost - cost of the move from previous node (tile):
@@ -1420,7 +1534,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         let mut prev = match n.parent {
             None => TileInfo::invalid(),
             Some(p) => {
-                let parent = self.nodes.items[p];
+                let parent = self.base.nodes.items[p];
                 TileInfo::new(
                     &self.world,
                     self.get_last_tile(&parent),
@@ -1863,430 +1977,61 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
 
         true
     }
-    /// `CanUseGlobalCache`.
+    /// `PfCalcEstimate`, the destination's.
     #[inline]
-    fn can_use_global_cache(&self, n: usize) -> bool {
-        !self.disable_cache
-            && self.nodes.items[n].parent.is_some_and(|parent| {
-                usize::from(self.nodes.items[parent].num_signals_passed)
-                    >= self.sig_look_ahead_costs.len()
-            })
+    fn pf_calc_estimate(&self, n: &mut CYapfRailNode) -> bool {
+        T::PfDestination::pf_calc_estimate(self, n)
     }
-    /// `ConnectNodeToCachedData`.
+    /// `PfNodeCacheFetch`: called by YAPF to attach cached or local segment
+    /// cost data to the given node. Returns true if globally cached data were
+    /// used or false if local data was used.
     #[inline]
-    fn connect_node_to_cached_data(&mut self, n: usize, ci: CachedDataRef) {
-        self.nodes.items[n].segment = ci;
-        let mut segment = self.segment(ci);
-        if segment.cost < 0 {
-            let key = self.nodes.items[n].key.0;
-            segment.last_tile = key.tile;
-            segment.last_td = key.td;
-            self.set_segment(ci, segment);
-        }
-    }
-    /// `DisableCache`.
-    fn disable_cache(&mut self, disable: bool) {
-        self.disable_cache = disable;
-    }
+    fn pf_node_cache_fetch(&mut self, n: &mut CYapfRailNode) -> bool {
+        let key = CYapfRailSegmentKey::new(n.key);
 
-    // `CYapfDestinationRailBase` and the destination providers.
-
-    /// `CYapfDestinationRailBase::SetDestination`.
-    fn set_destination_base(&mut self, override_rail_type: bool) {
-        self.compatible_railtypes = self.v.compatible_railtypes();
-        if override_rail_type {
-            self.compatible_railtypes =
-                self.compatible_railtypes
-                    .with(crate::rail::get_all_compatible_rail_types(
-                        self.s,
-                        self.v.railtypes(),
-                    ));
-        }
-    }
-    /// `PfDetectDestination(Node &)`: called by YAPF to detect if node ends in
-    /// the desired destination.
-    #[inline]
-    fn pf_detect_destination(&self, n: &CYapfRailNode) -> bool {
-        T::PfDestination::pf_detect_destination_tile(
-            self,
-            self.get_last_tile(n),
-            self.get_last_trackdir(n),
-        )
-    }
-
-    // The follow classes.
-
-    /// `PfFollowNode`: called by YAPF to move from the given node to the next
-    /// tile. For each reachable trackdir on the new tile creates new node,
-    /// initializes it and adds it to the open list by calling `AddNewNode`.
-    #[inline]
-    fn pf_follow_node(&mut self, old_node: usize) {
-        let old = self.nodes.items[old_node];
-        if T::DO_TRACK_MASKING {
-            // `CYapfFollowAnySafeTileRailT`.
-            let mut follower = CFollowTrackT::vehicle(
-                TransportType::TRANSPORT_RAIL,
-                Some(self.v.vehicle()),
-                self.compatible_railtypes,
-                T::ALLOW_90DEG_TURNS,
+        if !self.can_use_global_cache(n) {
+            let item = self.local_cache.len();
+            self.local_cache.push(CYapfRailSegment::new(key));
+            self.connect_node_to_cached_data(
+                n,
+                CachedDataRef {
+                    global: false,
+                    index: index_u32(item),
+                },
             );
-            if follower.follow(
-                self.s,
-                self.get_last_tile(&old),
-                self.get_last_trackdir(&old),
-            ) && follower.mask_reserved_tracks(self.pbs)
-            {
-                self.add_multiple_nodes(old_node, &follower);
-            }
-        } else {
-            // `CYapfFollowRailT` and `CYapfFollowAnyDepotRailT`.
-            let mut follower = CFollowTrackT::vehicle(
-                TransportType::TRANSPORT_RAIL,
-                Some(self.v.vehicle()),
-                RailTypes::INVALID_RAILTYPES,
-                T::ALLOW_90DEG_TURNS,
-            );
-            if follower.follow(
-                self.s,
-                self.get_last_tile(&old),
-                self.get_last_trackdir(&old),
-            ) {
-                self.add_multiple_nodes(old_node, &follower);
-            }
-        }
-    }
-
-    // `CYapfRailBase`.
-
-    /// `PruneIntermediateNodeBranch`: in some cases an intermediate node branch
-    /// should be pruned. The most prominent case is when a red EOL signal is
-    /// encountered, but there was a segment change (e.g. a rail type change)
-    /// before that. If the branch would not be pruned, the rail type change
-    /// location would remain the best intermediate node, and thus the vehicle
-    /// would still go towards the red EOL signal. `n` is the node under
-    /// evaluation, whose segment and parent its storage slot shares.
-    fn prune_intermediate_node_branch(&mut self, n: &CYapfRailNode) {
-        let mut intermediate_on_branch = false;
-        // `n` is the new node, which is not yet in the open list: no
-        // intermediate node can be it.
-        let mut current = Some(*n);
-        let mut current_index: Option<usize> = None;
-        while let Some(node) = current {
-            if self
-                .segment(node.segment)
-                .end_segment_reason
-                .test(EndSegmentReason::ChoiceFollows)
-            {
-                break;
-            }
-            if current_index.is_some() && current_index == self.best_intermediate_node {
-                intermediate_on_branch = true;
-            }
-            current_index = node.parent;
-            current = node.parent.map(|p| self.nodes.items[p]);
-        }
-        if intermediate_on_branch {
-            self.best_intermediate_node = current_index;
-        }
-    }
-
-    // `CYapfReserveTrack`.
-
-    /// `FindSafePositionProc`.
-    fn find_safe_position_proc(&mut self, tile: TileIndex, td: Trackdir) -> bool {
-        if self
-            .pbs
-            .is_safe_waiting_position(self.v, tile, td, true, !T::ALLOW_90DEG_TURNS)
-        {
-            self.res_dest_tile = tile;
-            self.res_dest_td = td;
-            return false; // Stop iterating segment
-        }
-        true
-    }
-    /// `ReserveRailStationPlatform`: reserve a railway platform. `tile`
-    /// contains the failed tile on abort.
-    fn reserve_rail_station_platform(&mut self, tile: &mut TileIndex, dir: DiagDirection) -> bool {
-        let start = *tile;
-        let diff = self.world.dimensions.tile_offs_by_diag_dir(dir);
-
-        loop {
-            if self.world.has_station_reservation(*tile) {
-                return false;
-            }
-            self.world.set_rail_station_reservation(*tile, true);
-            (self.s.mark_dirty)(tile.base());
-            *tile = self.world.dimensions.tile_add(*tile, diff);
-            if !(self.world.is_compatible_train_station_tile(*tile, start)
-                && *tile != self.origin_tile)
-            {
-                break;
-            }
-        }
-
-        let st = (self.pbs.0.station)(start.base());
-        crate::newgrf_station::trigger_station_randomisation(
-            st,
-            start,
-            StationRandomTrigger::PathReservation,
-            CargoType::INVALID_CARGO,
-        );
-        crate::newgrf_station::trigger_station_animation(
-            st,
-            start,
-            StationAnimationTrigger::PathReservation,
-            CargoType::INVALID_CARGO,
-        );
-
-        true
-    }
-    /// `ReserveSingleTrack`: try to reserve a single track/platform.
-    fn reserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
-        let rev_td = reverse_trackdir(td);
-        if self.world.is_rail_station_tile(tile) {
-            if !self.reserve_rail_station_platform(&mut tile, trackdir_to_exitdir(rev_td)) {
-                /* Platform could not be reserved, undo. */
-                self.res_fail_tile = tile;
-                self.res_fail_td = td;
-            }
-        } else {
-            if !self
-                .pbs
-                .try_reserve_rail_track(tile, trackdir_to_track(td), true)
-            {
-                /* Tile couldn't be reserved, undo. */
-                self.res_fail_tile = tile;
-                self.res_fail_td = td;
-                return false;
-            }
-
-            /* Green path signal opposing the path? Turn to red. */
-            if (self.pbs.0.has_pbs)(tile.base(), rev_td.to_underlying())
-                && self.world.get_signal_state_by_trackdir(tile, rev_td)
-                    == SignalState::SIGNAL_STATE_GREEN
-            {
-                self.signals_set_to_red.push((tile, rev_td));
-                self.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
-                (self.s.mark_dirty)(tile.base());
-                witness::hit(witness::RAIL_SIGNALS_RED);
-            }
-
-            if self.world.is_rail_waypoint_tile(tile) {
-                let st = (self.pbs.0.station)(tile.base());
-                crate::newgrf_station::trigger_station_randomisation(
-                    st,
-                    tile,
-                    StationRandomTrigger::PathReservation,
-                    CargoType::INVALID_CARGO,
-                );
-                crate::newgrf_station::trigger_station_animation(
-                    st,
-                    tile,
-                    StationAnimationTrigger::PathReservation,
-                    CargoType::INVALID_CARGO,
-                );
-            }
-        }
-
-        tile != self.res_dest_tile || td != self.res_dest_td
-    }
-    /// `UnreserveSingleTrack`: unreserve a single track/platform. Stops when
-    /// the previous failure is reached.
-    fn unreserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
-        if self.world.is_rail_station_tile(tile) {
-            let start = tile;
-            let diff = self
-                .world
-                .dimensions
-                .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(td)));
-            while (tile != self.res_fail_tile || td != self.res_fail_td)
-                && self.world.is_compatible_train_station_tile(tile, start)
-            {
-                self.world.set_rail_station_reservation(tile, false);
-                tile = self.world.dimensions.tile_add(tile, diff);
-            }
-        } else if tile != self.res_fail_tile || td != self.res_fail_td {
-            self.pbs.unreserve_rail_track(tile, trackdir_to_track(td));
-        }
-        (tile != self.res_dest_tile || td != self.res_dest_td)
-            && (tile != self.res_fail_tile || td != self.res_fail_td)
-    }
-    /// `SetSignalStateByTrackdir`.
-    fn set_signal_state_by_trackdir(&self, tile: TileIndex, td: Trackdir, state: SignalState) {
-        // SAFETY: The PBS table names the process-lifetime rail map table.
-        let rail = unsafe { &*self.pbs.0.rail };
-        (rail.set_signal_state)(tile.base(), td.to_underlying(), state.to_underlying());
-    }
-    /// `SetReservationTarget`: set the target to where the reservation should be extended.
-    #[inline]
-    fn set_reservation_target(&mut self, node: usize, tile: TileIndex, td: Trackdir) {
-        self.res_dest_node = node;
-        self.res_dest_tile = tile;
-        self.res_dest_td = td;
-    }
-    /// `FindSafePositionOnNode`: check the node for a possible reservation target.
-    #[inline]
-    fn find_safe_position_on_node(&mut self, node: usize) {
-        let parent = self.nodes.items[node].parent;
-        native_assert!(self.world.assertions() => parent.is_some());
-
-        /* We will never pass more than two signals, no need to check for a safe tile. */
-        if parent.is_some_and(|p| self.nodes.items[p].num_signals_passed >= 2) {
-            return;
-        }
-
-        if !self.iterate_tiles(node, Self::find_safe_position_proc) {
-            self.res_dest_node = node;
-        }
-    }
-    /// `TryReservePath`: try to reserve the path till the reservation target.
-    fn try_reserve_path(
-        &mut self,
-        mut target: Option<&mut PBSTileInfo>,
-        origin: TileIndex,
-    ) -> bool {
-        self.res_fail_tile = TileIndex::INVALID_TILE;
-        self.origin_tile = origin;
-
-        if let Some(target) = target.as_deref_mut() {
-            target.tile = self.res_dest_tile;
-            target.trackdir = self.res_dest_td;
-            target.okay = false;
-        }
-
-        witness::hit(witness::RAIL_RESERVE_ATTEMPTS);
-        /* Don't bother if the target is reserved. */
-        if !self
-            .pbs
-            .is_waiting_position_free(self.v, self.res_dest_tile, self.res_dest_td, false)
-        {
-            witness::hit(witness::RAIL_TARGET_BUSY);
             return false;
         }
 
-        self.signals_set_to_red.clear();
-        let mut node = self.res_dest_node;
-        while let Some(parent) = self.nodes.items[node].parent {
-            self.iterate_tiles(node, Self::reserve_single_track);
-            if self.res_fail_tile != TileIndex::INVALID_TILE {
-                /* Reservation failed, undo. */
-                let mut fail_node = self.res_dest_node;
-                let stop_tile = self.res_fail_tile;
-                loop {
-                    /* If this is the node that failed, stop at the failed tile. */
-                    self.res_fail_tile = if fail_node == node {
-                        stop_tile
-                    } else {
-                        TileIndex::INVALID_TILE
-                    };
-                    self.iterate_tiles(fail_node, Self::unreserve_single_track);
-                    if fail_node == node {
-                        break;
-                    }
-                    let Some(next) = self.nodes.items[fail_node].parent else {
-                        break;
-                    };
-                    fail_node = next;
-                }
-
-                /* Re-instate green path signals we turned to red. */
-                for &(sig_tile, td) in &self.signals_set_to_red {
-                    self.set_signal_state_by_trackdir(
-                        sig_tile,
-                        td,
-                        SignalState::SIGNAL_STATE_GREEN,
-                    );
-                    witness::hit(witness::RAIL_SIGNALS_RESTORED);
-                }
-
-                witness::hit(witness::RAIL_ROLLBACK);
-                return false;
-            }
-            node = parent;
-        }
-
-        if let Some(target) = target {
-            target.okay = true;
-        }
-
-        if self.can_use_global_cache(self.res_dest_node) {
-            yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
-        }
-
-        witness::hit(witness::RAIL_RESERVE_SUCCESS);
-        true
-    }
-    /// `CYapfRailNode::IterateTiles`, with the reservation's member function.
-    fn iterate_tiles(
-        &mut self,
-        node: usize,
-        func: fn(&mut Self, TileIndex, Trackdir) -> bool,
-    ) -> bool {
-        let mut follower = CFollowTrackT::vehicle(
-            TransportType::TRANSPORT_RAIL,
-            Some(self.v.vehicle()),
-            self.compatible_railtypes,
-            T::ALLOW_90DEG_TURNS,
+        let mut found = false;
+        // SAFETY: Serialized under the game-state mutex; the borrow ends here.
+        let item = unsafe {
+            (*GLOBAL_CACHES.get())[T::GLOBAL_CACHE]
+                .c
+                .get(key, &mut found)
+        };
+        self.connect_node_to_cached_data(
+            n,
+            CachedDataRef {
+                global: true,
+                index: index_u32(item),
+            },
         );
-        let n = self.nodes.items[node];
-        let mut cur = n.key.0.tile;
-        let mut cur_td = n.key.0.td;
-
-        while cur != self.get_last_tile(&n) || cur_td != self.get_last_trackdir(&n) {
-            if !func(self, cur, cur_td) {
-                return false;
-            }
-
-            if !follower.follow(self.s, cur, cur_td) {
-                break;
-            }
-            cur = follower.new_tile;
-            native_assert!(self.world.assertions() => TrackdirBits::from_underlying(kill_first_bit_u16(
-                    follower.new_td_bits.to_underlying(),
-                )) == TrackdirBits::TRACKDIR_BIT_NONE);
-            cur_td = find_first_trackdir(follower.new_td_bits);
-        }
-
-        func(self, cur, cur_td)
+        found
     }
-
-    /// `DumpBase` into the words `yapf_rail_dump_state` reads: the file number,
-    /// `num_steps`, then 17 words per node with its segment's identity.
-    fn dump_base(&self, file: u32) -> Vec<u32> {
-        let mut words = vec![file, self.num_steps.cast_unsigned()];
-        let mut identities = std::collections::HashMap::new();
-        for (i, n) in self.nodes.items.iter().enumerate() {
-            let segment = self.segment(n.segment);
-            let next = index_u32(identities.len());
-            let identity = *identities.entry(n.segment).or_insert(next);
-            words.extend_from_slice(&[
-                index_u32(i),
-                n.key.0.tile.base(),
-                u32::from(n.key.0.td.to_underlying()),
-                n.parent.map_or(u32::MAX, index_u32),
-                n.cost.cast_unsigned(),
-                n.estimate.cast_unsigned(),
-                segment.last_tile.base(),
-                u32::from(segment.last_td.to_underlying()),
-                segment.cost.cast_unsigned(),
-                segment.last_signal_tile.base(),
-                u32::from(segment.last_signal_td.to_underlying()),
-                u32::from(segment.end_segment_reason.base()),
-                u32::from(n.num_signals_passed),
-                u32::from(n.flags_u.get(CYapfRailNodeFlags::TARGET_SEEN))
-                    | (u32::from(n.flags_u.get(CYapfRailNodeFlags::CHOICE_SEEN)) << 1)
-                    | (u32::from(n.flags_u.get(CYapfRailNodeFlags::LAST_SIGNAL_WAS_RED)) << 2),
-                u32::from(n.last_red_signal_type.to_underlying()),
-                u32::from(n.last_signal_type.to_underlying()),
-                identity,
-            ]);
-        }
-        words
+    /// `TransportTypeChar`.
+    #[inline]
+    fn transport_type_char(&self) -> char {
+        't'
+    }
+    fn unit_number(&self) -> u16 {
+        self.v
+            .vehicle()
+            .unitnumber(crate::movement::table(self.s).vehicle().newgrf())
     }
 }
 
-/// A node list or cache index as the 32-bit word segment references and the
-/// dump carry; storage never holds 2^32 items.
+/// A cache index as the 32-bit word segment references carry; storage never
+/// holds 2^32 items.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the original's deque positions; a search never stores 2^32 items"
@@ -2309,13 +2054,19 @@ fn st_get_global_cache<T: Types>() {
     }
 }
 
-/// `DumpState`: the two searches' states, through the native `DumpTarget`
-/// that #725 retires with the template headers.
+/// `DumpState`: both searches' `DumpBase`, whose texts the native service
+/// writes into `yapf1.txt` and `yapf2.txt`.
 fn dump_state<T: Types>(pf1: &CYapfRailT<'_, T>, pf2: &CYapfRailT<'_, T>) {
-    for (file, pf) in [(1, pf1), (2, pf2)] {
-        let words = pf.dump_base(file);
-        // SAFETY: The words live for the synchronous call.
-        unsafe { (pf.s.yapf_rail_dump_state)(words.as_ptr(), index_u32(words.len())) };
+    let mut dmp1 = DumpTarget::new(pf1.world.dimensions);
+    let mut dmp2 = DumpTarget::new(pf2.world.dimensions);
+    pf1.base.dump_base(&mut dmp1, &|r| pf1.segment(r));
+    pf2.base.dump_base(&mut dmp2, &|r| pf2.segment(r));
+    // SAFETY: Both texts live for the synchronous call, which retains neither.
+    unsafe {
+        (pf1.s.yapf_rail_dump_state)(
+            ByteSpan::of(dmp1.out.as_bytes()),
+            ByteSpan::of(dmp2.out.as_bytes()),
+        );
     }
 }
 
@@ -2386,7 +2137,8 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
         let origin = self
             .pbs
             .follow_train_reservation(self.v, None::<&mut crate::train::Handle>);
-        self.set_origin(
+        set_origin_two_way(
+            self,
             origin.tile,
             origin.trackdir,
             TileIndex::INVALID_TILE,
@@ -2398,13 +2150,14 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
 
         /* find the best path */
         *path_found = self.find_path();
+        self.witness_search(*path_found);
         witness::hit(witness::RAIL_CHOOSE);
 
         /* if path not found - return INVALID_TRACKDIR */
         let mut next_trackdir = Trackdir::INVALID_TRACKDIR;
         if let Some(best) = self.get_best_node() {
             /* reserve till end of path */
-            let best_node = self.nodes.items[best];
+            let best_node = self.base.nodes.items[best];
             self.set_reservation_target(
                 best,
                 self.get_last_tile(&best_node),
@@ -2415,7 +2168,7 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
              * walk through the path back to the origin */
             let mut node = best;
             let mut prev = None;
-            while let Some(parent) = self.nodes.items[node].parent {
+            while let Some(parent) = self.base.nodes.items[node].parent {
                 let child = node;
                 prev = Some(child);
                 node = parent;
@@ -2430,13 +2183,13 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
             };
 
             /* return trackdir from the best origin node (one of start nodes) */
-            next_trackdir = self.nodes.items[prev].key.0.td;
+            next_trackdir = self.base.nodes.items[prev].key.0.td;
 
             if reserve_track && *path_found {
                 if let Some(dest) = dest {
                     *dest = self.get_last_tile(&best_node);
                 }
-                let origin_node = self.nodes.items[node];
+                let origin_node = self.base.nodes.items[node];
                 self.try_reserve_path(target, self.get_last_tile(&origin_node));
             }
         }
@@ -2487,12 +2240,13 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
     ) -> bool {
         /* create pathfinder instance
          * set origin and destination nodes */
-        self.set_origin(t1, td1, t2, td2, reverse_penalty);
+        set_origin_two_way(self, t1, td1, t2, td2, reverse_penalty);
         self.set_treat_first_red_two_way_signal_as_eol(false);
         CYapfDestinationTileOrStationRailT::set_destination(self, false);
 
         /* find the best path */
         let found = self.find_path();
+        self.witness_search(found);
         witness::hit(witness::RAIL_REVERSE);
         if !found {
             return false;
@@ -2503,12 +2257,12 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
         let Some(mut node) = self.get_best_node() else {
             return false;
         };
-        while let Some(parent) = self.nodes.items[node].parent {
+        while let Some(parent) = self.base.nodes.items[node].parent {
             node = parent;
         }
 
         /* check if it was reversed origin */
-        self.nodes.items[node].cost != 0
+        self.base.nodes.items[node].cost != 0
     }
 }
 
@@ -2578,13 +2332,14 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnyDepotRailT>> CYapfRailT<'a,
     ) -> FindDepotData {
         let TwoWayOrigin { t1, td1, t2, td2 } = origin;
         /* set origin and destination nodes */
-        self.set_origin(t1, td1, t2, td2, reverse_penalty);
+        set_origin_two_way(self, t1, td1, t2, td2, reverse_penalty);
         self.set_treat_first_red_two_way_signal_as_eol(true);
         CYapfDestinationAnyDepotRailT::set_destination(self, false);
         self.set_max_cost(max_penalty);
 
         /* find the best path */
         let found = self.find_path();
+        self.witness_search(found);
         witness::hit(witness::RAIL_DEPOT);
         if !found {
             return FindDepotData::default();
@@ -2597,17 +2352,17 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnyDepotRailT>> CYapfRailT<'a,
 
         /* walk through the path back to the origin */
         let mut node = n;
-        while let Some(parent) = self.nodes.items[node].parent {
+        while let Some(parent) = self.base.nodes.items[node].parent {
             node = parent;
         }
 
         /* if the origin node is our front vehicle tile/Trackdir then we didn't reverse
          * but we can also look at the cost (== 0 -> not reversed, == reverse_penalty -> reversed) */
-        let best = self.nodes.items[n];
+        let best = self.base.nodes.items[n];
         FindDepotData::new(
             self.get_last_tile(&best),
             best.cost.cast_unsigned(),
-            self.nodes.items[node].cost != 0,
+            self.base.nodes.items[node].cost != 0,
         )
     }
 }
@@ -2655,7 +2410,8 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         dont_reserve: bool,
     ) -> bool {
         /* Set origin and destination. */
-        self.set_origin(
+        set_origin_two_way(
+            self,
             t1,
             td,
             TileIndex::INVALID_TILE,
@@ -2666,6 +2422,7 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         CYapfDestinationAnySafeTileRailT::set_destination(self, override_railtype);
 
         let found = self.find_path();
+        self.witness_search(found);
         witness::hit(witness::RAIL_SAFE);
         if !found {
             return false;
@@ -2675,7 +2432,7 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         let Some(mut node) = self.get_best_node() else {
             return false;
         };
-        let best = self.nodes.items[node];
+        let best = self.base.nodes.items[node];
         self.set_reservation_target(
             node,
             self.get_last_tile(&best),
@@ -2683,14 +2440,14 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         );
 
         /* Walk through the path back to the origin. */
-        while let Some(parent) = self.nodes.items[node].parent {
+        while let Some(parent) = self.base.nodes.items[node].parent {
             let prev = node;
             node = parent;
 
             self.find_safe_position_on_node(prev);
         }
 
-        let origin = self.nodes.items[node];
+        let origin = self.base.nodes.items[node];
         dont_reserve || self.try_reserve_path(None, self.get_last_tile(&origin))
     }
 }
@@ -2973,14 +2730,17 @@ pub(crate) fn native_test_search(
         NativeTestSearch {
             found,
             td,
-            num_steps: pf.num_steps,
-            open: pf.nodes.open_count(),
-            closed: pf.nodes.closed_count(),
-            cache_hits: pf.stats_cache_hits,
-            cost_calcs: pf.stats_cost_calcs,
-            cost: pf.best_dest_node.map_or(-1, |n| pf.nodes.items[n].cost),
-            distance: pf.best_dest_node.map_or(-1, |n| {
-                let n = &pf.nodes.items[n];
+            num_steps: pf.base.num_steps,
+            open: pf.base.nodes.open_count(),
+            closed: pf.base.nodes.closed_count(),
+            cache_hits: pf.base.stats_cache_hits,
+            cost_calcs: pf.base.stats_cost_calcs,
+            cost: pf
+                .base
+                .best_dest_node
+                .map_or(-1, |n| pf.base.nodes.items[n].cost),
+            distance: pf.base.best_dest_node.map_or(-1, |n| {
+                let n = &pf.base.nodes.items[n];
                 n.estimate.wrapping_sub(n.cost)
             }),
         }
@@ -3016,6 +2776,8 @@ mod tests {
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
     use crate::transport_type::TransportType;
+    use crate::yapf_base::Yapf;
+    use crate::yapf_node::TrackNode;
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::ptr;
@@ -3228,7 +2990,7 @@ mod tests {
     /// A node on `tile` and `td` over its own local segment ending there.
     fn node<T: Types>(pf: &mut CYapfRailT<'_, T>, tile: TileIndex, td: Trackdir) -> CYapfRailNode {
         let mut n = CYapfRailNode::set(None, tile, td, false);
-        let mut segment = CYapfRailSegment::new();
+        let mut segment = CYapfRailSegment::new(CYapfRailSegmentKey::new(n.key));
         segment.last_tile = tile;
         segment.last_td = td;
         n.segment = CachedDataRef {
@@ -3246,7 +3008,7 @@ mod tests {
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
         let v = &VALUES;
 
-        assert_eq!(pf.max_search_nodes, 777);
+        assert_eq!(pf.base.max_search_nodes, 777);
         // `p0 + i * (p1 + i * p2)` for each of the four look-ahead signals.
         assert_eq!(pf.sig_look_ahead_costs, [41, 131, 315, 593]);
 
@@ -3424,7 +3186,7 @@ mod tests {
             Trackdir::TRACKDIR_X_NE,
         );
         parent.estimate = 10_000;
-        pf.nodes.items.push(parent);
+        pf.base.nodes.items.push(parent);
         let mut child = node(
             &mut pf,
             TileIndex::from_base(9 + 10 * 64),
@@ -3438,7 +3200,7 @@ mod tests {
         assert_eq!(crate::services_assert::failure_count(), 1);
 
         // An estimate at or above the parent's passes.
-        pf.nodes.items[0].estimate = child.estimate;
+        pf.base.nodes.items[0].estimate = child.estimate;
         assert!(<CYapfRail as Types>::PfDestination::pf_calc_estimate(
             &pf, &mut child
         ));
@@ -3596,11 +3358,11 @@ mod tests {
             TileIndex::from_base(11 + 10 * 64),
             Trackdir::TRACKDIR_X_NE,
         );
-        pf.nodes.items.push(origin);
+        pf.base.nodes.items.push(origin);
         let mut closed = node(&mut pf, destination, Trackdir::TRACKDIR_X_NE);
         closed.estimate = 1000;
-        pf.nodes.items.push(closed);
-        pf.insert_closed_node(1);
+        pf.base.nodes.items.push(closed);
+        pf.base.nodes.insert_closed_node(1);
         // A global segment for the destination's key, already costed at 0 and
         // ending at a choice: the new node's cost and estimate are 0.
         let mut found = false;
@@ -3621,9 +3383,8 @@ mod tests {
                 .end_segment_reason
                 .set(EndSegmentReason::ChoiceFollows);
         }
-        let n = pf.nodes.create_new_node();
-        let parent = pf.nodes.items[0];
-        pf.nodes.items[n] = CYapfRailNode::set(
+        let parent = pf.base.nodes.items[0];
+        let n = CYapfRailNode::set(
             Some((0, &parent)),
             destination,
             Trackdir::TRACKDIR_X_NE,
