@@ -1,6 +1,7 @@
 # Exports whose only C++ user is a native fixture that #736's classification keeps
 # (https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6804817013).
 # Each leaves with its fixture: export | fixture | issue that retires the fixture.
+openttd_rust_badge_get_or_create | tools/simulation/grf-file-fixture.hpp | #736
 openttd_rust_cargo_build_inverse | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_finalise | tools/simulation/cargo-registry-console.inc | #634
 openttd_rust_cargo_list_action_count | tools/simulation/orders-console.cpp | #906
@@ -17,6 +18,7 @@ openttd_rust_generic_reset | tools/simulation/landscape-console.hpp | #565
 openttd_rust_grf_change_info_activation | src/tests/industry.cpp | #736
 openttd_rust_grf_change_info_activation | tools/simulation/change-info-fixture.hpp | #736
 openttd_rust_grf_change_info_reserve | tools/simulation/change-info-fixture.hpp | #736
+openttd_rust_industry_file_badge_abi | tools/simulation/industry-definitions-console.hpp | #736
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #906
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #736

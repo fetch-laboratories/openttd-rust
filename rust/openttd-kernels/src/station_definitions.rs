@@ -715,7 +715,11 @@ pub(crate) unsafe fn road_stop_change_info(
 /// # Safety
 /// `file` is a loaded file; serialized by the game-state mutex.
 #[expect(unsafe_code, reason = "pushes onto the file's specs in place")]
-unsafe fn add_badge_to_specs(file: *const GRFFile, road_stops: bool, badge: BadgeID) -> bool {
+pub(crate) unsafe fn add_badge_to_specs(
+    file: *const GRFFile,
+    road_stops: bool,
+    badge: BadgeID,
+) -> bool {
     let mut any = false;
     // SAFETY: The caller's contract; each spec is the file's live box, which no other reference
     // reaches, borrowed for one push.
@@ -737,28 +741,4 @@ unsafe fn add_badge_to_specs(file: *const GRFFile, road_stops: bool, badge: Badg
         }
     }
     any
-}
-
-/// `AddBadgeToSpecs(file.stations, GSF_STATIONS, badge)` of `FinaliseBadges`, which sets
-/// `GSF_STATIONS` on the badge where this answers 1.
-///
-/// # Safety
-/// `file` is a loaded file; serialized by the game-state mutex.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_file_badge(file: *const GRFFile, badge: u32) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(unsafe { add_badge_to_specs(file, false, BadgeID::from_base(badge)) })
-}
-
-/// `AddBadgeToSpecs(file.roadstops, GSF_ROADSTOPS, badge)` of `FinaliseBadges`, which sets
-/// `GSF_ROADSTOPS` on the badge where this answers 1.
-///
-/// # Safety
-/// `file` is a loaded file; serialized by the game-state mutex.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_stop_file_badge(file: *const GRFFile, badge: u32) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(unsafe { add_badge_to_specs(file, true, BadgeID::from_base(badge)) })
 }

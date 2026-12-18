@@ -196,9 +196,9 @@ static void GrfBindings(const char *phase)
 		const RoadTypeInfo *road = GetRoadTypeInfo(feature == 18 ? file->roadtype_map[0] : file->tramtype_map[0]);
 		leaf(feature, road->grffile[0], road->group[0]);
 	}
-	const auto &badge = GetBadge(FixtureBadgeMap(*file, 0).value())->grf_prop;
-	Require(badge.grfid == file->grfid && BindingResult(badge.GetSpriteGroup(GSF_TRAINS)) == 146 && BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)) == 145, "binding-badge");
-	fmt::print(stderr, "LOADING binding {} badge {} {}\n", phase, BindingResult(badge.GetSpriteGroup(GSF_TRAINS)), BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)));
+	const Badge &badge = *GetBadge(FixtureBadgeMap(*file, 0).value());
+	Require(badge.grf_prop.grfid == file->grfid && BindingResult(FixtureBadgeSpriteGroup(badge, GSF_TRAINS)) == 146 && BindingResult(FixtureBadgeSpriteGroup(badge, GSF_DEFAULT)) == 145, "binding-badge");
+	fmt::print(stderr, "LOADING binding {} badge {} {}\n", phase, BindingResult(FixtureBadgeSpriteGroup(badge, GSF_TRAINS)), BindingResult(FixtureBadgeSpriteGroup(badge, GSF_DEFAULT)));
 	auto generic = GetAiPurchaseCallbackResult(GSF_ROADVEHICLES, passengers, 0, IT_AI_UNKNOWN, IT_AI_TOWN, 1, AICE_ROAD_CHECK_ENGINE, 1, 1);
 	Require(generic.first != nullptr && generic.first->grfid == ID("BH52") && generic.second == 152, "binding-generic-order");
 	fmt::print(stderr, "LOADING binding {} generic {:08X} {}\n", phase, generic.first->grfid, generic.second);
@@ -340,6 +340,22 @@ static void GrfSpriteActions(const char *phase)
 		const auto *result = dynamic_cast<const ResultSpriteGroup *>(_water_feature[feature].group);
 		Require(result != nullptr && _water_feature[feature].grffile == GetFileByGRFID(ID("SP52")), "sprite-set-binding");
 		fmt::print(stderr, "LOADING sprite-set {} {} {} {}\n", phase, feature, result->sprite, result->num_sprites);
+	}
+	/* GetBadgeSprite over BZ52's badges, for an engine feature, another feature and the default,
+	 * with no introduction date and with one on either side of the variational Action 2's. */
+	if (GetGRFConfig(ID("BZ52")) != nullptr) {
+		static constexpr int32_t BADGE_DATE = 700000;
+		using Date = std::optional<TimerGameCalendar::Date>;
+		for (const char *label : {"sprite/a", "sprite/b", "sprite/c", "sprite/d"}) {
+			const Badge *badge = FixtureGetBadgeByLabel(label);
+			Require(badge != nullptr, "badge-sprite-badge");
+			for (GrfSpecFeature feature : {GSF_TRAINS, GSF_ROADVEHICLES, GSF_DEFAULT}) {
+				for (Date date : {Date{}, Date{TimerGameCalendar::Date{BADGE_DATE - 1}}, Date{TimerGameCalendar::Date{BADGE_DATE}}}) {
+					PalSpriteID ps = GetBadgeSprite(*badge, feature, date, 0x1234);
+					fmt::print(stderr, "LOADING badge-sprite {} {} {} {} {} {}\n", phase, label, to_underlying(feature), date.has_value() ? date->base() : -1, ps.sprite, ps.pal);
+				}
+			}
+		}
 	}
 	fmt::print(stderr, "LOADING sound {} count {}\n", phase, GetNumSounds());
 	for (const char *id : {"SA52", "SB52"}) {
@@ -512,8 +528,47 @@ static void Action0Records(const char *phase)
 		fmt::print(stderr, "LOADING act0 {} object {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", phase, local, ObjectClass::Get(spec->class_index)->global_id, ObjectClass::Get(spec->class_index)->name, spec->name, spec->climate.base(), spec->size, spec->build_cost_multiplier, spec->clear_cost_multiplier, spec->introduction_date, spec->end_of_life_date, spec->flags.base(), spec->animation.frames, to_underlying(spec->animation.status), spec->animation.speed, spec->animation.triggers.base(), spec->callback_mask.base(), spec->height, spec->views, spec->generate_amount, BadgeIDs(spec->badges), FixtureHas2CC());
 	}
 	for (const char *label : {"t/a", "t/b", "t/c", "t/d", "t/e"}) {
-		const Badge *badge = GetBadgeByLabel(label);
+		const Badge *badge = FixtureGetBadgeByLabel(label);
 		fmt::print(stderr, "LOADING act0 {} badge {} {} {} {}\n", phase, label, badge == nullptr ? -1 : static_cast<int>(badge->index.base()), badge == nullptr ? 0 : badge->flags.base(), badge == nullptr ? 0 : badge->features.base());
+	}
+	/* Every badge in GetBadges() order, after FinaliseBadges: label, index, class index, flags,
+	 * features, whether it has a name, and its sprite information's GRF ID and local ID; then
+	 * the class badges in class order. */
+	for (const Badge &badge : GetBadges()) {
+		fmt::print(stderr, "LOADING badge-table {} {} {} {} {} {} {} {:08X} {}\n", phase, FixtureBadgeLabel(badge), badge.index.base(), badge.class_index.base(), badge.flags.base(), badge.features.base(), badge.name != STR_NULL, badge.grf_prop.grfid, badge.grf_prop.local_id);
+	}
+	std::string classes;
+	for (BadgeID index : GetClassBadges()) classes += fmt::format(" {}", index.base());
+	fmt::print(stderr, "LOADING badge-classes {}{}\n", phase, classes);
+	/* FinaliseBadges over the bindings files: the badges of each C++ spec of BD52, which has
+	 * a file badge, and its train engine 0, and of BN52, which has none; then BD52's file
+	 * badge. */
+	if (GetGRFConfig(ID("BD52")) != nullptr) {
+		for (const char *id : {"BD52", "BN52"}) {
+			const GRFFile *file = GetFileByGRFID(ID(id));
+			Require(file != nullptr, "badge-spec-file");
+			auto print = [&](const char *kind, const auto &specs) {
+				for (size_t i = 0; i < std::size(specs); i++) {
+					if (specs[i] != nullptr) fmt::print(stderr, "LOADING badge-spec {} {} {} {} {}\n", phase, id, kind, i, BadgeIDs(specs[i]->badges));
+				}
+			};
+			print("station", file->stations);
+			print("roadstop", file->roadstops);
+			/* The file's object, airport and airport tile specs are published, and their vectors emptied, after loading. */
+			for (ObjectType type = 0; type < NUM_OBJECTS; type++) {
+				const ObjectSpec *spec = ObjectSpec::Get(type);
+				if (spec->grf_prop.grfid == file->grfid && spec->grf_prop.local_id == 0 && spec->grf_prop.HasGrfFile()) fmt::print(stderr, "LOADING badge-spec {} {} object 0 {}\n", phase, id, BadgeIDs(spec->badges));
+			}
+			if (std::string_view{id} == "BD52") {
+				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid)))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(AirportTileSpec::Get(_airporttile_mngr.GetID(0, file->grfid))->badges));
+				const Engine *engine = Engine::Get(GetNewEngineID(file, VEH_TRAIN, 0));
+				fmt::print(stderr, "LOADING badge-spec {} {} engine 0 {}\n", phase, id, BadgeIDs(EngineBindings(engine).badges));
+			}
+		}
+		const Badge *file_badge = FixtureGetBadgeByLabel("newgrf/42443532");
+		Require(file_badge != nullptr, "badge-file");
+		fmt::print(stderr, "LOADING badge-file {} {} {}\n", phase, file_badge->index.base(), file_badge->features.base());
 	}
 	/* A file that defines no object leaves its multiplier of an object price to every file. */
 	fmt::print(stderr, "LOADING act0 {} price {}\n", phase, static_cast<int64_t>(_price[static_cast<Price>(PR_END - 1)]));
@@ -693,9 +748,9 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	if (strings) Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack");
 	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
-	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
+	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-no-file-badge", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
 	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
-	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
+	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound", "badge-sprites"});
 	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
 	files.insert(files.end(), PRICE_FILES.begin(), PRICE_FILES.end());
 	if (std::filesystem::exists(std::filesystem::path(args[2]) / "compat-same.grf")) files.insert(files.end(), {"compat-same", "compat-new", "compat-minv", "compat-gone"});

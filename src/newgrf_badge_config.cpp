@@ -83,11 +83,11 @@ void AddBadgeClassesToConfiguration()
 			if (badge.name == STR_NULL) continue;
 			if (!badge.features.Test(feature)) continue;
 
-			auto found = std::ranges::find(config, badge.label, &BadgeClassConfigItem::label);
+			auto found = std::ranges::find(config, RustBytesView(badge.label), &BadgeClassConfigItem::label);
 			if (found != std::end(config)) continue;
 
 			/* Not found, insert it. */
-			config.emplace_back(badge.label, 0, true, false);
+			config.emplace_back(std::string{RustBytesView(badge.label)}, 0, true, false);
 		}
 	}
 }
@@ -106,7 +106,7 @@ void ResetBadgeClassConfiguration(GrfSpecFeature feature)
 	for (const BadgeID &index : GetClassBadges()) {
 		const Badge &badge = *GetBadge(index);
 		if (badge.name == STR_NULL) continue;
-		config.emplace_back(badge.label, 0, true, false);
+		config.emplace_back(std::string{RustBytesView(badge.label)}, 0, true, false);
 	}
 }
 

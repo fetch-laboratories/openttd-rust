@@ -108,7 +108,7 @@ impl GRFBug {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFBugs(u8);
-base_bitset_type::impl_enum_bitset!(GRFBugs, GRFBug, u8; EMPTY);
+base_bitset_type::impl_enum_bitset!(GRFBugs, GRFBug, u8; EMPTY, set, test);
 
 /// `GRFListCompatibility`: status of post-gameload GRF compatibility check.
 #[repr(transparent)]

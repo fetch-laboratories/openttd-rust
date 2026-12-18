@@ -801,7 +801,7 @@ pub fn finalise(s: &Services) {
 /// `AddBadgeToSpecs(file.housespec, GSF_HOUSES, badge)`: add `badge` to each house spec the
 /// file defines; whether there is any, for which the original sets `GSF_HOUSES` on the badge.
 #[expect(unsafe_code, reason = "pushes onto the file's house specs in place")]
-fn add_badge_to_house_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
+pub(crate) fn add_badge_to_house_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
     let mut any = false;
     for id in 0..file.housespec_size() {
         let spec = file.housespec_get(id);
@@ -813,21 +813,4 @@ fn add_badge_to_house_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
         any = true;
     }
     any
-}
-
-/// [`add_badge_to_house_specs`] for `FinaliseBadges`, which sets `GSF_HOUSES` on the badge
-/// where this answers 1.
-///
-/// # Safety
-/// `file` is a loaded file; serialized by the game-state mutex.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_file_badge(
-    s: &Services,
-    file: *const crate::newgrf::GRFFile,
-    badge: u32,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    let file = unsafe { GRFFileRef::of(s.shared(), file) };
-    u8::from(add_badge_to_house_specs(file, BadgeID::from_base(badge)))
 }

@@ -673,7 +673,11 @@ pub(crate) unsafe fn house_get_variable(
             )
         }
         // Terrain type.
-        0x43 => (shared.terrain_type)(tile.base()),
+        0x43 => crate::newgrf_commons::get_terrain_type(
+            world(),
+            tile,
+            crate::newgrf_commons::TileContext::TCX_NORMAL,
+        ),
         // Number of this type of building on the map.
         0x44 => unsafe {
             get_num_houses(
@@ -729,8 +733,9 @@ pub(crate) unsafe fn house_get_variable(
             }
         }
         // Land info for nearby tiles.
-        0x62 => (shared.nearby_tile_information)(
-            get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS).base(),
+        0x62 => crate::newgrf_commons::get_nearby_tile_information(
+            world(),
+            get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS),
             // SAFETY: A resolver's file is live while it resolves.
             unsafe { s.resolver_grffile_of(ro) }.grf_version() >= 8,
         ),

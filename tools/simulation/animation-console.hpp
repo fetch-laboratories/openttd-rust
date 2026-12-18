@@ -82,11 +82,18 @@ extern "C" void __wrap__Z19MarkTileDirtyByTileN10StrongType7TypedefIj12TileIndex
 	AnimationTrace("dirty");
 	__real__Z19MarkTileDirtyByTileN10StrongType7TypedefIj12TileIndexTagJNS_7CompareENS_7IntegerENS_10CompatibleIiEENS4_IlEEEEEii(t, b, h);
 }
-extern "C" void __real__Z26ErrorUnknownCallbackResultjtt(uint32_t, uint16_t, uint16_t);
-extern "C" void __wrap__Z26ErrorUnknownCallbackResultjtt(uint32_t g, uint16_t c, uint16_t r)
+/* ErrorUnknownCallbackResult prints two grf lines at level 0, the file's name and then the
+ * callback with its result, through DebugPrint in both roles: the original's Debug and the Rust
+ * port's debug table. Each report prints as one diagnostic with both lines. */
+static std::string animation_last_grf_message;
+extern "C" void __real__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(std::string_view, int, std::string &&);
+extern "C" void __wrap__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(std::string_view category, int level, std::string &&message)
 {
-	fmt::print(stderr, "OBJECT animation-diagnostic {} {} {} {}\n", animation_version, g, c, r);
-	__real__Z26ErrorUnknownCallbackResultjtt(g, c, r);
+	if (category == "grf" && level == 0) {
+		if (message.find("returned unknown/invalid result") != std::string::npos) fmt::print(stderr, "OBJECT animation-diagnostic {} {} | {}\n", animation_version, animation_last_grf_message, message);
+		animation_last_grf_message = message;
+	}
+	__real__Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE(category, level, std::move(message));
 }
 /** ANIT-only input stream; malformed cases terminate before the game can resume. */
 struct AnimationInput : LoadFilter {

@@ -60,8 +60,5 @@ struct OpenTTDCargoRegistryServices {
 	void (*set_sorted_standard_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_sorted_standard_cargo_specs);
 	void (*set_town_production_cargoes)(uint8_t, const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town_production_cargoes);
 	void (*sort)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort);
-
-	uint8_t (*num_sprites)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(num_sprites);
-	uint32_t (*sprite)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(sprite);
 };
 #endif /* RUST_CARGO_REGISTRY_TABLE_H */

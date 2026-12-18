@@ -671,9 +671,9 @@ static void InspectHouseDefinitions()
 		else HouseDefinitionNeed(spec->accepts_cargo[0] == GetCargoTypeByLabel(CT_MAIL) && spec->cargo_acceptance[0] == 8 && spec->accepts_cargo_label[0] == CT_PASSENGERS, name);
 	}
 	const auto *badge_spec = DefinitionSpec(0, 0x37373444U);
-	const auto *partial = GetBadgeByLabel("house/partial"), *keep = GetBadgeByLabel("house/keep");
+	const auto *partial = FixtureGetBadgeByLabel("house/partial"), *keep = FixtureGetBadgeByLabel("house/keep");
 	HouseDefinitionNeed(GetGRFConfig(0x37373444U)->status == GCS_DISABLED && badge_spec->badges.size() == 1 && badge_spec->badges[0] == keep->index && partial->features.Test(GSF_HOUSES), "partial-badge-seen");
-	const auto *file_badge = GetBadgeByLabel("newgrf/48343737");
+	const auto *file_badge = FixtureGetBadgeByLabel("newgrf/48343737");
 	HouseDefinitionNeed(file_badge != nullptr && file_badge->features.Test(GSF_HOUSES) && north->badges.size() == 1 && north->badges[0] == file_badge->index && properties->badges.size() == 1 && properties->badges[0] == file_badge->index, "file-badge");
 	const auto *oversized = GetGRFConfig(0x3737344cU);
 	HouseDefinitionNeed(oversized->status == GCS_DISABLED && oversized->errors.front().message == STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG && oversized->errors.front().param_value[1] == 0x23 && DefinitionSpec(0, 0x3737344cU)->population == 53, "list-limit");

@@ -23,7 +23,6 @@
 #include "fontcache.h"
 #include "currency.h"
 #include "landscape.h"
-#include "newgrf_badge.h"
 #include "newgrf_badge_config.h"
 #include "newgrf_cargo.h"
 #include "newgrf_sound.h"
@@ -138,40 +137,6 @@ void ResetPersistentNewGRFData()
 	_industile_mngr.ResetMapping();
 	_airport_mngr.ResetMapping();
 	_airporttile_mngr.ResetMapping();
-}
-
-
-template <typename T>
-void AddBadgeToSpecs(T &specs, GrfSpecFeature feature, Badge &badge)
-{
-	for (auto &spec : specs) {
-		if (spec == nullptr) continue;
-		spec->badges.push_back(badge.index);
-		badge.features.Set(feature);
-	}
-}
-
-/** Finish up applying badges to things */
-static void FinaliseBadges()
-{
-	for (const auto &file : GetAllGRFFiles()) {
-		Badge *badge = GetBadgeByLabel(fmt::format("newgrf/{:08x}", std::byteswap(file.grfid)));
-		if (badge == nullptr) continue;
-
-		badge->features.Set(GrfSpecFeatures{openttd_rust_engine_file_badge(&GetRustEngineLoadingServices(), &file, badge->index.base())});
-
-		if (openttd_rust_station_file_badge(&file, badge->index.base()) != 0) badge->features.Set(GSF_STATIONS);
-		if (openttd_rust_house_file_badge(&GetHouseDefinitionServices(), &file, badge->index.base()) != 0) badge->features.Set(GSF_HOUSES);
-		if (openttd_rust_industry_file_badge(&file, false, badge->index)) badge->features.Set(GSF_INDUSTRIES);
-		if (openttd_rust_industry_file_badge(&file, true, badge->index)) badge->features.Set(GSF_INDUSTRYTILES);
-		AddBadgeToSpecs(file.objectspec, GSF_OBJECTS, *badge);
-		AddBadgeToSpecs(file.airportspec, GSF_AIRPORTS, *badge);
-		AddBadgeToSpecs(file.airtspec, GSF_AIRPORTTILES, *badge);
-		if (openttd_rust_road_stop_file_badge(&file, badge->index.base()) != 0) badge->features.Set(GSF_ROADSTOPS);
-	}
-
-	ApplyBadgeFeaturesToClassBadges();
-	AddBadgeClassesToConfiguration();
 }
 
 

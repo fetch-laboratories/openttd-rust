@@ -465,7 +465,7 @@ pub(crate) fn read_badge_list(
         }
 
         badges.push(index);
-        crate::newgrf_badge::mark_badge_seen(file.shared(), index, feature);
+        crate::newgrf_badge::mark_badge_seen(index, feature);
     }
 
     Ok(badges)
@@ -606,8 +606,6 @@ mod tests {
     use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
     use crate::newgrf_badge_type::BadgeID;
     use crate::newgrf_bytereader::ByteReader;
-    use crate::services::Services as Shared;
-    use std::cell::RefCell;
 
     /// One badge list: its bytes; the list read, or none where the read fails, and the bytes
     /// it leaves; the badges marked; whether the skip succeeds, and the bytes it leaves.
@@ -620,25 +618,16 @@ mod tests {
         usize,
     );
 
-    thread_local! {
-        /// The badges `MarkBadgeSeen` marked, with their features.
-        static SEEN: RefCell<Vec<(u32, u8)>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn mark_badge_seen(index: u32, feature: u8) {
-        SEEN.with(|seen| seen.borrow_mut().push((index, feature)));
-    }
-
     /// `ReadBadgeList` and `SkipBadgeList` over the five lists of the retired native reader
     /// test: an empty sprite, no badges, a duplicate, a truncated second entry and an
     /// out-of-range index. A read that fails part way leaves the badges it read marked, and
-    /// each case leaves the bytes the original leaves.
+    /// each case leaves the bytes the original leaves. `MarkBadgeSeen` marks the badges of the
+    /// test's 43, of which the file maps only badge 42.
     #[test]
     #[expect(unsafe_code, reason = "readers over local arrays and the test's file")]
     fn badge_lists_read_and_skip_as_the_original() {
-        let shared: &'static Shared = Box::leak(Box::new(Shared {
-            mark_badge_seen,
-            ..crate::test_tables::SHARED
-        }));
+        let _badges = crate::newgrf_badge::testing::lock();
+        let shared = &crate::test_tables::SHARED;
         // The file's badge list holds one badge, 42.
         let mut record = GRFFile::new();
         record.badge_list = crate::industrytype::NativeVec::from_vec(vec![BadgeID::from_base(42)]);
@@ -669,7 +658,7 @@ mod tests {
         ];
         crate::debug::tests::take();
         for (data, list, left, seen, skips, skip_left) in cases {
-            SEEN.with(|seen| seen.borrow_mut().clear());
+            crate::newgrf_badge::testing::fill(43);
             // SAFETY: `data` outlives the reader and is not written.
             let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
             let read = read_badge_list(file, &mut reader, feature).ok();
@@ -677,7 +666,18 @@ mod tests {
                 read.map(|ids| ids.into_iter().map(BadgeID::base).collect());
             assert_eq!(read.as_deref(), list, "{data:?}");
             assert_eq!(reader.remaining(), left, "{data:?}");
-            assert_eq!(SEEN.with(|seen| seen.borrow().clone()), seen, "{data:?}");
+            let seen: Vec<(u32, crate::newgrf::GrfSpecFeatures)> = seen
+                .iter()
+                .map(|&(index, feature)| {
+                    (
+                        index,
+                        crate::newgrf::GrfSpecFeatures::from_elements(&[
+                            GrfSpecFeature::from_underlying(feature),
+                        ]),
+                    )
+                })
+                .collect();
+            assert_eq!(crate::newgrf_badge::testing::seen(), seen, "{data:?}");
             // SAFETY: As above.
             let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
             assert_eq!(skip_badge_list(&mut reader).is_ok(), skips, "{data:?}");

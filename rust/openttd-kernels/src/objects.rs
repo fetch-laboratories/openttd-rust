@@ -701,7 +701,7 @@ pub(crate) fn build_object(
         );
         if res != CALLBACK_FAILED {
             if res >= 0x100 {
-                (c.shared.error_unknown_callback_result)(
+                crate::newgrf_commons::error_unknown_callback_result(
                     (c.shared.specs().object().grfid)(spec),
                     CallbackID::CBID_OBJECT_COLOUR,
                     res,
@@ -2215,6 +2215,10 @@ pub(crate) fn change_tile_owner_object(
 }
 
 /// `TerraformTile_Object`, into `out`.
+#[expect(
+    unsafe_code,
+    reason = "the spec's live file, which ConvertBooleanCallback dereferences"
+)]
 fn terraform_tile_object(
     c: Ctx<'_>,
     out: Cost<'_>,
@@ -2261,9 +2265,16 @@ fn terraform_tile_object(
                     RegisterSpan::EMPTY,
                 );
                 if res == CALLBACK_FAILED
-                    || !(c.shared.grf_boolean_callback)(
-                        (c.shared.specs().object().grffile)(spec).cast(),
-                        CallbackID::CBID_OBJECT_AUTOSLOPE.to_underlying(),
+                    || !crate::newgrf_commons::convert_boolean_callback(
+                        // SAFETY: The spec's file is live, and the original dereferences it
+                        // untested.
+                        unsafe {
+                            crate::newgrf::GRFFileRef::of(
+                                c.shared,
+                                (c.shared.specs().object().grffile)(spec).cast(),
+                            )
+                        },
+                        CallbackID::CBID_OBJECT_AUTOSLOPE,
                         res,
                     )
                 {
@@ -2630,7 +2641,8 @@ fn get_nearby_object_tile_information(
     let is_same_object =
         map.is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
 
-    (c.shared.nearby_tile_information)(tile.base(), grf_version8) | u32::from(is_same_object) << 8
+    crate::newgrf_commons::get_nearby_tile_information(map, tile, grf_version8)
+        | u32::from(is_same_object) << 8
 }
 
 /// `GetClosestObject`: get the closest object of a given type. `tile` is the tile to start
@@ -2766,7 +2778,7 @@ pub(crate) unsafe fn get_variable(
             0x48 => return u32::from(scope.view),
 
             0x7A => {
-                return badges().get_badge_variable_result(c.shared, grffile(), parameter);
+                return badges().get_badge_variable_result(grffile(), parameter);
             }
 
             // Disallow the rest:
@@ -2797,7 +2809,11 @@ pub(crate) unsafe fn get_variable(
         // Tile information.
         0x41 => {
             u32::from(map.tile_slope(scope.tile).to_underlying()) << 8
-                | (c.shared.terrain_type)(scope.tile.base())
+                | crate::newgrf_commons::get_terrain_type(
+                    &map,
+                    scope.tile,
+                    crate::newgrf_commons::TileContext::TCX_NORMAL,
+                )
         }
 
         // Construction date
@@ -2906,7 +2922,7 @@ pub(crate) unsafe fn get_variable(
             scope.obj,
         ),
 
-        0x7A => badges().get_badge_variable_result(c.shared, grffile(), parameter),
+        0x7A => badges().get_badge_variable_result(grffile(), parameter),
 
         _ => unhandled(),
     }

@@ -164,11 +164,6 @@ pub struct Services {
     set_town_production_cargoes: extern "C" fn(u8, *mut *const CargoSpec, usize),
     /// `std::sort(..., &CargoSpecClassSorter)`, whose names are compared by `GetString`.
     sort: extern "C" fn(*mut *const CargoSpec, usize),
-
-    /// `ResultSpriteGroup::num_sprites`.
-    num_sprites: extern "C" fn(*const SpriteGroup) -> u8,
-    /// `ResultSpriteGroup::sprite`.
-    sprite: extern "C" fn(*const SpriteGroup) -> u32,
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -224,9 +219,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_sorted_standard_cargo_specs: crate::test_tables::unreachable2,
     set_town_production_cargoes: crate::test_tables::unreachable3,
     sort: crate::test_tables::unreachable2,
-
-    num_sprites: crate::test_tables::unreachable1,
-    sprite: crate::test_tables::unreachable1,
 };
 
 /// The globals of `cargotype.cpp` that C++ reads in place, under their names. They are reached
@@ -836,15 +828,14 @@ pub(crate) fn get_debug_id(cargospec: *const CargoSpec) -> u32 {
 pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef<'_>) -> SpriteID {
     let mut object = CargoResolverObject::new(cs, CallbackID::CBID_NO_CALLBACK, 0, 0);
     let ro = object.bind();
+    let s = cs.services().shared().sprite_groups();
     // SAFETY: The record is this frame's, and the spec's file and groups are live.
-    let group = unsafe {
-        ResolverObject::resolve_result_sprite_group(cs.services().shared().sprite_groups(), ro)
-    };
-    if group.is_null() || (cs.services().num_sprites)(group) == 0 {
+    let group = unsafe { ResolverObject::resolve_result_sprite_group(s, ro) };
+    if group.is_null() || crate::newgrf_spritegroup::result_num_sprites(s, group) == 0 {
         return 0;
     }
 
-    (cs.services().sprite)(group)
+    crate::newgrf_spritegroup::result_sprite(s, group)
 }
 
 #[allow(unsafe_code, reason = "export")]
@@ -954,9 +945,6 @@ crate::abi::layouts! {
         set_sorted_standard_cargo_specs,
         set_town_production_cargoes,
         sort,
-
-        num_sprites,
-        sprite,
     };
 }
 

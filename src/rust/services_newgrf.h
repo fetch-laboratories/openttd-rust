@@ -70,8 +70,6 @@ inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->gr
 
 inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 
-inline uint32_t RustNearbyTileInformation(uint32_t tile, bool version8) noexcept { return GetNearbyTileInformation(TileIndex(tile), version8); }
-inline uint32_t RustTerrainType(uint32_t tile) noexcept { return GetTerrainType(TileIndex(tile)); }
 template <typename Spec>
 inline OpenTTDBadgeSpan RustSpecBadgeView(const Spec *spec) noexcept { return {spec->badges.data(), spec->badges.size()}; }
 
@@ -89,23 +87,6 @@ template <typename Spec> inline uint16_t RustSpecLocalID(const Spec *spec) noexc
 template <typename Spec> inline const SpriteGroup *RustSpecSpriteGroup(const Spec *spec, bool live) noexcept { return spec->grf_prop.GetSpriteGroup(live); }
 
 
-/* Borrowed GRF files remain native and live for the synchronous conversion.
- * A town shell is live for resolution (or null for a prototype); no Rust
- * owner borrow spans it. No C++ exception crosses Rust; environmental
- * failures terminate. */
-inline bool OpenTTDConvertBooleanCallback(const GRFFile *grf, uint16_t callback, uint16_t result) noexcept { return ConvertBooleanCallback(grf, callback, result); }
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
-/* Typed adapters retain the existing per-component table signatures. */
-inline void RustUnknownCallbackResult(uint32_t grfid, uint16_t callback, uint16_t result) noexcept { ErrorUnknownCallbackResult(grfid, callback, result); }
-
-/** Caller owns output for destination.len + source.len IDs; no engine field is accessed. */
-inline size_t RustCopyableBadges(OpenTTDBadgeSpan destination, OpenTTDBadgeSpan source, GrfSpecFeature feature, BadgeID *output) noexcept
-{
-	std::vector<BadgeID> values;
-	if (destination.len != 0) values.assign(destination.data, destination.data + destination.len);
-	AppendCopyableBadgeList(values, {source.data, source.len}, feature);
-	std::ranges::copy(values, output);
-	return values.size();
-}
 
 #endif /* RUST_SERVICES_NEWGRF_H */

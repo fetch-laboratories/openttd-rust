@@ -319,8 +319,8 @@ static void StationDefinitionPartialReads()
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x15, {23}) && file.roadstops[0]->build_cost_multiplier == 23 && file.roadstops[0]->clear_cost_multiplier == 16, __LINE__);
 	StationNeed(read(GSF_ROADSTOPS, 0, 1, 0x13, {7, 4, 5, 6}) && file.roadstops[0]->bridgeable_info[2].height == 6, __LINE__);
 	StationNeed(!read(GSF_ROADSTOPS, 0, 2, 0xFE, {99}), __LINE__);
-	BadgeID badge = GetOrCreateBadge("owner484/partial").index;
-	BadgeID skipped = GetOrCreateBadge("owner484/skipped").index;
+	BadgeID badge = FixtureGetOrCreateBadge("owner484/partial");
+	BadgeID skipped = FixtureGetOrCreateBadge("owner484/skipped");
 	FixtureAssign(file.badge_list, {badge, skipped});
 	StationNeed(!read(GSF_ROADSTOPS, 1, 2, 0x16, {1, 0, 1, 0}) && !GetBadge(skipped)->features.Test(GSF_ROADSTOPS), __LINE__);
 	StationNeed(read(GSF_STATIONS, 0, 1, 0x1F, {2, 0, 0, 0}) && file.stations[0]->badges.empty() && GetBadge(badge)->features.Test(GSF_STATIONS), __LINE__);
@@ -393,7 +393,7 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	StationNeed(way->renderdata.size() == 2 && way->renderdata[0].ground.sprite == 1 && way->renderdata[1].ground.sprite == 2, __LINE__);
 	/* The property badge, then the file's own badge, which FinaliseBadges adds to every spec of the file. */
 	StationNeed(rail->badges.size() == 2 && std::ranges::equal(road->badges, rail->badges) && GetBadge(rail->badges[0])->features.Test(GSF_STATIONS) && GetBadge(rail->badges[0])->features.Test(GSF_ROADSTOPS), __LINE__);
-	const Badge *file_badge = GetBadgeByLabel("newgrf/53343834");
+	const Badge *file_badge = FixtureGetBadgeByLabel("newgrf/53343834");
 	StationNeed(file_badge != nullptr && rail->badges[1] == file_badge->index && file_badge->features.Test(GSF_STATIONS) && file_badge->features.Test(GSF_ROADSTOPS), __LINE__);
 	for (const auto &[label, badges] : {std::pair{"rail", std::span<const BadgeID>(rail->badges)}, std::pair{"extra", std::span<const BadgeID>(extra->badges)}, std::pair{"way", std::span<const BadgeID>(way->badges)}, std::pair{"road", std::span<const BadgeID>(road->badges)}, std::pair{"roadway", std::span<const BadgeID>(roadway->badges)}}) {
 		StationNeed(!badges.empty() && badges.back() == file_badge->index, __LINE__);

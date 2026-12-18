@@ -31,6 +31,10 @@ use crate::timer_game_calendar::CalendarYear;
 use std::ffi::c_void;
 
 /// `LoadBadgeTranslationTable`: load the badge translation table, `grffile`'s `badge_list`.
+#[expect(
+    unsafe_code,
+    reason = "a field-sized load of the badge GetOrCreateBadge returns"
+)]
 fn load_badge_translation_table(
     grffile: GRFFileRef<'_>,
     first: u32,
@@ -54,7 +58,7 @@ fn load_badge_translation_table(
     grffile.badge_list_reserve(last as usize);
     for _id in first..last {
         let label = buf.read_string_bytes();
-        let index = get_or_create_badge(grffile.shared(), label);
+        let index = crate::raw_field::read_field!(get_or_create_badge(label), index);
         grffile.badge_list_push_back(index);
     }
 

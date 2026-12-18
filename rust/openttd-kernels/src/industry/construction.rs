@@ -15,6 +15,7 @@ use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::Owner;
+use crate::newgrf_commons::error_unknown_callback_result;
 use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -194,7 +195,7 @@ fn cargo_callbacks(
             unsafe { crate::newgrf::GRFFileRef::of(shared, (*indspec).grf_prop.grffile.cast()) };
         if grffile.grf_version() >= 8 && res >= 0x100 {
             unsafe {
-                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
             };
             break;
         }
@@ -234,7 +235,7 @@ fn cargo_callbacks(
         if !is_listed {
             // Cargo not in spec, error in NewGRF.
             unsafe {
-                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
             };
             break;
         }
@@ -248,7 +249,7 @@ fn cargo_callbacks(
         if duplicate {
             // Duplicate cargo.
             unsafe {
-                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
             };
             break;
         }
@@ -412,7 +413,7 @@ pub(crate) unsafe fn do_create_new_industry(
                 super::recompute_production_multipliers(owner, prod);
             } else {
                 unsafe {
-                    (prod.resolver().shared().error_unknown_callback_result)(
+                    error_unknown_callback_result(
                         (*indspec).grf_prop.grfid,
                         CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD,
                         res,
@@ -471,7 +472,7 @@ pub(crate) unsafe fn do_create_new_industry(
         if res != CALLBACK_FAILED {
             if gb(u32::from(res), 4, 11) != 0 {
                 unsafe {
-                    (prod.resolver().shared().error_unknown_callback_result)(
+                    error_unknown_callback_result(
                         (*indspec).grf_prop.grfid,
                         CallbackID::CBID_INDUSTRY_DECIDE_COLOUR,
                         res,

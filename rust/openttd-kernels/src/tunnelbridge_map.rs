@@ -61,6 +61,14 @@ impl World<'_> {
         }
     }
 
+    /// `HasTunnelBridgeSnowOrDesert`: tunnel: is this tunnel entrance in a snowy or desert
+    /// area? Bridge: does the bridge ramp lie in a snow or desert area?
+    #[inline]
+    pub(crate) fn has_tunnel_bridge_snow_or_desert(&self, t: TileIndex) -> bool {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        has_bit(Self::byte(self.types.m7(t)), 5)
+    }
+
     /// `HasTunnelBridgeReservation`: get the reservation state of the rail tunnel/bridge.
     #[inline]
     pub(crate) fn has_tunnel_bridge_reservation(&self, t: TileIndex) -> bool {

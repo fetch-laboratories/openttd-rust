@@ -479,7 +479,7 @@ struct NewGRFInspectWindow : Window {
 			this->DrawString(r, i++, "Badges:");
 			for (const BadgeID &badge_index : badges) {
 				const Badge *badge = GetBadge(badge_index);
-				this->DrawString(r, i++, fmt::format("  {}: {}", StrMakeValid(badge->label), GetString(badge->name)));
+				this->DrawString(r, i++, fmt::format("  {}: {}", StrMakeValid(RustBytesView(badge->label)), GetString(badge->name)));
 			}
 		}
 

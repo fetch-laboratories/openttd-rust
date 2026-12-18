@@ -12,7 +12,7 @@ struct OpenTTDIndustryDefinitionServices {
 };
 const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcept;
 extern "C" {
+/* AddBadgeToSpecs over a file's staged industry or industry-tile specs, for the industry definitions console (tools/kept-fixture-exports.txt). */
 uint8_t openttd_rust_industry_file_badge_abi(const GRFFile *, bool, uint32_t);
-extern "C++" inline bool openttd_rust_industry_file_badge(const GRFFile *a0, bool a1, BadgeID a2) { return openttd_rust_industry_file_badge_abi(a0, a1, a2.base()) != 0; }
 }
 #endif

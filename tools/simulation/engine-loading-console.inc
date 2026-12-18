@@ -229,7 +229,7 @@ static void PropertiesReadFailures()
 		if (!read.bounds) FixtureAbort(__LINE__);
 		return read.remaining;
 	};
-	const BadgeID old_badge = GetOrCreateBadge("vehicle/old").index, new_badge = GetOrCreateBadge("vehicle/new").index;
+	const BadgeID old_badge = FixtureGetOrCreateBadge("vehicle/old"), new_badge = FixtureGetOrCreateBadge("vehicle/new");
 	const std::vector<BadgeID> old_list(file->badge_list.begin(), file->badge_list.end()); FixtureAssign(file->badge_list, {new_badge});
 	for (VehicleType type = VEH_BEGIN; type != VEH_COMPANY_END; type++) {
 		Engine *e = LoadingEngine(1, type, 500), *next = LoadingEngine(1, type, 501);

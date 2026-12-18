@@ -15,12 +15,12 @@ enum CallbackID : uint16_t;
 /** The class of a Rust scope value (Rust `ScopeClass`). */
 enum class OpenTTDScopeClass : uint8_t {
 	Base = 0, Vehicle = 1, Station = 2, Industries = 3, IndustryTile = 4, Object = 5, Town = 6,
-	Airport = 7, Unported = 8, RoadStop = 9, House = 10, AirportTile = 11, Generic = 12,
+	Airport = 7, Unported = 8, RoadStop = 9, House = 10, AirportTile = 11, Generic = 12, Badge = 13,
 };
 /** The class of a Rust resolver record (Rust `ResolverClass`). */
 enum class OpenTTDResolverClass : uint8_t {
 	Base = 0, Vehicle = 1, Station = 2, Industries = 3, IndustryTile = 4, Unported = 5, RoadStop = 6,
-	House = 7, Town = 8, Airport = 9, AirportTile = 10, Generic = 11, Object = 12, Cargo = 13,
+	House = 7, Town = 8, Airport = 9, AirportTile = 10, Generic = 11, Object = 12, Cargo = 13, Badge = 14,
 };
 /* The resolver record and its scopes, defined once in Rust (`newgrf_spritegroup.rs`). Calls
  * hold the game-state mutex; no Rust borrow of a record spans a scope, procedure, storage or

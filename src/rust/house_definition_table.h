@@ -11,5 +11,4 @@ struct OpenTTDHouseDefinitionServices {
 	const OpenTTDHouseResolverServices *resolver;
 };
 const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept;
-extern "C" uint8_t openttd_rust_house_file_badge(const OpenTTDHouseDefinitionServices *, const GRFFile *, uint32_t);
 #endif /* RUST_HOUSE_DEFINITION_TABLE_H */

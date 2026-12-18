@@ -2353,7 +2353,7 @@ impl Ctx<'_> {
                                 ),
                             );
                         } else {
-                            (self.shared.error_unknown_callback_result)(
+                            crate::newgrf_commons::error_unknown_callback_result(
                                 read_field!(statspec, grf_prop.grfid),
                                 CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                                 callback,

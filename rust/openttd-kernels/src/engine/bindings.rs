@@ -15,7 +15,6 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
-use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::vehicle::EngineRef;
 use std::ffi::c_void;
@@ -48,7 +47,22 @@ crate::abi::shared_records! {
     "OpenTTDEngineBindings" ["engine"] => pub struct Bindings {
         pub grf_prop: GrfProps => "OpenTTDEngineGRFProps",
         pub overrides: NativeVec<WagonOverride> => "RustVector<OpenTTDEngineWagonOverride>",
-        pub badges: NativeVec<u32> => "RustVector<BadgeID>",
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
+}
+impl crate::newgrf_commons::VariableGRFFilePropsEntry for CargoBinding {
+    type Key = CargoType;
+    fn key(self) -> CargoType {
+        CargoType::from_base(self.cargo)
+    }
+    fn group(self) -> *const SpriteGroup {
+        self.group
+    }
+    fn new(key: CargoType, group: *const SpriteGroup) -> Self {
+        Self {
+            cargo: key.base(),
+            group,
+        }
     }
 }
 impl Drop for Bindings {
@@ -88,15 +102,16 @@ impl GrfPropsRef {
 
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// grf props.
-    pub(crate) fn set_grf_file(self, shared: &Services, grffile: *const GRFFile) {
-        write_field!(self.0, grffile, grffile.cast());
-        let grfid = if grffile.is_null() {
-            0
-        } else {
-            // SAFETY: A non-null file passed to the setter is live (the loader's file).
-            unsafe { crate::newgrf::GRFFileRef::of(shared, grffile) }.grfid()
-        };
-        write_field!(self.0, grfid, grfid);
+    pub(crate) fn set_grf_file(self, grffile: *const GRFFile) {
+        // SAFETY: The record is live and nothing else borrows it; a non-null file passed to
+        // the setter is the loader's live file.
+        unsafe {
+            crate::newgrf_commons::set_grf_file(
+                (&raw mut (*self.0).grffile).cast(),
+                &raw mut (*self.0).grfid,
+                grffile,
+            );
+        }
     }
 
     /// `VariableGRFFileProps::GetSpriteGroup`: the sprite group at the specified index, or
@@ -104,29 +119,18 @@ impl GrfPropsRef {
     pub(crate) fn get_sprite_group(self, index: CargoType) -> *const SpriteGroup {
         // SAFETY: The record is live; the borrow ends before the return.
         let spritegroups = unsafe { &(*self.0).spritegroups }.as_slice();
-        let it = spritegroups.partition_point(|entry| entry.cargo < index.base());
-        match spritegroups.get(it) {
-            Some(entry) if entry.cargo == index.base() => entry.group,
-            _ => std::ptr::null(),
-        }
+        crate::newgrf_commons::variable_props_get_sprite_group(spritegroups, index)
     }
 
     /// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
     pub(crate) fn set_sprite_group(self, index: CargoType, spritegroup: *const SpriteGroup) {
         // SAFETY: The record is live and nothing else borrows its vector during the call.
         unsafe { &mut (*self.0).spritegroups }.edit(|spritegroups| {
-            let it = spritegroups.partition_point(|entry| entry.cargo < index.base());
-            if it == spritegroups.len() || spritegroups[it].cargo != index.base() {
-                spritegroups.insert(
-                    it,
-                    CargoBinding {
-                        cargo: index.base(),
-                        group: spritegroup,
-                    },
-                );
-            } else {
-                spritegroups[it].group = spritegroup;
-            }
+            crate::newgrf_commons::variable_props_set_sprite_group(
+                spritegroups,
+                index,
+                spritegroup,
+            );
         });
     }
 }
@@ -205,24 +209,6 @@ pub(crate) fn set_custom_engine_sprites(
 
 /// `SetEngineGRF`: tie a `GRFFile` entry to an engine, to allow us to retrieve GRF parameters
 /// etc during a game.
-pub(crate) fn set_engine_grf(shared: &Services, e: EngineRef, file: *const GRFFile) {
-    e.grf_prop().set_grf_file(shared, file);
-}
-
-/// `AppendCopyableBadgeList(e->badges, src, feature)`: append the copyable badges of `src`
-/// that `e` lacks. The list itself is `newgrf_badge.cpp`'s, behind the shared table's
-/// `copyable_badges`.
-pub(crate) fn append_copyable_badge_list(
-    shared: &Services,
-    e: EngineRef,
-    src: crate::newgrf_specs::BadgeSpan,
-    feature: crate::newgrf::GrfSpecFeature,
-) {
-    let dst = e.badges();
-    // The leaf writes at most every badge of both lists.
-    let mut result = vec![0; dst.len + src.len];
-    let count = (shared.copyable_badges)(dst, src, feature.to_underlying(), result.as_mut_ptr());
-    result.truncate(count);
-    // The leaf has returned, so nothing borrows the vector.
-    e.set_badges(result.into_iter().map(BadgeID::from_base).collect());
+pub(crate) fn set_engine_grf(e: EngineRef, file: *const GRFFile) {
+    e.grf_prop().set_grf_file(file);
 }

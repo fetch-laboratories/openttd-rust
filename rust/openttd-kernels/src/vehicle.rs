@@ -193,8 +193,7 @@ impl VehicleServices {
         result: u16,
     ) {
         let capabilities = self.newgrf().capabilities;
-        crate::engine_capabilities::error_unknown_callback_result(
-            capabilities,
+        crate::newgrf_commons::error_unknown_callback_result(
             crate::engine_capabilities::get_grfid(capabilities, engine),
             callback,
             result,

@@ -132,7 +132,7 @@ pub trait AnimationBase {
                 if callback >= 0x100
                     && unsafe { GRFFileRef::of(shared, Self::grffile(spec)) }.grf_version() >= 8
                 {
-                    (shared.error_unknown_callback_result)(
+                    crate::newgrf_commons::error_unknown_callback_result(
                         Self::grfid(spec),
                         Self::CB_ANIMATION_SPEED,
                         callback,

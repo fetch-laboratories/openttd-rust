@@ -423,7 +423,11 @@ pub(crate) unsafe fn get_variable(
                 0
             } else {
                 u32::from(world.tile_slope(this_tile).to_underlying()) << 8
-                    | (shared.terrain_type)(this_tile.base())
+                    | crate::newgrf_commons::get_terrain_type(
+                        &world,
+                        this_tile,
+                        crate::newgrf_commons::TileContext::TCX_NORMAL,
+                    )
             };
         }
 
@@ -547,7 +551,11 @@ pub(crate) unsafe fn get_variable(
                     crate::direction_type::Axis::INVALID_AXIS,
                 );
             }
-            return (shared.nearby_tile_information)(tile.base(), grffile().grf_version() >= 8);
+            return crate::newgrf_commons::get_nearby_tile_information(
+                &world,
+                tile,
+                grffile().grf_version() >= 8,
+            );
         }
 
         /* Road stop info of nearby tiles */

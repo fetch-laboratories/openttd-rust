@@ -2,6 +2,8 @@
 #pragma once
 #include "ground_vehicle.hpp"
 #include "rust/road_stop_ffi.h"
+#include "rust/news_ffi.h"
+#include "newgrf_config.h"
 #include "rust/road_ffi.h"
 #include "rust/engine_capabilities_ffi.h"
 #include "rust/engine_loading_ffi.h"
@@ -56,7 +58,9 @@ struct RoadAbiProbe {
 static RoadAbiProbe *road_abi_probe;
 static OpenTTDVehicle road_abi_second{}, road_abi_hidden{};
 static OpenTTDEngine *road_abi_engine, *road_abi_new_engine;
-static GRFFile road_abi_grf{};
+static GRFFile road_abi_grf{}, road_abi_new_grf{};
+static uint32_t road_abi_unknown_results = 0;
+static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
 static int road_abi_stop; ///< Its address is the opaque road stop shell.
 /* The road controller calls the Rust road stop owner directly; these native
@@ -93,8 +97,9 @@ static void RoadBoundary()
 	RoadTestTables t(&services);
 	t.shared.settings = &probe.settings;
 	road_abi_engine->info.cargo_age_period = road_abi_new_engine->info.cargo_age_period = 0;
-	road_abi_engine->bindings.grf_prop.grffile = road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_grf;
-	road_abi_grf.grf_version = 8;
+	road_abi_engine->bindings.grf_prop.grffile = &road_abi_grf;
+	road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_new_grf;
+	road_abi_grf.grf_version = road_abi_new_grf.grf_version = 8;
 	road_abi_engine->vehicle_info.road.visual_effect = road_abi_new_engine->vehicle_info.road.visual_effect = 0x40;
 	t.vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * {
 		return road_abi_probe->engine_replaced ? road_abi_new_engine : road_abi_engine;
@@ -148,7 +153,29 @@ static void RoadBoundary()
 	static NewGRFCache grf_cache{};
 	road_abi_vehicle.grf_cache = road_abi_second.grf_cache = &grf_cache;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
-	t.shared.error_unknown_callback_result = [](uint32_t grfid, uint16_t callback, uint16_t result) noexcept { CHECK(grfid == 0 && callback == 0x11 && result == 9); };
+	/* ErrorUnknownCallbackResult runs in Rust: it finds the engine's config by its file's GRF ID
+	 * in _grfconfig, and formats its two debug lines through the news table's GetString, which
+	 * records the file's name and the callback with its result. The disaster probe binds the
+	 * process-wide news table, which forwards GetString here. */
+	AbiNewsGetString = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
+		if (string == STR_NEWGRF_BUGGY) {
+			CHECK(count == 1 && args[0].kind == 2);
+			road_abi_unknown_file.assign(reinterpret_cast<const char *>(args[0].bytes), args[0].length);
+		} else {
+			/* The report names the engine the length was read for: the replacement, which every lookup returns once a property callback has replaced it. */
+			CHECK(string == STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT && count == 3 && args[0].kind == 0 && args[1].value == 0x11 && args[2].value == 9 && road_abi_unknown_file == "road-abi-new");
+			++road_abi_unknown_results;
+		}
+		sink(target, nullptr, 0);
+	};
+	/* Each engine's file has its own GRF ID and config, so the report's file shows which engine it names. */
+	road_abi_engine->bindings.grf_prop.grfid = road_abi_grf.grfid = 0x52414231;
+	road_abi_new_engine->bindings.grf_prop.grfid = road_abi_new_grf.grfid = 0x52414232;
+	for (auto [name, grfid] : {std::pair<std::string_view, uint32_t>{"road-abi", 0x52414231}, {"road-abi-new", 0x52414232}}) {
+		GRFConfig *config = openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(name.data()), name.size()});
+		config->ident.grfid = grfid;
+		openttd_rust_grf_config_list_append(openttd_rust_grfconfig(), config);
+	}
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */
@@ -201,7 +228,7 @@ static void RoadBoundary()
 	road_abi_vehicle.next = &road_abi_second;
 	probe.cache_properties = probe.cargo_ages = 0;
 	openttd_rust_road_update_cache(v, probe.state, true, &t.leaves);
-	CHECK(probe.cargo_ages == 2 && probe.length_changes == 2 && road_abi_vehicle.cached_max_speed == 99);
+	CHECK(probe.cargo_ages == 2 && probe.length_changes == 2 && road_abi_vehicle.cached_max_speed == 99 && road_abi_unknown_results != 0);
 	CHECK(probe.ground.state->cache.cached_veh_length == 6 && probe.ground.state->cache.cached_total_length == 7 && probe.tail_ground.state->cache.cached_veh_length == 1 && probe.tail_ground.state->cache.first_engine == 9);
 
 	road_abi_vehicle.next = nullptr;

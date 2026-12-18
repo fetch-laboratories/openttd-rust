@@ -31,27 +31,39 @@ impl BadgeSpan {
     /// `GetBadgeVariableResult(grffile, badges, parameter)`.
     pub(crate) fn get_badge_variable_result(
         self,
-        shared: &crate::services::Services,
         grffile: crate::newgrf::GRFFileRef<'_>,
         parameter: u32,
     ) -> u32 {
-        (shared.get_badge_variable_result)(grffile.as_ptr().cast(), self.data, self.len, parameter)
+        self.with_ids(|ids| crate::newgrf_badge::get_badge_variable_result(grffile, ids, parameter))
     }
 
     /// `std::ranges::find(badges, index) != std::end(badges)`: whether the span holds `index`.
-    #[allow(unsafe_code, reason = "the live native badge vector the span borrows")]
     pub(crate) fn contains(self, index: crate::newgrf_badge_type::BadgeID) -> bool {
-        if self.len == 0 {
-            return false;
-        }
-        // SAFETY: The span borrows `len` live badge IDs for this synchronous call.
-        unsafe {
-            std::slice::from_raw_parts(
+        self.with_ids(|ids| ids.contains(&index))
+    }
+
+    /// `AppendCopyableBadgeList(dst, badges, feature)`: append the span's copyable badges that
+    /// `dst`, a Rust-owned list, lacks.
+    pub(crate) fn append_copyable_to(
+        self,
+        dst: &mut Vec<crate::newgrf_badge_type::BadgeID>,
+        feature: crate::newgrf::GrfSpecFeature,
+    ) {
+        self.with_ids(|ids| crate::newgrf_badge::append_copyable_badge_list(dst, ids, feature));
+    }
+
+    /// Run `f` over the badge IDs the span borrows. Each caller is an operation of this type
+    /// whose `f` neither writes a native badge vector nor calls anything that could.
+    #[expect(unsafe_code, reason = "the live native badge vector the span borrows")]
+    fn with_ids<R>(self, f: impl FnOnce(&[crate::newgrf_badge_type::BadgeID]) -> R) -> R {
+        // SAFETY: The span borrows `len` live badge IDs for this synchronous call, and `f`
+        // writes no badge vector.
+        f(unsafe {
+            crate::game_state::ffi_slice(
                 self.data.cast::<crate::newgrf_badge_type::BadgeID>(),
                 self.len,
             )
-        }
-        .contains(&index)
+        })
     }
 }
 

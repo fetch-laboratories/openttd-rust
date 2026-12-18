@@ -943,16 +943,6 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     cargoes
 }
 
-/// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`, through the shared table.
-pub(crate) fn error_unknown_callback_result(
-    s: &Services,
-    grfid: u32,
-    cbid: CallbackID,
-    cb_res: u16,
-) {
-    (s.shared.error_unknown_callback_result)(grfid, cbid, cb_res);
-}
-
 /// [`get_grfid`] for `Engine::GetGRFID`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]

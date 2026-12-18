@@ -255,7 +255,7 @@ static void DefinitionReadFailures()
 	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_RESERVE, 1, 2, 0x1d, alternate)) == 1 && GetRailTypeByLabel(0x4a344141) == file->railtype_map[1], "definitions-partial-alternate");
 	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x0f, compatible)) == 1 && GetRailTypeInfo(file->railtype_map[1])->powered_railtypes.Test(GetRailTypeByLabel(0x52344444)) && GetRailTypeInfo(file->railtype_map[1])->compatible_railtypes.Test(GetRailTypeByLabel(0x52344444)), "definitions-partial-compatible");
 	TypeRequire(failed(ChangeInfoFixture<GSF_ROADTYPES>(GLS_ACTIVATION, 0, 1, 0x0f, powered)) == 1 && GetRoadTypeInfo(file->roadtype_map[0])->powered_roadtypes.Test(GetRoadTypeByLabel(0x44344444)), "definitions-partial-powered");
-	const BadgeID old_badge = GetOrCreateBadge("type/old").index, new_badge = GetOrCreateBadge("type/new").index;
+	const BadgeID old_badge = FixtureGetOrCreateBadge("type/old"), new_badge = FixtureGetOrCreateBadge("type/new");
 	FixtureAssign(file->badge_list, {new_badge}); _railtypes[file->railtype_map[1]].badges = {old_badge}; _roadtypes[file->roadtype_map[0]].badges = {old_badge};
 	const std::array<uint8_t, 5> badges{2, 0, 0, 0, 0};
 	TypeRequire(failed(ChangeInfoFixture<GSF_RAILTYPES>(GLS_ACTIVATION, 1, 2, 0x1e, badges)) == 1 && GetRailTypeInfo(file->railtype_map[1])->badges == std::vector<BadgeID>{old_badge} && GetBadge(new_badge)->features.Test(GSF_RAILTYPES), "definitions-partial-rail-badges");

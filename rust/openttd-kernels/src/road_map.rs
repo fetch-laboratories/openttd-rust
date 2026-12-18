@@ -447,6 +447,13 @@ impl World<'_> {
         self.asserted(move |m| get_disallowed_road_directions(m, t))
     }
 
+    /// `IsOnSnowOrDesert`: check if a road tile has snow/desert. The original reads the bit
+    /// with no tile-type assertion.
+    #[inline]
+    pub(crate) fn is_on_snow_or_desert(&self, t: TileIndex) -> bool {
+        has_bit(Self::byte(self.types.m7(t)), 5)
+    }
+
     /// `GetCrossingRoadAxis`: get the road axis of a level crossing. Requires
     /// `IsLevelCrossing(t)`.
     #[inline]

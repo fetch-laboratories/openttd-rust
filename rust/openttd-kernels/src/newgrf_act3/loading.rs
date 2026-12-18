@@ -26,7 +26,7 @@ use crate::industrytype::{self, IndustrySpec, IndustryTileSpec};
 use crate::newgrf::{CanalFeature, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_act0::handle_change_info_result;
 use crate::newgrf_airport::AirportTileSpec;
-use crate::newgrf_badge::get_badge;
+use crate::newgrf_badge::{BadgeGRFProps, get_badge};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_canal::water_feature;
 use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
@@ -224,7 +224,7 @@ fn vehicle_map_sprite_group(
                 CargoGRFFileProps::SG_DEFAULT,
                 spritegroup(groupid),
             );
-            set_engine_grf(s.shared(), e, grffile.as_ptr());
+            set_engine_grf(e, grffile.as_ptr());
         }
     }
     Ok(())
@@ -596,7 +596,7 @@ impl<T: CargoTypeMapSpec> MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandl
         } else {
             let grf_prop = T::grf_prop_of(spec);
             grf_prop.set_sprite_group(CargoGRFFileProps::SG_DEFAULT, group);
-            grf_prop.set_grf_file(self.s.shared(), grffile.as_ptr());
+            grf_prop.set_grf_file(grffile.as_ptr());
             grf_prop.set_local_id(local_id);
             T::assign(spec);
         }
@@ -768,12 +768,17 @@ impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
                 local_id
             ),
             Some(found) => {
-                let badge = get_badge(self.s.shared(), found);
-                badge.set_sprite_group(GrfSpecFeature::from_underlying(cid), group);
+                let badge = get_badge(found);
+                BadgeGRFProps::set_sprite_group(
+                    BadgeGRFProps::of(badge),
+                    GrfSpecFeature::from_underlying(cid),
+                    group,
+                );
             }
         }
     }
 
+    #[expect(unsafe_code, reason = "a field-sized store to the live badge's props")]
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
         let grffile = cur_grffile(self.s);
         match grffile.badge_map_find(local_id) {
@@ -783,10 +788,10 @@ impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
                 local_id
             ),
             Some(found) => {
-                let badge = get_badge(self.s.shared(), found);
-                badge.set_sprite_group(GrfSpecFeature::GSF_DEFAULT, group);
-                badge.set_grf_file(grffile.as_ptr());
-                badge.set_local_id(local_id);
+                let props = BadgeGRFProps::of(get_badge(found));
+                BadgeGRFProps::set_sprite_group(props, GrfSpecFeature::GSF_DEFAULT, group);
+                BadgeGRFProps::set_grf_file(props, grffile.as_ptr());
+                crate::raw_field::write_field!(props, local_id, local_id);
             }
         }
     }

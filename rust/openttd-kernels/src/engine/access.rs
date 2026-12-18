@@ -118,10 +118,15 @@ impl EngineRef {
         // SAFETY: The record is live (the type's contract) and its badge vector Rust-owned; no
         // view of it is held across this store.
         unsafe {
-            (*self.0.as_ptr()).bindings.badges = crate::industrytype::NativeVec::from_vec(
-                badges.into_iter().map(BadgeID::base).collect(),
-            );
+            (*self.0.as_ptr()).bindings.badges = crate::industrytype::NativeVec::from_vec(badges);
         }
+    }
+
+    /// `e->badges`, edited in place by `edit`, which makes no call that reaches the engine.
+    pub(crate) fn edit_badges<R>(self, edit: impl FnOnce(&mut Vec<BadgeID>) -> R) -> R {
+        // SAFETY: The record is live (the type's contract) and its badge vector Rust-owned;
+        // nothing else borrows it during the edit.
+        unsafe { (*self.0.as_ptr()).bindings.badges.edit(edit) }
     }
 
     /// `Engine::GetGRF`: the `NewGRF` the engine is tied to, the GRF providing the Action 3;
