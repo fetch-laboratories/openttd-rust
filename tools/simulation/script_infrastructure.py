@@ -54,13 +54,15 @@ def scenarios(soak: bool) -> list[Scenario]:
                 **SETTINGS,
                 "game_creation": {"landscape": climate},
                 "construction": {"build_on_slopes": slopes},
+                "economy": {"infrastructure_maintenance": maintenance},
             },
         }
-        for suffix, climate, slopes in (
-            ("", "temperate", "true"),
+        for suffix, climate, slopes, maintenance in (
+            # The monthly infrastructure costs are zero with maintenance off.
+            ("", "temperate", "true", "true"),
             # LookupWithoutBuildOnSlopes is reached only with the setting off.
-            ("-arctic", "arctic", "false"),
-            ("-tropic", "tropic", "true"),
+            ("-arctic", "arctic", "false", "false"),
+            ("-tropic", "tropic", "true", "false"),
         )
     ]
 
@@ -141,8 +143,84 @@ def observations(lines: list[str]) -> list[str]:
     return [line.split("INFRA ", 1)[1] for line in lines if "INFRA " in line]
 
 
+# Records every role prints (#1200): the infrastructure counts and costs, the town and
+# cargo tile queries, the road maintenance factors, and the dock and lock removals and the
+# dock's invalid station, which only these records call.
+REQUIRED = (
+    "{who} infrastructure 254 ",
+    "{who} tile.town ",
+    "{who} tile.cargo ",
+    "{who} road.maintenance ",
+    "{who} rail.maintenance ",
+    "{who}.exec cmd.dock-bad-station ",
+    "{who}.exec cmd.dock-remove ",
+    "{who}.exec cmd.lock-remove ",
+    "{who}.exec bridge-road-approach-before ",
+    "{who}.exec bridge-road-approach ",
+    "{who}.exec cmd.grf-default ",
+    "{who}.exec grf-default-site ",
+    "{who}.exec bridge-road-site ",
+)
+COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
+
+
 def missing(records: list[str]) -> list[str]:
-    return [done for done in DONE if not any(r.startswith(done) for r in records)]
+    problems = [done for done in DONE if not any(r.startswith(done) for r in records)]
+    problems += [
+        prefix.format(who=who)
+        for who in WHO
+        for prefix in REQUIRED
+        if not any(r.startswith(prefix.format(who=who)) for r in records)
+    ]
+    problems += [
+        problem for who in ("ai", "gs.company") for problem in company(records, who)
+    ]
+    return problems
+
+
+def company(records: list[str], who: str) -> list[str]:
+    """What a company-mode role must show: an executed command that resumed after its own
+    suspension beside its successful estimate, which returns at once; a refused command with its
+    error; the road bridge's successful build, whose two continuations build and connect the
+    road on the open tile beyond each head; and the default station BuildNewGRFRailStation
+    builds with no NewGRF answering."""
+    commands = [m.groups() for r in records if (m := COMMAND.match(r))]
+    estimates = {
+        name
+        for role, name, result, _, ticks in commands
+        if role == f"{who}.test" and result == "1" and ticks == "0"
+    }
+    problems = []
+    if not any(
+        role == f"{who}.exec" and result == "1" and int(ticks) > 0 and name in estimates
+        for role, name, result, _, ticks in commands
+    ):
+        problems.append(f"{who} resumed command beside its estimate")
+    if not any(
+        role == f"{who}.exec" and result == "0" and error != "ERR_NONE"
+        for role, _, result, error, _ in commands
+    ):
+        problems.append(f"{who} refused command with its error")
+    open_ = "end-road=0 start-road=0 end-connected=0 start-connected=0"
+    built = "end-road=1 start-road=1 end-connected=1 start-connected=1"
+    if (
+        f"{who}.exec bridge-road-approach-before {open_}" not in records
+        or not any(
+            role == f"{who}.exec" and name == "bridge-road-open" and result == "1"
+            for role, name, result, _, _ in commands
+        )
+        or f"{who}.exec bridge-road-approach {built}" not in records
+    ):
+        problems.append(f"{who} road bridge with both approaches open, then built")
+    if (
+        not any(
+            role == f"{who}.exec" and name == "grf-default" and result == "1"
+            for role, name, result, _, _ in commands
+        )
+        or f"{who}.exec grf-default-tile 1" not in records
+    ):
+        problems.append(f"{who} default NewGRF rail station built")
+    return problems
 
 
 def check(

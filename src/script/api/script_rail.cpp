@@ -9,20 +9,11 @@
 
 #include "../../stdafx.h"
 #include "script_rail.hpp"
-#include "script_map.hpp"
-#include "script_station.hpp"
-#include "script_industrytype.hpp"
-#include "script_cargo.hpp"
-#include "../../debug.h"
-#include "../../station_base.h"
-#include "../../newgrf_generic.h"
-#include "../../newgrf_station.h"
+#include "../../rail.h"
 #include "../../strings_func.h"
 #include "../../rail_cmd.h"
 #include "../../station_cmd.h"
 #include "../../waypoint_cmd.h"
-
-#include "../../rust/owned_bytes.h"
 
 #include "../../safeguards.h"
 
@@ -35,156 +26,77 @@
 
 /* static */ bool ScriptRail::ConvertRailType(TileIndex start_tile, TileIndex end_tile, ScriptRail::RailType convert_to)
 {
-	EnforceCompanyModeValid(false);
-	if (openttd_rust_script_rail_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(convert_to)) == 0) return false;
-
-	return ScriptObject::Command<CMD_CONVERT_RAIL>::Do(start_tile, end_tile, (::RailType)convert_to, false);
+	return ScriptObject::DoPlanned<CMD_CONVERT_RAIL>(nullptr, &openttd_rust_script_rail_convert_rail_type, start_tile.base(), end_tile.base(), static_cast<int32_t>(convert_to));
 }
 
 /* static */ bool ScriptRail::BuildRailDepot(TileIndex tile, TileIndex front)
 {
-	EnforceCompanyModeValid(false);
-	uint8_t entrance_dir = openttd_rust_script_rail_depot(&GetRustScriptHostServices(), tile.base(), front.base());
-	if (entrance_dir == INVALID_DIAGDIR) return false;
-
-	return ScriptObject::Command<CMD_BUILD_TRAIN_DEPOT>::Do(tile, (::RailType)ScriptObject::GetRailType(), static_cast<DiagDirection>(entrance_dir));
+	return ScriptObject::DoPlanned<CMD_BUILD_TRAIN_DEPOT>(nullptr, &openttd_rust_script_rail_build_rail_depot, tile.base(), front.base());
 }
 
 /* static */ bool ScriptRail::BuildRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id)
 {
-	EnforceCompanyModeValid(false);
-	if (openttd_rust_script_rail_build_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length) == 0) return false;
-	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
-
-	bool adjacent = station_id != ScriptStation::STATION_JOIN_ADJACENT;
-	return ScriptObject::Command<CMD_BUILD_RAIL_STATION>::Do(tile, (::RailType)GetCurrentRailType(), direction == RAILTRACK_NW_SE ? AXIS_Y : AXIS_X, num_platforms, platform_length, STAT_CLASS_DFLT, 0, ScriptStation::IsValidStation(station_id) ? station_id : StationID::Invalid(), adjacent);
+	return ScriptObject::DoPlanned<CMD_BUILD_RAIL_STATION>(nullptr, &openttd_rust_script_rail_build_rail_station, tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length, station_id.base());
 }
 
 /* static */ bool ScriptRail::BuildNewGRFRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id, CargoType cargo_type, IndustryType source_industry, IndustryType goal_industry, SQInteger distance, bool source_station)
 {
-	EnforceCompanyModeValid(false);
-	if (openttd_rust_script_rail_build_new_grf_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length) == 0) return false;
-	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
-	EnforcePrecondition(false, ScriptCargo::IsValidCargo(cargo_type));
-	EnforcePrecondition(false, source_industry == ScriptIndustryType::INDUSTRYTYPE_UNKNOWN || source_industry == ScriptIndustryType::INDUSTRYTYPE_TOWN || ScriptIndustryType::IsValidIndustryType(source_industry));
-	EnforcePrecondition(false, goal_industry   == ScriptIndustryType::INDUSTRYTYPE_UNKNOWN || goal_industry   == ScriptIndustryType::INDUSTRYTYPE_TOWN || ScriptIndustryType::IsValidIndustryType(goal_industry));
+	OpenTTDScriptCommandPlan spec_plan{};
+	OpenTTDScriptCommandPlan default_plan{};
+	uint8_t plans = openttd_rust_script_rail_build_new_grf_rail_station(&spec_plan, &default_plan, &GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length, station_id.base(), cargo_type, source_industry, goal_industry, distance, source_station);
+	if (plans == 0) return false;
+	/* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
+	if (plans == 2 && ScriptObject::DoPlanned<CMD_BUILD_RAIL_STATION>(nullptr, spec_plan)) return true;
 
-	auto res = GetAiPurchaseCallbackResult(
-		GSF_STATIONS,
-		cargo_type,
-		0,
-		source_industry,
-		goal_industry,
-		ClampTo<uint8_t>(distance / 2),
-		AICE_STATION_GET_STATION_ID,
-		source_station ? 0 : 1,
-		std::min<SQInteger>(15u, num_platforms) << 4 | std::min<SQInteger>(15u, platform_length)
-	);
-
-	Axis axis = direction == RAILTRACK_NW_SE ? AXIS_Y : AXIS_X;
-	bool adjacent = station_id != ScriptStation::STATION_JOIN_ADJACENT;
-	StationID to_join = ScriptStation::IsValidStation(station_id) ? station_id : StationID::Invalid();
-	if (res.second != CALLBACK_FAILED) {
-		const StationSpec *spec = StationClass::GetByGrf(res.first->grfid, res.second);
-		if (spec == nullptr) {
-			Debug(grf, 1, "{} returned an invalid station ID for 'AI construction/purchase selection (18)' callback", RustBytesView(res.first->filename));
-		} else {
-			/* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
-			if (ScriptObject::Command<CMD_BUILD_RAIL_STATION>::Do(tile, (::RailType)GetCurrentRailType(), axis, num_platforms, platform_length, spec->class_index, spec->index, to_join, adjacent)) return true;
-		}
-	}
-
-	return ScriptObject::Command<CMD_BUILD_RAIL_STATION>::Do(tile, (::RailType)GetCurrentRailType(), axis, num_platforms, platform_length, STAT_CLASS_DFLT, 0, to_join, adjacent);
+	return ScriptObject::DoPlanned<CMD_BUILD_RAIL_STATION>(nullptr, default_plan);
 }
 
 /* static */ bool ScriptRail::BuildRailWaypoint(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	uint8_t axis = openttd_rust_script_rail_waypoint(&GetRustScriptHostServices(), tile.base());
-	if (axis == INVALID_AXIS) return false;
-
-	return ScriptObject::Command<CMD_BUILD_RAIL_WAYPOINT>::Do(tile, static_cast<Axis>(axis), 1, 1, STAT_CLASS_WAYP, 0, StationID::Invalid(), false);
+	return ScriptObject::DoPlanned<CMD_BUILD_RAIL_WAYPOINT>(nullptr, &openttd_rust_script_rail_build_rail_waypoint, tile.base());
 }
 
 /* static */ bool ScriptRail::RemoveRailWaypointTileRectangle(TileIndex tile, TileIndex tile2, bool keep_rail)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, ::IsValidTile(tile2));
-
-	return ScriptObject::Command<CMD_REMOVE_FROM_RAIL_WAYPOINT>::Do(tile, tile2, keep_rail);
+	return ScriptObject::DoPlanned<CMD_REMOVE_FROM_RAIL_WAYPOINT>(nullptr, &openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle, tile.base(), tile2.base(), keep_rail);
 }
 
 /* static */ bool ScriptRail::RemoveRailStationTileRectangle(TileIndex tile, TileIndex tile2, bool keep_rail)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, ::IsValidTile(tile2));
-
-	return ScriptObject::Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(tile, tile2, keep_rail);
+	return ScriptObject::DoPlanned<CMD_REMOVE_FROM_RAIL_STATION>(nullptr, &openttd_rust_script_rail_remove_rail_station_tile_rectangle, tile.base(), tile2.base(), keep_rail);
 }
 
 /* static */ bool ScriptRail::BuildRailTrack(TileIndex tile, RailTrack rail_track)
 {
-	EnforceCompanyModeValid(false);
-	Track track = static_cast<Track>(openttd_rust_script_rail_build_track(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(rail_track)));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_BUILD_RAILROAD_TRACK>::Do(tile, tile, (::RailType)GetCurrentRailType(), track, false, false);
+	return ScriptObject::DoPlanned<CMD_BUILD_RAILROAD_TRACK>(nullptr, &openttd_rust_script_rail_build_rail_track, tile.base(), static_cast<uint32_t>(rail_track));
 }
 
 /* static */ bool ScriptRail::RemoveRailTrack(TileIndex tile, RailTrack rail_track)
 {
-	EnforceCompanyModeValid(false);
-	Track track = static_cast<Track>(openttd_rust_script_rail_remove_track(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(rail_track)));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_REMOVE_RAILROAD_TRACK>::Do(tile, tile, track);
+	return ScriptObject::DoPlanned<CMD_REMOVE_RAILROAD_TRACK>(nullptr, &openttd_rust_script_rail_remove_rail_track, tile.base(), static_cast<uint32_t>(rail_track));
 }
 
 /* static */ bool ScriptRail::BuildRail(TileIndex from, TileIndex tile, TileIndex to)
 {
-	EnforceCompanyModeValid(false);
-	uint32_t drag_to = to.base();
-	Track track = static_cast<Track>(openttd_rust_script_rail_build_rail(&GetRustScriptHostServices(), from.base(), tile.base(), &drag_to));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_BUILD_RAILROAD_TRACK>::Do(TileIndex(drag_to), tile, (::RailType)ScriptRail::GetCurrentRailType(), track, false, true);
+	return ScriptObject::DoPlanned<CMD_BUILD_RAILROAD_TRACK>(nullptr, &openttd_rust_script_rail_build_rail, from.base(), tile.base(), to.base());
 }
 
 /* static */ bool ScriptRail::RemoveRail(TileIndex from, TileIndex tile, TileIndex to)
 {
-	EnforceCompanyModeValid(false);
-	uint32_t drag_to = to.base();
-	Track track = static_cast<Track>(openttd_rust_script_rail_remove_rail(&GetRustScriptHostServices(), from.base(), tile.base(), &drag_to));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_REMOVE_RAILROAD_TRACK>::Do(TileIndex(drag_to), tile, track);
+	return ScriptObject::DoPlanned<CMD_REMOVE_RAILROAD_TRACK>(nullptr, &openttd_rust_script_rail_remove_rail, from.base(), tile.base(), to.base());
 }
 
 /* static */ bool ScriptRail::BuildSignal(TileIndex tile, TileIndex front, SignalType signal)
 {
-	EnforceCompanyModeValid(false);
-	uint8_t sig_type = 0;
-	uint32_t signal_cycles = 0;
-	Track track = static_cast<Track>(openttd_rust_script_rail_build_signal(&GetRustScriptHostServices(), tile.base(), front.base(), static_cast<uint32_t>(signal), &sig_type, &signal_cycles));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_BUILD_SINGLE_SIGNAL>::Do(tile, track, static_cast<::SignalType>(sig_type), ::SIG_ELECTRIC, false, false, false, ::SIGTYPE_BLOCK, ::SIGTYPE_BLOCK, signal_cycles, 0);
+	return ScriptObject::DoPlanned<CMD_BUILD_SINGLE_SIGNAL>(nullptr, &openttd_rust_script_rail_build_signal, tile.base(), front.base(), static_cast<uint32_t>(signal));
 }
 
 /* static */ bool ScriptRail::RemoveSignal(TileIndex tile, TileIndex front)
 {
-	EnforceCompanyModeValid(false);
-	Track track = static_cast<Track>(openttd_rust_script_rail_remove_signal(&GetRustScriptHostServices(), tile.base(), front.base()));
-	if (track == INVALID_TRACK) return false;
-
-	return ScriptObject::Command<CMD_REMOVE_SINGLE_SIGNAL>::Do(tile, track);
+	return ScriptObject::DoPlanned<CMD_REMOVE_SINGLE_SIGNAL>(nullptr, &openttd_rust_script_rail_remove_signal, tile.base(), front.base());
 }
 
 /* static */ SQInteger ScriptRail::GetMaintenanceCostFactor(RailType railtype)
 {
-	if (!ScriptRail::IsRailTypeAvailable(railtype)) return 0;
-
-	return ::GetRailTypeInfo((::RailType)railtype)->maintenance_multiplier;
+	return openttd_rust_script_rail_maintenance_cost_factor(&GetRustScriptHostServices(), railtype);
 }

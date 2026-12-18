@@ -529,12 +529,37 @@ fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
     (s.command.finance.set_current_company)(company.base());
 }
 
-/// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables.
+/// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables, in the
+/// active instance's storage.
+#[expect(unsafe_code, reason = "the active instance's host owner")]
+pub(crate) fn set_callback_variable(index: i32, value: i32) {
+    // SAFETY: the module's active-instance contract; the borrow ends here.
+    store_callback_variable(unsafe { get_storage_owner() }, index, value);
+}
+
+/// `ScriptObject::GetCallbackVariable`: get the variable that is used by callback functions to
+/// pass information. The index is unchecked, as `std::vector::operator[]` is; callers read an
+/// index they set before suspending.
+#[expect(
+    unsafe_code,
+    reason = "the active instance's published callback values"
+)]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "ScriptObject::GetCallbackVariable's callback_value[index]"
+)]
+pub(crate) fn get_callback_variable(index: i32) -> i32 {
+    // SAFETY: the module's active-instance contract; `callback_value` is the owner's vector,
+    // published by its setter, and the read ends here.
+    unsafe { *(*get_storage()).callback_value.add(index as usize) }
+}
+
+/// The body of `ScriptObject::SetCallbackVariable`, on the storage `o` its caller resolved.
 #[allow(
     clippy::cast_sign_loss,
     reason = "ScriptObject::SetCallbackVariable's static_cast<size_t>(index) and resize(index + 1)"
 )]
-fn set_callback_variable(o: &mut Owner, index: i32, value: i32) {
+fn store_callback_variable(o: &mut Owner, index: i32, value: i32) {
     if index as usize >= o.callback_value.len() {
         o.callback_value.resize(index.wrapping_add(1) as usize, 0);
     }
@@ -752,7 +777,7 @@ pub unsafe extern "C" fn openttd_rust_script_set_callback_value(
     value: i32,
 ) {
     // SAFETY: caller contract.
-    set_callback_variable(unsafe { owner(host) }, index, value);
+    store_callback_variable(unsafe { owner(host) }, index, value);
 }
 
 /// `ScriptObject::SetLastCommand`, after its debug line, on the storage it resolved.
@@ -862,6 +887,46 @@ pub unsafe extern "C" fn openttd_rust_script_event_pop(host: *mut Host) -> *mut 
 pub unsafe extern "C" fn openttd_rust_script_event_waiting(host: *mut Host) -> u8 {
     // SAFETY: caller contract.
     u8::from(is_event_waiting(unsafe { owner(host) }))
+}
+
+/// Test-only: an active script instance, as `ScriptObject::ActiveInstance` makes one.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// Run `f` with a fresh host executing as `company` active, with the default road and rail
+    /// types, and free the host after. The context is process-wide: callers hold
+    /// `town::tests::GLOBAL_LOCK`.
+    #[expect(unsafe_code, reason = "the process-wide active-instance context")]
+    pub(crate) fn with_active_host<R>(company: CompanyID, f: impl FnOnce() -> R) -> R {
+        let mut owner = Owner::new(std::ptr::null_mut());
+        owner.host.company = company;
+        owner.host.road_type = RoadType::ROADTYPE_ROAD;
+        owner.host.rail_type = RailType::RAILTYPE_RAIL;
+        let host = Box::into_raw(owner).cast::<Host>();
+        // SAFETY: The caller serializes the context.
+        let saved = unsafe { std::mem::replace(&mut (*CONTEXT.get()).active, host) };
+        let result = f();
+        // SAFETY: As above.
+        unsafe { (*CONTEXT.get()).active = saved };
+        // SAFETY: `host` came from `Box::into_raw` and nothing else holds it.
+        drop(unsafe { Box::from_raw(host.cast::<Owner>()) });
+        result
+    }
+
+    /// The active instance's callback variables.
+    #[expect(unsafe_code, reason = "the active instance's host owner")]
+    pub(crate) fn callback_values() -> Vec<i32> {
+        // SAFETY: The module's active-instance contract; the borrow ends here.
+        unsafe { get_storage_owner() }.callback_value.clone()
+    }
+
+    /// `ScriptObject::GetLastError` of the active instance.
+    #[expect(unsafe_code, reason = "the active instance's host")]
+    pub(crate) fn last_error() -> ScriptErrorType {
+        // SAFETY: The module's active-instance contract.
+        unsafe { (*get_storage()).last_error }
+    }
 }
 
 #[cfg(test)]

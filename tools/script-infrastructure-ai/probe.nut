@@ -170,11 +170,13 @@ function ProbeTiles(who) {
 	}
 }
 
-/* One command attempt: result, last error and accumulated cost. */
+/* One command attempt: result, last error, accumulated cost and the ticks it took. An
+ * executed command that succeeds suspends the script and resumes later; an estimate does not. */
 function Command(who, name, attempt) {
 	local costs = ApiAccounting();
+	local tick = ApiController.GetTick();
 	local result = Num(attempt());
-	Record(who, "cmd." + name, result + " err=" + ApiError.GetLastErrorString() + " cost=" + costs.GetCosts());
+	Record(who, "cmd." + name, result + " err=" + ApiError.GetLastErrorString() + " cost=" + costs.GetCosts() + " ticks=" + (ApiController.GetTick() - tick));
 }
 
 function ProbeCommands(who, free) {
@@ -428,10 +430,10 @@ function ProbeWater(who, b) {
 	Command(who, "bridge-skew", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b, b + 3 + 3 * sx); });
 	Command(who, "bridge-vehicle", function() : (b, sx) { return ApiBridge.BuildBridge(3, 0, b + sx, b + 5 * sx); });
 	Command(who, "bridge-type", function() : (b, sx) { return ApiBridge.BuildBridge(1, 13, b + 1, b + 1 + 5 * sx); });
-	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1, b + 1 + 5 * sx); });
+	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1 + sx, b + 1 + 6 * sx); });
 	Command(who, "bridge-rail", function() : (b, sx) { return ApiBridge.BuildBridge(0, 0, b + 3 + 5 * sx, b + 3); });
 	Command(who, "bridge-water", function() : (b, sx) { return ApiBridge.BuildBridge(2, 0, b + 5, b + 5 + 5 * sx); });
-	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1));
+	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1 + sx) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1 + sx));
 	Command(who, "bridge-remove-bare", function() : (b, sx) { return ApiBridge.RemoveBridge(b + 7 + 7 * sx); });
 	Command(who, "bridge-remove", function() : (b) { return ApiBridge.RemoveBridge(b + 3); });
 	local slope = -1;
@@ -457,11 +459,90 @@ function ProbeWater(who, b) {
 	Command(who, "depot", function() : (b, sx) { return ApiMarine.BuildWaterDepot(b + 6 + 6 * sx, b + 7 + 6 * sx); });
 	Command(who, "buoy", function() : (b, sx) { return ApiMarine.BuildBuoy(b + 6 + 7 * sx); });
 	Command(who, "lock", function() : (slope) { return ApiMarine.BuildLock(slope); });
+	Command(who, "dock-bad-station", function() : (slope) { return ApiMarine.BuildDock(slope, 9999); });
 	Command(who, "dock", function() : (slope) { return ApiMarine.BuildDock(slope, ApiStation.STATION_NEW); });
 	Record(who, "water-connected", Num(ApiMarine.AreWaterTilesConnected(b + 6 + 6 * sx, b + 7 + 6 * sx)) + Num(ApiMarine.AreWaterTilesConnected(b + 6 + 6 * sx, b + 6 + 7 * sx)) + Num(ApiMarine.AreWaterTilesConnected(b + 6 + 6 * sx, b + 8 + 6 * sx)));
 	Command(who, "depot-remove-bare", function() : (b) { return ApiMarine.RemoveWaterDepot(b); });
 	Command(who, "buoy-remove", function() : (b, sx) { return ApiMarine.RemoveBuoy(b + 6 + 7 * sx); });
 	Command(who, "canal-remove", function() : (b, sx) { return ApiMarine.RemoveCanal(b + 7 + 6 * sx); });
+	Command(who, "dock-remove", function() : (slope) { return ApiMarine.RemoveDock(slope); });
+	Command(who, "lock-remove", function() : (slope) { return ApiMarine.RemoveLock(slope); });
+}
+
+/* Piece counts and monthly costs for the probing company, an invalid one and others, over
+ * in- and out-of-range rail, road and infrastructure types. */
+function ProbeInfrastructure(who) {
+	foreach (company in [ApiCompany.COMPANY_SELF, ApiCompany.COMPANY_INVALID, 0, 1, 14]) {
+		local text = "";
+		foreach (rt in [-1, 0, 1, 63, 64]) {
+			text += " rail" + rt + "=" + ApiInfrastructure.GetRailPieceCount(company, rt) + "/" + ApiInfrastructure.GetMonthlyRailCosts(company, rt);
+			text += " road" + rt + "=" + ApiInfrastructure.GetRoadPieceCount(company, rt) + "/" + ApiInfrastructure.GetMonthlyRoadCosts(company, rt);
+		}
+		foreach (it in [-1, 0, 1, 2, 3, 4, 5, 6]) {
+			text += " infra" + it + "=" + ApiInfrastructure.GetInfrastructurePieceCount(company, it) + "/" + ApiInfrastructure.GetMonthlyInfrastructureCosts(company, it);
+		}
+		Record(who, "infrastructure " + company, text);
+	}
+}
+
+/* Cargo around a town and the town queries inside and outside its authority, with each
+ * invalid argument; the road maintenance factor and tram classification of available,
+ * tram and in-range unavailable road types. */
+function ProbeTownTiles(who) {
+	local sx = ApiMap.GetMapSizeX();
+	local size = ApiMap.GetMapSize();
+	local town = ApiTown.IsValidTown(0) ? ApiTown.GetLocation(0) : ApiMap.GetTileIndex(32, 32);
+	foreach (tile in [town, town + 2 + 2 * sx, town + 12, ApiMap.GetTileIndex(1, 1), ApiMap.GetTileIndex(62, 62), -1, size]) {
+		Record(who, "tile.town " + tile, ApiTile.GetTownAuthority(tile) + " " + ApiTile.GetClosestTown(tile));
+	}
+	foreach (args in [[town, 0, 1, 1, 3], [town, 0, 3, 2, 0], [town, 2, 1, 1, 4], [town, 0, 0, 1, 1], [town, 0, 1, 0, 1], [town, 0, 1, 1, -1], [town, 255, 1, 1, 1], [size, 0, 1, 1, 1]]) {
+		Record(who, "tile.cargo " + args[0] + "," + args[1] + "," + args[2] + "," + args[3] + "," + args[4], ApiTile.GetCargoAcceptance(args[0], args[1], args[2], args[3], args[4]) + " " + ApiTile.GetCargoProduction(args[0], args[1], args[2], args[3], args[4]));
+	}
+	local text = "";
+	foreach (rt in [0, 1, 2, 61, 62]) text += " " + rt + ":" + ApiRoad.GetMaintenanceCostFactor(rt) + ":" + ApiRoad.GetRoadTramType(rt) + ":" + ApiError.GetLastErrorString();
+	Record(who, "road.maintenance", text);
+	text = "";
+	foreach (rt in [-1, 0, 1, 2, 3, 63, 64, 256]) text += " " + rt + ":" + ApiRail.GetMaintenanceCostFactor(rt) + ":" + ApiError.GetLastErrorString();
+	Record(who, "rail.maintenance", text);
+}
+
+/* The first tile at or after start that begins a column of length open tiles: buildable,
+ * flat and without trees or road (a one-bit road is buildable, so a bridge approach on it
+ * would not start empty), outside every town's authority so no rating refuses a build, or
+ * -1. Each company-mode role searches after the other's builds, so each finds its own. */
+function OpenColumn(start, length) {
+	local sx = ApiMap.GetMapSizeX();
+	for (local tile = start; tile < ApiMap.GetMapSize(); tile++) {
+		local ok = true;
+		for (local i = 0; i < length && ok; i++) {
+			local t = tile + i * sx;
+			ok = ApiTile.IsBuildable(t) && !ApiRoad.IsRoadTile(t) && ApiTile.GetSlope(t) == ApiTile.SLOPE_FLAT && !ApiTile.HasTreeOnTile(t) && !ApiTown.IsValidTown(ApiTile.GetTownAuthority(t));
+		}
+		if (ok) return tile;
+	}
+	return -1;
+}
+
+/* A road bridge whose heads stand on open land with an open tile beyond each: only the two
+ * road continuations build and connect the road on those tiles. */
+function ProbeRoadBridge(who) {
+	local sx = ApiMap.GetMapSizeX();
+	local b = OpenColumn(ApiMap.GetTileIndex(1, 1), 8);
+	Record(who, "bridge-road-site", b);
+	local approach = function() : (b, sx) {
+		return "end-road=" + Num(ApiRoad.IsRoadTile(b + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 7 * sx, b + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b, b + sx));
+	};
+	Record(who, "bridge-road-approach-before", approach());
+	Command(who, "bridge-road-open", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + sx, b + 6 * sx); });
+	Record(who, "bridge-road-approach", approach());
+}
+
+/* The default station BuildNewGRFRailStation builds when no NewGRF answers, on an open tile. */
+function ProbeDefaultStation(who) {
+	local site = OpenColumn(ApiMap.GetTileIndex(1, 1), 1);
+	Record(who, "grf-default-site", site);
+	Command(who, "grf-default", function() : (site) { return ApiRail.BuildNewGRFRailStation(site, ApiRail.RAILTRACK_NW_SE, 1, 1, ApiStation.STATION_NEW, 0, 0xFE, 0xFE, 10, true); });
+	Record(who, "grf-default-tile", Num(ApiRail.IsRailStationTile(site)));
 }
 
 function ProbeAll(who, free) {
@@ -478,6 +559,8 @@ function ProbeAll(who, free) {
 	ProbeRailTypes(who);
 	ProbeRoadTypes(who);
 	ProbeLists(who);
+	ProbeInfrastructure(who);
+	ProbeTownTiles(who);
 	local mode = ApiTestMode();
 	ProbeCommands(who + ".test", free);
 	ProbeRail(who + ".test", rail);
@@ -491,7 +574,10 @@ function ProbeAll(who, free) {
 	ProbeRoad(who + ".exec", road);
 	Command(who + ".exec", "water-level", function() : (water) { return ApiTile.LevelTiles(water, water + 8 + 7 * ApiMap.GetMapSizeX()); });
 	ProbeWater(who + ".exec", water);
+	ProbeRoadBridge(who + ".exec");
+	ProbeDefaultStation(who + ".exec");
 	ProbeLists(who + ".after");
+	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");
 	Record(who, "done", ApiController.GetTick());
 }

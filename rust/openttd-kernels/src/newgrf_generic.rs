@@ -37,6 +37,10 @@ pub const IT_AI_TOWN: IndustryType = IndustryType::from_base(0xFF);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AIConstructionEvent(u8);
+impl AIConstructionEvent {
+    /// Get a station ID to build.
+    pub const AICE_STATION_GET_STATION_ID: Self = Self(0x00);
+}
 
 /// `GenericScopeResolver`: scope resolver for generic objects and properties.
 pub struct GenericScopeResolver {

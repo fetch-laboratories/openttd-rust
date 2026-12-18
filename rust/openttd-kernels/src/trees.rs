@@ -26,12 +26,14 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::geometry_type::Point;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, TileTypeAccess, World};
 use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::TreePlacer;
@@ -134,6 +136,16 @@ crate::abi::shared_records! {
         pub tree_to_plant: u8,
         /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
         pub diagonal: bool,
+    }
+}
+
+impl PackCommand for PlantTreeArgs {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile)
+            .write_u32(self.start_tile)
+            .write_u8(self.tree_to_plant)
+            .write_bool(self.diagonal);
     }
 }
 
@@ -2850,5 +2862,28 @@ pub(crate) mod tests {
             4 << 8,
         );
         unreachable!("tile 4294967233 is off the map");
+    }
+}
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdPlantTree(flags, TileIndex tile, TileIndex start_tile, uint8_t tree_to_plant, bool diagonal)
+        assert_eq!(
+            packed(&PlantTreeArgs {
+                tile: 0x1413_1211,
+                start_tile: 0x1817_1615,
+                tree_to_plant: 0x19,
+                diagonal: true,
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x01]
+        );
     }
 }
