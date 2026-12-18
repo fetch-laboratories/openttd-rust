@@ -712,7 +712,7 @@ pub(crate) fn grf_unsafe(s: &Services) {
 crate::abi::shared_records! {
     fn abi_record;
     /// `std::span<const uint32_t>` over `GRFConfig::param`.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     "OpenTTDGRFConfigParams" ["grf_loading"] => pub struct GRFConfigParams {
         /// The first parameter.
         pub data: *const u32 => "const uint32_t *",
@@ -746,7 +746,7 @@ fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
     // SAFETY: The span borrows the config's live parameters until the record copies them; an
     // empty `std::vector`'s data may be null.
     let params = unsafe { crate::game_state::ffi_slice(params.data, params.len) };
-    let file = GRFFile::from_config(&filename, grfid, params);
+    let file = GRFFile::from_config(filename, grfid, params);
     // SAFETY: The module's contract.
     unsafe { (*cur_gps()).grffile = crate::newgrf::grf_files_emplace_back(file) };
 }
@@ -766,7 +766,7 @@ fn finalise_objects_array(s: &Services) {
         for id in 0..file.objectspec_size() {
             let objectspec = file.objectspec_get(id);
             if !objectspec.is_null()
-                && !(s.shared().specs().object().grffile)(objectspec).is_null()
+                && (s.shared().specs().object().has_grf_file)(objectspec)
                 && crate::objects::is_enabled(s.objects(), objectspec)
             {
                 (s.set_object_entity_spec)(objectspec);

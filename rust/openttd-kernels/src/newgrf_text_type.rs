@@ -36,7 +36,7 @@ pub struct GRFTextWrapper {
 crate::abi::shared_records! {
     fn abi_record;
     /// `LanguageMap::Mapping`: mapping between `NewGRF` and `OpenTTD` IDs.
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy, Default, Debug)]
     "LanguageMapping" ["newgrf_text_type"] => pub struct LanguageMapping {
         /// `NewGRF`'s internal ID for a case/gender.
         pub newgrf_id: u8,
@@ -52,7 +52,7 @@ crate::abi::shared_records! {
     /// genders/cases/plural `OpenTTD` IDs to the `NewGRF`'s internal IDs. In this case a
     /// `NewGRF` developer/translator might want a different translation for both cases. Thus
     /// we are basically implementing a multi-map.
-    #[derive(Clone, Default)]
+    #[derive(Clone, Default, Debug)]
     "LanguageMap" ["newgrf_text_type"] => pub struct LanguageMap {
         /// Mapping of `NewGRF` and `OpenTTD` IDs for genders.
         pub gender_map: NativeVec<LanguageMapping> => "RustVector<LanguageMapping>",

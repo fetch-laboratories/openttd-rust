@@ -16,7 +16,7 @@ use crate::newgrf::NUM_CANAL_FEATURES as CF_END;
 crate::abi::shared_records! {
     fn abi_record;
     /// `WaterFeature`: information about a water feature.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     "WaterFeature" ["newgrf_canal"] => pub struct WaterFeature {
         /// Sprite group to start resolving.
         pub group: *const SpriteGroup => "const SpriteGroup *",
@@ -105,9 +105,9 @@ pub(crate) fn finalise_canals(shared: &Shared) {
             write_field!(
                 wf,
                 callback_mask,
-                grffile.canal_local_properties(i).callback_mask
+                grffile.canal_local_properties_callback_mask(i)
             );
-            write_field!(wf, flags, grffile.canal_local_properties(i).flags);
+            write_field!(wf, flags, grffile.canal_local_properties_flags(i));
         }
     }
 }

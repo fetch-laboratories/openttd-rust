@@ -293,7 +293,7 @@ const PR_END: usize = Price::PR_END.to_underlying() as usize;
 crate::abi::shared_records! {
     fn abi_record;
     /// `CanalProperties`: canal properties local to the `NewGRF`.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     "CanalProperties" ["newgrf_file"] => pub struct CanalProperties {
         /// Bitmask of canal callbacks that have to be called.
         pub callback_mask: CanalCallbackMasks => "CanalCallbackMasks",
@@ -302,7 +302,7 @@ crate::abi::shared_records! {
     }
     /// An entry of `GRFFile::badge_map`, the original's `std::unordered_map<uint16_t,
     /// BadgeID>`: the file's local badge ID and its global ID.
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     "GRFFileBadgeMapping" ["newgrf_file"] => pub struct GRFFileBadgeMapping {
         /// The local ID.
         pub first: u16,
@@ -311,6 +311,7 @@ crate::abi::shared_records! {
     }
     /// An entry of `GRFFile::language_map`, the original's `std::unordered_map<uint8_t,
     /// LanguageMap>`: a `NewGRF` language ID and its mappings.
+    #[derive(Debug)]
     "GRFFileLanguageMapping" ["newgrf_file"] => pub struct GRFFileLanguageMapping {
         /// The `NewGRF` language ID.
         pub first: u8,
@@ -324,6 +325,7 @@ crate::abi::shared_records! {
     /// their C++ specs as the original's `std::unique_ptr`s do, through the shared table's
     /// `*_spec_new` and `*_spec_delete`; the record has no `Drop` of its own, so the owner
     /// of a vector of files deletes their specs before it drops them ([`grf_files_clear`]).
+    #[derive(Debug)]
     "GRFFile" ["newgrf_file"] => pub struct GRFFile {
         /// The file's name, as its config names it.
         pub filename: NativeVec<u8> => "RustVector<uint8_t>",
@@ -385,6 +387,7 @@ crate::abi::shared_records! {
         pub price_base_multipliers: [i8; PR_END] => "PriceMultipliers",
     }
     /// `GetAllGRFFiles()`'s `std::span<const GRFFile>`: the files and their number.
+    #[derive(Debug)]
     "OpenTTDGRFFiles" ["newgrf_file"] => pub struct GRFFiles {
         /// The first file.
         pub data: *const GRFFile => "const GRFFile *",
@@ -392,6 +395,7 @@ crate::abi::shared_records! {
         pub size: usize,
     }
     /// `GRFLoadedFeatures`.
+    #[derive(Debug)]
     "GRFLoadedFeatures" ["newgrf_file"] => pub struct GRFLoadedFeatures {
         /// Set if any vehicle is loaded which uses 2cc (two company colours).
         pub has_2cc: bool,
@@ -445,9 +449,9 @@ impl GRFFile {
 
     /// `GRFFile(const GRFConfig &config)`: copy name, grfid and parameters from the config's
     /// `filename`, `ident.grfid` and `param`.
-    pub(crate) fn from_config(filename: &[u8], grfid: u32, param: &[u32]) -> Self {
+    pub(crate) fn from_config(filename: Vec<u8>, grfid: u32, param: &[u32]) -> Self {
         let mut file = Self::new();
-        file.filename = NativeVec::from_vec(filename.to_vec());
+        file.filename = NativeVec::from_vec(filename);
         file.grfid = grfid;
 
         // Initialise local settings to defaults
@@ -571,10 +575,11 @@ pub(crate) fn grf_files_emplace_back(file: GRFFile) -> *mut GRFFile {
     // SAFETY: The game-state mutex is held, and the borrow ends with this body, which makes no
     // call.
     let files = unsafe { &mut *GRF_FILES.get() };
+    let index = files.len();
     files.push(file);
-    files
-        .last_mut()
-        .map_or(std::ptr::null_mut(), std::ptr::from_mut)
+    // The new file's address, formed without a reference to it or to the earlier files, whose
+    // addresses specs keep.
+    files.as_mut_ptr().wrapping_add(index)
 }
 
 /// `_grf_files.size() < _grf_files.capacity()`: whether a file can be added without moving the
@@ -746,6 +751,24 @@ macro_rules! member {
     };
 }
 
+impl<'a> GRFFileRef<'a> {
+    /// The shared table the handle carries.
+    pub(crate) const fn shared(self) -> &'a Shared {
+        self.shared
+    }
+
+    /// The record itself, for a service that takes the file.
+    pub(crate) fn as_ptr(self) -> *const GRFFile {
+        self.grffile.as_ptr()
+    }
+
+    /// The record, for a member load or store. The loader writes the file it is loading
+    /// (`_cur_gps.grffile`, a `GRFFile *`).
+    const fn record(self) -> *mut GRFFile {
+        self.grffile.as_ptr()
+    }
+}
+
 #[expect(
     unsafe_code,
     reason = "the members of the live record the handle names, loaded, stored or borrowed in place"
@@ -770,22 +793,6 @@ impl<'a> GRFFileRef<'a> {
     /// A non-null `grffile` is a live record, as the type states.
     pub(crate) unsafe fn new(shared: &'a Shared, grffile: *const GRFFile) -> Option<Self> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
-    }
-
-    /// The shared table the handle carries.
-    pub(crate) const fn shared(self) -> &'a Shared {
-        self.shared
-    }
-
-    /// The record itself, for a service that takes the file.
-    pub(crate) fn as_ptr(self) -> *const GRFFile {
-        self.grffile.as_ptr()
-    }
-
-    /// The record, for a member load or store. The loader writes the file it is loading
-    /// (`_cur_gps.grffile`, a `GRFFile *`).
-    const fn record(self) -> *mut GRFFile {
-        self.grffile.as_ptr()
     }
 
     /// `GRFFile::grfid`.
@@ -878,9 +885,14 @@ impl<'a> GRFFileRef<'a> {
         member_mut!(self, canal_local_properties)[id].flags = flags;
     }
 
-    /// `GRFFile::canal_local_properties[id]`.
-    pub(crate) fn canal_local_properties(self, id: usize) -> CanalProperties {
-        member!(self, canal_local_properties)[id]
+    /// `GRFFile::canal_local_properties[id].callback_mask`.
+    pub(crate) fn canal_local_properties_callback_mask(self, id: usize) -> CanalCallbackMasks {
+        member!(self, canal_local_properties)[id].callback_mask
+    }
+
+    /// `GRFFile::canal_local_properties[id].flags`.
+    pub(crate) fn canal_local_properties_flags(self, id: usize) -> u8 {
+        member!(self, canal_local_properties)[id].flags
     }
 
     /// `GRFFile::price_base_multipliers[price]`.

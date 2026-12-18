@@ -217,12 +217,14 @@ static void RoadBoundary()
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
 		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY && static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v == RoadAbiHandle() && ro->callback_param1 == 9);
 		road_abi_probe->engine_replaced = true;
+		road_abi_grf.price_base_multipliers[1] = -2; // Read only after the callback has run.
 		return FixtureCallbackResult(running_answer);
 	}>(t.shared, road_abi_engine);
 	road_abi_engine->vehicle_info.road.running_cost_class = static_cast<Price>(1);
 	road_abi_engine->vehicle_info.road.running_cost = 3;
 	road_abi_engine->bindings.grf_prop.grffile = &road_abi_grf;
-	road_abi_grf.price_base_multipliers[1] = -2;
+	/* The callback replaces the engine and publishes the multiplier -2; a read before it sees 5. */
+	road_abi_grf.price_base_multipliers[1] = 5;
 	const int64_t old_price = openttd_rust_economy_prices()[1];
 	openttd_rust_economy_prices()[1] = 123;
 	CHECK(openttd_rust_road_running_cost(v, probe.state, &t.leaves) == 123);

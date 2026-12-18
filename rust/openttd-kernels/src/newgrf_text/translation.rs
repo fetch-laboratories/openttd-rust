@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_text.cpp`'s `TranslateTTDPatchCodes` and its helper `UnmappedChoiceList`. Text is
 //! bytes, including surrogate UTF-8 and embedded NULs.
-use super::{Services, get_language_map};
+use super::{LanguageMapRef, Services, get_language_map};
 use crate::consumer;
 use crate::control_codes::{
     SCC_BIGFONT, SCC_BLACK, SCC_BLUE, SCC_BROWN, SCC_BUS, SCC_CHECKMARK, SCC_CITY, SCC_CREAM,
@@ -20,7 +20,6 @@ use crate::control_codes::{
 use crate::debug::{debug, grf_msg};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_stringmapping::map_grf_string_id;
-use crate::newgrf_text_type::LanguageMap;
 use crate::newgrf_text_type::{GRFStringID, NFO_UTF8_IDENTIFIER};
 use crate::services_assert::native_assert;
 use crate::string_func::is_valid_char;
@@ -131,7 +130,7 @@ impl UnmappedChoiceList {
         clippy::cast_sign_loss,
         reason = "the original's PutUint8 of an int, its int count of a uint and ClampTo of a size_t"
     )]
-    fn flush(&mut self, s: &Services, lm: Option<&LanguageMap>, dest: &mut Vec<u8>) {
+    fn flush(&mut self, s: &Services, lm: Option<LanguageMapRef>, dest: &mut Vec<u8>) {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.strings.entry(0) {
             // In case of a (broken) NewGRF without a default,
             // assume an empty string.
@@ -196,7 +195,7 @@ impl UnmappedChoiceList {
             add_case(builder, &self.strings[&0]);
         } else {
             if self.r#type == StringControlCode::SCC_PLURAL_LIST {
-                builder.push(lm.plural_form as u8);
+                builder.push(lm.plural_form() as u8);
             }
 
             // Format for choice list:
@@ -636,7 +635,7 @@ pub(super) mod tests {
     /// 0, the multi-map the original keeps; the plural form is 3.
     fn language_file() -> crate::newgrf::GRFFile {
         use crate::industrytype::NativeVec;
-        use crate::newgrf_text_type::LanguageMapping;
+        use crate::newgrf_text_type::{LanguageMap, LanguageMapping};
         let mapping = |newgrf_id, openttd_id| LanguageMapping {
             newgrf_id,
             openttd_id,

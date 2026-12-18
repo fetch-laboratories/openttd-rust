@@ -52,16 +52,40 @@ impl Services {
     }
 }
 
-/// `LanguageMap::GetLanguageMap(grfid, language_id)`, borrowed for one translation: the
-/// translator neither loads nor changes a file.
+/// `LanguageMap::GetLanguageMap(grfid, language_id)`: the map of a file, or `None`.
+fn get_language_map(grfid: u32, language_id: u8) -> Option<LanguageMapRef> {
+    std::ptr::NonNull::new(crate::newgrf::get_language_map(grfid, language_id).cast_mut())
+        .map(LanguageMapRef)
+}
+
+/// A `const LanguageMap *` that `LanguageMap::GetLanguageMap` returned non-null. The map lives in
+/// its file until the loader next changes the file, which no translation does; each read borrows
+/// it for that read alone.
+#[derive(Clone, Copy)]
+struct LanguageMapRef(std::ptr::NonNull<LanguageMap>);
+
 #[expect(
     unsafe_code,
-    reason = "a live file's language map, which no translation changes"
+    reason = "reads of a live file's language map, each borrowing it for one call"
 )]
-fn get_language_map<'a>(grfid: u32, language_id: u8) -> Option<&'a LanguageMap> {
-    // SAFETY: A non-null map is live until the loader next changes its file, which no
-    // translation does.
-    unsafe { crate::newgrf::get_language_map(grfid, language_id).as_ref() }
+impl LanguageMapRef {
+    /// `LanguageMap::GetMapping`.
+    fn get_mapping(self, newgrf_id: i32, gender: bool) -> i32 {
+        // SAFETY: The type's contract; the borrow ends with the lookup, which makes no call.
+        unsafe { self.0.as_ref() }.get_mapping(newgrf_id, gender)
+    }
+
+    /// `LanguageMap::GetReverseMapping`.
+    fn get_reverse_mapping(self, openttd_id: i32, gender: bool) -> i32 {
+        // SAFETY: As `get_mapping`.
+        unsafe { self.0.as_ref() }.get_reverse_mapping(openttd_id, gender)
+    }
+
+    /// `LanguageMap::plural_form`.
+    fn plural_form(self) -> i32 {
+        // SAFETY: As `get_mapping`.
+        unsafe { self.0.as_ref() }.plural_form
+    }
 }
 
 /// `GRFBaseLanguages`: explains the newgrf shift bit positioning. The grf base will not be

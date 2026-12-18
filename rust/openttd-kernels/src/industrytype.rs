@@ -146,6 +146,11 @@ impl NativeVec<u32> {
         }
     }
 }
+impl<T: std::fmt::Debug> std::fmt::Debug for NativeVec<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.as_slice()).finish()
+    }
+}
 impl<T> Default for NativeVec<T> {
     fn default() -> Self {
         Self::new()
