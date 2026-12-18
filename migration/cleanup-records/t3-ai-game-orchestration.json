@@ -751,7 +751,7 @@
   "site": "rust/openttd-kernels/src/script_host.rs | fn append_log_line | expect unsafe_code",
   "operation": "script_host::append_log_line",
   "source_contract": "`script_host.rs`'s contract: the active instance's host is live and its owner reached by no other borrow during the entry.",
-  "reason": "`append_log_line` reads or edits the active instance's host owner: the last error and the log lines (#1194's PR 3 plan, Decisions 7 and 8).",
+  "reason": "`append_log_line` edits the active instance's host owner to append one log line, dropping the oldest at the limit, publishes the lines to the native readers and reads the root company for the debug line (#1194's PR 3 plan, Decision 8).",
   "retiring_owner": "Phase 6 (G6), with the instance shells",
   "retirement_condition": "When the hosts are owned values of Rust instances."
  },
@@ -787,9 +787,9 @@
   "site": "rust/openttd-kernels/src/script_host.rs | fn openttd_rust_script_host_release_log | expect unsafe_code",
   "operation": "script_host::openttd_rust_script_host_release_log",
   "source_contract": "`script_host.rs`'s contract: the export is called by native code under the game-state mutex with the arguments its declaration names.",
-  "reason": "`#[unsafe(no_mangle)]` export of `openttd_rust_script_host_release_log` for the native facades and frames that stay C++ (#1194's PR 3 plan, Decisions 1, 5, 7 and 8).",
-  "retiring_owner": "The native callers' owners: the console and `openttd.cpp` (phase 4), the GUIs and `tcp_content.cpp` (phase 5), `ai_sl.cpp` and `game_sl.cpp` (#1201's third PR), the VM frames (phase 6)",
-  "retirement_condition": "When the export's last native caller is Rust."
+  "reason": "`#[unsafe(no_mangle)]` export of `openttd_rust_script_host_release_log` for its one native caller, the instance host's deleter, which must clear the log before it drains the native event queue, as `ScriptStorage`'s member order does (#1194's PR 3 plan, Decision 8).",
+  "retiring_owner": "Phase 6 (G6), with the instance shells and their host deleter",
+  "retirement_condition": "When the host deleter is Rust's."
  },
  {
   "kind": "suppression",
@@ -1170,8 +1170,8 @@
    "tools/simulation/station-spatial-console.hpp": 20
   },
   "reason": "The aircraft range probe binds the new event leaves, and a server company table, reached through the scanner, shared, command-post and command tables, whose only valid company is the aircraft's owner with a running AI, so the candidate counts the event's delivery to that AI's queue (the reference counts AI::NewEvent, the candidate counts the delivery). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped. The objectives and station-spatial probes observe the candidate's AI and Game Script events at their creation through a rebound native event table, since AI::NewEvent and Game::NewEvent are Rust's; the reference keeps its wraps. The commands probe now throws from the AIInstance constructor in both builds, at no net growth.",
-  "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
-  "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
-  "retirement_condition": "When the probes retire."
+  "existing_alternatives": "None: each probe observes a native boundary the moved bodies now cross, and the native event factory has no Rust port.",
+  "retiring_owner": "Per #736's classification: session-console.cpp with the native session glue (phase 4); aircraft-range.cpp with the aircraft probes (F train and aircraft probes); objectives-console.cpp with the small pools' owner (#638/#498); station-spatial-console.hpp with the station, road-stop and cargo pools' owner (#634). The event-table rebinds in the last two retire earlier, with the native event bindings (phase 6), when the script events are Rust values.",
+  "retirement_condition": "Each addition goes when its probe retires with its owner, or, for the objectives and station-spatial event rebinds, when the native event table is gone."
  }
 ]
