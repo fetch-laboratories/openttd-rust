@@ -662,12 +662,12 @@ pub(crate) fn choose_ship_track(
             continue; // Try again with restricted search area.
         }
 
-        /* Make the ship move around aimlessly. This prevents repeated pathfinder calls and clearly indicates that the ship is lost.
-         * `GetBestNode` has a node exactly when the path was found. */
-        let Some(mut node) = node else {
+        /* Make the ship move around aimlessly. This prevents repeated pathfinder calls and clearly indicates that the ship is lost. */
+        if !*path_found {
             crate::witness::hit(crate::witness::SHIP_YAPF_LOST);
             return create_random_path(v, path_cache, SHIP_LOST_PATH_LENGTH);
-        };
+        }
+        let mut node = node.expect("a found path has its destination node");
         let items = &pf.base.nodes.items;
         if pf.dest_station != StationID::Invalid
             && !is_intermediate_destination
