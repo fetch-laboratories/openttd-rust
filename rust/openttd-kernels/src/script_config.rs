@@ -159,7 +159,7 @@ impl ScriptConfigItem {
 /// data, which Rust holds and hands back without reading; opaque.
 #[repr(C)]
 pub struct OpenTTDScriptData {
-    _opaque: [u8; 0],
+    _private: [u8; 0],
 }
 
 /// The delete function of a record that has never held load data. The record calls its
