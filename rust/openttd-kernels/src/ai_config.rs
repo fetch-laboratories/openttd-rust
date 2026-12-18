@@ -255,20 +255,19 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "reads the slots' live records")]
     fn get_config_picks_the_slot_and_creates_it() {
-        let _statics = crate::script_config::tests::statics();
-        clear();
         const DEFAULT: ScriptSettingSource = ScriptSettingSource::SSS_DEFAULT;
         const NEWGAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_NEWGAME;
         const GAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_GAME;
+        let _statics = crate::script_config::tests::statics();
+        clear();
 
         let newgame = get_in(GameMode::GM_MENU, 3, DEFAULT);
         assert!(!newgame.is_null());
         // SAFETY: The slot's live record.
-        unsafe {
-            assert_eq!((*newgame).kind, ScriptInfoKind::AI_INFO);
-            assert_eq!((*newgame).version, -1);
-            assert!((*newgame).info.is_null());
-        }
+        let record = unsafe { &*newgame };
+        assert_eq!(record.kind, ScriptInfoKind::AI_INFO);
+        assert_eq!(record.version, -1);
+        assert!(record.info.is_null());
         assert_eq!(
             get_in(GameMode::GM_NORMAL, 3, NEWGAME),
             newgame,
@@ -319,10 +318,10 @@ mod tests {
     /// the current game's otherwise, and the records keep their addresses.
     #[test]
     fn swap_moves_the_records_between_slots() {
-        let _statics = crate::script_config::tests::statics();
-        clear();
         const NEWGAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_NEWGAME;
         const GAME: ScriptSettingSource = ScriptSettingSource::SSS_FORCE_GAME;
+        let _statics = crate::script_config::tests::statics();
+        clear();
         let get = |company: u8, source| get_in(GameMode::GM_NORMAL, company, source);
         let (new1, new2) = (get(1, NEWGAME), get(2, NEWGAME));
         let (game1, game2) = (get(1, GAME), get(2, GAME));

@@ -119,7 +119,7 @@ crate::abi::shared_records! {
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// Version of the Script.
         pub version: i32,
-        /// ScriptInfo object for related to this Script version, or null.
+        /// `ScriptInfo` object for related to this Script version, or null.
         pub info: *mut Info,
         /// List with all setting=>value pairs that are configure for this Script.
         pub settings: NativeVec<SettingValue> => "RustVector<OpenTTDScriptSettingValue>",
@@ -204,7 +204,7 @@ impl ScriptConfig {
     /// copy of an existing config. The copy has no load data.
     pub(crate) fn copy(&self) -> Self {
         let mut config = Self::new(self.kind);
-        config.name = self.name.clone();
+        config.name.clone_from(&self.name);
         config.info = self.info;
         config.version = self.version;
         config.settings = NativeVec::from_vec(
@@ -235,7 +235,7 @@ impl ScriptConfig {
     }
 
     /// `FindInfo` of the subclass: call back to the Scanner in charge of this Config, to
-    /// find the ScriptInfo belonging to a name+version.
+    /// find the `ScriptInfo` belonging to a name+version.
     fn find_info(&self, name: &[u8], version: i32, force_exact_match: bool) -> *mut Info {
         crate::script_scanner::find_info(self.kind, name, version, force_exact_match)
     }
@@ -322,24 +322,22 @@ impl ScriptConfig {
     /// Returns the (default) value of the setting, or -1 if the setting was not found.
     #[expect(unsafe_code, reason = "reads the live script record the config links")]
     pub(crate) fn get_setting(&self, name: &[u8]) -> i32 {
-        match self
+        if let Ok(index) = self
             .settings
             .binary_search_by(|item| item.name.as_slice().cmp(name))
         {
-            Ok(index) => self.settings[index].value,
-            Err(_) => {
-                // `info->GetSettingDefaultValue(name)`. The original reads `info` without a
-                // check: a config's caller reads a setting only while a script is linked.
-                // SAFETY: As `info_version`.
-                let item = unsafe { config_item(self.info, name) };
-                if item.is_null() {
-                    /* There is no such setting */
-                    -1
-                } else {
-                    // SAFETY: An item of the live record, read once.
-                    unsafe { (*item).default_value }
-                }
-            }
+            return self.settings[index].value;
+        }
+        // `info->GetSettingDefaultValue(name)`. The original reads `info` without a
+        // check: a config's caller reads a setting only while a script is linked.
+        // SAFETY: As `info_version`.
+        let item = unsafe { config_item(self.info, name) };
+        if item.is_null() {
+            /* There is no such setting */
+            -1
+        } else {
+            // SAFETY: An item of the live record, read once.
+            unsafe { (*item).default_value }
         }
     }
 
@@ -776,11 +774,10 @@ pub(crate) mod tests {
     ) -> *mut Info {
         let info = openttd_rust_script_info_new(shell(n), kind.base());
         // SAFETY: The record was just allocated and nothing else reaches it.
-        unsafe {
-            (*info).name = NativeVec::from_vec(name.to_vec());
-            (*info).version = version;
-            (*info).config_list = NativeVec::from_vec(settings);
-        }
+        let record = unsafe { &mut *info };
+        record.name = NativeVec::from_vec(name.to_vec());
+        record.version = version;
+        record.config_list = NativeVec::from_vec(settings);
         info
     }
 
@@ -833,10 +830,9 @@ pub(crate) mod tests {
         all.sort_by(|a, b| a.name.as_slice().cmp(b.name.as_slice()));
         unique.sort_by(|a, b| a.name.as_slice().cmp(b.name.as_slice()));
         // SAFETY: The registry was just allocated and nothing else reaches it.
-        unsafe {
-            (*registry).info_list = NativeVec::from_vec(all);
-            (*registry).info_single_list = NativeVec::from_vec(unique);
-        }
+        let record = unsafe { &mut *registry };
+        record.info_list = NativeVec::from_vec(all);
+        record.info_single_list = NativeVec::from_vec(unique);
         registry
     }
 
