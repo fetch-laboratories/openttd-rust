@@ -1103,3 +1103,13 @@ pub unsafe extern "C" fn openttd_test_grf_file_drop(
     // SAFETY: The caller's contract; no handle outlives the clears above.
     unsafe { std::ptr::drop_in_place(file) };
 }
+
+/// A `GRFTextWrapper`'s shared list, or null without one: what the original's
+/// `std::shared_ptr<GRFTextList>::get()` gives a fixture that lists every text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_grf_text_wrapper_list(
+    text: *const crate::newgrf_text_type::GRFTextWrapper,
+) -> *const crate::newgrf_text_type::GRFTextList {
+    // SAFETY: The module's contract: the wrapper is live for the call.
+    unsafe { &*text }.list().cast_const()
+}

@@ -149,7 +149,6 @@ fn vehicle_map_sprite_group(
             // this might look bad. Also make sure this NewGRF
             // gets disabled, as a half loaded one is bad.
             handle_change_info_result(
-                s,
                 "VehicleMapSpriteGroup",
                 ChangeInfoResult::CIR_INVALID_ID,
                 feature,

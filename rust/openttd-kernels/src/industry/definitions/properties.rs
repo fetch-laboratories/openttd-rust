@@ -149,7 +149,6 @@ unsafe fn read_industry_layouts(
     grffile: GRFFileRef<'_>,
     buf: &mut ByteReader,
     s: &Services,
-    loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let new_num_layouts = buf.read_byte()?;
     let mut definition_size = buf.read_dword()?;
@@ -190,7 +189,7 @@ unsafe fn read_industry_layouts(
                         "IndustriesChangeInfo: Invalid original industry number for layout import, industry {}",
                         id
                     );
-                    newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
+                    newgrf_loading::disable_grf(STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 let originals =
@@ -201,7 +200,7 @@ unsafe fn read_industry_layouts(
                         "IndustriesChangeInfo: Invalid original industry layout index for layout import, industry {}",
                         id
                     );
-                    newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
+                    newgrf_loading::disable_grf(STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 // `k == 0`, so the layout is still empty and this replaces it.
@@ -284,7 +283,6 @@ pub(crate) unsafe fn industrytiles_change_info(
     last: u32,
     prop: i32,
     buf: &mut ByteReader,
-    loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     if last > u32::from(IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.base()) {
         grf_msg!(
@@ -415,12 +413,9 @@ pub(crate) unsafe fn industrytiles_change_info(
             0x13 => {
                 let num_cargoes = usize::from(buf.read_byte()?);
                 if num_cargoes > INDUSTRY_NUM_INPUTS {
-                    let error = newgrf_loading::disable_grf(
-                        loading,
-                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
-                        None,
-                    );
-                    (loading.set_param_value)(error, 1, prop as u32);
+                    let error =
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, None);
+                    crate::newgrf_config::set_error_param_value(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_INPUTS {
@@ -567,7 +562,7 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Set industry layout(s)
             0x0A => {
-                let status = unsafe { read_industry_layouts(id, indsp, grffile, buf, s, loading) }?;
+                let status = unsafe { read_industry_layouts(id, indsp, grffile, buf, s) }?;
                 if status == ChangeInfoResult::CIR_DISABLED {
                     return Ok(status);
                 }
@@ -743,12 +738,9 @@ pub(crate) unsafe fn industries_change_info(
                     INDUSTRY_NUM_INPUTS
                 };
                 if num_cargoes > size {
-                    let error = newgrf_loading::disable_grf(
-                        loading,
-                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
-                        None,
-                    );
-                    (loading.set_param_value)(error, 1, prop as u32);
+                    let error =
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, None);
+                    crate::newgrf_config::set_error_param_value(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 let labels = if produced {
@@ -780,12 +772,9 @@ pub(crate) unsafe fn industries_change_info(
             0x27 => {
                 let num_cargoes = usize::from(buf.read_byte()?);
                 if num_cargoes > INDUSTRY_NUM_OUTPUTS {
-                    let error = newgrf_loading::disable_grf(
-                        loading,
-                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
-                        None,
-                    );
-                    (loading.set_param_value)(error, 1, prop as u32);
+                    let error =
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, None);
+                    crate::newgrf_config::set_error_param_value(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_OUTPUTS {
@@ -798,12 +787,9 @@ pub(crate) unsafe fn industries_change_info(
                 let num_inputs = usize::from(buf.read_byte()?);
                 let num_outputs = usize::from(buf.read_byte()?);
                 if num_inputs > INDUSTRY_NUM_INPUTS || num_outputs > INDUSTRY_NUM_OUTPUTS {
-                    let error = newgrf_loading::disable_grf(
-                        loading,
-                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
-                        None,
-                    );
-                    (loading.set_param_value)(error, 1, prop as u32);
+                    let error =
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, None);
+                    crate::newgrf_config::set_error_param_value(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_INPUTS {

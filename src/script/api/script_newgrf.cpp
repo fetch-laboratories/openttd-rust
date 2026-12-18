@@ -46,7 +46,7 @@ ScriptNewGRFList::ScriptNewGRFList()
 	grfid = std::byteswap(GB(grfid, 0, 32)); // Match people's expectations.
 
 	auto it = std::ranges::find_if(_grfconfig, [grfid](const auto &c) { return !c->flags.Test(GRFConfigFlag::Static) && c->ident.grfid == grfid; });
-	if (it != std::end(_grfconfig)) return (*it)->GetName();
+	if (it != std::end(_grfconfig)) return ::GetName(**it);
 
 	return std::nullopt;
 }

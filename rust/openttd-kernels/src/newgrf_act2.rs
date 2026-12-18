@@ -366,7 +366,7 @@ pub(crate) fn read_sprite_layout_sprite(
                 1,
                 "ReadSpriteLayoutSprite: Spritelayout specifies var10 value for non-action-1 sprite"
             );
-            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+            disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(flags);
         }
 
@@ -410,7 +410,7 @@ pub(crate) fn read_sprite_layout_sprite(
                 1,
                 "ReadSpriteLayoutRegisters: Spritelayout specifies var10 value for non-action-1 palette"
             );
-            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+            disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(flags);
         }
 
@@ -481,7 +481,7 @@ fn read_sprite_layout_registers(
                     (*regs).sprite_var10,
                     TLR_MAX_VAR10
                 );
-                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+                disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(());
             }
         }
@@ -495,7 +495,7 @@ fn read_sprite_layout_registers(
                     (*regs).palette_var10,
                     TLR_MAX_VAR10
                 );
-                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+                disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(());
             }
         }
@@ -591,7 +591,7 @@ pub(crate) fn read_sprite_layout(
                 "ReadSpriteLayout: Spritelayout uses invalid flag 0x{:X} for ground sprite",
                 invalid.to_underlying()
             );
-            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+            disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(true);
         }
 
@@ -627,7 +627,7 @@ pub(crate) fn read_sprite_layout(
                     "ReadSpriteLayout: Spritelayout uses unknown flag 0x{:X}",
                     (flags & !valid_flags).to_underlying()
                 );
-                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+                disable_grf(STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(true);
             }
 
@@ -1319,9 +1319,9 @@ pub(crate) fn new_sprite_group(
                             production.set_num_input(buf.read_byte()?);
                             if production.num_input() > INDUSTRY_NUM_INPUTS {
                                 let error =
-                                    disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                    disable_grf(STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
                                 let data = b"too many inputs (max 16)";
-                                (s.set_data)(error, data.as_ptr(), data.len());
+                                crate::newgrf_config::set_error_data(error, data.as_ref());
                                 return Ok(());
                             }
                             for i in 0..production.num_input() {
@@ -1334,9 +1334,9 @@ pub(crate) fn new_sprite_group(
                                     production.set_version(0xFF);
                                 } else if (0..i).any(|j| production.cargo_input(j) == cargo) {
                                     let error =
-                                        disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                        disable_grf(STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
                                     let data = b"duplicate input cargo";
-                                    (s.set_data)(error, data.as_ptr(), data.len());
+                                    crate::newgrf_config::set_error_data(error, data.as_ref());
                                     return Ok(());
                                 }
                                 production.set_cargo_input(i, cargo);
@@ -1345,9 +1345,9 @@ pub(crate) fn new_sprite_group(
                             production.set_num_output(buf.read_byte()?);
                             if production.num_output() > INDUSTRY_NUM_OUTPUTS {
                                 let error =
-                                    disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                    disable_grf(STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
                                 let data = b"too many outputs (max 16)";
-                                (s.set_data)(error, data.as_ptr(), data.len());
+                                crate::newgrf_config::set_error_data(error, data.as_ref());
                                 return Ok(());
                             }
                             for i in 0..production.num_output() {
@@ -1358,9 +1358,9 @@ pub(crate) fn new_sprite_group(
                                     production.set_version(0xFF);
                                 } else if (0..i).any(|j| production.cargo_output(j) == cargo) {
                                     let error =
-                                        disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                        disable_grf(STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
                                     let data = b"duplicate output cargo";
-                                    (s.set_data)(error, data.as_ptr(), data.len());
+                                    crate::newgrf_config::set_error_data(error, data.as_ref());
                                     return Ok(());
                                 }
                                 production.set_cargo_output(i, cargo);

@@ -4,6 +4,7 @@
 #include "newgrf.h"
 #include "newgrf_spritegroup.h"
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool reloaded = false)
 {
 	Station *st = nullptr; Waypoint *wp = nullptr;
@@ -314,12 +315,12 @@ static void StationDefinitionLoad(std::string_view folder)
 {
 	StationDefinitionPartialReads();
 	SetRandomSeed(0x48400001);
-	_grfconfig.clear();
+	ClearGRFConfigList(_grfconfig);
 	for (const char *name : {"stations", "broken-station", "broken-road", "invalid-layout"}) {
-		auto config = std::make_unique<GRFConfig>(std::string(folder) + "/" + name + ".grf");
+		auto config = FixtureMakeGRFConfig(std::string(folder) + "/" + name + ".grf");
 		StationNeed(FillGRFDetails(*config, false, NO_DIRECTORY), __LINE__);
 		config->flags.Reset(GRFConfigFlag::InitOnly);
-		_grfconfig.push_back(std::move(config));
+		FixtureAppend(_grfconfig, std::move(config));
 	}
 	ReloadNewGRFData();
 }

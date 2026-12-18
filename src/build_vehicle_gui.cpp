@@ -941,7 +941,7 @@ int DrawVehiclePurchaseInfo(int left, int right, int y, EngineID engine_number, 
 	const GRFConfig *config = GetGRFConfig(e->GetGRFID());
 	if (_settings_client.gui.show_newgrf_name && config != nullptr)
 	{
-		DrawString(left, right, y, config->GetName(), TC_BLACK);
+		DrawString(left, right, y, GetName(*config), TC_BLACK);
 		y += GetCharacterHeight(FS_NORMAL);
 	}
 

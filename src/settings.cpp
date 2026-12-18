@@ -1072,16 +1072,16 @@ static void GraphicsSetLoadConfig(IniFile &ini)
  * @param grpname   Group name containing the configuration of the GRF.
  * @param is_static GRF is static.
  */
-static GRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grpname, bool is_static)
+static OwnedGRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grpname, bool is_static)
 {
 	const IniGroup *group = ini.GetGroup(grpname);
-	GRFConfigList list;
+	OwnedGRFConfigList list;
 
 	if (group == nullptr) return list;
 
 	uint num_grfs = 0;
 	for (const IniItem &item : group->items) {
-		std::unique_ptr<GRFConfig> c{};
+		GRFConfigPtr c{};
 
 		std::array<uint8_t, 4> grfid_buf;
 		MD5Hash md5sum;
@@ -1107,23 +1107,23 @@ static GRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grpname,
 				uint32_t grfid = grfid_buf[0] | (grfid_buf[1] << 8) | (grfid_buf[2] << 16) | (grfid_buf[3] << 24);
 				if (has_md5sum) {
 					const GRFConfig *s = FindGRFConfig(grfid, FGCM_EXACT, &md5sum);
-					if (s != nullptr) c = std::make_unique<GRFConfig>(*s);
+					if (s != nullptr) c = MakeGRFConfig(*s);
 				}
 				if (c == nullptr && !FioCheckFileExists(std::string(item_name), NEWGRF_DIR)) {
 					const GRFConfig *s = FindGRFConfig(grfid, FGCM_NEWEST_VALID);
-					if (s != nullptr) c = std::make_unique<GRFConfig>(*s);
+					if (s != nullptr) c = MakeGRFConfig(*s);
 				}
 			}
 		}
 		std::string filename = std::string(item_name);
 
-		if (c == nullptr) c = std::make_unique<GRFConfig>(filename);
+		if (c == nullptr) c = MakeGRFConfig(filename);
 
 		/* Parse parameters */
 		if (item.value.has_value() && !item.value->empty()) {
 			auto params = ParseIntList(*item.value);
 			if (params.has_value()) {
-				c->SetParams(params.value());
+				SetParams(*c, params.value());
 			} else {
 				ShowErrorMessage(GetEncodedString(STR_CONFIG_ERROR),
 					GetEncodedString(STR_CONFIG_ERROR_ARRAY, filename),
@@ -1156,7 +1156,7 @@ static GRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grpname,
 		auto found = std::ranges::find_if(list, [&c](const auto &gc) { return gc->ident.grfid == c->ident.grfid; });
 		if (found != std::end(list)) {
 			ShowErrorMessage(GetEncodedString(STR_CONFIG_ERROR),
-				GetEncodedString(STR_CONFIG_ERROR_DUPLICATE_GRFID, c->filename, (*found)->filename),
+				GetEncodedString(STR_CONFIG_ERROR_DUPLICATE_GRFID, RustBytesView(c->filename), RustBytesView((*found)->filename)),
 				WL_CRITICAL);
 			continue;
 		}
@@ -1172,7 +1172,7 @@ static GRFConfigList GRFLoadConfig(const IniFile &ini, std::string_view grpname,
 		}
 
 		/* Add item to list */
-		list.push_back(std::move(c));
+		InsertGRFConfig(list, list.size(), std::move(c));
 	}
 
 	return list;
@@ -1272,7 +1272,7 @@ static void GRFSaveConfig(IniFile &ini, std::string_view grpname, const GRFConfi
 
 	for (const auto &c : list) {
 		std::string key = fmt::format("{:08X}|{}|{}", std::byteswap(c->ident.grfid),
-				FormatArrayAsHex(c->ident.md5sum), c->filename);
+				FormatArrayAsHex(c->ident.md5sum), RustBytesView(c->filename));
 		group.GetOrCreateItem(key).SetValue(GRFBuildParamList(*c));
 	}
 }
@@ -1461,8 +1461,10 @@ void LoadFromConfig(bool startup)
 			_settings_client.gui.right_click_wnd_close = old_value.value_or(false) ? RCC_YES : RCC_NO;
 		}
 
-		_grfconfig_newgame = GRFLoadConfig(generic_ini, "newgrf", false);
-		_grfconfig_static  = GRFLoadConfig(generic_ini, "newgrf-static", true);
+		OwnedGRFConfigList newgame = GRFLoadConfig(generic_ini, "newgrf", false);
+		MoveGRFConfigList(_grfconfig_newgame, newgame);
+		OwnedGRFConfigList statics = GRFLoadConfig(generic_ini, "newgrf-static", true);
+		MoveGRFConfigList(_grfconfig_static, statics);
 		AILoadConfig(generic_ini, "ai_players");
 		GameLoadConfig(generic_ini, "game_scripts");
 		PickerLoadConfig(favs_ini);
@@ -1577,13 +1579,13 @@ StringList GetGRFPresetList()
  * @return NewGRF configuration.
  * @see GetGRFPresetList
  */
-GRFConfigList LoadGRFPresetFromConfig(std::string_view config_name)
+OwnedGRFConfigList LoadGRFPresetFromConfig(std::string_view config_name)
 {
 	std::string section("preset-");
 	section += config_name;
 
 	ConfigIniFile ini(_config_file);
-	GRFConfigList config = GRFLoadConfig(ini, section, false);
+	OwnedGRFConfigList config = GRFLoadConfig(ini, section, false);
 
 	return config;
 }

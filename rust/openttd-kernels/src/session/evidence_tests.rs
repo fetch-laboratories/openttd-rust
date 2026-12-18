@@ -254,7 +254,6 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         world,
         autosave_frequency: nothing_bool,
         reset_session_stats: nothing,
-        reset_grf: nothing_bool,
         load_arguments: savegame,
         load: load_failed,
         save: save_failed,

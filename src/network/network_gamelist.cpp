@@ -94,9 +94,9 @@ void NetworkAfterNewGRFScan()
 				/* If we miss a file, we're obviously incompatible. */
 				item->info.compatible = false;
 			} else {
-				c->filename = f->filename;
-				c->name = f->name;
-				c->info = f->info;
+				RustBytesAssign(c->filename, RustBytesView(f->filename));
+				AssignGRFText(c->name, f->name);
+				AssignGRFText(c->info, f->info);
 				c->status = GCS_UNKNOWN;
 			}
 		}

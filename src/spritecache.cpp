@@ -58,7 +58,7 @@ SpriteCache *AllocateSpriteCache(uint index)
  * @param filename The name of the file at the disk.
  * @return The SpriteFile or \c null.
  */
-static SpriteFile *GetCachedSpriteFileByName(const std::string &filename)
+static SpriteFile *GetCachedSpriteFileByName(std::string_view filename)
 {
 	for (auto &f : _sprite_files) {
 		if (f->GetFilename() == filename) {
@@ -84,7 +84,7 @@ std::span<const std::unique_ptr<SpriteFile>> GetCachedSpriteFiles()
  * @param palette_remap Whether a palette remap needs to be performed for this file.
  * @return The reference to the SpriteCache.
  */
-SpriteFile &OpenCachedSpriteFile(const std::string &filename, Subdirectory subdir, bool palette_remap)
+SpriteFile &OpenCachedSpriteFile(std::string_view filename, Subdirectory subdir, bool palette_remap)
 {
 	SpriteFile *file = GetCachedSpriteFileByName(filename);
 	if (file == nullptr) {

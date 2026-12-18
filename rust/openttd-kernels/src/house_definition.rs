@@ -149,7 +149,6 @@ fn set_enabled(s: &Services, spec: Spec, value: bool) {
 /// `TownHouseChangeInfo`: define properties for houses.
 pub(crate) fn town_house_change_info(
     s: &Services,
-    loading: &newgrf_loading::Services,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
@@ -163,7 +162,7 @@ pub(crate) fn town_house_change_info(
             last,
             NUM_HOUSES_PER_GRF
         );
-        newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
+        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_INVALID_ID, None);
         return Ok(ChangeInfoResult::CIR_DISABLED);
     }
     // Allocate house specs if they have not been allocated already.
@@ -456,12 +455,9 @@ pub(crate) fn town_house_change_info(
             0x23 => {
                 let count = reader.read_byte()?;
                 if count > HOUSE_NUM_ACCEPTS {
-                    let error = newgrf_loading::disable_grf(
-                        loading,
-                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
-                        None,
-                    );
-                    (loading.set_param_value)(error, 1, prop as u32);
+                    let error =
+                        newgrf_loading::disable_grf(STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, None);
+                    crate::newgrf_config::set_error_param_value(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 // Always write the full accepts_cargo array, checking each index against

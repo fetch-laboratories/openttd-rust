@@ -257,13 +257,13 @@ void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRF
 
 	if (!grfconfig->grf_bugs.Test(bug_type)) {
 		grfconfig->grf_bugs.Set(bug_type);
-		ShowErrorMessage(GetEncodedString(part1, grfconfig->GetName()),
+		ShowErrorMessage(GetEncodedString(part1, GetName(*grfconfig)),
 			GetEncodedString(part2, std::monostate{}, engine), WL_CRITICAL);
 		if (!_networking) Command<CMD_PAUSE>::Do(DoCommandFlag::Execute, critical ? PauseMode::Error : PauseMode::Normal, true);
 	}
 
 	/* debug output */
-	Debug(grf, 0, "{}", StrMakeValid(GetString(part1, grfconfig->GetName())));
+	Debug(grf, 0, "{}", StrMakeValid(GetString(part1, GetName(*grfconfig))));
 
 	Debug(grf, 0, "{}", StrMakeValid(GetString(part2, std::monostate{}, engine)));
 }

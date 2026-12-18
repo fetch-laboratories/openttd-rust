@@ -181,8 +181,6 @@ pub struct Services {
     pub remote_messages: extern "C" fn(),
     /// `_file_to_saveload.SetMode(FIOS_TYPE_INVALID, SLO_INVALID)`.
     pub reset_file_mode: extern "C" fn(),
-    /// `ResetGRFConfig(defaults)`.
-    pub reset_grf: extern "C" fn(bool),
     /// `_game_session_stats.start_time = std::chrono::steady_clock::now()` and
     /// `_game_session_stats.savegame_size = std::nullopt`.
     pub reset_session_stats: extern "C" fn(),
@@ -710,7 +708,7 @@ impl<'a> Session<'a> {
         set_game_mode(GameMode::GM_MENU);
 
         if load_newgrfs {
-            (s.reset_grf)(false);
+            crate::newgrf_config::reset_grf_config(false);
         }
 
         /* Setup main window */
@@ -868,7 +866,7 @@ impl<'a> Session<'a> {
             (s.reset_file_mode)();
         }
 
-        (s.reset_grf)(true);
+        crate::newgrf_config::reset_grf_config(true);
 
         crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
             session.make_new_game_done()
@@ -894,7 +892,7 @@ impl<'a> Session<'a> {
         /* "reload" command needs to know what mode we were in. */
         (s.reset_file_mode)();
 
-        (s.reset_grf)(true);
+        crate::newgrf_config::reset_grf_config(true);
 
         crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
             session.make_new_editor_world_done();
@@ -1038,7 +1036,7 @@ impl<'a> Session<'a> {
                     if s.shared().settings().reload_cfg() {
                         (s.load_config)();
                         make_newgame_settings_live(s);
-                        (s.reset_grf)(false);
+                        crate::newgrf_config::reset_grf_config(false);
                     }
                     if crate::network_lifecycle::server_start(
                         s.network().lifecycle,
@@ -1141,7 +1139,7 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_LOAD_GAME => {
                 // Load game, Play Scenario
-                (s.reset_grf)(true);
+                crate::newgrf_config::reset_grf_config(true);
                 (self.world().reset_windows)();
 
                 let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_NORMAL) else {
@@ -1689,7 +1687,6 @@ crate::abi::layouts! {
         rail_gui,
         remote_messages,
         reset_file_mode,
-        reset_grf,
         reset_session_stats,
         road_gui,
         scripts_enabled,

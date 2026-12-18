@@ -4,12 +4,13 @@
 //! # Contract
 //!
 //! The loader runs Action 0x0B under the game-state mutex, with `_cur_gps` naming a live file
-//! and config. An error the config's leaves return is live until the config's error list next
-//! changes, which no call of this body makes after it takes one. Each access to `_cur_gps` is
+//! and config. The error this body finds or adds in the config's `errors` is live until that
+//! vector next changes, which no call of this body makes after it takes the error. Each access to `_cur_gps` is
 //! a field-sized load that ends with its statement.
 use crate::bitmath_func::{clr_bit8, has_bit};
 use crate::control_codes::StringControlCode;
 use crate::debug::grf_msg;
+use crate::industrytype::NativeVec;
 use crate::newgrf::GrfLoadingStage;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile, disable_grf};
@@ -102,7 +103,7 @@ pub(crate) fn grf_load_error(
     } else if severity == 3 {
         // This is a fatal error, so make sure the GRF is deactivated and no more of it gets
         // loaded.
-        disable_grf(s, STR_NULL, None);
+        disable_grf(STR_NULL, None);
     }
 
     if usize::from(message_id) >= MSGSTR.len() && message_id != 0xFF {
@@ -118,10 +119,12 @@ pub(crate) fn grf_load_error(
     // An error may be emitted multiple times in different loading stages. Re-use if so.
     // SAFETY: The module's contract; the access ends with its statement.
     let (config, nfo_line) = unsafe { ((*gps).grfconfig, (*gps).nfo_line) };
-    let mut error = (s.errors_find)(config, nfo_line);
-    if error.is_null() {
-        error = (s.errors_emplace_back)(config, SEVSTR[usize::from(severity)], nfo_line, STR_NULL);
-    }
+    let error = crate::newgrf_config::find_or_emplace_error(
+        config,
+        SEVSTR[usize::from(severity)],
+        nfo_line,
+        STR_NULL,
+    );
 
     if message_id == 0xFF {
         // This is a custom error message.
@@ -138,13 +141,16 @@ pub(crate) fn grf_load_error(
                 message,
                 StringControlCode::SCC_RAW_STRING_POINTER,
             );
-            (s.set_custom_message)(error, custom_message.as_ptr(), custom_message.len());
+            // SAFETY: The module's contract.
+            unsafe { (*error).custom_message = NativeVec::from_vec(custom_message) };
         } else {
             grf_msg!(7, "GRFLoadError: No custom message supplied.");
-            (s.set_custom_message)(error, b"".as_ptr(), 0);
+            // SAFETY: As above.
+            unsafe { (*error).custom_message.clear() };
         }
     } else {
-        (s.set_message)(error, MSGSTR[usize::from(message_id)]);
+        // SAFETY: As above.
+        unsafe { (*error).message = MSGSTR[usize::from(message_id)] };
     }
 
     if buf.has_data(1) {
@@ -160,17 +166,22 @@ pub(crate) fn grf_load_error(
             data,
             StringControlCode::SCC_NEWGRF_PRINT_WORD_STRING_ID,
         );
-        (s.set_data)(error, data.as_ptr(), data.len());
+        // SAFETY: As above.
+        unsafe { (*error).data = NativeVec::from_vec(data) };
     } else {
         grf_msg!(7, "GRFLoadError: No message data supplied.");
-        (s.set_data)(error, b"".as_ptr(), 0);
+        // SAFETY: As above.
+        unsafe { (*error).data.clear() };
     }
 
     // Only two parameter numbers can be used in the string.
     let mut i = 0;
-    while i < (s.param_value_size)(error) && buf.has_data(1) {
+    // SAFETY: As above; each access ends with its statement.
+    while i < unsafe { (*error).param_value.len() } && buf.has_data(1) {
         let param_number = u32::from(buf.read_byte()?);
-        (s.set_param_value)(error, i, grffile.get_param(param_number));
+        let value = grffile.get_param(param_number);
+        // SAFETY: The module's contract; the access ends with its statement.
+        unsafe { (*error).param_value[i] = value };
         i += 1;
     }
     Ok(())

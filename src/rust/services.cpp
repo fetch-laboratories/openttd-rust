@@ -360,6 +360,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.never_expire_airports = &_settings_game.station.never_expire_airports,
 	.never_expire_vehicles = &_settings_game.vehicle.never_expire_vehicles,
 	.new_year = &_settings_client.sound.new_year,
+	.newgrf_default_palette = &_settings_client.gui.newgrf_default_palette,
 	.no_servicing_if_no_breakdowns = &_settings_game.order.no_servicing_if_no_breakdowns,
 	.oil_refinery_limit = &_settings_game.game_creation.oil_refinery_limit,
 	.old_vehicle_warn = &_settings_client.gui.old_vehicle_warn,

@@ -19,6 +19,7 @@
 #include "economy_func.h"
 #include "newgrf_spritegroup.h"
 #include "grf-file-fixture.hpp"
+#include "grf-config-fixture.hpp"
 static void LoadingRequire(bool value, const char *name)
 {
 	fmt::print(stderr, "ENGINE loading-case {} {}\n", name, value);
@@ -29,14 +30,14 @@ static void LoadingScan()
 	const char *folder = std::getenv("OPENTTD_ENGINE_LOADING");
 	if (folder == nullptr) return;
 	for (uint which = 1; which <= (std::getenv("OPENTTD_ENGINE_PROPERTIES") == nullptr ? 5U : 6U); ++which) {
-		auto config = std::make_unique<GRFConfig>(fmt::format("{}/owner470-{}.grf", folder, which));
+		auto config = FixtureMakeGRFConfig(fmt::format("{}/owner470-{}.grf", folder, which));
 		LoadingRequire(FillGRFDetails(*config, which == 4), "file-scan");
 		LoadingRequire(config->ident.grfid == 0x4700A000 + which, "file-identity");
 		if (which == 4) {
 			config->flags.Set(GRFConfigFlag::Static);
-			_grfconfig_static.push_back(std::make_unique<GRFConfig>(*config));
+			FixtureAppend(_grfconfig_static, FixtureCopyGRFConfig(*config));
 		}
-		_all_grfs.push_back(std::move(config));
+		FixtureAppend(_all_grfs, std::move(config));
 	}
 }
 static std::span<const EngineIDMapping> LoadingMappings(VehicleType type)
@@ -319,16 +320,16 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	const uint16_t local = properties ? 500 : 300;
 	if (!inspect) {
 		_settings_game.vehicle.dynamic_engines = args[1] != "loading-shared";
-		_grfconfig.clear();
+		ClearGRFConfigList(_grfconfig);
 		for (uint which : {1, 2, 3, 5}) {
 			const GRFConfig *found = FindGRFConfig(0x4700A000 + which, FGCM_NEWEST);
 			if (found == nullptr) FixtureAbort(__LINE__);
-			_grfconfig.push_back(std::make_unique<GRFConfig>(*found));
+			FixtureAppend(_grfconfig, FixtureCopyGRFConfig(*found));
 		}
 		if (properties) {
 			const GRFConfig *found = FindGRFConfig(0x4700A006, FGCM_NEWEST);
 			if (found == nullptr) FixtureAbort(__LINE__);
-			_grfconfig.push_back(std::make_unique<GRFConfig>(*found));
+			FixtureAppend(_grfconfig, FixtureCopyGRFConfig(*found));
 		}
 		AppendStaticGRFConfigs(_grfconfig);
 		const auto size = Engine::GetPoolSize();
@@ -336,7 +337,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		SaveRandomSeeds(&before);
 		Random(); Random(); SaveRandomSeeds(&expected); RestoreRandomSeeds(before);
 		ReloadNewGRFData();
-		std::erase_if(_grfconfig, [](const auto &config) { return config->ident.grfid == 0x4700A005; });
+		FixtureEraseGRFConfigs(_grfconfig, [](const GRFConfig *config) { return config->ident.grfid == 0x4700A005; });
 		ReloadNewGRFData();
 		SaveRandomSeeds(&after);
 		LoadingRequire(TypeSameRng(expected, after), "loading-rng");

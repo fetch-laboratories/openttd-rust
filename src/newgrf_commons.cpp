@@ -413,13 +413,13 @@ void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res)
 
 	if (grfconfig->grf_bugs.Test(GRFBug::UnknownCbResult)) {
 		grfconfig->grf_bugs.Set(GRFBug::UnknownCbResult);
-		ShowErrorMessage(GetEncodedString(STR_NEWGRF_BUGGY, grfconfig->GetName()),
+		ShowErrorMessage(GetEncodedString(STR_NEWGRF_BUGGY, GetName(*grfconfig)),
 			GetEncodedString(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, std::monostate{}, cbid, cb_res),
 			WL_CRITICAL);
 	}
 
 	/* debug output */
-	Debug(grf, 0, "{}", StrMakeValid(GetString(STR_NEWGRF_BUGGY, grfconfig->GetName())));
+	Debug(grf, 0, "{}", StrMakeValid(GetString(STR_NEWGRF_BUGGY, GetName(*grfconfig))));
 
 	Debug(grf, 0, "{}", StrMakeValid(GetString(STR_NEWGRF_BUGGY_UNKNOWN_CALLBACK_RESULT, std::monostate{}, cbid, cb_res)));
 }
