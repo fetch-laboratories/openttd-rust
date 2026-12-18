@@ -1042,6 +1042,7 @@
    "rust/expanded.rs | script_instance::Services.ai_initialize": 1,
    "rust/expanded.rs | script_instance::Services.ai_new": 1,
    "rust/expanded.rs | script_instance::Services.collect_garbage": 1,
+   "rust/expanded.rs | script_instance::Services.companies": 1,
    "rust/expanded.rs | script_instance::Services.company_pool_size": 1,
    "rust/expanded.rs | script_instance::Services.decrease_ops": 1,
    "rust/expanded.rs | script_instance::Services.game_initialize": 1,
@@ -1052,7 +1053,7 @@
    "rust/expanded.rs | script_instance::Services.save": 1,
    "rust/expanded.rs | script_instance::Services.save_empty": 1,
    "rust/expanded.rs | script_instance::Services.scanner": 1,
-   "rust/expanded.rs | script_instance::Services.session": 1,
+   "rust/expanded.rs | script_instance::Services.world": 1,
    "rust/expanded.rs | script_scanner::Services.ai_scanner_info_new": 1,
    "rust/expanded.rs | script_scanner::Services.ai_scanner_library_new": 1,
    "rust/expanded.rs | script_scanner::Services.game_scanner_info_new": 1,
@@ -1062,8 +1063,8 @@
    "rust/expanded.rs | script_scanner::Services.tar_scan": 1,
    "rust/expanded.rs | session::Services.script_unwind": 1
   },
-  "reason": "#1194's PR 3 plan (Decisions 2, 3, 4 and 6), in four groups. Table accessors: script_instance::Services.scanner and .session route to the existing GetRustScriptScannerServices and GetRustSessionServices tables (the session table supplies the company table and the world route), and the session and world generation tables each gain the exception slot accessor script_unwind. VM operations: ai_initialize, ai_new, collect_garbage, decrease_ops, game_initialize, game_loop, game_new, instance_delete, load_on_stack, save and save_empty are the original's own statements over the Squirrel VM and the save stream, each taking the native instance and info shells Rust resolves from its records; the scanner leaves construct and rescan the four scanner shells and run TarScanner::DoScan; the three event leaves create, reference and release the native events that replace the AI/Game delivery slots. Pool read: company_pool_size is Company::GetPoolSize(), the company pool's first_unused, for Company::Get's assertion. The PR deletes the slots ai_script, game_script, kill_ai, script_exists, script_sleeping, script_loop, script_start, ai_can_start_new, ai_stop, ai_broadcast, ai_new, game_new and string_to_error.",
-  "existing_alternatives": "None for the VM operations, scanner shells and native event classes, which have no Rust port. The accessors reuse the existing session and scanner tables rather than new routes. The company pool has no Rust owner yet, so its pool size has no other binding.",
+  "reason": "#1194's PR 3 plan (Decisions 2, 3, 4 and 6), in four groups. Table accessors: script_instance::Services.companies, .scanner and .world bind GetRustCompanyServices, GetRustScriptScannerServices and GetRustWorldServices directly, the table routes the shared-accessor and rebinding gates accept (a session slot bound to GetRustSessionServices, or a route through the command post's session table, fails those gates or makes the standalone aircraft probe define a session table); the session and world generation tables each gain the exception slot accessor script_unwind. VM operations: ai_initialize, ai_new, collect_garbage, decrease_ops, game_initialize, game_loop, game_new, instance_delete, load_on_stack, save and save_empty are the original's own statements over the Squirrel VM and the save stream, each taking the native instance and info shells Rust resolves from its records; the scanner leaves construct and rescan the four scanner shells and run TarScanner::DoScan; the three event leaves create, reference and release the native events that replace the AI/Game delivery slots. Pool read: company_pool_size is Company::GetPoolSize(), the company pool's first_unused, for Company::Get's assertion. The PR deletes the slots ai_script, game_script, kill_ai, script_exists, script_sleeping, script_loop, script_start, ai_can_start_new, ai_stop, ai_broadcast, ai_new, game_new and string_to_error.",
+  "existing_alternatives": "None for the VM operations, scanner shells and native event classes, which have no Rust port. For the accessors, a second binding of the session table is rejected by the shared-accessor and rebinding gates. The chain through the scanner's shared table and the command post works in the game, but needs each standalone probe to build a session table from session_ffi.h, whose game headers conflict with the aircraft probe's stand-ins. The company pool has no Rust owner yet, so its pool size has no other binding.",
   "retiring_owner": "Phase 6 (G6) for the VM operations, scanner shells and events; #1201's third PR for save_empty; phase 4 for tar_scan; the company pool's owner (#907) for company_pool_size; the accessors with the last slot they serve",
   "retirement_condition": "Each slot goes when its original operation is Rust's; company_pool_size when the company pool is Rust-owned."
  },
@@ -1100,6 +1101,7 @@
    "rust/expanded.rs | openttd_rust_script_error_last_string": 1,
    "rust/expanded.rs | openttd_rust_script_error_register_map": 1,
    "rust/expanded.rs | openttd_rust_script_error_register_map_string": 1,
+   "rust/expanded.rs | openttd_rust_script_host_release_log": 1,
    "rust/expanded.rs | openttd_rust_script_instance_bind": 1,
    "rust/expanded.rs | openttd_rust_script_log": 1
   },
@@ -1128,7 +1130,7 @@
    "generated/abi-layout-script.inc": 1,
    "generated/abi-layout-script_core.inc": 3,
    "generated/abi-layout-script_instance.inc": 1,
-   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 19,
+   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 17,
    "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
   },
   "reason": "Generated layout checks and service visitors of the new script_core records and the instance table, and the scanner table's new leaves (#1194's PR 3 plan, Decisions 1, 2 and 4).",
@@ -1140,10 +1142,10 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/migration/aircraft-range.cpp": 5,
-   "tools/simulation/session-console.cpp": 10
+   "tools/migration/aircraft-range.cpp": 9,
+   "tools/simulation/session-console.cpp": 20
   },
-  "reason": "The aircraft range probe binds the new event leaves and a network-client company table for the instance table (the reference counts AI::NewEvent, the candidate counts the event's creation); the session probe raises its script exception from ScriptInstance::GameLoop under a stand-in Game Script host, since Game::GameLoop is Rust's.",
+  "reason": "The aircraft range probe binds the new event leaves, and an instance table whose company table is a network client (the reference counts AI::NewEvent, the candidate counts the event's creation). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
   "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
   "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
   "retirement_condition": "When the probes retire."

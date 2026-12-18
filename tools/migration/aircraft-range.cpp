@@ -20,9 +20,6 @@
 #include "rust/news_ffi.h"
 #include "rust/company_ffi.h"
 #include "rust/script_instance_table.h"
-#include "rust/session_ffi.h"
-#include "rust/command_post_ffi.h"
-#include "rust/script_scanner_table.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
@@ -114,13 +111,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	};
 	static const OpenTTDCompanyFinanceServices client_finance{.networking = []() noexcept { return true; }};
 	static const OpenTTDCompanyServices client{.finance = &client_finance, .network_server = []() noexcept { return false; }};
-	/* The cores reach the company table through the scanner table's shared table, its command
-	 * post and the session table. */
-	static const OpenTTDSessionServices session{.company = &client};
-	static const OpenTTDCommandPostServices post{.session = []() noexcept -> const OpenTTDSessionServices & { return session; }};
-	static const OpenTTDSharedServices shared{.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return post; }};
-	static const OpenTTDScriptScannerServices scanner{.shared = &shared};
-	static const OpenTTDScriptInstanceServices instances{.scanner = []() noexcept -> const OpenTTDScriptScannerServices & { return scanner; }};
+	static const OpenTTDScriptInstanceServices instances{.companies = []() noexcept -> const OpenTTDCompanyServices & { return client; }};
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);
 	openttd_rust_script_instance_bind(&instances);

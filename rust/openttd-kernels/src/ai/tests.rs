@@ -10,6 +10,7 @@ use std::sync::MutexGuard;
 
 use super::*;
 use crate::company_type::OpenTTDCompany;
+use crate::framerate_type::testing::Effect as Measured;
 use crate::script_instance::tests::{COMPANIES, WORLD, bind, raise, take};
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -211,17 +212,15 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
     crate::framerate_type::testing::take();
     take();
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-    {
-        use crate::framerate_type::testing::Effect;
-        assert_eq!(
-            crate::framerate_type::testing::take(),
-            [
-                Effect::MeasurerBegin(PerformanceElement::ai(CompanyID::from_base(2))),
-                Effect::MeasurerEnd(PerformanceElement::ai(CompanyID::from_base(2))),
-                Effect::MeasurerSetInactive(PerformanceElement::ai(CompanyID::from_base(3))),
-            ]
-        );
-    }
+    let effects = crate::framerate_type::testing::take();
+    assert_eq!(
+        effects,
+        [
+            Measured::MeasurerBegin(PerformanceElement::ai(CompanyID::from_base(2))),
+            Measured::MeasurerEnd(PerformanceElement::ai(CompanyID::from_base(2))),
+            Measured::MeasurerSetInactive(PerformanceElement::ai(CompanyID::from_base(3))),
+        ]
+    );
     let calls =
         crate::script_instance::tests::CALLS.with(|c| c.borrow_mut().drain(..).collect::<Vec<_>>());
     assert_eq!(calls.len(), 1);
@@ -306,11 +305,8 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     // SAFETY: As above.
     assert_eq!(unsafe { (*config).info }, info);
     // SAFETY: As above.
-    assert_eq!(
-        unsafe { (*config).to_load_data },
-        data,
-        "the load data stays"
-    );
+    let kept = unsafe { (*config).to_load_data };
+    assert_eq!(kept, data, "the load data stays");
     assert_eq!(DELETED_DATA.get(), 0);
 
     // The tick of company 4 raises: company 5's does not run.
@@ -395,10 +391,8 @@ fn reset_config_restarts_a_lost_running_ai_with_a_random_pick() {
     );
     assert_eq!(info(lost), fresh, "the random pick runs in its place");
     // SAFETY: The new running configuration.
-    assert_eq!(
-        unsafe { (*crate::ai_config::running(lost)).name.to_vec() },
-        b"Fresh"
-    );
+    let name = unsafe { (*crate::ai_config::running(lost)).name.to_vec() };
+    assert_eq!(name, b"Fresh");
     assert_eq!(info(kept), stays, "the found script is relinked");
     assert_eq!(CURRENT.get(), 0x10);
     openttd_rust_ai_release(lost);

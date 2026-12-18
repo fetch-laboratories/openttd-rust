@@ -109,7 +109,7 @@ crate::abi::layouts! {
 impl Services {
     /// The shared table.
     #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    pub(crate) fn shared(&self) -> &crate::services::Services {
+    fn shared(&self) -> &crate::services::Services {
         // SAFETY: C++ fills the field with the process-lifetime shared table.
         unsafe { &*self.shared }
     }
