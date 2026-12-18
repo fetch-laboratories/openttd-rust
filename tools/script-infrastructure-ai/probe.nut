@@ -507,7 +507,8 @@ function ProbeTownTiles(who) {
 }
 
 /* The first tile at or after start that begins a column of length open tiles: buildable,
- * flat and without trees, outside every town's authority so no rating refuses a build, or
+ * flat and without trees or road (a one-bit road is buildable, so a bridge approach on it
+ * would not start empty), outside every town's authority so no rating refuses a build, or
  * -1. Each company-mode role searches after the other's builds, so each finds its own. */
 function OpenColumn(start, length) {
 	local sx = ApiMap.GetMapSizeX();
@@ -515,7 +516,7 @@ function OpenColumn(start, length) {
 		local ok = true;
 		for (local i = 0; i < length && ok; i++) {
 			local t = tile + i * sx;
-			ok = ApiTile.IsBuildable(t) && ApiTile.GetSlope(t) == ApiTile.SLOPE_FLAT && !ApiTile.HasTreeOnTile(t) && !ApiTown.IsValidTown(ApiTile.GetTownAuthority(t));
+			ok = ApiTile.IsBuildable(t) && !ApiRoad.IsRoadTile(t) && ApiTile.GetSlope(t) == ApiTile.SLOPE_FLAT && !ApiTile.HasTreeOnTile(t) && !ApiTown.IsValidTown(ApiTile.GetTownAuthority(t));
 		}
 		if (ok) return tile;
 	}
