@@ -45,7 +45,6 @@
 #include "../game/game_instance.hpp"
 #include "script_scanner.hpp"
 #include "../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDScriptHostServices.hpp"
 #include "abi-visit-OpenTTDScriptInstanceServices.hpp"
 
 #include "../safeguards.h"
@@ -96,16 +95,6 @@ static OpenTTDScriptHost *RustNewInstance(ScriptUnwind *unwind) noexcept
 /** The VM statements of the instance's bodies that Rust owns. */
 struct RustScriptInstanceFrames {
 	/**
-	 * `ScriptInstance::CollectGarbage`'s collection, after Rust's test of the host.
-	 * @param instance The instance.
-	 */
-	static void CollectGarbage(ScriptInstance &instance)
-	{
-		ScriptObject::ActiveInstance active(instance);
-		instance.engine->CollectGarbage();
-	}
-
-	/**
 	 * Suspend script: the first statement of `ScriptInstance::Pause`.
 	 * @param instance The instance.
 	 */
@@ -123,7 +112,7 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 
 	.ai_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(host->instance)->Initialize(static_cast<AIInfo *>(info->shell)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
-	.collect_garbage = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { RustScriptInstanceFrames::CollectGarbage(*host->instance); }); },
+	.collect_garbage = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->CollectGarbage(); }); },
 	.decrease_ops = [](OpenTTDScriptHost *host) noexcept { RustScriptInstanceFrames::DecreaseOps(*host->instance); },
 	.game_initialize = [](ScriptUnwind *unwind, OpenTTDScriptHost *host, OpenTTDScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(host->instance)->Initialize(static_cast<GameInfo *>(info->shell)); }); },
 	.game_loop = [](ScriptUnwind *unwind, OpenTTDScriptHost *host) noexcept { return RustScriptLeaf(unwind, [=] { host->instance->GameLoop(); }); },
@@ -135,7 +124,7 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 };
 [[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);
 
-bool CheckAbi_script_instance() { return AbiServicesComplete(GetRustScriptHostServices()) && AbiServicesComplete(_rust_script_instance_services); }
+bool CheckAbi_script_instance() { return AbiServicesComplete(_rust_script_instance_services); }
 
 /**
  * Callback called by squirrel when a script uses "print" and for error messages.
@@ -374,6 +363,12 @@ void ScriptInstance::GameLoop()
 		this->engine->ResumeError();
 		this->Died();
 	}
+}
+
+void ScriptInstance::CollectGarbage()
+{
+	ScriptObject::ActiveInstance active(*this);
+	this->engine->CollectGarbage();
 }
 
 /* static */ void ScriptInstance::DoCommandReturn(ScriptInstance &instance)

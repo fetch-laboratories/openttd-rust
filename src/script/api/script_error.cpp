@@ -29,7 +29,7 @@
 
 /* static */ void ScriptError::RegisterErrorMap(StringID internal_string_id, ScriptErrorType ai_error_msg)
 {
-	openttd_rust_script_error_register_map(internal_string_id.base(), ai_error_msg);
+	openttd_rust_script_error_register_map(internal_string_id, ai_error_msg);
 }
 
 /* static */ void ScriptError::RegisterErrorMapString(ScriptErrorType ai_error_msg, std::string_view message)

@@ -86,6 +86,12 @@ public:
 	void GameLoop();
 
 	/**
+	 * Let the VM collect any garbage: the collection of the original's `CollectGarbage`, whose
+	 * test of the script's start and death is Rust's (`script_instance.rs`).
+	 */
+	void CollectGarbage();
+
+	/**
 	 * Get the storage of this script.
 	 */
 	OpenTTDScriptHost &GetStorage();

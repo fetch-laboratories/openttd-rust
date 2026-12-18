@@ -15,6 +15,7 @@
 #include "3rdparty/nlohmann/json.hpp"
 #include "strings_func.h"
 #include "genworld.h"
+#include "command_func.h"
 #include "gfxinit.h"
 #include "window_func.h"
 #include "network/network.h"

@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "call_ffi.h"
 #include "rust_vector.h"
+#include "byte_span_ffi.h"
 #include "abi-record-script.h"
 struct OpenTTDCommandCost;
 struct OpenTTDScriptHostServices;
