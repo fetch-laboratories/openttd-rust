@@ -377,6 +377,59 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
     }
 }
 
+/// The test fixture of the specs: `GameState` is one process-wide cell without a lock and
+/// tests run on parallel threads, so every test that reads or changes `_house_specs` or the
+/// empty spec installs its specs through [`fixture::Specs`], which holds one process-wide lock
+/// and restores both statics when dropped.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{EMPTY, HouseSpec, NativeVec, SPECS};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    /// The installed specs; the statics' previous contents come back on drop.
+    pub(crate) struct Specs {
+        saved: Option<(NativeVec<HouseSpec>, HouseSpec)>,
+        _lock: MutexGuard<'static, ()>,
+    }
+    #[expect(unsafe_code, reason = "swaps the process-wide statics under the fixture's lock")]
+    impl Specs {
+        /// Install `specs` as `_house_specs`, with `HouseSpec{}` as the empty spec.
+        pub(crate) fn install(specs: Vec<HouseSpec>) -> Self {
+            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            // SAFETY: The lock serializes every test access to the statics.
+            let saved = unsafe {
+                (
+                    std::mem::replace(&mut *SPECS.get(), NativeVec::from_vec(specs)),
+                    std::mem::replace(&mut *EMPTY.get(), HouseSpec::EMPTY),
+                )
+            };
+            Self {
+                saved: Some(saved),
+                _lock: lock,
+            }
+        }
+        /// Replace the installed specs with `specs`.
+        pub(crate) fn replace(&self, specs: Vec<HouseSpec>) {
+            // SAFETY: As in `install`; no reference into the vector is live.
+            unsafe { *SPECS.get() = NativeVec::from_vec(specs) };
+        }
+    }
+    #[expect(unsafe_code, reason = "restores the process-wide statics under the fixture's lock")]
+    impl Drop for Specs {
+        fn drop(&mut self) {
+            if let Some((specs, empty)) = self.saved.take() {
+                // SAFETY: As in `install`.
+                unsafe {
+                    *SPECS.get() = specs;
+                    *EMPTY.get() = empty;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{HouseZone, HouseZones};
@@ -423,6 +476,60 @@ mod tests {
         let _ = super::get_climate_mask_for_landscape(
             crate::landscape_type::LandscapeType::from_underlying(4),
         );
+    }
+
+    /// `HouseSpec::Get` gives an ID at the vector's size and `NUM_HOUSES - 1` the same
+    /// address, the one empty spec's, whose members are the original's `HouseSpec{}` defaults:
+    /// `SubstituteGRFFileProps()` with both IDs 0, `AnimationInfo<void>{}` with status
+    /// `NoAnimation` and speed 2, and every other member zero.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the empty spec the fixture installed")]
+    fn get_past_the_vector_returns_the_empty_spec() {
+        let _specs = super::fixture::Specs::install(vec![super::HouseSpec::EMPTY; 3]);
+        let past = super::HouseSpec::get(3);
+        assert_eq!(past, super::HouseSpec::get(super::NUM_HOUSES - 1));
+        assert_ne!(past, super::HouseSpec::get(2));
+        assert_eq!(super::HouseSpec::index(super::HouseSpec::get(2)), 2);
+        // SAFETY: The installed empty spec, which nothing else reaches under the fixture.
+        let empty = unsafe { &*past };
+        assert_eq!(empty.min_year.base(), 0);
+        assert_eq!(empty.max_year.base(), 0);
+        assert_eq!((empty.population, empty.removal_cost), (0, 0));
+        assert_eq!(empty.building_name.base(), 0);
+        assert_eq!((empty.remove_rating_decrease, empty.mail_generation), (0, 0));
+        assert_eq!(empty.cargo_acceptance, [0; 16]);
+        assert!(empty.accepts_cargo.iter().all(|cargo| cargo.base() == 0));
+        assert_eq!(empty.building_flags.base(), 0);
+        assert_eq!(empty.building_availability.base(), 0);
+        assert!(!empty.enabled);
+        assert_eq!(
+            (
+                empty.grf_prop.local_id,
+                empty.grf_prop.grfid,
+                empty.grf_prop.subst_id,
+                empty.grf_prop.override_id
+            ),
+            (0, 0, 0, 0)
+        );
+        assert!(empty.grf_prop.grffile.is_null());
+        assert!(empty.grf_prop.spritegroups.iter().all(|group| group.is_null()));
+        assert_eq!(empty.callback_mask.base(), 0);
+        assert!(empty.random_colour.iter().all(|colour| colour.to_underlying() == 0));
+        assert_eq!(empty.probability, 0);
+        assert_eq!(empty.extra_flags.base(), 0);
+        assert_eq!(empty.class_id, 0);
+        assert_eq!(
+            (
+                empty.animation.frames,
+                empty.animation.status.to_underlying(),
+                empty.animation.speed
+            ),
+            (0, 0xFF, 2)
+        );
+        assert_eq!((empty.processing_time, empty.minimum_life), (0, 0));
+        assert_eq!(empty.watched_cargoes.base(), 0);
+        assert!(empty.badges.is_empty());
+        assert!(empty.accepts_cargo_label.iter().all(|label| label.base() == 0));
     }
 
     #[test]

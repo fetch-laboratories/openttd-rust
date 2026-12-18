@@ -3771,24 +3771,6 @@ mod policy_tests {
     extern "C" fn unexpected_climate() -> u8 {
         unreachable!("unexpected Leaves::climate")
     }
-    extern "C" fn unexpected_house_availability(_: u16) -> HouseAvailability {
-        unreachable!("unexpected Leaves::house_availability")
-    }
-    extern "C" fn unexpected_house_placement(_: u16) -> HousePlacement {
-        unreachable!("unexpected Leaves::house_placement")
-    }
-    extern "C" fn unexpected_house_population(_: u16) -> u8 {
-        unreachable!("unexpected Leaves::house_population")
-    }
-    extern "C" fn unexpected_house_flags(_: u16) -> u8 {
-        unreachable!("unexpected Leaves::house_flags")
-    }
-    extern "C" fn unexpected_house_extra_flags(_: u16) -> u8 {
-        unreachable!("unexpected Leaves::house_extra_flags")
-    }
-    extern "C" fn unexpected_house_callbacks(_: u16) -> u16 {
-        unreachable!("unexpected Leaves::house_callbacks")
-    }
     extern "C" fn unexpected_road_info(_: u8) -> RoadChoice {
         unreachable!("unexpected Leaves::road_info")
     }
@@ -3804,17 +3786,11 @@ mod policy_tests {
     extern "C" fn unexpected_exchange_company(_: u32) -> u32 {
         unreachable!("unexpected Leaves::exchange_company")
     }
-    extern "C" fn unexpected_house_class(_: u16) -> u16 {
-        unreachable!("unexpected Leaves::house_class")
-    }
     extern "C" fn unexpected_make_house(_: u32, _: u32, _: u32, _: u32) {
         unreachable!("unexpected Leaves::make_house")
     }
     extern "C" fn unexpected_update_virt(_: *mut crate::town_type::TownHandle) {
         unreachable!("unexpected Leaves::update_virt")
-    }
-    extern "C" fn unexpected_house_count() -> u32 {
-        unreachable!("unexpected Leaves::house_count")
     }
     extern "C" fn unexpected_build_bridge(_: u32, _: u32, _: u32, _: u32, _: u32) -> bool {
         unreachable!("unexpected Leaves::build_bridge")
@@ -3831,22 +3807,14 @@ mod policy_tests {
                 freeform_edges: unexpected_generating_world,
             },
             climate: unexpected_climate,
-            house_availability: unexpected_house_availability,
-            house_placement: unexpected_house_placement,
-            house_population: unexpected_house_population,
-            house_flags: unexpected_house_flags,
-            house_extra_flags: unexpected_house_extra_flags,
-            house_callbacks: unexpected_house_callbacks,
             road_info: unexpected_road_info,
             dirty_authority: dirty,
             dirty_town: unexpected_dirty_town,
             terraform_price: unexpected_terraform_price,
             set_road_town: unexpected_set_road_town,
             exchange_company: unexpected_exchange_company,
-            house_class: unexpected_house_class,
             make_house: unexpected_make_house,
             update_virt: unexpected_update_virt,
-            house_count: unexpected_house_count,
             build_bridge: unexpected_build_bridge,
             build_tunnel: unexpected_build_tunnel,
             houses: ptr::null(),
@@ -4777,7 +4745,7 @@ mod tunnel_tests {
 /// own; every input state comes from the fixture's earlier steps.
 #[cfg(test)]
 mod protocol_tests {
-    use super::house::{HouseEntry, HouseLoopSpec, HouseLoopTile};
+    use super::house::{HouseEntry, HouseLoopTile};
     use super::*;
     use crate::road_type::RoadTypes;
     use crate::services::{CommandCost, CommandCostStorage};
@@ -4836,32 +4804,48 @@ mod protocol_tests {
     extern "C" fn zero_byte() -> u8 {
         0
     }
-    extern "C" fn house_availability(_: u16) -> HouseAvailability {
-        HouseAvailability {
-            zones: 0xFFFF,
-            override_id: u16::MAX,
-            class_id: with(|w| w.house_class),
-            probability: 1,
-            enabled: true,
-        }
+    /// The fixture's five house specs, of which the first `house_count` are enabled: every
+    /// zone and climate, not overridden, probability 1, years 0 to 5000; house 2 a 1x1 house of no class and no population, as
+    /// house 0 is a 1x1 house, and the others 2x2 houses of the fixture's class with
+    /// population 10. Each answers callback 0x17's bit 3, and its bit 0 where the fixture
+    /// says; all have a default sprite group and no file.
+    fn fixture_specs() -> Vec<HouseSpec> {
+        let (count, class, callback) = with(|w| (w.house_count, w.house_class, w.house_callback));
+        (0..5_u16)
+            .map(|house| {
+                let mut spec = HouseSpec::EMPTY;
+                spec.building_availability = HouseZones::from_base(0xFFFF);
+                spec.grf_prop.override_id = INVALID_HOUSE_ID;
+                spec.class_id = if house == 2 { 0 } else { class };
+                spec.probability = 1;
+                spec.enabled = u32::from(house) < count;
+                spec.min_year = crate::timer_game_calendar::CalendarYear::from_base(0);
+                spec.max_year = crate::timer_game_calendar::CalendarYear::from_base(5000);
+                spec.population = if house == 2 { 0 } else { 10 };
+                spec.building_flags =
+                    BuildingFlags::from_base(if house == 0 || house == 2 { 1 } else { 16 });
+                spec.callback_mask = crate::newgrf_callbacks::HouseCallbackMasks::from_base(
+                    (1 << 3) | u16::from(callback),
+                );
+                spec.grf_prop.set_sprite_group(
+                    crate::newgrf_commons::StandardSpriteGroup::Default,
+                    ptr::NonNull::<u8>::dangling().as_ptr().cast(),
+                );
+                spec
+            })
+            .collect()
     }
-    extern "C" fn house_placement(_: u16) -> HousePlacement {
-        HousePlacement {
-            min_year: 0,
-            max_year: 5000,
-        }
+    thread_local! {
+        /// The installed specs of the running checks.
+        static SPECS: RefCell<Option<crate::house::fixture::Specs>> = const { RefCell::new(None) };
     }
-    extern "C" fn house_population(house: u16) -> u8 {
-        if house == 2 { 0 } else { 10 }
-    }
-    extern "C" fn house_flags(house: u16) -> u8 {
-        if house == 0 || house == 2 { 1 } else { 16 }
-    }
-    extern "C" fn house_extra_flags(_: u16) -> u8 {
-        0
-    }
-    extern "C" fn house_callbacks(_: u16) -> u16 {
-        (1 << 3) | u16::from(with(|w| w.house_callback))
+    /// Install the fixture's specs again after a change of its house fields.
+    fn sync_specs() {
+        SPECS.with(|specs| {
+            if let Some(specs) = specs.borrow().as_ref() {
+                specs.replace(fixture_specs());
+            }
+        });
     }
     extern "C" fn road_info(_: u8) -> RoadChoice {
         RoadChoice {
@@ -4881,9 +4865,6 @@ mod protocol_tests {
     extern "C" fn set_road_town(_: u32, _: u32) {}
     extern "C" fn exchange_company(company: u32) -> u32 {
         with(|w| std::mem::replace(&mut w.company, company))
-    }
-    extern "C" fn house_class(id: u16) -> u16 {
-        if id == 2 { 0 } else { with(|w| w.house_class) }
     }
     /// Run `f` on a view of this thread's installed fixture map.
     fn with_map<R>(f: impl FnOnce(&crate::map_func::World<'_>) -> R) -> R {
@@ -4943,9 +4924,6 @@ mod protocol_tests {
     }
     fn window_call(effect: &crate::window_func::testing::Effect) {
         with(|w| w.presentation.push(Presentation::Window(*effect)));
-    }
-    extern "C" fn house_count() -> u32 {
-        with(|w| w.house_count)
     }
     extern "C" fn next_town(_: u32) -> u32 {
         u32::MAX
@@ -5068,15 +5046,6 @@ mod protocol_tests {
     extern "C" fn completed(_: u32) -> bool {
         true
     }
-    extern "C" fn loop_spec(id: u16) -> HouseLoopSpec {
-        HouseLoopSpec {
-            callbacks: house_callbacks(id),
-            flags: house_flags(id),
-            population: house_population(id),
-            mail: 0,
-            minimum_life: 0,
-        }
-    }
     extern "C" fn cargogen_mode() -> u8 {
         0
     }
@@ -5120,29 +5089,6 @@ mod protocol_tests {
             ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
         COMMON.store(table, std::sync::atomic::Ordering::Release);
         table
-    }
-    extern "C" fn house_grffile(
-        _: *const crate::house::HouseSpec,
-    ) -> *const crate::newgrf::GRFFile {
-        ptr::null()
-    }
-    extern "C" fn house_group(
-        _: *const crate::house::HouseSpec,
-        _: bool,
-    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        ptr::NonNull::<u8>::dangling().as_ptr().cast()
-    }
-    /// `HouseSpec::Get(house)`: a distinct token per house, which `spec_house` maps back.
-    extern "C" fn animation_spec(house: u16) -> *const crate::house::HouseSpec {
-        ptr::without_provenance(usize::from(house) + 1)
-    }
-    /// The house of a token of `animation_spec`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a token holds a house ID plus one"
-    )]
-    extern "C" fn spec_house(spec: *const crate::house::HouseSpec) -> u16 {
-        (spec.addr() - 1) as u16
     }
 
     extern "C" fn yes_tile(_: u32) -> bool {
@@ -5417,7 +5363,6 @@ mod protocol_tests {
         houses.loop_tile = loop_tile;
         houses.completed = completed;
         houses.town = house_town;
-        houses.loop_spec = loop_spec;
         houses.cargogen_mode = cargogen_mode;
         houses.place_houses = place_houses;
         let mut leaves = TOWN_LEAVES;
@@ -5426,22 +5371,14 @@ mod protocol_tests {
         leaves.environment.editor = no;
         leaves.environment.freeform_edges = no;
         leaves.climate = zero_byte;
-        leaves.house_availability = house_availability;
-        leaves.house_placement = house_placement;
-        leaves.house_population = house_population;
-        leaves.house_flags = house_flags;
-        leaves.house_extra_flags = house_extra_flags;
-        leaves.house_callbacks = house_callbacks;
         leaves.road_info = road_info;
         leaves.dirty_authority = dirty;
         leaves.dirty_town = dirty;
         leaves.terraform_price = terraform_price;
         leaves.set_road_town = set_road_town;
         leaves.exchange_company = exchange_company;
-        leaves.house_class = house_class;
         leaves.make_house = make_house;
         leaves.update_virt = update_virt;
-        leaves.house_count = house_count;
         leaves.build_bridge = no_bridge;
         leaves.build_tunnel = no_tunnel;
         leaves.houses = leak(houses);
@@ -5460,14 +5397,10 @@ mod protocol_tests {
         let mut callbacks = resolver::TEST_TABLE;
         callbacks.shared = services;
         callbacks.towns = leaves;
-        callbacks.spec_house = spec_house;
         if !services.is_null() {
             // SAFETY: The test's own services; no table reads them during this write.
             unsafe {
                 (*services).sprite_groups = common;
-                (*services).newgrf_specs =
-                    crate::newgrf_specs::house_test_specs(house_grffile, house_group);
-                (*services).house_spec_get = animation_spec;
             }
         }
         if !services.is_null() {
@@ -5602,6 +5535,7 @@ mod protocol_tests {
             );
         };
         with(|w| w.house_callback = true);
+        sync_specs();
         // SAFETY: The fixture's live owner; no borrow spans this write.
         unsafe { (&mut (*owner).id_counts)[0] = u16::MAX };
         rebuild();
@@ -5621,6 +5555,7 @@ mod protocol_tests {
             (&mut (*owner).class_counts)[1] = u16::MAX;
         }
         with(|w| w.house_class = 1);
+        sync_specs();
         rebuild();
         assert_eq!(
             with(|w| (w.writes.len(), w.draws)),
@@ -5630,6 +5565,7 @@ mod protocol_tests {
         // SAFETY: As above.
         unsafe { (&mut (*owner).class_counts)[1] = 0 };
         with(|w| w.house_class = 0);
+        sync_specs();
         rebuild();
         // SAFETY: As above.
         let (houses, flags) = unsafe { ((*owner).simulation.num_houses, (*owner).growth.flags) };
@@ -5689,6 +5625,7 @@ mod protocol_tests {
             w.animations = 0;
             w.house_count = 5;
         });
+        sync_specs();
         let mut cost = false;
         // SAFETY: The test's own services; no table reads them during these writes.
         unsafe {
@@ -5822,6 +5759,7 @@ mod protocol_tests {
             w.house_count = 1;
             (w.owner_reads, w.map_reads) = (0, 0);
         });
+        sync_specs();
         expand(1);
         assert_eq!(
             with(|w| (w.writes.len(), w.animations, w.owner_reads, w.map_reads)),
@@ -5886,6 +5824,9 @@ mod protocol_tests {
             crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         }
         let owner = fixture_owner();
+        SPECS.with(|specs| {
+            *specs.borrow_mut() = Some(crate::house::fixture::Specs::install(fixture_specs()));
+        });
         let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
         install_water(regions);
         let services = fixture_services();
@@ -5913,6 +5854,7 @@ mod protocol_tests {
         unmake_houses();
 
         drop(restore);
+        SPECS.with(|specs| specs.borrow_mut().take());
         // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.
         unsafe {
             let counts = &mut *BUILDING_COUNTS.get();

@@ -577,6 +577,9 @@ def house_definition_fixtures(folder: Path) -> None:
         ]
 
     main = [info(b"H477")]
+    # The text property 12 names local 2's house with; the mapping is finalised after the
+    # file loads, into the spec before its publication.
+    main += [bytes((4, 7, 0xFF, 1)) + word(0xD077) + b"Definition house\0"]
     # Properties before the first 08 consume their original lengths, including
     # variable data, without constructing a shell.
     main += [prop(100, 9, b"\xff"), prop(100, 0x23, b"\x02\x00\x07\x01\x09")]
@@ -609,6 +612,7 @@ def house_definition_fixtures(folder: Path) -> None:
             "21": word(2345),
             "22": word(65535),
             "15": b"\x07",
+            "12": word(0xD077),
         },
     )
     main += [

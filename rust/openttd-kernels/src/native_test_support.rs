@@ -1082,6 +1082,24 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
     }
 }
 
+/// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_house_specs_resize(count: usize) {
+    // SAFETY: Fixtures run serialized; no view of the vector outlives the call.
+    unsafe { crate::house::house_specs() }.resize(count, crate::house::HouseSpec::EMPTY);
+}
+/// `*target = *source` of two house specs for a fixture: a deep copy, badges included.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_house_spec_copy(
+    target: *mut crate::house::HouseSpec,
+    source: *const crate::house::HouseSpec,
+) {
+    if std::ptr::eq(target, source) {
+        return;
+    }
+    // SAFETY: Two distinct live specs.
+    unsafe { (*target).clone_from(&*source) };
+}
 /// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
 /// The record's storage stays the caller's.
 /// # Safety

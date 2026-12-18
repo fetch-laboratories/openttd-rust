@@ -11,6 +11,7 @@ extern TileIndex _cur_tileloop_tile;
 #endif
 #include "newgrf_house.h"
 #include "grf-file-fixture.hpp"
+#include "house-spec-fixture.hpp"
 #include "newgrf_town.h"
 #include "station_map.h"
 extern void RebuildTownCaches();
@@ -57,11 +58,11 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	auto reset_classes = ResetHouseClassIDs;
 	auto allocate_class = AllocateHouseClassID;
 #endif
-	auto origin = std::ranges::find_if(sites, [](const auto &s) { return HouseSpec::Get(s.second)->building_flags.Test(BuildingFlag::Size2x2); });
+	auto origin = std::ranges::find_if(sites, [](const auto &s) { return GetHouseSpec(s.second)->building_flags.Test(BuildingFlag::Size2x2); });
 	require(origin != sites.end());
 	const TileIndex tile = origin->first;
 	Town *town = Town::GetByTile(tile);
-	const HouseID old_size = static_cast<HouseID>(HouseSpec::Specs().size());
+	const HouseID old_size = static_cast<HouseID>(GetHouseSpecs().size());
 	const HouseID first = old_size + 3;
 	std::array<TileIndex, 4> parts{tile, tile + TileDiffXY(0, 1), tile + TileDiffXY(1, 0), tile + TileDiffXY(1, 1)};
 	std::array<HouseID, 4> old_ids;
@@ -73,13 +74,13 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	require(allocate_class(42, grf.grfid) == 1 && allocate_class(42, foreign.grfid) == 2 && allocate_class(42, grf.grfid) == 1);
 	reset_classes();
 	require(allocate_class(7, foreign.grfid) == 1 && allocate_class(42, grf.grfid) == 2);
-	HouseSpec::Specs().resize(first + 4);
+	ResizeHouseSpecs(first + 4);
 	for (size_t i = 0; i < parts.size(); ++i) {
 		old_ids[i] = GetHouseType(parts[i]);
 		old_mappings[i] = _house_mngr.mappings[first + i];
 		_house_mngr.mappings[first + i] = {.grfid = grf.grfid, .entity_id = static_cast<uint16_t>(0x45 + i), .substitute_id = old_ids[i]};
-		*HouseSpec::Get(first + i) = *HouseSpec::Get(old_ids[i]);
-		auto *spec = HouseSpec::Get(first + i);
+		CopyHouseSpec(GetHouseSpec(first + i), GetHouseSpec(old_ids[i]));
+		auto *spec = GetHouseSpec(first + i);
 		spec->grf_prop.grffile = &grf; spec->grf_prop.grfid = grf.grfid; spec->grf_prop.local_id = 0x345 + i; spec->class_id = 2;
 		SetHouseType(parts[i], first + i);
 	}
@@ -100,8 +101,8 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 			{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = static_cast<uint32_t>(offset)},
 			{.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100},
 		});
-		HouseSpec::Get(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &program);
-		HouseSpec::Get(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &program);
+		GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &program);
+		GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &program);
 		std::array<int32_t, 2> registers{};
 		uint16_t cb = GetHouseCallback(callback, 0x1234, 0x5678, first, town, where, registers, prospective, 0xA5, CargoTypes{1} << cargo, view);
 		fmt::print(stderr, "HOUSE_RESOLVER {} {:X} {} {} {} {}\n", label, variable, parameter, cb, registers[0], registers[1]);
@@ -114,20 +115,20 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		run("prototype", CBID_HOUSE_ALLOW_CONSTRUCTION, var, 0, true, INVALID_TILE, 5);
 	}
 	require(run("local-mapping", CBID_HOUSE_PRODUCE_CARGO, 0x61, 0x45, false, tile) == 0x04040101);
-	HouseSpec::Get(first + 1)->grf_prop.grffile = &foreign;
+	GetHouseSpec(first + 1)->grf_prop.grffile = &foreign;
 	run("foreign-house", CBID_HOUSE_PRODUCE_CARGO, 0x66, 0x10, false, tile);
-	HouseSpec::Get(first + 1)->grf_prop.grffile = nullptr;
+	GetHouseSpec(first + 1)->grf_prop.grffile = nullptr;
 	run("missing-house-file", CBID_HOUSE_PRODUCE_CARGO, 0x66, 0x10, false, tile);
 	require(run("missing-house-grfid", CBID_HOUSE_PRODUCE_CARGO, 0x67, 0x10, false, tile) == grf.grfid);
-	HouseSpec::Get(first + 1)->grf_prop.grffile = &grf;
+	GetHouseSpec(first + 1)->grf_prop.grffile = &grf;
 	/* Construction checks run over unrelated houses; random bits/triggers must
 	 * use the supplied prospective state rather than the existing map fields. */
 	RandomizedSpriteGroup random;
 	random.var_scope = VSG_SCOPE_SELF; random.lowest_randbit = 0; random.triggers = 1;
 	CallbackResultSpriteGroup zero(10), one(11); random.groups = {&zero, &one};
-	HouseSpec::Get(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &random);
+	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &random);
 	require(GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, first, town, tile, {}, true, 0xA5) == 11);
-	HouseSpec::Get(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &random);
+	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &random);
 	HouseResolverObject rerandom(first, tile, town, CBID_RANDOM_TRIGGER);
 	rerandom.SetWaitingRandomTriggers(HouseRandomTriggers{1}); rerandom.ResolveRerandomisation();
 	fmt::print(stderr, "HOUSE_RESOLVER random {} {} true\n", rerandom.GetReseedSum(), rerandom.GetUsedRandomTriggers().base());
@@ -234,12 +235,12 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	require(psa_count == town->psa_list.size());
 	program.var_scope = VSG_SCOPE_PARENT;
 	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 409}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}};
-	HouseSpec::Get(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &program);
+	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &program);
 	require(GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, first, town, tile, {}, true) == 7 && psa_count == town->psa_list.size());
 	TownResolverObject null_town(&grf, nullptr, true); bool available = true;
 	require(null_town.GetScope()->GetVariable(0x41, 0, available) == UINT32_MAX && !available);
 	fmt::print(stderr, "HOUSE_RESOLVER parent-readonly-null true\n");
 	for (size_t i = 0; i < parts.size(); ++i) { SetHouseType(parts[i], old_ids[i]); _house_mngr.mappings[first + i] = old_mappings[i]; }
-	HouseSpec::Specs().resize(old_size); reset_classes(); RebuildTownCaches();
+	ResizeHouseSpecs(old_size); reset_classes(); RebuildTownCaches();
 	fmt::print(stderr, "HOUSE_RESOLVER construction-production-var44-var64-var65 true\n");
 }
