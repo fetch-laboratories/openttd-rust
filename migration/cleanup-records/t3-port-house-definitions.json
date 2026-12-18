@@ -262,5 +262,41 @@
   "reason": "#1227 PR 1: the rewritten body keeps the original's single switch over 30 properties; it was under the file-level allow before.",
   "retiring_owner": "#1227",
   "retirement_condition": "Retires if the property switch is split by property groups in a later pass of this file."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_house_file_badge": 1,
+   "rust/expanded.rs | openttd_rust_house_spec_empty": 1,
+   "rust/expanded.rs | openttd_rust_house_specs": 1
+  },
+  "reason": "#1227 PR 1 moves _house_specs, the empty spec and the file specs to Rust. C++'s inline accessors in house.h bind the two statics' addresses once, as newgrf.h binds _loaded_newgrf_features; FinaliseBadges, which stays in C++, adds the file badge to the Rust-owned file specs through one export, as openttd_rust_industry_file_badge does. The PR deletes 60 callback slots.",
+  "existing_alternatives": "A call per spec read from C++ would be the call-per-field access storage ports forbid; the badge push cannot stay in C++ because the specs are Rust boxes.",
+  "retiring_owner": "#1192 for the badge export; phase 5 for the statics' exports",
+  "retirement_condition": "The badge export retires when #1192's fifth PR moves FinaliseBadges; the statics' exports when the last C++ reader of the specs is ported."
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-house_spec.h": 27
+  },
+  "reason": "#1227 PR 1 defines HouseSpec once in Rust; its generated declaration replaces house.h's 35-line struct.",
+  "existing_alternatives": "None: storage ports define each moved record once in Rust with a generated declaration.",
+  "retiring_owner": "phase 5",
+  "retirement_condition": "Retires when no C++ reads HouseSpec."
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/simulation/house-spec-fixture.hpp": 13,
+   "tools/simulation/towns-console.cpp": 1
+  },
+  "reason": "#1227 PR 1: the consoles compile against the reference and the candidate, whose house specs differ in storage; one header names both roles' accessors (as grf-file-fixture.hpp does for GRFFile), and the definition check observes property 12's building name, which no fixture observed.",
+  "existing_alternatives": "Per-console #ifdef blocks would repeat the same shims in five files.",
+  "retiring_owner": "#736",
+  "retirement_condition": "Retires with the native consoles (#736, phase 5)."
  }
 ]
