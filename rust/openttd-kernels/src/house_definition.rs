@@ -171,9 +171,7 @@ pub(crate) fn town_house_change_info(
                     // SAFETY: The new box, which only this body reaches.
                     let housespec = unsafe { &mut *housespec };
                     housespec.enabled = true;
-                    {
-                        housespec.grf_prop.local_id = id as u16;
-                    }
+                    housespec.grf_prop.local_id = id as u16;
                     housespec.grf_prop.subst_id = u16::from(subs_id);
                     housespec.grf_prop.set_grf_file(Some(grffile));
                     // Set default colours for randomization, used if not overridden.
