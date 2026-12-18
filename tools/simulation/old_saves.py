@@ -322,6 +322,21 @@ TICKS = 300
 TITLES = "oldloader-titles.txt"
 
 
+PLANTED_HEIGHTS = {tile_index(x, y): 1 for x in (130, 131) for y in (130, 131)}
+# `AfterLoadGame` clears these bits, so the reader's unit test checks them instead.
+PLANTED_M6 = {tile_index(140 + bit, 140): bit for bit in range(4)}
+
+
+def planted_problems(upgraded: Path) -> list[str]:
+    """The TTD save's heights, read from the type byte, in the upgraded world."""
+    heights = core.read_save(upgraded)["MAPH"]["raw"]
+    return [
+        f"tile {tile}: height {heights[tile]}, not {want}"
+        for tile, want in PLANTED_HEIGHTS.items()
+        if heights[tile] != want
+    ]
+
+
 def ttd() -> OldSave:
     """Every arm of `FixTTDMapArray`: a station with the eight drive-through values,
     signals with presignals and PBS bits, and one river tile for the draw."""
@@ -338,11 +353,10 @@ def ttd() -> OldSave:
     save.tiles[tile_index(120, 120)] = Tile(kind=MP_WATER, m1=OWNER_WATER, m3=3)
     # A raised plateau, read from the type byte's low nibble, and one packed m6 byte
     # with four distinct two-bit values.
-    for x in (130, 131):
-        for y in (130, 131):
-            save.tiles[tile_index(x, y)] = Tile(height=1)
-    for bit in range(4):
-        save.tiles[tile_index(140 + bit, 140)] = Tile(m6=bit)
+    for tile, height in PLANTED_HEIGHTS.items():
+        save.tiles[tile] = Tile(height=height)
+    for tile, m6 in PLANTED_M6.items():
+        save.tiles[tile] = Tile(m6=m6)
     return save
 
 
@@ -865,6 +879,8 @@ def own_problems(entry: Input, run_dir: Path) -> list[str]:
     problems = []
     if not any("Assert point: " in line for line in oldloader_lines(run_dir)):
         problems.append("printed no oldloader assertion positions")
+    if entry.name == "oldloader-ttd":
+        problems += planted_problems(upgraded)
     if not any(entry.title in row for row in title_rows(run_dir)):
         problems.append(f"listed no {entry.title!r} save")
     exit_save = run_dir / "save/autosave/exit.sav"

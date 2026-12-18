@@ -496,3 +496,102 @@ pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
 ) -> OldChunkStatus {
     load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::oldloader::{BUFFER_SIZE, OldLoaderServices};
+    use super::*;
+    use crate::map_func::fixture::TestMap;
+
+    extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
+        std::process::abort()
+    }
+    extern "C" fn unused_allocate(_: u32, _: u32) -> bool {
+        std::process::abort()
+    }
+
+    #[test]
+    fn the_map_parts_store_every_byte_they_read() {
+        let mut map = TestMap::new(1, 1);
+        let mut savegame_type = SavegameType::SGT_TTD;
+        let mut ttdp_version = 0;
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            map_allocate: unused_allocate,
+            savegame_type: &raw mut savegame_type,
+            // The map outlives the load.
+            shared: std::ptr::from_ref(map.shared()),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        // Part 1: m1, m2, m3 and m4 pairs, and one byte of four packed m6 values;
+        // part 2: the type byte, with the height in its low nibble, and m5.
+        let data: [u8; 25] = [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            0b1110_0100,
+            0x01,
+            0x12,
+            0x23,
+            0x34,
+            21,
+            22,
+            23,
+            24,
+        ];
+        let mut buffer = [0; BUFFER_SIZE];
+        buffer[0] = 24; // one literal run of the 25 bytes
+        buffer[1..26].copy_from_slice(&data);
+        let mut state = LoadgameState {
+            services: &raw const services,
+            file: std::ptr::null_mut(),
+            chunk_size: 0,
+            decoding: false,
+            decode_char: 0,
+            buffer_count: 26,
+            buffer_cur: 0,
+            buffer,
+            total_read: 0,
+            vehicle_multiplier: 1,
+            read_ttdpatch_flags: false,
+            old_extra_chunk_nums: 0,
+            bump_assert_value: 0,
+            vehicle_names: std::ptr::null_mut(),
+            vehicle_names_count: 0,
+        };
+        load_old_map_part1(State(&raw mut state)).expect("part 1 reads its bytes");
+        load_old_map_part2(State(&raw mut state)).expect("part 2 reads its bytes");
+
+        let fields: Vec<_> = (0..4)
+            .map(|index| {
+                let tile = TileIndex::from_base(index);
+                let m6 = map.extended_mut(tile).m6;
+                let t = map.tile_mut(tile);
+                (t.m1, t.m2, t.m3, t.m4, m6, t.kind, t.m5)
+            })
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                (1, 5, 9, 10, 0, 0x01, 21),
+                (2, 6, 11, 12, 1, 0x12, 22),
+                (3, 7, 13, 14, 2, 0x23, 23),
+                (4, 8, 15, 16, 3, 0x34, 24),
+            ]
+        );
+    }
+}
