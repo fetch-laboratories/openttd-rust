@@ -350,6 +350,48 @@ mod tests {
         assert_eq!(nodes.items.len(), 2);
     }
 
+    /// `ShipYapfProbe::Run`'s 2,000 commands, which include, remove or
+    /// re-estimate one of 64 nodes of the river search's node type, through
+    /// the open list's insert and pop and the nodes' `operator<`, against
+    /// `CBinaryHeapT`'s minimum after each: ties, middle removal and strict
+    /// improvement, which no saved state records.
+    #[test]
+    fn heap_minima_follow_the_original_over_include_remove_and_update() {
+        let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
+        let mut nodes = NodeList::<Node<CYapfNodeKeyTrackDir>>::new();
+        for tile in 0..64 {
+            nodes.items.push(Node::set(
+                None,
+                CYapfNodeKeyTrackDir::set(TileIndex::from_base(tile), Trackdir::TRACKDIR_X_NE),
+            ));
+        }
+        let mut included = [false; 64];
+        let mut random = 17_u32;
+        let mut minima = Vec::new();
+        for step in 0..2000 {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let id = (random >> 16) as usize % included.len();
+            let cost = ((random >> 8) % 7).cast_signed();
+            let key = nodes.items[id].key();
+            if !included[id] {
+                nodes.insert_open_node(id);
+                included[id] = true;
+            } else if random & 1 != 0 {
+                assert_eq!(nodes.pop_open_node(&key), id);
+                included[id] = false;
+            } else {
+                assert_eq!(nodes.pop_open_node(&key), id);
+                nodes.items[id].estimate = cost;
+                nodes.insert_open_node(id);
+            }
+            let minimum = nodes
+                .get_best_open_node()
+                .map_or(-1, |i| i64::try_from(i).unwrap());
+            minima.push((format!("step {step}"), minimum.to_string()));
+        }
+        assert_eq!(crate::oracle::check(&oracle, "heap", minima), 2000);
+    }
+
     #[test]
     fn inserting_a_key_twice_into_one_list_records_hashtable_push_assertion() {
         if crate::services_assert::isolate_test_record(

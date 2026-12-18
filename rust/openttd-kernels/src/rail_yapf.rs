@@ -3525,14 +3525,21 @@ mod tests {
         assert_eq!(dumps.len(), 1);
         let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
         for (name, text) in [("dump1", &dumps[0].0), ("dump2", &dumps[0].1)] {
-            assert!(text.ends_with('\n'));
-            crate::oracle::check(
-                &oracle,
-                name,
-                text.lines()
-                    .enumerate()
-                    .map(|(i, line)| (format!("line {i}"), line.to_owned())),
-            );
+            // The original's text is its rows, each ending in a line feed.
+            let section = &oracle[name];
+            let expected: String = (0..section.len())
+                .map(|i| format!("{}\n", section.case(i).unwrap()))
+                .collect();
+            if text.as_bytes() != expected.as_bytes() {
+                crate::oracle::check(
+                    &oracle,
+                    name,
+                    text.split('\n')
+                        .enumerate()
+                        .map(|(i, line)| (format!("line {i}"), line.to_owned())),
+                );
+                panic!("{name}: the dump's bytes differ from the original's");
+            }
         }
     }
 }

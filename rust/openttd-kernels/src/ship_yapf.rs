@@ -1510,4 +1510,54 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+
+    /// Push 64 open nodes, then close the first, as a search does.
+    fn fill(nodes: &mut crate::nodelist::NodeList<CYapfShipNode>) {
+        for tile in 0..64 {
+            let item = nodes.create_new_node(CYapfShipNode::set(
+                None,
+                CYapfNodeKeyExitDir::set(TileIndex::from_base(tile), Trackdir::TRACKDIR_X_NE),
+            ));
+            nodes.insert_open_node(item);
+        }
+        let first = nodes.items[0].key;
+        nodes.pop_open_node(&first);
+        nodes.insert_closed_node(0);
+    }
+
+    /// The track search takes the ship node list's retained storage: a search
+    /// started meanwhile gets its own, and the next search, on another game
+    /// thread, takes the outer search's storage, emptied.
+    #[test]
+    fn the_track_search_retains_its_node_list_across_nested_searches_and_threads() {
+        let _scratch = scratch_lock();
+        let s = shared(&crate::test_tables::VEHICLE);
+        let v = vehicle(&s);
+        let mut outer = CYapfShip::new(&v, 7);
+        fill(&mut outer.base.nodes);
+        let retained = outer.base.nodes.capacities();
+        let items = outer.base.nodes.items.as_ptr() as usize;
+        let nested = CYapfShip::new(&v, 1);
+        assert!(nested.base.nodes.items.is_empty());
+        assert_ne!(nested.base.nodes.items.as_ptr() as usize, items);
+        drop(nested);
+        assert_eq!(outer.base.nodes.items.len(), 64);
+        drop(outer);
+        std::thread::spawn(move || {
+            let s = shared(&crate::test_tables::VEHICLE);
+            let v = vehicle(&s);
+            let mut next = CYapfShip::new(&v, 2);
+            assert_eq!(next.base.nodes.capacities(), retained);
+            assert_eq!(next.base.nodes.items.as_ptr() as usize, items);
+            assert!(next.base.nodes.items.is_empty());
+            assert_eq!(next.base.nodes.get_best_open_node(), None);
+            assert_eq!(next.base.nodes.open_count(), 0);
+            assert_eq!(next.base.nodes.closed_count(), 0);
+            assert_eq!(next.base.max_search_nodes, 2);
+            fill(&mut next.base.nodes);
+            assert_eq!(next.base.nodes.capacities(), retained);
+        })
+        .join()
+        .unwrap();
+    }
 }

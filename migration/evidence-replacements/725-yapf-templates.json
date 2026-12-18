@@ -9,7 +9,7 @@
         "rust:lib:yapf_base::tests::find_path_follows_the_original_loop_and_leaves_a_rejected_node_in_the_new_node"
       ],
       "Heap minima after each of 2,000 includes, middle removals and re-estimates over 64 nodes, formerly the heap comparison of Ship YAPF Rust heap and path ownership": [
-        "rust:lib:binaryheap::tests::heap_minima_follow_the_original_over_include_remove_and_update"
+        "rust:lib:nodelist::tests::heap_minima_follow_the_original_over_include_remove_and_update"
       ]
     }
   }
