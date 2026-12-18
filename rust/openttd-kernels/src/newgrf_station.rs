@@ -2486,7 +2486,7 @@ impl TileFlags {
         self.0 = if set {
             crate::base_bitset_type::set_u8(self.0, flag.0)
         } else {
-            self.0 & !crate::base_bitset_type::set_u8(0, flag.0)
+            crate::base_bitset_type::reset_u8(self.0, flag.0)
         };
     }
 }

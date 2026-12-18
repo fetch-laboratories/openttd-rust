@@ -86,15 +86,16 @@ unsafe fn renderdata_emplace_back(spec: *mut StationSpec) -> *mut NewGRFSpriteLa
 /// `spec` is a live spec, borrowed for this call alone.
 #[expect(unsafe_code, reason = "pops the live spec's last layout in place")]
 unsafe fn drop_odd_layout(spec: *mut StationSpec, id: u32) {
-    // SAFETY: The caller's contract.
-    let renderdata = unsafe { &mut (*spec).renderdata };
-    if renderdata.len() & 1 != 0 {
+    // SAFETY: The caller's contract; the borrow ends at the read.
+    let count = unsafe { (*spec).renderdata.len() };
+    if count & 1 != 0 {
         grf_msg!(
             1,
             "StationChangeInfo: Station {} defines an odd number of sprite layouts, dropping the last item",
             id
         );
-        renderdata.pop();
+        // SAFETY: As above; the logging has returned, and the borrow ends at the pop.
+        unsafe { (*spec).renderdata.pop() };
     }
 }
 
@@ -313,24 +314,26 @@ pub(crate) unsafe fn station_change_info(
 
                         // Create entry in layouts and assign the layout to it.
                         let key = crate::newgrf_station::get_station_layout_key(number, length);
-                        let layout = (*statspec).layout_entry(key);
-                        layout.edit(|layout| {
+                        (*statspec).layout_entry(key).edit(|layout| {
                             layout.clear();
                             layout.extend_from_slice(buf_layout);
                         });
 
                         // Ensure the first bit, axis, is zero. The rest of the value is
                         // validated during rendering, as we don't know the range yet.
-                        for tile in layout.iter_mut() {
-                            if *tile & !1 != *tile {
+                        for index in 0..count {
+                            // Each tile is read, logged and written by its own borrow, which
+                            // ends before the log.
+                            let tile = (*statspec).layout_entry(key)[index];
+                            if tile & !1 != tile {
                                 grf_msg!(
                                     1,
                                     "StationChangeInfo: Invalid tile {} in layout {}x{}",
-                                    *tile,
+                                    tile,
                                     length,
                                     number
                                 );
-                                *tile &= !1;
+                                (*statspec).layout_entry(key)[index] = tile & !1;
                             }
                         }
                     }
@@ -734,18 +737,26 @@ unsafe fn add_badge_to_specs(file: *const GRFFile, road_stops: bool, badge: Badg
     any
 }
 
-/// [`add_badge_to_specs`] for `FinaliseBadges`, which sets `GSF_STATIONS` or `GSF_ROADSTOPS`
-/// on the badge where this answers 1.
+/// `AddBadgeToSpecs(file.stations, GSF_STATIONS, badge)` of `FinaliseBadges`, which sets
+/// `GSF_STATIONS` on the badge where this answers 1.
 ///
 /// # Safety
 /// `file` is a loaded file; serialized by the game-state mutex.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_file_badge(
-    file: *const GRFFile,
-    road_stops: u8,
-    badge: u32,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_station_file_badge(file: *const GRFFile, badge: u32) -> u8 {
     // SAFETY: The caller's contract.
-    u8::from(unsafe { add_badge_to_specs(file, road_stops != 0, BadgeID::from_base(badge)) })
+    u8::from(unsafe { add_badge_to_specs(file, false, BadgeID::from_base(badge)) })
+}
+
+/// `AddBadgeToSpecs(file.roadstops, GSF_ROADSTOPS, badge)` of `FinaliseBadges`, which sets
+/// `GSF_ROADSTOPS` on the badge where this answers 1.
+///
+/// # Safety
+/// `file` is a loaded file; serialized by the game-state mutex.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_road_stop_file_badge(file: *const GRFFile, badge: u32) -> u8 {
+    // SAFETY: The caller's contract.
+    u8::from(unsafe { add_badge_to_specs(file, true, BadgeID::from_base(badge)) })
 }

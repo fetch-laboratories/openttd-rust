@@ -841,13 +841,13 @@ unsafe fn road_stop_resolver_object_body(
         let count = unsafe { (*roadstopspec).grf_prop.spritegroups.len() };
         for i in 0..count {
             // SAFETY: As above; `i` is below the count.
-            let cargo =
-                CargoType::from_base(unsafe { (&(*roadstopspec).grf_prop.spritegroups)[i].cargo });
+            let binding = unsafe { (&(*roadstopspec).grf_prop.spritegroups)[i] };
+            let cargo = CargoType::from_base(binding.cargo);
             if cargo < CargoType::NUM_CARGO && crate::newgrf_station::cargo_count(st, cargo) > 0 {
                 ctype = cargo;
                 // SAFETY: The caller's contract; a field-sized store to the record.
                 unsafe {
-                    (*ro).root_spritegroup = grf_prop.get_sprite_group(cargo);
+                    (*ro).root_spritegroup = binding.group;
                 }
                 break;
             }

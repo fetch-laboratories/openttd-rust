@@ -630,9 +630,9 @@ pub(crate) fn build_new_grf_rail_station(
             );
         } else {
             /* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
-            // SAFETY: `GetByGrf` returned a live spec of the class registry. `spec->index` is
-            // the slot `GetByGrf` found the spec at, which `Insert` stored.
-            let (spec_class, spec_index) = (unsafe { (*found.spec).class_index }, found.index);
+            // SAFETY: `GetByGrf` returned a live spec of the class registry.
+            let (spec_class, spec_index) =
+                unsafe { ((*found.spec).class_index, (*found.spec).index) };
             spec_plan.write(&CmdBuildRailStation {
                 tile_org: tile,
                 rt: current_rail_type(),

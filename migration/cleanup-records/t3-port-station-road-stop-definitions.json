@@ -451,7 +451,7 @@
   "site": "rust/openttd-kernels/src/station_definitions.rs | fn openttd_rust_station_file_badge | expect unsafe_code",
   "operation": "station_definitions::openttd_rust_station_file_badge",
   "source_contract": "FinaliseBadges passes a loaded file under the game-state mutex",
-  "reason": "#1227 PR 2: the export FinaliseBadges calls for the file's stations and road stops, as openttd_rust_house_file_badge for houses.",
+  "reason": "#1227 PR 2: the export FinaliseBadges calls for the file's stations, as openttd_rust_house_file_badge for houses.",
   "retiring_owner": "#1192 PR 5",
   "retirement_condition": "Retires when #1192's fifth PR moves FinaliseBadges to Rust."
  },
@@ -578,5 +578,17 @@
   "reason": "#1227 PR 2: the shared table of an airport or object class table, which the class code's local_id and grfid reads of those specs reach; the former inline dereference in get_by_grf.",
   "retiring_owner": "#1227 PR 3, #638",
   "retirement_condition": "Retires when the airport and object specs move to Rust and their class tables go."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/station_definitions.rs | fn openttd_rust_road_stop_file_badge | expect unsafe_code",
+  "operation": "station_definitions::openttd_rust_road_stop_file_badge",
+  "source_contract": "FinaliseBadges passes a loaded file under the game-state mutex",
+  "reason": "#1227 PR 2: the export FinaliseBadges calls for the file's road stops, as openttd_rust_house_file_badge for houses.",
+  "retiring_owner": "#1192 PR 5",
+  "retirement_condition": "Retires when #1192's fifth PR moves FinaliseBadges to Rust."
  }
 ]

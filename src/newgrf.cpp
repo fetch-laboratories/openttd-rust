@@ -160,14 +160,14 @@ static void FinaliseBadges()
 
 		badge->features.Set(GrfSpecFeatures{openttd_rust_engine_file_badge(&GetRustEngineLoadingServices(), &file, badge->index.base())});
 
-		if (openttd_rust_station_file_badge(&file, 0, badge->index.base()) != 0) badge->features.Set(GSF_STATIONS);
+		if (openttd_rust_station_file_badge(&file, badge->index.base()) != 0) badge->features.Set(GSF_STATIONS);
 		if (openttd_rust_house_file_badge(&GetHouseDefinitionServices(), &file, badge->index.base()) != 0) badge->features.Set(GSF_HOUSES);
 		if (openttd_rust_industry_file_badge(&file, false, badge->index)) badge->features.Set(GSF_INDUSTRIES);
 		if (openttd_rust_industry_file_badge(&file, true, badge->index)) badge->features.Set(GSF_INDUSTRYTILES);
 		AddBadgeToSpecs(file.objectspec, GSF_OBJECTS, *badge);
 		AddBadgeToSpecs(file.airportspec, GSF_AIRPORTS, *badge);
 		AddBadgeToSpecs(file.airtspec, GSF_AIRPORTTILES, *badge);
-		if (openttd_rust_station_file_badge(&file, 1, badge->index.base()) != 0) badge->features.Set(GSF_ROADSTOPS);
+		if (openttd_rust_road_stop_file_badge(&file, badge->index.base()) != 0) badge->features.Set(GSF_ROADSTOPS);
 	}
 
 	ApplyBadgeFeaturesToClassBadges();
