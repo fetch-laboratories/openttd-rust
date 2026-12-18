@@ -19,7 +19,7 @@ public:
 	/**
 	 * Get the config of a company.
 	 */
-	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT) { return openttd_rust_game_config_get(source); }
+	static GameConfig *GetConfig(ScriptSettingSource source = SSS_DEFAULT) { return ScriptConfigView<GameConfig>(openttd_rust_game_config_get(source)); }
 
 	class GameInfo *GetInfo() const { return static_cast<class GameInfo *>(ScriptConfig::GetInfo()); }
 

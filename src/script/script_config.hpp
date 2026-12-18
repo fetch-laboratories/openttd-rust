@@ -14,6 +14,8 @@
 #include "../textfile_gui.h"
 #include "script_instance.hpp"
 #include "../rust/script_info_ffi.h"
+#include <cstring>
+#include <new>
 
 /** Maximum of 10 digits for MIN / MAX_INT32, 1 for the sign and 1 for '\0'. */
 static const int INT32_DIGITS_WITH_SIGN_AND_TERMINATION = 10 + 1 + 1;
@@ -155,5 +157,22 @@ public:
 
 static_assert(std::is_trivially_copyable_v<ScriptConfig> && std::is_trivially_destructible_v<ScriptConfig>);
 static_assert(sizeof(ScriptConfig) == sizeof(OpenTTDScriptConfig) && alignof(ScriptConfig) == alignof(OpenTTDScriptConfig));
+
+/**
+ * The view of type \a T over a record a Rust slot owns. The record's storage comes from a Rust
+ * allocation, in which C++ sees no object created; `std::memmove` implicitly creates the
+ * implicit-lifetime view there and keeps the record's bytes ([intro.object], [cstring.syn]).
+ * Each C++ entry that receives a slot's record passes it through here.
+ * @param record The record, or nullptr.
+ * @return The view, or nullptr.
+ */
+template <class T>
+T *ScriptConfigView(OpenTTDScriptConfig *record)
+{
+	static_assert(std::is_base_of_v<OpenTTDScriptConfig, T> && std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>);
+	static_assert(sizeof(T) == sizeof(OpenTTDScriptConfig) && alignof(T) == alignof(OpenTTDScriptConfig));
+	if (record == nullptr) return nullptr;
+	return std::launder(static_cast<T *>(std::memmove(record, record, sizeof(T))));
+}
 
 #endif /* SCRIPT_CONFIG_HPP */

@@ -43,7 +43,7 @@
 	Backup<CompanyID> cur_company(_current_company, company);
 	Company *c = Company::Get(company);
 
-	AIConfig *config = openttd_rust_ai_config_start(company.base());
+	AIConfig *config = ScriptConfigView<AIConfig>(openttd_rust_ai_config_start(company.base()));
 
 	AIInfo *info = config->GetInfo();
 	if (info == nullptr) {
@@ -196,7 +196,7 @@
 	for (CompanyID c = CompanyID::Begin(); c < MAX_COMPANIES; ++c) {
 		openttd_rust_ai_config_reset_settings(c.base());
 
-		AIConfig *config = Company::IsValidAiID(c) ? openttd_rust_ai_config_running(c.base()) : nullptr;
+		AIConfig *config = Company::IsValidAiID(c) ? ScriptConfigView<AIConfig>(openttd_rust_ai_config_running(c.base())) : nullptr;
 		if (config != nullptr) {
 			if (!config->ResetInfo(true)) {
 				/* The code belonging to an already running AI was deleted. We can only do

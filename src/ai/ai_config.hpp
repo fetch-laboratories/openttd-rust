@@ -20,7 +20,7 @@ public:
 	/**
 	 * Get the config of a company.
 	 */
-	static AIConfig *GetConfig(CompanyID company, ScriptSettingSource source = SSS_DEFAULT) { return openttd_rust_ai_config_get(company.base(), source); }
+	static AIConfig *GetConfig(CompanyID company, ScriptSettingSource source = SSS_DEFAULT) { return ScriptConfigView<AIConfig>(openttd_rust_ai_config_get(company.base(), source)); }
 
 	class AIInfo *GetInfo() const { return static_cast<class AIInfo *>(ScriptConfig::GetInfo()); }
 

@@ -50,16 +50,16 @@ void OPENTTD_RUST_CALL openttd_rust_script_config_string_to_settings(ScriptConfi
 void OPENTTD_RUST_CALL openttd_rust_script_config_settings_to_string(const ScriptConfig *config, void *output);
 void OPENTTD_RUST_CALL openttd_rust_script_config_set_to_load_data(ScriptConfig *config, void *data, void (OPENTTD_RUST_CALL *delete_data)(void *) noexcept);
 
-AIConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_get(uint8_t company, uint8_t source);
-AIConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_running(uint8_t company);
-AIConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_start(uint8_t company);
+OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_get(uint8_t company, uint8_t source);
+OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_running(uint8_t company);
+OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_start(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_release(uint8_t company);
-AIConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_load_running(uint8_t company);
+OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_load_running(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_swap(uint8_t a, uint8_t b);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_reset_settings(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_reset_all();
 
-GameConfig *OPENTTD_RUST_CALL openttd_rust_game_config_get(uint8_t source);
+OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_game_config_get(uint8_t source);
 ScriptConfigReset OPENTTD_RUST_CALL openttd_rust_game_config_reset_settings(uint8_t source);
 void OPENTTD_RUST_CALL openttd_rust_game_config_reset_all();
 }
