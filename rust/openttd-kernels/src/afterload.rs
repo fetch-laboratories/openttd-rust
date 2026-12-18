@@ -813,7 +813,7 @@ fn house_protection(s: &Services) {
 }
 
 /// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`.
-#[expect(unsafe_code, reason = "a C ABI export")]
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_protection(s: &Services) {
     house_protection(s);
