@@ -67,7 +67,7 @@ Counting commands:
 
 ### Speed
 
-Root's stocktake profiled merge 227 (`a503eead70`, `.local/worktrees/root-stocktake-227`, run `20261218T140240Z-730004`). The counts are measured and the reference's agree with their cached counts, but **the harness refused all seven projections** with `instruction anchor identity mismatch`: the candidate's build settings changed with the workspace and CMake changes of #1255 to #1258, and the anchors of merge 210 (`.local/speed-pass/20261216-merge210-a9e33ee`, installed by #1239) carry the old ones. The projections below are root's, computed from the counts by [the formula](speed.md#instruction-projections) under the merge-210 anchors; they stand until the quiet pass of the tools batch #1266 re-anchors the set.
+Root's stocktake profiled merge 227 (`a503eead70`, `.local/worktrees/root-stocktake-227`, run `20261218T140240Z-730004`). The counts are measured and the reference's agree with their cached counts, but **the harness refused all seven projections** with `instruction anchor identity mismatch`: the anchors of merge 210 (`.local/speed-pass/20261216-merge210-a9e33ee`, installed by #1239) carry the digests of the `Cargo.toml` manifests, which #1255 to #1258 changed. No build setting changed: [#1266's plan](https://github.com/fetch-laboratories/openttd-rust/issues/1266) found the CMake cache and the Rust build configuration byte-equal, so the counts compare. The projections below are root's, computed from the counts by [the formula](speed.md#instruction-projections) under the merge-210 anchors; they stand until the quiet pass of the tools batch #1266 re-anchors the set.
 
 | Scenario | Candidate Ir (m210, anchor) | Candidate Ir (m215) | Candidate Ir (m227) | Change since m215 | Wall ratio measured (m210) | Projected (m227) | Band starts |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -81,7 +81,7 @@ Root's stocktake profiled merge 227 (`a503eead70`, `.local/worktrees/root-stockt
 
 No scenario is in its band, and none rose 3% since the previous tip, so nothing is attributed. The twelve merges added at most 0.29% (TGP) and 0.08% on a play save. The ports' own base-and-head counts are in their PRs: #1254 +0.15% on Opus, #1253 +0.001%, #1263 −0.015% on the drawing scenario, each from inlining shifts in bodies the port did not change.
 
-**The original's count is cached by the measurement's identity** (`tools/simulation/instructions.py`), and since #1215 requires two agreeing measurements within 0.25% before serving from cache ([speed](speed.md#instruction-projections)). The anchors' identity covers the candidate's build settings (its CMake cache and Cargo configuration) as well as the libraries, so a workspace or CMake change trips the guard as a system library upgrade does; a quiet pass re-anchors. The one measured noise figure for a play save is the 0.031% of a repeated candidate count ([#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)).
+**The original's count is cached by the measurement's identity** (`tools/simulation/instructions.py`), and since #1215 requires two agreeing measurements within 0.25% before serving from cache ([speed](speed.md#instruction-projections)). The anchors' identity covers the candidate's CMake cache, Cargo configuration and manifest bytes as well as the libraries, so any `Cargo.toml` edit trips the guard as a system library upgrade does, and a quiet pass re-anchors. #1266 takes the manifest bytes out of the identity and keeps the root manifest's `[profile]` tables in it. The one measured noise figure for a play save is the 0.031% of a repeated candidate count ([#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)).
 
 ## Course
 
@@ -315,14 +315,14 @@ Planned, reviewed and waiting, with root's answers to their open questions on th
 
 1. **#1192's fifth PR** (badges and the `newgrf_commons` helpers, 190 to 270 net lines), after #1265.
 2. **#1227's second PR** (station and road-stop definitions with the shared `NewGRFSpriteLayout`, 145 to 225), after #1265.
-3. **#906's first PR** (order lists, `ORDR` and `ORDL`, the codec's Rust struct-list handler, 150 to 200). The vehicles wait on it.
-4. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210).
-5. **The tools batch for merges 228 to 239, #1266** (the quiet speed pass and plan review reports), once planned; it is dispatched within its interval.
+3. **#1201's third PR** (`NGRF`, `AIPL`, `GSDT` and the script save stream, 320 to 380), after #1264; it closes #1201.
+4. **#1243's first PR** (script text encoding with the story button, news and viewport wrappers, 125 to 180), after #1264.
+5. **#906's first PR** (order lists, `ORDR` and `ORDL`, the codec's Rust struct-list handler, 150 to 200). The vehicles wait on it.
+6. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210).
+7. **The tools batch for merges 228 to 239, #1266** (the anchors' identity without manifest bytes, the quiet speed pass, and plan review reports that keep each review); it is dispatched within its interval, after #1262 merges, since it starts from that branch.
 
 Being planned or still to plan, each when the PR it follows is in review:
 
-- **#1201's third PR** (`NGRF`, `AIPL`, `GSDT`, the script save stream), being planned; it follows #1264.
-- **#1243** (A5's first-wave part), after #1264.
 - **#1192's sixth PR** (sprite-group records and their pool, 150 to 220), after #1227's second.
 - **#1227's third PR** (airports) after its second; its fourth (sounds and the shared spec leaves) waits on #498 in #638's first PR.
 - **#725's second PR** (about 900 lines of fixtures), **#906's second** (order backups, `BKOR`, 170 to 230) and **#638's second to fifth**.
@@ -364,7 +364,7 @@ The standing implementer limit is two ([ADR 0049](adr/0049-two-implementers-wait
 Flakes and limits carried forward:
 
 - #693: `network-protocol-loopback` stalls are the original's `TCPConnecter` race (#1016); the harness retries once on that signature and counts the retry. `content-protocol` evidence misses remain unexplained (1 reference-side failure in #1198's queue run, passed on retry). Keep `.local/retained-network-693` and the linked artifacts.
-- A system library upgrade, or a change of the candidate's build settings, trips the speed anchors' identity guard; a quiet pass re-anchors ([speed](#speed)). The guard is tripped now (#1266).
+- A system library upgrade, or until #1266 merges any `Cargo.toml` edit, trips the speed anchors' identity guard; a quiet pass re-anchors ([speed](#speed)). The guard is tripped now (#1266).
 - A child's last report can fail to reach root (#710); a `gpt-6.2-sol` reviewer can stop on a host approval prompt (#710).
 - An implementer started at medium effort does not see its host effort; root's spawn message names the model and effort to sign.
 - P2000 Callgrind counts carry bimodal `±0.45%` wall-clock load noise (`VideoDriver_Null::MainLoop` → `UpdateWindows()`, [#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7213330372)); compare base and head under similar load on one day.
