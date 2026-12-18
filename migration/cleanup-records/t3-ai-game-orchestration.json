@@ -1165,9 +1165,11 @@
   "counter": "tools_cpp",
   "added": {
    "tools/migration/aircraft-range.cpp": 24,
-   "tools/simulation/session-console.cpp": 20
+   "tools/simulation/objectives-console.cpp": 19,
+   "tools/simulation/session-console.cpp": 20,
+   "tools/simulation/station-spatial-console.hpp": 20
   },
-  "reason": "The aircraft range probe binds the new event leaves, and a server company table, reached through the scanner, shared, command-post and command tables, whose only valid company is the aircraft's owner with a running AI, so the candidate counts the event's delivery to that AI's queue (the reference counts AI::NewEvent, the candidate counts the delivery). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped.",
+  "reason": "The aircraft range probe binds the new event leaves, and a server company table, reached through the scanner, shared, command-post and command tables, whose only valid company is the aircraft's owner with a running AI, so the candidate counts the event's delivery to that AI's queue (the reference counts AI::NewEvent, the candidate counts the delivery). On the candidate, the session probe raises its script exception from a rebound instance table's game_loop leaf under a stand-in Game Script host, since Game::GameLoop is Rust's and its leaf's call to ScriptInstance::GameLoop cannot be wrapped. The objectives and station-spatial probes observe the candidate's AI and Game Script events at their creation through a rebound native event table, since AI::NewEvent and Game::NewEvent are Rust's; the reference keeps its wraps. The commands probe now throws from the AIInstance constructor in both builds, at no net growth.",
   "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
   "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
   "retirement_condition": "When the probes retire."
