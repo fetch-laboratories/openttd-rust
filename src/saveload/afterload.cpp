@@ -1188,7 +1188,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_INCREASE_HOUSE_LIMIT)) openttd_rust_afterload_house_type_to_m8(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_PROTECT_PLACED_HOUSES)) openttd_rust_afterload_house_protection(&GetRustSharedServices(), &GetRustTownServices());
+	if (IsSavegameVersionBefore(SLV_PROTECT_PLACED_HOUSES)) openttd_rust_afterload_house_protection(&GetRustSharedServices());
 
 	/* Check and update house and town values */
 	UpdateHousesAndTowns();

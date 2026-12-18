@@ -1,16 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! House definition loading, validation and publication. Native shells and defaults
-//! remain canonical. Entries run under serialized GRF loading; no reference into
-//! native storage spans a callback. A failed read returns through Action 0's dispatch.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::missing_safety_doc,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::too_many_lines
-)]
+//! House definition loading, validation and publication.
+//!
+//! The specs are Rust records ([`HouseSpec`]): the canonical vector of `house.rs` and the
+//! boxes a `GRFFile` holds from property 08 until publication. Entries run under serialized
+//! GRF loading, which holds the game-state mutex. A spec's pointer comes from
+//! `HouseSpec::get` or the file's vector, and names a live record until the vector it is in
+//! grows, is reset or is cleared; each body takes it again after any of those. Fields are
+//! read and written in place, and no reference spans a callback. A failed read returns
+//! through Action 0's dispatch.
 use crate::bitmath_func::{gb, has_bit, set_bit64};
 use crate::cargo_registry::{get_cargo_translation, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
@@ -18,9 +15,10 @@ use crate::debug::{Bytes, debug, grf_msg};
 use crate::gfx_type::Colours;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HOUSE_ORIGINAL_NUM_ACCEPTS, HouseExtraFlags,
-    HouseSpec, HouseZones, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, NUM_HOUSES, NUM_HOUSES_PER_GRF,
+    HouseSpec, HouseZones, NEW_HOUSE_OFFSET, NUM_HOUSES, NUM_HOUSES_PER_GRF,
 };
 use crate::house_type::HouseID;
+use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationStatus;
@@ -30,70 +28,17 @@ use crate::newgrf_internal::ChangeInfoResult;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::{newgrf_loading, override_manager};
-use std::ffi::c_void;
-type Spec = *const c_void;
-#[repr(C)]
-pub struct Validity {
-    availability: u16,
-    substitute: u16,
-    flags: u8,
-}
-#[repr(C)]
-pub struct Part {
-    flags: u8,
-    population: u8,
-    enabled: bool,
-}
-#[repr(C)]
-pub struct Early {
-    year: i32,
-    availability: u16,
-    enabled: bool,
-}
-#[repr(C)]
-pub struct Cargo {
-    label: u32,
-    cargo: u8,
-}
+
+/// The native inputs of the house definitions: the resolver table, which `ResetHouses`
+/// installs, and `_original_house_specs`, which it copies.
 #[repr(C)]
 pub struct Services {
     resolver: *const crate::town::resolver::ResolverServices,
-    count: extern "C" fn() -> usize,
-    clear_specs: extern "C" fn(),
-    reserve_specs: extern "C" fn(usize),
-    append_default: extern "C" fn(u16),
-    validity: extern "C" fn(Spec) -> Validity,
-    part: extern "C" fn(Spec) -> Part,
-    flags: extern "C" fn(Spec) -> u8,
-    early: extern "C" fn(Spec) -> Early,
-    cargo: extern "C" fn(Spec, u8) -> Cargo,
-    set_cargo: extern "C" fn(Spec, u8, u8),
-    set_label: extern "C" fn(Spec, u8, u32),
-    set_acceptance: extern "C" fn(Spec, u8, u8),
-    set_colour: extern "C" fn(Spec, u8, u8),
-    watched: extern "C" fn(Spec) -> u64,
-    set_animation: extern "C" fn(Spec, u8, u8),
-    resize_specs: extern "C" fn(usize),
-    move_spec: extern "C" fn(Spec, u16),
-    set_flags: extern "C" fn(Spec, u8),
-    set_min_year: extern "C" fn(Spec, i32),
-    set_max_year: extern "C" fn(Spec, i32),
-    set_population: extern "C" fn(Spec, u8),
-    set_mail: extern "C" fn(Spec, u8),
-    set_rating: extern "C" fn(Spec, u16),
-    set_removal: extern "C" fn(Spec, u8),
-    set_availability: extern "C" fn(Spec, u16),
-    set_callbacks: extern "C" fn(Spec, u16),
-    set_processing: extern "C" fn(Spec, u8),
-    set_probability: extern "C" fn(Spec, u8),
-    set_extra: extern "C" fn(Spec, u8),
-    set_animation_speed: extern "C" fn(Spec, u8),
-    set_class_id: extern "C" fn(Spec, u16),
-    set_minimum_life: extern "C" fn(Spec, u8),
-    set_watched: extern "C" fn(Spec, u64),
+    origin: *const HouseSpec,
 }
 impl Services {
     /// The shared table.
+    #[expect(unsafe_code, reason = "reads the process-lifetime resolver table")]
     fn shared(&self) -> &crate::services::Services {
         // SAFETY: The resolver table and its shared table are process-lifetime.
         unsafe { (*self.resolver).shared() }
@@ -101,11 +46,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDHouseDefinitionValidity" ["house_definition"] => Validity { availability, substitute, flags };
-    "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
-    "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
-    "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, origin };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
@@ -142,11 +83,12 @@ fn ignore_property(
     }
     Ok(ChangeInfoResult::CIR_SUCCESS)
 }
-/// `HouseSpec::enabled = value`, the spec table's one binding of `enabled`.
-fn set_enabled(s: &Services, spec: Spec, value: bool) {
-    (s.shared().specs().house().substitute().set_enabled)(spec.cast_mut().cast(), value);
-}
 /// `TownHouseChangeInfo`: define properties for houses.
+#[expect(
+    unsafe_code,
+    reason = "writes the fields of the file's house specs in place under the module's contract"
+)]
+#[expect(clippy::too_many_lines, reason = "the original's one property switch")]
 pub(crate) fn town_house_change_info(
     s: &Services,
     loading: &newgrf_loading::Services,
@@ -172,85 +114,96 @@ pub(crate) fn town_house_change_info(
     }
     let mut result = ChangeInfoResult::CIR_SUCCESS;
     for id in first..last {
-        let spec: Spec = grffile.housespec_get(id as usize).cast_const().cast();
-        if prop != 0x08 && spec.is_null() {
+        let housespec = grffile.housespec_get(id as usize);
+        if prop != 0x08 && housespec.is_null() {
             // If property 08 is not yet set, ignore this property.
             result = result.max(ignore_property(prop, reader)?);
             continue;
         }
+        // SAFETY (every block of this loop): `housespec` is the file's live box for `id`,
+        // and no other reference to it exists.
         match prop {
             // Substitute building type and definition of a new house.
             0x08 => {
-                let substitute = reader.read_byte()?;
-                if substitute == 0xff {
+                let subs_id = reader.read_byte()?;
+                if subs_id == 0xff {
                     // A substitute ID of 0xFF disables the old house with the current ID
                     // instead of defining a new house.
                     if id < u32::from(NEW_HOUSE_OFFSET) {
-                        set_enabled(s, HouseSpec::get(s.shared(), id as HouseID).cast(), false);
+                        // SAFETY: An original house, in the canonical vector.
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            reason = "HouseSpec::Get(id) of the uint id, below NEW_HOUSE_OFFSET"
+                        )]
+                        unsafe {
+                            (*HouseSpec::get(id as HouseID)).enabled = false;
+                        }
                     }
                     continue;
-                } else if u16::from(substitute) >= NEW_HOUSE_OFFSET {
+                } else if u16::from(subs_id) >= NEW_HOUSE_OFFSET {
                     // The substitute ID must be one of the original houses.
                     grf_msg!(
                         2,
                         "TownHouseChangeInfo: Attempt to use new house {} as substitute house for {}. Ignoring.",
-                        substitute,
+                        subs_id,
                         id
                     );
                     continue;
                 }
                 // Allocate space for this house.
-                if spec.is_null() {
-                    // Only the first property 08 setting copies properties; later changes
-                    // leave the properties in place.
-                    let source: Spec = HouseSpec::get(s.shared(), u16::from(substitute)).cast();
-                    let housespec = grffile.housespec_make_unique(id as usize, source.cast());
-                    let spec: Spec = housespec.cast_const().cast();
-                    set_enabled(s, spec, true);
-                    let specs = s.shared().specs().house();
-                    (specs.set_local_id)(housespec, id as HouseID);
-                    (specs.substitute().set_subst_id)(housespec, HouseID::from(substitute));
-                    (specs.set_grf_file)(housespec, grffile.as_ptr());
-                    // Default randomization colours, used if not overridden.
-                    for (index, colour) in [
-                        Colours::COLOUR_RED.to_underlying(),
-                        Colours::COLOUR_BLUE.to_underlying(),
-                        Colours::COLOUR_ORANGE.to_underlying(),
-                        Colours::COLOUR_GREEN.to_underlying(),
-                    ]
-                    .into_iter()
-                    .enumerate()
+                if housespec.is_null() {
+                    // Only the first property 08 setting copies properties; if you later
+                    // change it, properties will stay.
+                    // SAFETY: An original house, in the canonical vector, copied before any
+                    // other access.
+                    let housespec = unsafe {
+                        grffile.housespec_make_unique(
+                            id as usize,
+                            HouseSpec::get(u16::from(subs_id)),
+                        )
+                    };
+                    // SAFETY: The new box, which only this body reaches.
+                    let housespec = unsafe { &mut *housespec };
+                    housespec.enabled = true;
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "grf_prop.local_id = id of the uint id, below NUM_HOUSES_PER_GRF"
+                    )]
                     {
-                        (s.set_colour)(spec, index as u8, colour);
+                        housespec.grf_prop.local_id = id as u16;
                     }
-                    // House flags 40 and 80 are exceptions: never set them automatically.
-                    let flags = BuildingFlags::from_base((s.flags)(spec));
-                    (s.set_flags)(
-                        spec,
-                        flags
-                            .without(
-                                BuildingFlags::from_element(BuildingFlag::IsChurch)
-                                    .with(BuildingFlags::from_element(BuildingFlag::IsStadium)),
-                            )
-                            .base(),
+                    housespec.grf_prop.subst_id = u16::from(subs_id);
+                    housespec.grf_prop.set_grf_file(Some(grffile));
+                    // Set default colours for randomization, used if not overridden.
+                    housespec.random_colour = [
+                        Colours::COLOUR_RED,
+                        Colours::COLOUR_BLUE,
+                        Colours::COLOUR_ORANGE,
+                        Colours::COLOUR_GREEN,
+                    ];
+                    // House flags 40 and 80 are exceptions; these flags are never set
+                    // automatically.
+                    housespec.building_flags = housespec.building_flags.without(
+                        BuildingFlags::from_element(BuildingFlag::IsChurch)
+                            .with(BuildingFlags::from_element(BuildingFlag::IsStadium)),
                     );
                     // Make sure that the third cargo type is valid in this
                     // climate. This can cause problems when copying the properties
                     // of a house that accepts food, where the new house is valid
                     // in the temperate climate.
-                    let cargo = (s.cargo)(spec, 2);
-                    let cargo = if is_valid_cargo_type(CargoType::from_base(cargo.cargo)) {
-                        cargo.cargo
-                    } else {
-                        get_cargo_type_by_label(CargoLabel::from_base(cargo.label)).base()
-                    };
-                    if !is_valid_cargo_type(CargoType::from_base(cargo)) {
-                        (s.set_acceptance)(spec, 2, 0);
+                    let mut cargo_type = housespec.accepts_cargo[2];
+                    if !is_valid_cargo_type(cargo_type) {
+                        cargo_type = get_cargo_type_by_label(housespec.accepts_cargo_label[2]);
+                    }
+                    if !is_valid_cargo_type(cargo_type) {
+                        housespec.cargo_acceptance[2] = 0;
                     }
                 }
             }
             // Building flags.
-            0x09 => (s.set_flags)(spec, BuildingFlags::from_base(reader.read_byte()?).base()),
+            0x09 => unsafe {
+                (*housespec).building_flags = BuildingFlags::from_base(reader.read_byte()?);
+            },
             // Availability years.
             0x0a => {
                 let years = reader.read_word()?;
@@ -258,200 +211,222 @@ pub(crate) fn town_house_change_info(
                     if v > 150 {
                         CalendarTime::MAX_YEAR
                     } else {
-                        CalendarTime::ORIGINAL_BASE_YEAR + v as i32
+                        #[expect(
+                            clippy::cast_possible_wrap,
+                            reason = "ORIGINAL_BASE_YEAR + GB(years, 0, 8) of a byte"
+                        )]
+                        CalendarYear::from_base(CalendarTime::ORIGINAL_BASE_YEAR.base() + v as i32)
                     }
-                    .base()
                 };
-                (s.set_min_year)(spec, year(gb(u32::from(years), 0, 8)));
-                (s.set_max_year)(spec, year(gb(u32::from(years), 8, 8)));
+                unsafe {
+                    (*housespec).min_year = year(gb(u32::from(years), 0, 8));
+                    (*housespec).max_year = year(gb(u32::from(years), 8, 8));
+                }
             }
             // Population.
-            0x0b => (s.set_population)(spec, reader.read_byte()?),
+            0x0b => unsafe { (*housespec).population = reader.read_byte()? },
             // Mail generation multiplier.
-            0x0c => (s.set_mail)(spec, reader.read_byte()?),
+            0x0c => unsafe { (*housespec).mail_generation = reader.read_byte()? },
             // Passenger acceptance
             // Mail acceptance
-            0x0d | 0x0e => (s.set_acceptance)(spec, (prop - 0x0d) as u8, reader.read_byte()?),
+            #[expect(clippy::cast_sign_loss, reason = "cargo_acceptance[prop - 0x0D] of 0x0D or 0x0E")]
+            0x0d | 0x0e => unsafe {
+                (*housespec).cargo_acceptance[(prop - 0x0d) as usize] = reader.read_byte()?;
+            },
             // Goods/candy, food/fizzy drinks acceptance.
             0x0f => {
-                let mut goods = i16::from(reader.read_byte()? as i8);
-                // Negative goods acceptance means food, or fizzy drinks in toyland.
-                // Nonnegative values mean goods, or candy in toyland.
-                let toyland = unsafe { (*s.resolver).shared().settings().landscape() }
-                    == LandscapeType::Toyland;
-                let label = if goods >= 0 {
+                #[expect(clippy::cast_possible_wrap, reason = "int8_t goods = buf.ReadByte()")]
+                let mut goods = reader.read_byte()? as i8;
+                // If value of goods is negative, it means in fact food or, if in toyland,
+                // fizzy_drink acceptance. Else, we have "standard" 3rd cargo type, goods or
+                // candy, for toyland once more.
+                let toyland = s.shared().settings().landscape() == LandscapeType::Toyland;
+                let cargo_type = get_cargo_type_by_label(if goods >= 0 {
                     if toyland {
-                        CargoLabel::CT_CANDY.base()
+                        CargoLabel::CT_CANDY
                     } else {
-                        CargoLabel::CT_GOODS.base()
+                        CargoLabel::CT_GOODS
                     }
                 } else if toyland {
-                    CargoLabel::CT_FIZZY_DRINKS.base()
+                    CargoLabel::CT_FIZZY_DRINKS
                 } else {
-                    CargoLabel::CT_FOOD.base()
-                };
-                let cargo = get_cargo_type_by_label(CargoLabel::from_base(label)).base();
+                    CargoLabel::CT_FOOD
+                });
                 // Make sure the cargo type is valid in this climate.
-                if !is_valid_cargo_type(CargoType::from_base(cargo)) {
+                if !is_valid_cargo_type(cargo_type) {
                     goods = 0;
                 }
-                (s.set_cargo)(spec, 2, cargo);
-                (s.set_label)(spec, 2, CargoLabel::CT_INVALID.base());
-                // Acceptance needs the positive value.
-                (s.set_acceptance)(spec, 2, goods.unsigned_abs() as u8);
+                unsafe {
+                    (*housespec).accepts_cargo[2] = cargo_type;
+                    (*housespec).accepts_cargo_label[2] = CargoLabel::CT_INVALID;
+                    // but we do need positive value here
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "cargo_acceptance[2] = abs(goods) of the int8_t, 128 for -128"
+                    )]
+                    {
+                        (*housespec).cargo_acceptance[2] = i32::from(goods).abs() as u8;
+                    }
+                }
             }
             // Local authority rating decrease on removal.
-            0x10 => (s.set_rating)(spec, reader.read_word()?),
+            0x10 => unsafe { (*housespec).remove_rating_decrease = reader.read_word()? },
             // Removal cost multiplier.
-            0x11 => (s.set_removal)(spec, reader.read_byte()?),
+            0x11 => unsafe { (*housespec).removal_cost = reader.read_byte()? },
             // Building name ID.
             0x12 => crate::newgrf_stringmapping::add_string_for_mapping(
                 grffile,
                 crate::newgrf_text_type::GRFStringID::from_base(u32::from(reader.read_word()?)),
-                (s.shared().house_spec_building_name)(spec.cast_mut().cast()),
+                // SAFETY: The box keeps its address until publication, after the mapping
+                // is finalised.
+                unsafe { &raw mut (*housespec).building_name },
             ),
             // Building availability mask.
-            0x13 => (s.set_availability)(spec, HouseZones::from_base(reader.read_word()?).base()),
+            0x13 => unsafe {
+                (*housespec).building_availability = HouseZones::from_base(reader.read_word()?);
+            },
             // House callback mask.
             0x14 => {
-                let mut mask = u32::from(
-                    HouseCallbackMasks::from_base((s
-                        .shared()
-                        .specs()
-                        .house()
-                        .animated()
-                        .callback_mask)(
-                        spec.cast()
-                    ))
-                    .base(),
-                );
+                let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
-                (s.set_callbacks)(spec, HouseCallbackMasks::from_base(mask as u16).base());
+                #[expect(clippy::cast_possible_truncation, reason = "HouseCallbackMasks{mask} of the uint16_t mask")]
+                unsafe {
+                    (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
+                }
             }
             // House override byte.
             0x15 => {
-                let target = reader.read_byte()?;
+                let override_id = reader.read_byte()?;
                 // The house being overridden must be an original house.
-                if u16::from(target) >= NEW_HOUSE_OFFSET {
+                if u16::from(override_id) >= NEW_HOUSE_OFFSET {
                     grf_msg!(
                         2,
                         "TownHouseChangeInfo: Attempt to override new house {} with house id {}. Ignoring.",
-                        target,
+                        override_id,
                         id
                     );
                     continue;
                 }
+                // SAFETY: The process-wide manager; no reference to it is live.
+                #[expect(clippy::cast_possible_truncation, reason = "_house_mngr.Add(id, ...) of the uint id")]
                 unsafe {
                     (*override_manager::house_mngr()).add(
                         id as HouseID,
                         grffile.grfid(),
-                        u32::from(target),
+                        u32::from(override_id),
                     );
                 }
             }
             // Periodic refresh multiplier.
-            0x16 => (s.set_processing)(spec, reader.read_byte()?.min(63)),
+            0x16 => unsafe { (*housespec).processing_time = reader.read_byte()?.min(63) },
             // Four random colours to use.
             0x17 => {
-                for index in 0..4 {
-                    (s.set_colour)(spec, index, gb(u32::from(reader.read_byte()?), 0, 4) as u8);
+                for j in 0..4 {
+                    #[expect(clippy::cast_possible_truncation, reason = "static_cast<Colours>(GB(buf.ReadByte(), 0, 4))")]
+                    let colour =
+                        Colours::from_underlying(gb(u32::from(reader.read_byte()?), 0, 4) as u8);
+                    unsafe { (*housespec).random_colour[j] = colour };
                 }
             }
             // Relative probability of appearing.
-            0x18 => (s.set_probability)(spec, reader.read_byte()?),
+            0x18 => unsafe { (*housespec).probability = reader.read_byte()? },
             // Extra flags.
-            0x19 => (s.set_extra)(spec, HouseExtraFlags::from_base(reader.read_byte()?).base()),
+            0x19 => unsafe {
+                (*housespec).extra_flags = HouseExtraFlags::from_base(reader.read_byte()?);
+            },
             // Animation frames.
             0x1a => {
                 let info = reader.read_byte()?;
-                (s.set_animation)(
-                    spec,
-                    gb(u32::from(info), 0, 7) as u8,
-                    if has_bit(info, 7) {
-                        AnimationStatus::Looping.to_underlying()
+                #[expect(clippy::cast_possible_truncation, reason = "animation.frames = GB(info, 0, 7)")]
+                unsafe {
+                    (*housespec).animation.frames = gb(u32::from(info), 0, 7) as u8;
+                    (*housespec).animation.status = if has_bit(info, 7) {
+                        AnimationStatus::Looping
                     } else {
-                        AnimationStatus::NonLooping.to_underlying()
-                    },
-                );
+                        AnimationStatus::NonLooping
+                    };
+                }
             }
             // Animation speed.
-            0x1b => (s.set_animation_speed)(
-                spec,
-                crate::math::clamp(i32::from(reader.read_byte()?), 2, 16) as u8,
-            ),
+            0x1b => {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "animation.speed = Clamp(buf.ReadByte(), 2, 16)"
+                )]
+                let speed = crate::math::clamp(i32::from(reader.read_byte()?), 2, 16) as u8;
+                unsafe { (*housespec).animation.speed = speed };
+            }
             // Class of the building type.
             0x1c => {
-                let class = crate::town::resolver::allocate_house_class_id(
+                let class_id = crate::town::resolver::allocate_house_class_id(
                     reader.read_byte()?,
                     grffile.grfid(),
                 );
-                (s.set_class_id)(spec, class);
+                unsafe { (*housespec).class_id = class_id };
             }
             // Callback mask part 2.
             0x1d => {
-                let mut mask = u32::from(
-                    HouseCallbackMasks::from_base((s
-                        .shared()
-                        .specs()
-                        .house()
-                        .animated()
-                        .callback_mask)(
-                        spec.cast()
-                    ))
-                    .base(),
-                );
+                let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
-                (s.set_callbacks)(spec, HouseCallbackMasks::from_base(mask as u16).base());
+                #[expect(clippy::cast_possible_truncation, reason = "HouseCallbackMasks{mask} of the uint16_t mask")]
+                unsafe {
+                    (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
+                }
             }
             // Accepted cargo types.
             0x1e => {
-                let cargos = reader.read_dword()?;
-                // Check whether the cargo types should stay unchanged.
-                if cargos == u32::MAX {
+                let cargotypes = reader.read_dword()?;
+                // Check if the cargo types should not be changed.
+                if cargotypes == u32::MAX {
                     continue;
                 }
-                for index in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
-                    // Get the cargo number from the list.
-                    let cargo =
-                        get_cargo_translation(gb(cargos, 8 * index, 8) as u8, grffile, false)
-                            .base();
-                    if is_valid_cargo_type(CargoType::from_base(cargo)) {
-                        (s.set_cargo)(spec, index, cargo);
-                    } else {
-                        // Disable acceptance of an invalid cargo type.
-                        (s.set_acceptance)(spec, index, 0);
+                for j in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
+                    // Get the cargo number from the 'list'.
+                    #[expect(clippy::cast_possible_truncation, reason = "uint8_t cargo_part = GB(cargotypes, 8 * j, 8)")]
+                    let cargo_part = gb(cargotypes, 8 * j, 8) as u8;
+                    let cargo = get_cargo_translation(cargo_part, grffile, false);
+                    let j = usize::from(j);
+                    unsafe {
+                        if is_valid_cargo_type(cargo) {
+                            (*housespec).accepts_cargo[j] = cargo;
+                        } else {
+                            // Disable acceptance of invalid cargo type.
+                            (*housespec).cargo_acceptance[j] = 0;
+                        }
+                        (*housespec).accepts_cargo_label[j] = CargoLabel::CT_INVALID;
                     }
-                    (s.set_label)(spec, index, CargoLabel::CT_INVALID.base());
                 }
             }
             // Minimum life span.
-            0x1f => (s.set_minimum_life)(spec, reader.read_byte()?),
+            0x1f => unsafe { (*housespec).minimum_life = reader.read_byte()? },
             // Cargo acceptance watch list.
             0x20 => {
                 let count = reader.read_byte()?;
                 for _ in 0..count {
-                    let cargo = get_cargo_translation(reader.read_byte()?, grffile, false).base();
-                    if is_valid_cargo_type(CargoType::from_base(cargo)) {
-                        let mut watched = (s.watched)(spec);
-                        set_bit64(&mut watched, cargo);
-                        (s.set_watched)(spec, watched);
+                    let cargo = get_cargo_translation(reader.read_byte()?, grffile, false);
+                    if is_valid_cargo_type(cargo) {
+                        unsafe {
+                            let mut watched = (*housespec).watched_cargoes.base();
+                            set_bit64(&mut watched, cargo.base());
+                            (*housespec).watched_cargoes =
+                                crate::cargo_type::CargoTypes::from_base(watched);
+                        }
                     }
                 }
             }
             // Long introduction year.
-            0x21 => (s.set_min_year)(spec, i32::from(reader.read_word()?)),
+            0x21 => unsafe {
+                (*housespec).min_year = CalendarYear::from_base(i32::from(reader.read_word()?));
+            },
             // Long maximum year.
-            0x22 => {
-                let year = reader.read_word()?;
-                (s.set_max_year)(
-                    spec,
-                    if year == u16::MAX {
-                        CalendarTime::MAX_YEAR.base()
-                    } else {
-                        i32::from(year)
-                    },
-                );
-            }
+            0x22 => unsafe {
+                (*housespec).max_year = CalendarYear::from_base(i32::from(reader.read_word()?));
+                if (*housespec).max_year == CalendarYear::from_base(i32::from(u16::MAX)) {
+                    (*housespec).max_year = CalendarTime::MAX_YEAR;
+                }
+            },
             // Variable length cargo types accepted.
             0x23 => {
                 let count = reader.read_byte()?;
@@ -461,217 +436,258 @@ pub(crate) fn town_house_change_info(
                         STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
                         None,
                     );
+                    #[expect(clippy::cast_sign_loss, reason = "error->param_value[1] = prop")]
                     (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
-                // Always write the full accepts_cargo array, checking each index against
-                // the provided data to initialize all values and avoid array overruns.
-                for index in 0..HOUSE_NUM_ACCEPTS {
-                    if index < count {
-                        (s.set_cargo)(
-                            spec,
-                            index,
-                            get_cargo_translation(reader.read_byte()?, grffile, false).base(),
-                        );
-                        (s.set_acceptance)(spec, index, reader.read_byte()?);
+                // Always write the full accepts_cargo array, and check each index for being
+                // inside the provided data. This ensures all values are properly
+                // initialized, and also avoids any risks of array overrun.
+                for i in 0..HOUSE_NUM_ACCEPTS {
+                    let index = usize::from(i);
+                    if i < count {
+                        let cargo = get_cargo_translation(reader.read_byte()?, grffile, false);
+                        unsafe { (*housespec).accepts_cargo[index] = cargo };
+                        let acceptance = reader.read_byte()?;
+                        unsafe { (*housespec).cargo_acceptance[index] = acceptance };
                     } else {
-                        (s.set_cargo)(spec, index, CargoType::INVALID_CARGO.base());
-                        (s.set_acceptance)(spec, index, 0);
+                        unsafe {
+                            (*housespec).accepts_cargo[index] = CargoType::INVALID_CARGO;
+                            (*housespec).cargo_acceptance[index] = 0;
+                        }
                     }
-                    if index < HOUSE_ORIGINAL_NUM_ACCEPTS {
-                        (s.set_label)(spec, index, CargoLabel::CT_INVALID.base());
+                    if i < HOUSE_ORIGINAL_NUM_ACCEPTS {
+                        unsafe { (*housespec).accepts_cargo_label[index] = CargoLabel::CT_INVALID };
                     }
                 }
             }
             // Badge list.
-            0x24 => crate::newgrf_act0::assign_badge_list(
-                grffile,
-                reader,
-                crate::newgrf::GrfSpecFeature::GSF_HOUSES,
-                (s.shared().specs().house().badge_list)(spec.cast_mut().cast()),
-            )?,
+            0x24 => {
+                let ids = crate::newgrf_act0::read_badge_list(
+                    grffile,
+                    reader,
+                    crate::newgrf::GrfSpecFeature::GSF_HOUSES,
+                )?;
+                unsafe {
+                    (*housespec).badges = NativeVec::from_vec(
+                        ids.into_iter()
+                            .map(crate::newgrf_badge_type::BadgeID::base)
+                            .collect(),
+                    );
+                }
+            }
             _ => result = ChangeInfoResult::CIR_UNKNOWN,
         }
     }
     Ok(result)
 }
-/// Check a house spec and disable it when invalid; following specs validate multitile houses.
-fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'_>>) -> bool {
-    let info = (s.validity)(spec);
-    let flags = BuildingFlags::from_base(info.flags);
-    let two = flags.any(BuildingFlags::BUILDING_HAS_2_TILES);
-    let four = flags.any(BuildingFlags::BUILDING_HAS_4_TILES);
-    let part = |spec: Spec| {
-        if spec.is_null() {
-            None
-        } else {
-            Some((s.part)(spec))
-        }
+
+/// `IsHouseSpecValid`: check whether the house spec `hs` is valid, disabling it when not;
+/// `next1` to `next3` are the specs that follow it, or null.
+#[expect(unsafe_code, reason = "reads and disables specs in place under the module's contract")]
+fn is_house_spec_valid(
+    hs: *mut HouseSpec,
+    next: [*const HouseSpec; 3],
+    filename: &[u8],
+) -> bool {
+    // SAFETY (every block of this function): `hs` and each non-null `next` name live specs,
+    // read or written one field at a time.
+    let [next1, next2, next3] = next;
+    let flags = unsafe { (*hs).building_flags };
+    let missing = |next: *const HouseSpec| {
+        next.is_null()
+            || !unsafe { (*next).enabled }
+            || unsafe { (*next).building_flags }.any(BuildingFlags::BUILDING_HAS_1_TILE)
     };
-    let next1 = if two { part(next[0]) } else { None };
-    let next2 = if four { part(next[1]) } else { None };
-    let next3 = if four { part(next[2]) } else { None };
-    let missing = |part: &Option<Part>| {
-        part.as_ref().is_none_or(|info| {
-            !info.enabled
-                || BuildingFlags::from_base(info.flags).any(BuildingFlags::BUILDING_HAS_1_TILE)
-        })
-    };
-    // The original passes an empty name for files without one, and reports only nonempty names.
-    let filename = grffile.as_ref().map_or(&[][..], GRFFileRef::filename);
-    let report = !filename.is_empty();
-    if (two && missing(&next1)) || (four && (missing(&next2) || missing(&next3))) {
-        set_enabled(s, spec, false);
-        if report {
+    let local_id = move || unsafe { (*hs).grf_prop.local_id };
+    if (flags.any(BuildingFlags::BUILDING_HAS_2_TILES) && missing(next1))
+        || (flags.any(BuildingFlags::BUILDING_HAS_4_TILES) && (missing(next2) || missing(next3)))
+    {
+        unsafe { (*hs).enabled = false };
+        if !filename.is_empty() {
             debug!(
                 grf,
                 1,
                 "FinaliseHouseArray: {} defines house {} as multitile, but no suitable tiles follow. Disabling house.",
                 Bytes(filename),
-                (s.shared().specs().house().local_id)(spec.cast())
+                local_id()
             );
         }
         return false;
     }
-    // Some places count population only on north tiles, others on all tiles, causing
-    // desyncs. NewGRF requires zero population on non-north tiles, so disable offenders.
-    // Allowing nonzero population would require summing all tiles everywhere.
-    if (two && next1.as_ref().is_some_and(|info| info.population != 0))
-        || (four
-            && (next2.as_ref().is_some_and(|info| info.population != 0)
-                || next3.as_ref().is_some_and(|info| info.population != 0)))
+    // Some places sum population by only counting north tiles. Other places use all tiles
+    // causing desyncs. As the newgrf specs define population to be zero for non-north tiles,
+    // we just disable the offending house. If you want to allow non-zero populations
+    // somewhen, make sure to sum the population of all tiles in all places.
+    if (flags.any(BuildingFlags::BUILDING_HAS_2_TILES) && unsafe { (*next1).population } != 0)
+        || (flags.any(BuildingFlags::BUILDING_HAS_4_TILES)
+            && (unsafe { (*next2).population } != 0 || unsafe { (*next3).population } != 0))
     {
-        set_enabled(s, spec, false);
-        if report {
+        unsafe { (*hs).enabled = false };
+        if !filename.is_empty() {
             debug!(
                 grf,
                 1,
                 "FinaliseHouseArray: {} defines multitile house {} with non-zero population on additional tiles. Disabling house.",
                 Bytes(filename),
-                (s.shared().specs().house().local_id)(spec.cast())
+                local_id()
             );
         }
         return false;
     }
-    // The substitute type is also used for overrides; a different size causes crashes.
-    // Check only NewGRF houses, because original houses have no substitute ID set.
-    if report
+    // Substitute type is also used for override, and having an override with a different
+    // size causes crashes. This check should only be done for NewGRF houses because
+    // grf_prop.subst_id is not set for original houses.
+    if !filename.is_empty()
         && (flags & BuildingFlags::BUILDING_HAS_1_TILE)
-            != (BuildingFlags::from_base((s.flags)(
-                HouseSpec::get(s.shared(), info.substitute).cast(),
-            )) & BuildingFlags::BUILDING_HAS_1_TILE)
+            != (unsafe { (*HouseSpec::get((*hs).grf_prop.subst_id)).building_flags }
+                & BuildingFlags::BUILDING_HAS_1_TILE)
     {
-        set_enabled(s, spec, false);
+        unsafe { (*hs).enabled = false };
         debug!(
             grf,
             1,
             "FinaliseHouseArray: {} defines house {} with different house size then it's substitute type. Disabling house.",
             Bytes(filename),
-            (s.shared().specs().house().local_id)(spec.cast())
+            local_id()
         );
         return false;
     }
-    // Additional parts of multitile houses must not be available.
+    // Make sure that additional parts of multitile houses are not available.
+    let availability = unsafe { (*hs).building_availability };
     if !flags.any(BuildingFlags::BUILDING_HAS_1_TILE)
-        && HouseZones::from_base(info.availability).any(HouseZones::HZ_ZONE_ALL)
-        && HouseZones::from_base(info.availability).any(HouseZones::HZ_CLIMATE_ALL)
+        && availability.any(HouseZones::HZ_ZONE_ALL)
+        && availability.any(HouseZones::HZ_CLIMATE_ALL)
     {
-        set_enabled(s, spec, false);
-        if report {
+        unsafe { (*hs).enabled = false };
+        if !filename.is_empty() {
             debug!(
                 grf,
                 1,
                 "FinaliseHouseArray: {} defines house {} without a size but marked it as available. Disabling house.",
                 Bytes(filename),
-                (s.shared().specs().house().local_id)(spec.cast())
+                local_id()
             );
         }
         return false;
     }
     true
 }
-/// Ensure a house is available in year 0 for exactly one climate and one town zone.
-fn early_house(s: &Services, mask: HouseZones) {
+
+/// `EnsureEarlyHouse`: make sure there is at least one house available in the year 0 for
+/// the given climate / housezone combination; `bitmask` has exactly one climate bit and one
+/// housezone bit set.
+#[expect(unsafe_code, reason = "reads and writes the canonical specs under the module's contract")]
+fn ensure_early_house(bitmask: HouseZones) {
+    // SAFETY: Serialized storage; the loops make no call that can reach it.
+    let specs = unsafe { crate::house::house_specs() };
     let mut min_year = CalendarTime::MAX_YEAR;
-    for id in 0..(s.count)() {
-        let info = (s.early)(HouseSpec::get(s.shared(), id as HouseID).cast());
-        if !info.enabled || !HouseZones::from_base(info.availability).all(mask) {
+    for hs in specs.iter() {
+        if !hs.enabled {
             continue;
         }
-        min_year = std::cmp::min(min_year, CalendarYear::from_base(info.year));
+        if !hs.building_availability.all(bitmask) {
+            continue;
+        }
+        if hs.min_year < min_year {
+            min_year = hs.min_year;
+        }
     }
     if min_year == CalendarYear::from_base(0) {
         return;
     }
-    for id in 0..(s.count)() {
-        let spec = HouseSpec::get(s.shared(), id as HouseID).cast();
-        let info = (s.early)(spec);
-        if !info.enabled || !HouseZones::from_base(info.availability).all(mask) {
+    for hs in specs.iter_mut() {
+        if !hs.enabled {
             continue;
         }
-        if CalendarYear::from_base(info.year) == min_year {
-            (s.set_min_year)(spec, CalendarTime::MIN_YEAR.base());
+        if !hs.building_availability.all(bitmask) {
+            continue;
+        }
+        if hs.min_year == min_year {
+            hs.min_year = CalendarTime::MIN_YEAR;
         }
     }
 }
-/// Reset and initialize house specs.
+
+/// `ResetHouses`: reset and initialise house specs.
+#[expect(unsafe_code, reason = "fills the canonical specs from the native default table")]
 pub fn reset(s: &Services) {
-    (s.clear_specs)();
-    (s.reserve_specs)(usize::from(NEW_HOUSE_OFFSET));
+    // SAFETY: Serialized storage; the borrow ends before the class reset.
+    let specs = unsafe { crate::house::house_specs() };
+    specs.clear();
+    specs.reserve(usize::from(NEW_HOUSE_OFFSET));
     crate::town::resolver::exchange(s.resolver);
     crate::town::resolver::reset_house_classes();
     // Copy default houses.
-    for id in 0..NEW_HOUSE_OFFSET {
-        (s.append_default)(id);
-    }
+    // SAFETY: `origin` addresses `_original_house_specs`, of `NEW_HOUSE_OFFSET` records.
+    let origin = unsafe { std::slice::from_raw_parts(s.origin, usize::from(NEW_HOUSE_OFFSET)) };
+    // SAFETY: As above; the class reset does not reach the specs.
+    unsafe { crate::house::house_specs() }.edit(|specs| specs.extend_from_slice(origin));
     // Reset any overrides that have been set.
+    // SAFETY: The process-wide manager; no reference to it is live.
     unsafe {
         (*override_manager::house_mngr()).reset_override();
     }
 }
-pub fn publish(s: &Services, spec: Spec) {
+
+/// `HouseOverrideManager::SetEntitySpec`: install the spec `hs`, read from the GRF file and
+/// ready for inclusion, into the house specs; it finds itself the proper slot on which it
+/// will go.
+#[expect(unsafe_code, reason = "moves the file's spec into the canonical specs")]
+pub fn set_entity_spec(hs: *mut HouseSpec) {
     let manager = override_manager::house_mngr();
-    let house = s.shared().specs().house();
-    let (local_id, grfid) = ((house.local_id)(spec.cast()), (house.grfid)(spec.cast()));
-    let id = unsafe {
-        override_manager::house_add_entity_id(
-            manager,
-            local_id,
-            grfid,
-            (house.substitute().subst_id)(spec.cast()),
-        )
-    };
-    if id == INVALID_HOUSE_ID {
+    // SAFETY: `hs` is the file's live box; the manager is process-wide, and no reference to
+    // either is live.
+    let (local_id, grfid, subst_id) =
+        unsafe { ((*hs).grf_prop.local_id, (*hs).grf_prop.grfid, (*hs).grf_prop.subst_id) };
+    let house_id =
+        unsafe { override_manager::house_add_entity_id(manager, local_id, grfid, subst_id) };
+    if house_id == unsafe { (*manager).invalid_id() } {
         grf_msg!(
             1,
             "House.SetEntitySpec: Too many houses allocated. Ignoring."
         );
         return;
     }
-    if usize::from(id) >= (s.count)() {
-        (s.resize_specs)(usize::from(id) + 1);
+    // SAFETY: Serialized storage, borrowed for the move alone; `hs` is a box outside it.
+    let house_specs = unsafe { crate::house::house_specs() };
+    // Now that we know we can use the given id, copy the spec to its final destination.
+    if usize::from(house_id) >= house_specs.len() {
+        house_specs.resize(usize::from(house_id) + 1, HouseSpec::EMPTY);
     }
-    (s.move_spec)(spec, id);
-    for original in 0..NEW_HOUSE_OFFSET {
-        let overridden: Spec = HouseSpec::get(s.shared(), original).cast();
-        if unsafe { (*manager).entity_overrides(original) } != local_id
-            || unsafe { (*manager).grfid_overrides(original) } != grfid
-        {
-            continue;
-        }
-        (house.substitute().set_override_id)(overridden.cast_mut().cast(), id);
+    house_specs[usize::from(house_id)].move_from(unsafe { &mut *hs });
+    let (local_id, grfid) = {
+        let spec = &house_specs[usize::from(house_id)];
+        (spec.grf_prop.local_id, spec.grf_prop.grfid)
+    };
+    // Now add the overrides.
+    for i in 0..NEW_HOUSE_OFFSET {
+        let overridden_hs = HouseSpec::get(i);
+        // SAFETY: The manager is process-wide, and no reference to it is live.
         unsafe {
-            (*manager).set_entity_overrides(original, (*manager).invalid_id());
-            (*manager).set_grfid_overrides(original, 0);
+            if (*manager).entity_overrides(i) != local_id || (*manager).grfid_overrides(i) != grfid
+            {
+                continue;
+            }
+            (*overridden_hs).grf_prop.override_id = house_id;
+            (*manager).set_entity_overrides(i, (*manager).invalid_id());
+            (*manager).set_grfid_overrides(i, 0);
         }
     }
 }
-/// Add new houses only after all properties in their GRF file have been loaded,
-/// and check dates to emulate `TTDPatch`'s early-year behavior.
+
+/// `FinaliseHouseArray`: add all new houses to the house array. House properties can be set
+/// at any time in the GRF file, so we can only add a house spec to the house array after the
+/// file has finished loading. We also need to check the dates, due to the `TTDPatch`
+/// behaviour described below that we need to emulate.
+#[expect(unsafe_code, reason = "validates and completes the specs under the module's contract")]
 pub fn finalise(s: &Services) {
-    // TTDPatch pretends a pre-1930 date is 1930 when no houses start before then.
-    // Rather than hard-code 1930, reset houses with the lowest introduction date
-    // to year 0; leave later dates alone when earlier houses have been defined.
+    // If there are no houses with start dates before 1930, then all houses with start dates
+    // of 1930 have them reset to 0. This is in order to be compatible with TTDPatch, where
+    // if no houses have start dates before 1930 and the date is before 1930, the game
+    // pretends that this is 1930. If there have been any houses defined with start dates
+    // before 1930 then the dates are left alone. On the other hand, why 1930? Just 'fix' the
+    // houses with the lowest minimum introduction date to 0.
     for index in 0..crate::newgrf::grf_files_size() {
         // SAFETY: A loaded file, live until the loader's next reset.
         let file = unsafe { GRFFileRef::of(s.shared(), crate::newgrf::grf_file_at(index)) };
@@ -679,71 +695,98 @@ pub fn finalise(s: &Services) {
             continue;
         }
         let num_houses = file.housespec_size();
-        for id in 0..num_houses {
-            let spec: Spec = file.housespec_get(id).cast_const().cast();
-            if spec.is_null() {
+        for i in 0..num_houses {
+            let hs = file.housespec_get(i);
+            if hs.is_null() {
                 continue;
             }
-            let next = [1, 2, 3].map(|offset| -> Spec {
-                if id + offset < num_houses {
-                    file.housespec_get(id + offset).cast_const().cast()
+            let next = [1, 2, 3].map(|offset| -> *const HouseSpec {
+                if i + offset < num_houses {
+                    file.housespec_get(i + offset)
                 } else {
                     std::ptr::null()
                 }
             });
-            if !valid(s, spec, next, Some(file)) {
+            if !is_house_spec_valid(hs, next, file.filename()) {
                 continue;
             }
-            publish(s, spec);
+            set_entity_spec(hs);
         }
-        // These local specs will not be used again.
+        // Won't be used again.
         file.housespec_clear();
         file.housespec_shrink_to_fit();
     }
-    let mut id = 0;
-    while id < (s.count)() {
-        let spec = HouseSpec::get(s.shared(), id as HouseID).cast();
-        let next = [1, 2, 3].map(|offset| {
-            if id + offset < usize::from(NUM_HOUSES) {
-                HouseSpec::get(s.shared(), (id + offset) as HouseID).cast()
+    let mut i = 0;
+    // SAFETY: Serialized storage, read once per pass.
+    while i < unsafe { crate::house::house_specs() }.len() {
+        #[expect(clippy::cast_possible_truncation, reason = "HouseSpec::Get(i) of the size_t i, below NUM_HOUSES")]
+        let hs = HouseSpec::get(i as HouseID);
+        #[expect(clippy::cast_possible_truncation, reason = "HouseSpec::Get(i + offset) below NUM_HOUSES")]
+        let next = [1, 2, 3].map(|offset| -> *const HouseSpec {
+            if i + offset < usize::from(NUM_HOUSES) {
+                HouseSpec::get((i + offset) as HouseID)
             } else {
                 std::ptr::null()
             }
         });
-        // Recheck all houses to ensure multitile parts have consecutive IDs and none
-        // are missing.
-        if !valid(s, spec, next, None) {
-            // GetHouseNorthPart checks the three preceding houses for multitile flags.
-            // Disabled invalid houses must not influence valid following tiles: clear
-            // their flags so the following house is handled correctly as a 1x1 house.
-            (s.set_flags)(spec, BuildingFlags::from_base(0).base());
+        // We need to check all houses again to we are sure that multitile houses did get
+        // consecutive IDs and none of the parts are missing.
+        if !is_house_spec_valid(hs, next, &[]) {
+            // GetHouseNorthPart checks 3 houses that are directly before it in the house
+            // pool. If any of those houses have multi-tile flags set it assumes it's part of
+            // a multitile house. Since we can have invalid houses in the pool marked as
+            // disabled, we don't want to have them influencing valid tiles. As such set
+            // building_flags to zero here to make sure any house following this one in the
+            // pool is properly handled as 1x1 house.
+            // SAFETY: A live spec of the canonical vector.
+            unsafe { (*hs).building_flags = BuildingFlags::from_base(0) };
         }
-        // Apply the default cargo translation map for unset cargo slots.
-        for index in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
-            let info = (s.cargo)(spec, index);
-            let cargo = if is_valid_cargo_type(CargoType::from_base(info.cargo)) {
-                info.cargo
-            } else {
-                let cargo = get_cargo_type_by_label(CargoLabel::from_base(info.label)).base();
-                (s.set_cargo)(spec, index, cargo);
-                cargo
-            };
-            // Disable acceptance if the cargo type is invalid.
-            if !is_valid_cargo_type(CargoType::from_base(cargo)) {
-                (s.set_acceptance)(spec, index, 0);
+        // Apply default cargo translation map for unset cargo slots.
+        for j in 0..usize::from(HOUSE_ORIGINAL_NUM_ACCEPTS) {
+            // SAFETY: A live spec of the canonical vector, one field at a time.
+            unsafe {
+                if !is_valid_cargo_type((*hs).accepts_cargo[j]) {
+                    (*hs).accepts_cargo[j] = get_cargo_type_by_label((*hs).accepts_cargo_label[j]);
+                }
+                // Disable acceptance if cargo type is invalid.
+                if !is_valid_cargo_type((*hs).accepts_cargo[j]) {
+                    (*hs).cargo_acceptance[j] = 0;
+                }
             }
         }
-        id += 1;
+        i += 1;
     }
-    let climate_mask = crate::house::get_climate_mask_for_landscape(unsafe {
-        (*s.resolver).shared().settings().landscape()
-    });
+    let climate_mask = crate::house::get_climate_mask_for_landscape(s.shared().settings().landscape());
     for climate in climate_mask.iter() {
         for zone in HouseZones::HZ_ZONE_ALL.iter() {
-            early_house(
-                s,
-                HouseZones::from_element(climate).with(HouseZones::from_element(zone)),
-            );
+            ensure_early_house(HouseZones::from_element(climate).with(HouseZones::from_element(zone)));
         }
     }
+}
+
+/// `AddBadgeToSpecs(file.housespec, GSF_HOUSES, badge)`: add `badge` to each house spec the
+/// file defines; whether there is any, so that C++ sets `GSF_HOUSES` on the badge.
+///
+/// # Safety
+/// `file` is a loaded file; serialized by the game-state mutex.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_house_file_badge(
+    s: &Services,
+    file: *const crate::newgrf::GRFFile,
+    badge: u32,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    let file = unsafe { GRFFileRef::of(s.shared(), file) };
+    let mut any = false;
+    for id in 0..file.housespec_size() {
+        let spec = file.housespec_get(id);
+        if spec.is_null() {
+            continue;
+        }
+        // SAFETY: The file's live box, which no other reference reaches.
+        unsafe { (*spec).badges.push(badge) };
+        any = true;
+    }
+    u8::from(any)
 }

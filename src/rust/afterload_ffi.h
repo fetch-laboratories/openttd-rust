@@ -14,7 +14,7 @@ void openttd_rust_afterload_convert_town_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);
-void openttd_rust_afterload_house_protection(const OpenTTDSharedServices *, const OpenTTDTownLeaves *);
+void openttd_rust_afterload_house_protection(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_type_to_m8(const OpenTTDSharedServices *);
 void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_industry_animation_state(const OpenTTDSharedServices *);

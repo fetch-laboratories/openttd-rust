@@ -152,11 +152,11 @@ static void DrawTile_Town(TileInfo *ti)
 		/* Houses don't necessarily need new graphics. If they don't have a
 		 * spritegroup associated with them, then the sprite for the substitute
 		 * house id is drawn instead. */
-		if (HouseSpec::Get(house_id)->grf_prop.HasSpriteGroups()) {
+		if (GetHouseSpec(house_id)->grf_prop.HasSpriteGroups()) {
 			DrawNewHouseTile(ti, house_id);
 			return;
 		} else {
-			house_id = HouseSpec::Get(house_id)->grf_prop.subst_id;
+			house_id = GetHouseSpec(house_id)->grf_prop.subst_id;
 		}
 	}
 
@@ -252,14 +252,14 @@ static void AddAcceptedCargo_Town(TileIndex tile, CargoArray &acceptance, CargoT
 CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs)
 {
 	CargoArray acceptance;
-	openttd_rust_house_accepted_prototype(&GetRustTownServices(), &GetRustSharedServices(), hs->Index(), acceptance.data());
+	openttd_rust_house_accepted_prototype(&GetRustTownServices(), &GetRustSharedServices(), GetHouseIndex(hs), acceptance.data());
 	return acceptance;
 }
 
 static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 {
 	const HouseID house = GetHouseType(tile);
-	const HouseSpec *hs = HouseSpec::Get(house);
+	const HouseSpec *hs = GetHouseSpec(house);
 	bool house_completed = IsHouseCompleted(tile);
 
 	td.str = hs->building_name;
@@ -299,17 +299,6 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 static_assert(Ticks::TOWN_GROWTH_TICKS == 70 && MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
-static OpenTTDTownHouseAvailability RustTownHouseAvailability(uint16_t id) noexcept
-{
-	const auto *hs = HouseSpec::Get(id);
-	return {.zones = RustHouseAvailability(hs), .override_id = RustSpecOverride(hs), .class_id = RustTownHouseClass(hs), .probability = hs->probability, .enabled = RustSpecEnabled<HouseSpec>(hs)};
-}
-static OpenTTDTownHousePlacement RustTownHousePlacement(uint16_t id) noexcept
-{
-	const auto *hs = HouseSpec::Get(id);
-	return {.min_year = RustHouseMinYear(hs), .max_year = hs->max_year.base()};
-}
-static uint8_t RustTownHouseExtraFlags(const HouseSpec *spec) noexcept { return spec->extra_flags.base(); }
 static OpenTTDTownRoadChoice RustTownRoadInfo(uint8_t id) noexcept
 {
 	const auto *rti = GetRoadTypeInfo(static_cast<RoadType>(id));
@@ -392,39 +381,6 @@ static OpenTTDHouseAge RustHouseAgeObservation(uint32_t tile) noexcept
 {
 	return {.age = static_cast<uint8_t>(RustHouseAge(tile)), .completed = RustHouseCompleted(tile)};
 }
-/* These phase projections call each field's single typed reader. Keep field
- * definitions here rather than repeating HouseSpec reads in a projection. */
-static uint8_t RustHouseMail(const HouseSpec *spec) noexcept { return spec->mail_generation; }
-static uint8_t RustHouseMinimumLife(const HouseSpec *spec) noexcept { return spec->minimum_life; }
-static uint8_t RustHouseProcessingTime(const HouseSpec *spec) noexcept { return spec->processing_time; }
-static OpenTTDHouseLoopSpec RustHouseLoopSpec(uint16_t house) noexcept
-{
-	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustSpecCallbackMask(spec), .flags = RustTownHouseFlags(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec), .minimum_life = RustHouseMinimumLife(spec)};
-}
-static OpenTTDHouseAnimationSpec RustHouseAnimationSpec(uint16_t house) noexcept
-{
-	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustSpecCallbackMask(spec), .extra_flags = RustTownHouseExtraFlags(spec)};
-}
-static OpenTTDHouseNewSpec RustHouseNewSpec(uint16_t house) noexcept
-{
-	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustSpecCallbackMask(spec), .flags = RustTownHouseFlags(spec), .processing_time = RustHouseProcessingTime(spec)};
-}
-static OpenTTDHouseProduction RustHouseProduction(uint16_t house) noexcept
-{
-	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustSpecCallbackMask(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec)};
-}
-static OpenTTDHouseAcceptance RustHouseAcceptance(uint16_t house) noexcept
-{
-	const HouseSpec *hs = HouseSpec::Get(house);
-	OpenTTDHouseAcceptance result{};
-	std::copy(std::begin(hs->accepts_cargo), std::end(hs->accepts_cargo), result.accepts);
-	std::copy(std::begin(hs->cargo_acceptance), std::end(hs->cargo_acceptance), result.amounts);
-	return result;
-}
 static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 {
 	static const OpenTTDHouseServices services{
@@ -432,7 +388,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.commands = &GetRustCommandServices(),
 		.authority = &GetRustTownAuthorityServices(),
 		.entry = RustHouseEntry,
-		.extra_flags = RustTownHouseExtraFlags,
 		.loop_tile = RustHouseLoopTile,
 		.completed = RustHouseCompleted,
 		.is_protected = [](uint32_t tile) noexcept { return IsHouseProtected(TileIndex{tile}); },
@@ -442,13 +397,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.age = RustHouseAgeObservation,
 		.processing = [](uint32_t tile) noexcept -> uint8_t { return GetHouseProcessingTime(TileIndex{tile}); },
 		.town = RustHouseTown,
-		.loop_spec = RustHouseLoopSpec,
-		.animation_spec = RustHouseAnimationSpec,
-		.new_spec = RustHouseNewSpec,
-		.production = RustHouseProduction,
-		.removal = [](uint16_t house) noexcept -> OpenTTDHouseRemoval { const HouseSpec *hs = HouseSpec::Get(house); return {hs->removal_cost, hs->remove_rating_decrease}; },
-		.acceptance = RustHouseAcceptance,
-		.watched = RustHouseWatchedByID,
 		.inc_construction = [](uint32_t tile) noexcept { IncHouseConstructionTick(TileIndex{tile}); },
 		.reset_age = [](uint32_t tile) noexcept { ResetHouseAge(TileIndex{tile}); },
 		.set_age = [](uint32_t tile, uint8_t age) noexcept { Tile(TileIndex{tile}).m5() = age; },
@@ -458,9 +406,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.set_processing = [](uint32_t tile, uint8_t time) noexcept { SetHouseProcessingTime(TileIndex{tile}, time); },
 		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetHouseRandomBits(TileIndex{tile}, bits); },
 		.set_random_triggers = [](uint32_t tile, uint8_t triggers) noexcept { SetHouseRandomTriggers(TileIndex{tile}, HouseRandomTriggers{triggers}); },
-
-		.cargo_file = RustHouseGrf,
-		.convert_8bit = RustHouseConvert8bitBoolean,
 
 		.scale_cargo = OpenTTDScaleTownCargo,
 		.cargogen_mode = OpenTTDTownCargoGenMode,
@@ -475,12 +420,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.map_log_x = OpenTTDMapLogX,
 		.environment = GetRustEnvironmentServices(),
 		.climate = OpenTTDLandscapeValue,
-		.house_availability = RustTownHouseAvailability,
-		.house_placement = RustTownHousePlacement,
-		.house_population = [](uint16_t house) noexcept -> uint8_t { return RustTownHousePopulation(HouseSpec::Get(house)); },
-		.house_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseFlags(HouseSpec::Get(house)); },
-		.house_extra_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseExtraFlags(HouseSpec::Get(house)); },
-		.house_callbacks = [](uint16_t house) noexcept -> uint16_t { return RustSpecCallbackMask(HouseSpec::Get(house)); },
 		.road_info = RustTownRoadInfo,
 		.dirty_authority = RustTownDirtyAuthority,
 		.dirty_town = RustTown_dirty_town,
@@ -488,11 +427,9 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.terraform_price = RustTown_terraform_price,
 		.set_road_town = RustTown_set_road_town,
 		.exchange_company = RustTown_exchange_company,
-		.house_class = RustTownHouseClass,
 		.make_house = RustTown_make_house,
 
 		.update_virt = [](Town *town) noexcept { town->UpdateVirtCoord(); },
-		.house_count = RustHouseSpecCount32,
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
 		.houses = &GetRustHouseServices(),

@@ -7,6 +7,7 @@
 #include "engine_ffi.h"
 #include "company_adapter.h"
 #include "newgrf_act2_table.h"
+#include "house_definition_table.h"
 #include "industry_definition_ffi.h"
 #include "airport_definitions_ffi.h"
 #include "type_registry_ffi.h"

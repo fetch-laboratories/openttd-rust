@@ -1,8 +1,23 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Definitions of classes and constants related to houses from `house.h`.
-//! Native specification storage remains shared.
+//! Definitions of classes and constants related to houses from `house.h`, with the house
+//! specifications and their storage.
+//!
+//! `_house_specs` and the empty spec of `HouseSpec::Get` are process-wide statics that C++
+//! reads in place through the generated declaration. Every access holds the game-state mutex;
+//! Rust takes a spec's pointer once per entry, reads its fields in place, and takes it again
+//! after the vector can have grown or been reset. No reference into the storage survives a
+//! callback.
+use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
+use crate::game_state::GameState;
+use crate::gfx_type::Colours;
 use crate::house_type::{HouseClassID, HouseID};
+use crate::industrytype::{NativeVec, SubstituteProps};
 use crate::landscape_type::LandscapeType;
+use crate::newgrf_animation_type::AnimationInfo;
+use crate::newgrf_callbacks::HouseCallbackMasks;
+use crate::services_assert::native_assert;
+use crate::strings_type::StringID;
+use crate::timer_game_calendar::CalendarYear;
 
 /// Simple value that indicates the house has reached the final stage of construction.
 pub const TOWN_HOUSE_COMPLETED: u8 = 3;
@@ -36,10 +51,161 @@ pub(crate) fn get_climate_mask_for_landscape(landscape: LandscapeType) -> HouseZ
     }
 }
 
-/// Opaque native house specification, retained by the GRF/spec owner.
-#[repr(C)]
-pub struct HouseSpec {
-    _private: [u8; 0],
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `HouseSpec`.
+    #[derive(Clone)]
+    "HouseSpec" ["house_spec"] => pub struct HouseSpec {
+        /* Standard properties */
+        /// introduction year of the house
+        pub min_year: CalendarYear => "TimerGameCalendar::Year",
+        /// last year it can be built
+        pub max_year: CalendarYear => "TimerGameCalendar::Year",
+        /// population (Zero on other tiles in multi tile house.)
+        pub population: u8,
+        /// cost multiplier for removing it
+        pub removal_cost: u8,
+        /// building name
+        pub building_name: StringID => "StringID",
+        /// rating decrease if removed
+        pub remove_rating_decrease: u16,
+        /// mail generation multiplier (tile based, as the acceptances below)
+        pub mail_generation: u8,
+        /// acceptance level for the cargo slots
+        pub cargo_acceptance: [u8; HOUSE_NUM_ACCEPTS as usize] => "uint8_t[HOUSE_NUM_ACCEPTS]",
+        /// input cargo slots
+        pub accepts_cargo: [CargoType; HOUSE_NUM_ACCEPTS as usize] => "CargoType[HOUSE_NUM_ACCEPTS]",
+        /// some flags that describe the house (size, stadium etc...)
+        pub building_flags: BuildingFlags => "BuildingFlags",
+        /// where can it be built (climates, zones)
+        pub building_availability: HouseZones => "HouseZones",
+        /// the house is available to build (true by default, but can be disabled by newgrf)
+        pub enabled: bool,
+        /* NewHouses properties */
+        /// Properties related the the grf file
+        pub grf_prop: SubstituteProps => "SubstituteGRFFileProps",
+        /// Bitmask of house callbacks that have to be called
+        pub callback_mask: HouseCallbackMasks => "HouseCallbackMasks",
+        /// 4 "random" colours
+        pub random_colour: [Colours; 4] => "Colours[4]",
+        /// Relative probability of appearing (16 is the standard value)
+        pub probability: u8,
+        /// some more flags
+        pub extra_flags: HouseExtraFlags => "HouseExtraFlags",
+        /// defines the class this house has (not grf file based)
+        pub class_id: HouseClassID => "HouseClassID",
+        /// information about the animation.
+        pub animation: AnimationInfo => "AnimationInfo<void>",
+        /// Periodic refresh multiplier
+        pub processing_time: u8,
+        /// The minimum number of years this house will survive before the town rebuilds it
+        pub minimum_life: u8,
+        /// Cargo types watched for acceptance.
+        pub watched_cargoes: CargoTypes => "CargoTypes",
+        /// The house's badges.
+        pub badges: NativeVec<u32> => "RustVector<BadgeID>",
+        /// input landscape cargo slots
+        pub accepts_cargo_label: [CargoLabel; HOUSE_ORIGINAL_NUM_ACCEPTS as usize] => "CargoLabel[HOUSE_ORIGINAL_NUM_ACCEPTS]",
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "reads the process-wide specs vector in place under the module's contract"
+)]
+impl HouseSpec {
+    /// `HouseSpec{}`: the members' defaults, `SubstituteGRFFileProps()` and
+    /// `AnimationInfo<void>{}` included, and everything else zero.
+    pub const EMPTY: Self = Self {
+        min_year: CalendarYear::from_base(0),
+        max_year: CalendarYear::from_base(0),
+        population: 0,
+        removal_cost: 0,
+        building_name: StringID::from_base(0),
+        remove_rating_decrease: 0,
+        mail_generation: 0,
+        cargo_acceptance: [0; HOUSE_NUM_ACCEPTS as usize],
+        accepts_cargo: [CargoType::from_base(0); HOUSE_NUM_ACCEPTS as usize],
+        building_flags: BuildingFlags::from_base(0),
+        building_availability: HouseZones::from_base(0),
+        enabled: false,
+        grf_prop: SubstituteProps::new(0),
+        callback_mask: HouseCallbackMasks::from_base(0),
+        random_colour: [Colours::COLOUR_BEGIN; 4],
+        probability: 0,
+        extra_flags: HouseExtraFlags::from_base(0),
+        class_id: 0,
+        animation: AnimationInfo::DEFAULT,
+        processing_time: 0,
+        minimum_life: 0,
+        watched_cargoes: CargoTypes::from_base(0),
+        badges: NativeVec::new(),
+        accepts_cargo_label: [CargoLabel::from_base(0); HOUSE_ORIGINAL_NUM_ACCEPTS as usize],
+    };
+
+    /// `HouseSpec::Get`: get the spec for a house ID. An ID at or past the vector's size gets
+    /// the one empty house; this might happen if `NewGRF`s are changed.
+    pub(crate) fn get(house_id: HouseID) -> *mut Self {
+        native_assert!(house_id < NUM_HOUSES);
+        // SAFETY: The module's contract: serialized storage, and no borrow outlives the read.
+        let specs = unsafe { &*SPECS.get() };
+        if usize::from(house_id) >= specs.len() {
+            return EMPTY.get();
+        }
+        specs.as_mut_ptr().wrapping_add(usize::from(house_id))
+    }
+
+    /// `HouseSpec::Index`: `this - _house_specs.data()`, which the original also evaluates
+    /// for a spec outside the vector; hence address arithmetic rather than `offset_from`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "static_cast<HouseID>(this - _house_specs.data()) of the pointer difference"
+    )]
+    pub(crate) fn index(spec: *const Self) -> HouseID {
+        // SAFETY: The module's contract: serialized storage, read once.
+        let data = unsafe { (*SPECS.get()).as_mut_ptr() };
+        ((spec as isize).wrapping_sub(data as isize) / std::mem::size_of::<Self>() as isize)
+            as HouseID
+    }
+
+    /// `HouseSpec::operator=(HouseSpec &&)`: move `source` into `self`. The old badges of
+    /// `self` are dropped and `source` keeps an empty badge vector and its other members.
+    pub(crate) fn move_from(&mut self, source: &mut Self) {
+        let badges = std::mem::take(&mut source.badges);
+        *self = Self { badges, ..*source };
+    }
+}
+
+/// `_house_specs`.
+static SPECS: GameState<NativeVec<HouseSpec>> = GameState::new(NativeVec::new());
+/// The `static HouseSpec empty` of `HouseSpec::Get`.
+static EMPTY: GameState<HouseSpec> = GameState::new(HouseSpec::EMPTY);
+
+/// `_house_specs`, the vector itself, for its edits.
+///
+/// # Safety
+/// The game-state mutex is held, and the borrow ends before any call that can reach the
+/// vector again.
+#[expect(unsafe_code, reason = "borrows the process-wide specs vector")]
+pub(crate) unsafe fn house_specs<'a>() -> &'a mut NativeVec<HouseSpec> {
+    // SAFETY: The caller's contract.
+    unsafe { &mut *SPECS.get() }
+}
+
+/// `_house_specs`, for C++'s inline accessors (`house.h`).
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_house_specs() -> *mut NativeVec<HouseSpec> {
+    SPECS.get()
+}
+
+/// The empty spec of `HouseSpec::Get`, for C++'s inline accessors (`house.h`).
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_house_spec_empty() -> *mut HouseSpec {
+    EMPTY.get()
 }
 
 /// Native `BuildingFlag` bit positions, retaining every underlying byte.
@@ -197,18 +363,13 @@ pub struct HouseExtraFlags(u8);
 crate::strong_typedef_type::impl_base!(HouseExtraFlags, u8);
 crate::base_bitset_type::impl_enum_bitset!(HouseExtraFlags, HouseExtraFlag, u8; from_element, test);
 
-impl HouseSpec {
-    /// `HouseSpec::Get`: get the spec for a house ID, through the shared table's one binding.
-    pub(crate) fn get(shared: &crate::services::Services, house_id: HouseID) -> *const Self {
-        (shared.house_spec_get)(house_id)
-    }
-}
-
 /// `GetTranslatedHouseID`: do `HouseID` translation (substitution) for `NewGRF` houses. Returns the
 /// house's override ID where it has one, otherwise the house ID itself.
-pub(crate) fn get_translated_house_id(shared: &crate::services::Services, hid: HouseID) -> HouseID {
-    let hs = HouseSpec::get(shared, hid);
-    let override_id = (shared.specs().house().substitute().override_id)(hs);
+#[expect(unsafe_code, reason = "one field-sized load of a spec")]
+pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
+    let hs = HouseSpec::get(hid);
+    // SAFETY: The module's contract; one field-sized load.
+    let override_id = unsafe { (*hs).grf_prop.override_id };
     if override_id == INVALID_HOUSE_ID {
         hid
     } else {

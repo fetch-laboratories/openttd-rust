@@ -50,7 +50,7 @@
 
 #include "rust/engine_loading_services.hpp"
 #include "rust/cargo_registry_ffi.h"
-#include "rust/house_definition_services.hpp"
+#include "rust/house_definition_table.h"
 #include "rust/industry_definition_ffi.h"
 
 #include "rust/type_registry_ffi.h"
@@ -175,7 +175,7 @@ static void FinaliseBadges()
 		badge->features.Set(GrfSpecFeatures{openttd_rust_engine_file_badge(&GetRustEngineLoadingServices(), &file, badge->index.base())});
 
 		AddBadgeToSpecs(file.stations, GSF_STATIONS, *badge);
-		AddBadgeToSpecs(file.housespec, GSF_HOUSES, *badge);
+		if (openttd_rust_house_file_badge(&GetHouseDefinitionServices(), &file, badge->index.base()) != 0) badge->features.Set(GSF_HOUSES);
 		if (openttd_rust_industry_file_badge(&file, false, badge->index)) badge->features.Set(GSF_INDUSTRIES);
 		if (openttd_rust_industry_file_badge(&file, true, badge->index)) badge->features.Set(GSF_INDUSTRYTILES);
 		AddBadgeToSpecs(file.objectspec, GSF_OBJECTS, *badge);

@@ -61,27 +61,6 @@ pub struct HouseScope {
     not_yet_constructed: bool,
 }
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub struct SearchSpec {
-    grfid: u32,
-    local: u16,
-    house_class: u16,
-    has_file: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FileIdentity {
-    grfid: u32,
-    has_file: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct NearbySpec {
-    file: *const c_void,
-    local: u16,
-    house_class: u16,
-}
-#[repr(C)]
 pub struct ResolverServices {
     pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
@@ -93,11 +72,6 @@ pub struct ResolverServices {
     age: extern "C" fn(u32) -> i32,
     random_bits: extern "C" fn(u32) -> u8,
     random_triggers: extern "C" fn(u32) -> u8,
-    search_spec: extern "C" fn(u16) -> SearchSpec,
-    nearby_spec: extern "C" fn(u16) -> NearbySpec,
-    file_identity: extern "C" fn(u16) -> FileIdentity,
-    badges: extern "C" fn(u16) -> crate::newgrf_specs::BadgeSpan,
-    pub(crate) spec_house: extern "C" fn(*const HouseSpec) -> u16,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -111,11 +85,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     age: crate::test_tables::unreachable1,
     random_bits: crate::test_tables::unreachable1,
     random_triggers: crate::test_tables::unreachable1,
-    search_spec: crate::test_tables::unreachable1,
-    nearby_spec: crate::test_tables::unreachable1,
-    file_identity: crate::test_tables::unreachable1,
-    badges: crate::test_tables::unreachable1,
-    spec_house: crate::test_tables::unreachable1,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -143,10 +112,6 @@ impl ResolverServices {
     ) -> crate::newgrf::GRFFileRef<'_> {
         // SAFETY: The caller's contract; a resolver's file is live while it resolves.
         unsafe { crate::newgrf::GRFFileRef::of(self.shared(), (*ro).grffile) }
-    }
-    /// The house spec table.
-    fn house_specs(&self) -> &crate::newgrf_specs::SpecServices<HouseSpec, u8> {
-        self.shared().specs().house()
     }
     /// The storage of `t->psa_list` whose `grfid` is `grfid`: the list's size is read
     /// once, as the original's range-for reads it, and for each element the element
@@ -564,11 +529,10 @@ unsafe fn get_distance_from_nearby_house(
     if searchradius < 1 {
         return 0;
     }
-    let start_hs = (s.search_spec)(start_house);
+    let start_hs = HouseSpec::get(start_house);
     let mut start_house = start_house;
-    let leaves = unsafe { &*s.towns };
     // modifies 'start_house'!
-    let start_north_tile = start_tile + house::get_house_north_part(leaves, &mut start_house, map);
+    let start_north_tile = start_tile + house::get_house_north_part(&mut start_house, map);
     // The search's calls read specs and the map; none allocates the map or yields.
     let world = crate::map_func::World::new(unsafe { &*s.shared });
     let size_y = world.size_y();
@@ -583,22 +547,24 @@ unsafe fn get_distance_from_nearby_house(
         let tile = map.tile_xy(spiral.x, spiral.y);
         if world.is_tile_type(tile, TileType::MP_HOUSE) {
             let mut house = world.get_house_type(tile);
-            let hs = (s.search_spec)(house);
+            // SAFETY: The spec storage's contract (`house.rs`): the search makes no call that
+            // can reach it; references to the two entries end with the iteration.
+            let (hs, start_hs) = unsafe { (&*HouseSpec::get(house), &*start_hs) };
             // must be one from a grf file
             // Always ignore origin house
-            if hs.has_file
-                && start_north_tile != tile + house::get_house_north_part(leaves, &mut house, map)
+            if hs.grf_prop.has_grf_file()
+                && start_north_tile != tile + house::get_house_north_part(&mut house, map)
             {
                 let matched = match searchtype {
                     0 => {
-                        hs.local == start_hs.local // same local id as the one requested
-                            && hs.grfid == start_hs.grfid // from the same grf
+                        hs.grf_prop.local_id == start_hs.grf_prop.local_id // same local id as the one requested
+                            && hs.grf_prop.grfid == start_hs.grf_prop.grfid // from the same grf
                     }
                     1 => {
-                        hs.house_class == start_hs.house_class // same classid as the one requested
-                            && hs.grfid == start_hs.grfid // from the same grf
+                        hs.class_id == start_hs.class_id // same classid as the one requested
+                            && hs.grf_prop.grfid == start_hs.grf_prop.grfid // from the same grf
                     }
-                    2 => hs.grfid == start_hs.grfid, // from the same grf
+                    2 => hs.grf_prop.grfid == start_hs.grf_prop.grfid, // from the same grf
                     _ => return 0,
                 };
                 if matched {
@@ -646,7 +612,7 @@ pub(crate) unsafe fn house_get_variable(
             0x45 => u32::from(crate::genworld::generating()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
-            0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
+            0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }.get_badge_variable_result(
                 s.shared(),
                 unsafe { s.resolver_grffile_of(ro) },
                 parameter,
@@ -698,7 +664,7 @@ pub(crate) unsafe fn house_get_variable(
             get_num_houses(
                 scope.town.owner,
                 scope.house_id,
-                (l.house_class)(scope.house_id),
+                (*HouseSpec::get(scope.house_id)).class_id,
             )
         },
         // Whether the town is being created or just expanded.
@@ -720,7 +686,7 @@ pub(crate) unsafe fn house_get_variable(
                     get_num_houses(
                         scope.town.owner,
                         parameter as HouseID,
-                        (l.house_class)(parameter as HouseID),
+                        (*HouseSpec::get(parameter as HouseID)).class_id,
                     )
                 }
             } else {
@@ -729,17 +695,21 @@ pub(crate) unsafe fn house_get_variable(
         }
         // Building counts for new houses with id = parameter.
         0x61 => {
-            let spec = (s.file_identity)(scope.house_id);
-            if !spec.has_file {
+            let hs = HouseSpec::get(scope.house_id);
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads.
+            if !unsafe { (*hs).grf_prop.has_grf_file() } {
                 return 0;
             }
             let house = unsafe {
-                (*crate::override_manager::house_mngr()).get_id(parameter as HouseID, spec.grfid)
+                (*crate::override_manager::house_mngr())
+                    .get_id(parameter as HouseID, (*hs).grf_prop.grfid)
             };
             if house == INVALID_HOUSE_ID {
                 0
             } else {
-                unsafe { get_num_houses(scope.town.owner, house, (l.house_class)(house)) }
+                unsafe {
+                    get_num_houses(scope.town.owner, house, (*HouseSpec::get(house)).class_id)
+                }
             }
         }
         // Land info for nearby tiles.
@@ -780,16 +750,18 @@ pub(crate) unsafe fn house_get_variable(
                 return u32::MAX;
             }
             let nearby_house_id = world().get_house_type(testtile);
-            let hs = (s.nearby_spec)(nearby_house_id);
+            // SAFETY: The spec storage's contract (`house.rs`); a reference to the entry,
+            // which ends with the variable.
+            let hs = unsafe { &*HouseSpec::get(nearby_house_id) };
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
-            let same_file = if hs.file == grffile.cast() { 1 } else { 2 };
+            let same_file = if hs.grf_prop.grffile == grffile.cast() { 1 } else { 2 };
             // Information about the grf local classid if the house has a class.
-            let houseclass = if hs.house_class == HOUSE_NO_CLASS {
+            let houseclass = if hs.class_id == HOUSE_NO_CLASS {
                 0
             } else {
                 let local_class =
-                    unsafe { (&*CLASSES.get())[usize::from(hs.house_class)].class_id };
+                    unsafe { (&*CLASSES.get())[usize::from(hs.class_id)].class_id };
                 same_file << 8 | u32::from(local_class)
             };
             // Old house type or grf-local houseid.
@@ -797,7 +769,7 @@ pub(crate) unsafe fn house_get_variable(
                 u32::from(nearby_house_id)
             } else {
                 // Spec only allows 8 bits, so all local-ids above 254 are clamped.
-                same_file << 8 | u32::from(clamp_to_u8(i64::from(hs.local)))
+                same_file << 8 | u32::from(clamp_to_u8(i64::from(hs.grf_prop.local_id)))
             };
             houseclass << 16 | local_houseid
         }
@@ -817,7 +789,7 @@ pub(crate) unsafe fn house_get_variable(
                 unsafe { (*crate::override_manager::house_mngr()).get_grfid(house) }
             }
         }
-        0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
+        0x7A => unsafe { (*HouseSpec::get(scope.house_id)).badges.badge_view() }.get_badge_variable_result(
             s.shared(),
             unsafe { s.resolver_grffile_of(ro) },
             parameter,
@@ -882,13 +854,9 @@ crate::abi::layouts! {
     "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched_cargo_triggers, param1, param2, tile, view, house_id, callback, initial_random_bits, not_yet_constructed };
     "OpenTTDTownScope" ["probe"] => TownScope { town, owner, id, readonly };
     "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
-    "OpenTTDHouseSearchSpec" ["probe"] => SearchSpec { grfid, local, house_class, has_file };
-    "OpenTTDHouseFileIdentity" ["probe"] => FileIdentity { grfid, has_file };
-    "OpenTTDHouseNearbySpec" ["probe"] => NearbySpec { file, local, house_class };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
         towns, shared, storage, commands, larger_towns, stage, age, random_bits,
-        random_triggers, search_spec, nearby_spec, file_identity,
-        badges, spec_house, };
+        random_triggers, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -962,18 +930,13 @@ impl RandomTriggersBase for HouseRandomTriggers {
 }
 /// `GetHouseSpecGrf`: retrieve the grf file associated with a house, which may be null.
 fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {
-    let s = services();
-    let hs = HouseSpec::get(s.shared(), house_id);
+    let hs = HouseSpec::get(house_id);
     if hs.is_null() {
         std::ptr::null()
     } else {
-        (s.house_specs().grffile)(hs)
+        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+        unsafe { (*hs).grf_prop.grffile.cast() }
     }
-}
-/// `GetHouseSpecGrf`, for the C++ `HouseResolverObject`'s base initialiser.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_house_spec_grf(house_id: u16) -> *const crate::newgrf::GRFFile {
-    get_house_spec_grf(house_id)
 }
 impl TownScope {
     /// `TownScopeResolver::TownScopeResolver`: resolver of a town scope; `t` is the %Town of
@@ -1173,8 +1136,9 @@ unsafe fn house_resolver_object_body(
             || (not_yet_constructed && tile == TileIndex::INVALID_TILE)
     );
 
-    let spec = HouseSpec::get(s.shared(), house_id);
-    let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
+    let spec = HouseSpec::get(house_id);
+    // SAFETY: The spec storage's contract (`house.rs`); field-sized loads.
+    let group = unsafe { (*spec).grf_prop.sprite_group(!not_yet_constructed) };
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group };
 }
@@ -1345,7 +1309,6 @@ pub(super) unsafe fn get_house_callback(
 /// # Safety
 /// `town` is a live town.
 pub(super) unsafe fn allow_construction(
-    l: &Leaves,
     town: crate::town_type::TownID,
     tile: TileIndex,
     house: HouseID,
@@ -1362,9 +1325,16 @@ pub(super) unsafe fn allow_construction(
         RegisterSpan::EMPTY,
     );
     result == crate::newgrf_callbacks::CALLBACK_FAILED
-        || (unsafe { &*l.houses }.convert_8bit)(
-            house,
-            CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.to_underlying(),
+        || crate::newgrf_commons::convert_8bit_boolean_callback(
+            // SAFETY: The spec storage's contract (`house.rs`); a house whose callback
+            // answered has a live file.
+            unsafe {
+                crate::newgrf::GRFFileRef::of(
+                    services().shared(),
+                    (*HouseSpec::get(house)).grf_prop.grffile.cast(),
+                )
+            },
+            CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
             result,
         )
 }
@@ -1372,13 +1342,11 @@ pub(super) unsafe fn allow_construction(
 ///
 /// # Safety
 /// `scope` is the object's live house scope.
-pub(crate) unsafe fn house_get_debug_id(s: &ResolverServices, scope: *const HouseScope) -> u32 {
+pub(crate) unsafe fn house_get_debug_id(scope: *const HouseScope) -> u32 {
     // SAFETY: The caller's contract.
     let house_id = unsafe { (*scope).house_id };
-    u32::from((s.house_specs().local_id)(HouseSpec::get(
-        s.shared(),
-        house_id,
-    )))
+    // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+    u32::from(unsafe { (*HouseSpec::get(house_id)).grf_prop.local_id })
 }
 /// `HouseResolverObject::GetDebugID`, for the C++ object's override.
 ///
@@ -1386,7 +1354,7 @@ pub(crate) unsafe fn house_get_debug_id(s: &ResolverServices, scope: *const Hous
 /// As [`house_get_debug_id`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_debug_id(scope: *const HouseScope) -> u32 {
-    unsafe { house_get_debug_id(services(), scope) }
+    unsafe { house_get_debug_id(scope) }
 }
 /// `HouseResolverObject::GetScope`'s choice: `house_scope` for `VSG_SCOPE_SELF`, `town_scope`
 /// for `VSG_SCOPE_PARENT`, else `ResolverObject::GetScope`'s `default_scope`.
@@ -1453,7 +1421,7 @@ pub(crate) unsafe fn get_simple_house_callback(
     tile: TileIndex,
     extra_data: CargoTypes,
 ) -> u16 {
-    let house = (services().spec_house)(spec);
+    let house = HouseSpec::index(spec);
     get_house_callback_args(
         &CallbackArgs {
             watched_cargo_triggers: extra_data.base(),
@@ -1498,28 +1466,25 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
         // SAFETY: The animation module's contract: a live town and a spec of the table.
         unsafe { get_simple_house_callback(callback, param1, param2, spec, obj, tile, extra_data) }
     }
+    // SAFETY (each load below): The animation module's contract: `spec` is a live spec of
+    // the table (`house.rs`); one field-sized load.
     fn animation_speed(spec: *const HouseSpec) -> u8 {
-        (services().shared().specs().house().animated().speed)(spec)
+        unsafe { (*spec).animation.speed }
     }
     fn animation_frames(spec: *const HouseSpec) -> u8 {
-        (services().shared().specs().house().animated().frames)(spec)
+        unsafe { (*spec).animation.frames }
     }
     fn animation_status(spec: *const HouseSpec) -> crate::newgrf_animation_type::AnimationStatus {
-        (services().shared().specs().house().animated().status)(spec)
+        unsafe { (*spec).animation.status }
     }
     fn callback_mask(spec: *const HouseSpec) -> HouseCallbackMasks {
-        HouseCallbackMasks::from_base((services()
-            .shared()
-            .specs()
-            .house()
-            .animated()
-            .callback_mask)(spec))
+        unsafe { (*spec).callback_mask }
     }
     fn grffile(spec: *const HouseSpec) -> *const crate::newgrf::GRFFile {
-        (services().shared().specs().house().grffile)(spec)
+        unsafe { (*spec).grf_prop.grffile.cast() }
     }
     fn grfid(spec: *const HouseSpec) -> u32 {
-        (services().shared().specs().house().grfid)(spec)
+        unsafe { (*spec).grf_prop.grfid }
     }
 }
 

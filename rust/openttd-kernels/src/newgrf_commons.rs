@@ -185,6 +185,25 @@ pub(crate) fn get_company_info(
     (shared.get_company_info)(owner.base(), l)
 }
 
+/// `Convert8bitBooleanCallback`: converts a callback result into a boolean. For grf version
+/// < 8 the first 8 bit of the result are checked for zero or non-zero. For grf version >= 8
+/// the callback result must be 0 or 1. True if `cb_res != 0`.
+pub(crate) fn convert_8bit_boolean_callback(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    cbid: crate::newgrf_callbacks::CallbackID,
+    cb_res: u16,
+) -> bool {
+    // We do not know what to return.
+    crate::services_assert::native_assert!(cb_res != crate::newgrf_callbacks::CALLBACK_FAILED);
+    if grffile.grf_version() < 8 {
+        return gb(u32::from(cb_res), 0, 8) != 0;
+    }
+    if cb_res > 1 {
+        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+    }
+    cb_res != 0
+}
+
 /// `FixedGRFFileProps::GetFirstSpriteGroupOf` and `VariableGRFFileProps::GetFirstSpriteGroupOf`:
 /// get the first existing `SpriteGroup` from a list of options, or null if none exists. `Tkey`
 /// is the props' key type and `get` its `GetSpriteGroup`, called in the order of `indices`.
@@ -237,6 +256,56 @@ pub struct LabelObject<T> {
     pub label: T,
     /// Subtype of type (road or tram).
     pub subtype: u8,
+}
+
+#[cfg(test)]
+mod convert_tests {
+    use crate::newgrf::{GRFFile, GRFFileRef};
+    use crate::newgrf_callbacks::CallbackID;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// The `ErrorUnknownCallbackResult` reports: GRF ID, callback and result.
+        static REPORTS: RefCell<Vec<(u32, u16, u16)>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn record(grfid: u32, cbid: CallbackID, cb_res: u16) {
+        REPORTS.with(|reports| reports.borrow_mut().push((grfid, cbid.to_underlying(), cb_res)));
+    }
+
+    /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
+    /// reports nothing; a version-8 file takes 0 and 1 silently, and reports a larger result
+    /// once, with the file's GRF ID, the callback and the result, before reading it as true.
+    #[test]
+    #[expect(unsafe_code, reason = "a handle over the test's own file record")]
+    fn convert_8bit_boolean_callback_follows_the_grf_version() {
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                error_unknown_callback_result: record,
+                ..crate::test_tables::SHARED
+            }));
+        let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
+        let mut record = GRFFile::new();
+        record.grfid = 0x1234_5678;
+        record.grf_version = 7;
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+        assert!(!convert(0x0100));
+        assert!(convert(0x0101));
+        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
+        record.grf_version = 8;
+        // SAFETY: As above.
+        let file = unsafe { GRFFileRef::of(shared, &raw const record) };
+        let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
+        assert!(!convert(0));
+        assert!(convert(1));
+        assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
+        assert!(convert(2));
+        assert_eq!(
+            REPORTS.with(|reports| reports.borrow().clone()),
+            [(0x1234_5678, callback.to_underlying(), 2)]
+        );
+    }
 }
 
 #[cfg(test)]

@@ -1402,10 +1402,9 @@ impl ResolverObject {
                     (*scopes).self_scope.data.vehicle,
                 ),
                 ResolverClass::CARGO => crate::cargo_registry::get_debug_id((*scopes).state.cast()),
-                ResolverClass::HOUSE => crate::town::resolver::house_get_debug_id(
-                    &*s.house,
-                    (*scopes).self_scope.data.house,
-                ),
+                ResolverClass::HOUSE => {
+                    crate::town::resolver::house_get_debug_id((*scopes).self_scope.data.house)
+                }
                 ResolverClass::OBJECT => {
                     crate::objects::get_debug_id(&*(*scopes).self_scope.data.object)
                 }

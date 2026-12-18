@@ -8,12 +8,10 @@
 /** @file house_ffi.h Typed native services for the Rust house lifecycle owner. */
 #ifndef RUST_HOUSE_FFI_H
 #define RUST_HOUSE_FFI_H
-struct GRFFile;
 #include "town_ffi.h"
 #include <cstddef>
 #include <cstdint>
 /* Lean header: the standalone town protocol fixture includes it without game headers. */
-struct HouseSpec;
 struct Town;
 struct Station;
 using OpenTTDStation = Station;
@@ -26,12 +24,6 @@ struct OpenTTDHouseConstruction { uint16_t house; uint8_t tick; bool completed; 
 struct OpenTTDHouseCache { uint16_t house, town; bool completed; };
 struct OpenTTDHouseAge { uint8_t age; bool completed; };
 struct OpenTTDHouseEntry { OpenTTDTownRef town; uint16_t house; };
-struct OpenTTDHouseLoopSpec { uint16_t callbacks; uint8_t flags, population, mail, minimum_life; };
-struct OpenTTDHouseAnimationSpec { uint16_t callbacks; uint8_t extra_flags; };
-struct OpenTTDHouseNewSpec { uint16_t callbacks; uint8_t flags, processing_time; };
-struct OpenTTDHouseProduction { uint16_t callbacks; uint8_t population, mail; };
-struct OpenTTDHouseRemoval { uint8_t factor; uint16_t rating; };
-struct OpenTTDHouseAcceptance { uint8_t accepts[16], amounts[16]; };
 struct OpenTTDHouseServices;
 /* Resolver and AnimationBase services live beside their native templates. */
 

@@ -307,7 +307,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_had_vehicle_of_type_field: unreachable1,
     waypoint_is_single_tile: unreachable1,
     // Towns.
-    house_spec_get: unreachable1,
     town_by_id: unreachable1,
     town_count: unreachable0,
     town_next_id: unreachable1,
@@ -363,9 +362,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     get_or_create_badge: unreachable2,
     get_sound: unreachable1,
     grf_boolean_callback: unreachable3,
-    house_spec_building_name: unreachable1,
-    house_spec_delete: unreachable1,
-    house_spec_new: unreachable1,
     language_metadata_get_case_index: unreachable3,
     language_metadata_get_gender_index: unreachable3,
     mark_badge_seen: unreachable2,

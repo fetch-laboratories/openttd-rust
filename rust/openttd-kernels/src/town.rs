@@ -44,7 +44,7 @@ use crate::direction_func::{
 use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
 use crate::history_type::{HISTORY_RECORDS, LAST_MONTH};
 use crate::house::{
-    BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseExtraFlags, HouseZone,
+    BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseSpec, HouseZone,
     HouseZones, INVALID_HOUSE_ID, NUM_HOUSE_ZONES, NUM_HOUSES, TOWN_HOUSE_COMPLETED,
 };
 use crate::house_type::{HouseClassID, HouseID};
@@ -52,7 +52,7 @@ use crate::landscape_type::LandscapeType;
 use crate::map_func::Map;
 use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
-use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
+use crate::newgrf_callbacks::HouseCallbackMask;
 use crate::random_func::chance16;
 use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
@@ -64,7 +64,6 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
-use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -815,21 +814,6 @@ pub struct RoadChoice {
     pub max_speed: u16,
     pub town_build: bool,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseAvailability {
-    pub zones: u16,
-    pub override_id: u16,
-    pub class_id: u16,
-    pub probability: u8,
-    pub enabled: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HousePlacement {
-    pub min_year: i32,
-    pub max_year: i32,
-}
 /// Narrow authority settings are read only at their source short-circuit points.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1061,24 +1045,16 @@ pub struct Leaves {
     pub map_log_x: extern "C" fn() -> u32,
     pub environment: crate::services::EnvironmentServices,
     pub climate: extern "C" fn() -> u8,
-    pub house_availability: extern "C" fn(u16) -> HouseAvailability,
-    pub house_placement: extern "C" fn(u16) -> HousePlacement,
-    pub house_population: extern "C" fn(u16) -> u8,
-    pub house_flags: extern "C" fn(u16) -> u8,
-    pub house_extra_flags: extern "C" fn(u16) -> u8,
-    pub house_callbacks: extern "C" fn(u16) -> u16,
     pub road_info: extern "C" fn(u8) -> RoadChoice,
     pub dirty_authority: extern "C" fn(u32),
     pub dirty_town: extern "C" fn(u32),
     pub terraform_price: extern "C" fn() -> i64,
     pub set_road_town: extern "C" fn(u32, u32),
     pub exchange_company: extern "C" fn(u32) -> u32,
-    pub house_class: extern "C" fn(u16) -> u16,
     pub make_house: extern "C" fn(u32, u32, u32, u32),
 
     /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
     pub update_virt: extern "C" fn(*mut crate::town_type::TownHandle),
-    pub house_count: extern "C" fn() -> u32,
     pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
     pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
     pub houses: *const house::HouseServices,
@@ -2712,7 +2688,8 @@ impl Engine<'_> {
     ) {
         let cc = self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile);
         native_assert!(cc.success);
-        let class = (self.leaves.house_class)(house);
+        // SAFETY: One field-sized load of the spec (`house.rs`).
+        let class = unsafe { (*HouseSpec::get(house)).class_id };
         // SAFETY: Entry resolved the live town once. Count borrows end here,
         // before map writes or callbacks can reenter and mutate the owner.
         unsafe { increase_building(self.owner, house, class) };
@@ -2725,7 +2702,7 @@ impl Engine<'_> {
                 | (u32::from(c.random_bits) << 16)
                 | (u32::from(c.is_protected) << 24),
         );
-        if house::building_flags(self.leaves, house).test(BuildingFlag::IsAnimated) {
+        if house::building_flags(house).test(BuildingFlag::IsAnimated) {
             crate::animated_tile::add_animated_tile(tile, false);
         }
         (self.services.mark_dirty)(tile.base());
@@ -2739,7 +2716,7 @@ impl Engine<'_> {
         mut house: HouseID,
         c: HouseConstruction,
     ) {
-        let size = house::building_flags(self.leaves, house);
+        let size = house::building_flags(house);
         self.clear_make_house_tile(tile, t, house, c);
         if size.any(BuildingFlags::BUILDING_2_TILES_Y) {
             house += 1;
@@ -2795,7 +2772,7 @@ impl Engine<'_> {
             let construction_random = self.services.random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
-                && !HouseExtraFlags::from_base((self.leaves.house_extra_flags)(house))
+                && !unsafe { (*HouseSpec::get(house)).extra_flags }
                     .test(HouseExtraFlag::BuildingIsHistorical)
                 && chance16(self.services, 1, 7)
             {
@@ -2809,7 +2786,7 @@ impl Engine<'_> {
                         self.owner,
                         || self.town_shell(t),
                         t,
-                        i32::from((self.leaves.house_population)(house)),
+                        i32::from((*HouseSpec::get(house)).population),
                     );
                 }
             } else {
@@ -2832,7 +2809,7 @@ impl Engine<'_> {
             update_town_radius(self.owner);
         }
         self.update_town_growth_rate(t);
-        let size = house::building_flags(self.leaves, house);
+        let size = house::building_flags(house);
         // Resolve only the native shell at the first construction trigger; the
         // entry already resolved its owner. House lifecycle callers also supplied
         // their shell. No owner reference spans any construction callback.
@@ -2893,13 +2870,15 @@ impl Engine<'_> {
         clear_house_candidates();
         let mut probability_max = 0_u32;
         /* Generate a list of all possible houses that can be built. */
-        for index in 0..(self.leaves.house_count)() {
+        for index in 0..unsafe { crate::house::house_specs() }.len() {
             let house = index as HouseID;
-            let hs = (self.leaves.house_availability)(house);
+            // SAFETY: The spec storage's contract (`house.rs`): the loop makes no call that
+            // can reach it; a reference to the one entry, which ends with the iteration.
+            let hs = unsafe { &*HouseSpec::get(house) };
             /* Verify that the candidate house spec matches the current tile status */
-            if !HouseZones::from_base(hs.zones).all(zones)
+            if !hs.building_availability.all(zones)
                 || !hs.enabled
-                || hs.override_id != INVALID_HOUSE_ID
+                || hs.grf_prop.override_id != INVALID_HOUSE_ID
             {
                 continue;
             }
@@ -2955,8 +2934,10 @@ impl Engine<'_> {
             let (house, probability) =
                 take_house_candidate(self.services.random_range(probability_max));
             probability_max -= probability;
-            let hs = (self.leaves.house_placement)(house);
-            let extra_flags = || HouseExtraFlags::from_base((self.leaves.house_extra_flags)(house));
+            let hs = HouseSpec::get(house);
+            // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`):
+            // `hs` stays live through the construction callback, which loads no GRF.
+            let extra_flags = || unsafe { (*hs).extra_flags };
             if !crate::genworld::generating()
                 && !(self.leaves.environment.editor)()
                 && extra_flags().test(HouseExtraFlag::BuildingIsHistorical)
@@ -2964,13 +2945,11 @@ impl Engine<'_> {
                 continue;
             }
             let year = crate::timer_game_common::calendar_year();
-            if year < CalendarYear::from_base(hs.min_year)
-                || year > CalendarYear::from_base(hs.max_year)
-            {
+            if year < unsafe { (*hs).min_year } || year > unsafe { (*hs).max_year } {
                 continue;
             }
             /* Special houses that there can be only one of. */
-            let building_flags = house::building_flags(self.leaves, house);
+            let building_flags = house::building_flags(house);
             let mut oneof = TownFlags::EMPTY;
             if building_flags.test(BuildingFlag::IsChurch) {
                 oneof.set(TownFlag::HasChurch);
@@ -3013,10 +2992,10 @@ impl Engine<'_> {
                 /* 1x1 house checks are already done */
             }
             let random_bits = self.services.random() as u8;
-            if HouseCallbackMasks::from_base((self.leaves.house_callbacks)(house))
+            if unsafe { (*hs).callback_mask }
                 .test(HouseCallbackMask::AllowConstruction)
                 && !unsafe {
-                    resolver::allow_construction(self.leaves, t, tile, house, random_bits)
+                    resolver::allow_construction(t, tile, house, random_bits)
                 }
             {
                 continue;
@@ -3550,17 +3529,6 @@ crate::abi::layouts! {
         max_speed,
         town_build,
     };
-    "OpenTTDTownHouseAvailability" ["probe"] => HouseAvailability {
-        zones,
-        override_id,
-        class_id,
-        probability,
-        enabled,
-    };
-    "OpenTTDTownHousePlacement" ["probe"] => HousePlacement {
-        min_year,
-        max_year,
-    };
     "OpenTTDTownStationActivity" ["probe"] => StationActivity {
         time_since_load,
         time_since_unload,
@@ -3584,23 +3552,15 @@ crate::abi::layouts! {
         environment,
         climate,
 
-        house_availability,
-        house_placement,
-        house_population,
-        house_flags,
-        house_extra_flags,
-        house_callbacks,
         road_info,
         dirty_authority,
         dirty_town,
         terraform_price,
         set_road_town,
         exchange_company,
-        house_class,
         make_house,
 
         update_virt,
-        house_count,
         build_bridge,
         build_tunnel,
         houses,

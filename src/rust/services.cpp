@@ -663,7 +663,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
 	.waypoint_is_single_tile = RustWaypointSingleTile,
 	/* Towns. */
-	.house_spec_get = RustHouseSpec,
 	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
 	.town_count = SharedTownCount,
 	.town_next_id = OpenTTDNextTownID,
@@ -719,9 +718,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.get_or_create_badge = [](const uint8_t *data, size_t size) noexcept { return GetOrCreateBadge({reinterpret_cast<const char *>(data), size}).index.base(); },
 	.get_sound = [](uint16_t sound_id) noexcept { return GetSound(sound_id); },
 	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
-	.house_spec_building_name = [](HouseSpec *spec) noexcept { return &spec->building_name; },
-	.house_spec_delete = [](HouseSpec *spec) noexcept { delete spec; },
-	.house_spec_new = [](const HouseSpec *source) noexcept { return new HouseSpec(*source); },
 	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },
 	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
 	.mark_badge_seen = [](uint32_t index, uint8_t feature) noexcept { MarkBadgeSeen(BadgeID{index}, static_cast<GrfSpecFeature>(feature)); },
@@ -828,12 +824,10 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
 #include "abi-visit-OpenTTDAirportSpecServices.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecServices.hpp"
-#include "abi-visit-OpenTTDHouseSpecServices.hpp"
 #include "abi-visit-OpenTTDObjectSpecServices.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecServices.hpp"
 #include "abi-visit-OpenTTDStationSpecServices.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
-#include "abi-visit-OpenTTDHouseSpecAnimated.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecAnimated.hpp"
 #include "abi-visit-OpenTTDStationSpecAnimated.hpp"
@@ -843,11 +837,9 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDStationSpecAnimation.hpp"
 #include "abi-visit-OpenTTDAirportSpecStandard.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecStandard.hpp"
-#include "abi-visit-OpenTTDHouseSpecStandard.hpp"
 #include "abi-visit-OpenTTDObjectSpecStandard.hpp"
 #include "abi-visit-OpenTTDAirportSpecSubstitute.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecSubstitute.hpp"
-#include "abi-visit-OpenTTDHouseSpecSubstitute.hpp"
 /* Each capability table Rust reaches is present and complete. */
 static bool NewGRFSpecsComplete()
 {
@@ -855,7 +847,6 @@ static bool NewGRFSpecsComplete()
 	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
 	return complete(s.airport) && complete(s.airport->standard) && complete(s.airport->substitute) &&
 		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
-		complete(s.house) && complete(s.house->animated) && complete(s.house->standard) && complete(s.house->substitute) &&
 		complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard) &&
 		complete(s.road_stop) && complete(s.road_stop->animated) && complete(s.road_stop->animation) &&
 		complete(s.station) && complete(s.station->animated) && complete(s.station->animation);
