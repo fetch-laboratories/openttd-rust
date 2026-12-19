@@ -31,7 +31,7 @@ Full is the merge gate; its builds are set by [ADR 0018](adr/0018-builds-before-
 | Platform comparison | no | no | no | no | yes |
 | Annotation checks | no | yes | yes | yes | yes |
 
-- No job builds or tests 32-bit Windows ([ADR 0007](adr/0007-no-32-bit-windows.md)). `Rust tests (32-bit)` runs the workspace tests for `i686-unknown-linux-gnu`; it builds no game.
+- No job builds or tests 32-bit Windows ([ADR 0044](adr/0044-supported-targets-no-releases.md)). `Rust tests (32-bit)` runs the workspace tests for `i686-unknown-linux-gnu`; it builds no game. macOS is deferred until after the rewrite ([ADR 0044](adr/0044-supported-targets-no-releases.md)); retiring its remaining workflow jobs and catch-up script is tracked for the follow-up CI cleanup PR.
 - The cadence dispatch is `gh workflow run ci-build.yml --ref rust-migration`.
 - `ci-macos-catchup.yml` runs at 22:17, 02:17 and 06:17 UTC, outside the hours when GitHub's free macOS arm64 runners take few jobs ([#1134](https://github.com/fetch-laboratories/openttd-rust/issues/1134)). When `ci.py cadence` reads the newest cadence as `unbuilt`, a job holding only `actions: write` reruns those macOS jobs, with the annotation checks and completion that depend on them, on the same free runners, provided the run is still at the attempt that was judged. One job is rerun by its ID; two or more in one request for the run's failed jobs, which at that attempt are those jobs and their dependents, since GitHub refuses a second rerun while the first runs.
 - The annotation checks run `tools/annotation_check.py` from the workflow's own commit. It counts every annotation in the run except `.github` warnings and notices, skips the annotation checks' own jobs, and tries a failed GitHub read again; `--run RUN` reads any run from a checkout.
@@ -91,7 +91,7 @@ When a new commit's tree, outside docs-only files, matches one that already pass
 
 ## Runners and variables
 
-Who decides which jobs run on paid Blacksmith runners is in [ADR 0009](adr/0009-paid-runner-assignment.md); a change that raises paid CI cost needs the user's approval first ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)). The repository is public, so GitHub-hosted minutes are free and Blacksmith buys speed only.
+Paid Blacksmith runner ownership and spend approval are in [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md). The repository is public, so GitHub-hosted minutes are free and Blacksmith buys speed only.
 
 | Variable | Selects | Current value | When unset |
 | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ Who decides which jobs run on paid Blacksmith runners is in [ADR 0009](adr/0009-
 | `CI_LINUX_COMPARISONS` | Component comparison runner | unset | `ubuntu-24.04` |
 | `CI_LINUX_PLATFORM` | Linux Clang runner | unset | `ubuntu-24.04` |
 | `CI_WINDOWS_HEAVY` | Windows runner | `blacksmith-4vcpu-windows-2025` | `windows-2022` |
-| `CI_MACOS_HEAVY` | macOS runner | unset, and stays unset: no macOS job runs on a paid runner ([ADR 0009](adr/0009-paid-runner-assignment.md)) | `macos-latest` |
+| `CI_MACOS_HEAVY` | macOS runner | unset, and stays unset: no macOS job runs on a paid runner ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)) | `macos-latest` |
 | `CI_MERGE_QUEUE` | [Merge-queue](#merge-queue) behaviour; set it together with the ruleset | `true` | queue behaviour off |
 | `CI_QUEUE_SAVES_CACHES` | Whether the queue's run saves the paid jobs' compiler caches, so the push of its commit rebuilds nothing ([protected pushes](#protected-pushes)) | `true`; it needs Blacksmith's cache shared across branches ([caches](#caches)) | every such push rebuilds on the paid runners to save them |
 | `CI_ON_DEMAND` | Requested CI: PR pushes skip automatic heavy jobs and `ci:full` label requests are refused | `true` | every PR push runs the heavy jobs |

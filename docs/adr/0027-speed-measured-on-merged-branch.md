@@ -8,7 +8,7 @@ Speed is compared by running saved games in both games ([ADR 0040](0040-speed-by
 
 Speed is measured on the merged branch at each stocktake, not on each pull request. A rise of more than 3% is fixed in a follow-up change, and the 3% figure is provisional.
 
-An agent made this decision in the 17th steering review (commit `d23471800d`, 2026-10-22), which records it as the user's. Asked about it that day, the user replied: "I don't understand. Should it?" The ceilings the measurement is checked against are in [ADR 0014](0014-speed-ceilings.md), and [docs/speed.md](../speed.md) holds the procedure.
+An agent made this decision in the 17th steering review (commit `d23471800d`, 2026-10-22), which records it as the user's. Asked about it that day, the user replied: "I don't understand. Should it?" [docs/speed.md](../speed.md) holds the speed ceilings and procedure.
 
 A per-PR speed check would cost agent-hours and machine time waiting for quiet measurements.
 

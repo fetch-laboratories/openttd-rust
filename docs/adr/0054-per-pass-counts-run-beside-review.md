@@ -6,7 +6,7 @@ may change: agents
 
 This replaces [ADR 0052](0052-speed-on-the-merged-branch-and-per-pass-counts.md), "Speed is judged on the merged branch, and a pass on a hot path compares instruction counts at its base and head". That record kept the per-pass count and had the implementer attribute a rise before review and count again after each fix or base update that touched the measured path.
 
-Speed against the ceilings ([ADR 0014](0014-speed-ceilings.md)) is still judged on the merged branch at each stocktake, and no pull request has a speed limit to stay under. A pass whose plan names a scenario for a body on a per-tick or per-tile path still counts instructions there at its base and head, and a rise is still attributed to functions in the PR body. What changes is when the pass waits for the count:
+Speed against the ceilings ([docs/speed.md](../speed.md)) is still judged on the merged branch at each stocktake, and no pull request has a speed limit to stay under. A pass whose plan names a scenario for a body on a per-tick or per-tile path still counts instructions there at its base and head, and a rise is still attributed to functions in the PR body. What changes is when the pass waits for the count:
 
 - The first count starts in the background when the PR is marked ready, and the reviewers start without waiting for it. A rise is attributed before merge. A rise worth removing is a finding for the fix round then running.
 - Only the final head is counted again, and only when a fix or base update since the last count touches the measured path. That count runs beside the final head's preflight, and the PR enters the queue once both pass.
