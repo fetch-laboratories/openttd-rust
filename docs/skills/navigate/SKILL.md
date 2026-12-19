@@ -1,6 +1,6 @@
 ---
 name: navigate
-description: Macro review of the OpenTTD-Rust migration: judges the goal, phases, rules, metrics and skills against the project's destination and resets the course. Run before /steer.
+description: "Macro review of the OpenTTD-Rust migration: judges the goal, phases, rules, metrics and skills against the project's destination and resets the course. Run before /steer."
 disable-model-invocation: true
 ---
 
