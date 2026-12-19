@@ -466,6 +466,19 @@ def _scan_prepared(
     return result
 
 
+def _prepare_sources(exports: set[str], sources: dict[str, str]) -> PreparedScan:
+    used = member_uses(sources)
+    defined = {
+        definition[1]
+        for source in sources.values()
+        for definition in member_definitions(source)
+    }
+    instantiated = {
+        member for source in sources.values() for member in INSTANTIATED.findall(source)
+    }
+    return PreparedScan(exports, sources, used, defined, instantiated)
+
+
 def _prepare(files: dict[str, str]) -> PreparedScan:
     exports: set[str] = set()
     sources: dict[str, str] = {}
@@ -479,16 +492,7 @@ def _prepare(files: dict[str, str]) -> PreparedScan:
             # extern "C" was masked with other strings; it isn't needed to find
             # names, but leaving its prefix would hide a one-line declaration.
             sources[path] = re.sub(r"\bextern\s+(?=\w)", "", source)
-    used = member_uses(sources)
-    defined = {
-        definition[1]
-        for source in sources.values()
-        for definition in member_definitions(source)
-    }
-    instantiated = {
-        member for source in sources.values() for member in INSTANTIATED.findall(source)
-    }
-    return PreparedScan(exports, sources, used, defined, instantiated)
+    return _prepare_sources(exports, sources)
 
 
 def scan(
@@ -633,18 +637,37 @@ def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
     if _SHARED_GATE is None:
         return
     _, kept, _ = _SHARED_GATE
-    fixtures = {
-        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
-        for row in kept
-        if row.fixture not in files and (ROOT / row.fixture).is_file()
-    }
     gate_files = {
         path: text
         for path, text in files.items()
         if Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".rs"}
     }
+    fixtures = {
+        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
+        for row in kept
+        if row.fixture not in gate_files and (ROOT / row.fixture).is_file()
+    }
+    # Prepare member sets from the exact files the narrow gate scans: no `.mm`
+    # files and including any kept fixture loaded under src/ outside src/tests/.
+    extra_src = any(
+        path.startswith("src/") and not path.startswith("src/tests/")
+        for path in fixtures
+    )
+    if extra_src:
+        gate_prepared = _prepare({**gate_files, **fixtures})
+    elif any(path.endswith(".mm") for path in prepared.sources):
+        non_mm = {
+            path: source
+            for path, source in prepared.sources.items()
+            if not path.endswith(".mm")
+        }
+        gate_prepared = _prepare_sources(prepared.exports, non_mm)
+    else:
+        gate_prepared = prepared
     hits = set(
-        _scan_prepared(prepared, {**files, **fixtures}, kept=kept, include_mm=False)
+        _scan_prepared(
+            gate_prepared, {**gate_files, **fixtures}, kept=kept, include_mm=False
+        )
     )
     _SHARED_GATE = (gate_files, kept, hits)
 
