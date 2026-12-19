@@ -103,7 +103,7 @@ jobs:
       compiler: ${{ matrix.flavour == 'clang' && 'clang' || 'gcc' }}
       cxxcompiler: ${{ matrix.flavour == 'clang' && 'clang++' || 'g++' }}
       libraries: ${{ matrix.flavour == 'dedicated' && 'grfcodec' || 'libsdl2-dev' }}
-      # SDL2 configures CMake's default Debug with assertions, as macOS Debug does, so a
+      # SDL2 configures CMake's default Debug with assertions, so a
       # _DEBUG-only assertion fails before the queue; without them Options.cmake adds
       # NDEBUG and compiles every assert out (#911).
       extra-cmake-parameters: ${{ matrix.flavour == 'dedicated' && '-DOPTION_DEDICATED=ON -DCMAKE_CXX_FLAGS_INIT="-DRANDOM_DEBUG" -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON' || matrix.flavour == 'sdl2' && '-DOPTION_USE_ASSERTS=ON' || '' }}
@@ -148,34 +148,6 @@ jobs:
         if-no-files-found: error
         retention-days: 7
         compression-level: 1
-
-  macos:
-    needs: [policy, platform-reference]
-    # Full validation and covered pushes skip macOS (#357).
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || github.event_name == 'workflow_dispatch') && inputs.profile != 'native' && inputs.profile != 'full' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - name: arm64 - Debug
-          arch: arm64
-          full_arch: arm64
-          extra-cmake-parameters: -DCMAKE_BUILD_TYPE=Debug -DOPTION_USE_ASSERTS=ON
-        - name: arm64 - Release
-          arch: arm64
-          full_arch: arm64
-          extra-cmake-parameters: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOPTION_USE_ASSERTS=OFF
-
-    name: Mac OS (${{ matrix.name }})
-
-    uses: ./.github/workflows/ci-macos.yml
-
-    with:
-      checkout-ref: ${{ inputs.checkout-ref }}
-      arch: ${{ matrix.arch }}
-      full_arch: ${{ matrix.full_arch }}
-      semantic-subset: ${{ needs.platform-reference.result == 'success' && matrix.name == 'arm64 - Release' }}
-      extra-cmake-parameters: ${{ matrix.extra-cmake-parameters }}
 
   # With CI_QUEUE_SAVES_CACHES the queue's Windows job saves its compiler cache under the
   # group commit, which is the commit the queue then pushes. A covered push that finds
@@ -295,23 +267,6 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: python3 -I tools/annotation_check.py
 
-  annotations_macos:
-    name: Check macos annotations
-    needs: macos
-    if: always() && needs.macos.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ github.workflow_sha }}
-        persist-credentials: false
-        sparse-checkout: tools/annotation_check.py
-        sparse-checkout-cone-mode: false
-    - name: Check annotations
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 -I tools/annotation_check.py
-
   annotations_windows:
     name: Check windows annotations
     needs: windows
@@ -335,11 +290,9 @@ jobs:
     - platform-reference
     - emscripten
     - linux
-    - macos
     - windows
     - annotations_emscripten
     - annotations_linux
-    - annotations_macos
     - annotations_windows
 
     if: always() && (inputs.checkout-ref != '' || ((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.linux.result != 'skipped'))
@@ -365,7 +318,7 @@ jobs:
 
   complete:
     if: always() && inputs.checkout-ref != ''
-    needs: [emscripten, linux, macos, windows, rust-32bit, check_annotations, annotations_emscripten, annotations_linux, annotations_macos, annotations_windows]
+    needs: [emscripten, linux, windows, rust-32bit, check_annotations, annotations_emscripten, annotations_linux, annotations_windows]
     runs-on: ubuntu-latest
     outputs:
       validated: ${{ steps.complete.outputs.validated }}
@@ -380,9 +333,7 @@ jobs:
         import os
         results = json.loads(os.environ['RESULTS'])
         required = ['linux', 'check_annotations']
-        if os.environ['PROFILE'] == 'platform':
-            required += ['emscripten', 'macos', 'windows']
-        elif os.environ['PROFILE'] == 'full':
+        if os.environ['PROFILE'] in ('platform', 'full'):
             required += ['emscripten', 'windows']
         elif os.environ['PROFILE'] != 'native':
             raise SystemExit('Unsupported platform profile')

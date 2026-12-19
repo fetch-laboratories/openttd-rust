@@ -33,8 +33,8 @@ WORDING = (*REASONS, "existing_alternatives", "source_contract")
 CONTRACT = dict.fromkeys(
     ("tool", "site", "operation", "source_contract", *REASONS), "text"
 )
-# Each kind's fields: "text" is a nonempty string, "ints" a list of integers,
-# "counts" a nonempty mapping to integers and "names" a mapping to strings.
+# Each kind's fields: "text" is a nonempty string, "ints" a list of integers
+# and "counts" a nonempty mapping to integers.
 FIELDS: dict[str, dict[str, str]] = {
     "carry": dict.fromkeys(("tool", "from", "to"), "text"),
     "lint": {**CONTRACT, "before": "ints", "after": "ints"},
@@ -44,7 +44,6 @@ FIELDS: dict[str, dict[str, str]] = {
         "added": "counts",
         **dict.fromkeys(("existing_alternatives", *REASONS), "text"),
     },
-    "refactor-proof": {"method": "text", "renames": "names"},
 }
 
 
@@ -62,10 +61,6 @@ SHAPES: dict[str, Callable[[Any], bool]] = {
     "ints": lambda value: isinstance(value, list) and all(map(is_int, value)),
     "counts": lambda value: (
         isinstance(value, dict) and bool(value) and all(map(is_int, value.values()))
-    ),
-    "names": lambda value: (
-        isinstance(value, dict)
-        and all(isinstance(item, str) for item in (*value, *value.values()))
     ),
 }
 
@@ -147,7 +142,7 @@ def records_between(base: str, revision: str | None = None) -> list[dict[str, An
 
     A file unchanged since the merge base is a merged PR's and inert. A new or
     changed file counts each record that file lacked at the merge base, so a
-    later branch may repeat a merged record, such as an archive-proof claim.
+    later branch may repeat a merged record, such as a carry.
     """
     found = []
     for relative, text in record_files(revision).items():

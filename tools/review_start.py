@@ -1,26 +1,23 @@
 """A PR's reviewer call, on the review row, within the review limits (#1091).
 
 `ci.py reviewer PR KIND` prints the `delegate_task` call that starts one
-reviewer: the review row's model, provider and effort from docs/team.md's role
-table, worktree isolation and the fixed message of docs/implementer-brief.md.
-Before printing it, the command counts the PR's reviews, from the reports on
-GitHub and the starts it printed in this checkout, and refuses a review beyond
-what docs/workflow.md's Review gives a PR: a second whole-PR review of one kind
-(ADR 0051), a re-check beyond the closure check that follows one with findings
-(ADR 0056), or a third scoped review that is not a base update's. The first two
-are fixed by their ADRs; the third prints the one line the implementer sends
-root, and root's approval, passed back with --root, lets that call through. A
-re-check waits for every first-stage report, and a closure check for its
-re-check's.
+reviewer: the review row's default model, provider and effort from docs/team.md's
+role table (Roles and models), worktree isolation and the fixed message of
+docs/implementer-brief.md. Before printing it, the command counts the PR's
+reviews, from the reports on GitHub and the starts it printed in this checkout,
+and refuses a review beyond what docs/workflow.md's Review gives a PR: a second
+whole-PR review of one kind, a re-check beyond the closure check that follows
+one with findings, or a third scoped review that is not a base update's. The
+first two are hard stage limits; the third prints the one line the implementer
+sends root, and root's approval, passed back with --root, lets that call
+through. A re-check waits for every first-stage report, and a closure check for
+its re-check's.
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
 with no report, which counts as no review (docs/workflow.md, Review).
 
-A report from another model or effort is void (ADR 0011). `ci.py report`
-refuses one, by its attribution line and, under Claude Code, by the model the
-reviewer's own process runs (`report_refusal`). A void report, or one with no
-disposition, counts for nothing here.
+A report with no disposition counts for nothing here.
 
 The limits sit here because the implementer is the one agent that sees its
 reviews pile up, and the host sends root nothing while a child waits on a job
@@ -56,7 +53,7 @@ SCOPED = {"base": "behaviour", "simulation": "behaviour", "records": "porting"}
 SCOPED_LIMIT = 2
 FIRST_STAGE = ("behaviour", "porting")
 GAME_CODE = ("src/", "rust/")
-# A first-stage name, numbered when a void review took the plain one.
+# A first-stage name, including legacy numbered names.
 FIRST = re.compile(r"(behaviour|porting)(?:-\d+)?")
 PROVIDERS = {"gpt-": ("codex", "reasoningEffort"), "claude-": ("claudeAgent", "effort")}
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
@@ -86,14 +83,6 @@ def review_row(team: Path = TEAM) -> dict[str, tuple[str, str]]:
     return found
 
 
-def review_models() -> set[str]:
-    return {model for model, _ in review_row().values()}
-
-
-def review_pairs() -> set[tuple[str, str]]:
-    return set(review_row().values())
-
-
 def own_row(environ: dict[str, str] | os._Environ[str] = os.environ) -> tuple[str, str]:
     """The review row for this agent's host: an implementer runs on its root's."""
     row = review_row()
@@ -102,34 +91,6 @@ def own_row(environ: dict[str, str] | os._Environ[str] = os.environ) -> tuple[st
         if host in name:
             return value
     return next(iter(row.values()))
-
-
-def running_model(
-    environ: dict[str, str] | os._Environ[str] = os.environ, proc: Path = Path("/proc")
-) -> str | None:
-    """The model this process's agent runs, where the host shows it: Claude Code
-    starts its agent with `--model`. None where it cannot be read; a Codex
-    reviewer's model is only what its report signs."""
-    if not environ.get("CLAUDECODE"):
-        return None
-    pid = environ.get("CLAUDE_PID")
-    try:
-        argv = (proc / str(pid) / "cmdline").read_bytes().decode().split("\0")
-    except (OSError, UnicodeDecodeError, TypeError):
-        return "a Claude Code model"
-    for index, arg in enumerate(argv):
-        if arg.startswith("--model="):
-            return arg.split("=", 1)[1]
-        if arg == "--model" and index + 1 < len(argv):
-            return argv[index + 1]
-    return "a Claude Code model"
-
-
-def signed(body: str) -> list[tuple[str, str]]:
-    """The model and effort of each attribution line outside fences and
-    quotations."""
-    lines = review_report.ATTRIBUTION_LINE.finditer(review_report.own_text(body))
-    return [(line[3], line[4]) for line in lines]
 
 
 DECIDED = re.compile(
@@ -152,41 +113,6 @@ def decided(body: str) -> bool:
     return stated(body) != review_report.UNKNOWN
 
 
-def off_row(body: str) -> list[tuple[str, str]]:
-    """The signed model and effort pairs that are not the review row's."""
-    pairs = review_pairs()
-    return [pair for pair in signed(body) if pair not in pairs]
-
-
-def report_refusal(
-    body: str,
-    environ: dict[str, str] | os._Environ[str] = os.environ,
-    proc: Path = Path("/proc"),
-) -> str | None:
-    """Why a report from this reviewer is void for its model or effort, or None."""
-    allowed = review_models()
-    row = " or ".join(
-        f"{model} at {effort}" for model, effort in sorted(review_pairs())
-    )
-    running = running_model(environ, proc)
-    if running is not None and running not in allowed:
-        return (
-            f"you run on {running}, and a review runs on the review row's {row} "
-            "(docs/team.md, ADR 0011), so this report would be void. Tell the "
-            "agent that started you it named the wrong model in its delegate_task "
-            "call, and that `python3 tools/ci.py reviewer` prints the right one"
-        )
-    if wrong := off_row(body):
-        model, effort = wrong[0]
-        return (
-            f"the report is signed Model: {model} at Reasoning effort: {effort}, "
-            f"and a review runs on the review row's {row} (docs/team.md, ADR "
-            "0011). If that is what you run on, tell the agent that started you to "
-            "start a reviewer on the review row instead"
-        )
-    return None
-
-
 @dataclass(frozen=True)
 class Review:
     name: str  # the agent path's last part, such as review-1066-records-porting-2
@@ -194,7 +120,6 @@ class Review:
     at: str
     url: str | None = None
     disposition: str = review_report.UNKNOWN
-    void: bool = False  # signed by a model off the review row (ADR 0011)
 
 
 def stage(pr: int, agent: str) -> str:
@@ -214,22 +139,22 @@ def stage(pr: int, agent: str) -> str:
 @dataclass(frozen=True)
 class Refusal:
     reason: str
-    fixed: bool  # an ADR's limit, which root's answer does not lift
+    fixed: bool  # a hard stage limit, which root's answer does not lift
 
 
 def closure_refusal(earlier: list[Review]) -> Refusal | None:
     """Why a PR that has had a re-check gets no further one, or None. A re-check
     that reported findings to remediate gets one closure check of the commits
     that answer it; that check, or an accepted re-check, is the last review
-    (ADR 0056)."""
+    (docs/workflow.md, Review)."""
     rechecks = [review for review in earlier if review.stage == "recheck"]
     if not rechecks:
         return None
     last = rechecks[-1]
     if len(rechecks) >= 2:
         reason = (
-            "a third re-check: the closure check is the PR's last review (ADR "
-            "0056). Fix what it reported or record it as residue, and queue"
+            "a third re-check: the closure check is the PR's last review. "
+            "Fix what it reported or record it as residue, and queue"
         )
     elif not last.url:
         reason = (
@@ -238,8 +163,7 @@ def closure_refusal(earlier: list[Review]) -> Refusal | None:
         )
     elif last.disposition != "findings to remediate":
         reason = (
-            "a second re-check after an accepted one: it is the PR's last review "
-            "(ADR 0056). Queue"
+            "a second re-check after an accepted one: it is the PR's last review. Queue"
         )
     else:
         return None
@@ -265,15 +189,14 @@ def recheck_open(kind: str, earlier: list[Review]) -> Refusal | None:
 def refusal(
     pr: int, kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
 ) -> Refusal | None:
-    """Why one more review of this kind is beyond the PR's limits, or None. A
-    void review counts for nothing. `required` is the first stage the PR's
-    shape needs: behaviour alone for a PR with no game code (ADR 0051)."""
-    earlier = [review for review in earlier if not review.void]
+    """Why one more review of this kind is beyond the PR's limits, or None.
+    `required` is the first stage the PR's shape needs: behaviour alone for a PR
+    with no game code (docs/workflow.md, Review)."""
     stages = [review.stage for review in earlier]
     if kind in ("behaviour", "porting") and kind in stages:
         return Refusal(
             f"a second whole-PR {kind} review: a PR is reviewed whole, once, by "
-            "one reviewer of each kind (ADR 0051)",
+            "one reviewer of each kind (docs/workflow.md, Review)",
             True,
         )
     if kind == "recheck" and (found := closure_refusal(earlier)):
@@ -282,7 +205,7 @@ def refusal(
     if kind == "recheck" and (missing := [s for s in required if s not in reported]):
         return Refusal(
             "a re-check before every first-stage report: it needs a "
-            f"{' and a '.join(missing)} report on the review row",
+            f"{' and a '.join(missing)} report",
             True,
         )
     if found := recheck_open(kind, earlier):
@@ -315,8 +238,7 @@ def past_limits(
     return [
         review.name
         for index, review in enumerate(earlier)
-        if not review.void
-        and refusal(pr, kind_of(pr, review), earlier[:index], required)
+        if refusal(pr, kind_of(pr, review), earlier[:index], required)
     ]
 
 
@@ -426,7 +348,6 @@ class Posted:
 
     at: str  # when it was posted, so that an edit does not reorder it
     disposition: str  # the disposition it states (`stated`)
-    void: bool = False  # signed off the review row
     review: bool = True  # one attribution and a disposition: a review at all
 
 
@@ -438,7 +359,7 @@ def reviews(
 ) -> list[Review]:
     """The PR's reviews: each report, and each start printed here that has none.
     A report `posted` says is no review, or that has no agent, counts for
-    nothing; one it says is void was signed off the review row."""
+    nothing."""
     posted = posted or {}
     seen: dict[str, Review] = {}
 
@@ -459,7 +380,6 @@ def reviews(
                 at(report),
                 report.url,
                 known.disposition,
-                known.void,
             ),
         )
     for start in starts:
@@ -595,7 +515,6 @@ def posting(item: status_comment.Comment | review_report.Review) -> Posted:
     return Posted(
         item.get("created_at") or item.get("submitted_at") or "",
         stated(body),
-        bool(off_row(body)),
         decided(body) and len(review_report.attributions(body)) == 1,
     )
 
@@ -621,9 +540,8 @@ def show(pr: int, facts: Facts) -> None:
         f"stage is {' and '.join(facts.required)}"
     )
     for review in earlier:
-        void = " VOID, off the review row" if review.void else ""
         where = review.url or "(started here, no report yet)"
-        print(f"  {review.at} {review.stage}: {review.name}{void} {where}")
+        print(f"  {review.at} {review.stage}: {review.name} {where}")
     past = past_limits(pr, earlier, facts.required)
     print(f"Past the limits: {len(past)}" + (f" ({', '.join(past)})" if past else ""))
     for kind in KINDS:
@@ -676,23 +594,22 @@ REPORT_URL = re.compile(r"https://\S+?#(?:issuecomment|pullrequestreview)-\d+")
 
 def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
     """Why a re-check start cannot be printed again, or None. Each report its
-    message names must still be a review on the review row; a re-check's, which
-    makes the start a closure check, must still report findings to remediate
-    (ADR 0056)."""
-    current = {r.url: r for r in earlier if r.url and not r.void}
+    message names must still be a review; a re-check's, which makes the start a
+    closure check, must still report findings to remediate (docs/workflow.md,
+    Review)."""
+    current = {r.url: r for r in earlier if r.url}
     for url in REPORT_URL.findall(entry["call"]["task"]):
         source = current.get(url)
         if source is None:
             return Refusal(
                 f"a re-check whose source report {url} no longer records a "
-                "disposition on the review row: start one anew, or --release "
-                f"{entry['name']}",
+                f"disposition: start one anew, or --release {entry['name']}",
                 True,
             )
         if source.stage == "recheck" and source.disposition != "findings to remediate":
             return Refusal(
                 "a second re-check after an accepted one: it is the PR's last "
-                "review (ADR 0056). Queue (docs/workflow.md, Review)",
+                "review. Queue (docs/workflow.md, Review)",
                 True,
             )
         if source.stage not in ("recheck", *FIRST_STAGE):
@@ -731,7 +648,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         head, earlier = facts.head, facts.earlier
         if args.again:
             # A start printed again is held by an open re-check as a new one is.
-            found = recheck_open(kind, [r for r in earlier if not r.void])
+            found = recheck_open(kind, earlier)
             if found:
                 print(
                     f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr
@@ -740,7 +657,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             again(pr, kind, earlier, None if args.again is True else args.again)
             return
         name = name_for(pr, kind, earlier)
-        reported = [(r.stage, r.url) for r in earlier if r.url and not r.void]
+        reported = [(r.stage, r.url) for r in earlier if r.url]
         # A closure check reads the re-check's findings; a re-check the first stage's.
         findings = [url for stage, url in reported if stage == "recheck"][-1:] or [
             url for stage, url in reported if stage in FIRST_STAGE

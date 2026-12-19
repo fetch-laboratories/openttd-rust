@@ -136,7 +136,7 @@ jobs:
           // Only Quick reads these checker scripts and debt records, and no build reads
           // inert Markdown. A full request whose merge changes nothing else runs Quick
           // alone. The base's post-merge run still builds the tree.
-          const checkerPaths = new RegExp('^(tools/(lint-ratchet|lint-policy|growth-ratchet|refactor-proof|' +
+          const checkerPaths = new RegExp('^(tools/(lint-ratchet|lint-policy|growth-ratchet|' +
             'baseline_ratchet|cleanup_contract|test-cleanup-checks)\\.py|' +
             'migration/(clippy-debt|ruff-debt)\\.json|migration/lints/clippy\\.toml)$');
           // Docs-only files, which no build, test or check reads: AGENTS.md, GitHub's PR and issue

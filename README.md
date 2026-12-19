@@ -8,7 +8,7 @@ not an official OpenTTD release.
 
 The fork requires Rust and runs an increasing set of components in Rust
 behind their original C++ interfaces. Native Rust linkage currently supports
-Linux, macOS arm64, and the scoped Windows MSVC configurations documented in
+Linux, Emscripten, and the scoped Windows MSVC configurations documented in
 the [migration guide](docs/rust-migration.md). The [roadmap](docs/roadmap.md)
 lists current priorities.
 
