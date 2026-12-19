@@ -7,7 +7,8 @@ of them run at once: Quick's Rust checks first, then the longest of the last
 run. Quick's step of every tools/test-*.py runs as one step a file (#1170).
 A failure of the Rust checks stops the run and lists the steps it stopped;
 any other failure lets every step run, and the result lists each failed step.
---keep-going runs every step after the Rust checks fail too.
+--keep-going runs every step after the Rust checks fail too (diagnostic only;
+it bypasses the early stop and spends a full run on every Rust failure).
 
 --fast runs, in seconds, the pre-push hook's fast tier (the pinned commit
 checker, cargo fmt --check and Quick's Ruff lines) and Quick's ty line, and
@@ -29,7 +30,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict, cast
@@ -79,6 +80,10 @@ TAIL_LINES = 40
 # Quick's Rust checks: about a minute, started first, and their failure stops
 # the run unless --keep-going, so it does not wait out the slower steps (#1103).
 RUST_CHECKS = "Rust formatting, check, warnings and tests"
+# Reads CARGO_TARGET_DIR with two `cargo clippy` passes; runs after RUST_CHECKS
+# finishes so the two never contend on Cargo's target lock and Cargo replays
+# the warm check (#1170).
+FORCE_WARN = "Force-warn Rust lint debt ratchet"
 # Steps at once by default: half the host's threads, at most four. The probe
 # compile, the longest step, sizes its own compiler pool to the free threads.
 JOBS = min(4, max(1, (os.cpu_count() or 2) // 2))
@@ -468,19 +473,11 @@ class Run(TypedDict):
     # Whole seconds waited for a build slot before the run; 0 on lines older
     # than the slots (#1178).
     waited: int
+    # Whether --keep-going bypassed the Rust-check early stop; False on older lines (#1170).
+    keep_going: bool
 
 
-def record_run(
-    head: str, jobs: int, seconds: float, failed: list[str], waited: int = 0
-) -> None:
-    entry = Run(
-        at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        head=head,
-        jobs=jobs,
-        seconds=round(seconds),
-        failed=failed,
-        waited=waited,
-    )
+def append_run(entry: Run) -> None:
     path = migration.COMMON_LOCAL / RUNS
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -494,6 +491,26 @@ def record_run(
         print(f"run not logged: {error}", flush=True)
 
 
+def record_run(
+    head: str,
+    jobs: int,
+    seconds: float,
+    failed: list[str],
+    waited: int = 0,
+) -> None:
+    append_run(
+        Run(
+            at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            head=head,
+            jobs=jobs,
+            seconds=round(seconds),
+            failed=failed,
+            waited=waited,
+            keep_going=False,
+        )
+    )
+
+
 def utc(text: str) -> datetime.datetime:
     """An ISO date or time, read as UTC when it names no zone."""
     when = datetime.datetime.fromisoformat(text)
@@ -503,10 +520,14 @@ def utc(text: str) -> datetime.datetime:
 
 
 def intact(entry: object) -> bool:
-    """Whether a decoded line has every field of a Run, each of its type; a line
-    from before the slots has no `waited`."""
+    """Whether a decoded line has every field of a Run, each of its type; lines
+    from before the slots or keep_going logging may omit those fields."""
     fields = set(Run.__annotations__)
-    if not isinstance(entry, dict) or set(entry) not in (fields, fields - {"waited"}):
+    optional = {"waited", "keep_going"}
+    if not isinstance(entry, dict):
+        return False
+    keys = set(entry)
+    if not (fields - optional <= keys <= fields):
         return False
     try:
         utc(entry["at"])
@@ -514,9 +535,8 @@ def intact(entry: object) -> bool:
         return False
     return (
         isinstance(entry["head"], str)
-        and all(
-            isinstance(entry.get(key, 0), int) for key in ("jobs", "seconds", "waited")
-        )
+        and all(type(entry.get(key, 0)) is int for key in ("jobs", "seconds", "waited"))
+        and isinstance(entry.get("keep_going", False), bool)
         and isinstance(entry["failed"], list)
         and all(isinstance(name, str) for name in entry["failed"])
     )
@@ -535,7 +555,12 @@ def read_runs(path: Path) -> tuple[list[Run], int]:
         except ValueError:  # UnicodeDecodeError and JSONDecodeError
             entry = None
         if intact(entry):
-            runs.append(cast(Run, {"waited": 0, **cast(dict[str, Any], entry)}))
+            runs.append(
+                cast(
+                    Run,
+                    {"waited": 0, "keep_going": False, **cast(dict[str, Any], entry)},
+                )
+            )
         else:
             unreadable += 1
     return runs, unreadable
@@ -563,10 +588,11 @@ def report_runs(since: str) -> int:
     failed = sum(bool(entry["failed"]) for entry in runs)
     heads = len({entry["head"] for entry in runs})
     waited = sum(entry["waited"] for entry in runs)
+    keep_going = sum(entry["keep_going"] for entry in runs)
     print(
-        f"{len(runs)} full runs since {since} on {heads} heads, {failed} failed; "
-        f"median {statistics.median(seconds):.0f}s, longest {seconds[-1]}s, "
-        f"{sum(seconds) / 60:.0f} minutes in all, "
+        f"{len(runs)} full runs since {since} on {heads} heads, {failed} failed "
+        f"({keep_going} with --keep-going); median {statistics.median(seconds):.0f}s, "
+        f"longest {seconds[-1]}s, {sum(seconds) / 60:.0f} minutes in all, "
         f"{waited / 60:.0f} minutes waited for a build slot"
     )
     return 0
@@ -593,6 +619,114 @@ def halt(pool: ThreadPoolExecutor) -> None:
     end_orphans()
 
 
+def _chain_indices(steps: list[Step], order: list[int]) -> tuple[int, int] | None:
+    rust_index = next((i for i in order if steps[i].name == RUST_CHECKS), None)
+    force_warn_index = next((i for i in order if steps[i].name == FORCE_WARN), None)
+    if rust_index is None or force_warn_index is None:
+        return None
+    return rust_index, force_warn_index
+
+
+def _wait_rust_gate(
+    pool: ThreadPoolExecutor,
+    future: Future[Outcome],
+    chain_done: tuple[threading.Event, list[Outcome]] | None,
+) -> None:
+    if chain_done is not None:
+        done, outcomes = chain_done
+        done.wait()
+        rust = outcomes[0] if outcomes else None
+    else:
+        rust = future.result()
+    if rust and not rust.passed:
+        halt(pool)
+
+
+def _run_pool(
+    indexed: list[tuple[int, Step]],
+    env: dict[str, str],
+    logs: Path,
+    jobs: int,
+    keep_going: bool,
+) -> dict[int, Outcome | None]:
+    steps = [step for _, step in indexed]
+    numbers = [number for number, _ in indexed]
+    last = last_timings()
+    order = sorted(
+        range(len(steps)),
+        key=lambda i: (steps[i].name != RUST_CHECKS, -last.get(steps[i].name, INF)),
+    )
+    gate = bool(steps) and steps[order[0]].name == RUST_CHECKS and not keep_going
+    chain = _chain_indices(steps, order)
+    extra: dict[int, Outcome] = {}
+    rust_done = threading.Event()
+    rust_outcome: list[Outcome] = []
+
+    def job(index: int) -> Outcome:
+        log = logs / f"{numbers[index] + 1:02}.log"
+        return timed(steps[index], env, log, gate and index == order[0])
+
+    def rust_then_force_warn(r_index: int, f_index: int) -> Outcome:
+        try:
+            outcome = job(r_index)
+            rust_outcome.append(outcome)
+        finally:
+            rust_done.set()
+        if not (gate and not outcome.passed):
+            extra[f_index] = job(f_index)
+        return outcome
+
+    def submit(pool: ThreadPoolExecutor) -> dict[int, Future[Outcome]]:
+        futures: dict[int, Future[Outcome]] = {}
+        for index in order:
+            if chain and index == chain[1]:
+                continue
+            if chain and index == chain[0]:
+                futures[index] = pool.submit(rust_then_force_warn, *chain)
+            else:
+                futures[index] = pool.submit(job, index)
+        return futures
+
+    STOPPING.clear()
+    adopt_orphans()
+    pool = ThreadPoolExecutor(max(1, jobs))
+    try:
+        futures = submit(pool)
+        if gate:
+            _wait_rust_gate(
+                pool, futures[order[0]], (rust_done, rust_outcome) if chain else None
+            )
+        outcomes = {
+            index: None if future.cancelled() else future.result()
+            for index, future in futures.items()
+        }
+        outcomes.update(extra)
+    except BaseException:
+        halt(pool)
+        raise
+    finally:
+        STOPPING.clear()
+    pool.shutdown()
+    return outcomes
+
+
+def _run_indexed(
+    indexed: list[tuple[int, Step]],
+    env: dict[str, str],
+    logs: Path,
+    jobs: int,
+    keep_going: bool,
+) -> Verdicts:
+    outcomes = _run_pool(indexed, env, logs, jobs, keep_going)
+    ended = {i: o for i, o in outcomes.items() if o is not None and not o.stopped}
+    # A stopped step's time is not its length, so its last full time stays.
+    save_timings({indexed[i][1].name: o.seconds for i, o in ended.items()})
+    return Verdicts(
+        [indexed[i][1].name for i in sorted(ended) if not ended[i].passed],
+        [step.name for i, (_, step) in enumerate(indexed) if i not in ended],
+    )
+
+
 def run_steps(
     steps: list[Step],
     env: dict[str, str],
@@ -603,49 +737,16 @@ def run_steps(
     """Run every step, jobs at a time, the Rust checks and then the longest
     first; the failed and stopped names in step order.
 
-    A verdict belongs to the step's position, not its name, which need not be
-    unique. Each step keeps its workflow number for its log. A step with no
-    recorded time starts first, since it may be the longest. On an interrupt,
-    queued steps are cancelled and running ones terminated. So they are when
-    the Rust checks fail, unless keep_going: the run is marked as stopping
-    before their result prints, and no step starts after that.
+    FORCE_WARN always runs strictly after RUST_CHECKS when both are present,
+    never in parallel on Cargo's target directory (#1170). A verdict belongs to
+    the step's position, not its name, which need not be unique. Each step
+    keeps its workflow number for its log. A step with no recorded time starts
+    first, since it may be the longest. On an interrupt, queued steps are
+    cancelled and running ones terminated. So they are when the Rust checks
+    fail, unless keep_going: the run is marked as stopping before their result
+    prints, and no step starts after that.
     """
-    last = last_timings()
-    order = sorted(
-        range(len(steps)),
-        key=lambda i: (steps[i].name != RUST_CHECKS, -last.get(steps[i].name, INF)),
-    )
-    gate = bool(steps) and steps[order[0]].name == RUST_CHECKS and not keep_going
-
-    def job(index: int) -> Outcome:
-        log = logs / f"{index + 1:02}.log"
-        return timed(steps[index], env, log, gate and index == order[0])
-
-    STOPPING.clear()
-    adopt_orphans()
-    pool = ThreadPoolExecutor(max(1, jobs))
-    try:
-        futures = {index: pool.submit(job, index) for index in order}
-        rust = futures[order[0]].result() if gate else None
-        if rust and not rust.passed:
-            halt(pool)
-        outcomes = {
-            index: None if future.cancelled() else future.result()
-            for index, future in futures.items()
-        }
-    except BaseException:
-        halt(pool)
-        raise
-    finally:
-        STOPPING.clear()
-    pool.shutdown()
-    ended = {i: o for i, o in outcomes.items() if o is not None and not o.stopped}
-    # A stopped step's time is not its length, so its last full time stays.
-    save_timings({steps[i].name: o.seconds for i, o in ended.items()})
-    return Verdicts(
-        [steps[i].name for i in sorted(ended) if not ended[i].passed],
-        [step.name for i, step in enumerate(steps) if i not in ended],
-    )
+    return _run_indexed(list(enumerate(steps)), env, logs, jobs, keep_going)
 
 
 def selected(names: list[str], patterns: list[str] | None) -> list[str]:
@@ -687,7 +788,10 @@ def arguments() -> argparse.Namespace:
     parser.add_argument(
         "--keep-going",
         action="store_true",
-        help=f"run every step after {RUST_CHECKS!r} fails, instead of stopping",
+        help=(
+            f"diagnostic only: run every step after {RUST_CHECKS!r} fails "
+            "instead of stopping early (spends a full run on every Rust failure)"
+        ),
     )
     parser.add_argument(
         "--stale-build",
@@ -752,7 +856,7 @@ def summary(
     if stopped:
         print(
             f"stopped {len(stopped)} steps when {RUST_CHECKS!r} failed: fix it, "
-            "then run preflight again; --keep-going runs every step after it fails"
+            "then run preflight again"
         )
         for name in stopped:
             print(f"stopped: {name}")
@@ -846,6 +950,62 @@ def stale(base: str) -> str:
     return ""
 
 
+def _run_batch(
+    options: argparse.Namespace,
+    indexed: list[tuple[int, Step]],
+    env: dict[str, str],
+    logs: Path,
+) -> Verdicts:
+    contiguous = [i for i, _ in indexed] == list(range(len(indexed)))
+    if options.jobs == 1:
+        if contiguous:
+            return serial([s for _, s in indexed], env, logs, options.keep_going)
+        return _serial_indexed(indexed, env, logs, options.keep_going)
+    if contiguous:
+        return run_steps(
+            [s for _, s in indexed], env, logs, options.jobs, options.keep_going
+        )
+    return _run_indexed(indexed, env, logs, options.jobs, options.keep_going)
+
+
+def _step_env(base: str | None) -> dict[str, str]:
+    env = environment()
+    if base is not None:
+        env["OPENTTD_PREFLIGHT_BASE"] = base
+    return env
+
+
+def _execute_early_rust(
+    options: argparse.Namespace,
+    chosen: list[Step],
+    logs: Path,
+    base: str | None,
+) -> tuple[Verdicts, float, int]:
+    """Run RUST_CHECKS under one dedicated early-rust slot while both build
+    slots are busy, so a Rust failure does not wait behind two full builds
+    (#1170). Bounded to 2 threads while overlapping the two build slots."""
+    rust_idx = next(i for i, step in enumerate(chosen) if step.name == RUST_CHECKS)
+    early_dir = migration.COMMON_LOCAL / migration.BUILD_SLOTS / "early-rust"
+    with validation_execution.build_slot(
+        early_dir, label=f"preflight rust checks in {migration.ROOT}", slots=1
+    ) as held:
+        early_waited = held.waited if held else 0
+        started = time.monotonic()
+        env = _step_env(base) | {"CARGO_BUILD_JOBS": "2", "RUST_TEST_THREADS": "2"}
+        rust_verdict = _run_batch(options, [(rust_idx, chosen[rust_idx])], env, logs)
+    elapsed = time.monotonic() - started
+    if rust_verdict.failed:
+        stopped = [step.name for i, step in enumerate(chosen) if i != rust_idx]
+        return Verdicts(rust_verdict.failed, stopped), elapsed, early_waited
+    remaining_indexed = [(i, step) for i, step in enumerate(chosen) if i != rust_idx]
+    remaining = [step for _, step in remaining_indexed]
+    with slot(options, remaining) as build_waited:
+        rest_started = time.monotonic()
+        rest_verdict = _run_batch(options, remaining_indexed, _step_env(base), logs)
+        elapsed += time.monotonic() - rest_started
+    return rest_verdict, elapsed, early_waited + build_waited
+
+
 def execute(
     options: argparse.Namespace,
     chosen: list[Step],
@@ -855,35 +1015,75 @@ def execute(
 ) -> Verdicts:
     """Run the chosen steps, in workflow order with --jobs 1, under a build
     slot if the run needs one; log a full run with the seconds it waited for
-    the slot, which its own seconds leave out."""
-    with slot(options, chosen) as waited:
-        # Built inside the slot, so each step's environment names it.
-        env = environment()
-        if base is not None:
-            env["OPENTTD_PREFLIGHT_BASE"] = base
-        started = time.monotonic()
-        if options.jobs == 1:
-            verdicts = serial(chosen, env, logs, options.keep_going)
-        else:
-            verdicts = run_steps(chosen, env, logs, options.jobs, options.keep_going)
+    a slot (which its own seconds leave out) and whether --keep-going was set.
+
+    When both build slots are busy on a normal full run containing RUST_CHECKS,
+    run RUST_CHECKS first under one dedicated early-rust slot so Rust failures
+    do not wait out two full builds (#1170)."""
+    indexed = list(enumerate(chosen))
+    can_early = (
+        not options.step
+        and not options.keep_going
+        and needs_slot(options, chosen)
+        and not os.environ.get(validation_execution.SLOT_VARIABLE)
+        and any(step.name == RUST_CHECKS for step in chosen)
+    )
+    if can_early:
+        with validation_execution.try_build_slot(
+            migration.COMMON_LOCAL / migration.BUILD_SLOTS,
+            label=f"preflight in {migration.ROOT}",
+        ) as immediate:
+            if immediate is not None:
+                started = time.monotonic()
+                verdicts = _run_batch(options, indexed, _step_env(base), logs)
+                elapsed = time.monotonic() - started
+                waited = immediate.waited
+            else:
+                verdicts = None
+                elapsed = 0.0
+                waited = 0
+        if verdicts is None:
+            verdicts, elapsed, waited = _execute_early_rust(options, chosen, logs, base)
+    else:
+        with slot(options, chosen) as waited:
+            # Built inside the slot, so each step's environment names it.
+            started = time.monotonic()
+            verdicts = _run_batch(options, indexed, _step_env(base), logs)
+            elapsed = time.monotonic() - started
     if not options.step:
-        record_run(
-            head, options.jobs, time.monotonic() - started, verdicts.failed, waited
+        append_run(
+            Run(
+                at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                head=head,
+                jobs=options.jobs,
+                seconds=round(elapsed),
+                failed=verdicts.failed,
+                waited=waited,
+                keep_going=options.keep_going,
+            )
         )
     return verdicts
+
+
+def _serial_indexed(
+    indexed: list[tuple[int, Step]], env: dict[str, str], logs: Path, keep_going: bool
+) -> Verdicts:
+    failed: list[str] = []
+    for position, (number, step) in enumerate(indexed):
+        if not run(step, env, logs / f"{number + 1:02}.log"):
+            failed.append(step.name)
+            if step.name == RUST_CHECKS and not keep_going:
+                return Verdicts(
+                    failed, [later.name for _, later in indexed[position + 1 :]]
+                )
+    return Verdicts(failed, [])
 
 
 def serial(
     chosen: list[Step], env: dict[str, str], logs: Path, keep_going: bool
 ) -> Verdicts:
     """Each step in workflow order; a failure of the Rust checks stops the rest."""
-    failed: list[str] = []
-    for number, step in enumerate(chosen, 1):
-        if not run(step, env, logs / f"{number:02}.log"):
-            failed.append(step.name)
-            if step.name == RUST_CHECKS and not keep_going:
-                return Verdicts(failed, [later.name for later in chosen[number:]])
-    return Verdicts(failed, [])
+    return _serial_indexed(list(enumerate(chosen)), env, logs, keep_going)
 
 
 def interrupt(number: int, _frame: object) -> None:

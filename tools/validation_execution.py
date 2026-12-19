@@ -265,6 +265,70 @@ def file_lock(
             release(handle)
 
 
+def _acquire_first(
+    paths: list[Path], handles: list[BinaryIO], acquire: Callable[[BinaryIO], None]
+) -> tuple[Path, BinaryIO] | None:
+    for path, handle in zip(paths, handles, strict=True):
+        try:
+            acquire(handle)
+            return path, handle
+        except OSError as error:
+            contended(error)
+    return None
+
+
+@contextmanager
+def _hold_slot(
+    path: Path,
+    handle: BinaryIO,
+    label: str,
+    waited: int | None,
+    release: Callable[[BinaryIO], None],
+) -> Generator[Slot, None, None]:
+    seconds = waited or 0
+    previous = os.environ.get(SLOT_VARIABLE)
+    global HELD_SLOTS
+    try:
+        # Records left by a holder killed with its slot are stale now.
+        for stale in path.with_name(path.name + ".holders").glob("*.json"):
+            stale.unlink(missing_ok=True)
+        with holding(path, label, shared=False):
+            if waited is not None:
+                print(f"{label}: got {path.name} after {seconds}s", flush=True)
+            os.environ[SLOT_VARIABLE] = str(path)
+            HELD_SLOTS = (handle.fileno(),) if os.name == "posix" else ()
+            yield Slot(seconds, handle.fileno())
+    finally:
+        HELD_SLOTS = ()
+        if previous is None:
+            os.environ.pop(SLOT_VARIABLE, None)
+        else:
+            os.environ[SLOT_VARIABLE] = previous
+        release(handle)
+
+
+@contextmanager
+def try_build_slot(
+    directory: PathArgument, *, label: str, slots: int = BUILD_SLOTS
+) -> Generator[Slot | None, None, None]:
+    """Acquire a free build slot without waiting, or yield None if all are held.
+
+    Callers check SLOT_VARIABLE first so None unambiguously means every slot
+    is contended.
+    """
+    directory = Path(directory)
+    paths = [directory / f"build-slot-{number}.lock" for number in range(1, slots + 1)]
+    acquire, release = lock_operations(shared=False)
+    with ExitStack() as files:
+        handles = [files.enter_context(open_lock(path)) for path in paths]
+        held = _acquire_first(paths, handles, acquire)
+        if held is None:
+            yield None
+            return
+        with _hold_slot(held[0], held[1], label, None, release) as slot:
+            yield slot
+
+
 @contextmanager
 def build_slot(
     directory: PathArgument,
@@ -295,13 +359,7 @@ def build_slot(
         waited = False
         held = None
         while held is None:
-            for path, handle in zip(paths, handles, strict=True):
-                try:
-                    acquire(handle)
-                    held = path, handle
-                    break
-                except OSError as error:
-                    contended(error)
+            held = _acquire_first(paths, handles, acquire)
             if held is not None:
                 break
             waited = True
@@ -322,26 +380,9 @@ def build_slot(
             time.sleep(min(0.1, heartbeat))
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
-        seconds = round(time.monotonic() - started) if waited else 0
-        previous = os.environ.get(SLOT_VARIABLE)
-        global HELD_SLOTS
-        try:
-            # Records left by a holder killed with its slot are stale now.
-            for stale in path.with_name(path.name + ".holders").glob("*.json"):
-                stale.unlink(missing_ok=True)
-            with holding(path, label, shared=False):
-                if waited:
-                    print(f"{label}: got {path.name} after {seconds}s", flush=True)
-                os.environ[SLOT_VARIABLE] = str(path)
-                HELD_SLOTS = (handle.fileno(),) if os.name == "posix" else ()
-                yield Slot(seconds, handle.fileno())
-        finally:
-            HELD_SLOTS = ()
-            if previous is None:
-                os.environ.pop(SLOT_VARIABLE, None)
-            else:
-                os.environ[SLOT_VARIABLE] = previous
-            release(handle)
+        waited_seconds = round(time.monotonic() - started) if waited else None
+        with _hold_slot(path, handle, label, waited_seconds, release) as slot:
+            yield slot
 
 
 if __name__ == "__main__":
