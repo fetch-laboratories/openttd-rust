@@ -3223,10 +3223,19 @@ class Fathom1170RegressionTests(unittest.TestCase):
     def test_stale_build_refuses_missing_object_or_archive(self) -> None:
         module = tool("compile-check")
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             build = root / "build-rust"
             build.mkdir()
-            (build / "CMakeCache.txt").write_text("")
+            target = "x86_64-unknown-linux-gnu"
+            target_dir = build / "cargo"
+            archive = target_dir / target / "release" / "libopenttd_kernels.a"
+            (build / "CMakeCache.txt").write_text(
+                f"RUST_TARGET:STRING={target}\n"
+                "RUST_PLATFORM:STRING=Linux\n"
+                "RUST_POINTER_WIDTH:STRING=8\n"
+                f"RUST_TARGET_DIR:PATH={target_dir}\n"
+                f"RUST_ARCHIVE:FILEPATH={archive}\n"
+            )
             (build / "openttd-rust").write_text("")
             missing_obj = build / "CMakeFiles/openttd_lib.dir/rev.cpp.o"
             (build / "compile_commands.json").write_text(
@@ -3241,13 +3250,15 @@ class Fathom1170RegressionTests(unittest.TestCase):
                     ]
                 )
             )
-            archive = build / "libopenttd_kernels.a"
-            archive.write_text("")
             with (
                 patch.object(module, "ROOT", root),
                 patch.object(module, "BUILD", build),
-                patch.object(module.migration, "rust_archive", return_value=archive),
             ):
+                reason = module.stale_build("origin/rust-migration")
+                self.assertIn("incomplete", reason)
+                self.assertIn("libopenttd_kernels.a", reason)
+                archive.parent.mkdir(parents=True)
+                archive.write_text("")
                 reason = module.stale_build("origin/rust-migration")
                 self.assertIn("incomplete", reason)
                 self.assertIn("rev.cpp.o", reason)
@@ -3255,6 +3266,77 @@ class Fathom1170RegressionTests(unittest.TestCase):
                 missing_obj.write_text("")
                 with patch.object(module, "base_merge", return_value=None):
                     self.assertEqual(module.stale_build("origin/rust-migration"), "")
+
+    def test_compile_check_runs_queued_prefix_and_clears_stale_queue(self) -> None:
+        module = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "compile-check"
+            queues = out / "queues"
+            queues.mkdir(parents=True)
+            (out / "logs").mkdir(parents=True)
+            bad = Path(directory) / "bad.cpp"
+            bad.write_text("#error queued failure\n")
+            good = Path(directory) / "good.cpp"
+            good.write_text("int ok = 1;\n")
+            stale_queue = queues / "comp.jsonl"
+            stale_queue.write_text(
+                json.dumps(
+                    {
+                        "argv": ["c++", "-fsyntax-only", str(bad)],
+                        "cwd": directory,
+                        "log": str(out / "stale.log"),
+                    }
+                )
+                + "\n"
+            )
+            script = (
+                "import json, os, sys; from pathlib import Path\n"
+                "Path(os.environ['PROBE_COMPILE_QUEUE']).write_text("
+                "json.dumps({'argv': json.loads(sys.argv[2]), 'cwd': sys.argv[3], "
+                "'log': sys.argv[4]}) + '\\n')\n"
+                "sys.exit(int(sys.argv[5]))\n"
+            )
+            cmd_ok = [
+                sys.executable,
+                "-c",
+                script,
+                "--comparison",
+                json.dumps(["c++", "-fsyntax-only", str(good)]),
+                directory,
+                str(out / "good.log"),
+                "0",
+            ]
+            # First run must discard the stale queued `#error` command.
+            with patch.object(module, "OUT", out):
+                early, queued, _ = module._collect_comparisons([("comp", cmd_ok)], {})
+            self.assertEqual(early, [])
+            self.assertEqual(len(queued), 1)
+            self.assertEqual(queued[0][1][-1], str(good))
+            # A comparison that queues `#error` and then exits MISSING (5) must
+            # still execute the queued prefix and surface FAILED (3).
+            bad_cmd = [
+                sys.executable,
+                "-c",
+                script,
+                "--comparison",
+                json.dumps(["c++", "-fsyntax-only", str(bad)]),
+                directory,
+                str(out / "bad.log"),
+                str(module.MISSING),
+            ]
+            with (
+                patch.object(module, "OUT", out),
+                patch.object(module, "BUILD", Path(directory)),
+                patch.object(
+                    module.migration,
+                    "candidate_lock",
+                    lambda *_a, **_kw: nullcontext(),
+                ),
+            ):
+                results, _ = module._run_jobs([("comp", bad_cmd)], {}, {})
+            codes = {name: code for name, code, _ in results}
+            self.assertEqual(codes["comp"], module.MISSING)
+            self.assertIn(module.FAILED, codes.values())
 
     def test_split_compile_only_splits_multi_tu_and_keeps_x_whole(self) -> None:
         import probe

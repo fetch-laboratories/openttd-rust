@@ -130,11 +130,15 @@ def _missing_build_outputs() -> list[str]:
     """Build archive or compiled objects listed in compile_commands.json missing on disk."""
     missing: list[str] = []
     try:
-        archive = migration.rust_archive(BUILD)
+        archive = Path(migration.rust_configuration(BUILD)["archive"])
+        if not archive.is_file():
+            missing.append(
+                str(archive.relative_to(ROOT))
+                if archive.is_relative_to(ROOT)
+                else str(archive)
+            )
     except (OSError, ValueError, KeyError, RuntimeError):
-        return missing
-    if not archive.is_file():
-        missing.append(str(archive.relative_to(ROOT)))
+        pass
     try:
         entries = json.loads((BUILD / "compile_commands.json").read_text())
     except (OSError, ValueError):
@@ -417,11 +421,11 @@ def _collect_comparisons(
     seen: set[tuple[tuple[str, ...], str | None]] = set()
     for name, command in comparison_jobs:
         queue_file = queues / f"{name}.jsonl"
+        queue_file.unlink(missing_ok=True)
         job_env = env | {"PROBE_COMPILE_QUEUE": str(queue_file)}
         result = run(name, command, job_env)
         if result[1] != 0:
             early_results.append(result)
-            continue
         if not queue_file.is_file():
             continue
         for index, line in enumerate(queue_file.read_text().splitlines()):
@@ -592,7 +596,7 @@ def checked(base: str) -> int:
     linked["ADAPTER_BUILD_CHECK"] = "1"
     env["CPATH"] = env.get("CPATH", "").replace(stale, str(fresh))
     env["PROBE_COMPILE_ONLY"] = str(fresh)
-    for folder in ("logs", "clang", "adapters", "probes"):
+    for folder in ("logs", "clang", "adapters", "probes", "queues"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
         (OUT / folder).mkdir()
     started = time.monotonic()
