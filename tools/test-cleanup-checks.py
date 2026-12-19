@@ -281,7 +281,6 @@ class DebtTests(unittest.TestCase):
             "disallowed_macros": 1,
             "unwrap_used": 1,
             "missing_debug_implementations": 1,
-            "semicolon_outside_block": 1,
             "allow_attributes_without_reason": 1,
             "undocumented_unsafe_blocks": 1,
             "allow_attributes": 1,
@@ -294,6 +293,7 @@ class DebtTests(unittest.TestCase):
             "cast_sign_loss",
             "cast_possible_wrap",
             "multiple_unsafe_ops_per_block",
+            "semicolon_outside_block",
         )
         self.assertEqual(set(LINT.CLIPPY), set(retained))
         with tempfile.TemporaryDirectory() as directory:

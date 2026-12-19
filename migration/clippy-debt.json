@@ -1,7 +1,6 @@
 {
-  "schema": 1,
-  "version": "rustc 1.99.0 (b940084d7 2026-09-28)",
   "inventory_head": "87a07164e823f1dbc1f4369f24744591ab3e464d",
+  "schema": 1,
   "sites": {
     "rust/openttd-kernels/src/abi.rs | macro_rules! shared_records | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
@@ -92,9 +91,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/aircraft.rs | impl < const COUNTED : bool > World < ' _ , COUNTED >::fn aircraft_controller | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/aircraft.rs | impl < const COUNTED : bool > World < ' _ , COUNTED >::fn aircraft_enters_terminal | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -191,9 +187,6 @@
     "rust/openttd-kernels/src/aircraft.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/aircraft/tests.rs | fn airport_move_past_the_last_position_reports_and_asserts | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/airport.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -305,9 +298,6 @@
     "rust/openttd-kernels/src/auth.rs | fn openttd_rust_auth_handler_destroy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/auth.rs | fn openttd_rust_auth_handler_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/auth.rs | fn openttd_rust_auth_handler_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -348,10 +338,6 @@
     "rust/openttd-kernels/src/auth.rs | fn receive_enable | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/auth.rs | fn receive_request | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/auth.rs | fn receive_request | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -362,9 +348,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/auth.rs | fn receive_response | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/auth.rs | fn receive_response | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -390,10 +373,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/auth.rs | fn send_response | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/auth.rs | fn send_response | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -406,18 +385,12 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/auth.rs | fn server_new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/auth.rs | fn server_new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/auth.rs | fn session_new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/auth.rs | fn session_new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -460,9 +433,6 @@
     ],
     "rust/openttd-kernels/src/auth.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/auth/evidence_tests.rs | fn receive | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/auth/evidence_tests.rs | impl Endpoint | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -551,9 +521,6 @@
     "rust/openttd-kernels/src/byte_strings.rs | mod comparison_tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/byte_strings.rs | mod comparison_tests::impl Native::fn execute | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/byte_strings.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -584,9 +551,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_flow.rs | fn link_graph_job_destruct | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_flow.rs | impl Drop for FlowStatMap | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -612,10 +576,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_flow.rs | mod tests | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/cargo_flow.rs | mod tests | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -626,9 +586,6 @@
     ],
     "rust/openttd-kernels/src/cargo_flow.rs | mod tests::fn flow_map | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_flow.rs | mod tests::fn live_application_erases_before_rerouting_and_preserves_node_order | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_flow.rs | mod tests::fn live_application_erases_before_rerouting_and_preserves_node_order | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -668,22 +625,13 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_payment.rs | fn deliver_goods_to_industry | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_payment.rs | fn openttd_rust_cargo_payment_final | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_payment.rs | fn pay_transfer | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_payment.rs | fn settle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_payment.rs | fn trigger_industry_production_of_deliveries | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_payment.rs | mod expense_type_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -697,13 +645,6 @@
     ],
     "rust/openttd-kernels/src/cargo_payment.rs | mod settlement_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_payment.rs | mod settlement_tests::fn settle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_payment.rs | mod settlement_tests::fn settlement_order_money_boundaries_and_cleanup | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_payment.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -815,9 +756,6 @@
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoLoad < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoLoad < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoLoad < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -830,16 +768,10 @@
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReservation < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReservation < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReservation < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReturn < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReturn < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoReturn < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -848,16 +780,10 @@
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoShift < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoShift < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoShift < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoTransfer < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoTransfer < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for CargoTransfer < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -866,17 +792,11 @@
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for StationCargoReroute < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for StationCargoReroute < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for StationCargoReroute < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for VehicleCargoReroute < ' _ > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for VehicleCargoReroute < ' _ >::fn call | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoAction for VehicleCargoReroute < ' _ >::fn call | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -891,9 +811,6 @@
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoList::fn destroy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoList::fn invalidate_cache | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl CargoList::fn invalidate_cache | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -911,12 +828,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoPacket::fn merge | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl CargoPacket::fn split | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -940,9 +851,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl StationCargoList::fn load | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl StationCargoList::fn load | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -951,9 +859,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl StationCargoList::fn truncate | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl StationCargoList::fn truncate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1013,9 +918,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn reassign | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn reassign | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -1027,19 +929,10 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn reroute | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn reroute | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn return_ | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn return_ | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn shift | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn shift | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1048,10 +941,6 @@
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn shift_cargo | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn stage | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -1077,14 +966,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn truncate | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn truncate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn unload | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | impl VehicleCargoList::fn unload | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1103,9 +985,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod scaling_tests::fn packet_aged | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -1157,12 +1036,6 @@
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn articulate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn canonical_packet_defaults_and_rectangular_map_coordinates | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -1174,9 +1047,6 @@
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn capacity_shrink_and_autoreplace_consist_transfer | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn cargo_packet_preconditions_call_the_native_check_once | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn clean | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1207,9 +1077,6 @@
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn link | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn list_assertions_reach_the_native_policy | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn merge_age_invalidation_and_pool_failure_fallback | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -1217,9 +1084,6 @@
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn packet | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn part | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::fn part | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1249,10 +1113,6 @@
       1
     ],
     "rust/openttd-kernels/src/cargo_storage.rs | mod tests::mod payment::fn callback | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/cargo_storage.rs | mod tests::mod payment::fn fixture | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -1380,9 +1240,6 @@
     "rust/openttd-kernels/src/command.rs | impl RecursiveCommandCounter | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/command.rs | impl RecursiveCommandCounter::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/command.rs | mod money_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -1441,11 +1298,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/company.rs | fn change_ownership_of_company_items | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/company.rs | fn companies_gen_statistics | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -1455,10 +1307,6 @@
     ],
     "rust/openttd-kernels/src/company.rs | fn new_competitor_timeout | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/company.rs | fn on_tick_companies | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -1481,11 +1329,6 @@
       1
     ],
     "rust/openttd-kernels/src/company.rs | fn startup_economy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/company.rs | fn update_company_rating_and_value | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/company.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -1686,12 +1529,6 @@
     "rust/openttd-kernels/src/company/tests.rs | mod competitor_tests::fn competitor_posts_return_before_each_post | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/company/tests.rs | mod evidence_tests::fn change_service_int_to_default_clears_both_flags_before_the_details_window | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/company/tests.rs | mod evidence_tests::fn subtracting_an_invalid_expense_fails_the_assertion | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/company/tests.rs | mod evidence_tests::impl World::fn new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -1762,12 +1599,6 @@
       1
     ],
     "rust/openttd-kernels/src/company_identity.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/company_identity/tests.rs | fn construct | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/company_identity/tests.rs | fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/company_identity/tests.rs | fn set_company_colour_invalidates_in_order | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -1890,9 +1721,6 @@
     ],
     "rust/openttd-kernels/src/disaster.rs | fn disaster_tick_ufo | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/disaster.rs | fn landscape_clear_as | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/disaster.rs | impl < ' a > Tables < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2022,9 +1850,6 @@
     "rust/openttd-kernels/src/disaster.rs | struct _field_names , | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/disaster/tests.rs | fn disaster_delay_is_process_wide_across_serialized_threads | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/disaster/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2118,10 +1943,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/engine.rs | fn startup_one_engine | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/engine.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -2156,9 +1977,6 @@
       1
     ],
     "rust/openttd-kernels/src/engine/access.rs | mod tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/engine/access.rs | mod tests::fn a_view_of_another_vehicle_type_ends_through_bad_variant_access | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/engine/access.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2203,16 +2021,10 @@
     "rust/openttd-kernels/src/engine/records.rs | mod tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/engine/records.rs | mod tests::fn out_of_range_prototypes_match_original | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/engine/records.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/engine/records.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/engine/tests.rs | fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/engine/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2270,9 +2082,6 @@
     "rust/openttd-kernels/src/engine_capabilities.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/engine_loading.rs | fn calculate_refit_masks | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/engine_loading.rs | fn calculate_refit_masks | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2294,9 +2103,6 @@
       1
     ],
     "rust/openttd-kernels/src/engine_loading.rs | fn finalise_engine_array | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/engine_loading.rs | fn finalise_file_badges | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/engine_loading.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2354,13 +2160,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn a_failed_read_leaves_what_its_case_stored_before_it | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn a_failed_read_leaves_what_its_case_stored_before_it | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn reset | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/engine_loading/properties/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2370,10 +2170,6 @@
     ],
     "rust/openttd-kernels/src/engine_loading/properties/tests.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/engine_loading/tests.rs | fn loading_state_and_order_queue_cross_serialized_threads | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -2542,9 +2338,6 @@
     "rust/openttd-kernels/src/fleet/pending.rs | mod tests | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/fleet/pending.rs | mod tests::fn pending_iteration_observes_later_insertions_and_overwrites | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/fleet/pending.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2553,16 +2346,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/fleet/tests.rs | fn add_group | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/fleet/tests.rs | fn vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/fleet/tests.rs | impl World | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/fleet/tests.rs | impl World::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/fleet/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2576,9 +2360,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/fleet/transactions.rs | fn cmd_autoreplace_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/fleet/transactions.rs | fn replace_chain | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2642,9 +2423,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/framerate_type.rs | mod tests::fn each_function_passes_its_element_to_its_entry_point | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/framerate_type.rs | mod tests::fn nested_guards_end_in_reverse_order | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -2663,9 +2441,6 @@
       1
     ],
     "rust/openttd-kernels/src/game_state.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/genworld.rs | fn generate_world | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/genworld.rs | impl GenWorldInfo | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2700,9 +2475,6 @@
     "rust/openttd-kernels/src/goal_type.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/ground.rs | fn terminate_town_road_works::mod _road_rebuild | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/ground.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2735,13 +2507,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/ground_vehicle.rs | mod tests::fn owner_of_reads_the_record_links_by_vehicle_type | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/ground_vehicle.rs | mod tests::impl LaterPart::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/ground_vehicle.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -2760,9 +2525,6 @@
       1
     ],
     "rust/openttd-kernels/src/group_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/heightmap.rs | fn openttd_rust_heightmap_dimensions_abi | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/heightmap.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2784,9 +2546,6 @@
     ],
     "rust/openttd-kernels/src/history.rs | mod comparison_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/history.rs | mod comparison_tests::fn industry_query_past_the_range_is_not_reached | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/history.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -2813,9 +2572,6 @@
     "rust/openttd-kernels/src/house_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | fn accept_delivery | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | fn accept_delivery | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2831,14 +2587,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn builddata | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry.rs | fn change_industry_production | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn change_industry_production | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -2864,10 +2612,6 @@
     "rust/openttd-kernels/src/industry.rs | fn change_industry_production_news | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | fn chop_lumber_mill_trees | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | fn chop_lumber_mill_trees | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -2880,10 +2624,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn daily_counter | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry.rs | fn economy_industries_daily | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn economy_industries_daily | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3059,9 +2799,6 @@
     "rust/openttd-kernels/src/industry.rs | fn plant_random_farm_field | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | fn produce_industry_goods | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | fn produce_industry_goods | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3103,9 +2840,6 @@
     "rust/openttd-kernels/src/industry.rs | fn setup_farm_field_fence | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | fn setup_target_count | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | fn setup_target_count | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3128,11 +2862,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn subsidy_produced_slot | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry.rs | fn transport_industry_goods | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/industry.rs | fn transport_industry_goods | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3169,9 +2898,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | fn update_industry_statistics | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | fn update_industry_statistics | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3198,9 +2924,6 @@
     "rust/openttd-kernels/src/industry.rs | mod production_policy_tests::fn change_industry_production_news_follows_the_original | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry.rs | mod production_policy_tests::fn clear_tile_industry_closes_before_destroying | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry.rs | mod production_policy_tests::fn clear_tile_industry_closes_before_destroying | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -3209,9 +2932,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry.rs | mod production_policy_tests::fn news_industry | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry.rs | mod production_policy_tests::fn news_industry | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3273,9 +2993,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industry/commands.rs | fn cmd_industry_set_production | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/commands.rs | fn cmd_industry_set_production | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3308,18 +3025,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry/construction.rs | fn cargo_callbacks | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry/construction.rs | fn do_create_new_industry | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1,
       1,
       1,
@@ -3374,15 +3079,9 @@
     "rust/openttd-kernels/src/industry/construction.rs | fn layout_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry/construction.rs | fn populate | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/construction.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry/definitions.rs | fn add_entity_id | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry/definitions.rs | fn add_entity_id | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3425,9 +3124,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industry/definitions.rs | fn publish_tile | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/definitions.rs | fn publish_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3447,9 +3143,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry/definitions/properties.rs | fn file_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/definitions/properties.rs | fn industries_change_info | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry/definitions/properties.rs | fn industries_change_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3523,15 +3216,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industry/evidence_tests.rs | fn lifecycle_triggers_match_original | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/evidence_tests.rs | fn resolver_group | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/evidence_tests.rs | fn tile_acceptance_matches_original | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -3544,10 +3228,6 @@
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry/evidence_tests.rs | module | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -3586,18 +3266,12 @@
     "rust/openttd-kernels/src/industry/lifecycle.rs | fn do_reseed_industry | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry/lifecycle.rs | fn do_trigger_industry_tile_randomisation | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/lifecycle.rs | fn do_trigger_industry_tile_randomisation | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry/lifecycle.rs | fn industry_destruct | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry/lifecycle.rs | fn industry_destruct | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3830,13 +3504,7 @@
     "rust/openttd-kernels/src/industry/resolver.rs | fn store_psa | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry/resolver.rs | fn unhandled_variable | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/resolver.rs | fn unhandled_variable | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/resolver.rs | impl < ' a > IndustryTileResolverObject < ' a >::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry/resolver.rs | impl ResolverContext::fn tile_random_triggers | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -3861,17 +3529,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry/resolver.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/industry/resolver.rs | mod tests::fn rust_built_town_scope_is_built_once_and_reused | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/resolver.rs | mod tests::fn store_psa_creates_the_storage_on_the_first_nonzero_value | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
       1,
       1
     ],
@@ -4023,10 +3680,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industry/transaction.rs | fn location_visit | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/industry/transaction.rs | fn location_visit | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -4046,9 +3699,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry/transaction.rs | fn openttd_rust_industry_shape_check | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry/transaction.rs | fn shape_visit | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry/transaction.rs | fn shape_visit | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4146,9 +3796,6 @@
     "rust/openttd-kernels/src/industry/transaction.rs | impl Engine < ' _ >::fn swap_company | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/industry/transaction.rs | mod tests::fn invalid_industry_type_returns_error_without_map_metadata | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industry/transaction.rs | mod tests::fn invalid_industry_type_returns_error_without_map_metadata | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -4242,9 +3889,6 @@
     "rust/openttd-kernels/src/kdtree.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/landscape.rs | fn call_landscape_tick | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/landscape.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -4268,9 +3912,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/landscape_cmd.rs | impl < ' a > World < ' a >::fn cmd_landscape_clear | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/landscape_cmd.rs | impl < ' a > World < ' a >::fn cmd_terraform_land | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4346,9 +3987,6 @@
     "rust/openttd-kernels/src/linkgraph.rs | impl < ' a > TedgeIterator < ' a > for FlowEdgeIterator < ' a >::fn new::enum erate | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/linkgraph/job.rs | fn run | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/linkgraph/job.rs | impl Drop for JobNode | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -4365,9 +4003,6 @@
       1
     ],
     "rust/openttd-kernels/src/linkgraph/job.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/linkgraph/job.rs | mod tests::fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/linkgraph/job.rs | mod tests::fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4390,9 +4025,6 @@
       1
     ],
     "rust/openttd-kernels/src/linkgraph/live.rs | impl LinkGraph::fn merge | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/linkgraph/live.rs | impl LinkGraph::fn merge | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/linkgraph/live.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -4458,12 +4090,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn new_job | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn new_job_pool | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn set_slot | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4579,13 +4205,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess::fn set_m3 | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess::fn set_m3 | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess::fn set_m8 | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess::fn set_m8 | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4681,9 +4301,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/movement.rs | impl MovementServices::fn vehicle_enter_road | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/movement.rs | impl MovementServices::fn vehicle_enter_road | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -4695,12 +4312,6 @@
       1
     ],
     "rust/openttd-kernels/src/movement.rs | impl MovementServices::fn vehicle_enter_tile | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/movement.rs | impl MovementServices::fn vehicle_enter_tunnel_bridge | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/movement.rs | impl MovementServices::fn vehicle_enter_tunnel_bridge | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4721,9 +4332,6 @@
     ],
     "rust/openttd-kernels/src/movement.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/movement/tests.rs | fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/native_test_support.rs | fn openttd_test_aircraft_event | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4902,18 +4510,11 @@
     "rust/openttd-kernels/src/network_action.rs | impl Actions::fn received | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_action.rs | impl Actions::fn resume | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/network_action.rs | impl Actions::fn resume | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/network_action.rs | impl Actions::fn save | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_action.rs | impl Actions::fn save | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4945,19 +4546,10 @@
     "rust/openttd-kernels/src/network_auth.rs | fn receive_server_enable_encryption | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_auth.rs | fn send_auth_request | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_auth.rs | fn send_auth_request | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_auth.rs | fn send_auth_response | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_auth.rs | fn send_auth_response | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_auth.rs | fn send_enable_encryption | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_auth.rs | fn send_enable_encryption | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -4985,9 +4577,6 @@
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_check_newgrfs | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_client.rs | fn receive_server_error | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_error | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -5000,9 +4589,6 @@
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_join | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_client.rs | fn receive_server_map_begin | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_map_begin | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -5011,9 +4597,6 @@
       1
     ],
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_map_data | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_client.rs | fn receive_server_map_data | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_client.rs | fn receive_server_map_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5071,9 +4654,6 @@
     "rust/openttd-kernels/src/network_command.rs | fn distribute_queue | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_command.rs | fn execute_local_command_queue | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_command.rs | fn free_local_command_queue | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5089,9 +4669,6 @@
     "rust/openttd-kernels/src/network_command.rs | fn openttd_rust_command_queue_free | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_command.rs | fn receive_client | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_command.rs | fn receive_client | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -5101,13 +4678,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/network_command.rs | fn receive_command | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_command.rs | fn receive_command | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_command.rs | fn receive_server | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_command.rs | fn receive_server | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5127,13 +4698,7 @@
     "rust/openttd-kernels/src/network_command.rs | impl CommandQueue::fn free | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_command.rs | mod tests::fn data_grows_from_zeroed_parts_like_push_back | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_command.rs | mod tests::fn data_grows_from_zeroed_parts_like_push_back | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_command.rs | mod tests::fn queue_parts_survive_edits_and_moves | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_command.rs | mod tests::fn queue_parts_survive_edits_and_moves | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5203,9 +4768,6 @@
     "rust/openttd-kernels/src/network_connection.rs | fn send_welcome | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_connection.rs | fn transfer_to_network_queue | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_connection.rs | fn transfer_to_network_queue | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -5220,9 +4782,6 @@
       1
     ],
     "rust/openttd-kernels/src/network_content.rs | fn download_selected_content | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_content.rs | fn download_selected_content | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_content.rs | fn download_selected_content_fallback | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5264,9 +4823,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/network_content.rs | fn parse_response_line | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_content.rs | fn parse_response_line | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5285,14 +4841,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/network_content.rs | fn receive_server_content | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_content.rs | fn receive_server_content | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_content.rs | fn receive_server_info | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/network_content.rs | fn receive_server_info | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5381,9 +4930,6 @@
     "rust/openttd-kernels/src/network_frame.rs | fn packet_recv_string | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_frame.rs | fn packet_send | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_frame.rs | fn packet_send | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5408,9 +4954,6 @@
       1
     ],
     "rust/openttd-kernels/src/network_frame.rs | fn send_frame | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_frame.rs | fn server_tick_clients | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_frame.rs | fn server_tick_clients | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5498,9 +5041,6 @@
     "rust/openttd-kernels/src/network_socket.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_tcp.rs | fn destroy_packet | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_tcp.rs | fn destroy_packet | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -5521,9 +5061,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/network_tcp.rs | fn send_packets | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_tcp.rs | fn send_packets | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -5542,16 +5079,10 @@
     "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn partial_writes_and_close_requests_preserve_cursor_and_closing_policy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn receive_bytes | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn receive_bytes | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn send_bytes | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn send_pop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/network_tcp.rs | mod tests::fn send_pop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -5634,9 +5165,6 @@
     "rust/openttd-kernels/src/newgrf_act2.rs | fn get_group_from_group_id | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_act2.rs | fn new_sprite_group | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_act2.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -5659,14 +5187,8 @@
     "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Drop for Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Drop for Fixture::fn drop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Fixture::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5748,9 +5270,6 @@
     "rust/openttd-kernels/src/newgrf_airport.rs | impl AirportTileResolverObject | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_airport.rs | impl AirportTileResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_airport.rs | impl AirportTileScopeResolver | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -5768,9 +5287,6 @@
     ],
     "rust/openttd-kernels/src/newgrf_airport.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_airport.rs | mod tests::fn tile_variable_asserts_its_station | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_airport.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -5943,15 +5459,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_class.rs | mod tests::fn assign_inserts_into_the_spec_class_and_counts_it_for_the_ui | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_class.rs | mod tests::fn assign_of_a_class_index_past_the_classes_fails_both_assertions | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_class.rs | mod tests::fn object_assign_counts_only_an_ever_available_spec_for_the_ui | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_class.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6091,9 +5598,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn after_load_grfs | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn after_load_grfs | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6133,12 +5637,6 @@
     "rust/openttd-kernels/src/newgrf_loading.rs | fn grf_unsafe | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf_file_from_file | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn load_new_grf_file_from_file | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6152,14 +5650,6 @@
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_grm | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -6243,21 +5733,12 @@
     "rust/openttd-kernels/src/newgrf_object.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | fn road_stop_resolver_object_body | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadStopSpec | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl ClassSpec for RoadStopSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_roadstop.rs | impl RoadStopResolverObject | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_roadstop.rs | impl RoadStopResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_roadstop.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6418,9 +5899,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_spritegroup/tests.rs | fn invalid_size_is_not_reached | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_spritegroup/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6437,9 +5915,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_station.rs | impl ClassSpec for StationSpec::fn insert_defaults | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_station.rs | impl RandomTriggersBase for StationRandomTriggers | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -6451,9 +5926,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_station.rs | impl StationResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_station.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6570,15 +6042,9 @@
     "rust/openttd-kernels/src/newgrf_text.rs | fn get_grf_string_ptr | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_text.rs | fn openttd_rust_grf_text_get | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_text.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_text.rs | mod tests::fn language_priority_and_process_state | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_text.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6642,9 +6108,6 @@
     "rust/openttd-kernels/src/newgrf_townname.rs | fn random_part | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/newgrf_townname.rs | fn random_part | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_townname.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -6669,12 +6132,6 @@
     "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | impl Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | impl Fixture | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | impl Fixture::fn load_all | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6708,14 +6165,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/newgrf_vehicle.rs | impl VehicleResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/newgrf_vehicle.rs | mod assertion_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/newgrf_vehicle.rs | mod assertion_tests::fn a_wagon_override_of_another_engine_ends_at_the_native_assertion | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/newgrf_vehicle.rs | mod property_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -6851,12 +6301,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/objects.rs | fn build_object | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/objects.rs | fn cmd_build_object | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/objects.rs | impl < ' a > Ctx < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -6972,17 +6416,6 @@
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/orders.rs | impl Vector::fn insert | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/orders.rs | impl Vector::fn reserve | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/orders.rs | impl Vector::fn resize | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -7240,23 +6673,11 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/orders/tests.rs | fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/orders/tests.rs | fn remove_from_shared_closes_or_renumbers_the_shared_orders_window | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/orders/tests.rs | fn vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/orders/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
     "rust/openttd-kernels/src/overflowsafe_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/override_manager.rs | fn add_entity_id | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/override_manager.rs | fn add_entity_id | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -7352,9 +6773,6 @@
       1
     ],
     "rust/openttd-kernels/src/owned_bytes.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/owned_bytes.rs | mod tests::fn assignment_preserves_bytes_and_copies_aliased_sources_before_drop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/owned_bytes.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -7591,9 +7009,6 @@
     "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn parse_cases | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn read | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn read | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -7604,9 +7019,6 @@
       1
     ],
     "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn recv_bytes_cases | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn recv_string | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/packet.rs | mod comparison_tests::fn recv_string | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -7832,9 +7244,6 @@
     "rust/openttd-kernels/src/pool/tests.rs | fn set_index | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/pool/tests.rs | fn two_threads_share_serialized_owner | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/pool/tests.rs | fn two_threads_share_serialized_owner | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -7921,44 +7330,12 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn change_tile_owner_track | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_build_single_rail | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_build_single_signal | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_build_train_depot | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_convert_rail | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_remove_single_rail | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn cmd_remove_single_signal | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/rail_cmd.rs | impl < ' a > Ctx < ' a >::fn remove_train_depot | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/rail_cmd.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -7982,23 +7359,10 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/rail_yapf.rs | fn yapf_notify_track_layout_change | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/rail_yapf.rs | impl < ' a , T : Types > CYapfRailT < ' a , T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/rail_yapf.rs | impl < T : Types > Yapf for CYapfRailT < ' _ , T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_yapf.rs | mod tests::fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_yapf.rs | mod tests::fn cost_settings_reach_the_cost_the_original_adds_them_to | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/rail_yapf.rs | mod tests::fn counter_advance_flushes_only_the_next_constructed_cache | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/rail_yapf.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8019,9 +7383,6 @@
     ],
     "rust/openttd-kernels/src/road.rs | impl RoadTypeSpriteGroup | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/road.rs | mod set_dest_tile_tests::fn set_dest_tile_clears_the_path_only_for_a_new_destination | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/road.rs | mod set_dest_tile_tests::fn set_dest_tile_clears_the_path_only_for_a_new_destination | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -8052,29 +7413,11 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/road/tests.rs | mod controller::fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/road/tests.rs | mod controller::fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/road/tests.rs | mod controller::fn service_search_orders_the_depot_only_within_the_configured_penalty | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/road/tests.rs | mod controller::impl Drop for Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/road/tests.rs | mod controller::impl Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/road/tests.rs | mod controller::impl Fixture::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/road_cmd.rs | impl < ' a > Ctx < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8187,13 +7530,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/road_stop.rs | fn enter | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/road_stop.rs | fn make_drive_through | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/road_stop.rs | fn openttd_rust_road_stop_destroy | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -8220,9 +7556,6 @@
     "rust/openttd-kernels/src/road_yapf.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/road_yapf.rs | mod tests::fn road_input_reads_each_setting_and_vehicle_fact_into_its_own_field | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/road_yapf.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -8236,12 +7569,6 @@
       1
     ],
     "rust/openttd-kernels/src/saveload.rs | fn make_valid | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/saveload.rs | fn make_valid_in | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/saveload.rs | fn read_bytes | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/saveload.rs | fn std_string | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -8281,9 +7608,6 @@
       1
     ],
     "rust/openttd-kernels/src/saveload/strings_sl.rs | mod conversion_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/saveload/strings_sl.rs | mod conversion_tests::fn resize | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/saveload/strings_sl.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8584,18 +7908,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/script_scanner.rs | mod tests::fn random_ai_falls_back_to_the_dummy_without_a_draw | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/script_scanner.rs | mod tests::fn reset_and_dummy_destroy_in_the_original_order | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/script_scanner.rs | mod tests::fn same_script_by_id_and_checksum | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/script_scanner.rs | mod tests::fn script | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/script_scanner.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -8718,9 +8030,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/session.rs | fn request_newgrf_scan | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -8738,20 +8047,8 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn call_vehicle_ticks | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn game_loop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn game_loop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn state_game_loop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn state_game_loop::mod al ) | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/session.rs | impl < ' a > Session < ' a >::fn switch_to_mode_game | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -8791,9 +8088,6 @@
       1
     ],
     "rust/openttd-kernels/src/session/evidence_tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/settings_table.rs | fn change_minutes_per_year | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/settings_table.rs | fn change_minutes_per_year | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -8983,12 +8277,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/ship_control/tests.rs | fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/ship_control/tests.rs | fn ship | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/ship_control/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9010,9 +8298,6 @@
     ],
     "rust/openttd-kernels/src/ship_yapf.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/ship_yapf.rs | mod tests::fn ship_input_reads_each_setting_and_vehicle_fact_into_its_own_field | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/ship_yapf.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -9190,10 +8475,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station.rs | fn recompute_catchment | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station.rs | fn recompute_catchment | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9224,13 +8505,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station.rs | mod tests::fn station_list_keeps_id_order_and_erase_safe_traversal | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station.rs | mod tests::fn station_list_keeps_id_order_and_erase_safe_traversal | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station.rs | mod tests::fn station_list_reacquires_after_membership_changes | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -9289,9 +8564,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_association.rs | fn assign | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_association.rs | fn assign | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9299,18 +8571,11 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_association.rs | fn cache | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_association.rs | fn cache | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_association.rs | fn deallocate | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -9369,9 +8634,6 @@
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | fn delete_oil_rig | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | fn openttd_rust_station_airport_nearest | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | fn openttd_rust_station_airport_nearest | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9477,10 +8739,6 @@
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn build_station_part | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn can_remove_road_with_stop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn can_remove_road_with_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -9495,11 +8753,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn check_build_over_road | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn check_build_over_road | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -9510,10 +8763,6 @@
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn check_local_authority_allows_airport | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_build_airport | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -9539,25 +8788,13 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_move_station_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_move_station_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_open_close_airport | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_open_close_airport | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_rename_station | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn cmd_rename_station | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn delete_oil_rig | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn delete_oil_rig | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9586,9 +8823,6 @@
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn noise_reached | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn overbuild_rail_track | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn rail | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -9596,10 +8830,6 @@
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn rail_station_tile_layout_gfx | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_airport | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_airport | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9611,25 +8841,15 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_dock | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_dock | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_from_rail_base_station | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_from_rail_base_station | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_generic_road_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_rail_station_of | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_rail_station_of | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9639,14 +8859,8 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_road_stop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_road_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_road_waypoint_stop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd.rs | impl Ctx < ' _ >::fn remove_road_waypoint_stop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9710,19 +8924,10 @@
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn cmd_build_road_waypoint | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn cmd_move_waypoint_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn cmd_move_waypoint_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn cmd_rename_waypoint | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn cmd_rename_waypoint | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn is_valid_tile_for_waypoint | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_cmd/waypoint.rs | impl Ctx < ' _ >::fn is_valid_tile_for_waypoint | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9751,11 +8956,6 @@
       1
     ],
     "rust/openttd-kernels/src/station_lifecycle.rs | fn openttd_rust_station_destruct | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_lifecycle.rs | fn station_destruct | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/station_lifecycle.rs | fn station_destruct | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -9896,9 +9096,6 @@
     "rust/openttd-kernels/src/station_service.rs | fn goods | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_service.rs | fn handle_station_refit | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_service.rs | fn handle_station_refit | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -9918,12 +9115,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn load_unload_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1,
@@ -9952,9 +9143,6 @@
     ],
     "rust/openttd-kernels/src/station_service.rs | fn loading_vehicles_clear | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn loading_vehicles_erase | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_service.rs | fn loading_vehicles_erase | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10033,14 +9221,7 @@
     "rust/openttd-kernels/src/station_service.rs | fn openttd_rust_station_service_fields | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_service.rs | fn prepare_unload | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/station_service.rs | fn prepare_unload | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn queue_relink | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_service.rs | fn queue_relink | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10066,9 +9247,6 @@
     "rust/openttd-kernels/src/station_service.rs | fn set_goods_status | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/station_service.rs | fn station_handle_big_tick | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_service.rs | fn station_handle_big_tick | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10076,9 +9254,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn station_handle_small_tick | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/station_service.rs | fn station_handle_small_tick | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10095,9 +9270,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/station_service.rs | fn truncate_cargo | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/station_service.rs | fn truncate_cargo | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -10109,11 +9281,6 @@
       1,
       1,
       1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn update_station_rating | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1,
       1
@@ -10140,10 +9307,6 @@
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/station_service.rs | fn update_station_waiting | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -10275,17 +9438,10 @@
     "rust/openttd-kernels/src/subsidy.rs | fn openttd_rust_subsidy_delete_with | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/subsidy.rs | fn openttd_rust_subsidy_new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/subsidy.rs | fn openttd_rust_subsidy_rebuild | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/subsidy.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/subsidy.rs | impl Services::fn award_to | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/subsidy.rs | impl Services::fn award_to | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10333,9 +9489,6 @@
     "rust/openttd-kernels/src/subsidy.rs | impl Services::fn industry | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/subsidy.rs | impl Services::fn monthly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/subsidy.rs | impl Services::fn monthly | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10360,9 +9513,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/subsidy.rs | mod tests::fn award_to_announces_the_original_news_and_events | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/subsidy.rs | mod tests::fn award_to_announces_the_original_news_and_events | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10380,10 +9530,6 @@
     ],
     "rust/openttd-kernels/src/tcp_content_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/tgp.rs | fn generate_terrain_perlin | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -10438,9 +9584,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/tile_loop.rs | mod comparison_tests::fn dispatch_passes_the_tick_counter_to_the_tree_loop | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/tile_loop.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -10601,33 +9744,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_company_yearly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_disaster_daily | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_economy_calendar_month | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_economy_month | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_industry_daily | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_industry_monthly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_station_monthly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_town_monthly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/timer_game_common.rs | fn openttd_rust_clock_town_yearly | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/timer_game_common.rs | impl < T : Copy > Member < T > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -10679,12 +9795,6 @@
     "rust/openttd-kernels/src/town.rs | fn add_received | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town.rs | fn change_population | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | fn change_town_rating | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town.rs | fn clear_house_candidates | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -10714,14 +9824,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn build_town_house | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn count_active_stations | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn expand_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/town.rs | impl Engine < ' _ >::fn for_all_stations_near_town | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10741,39 +9844,10 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town.rs | mod policy_tests::fn authority_case | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod policy_tests::fn radii_match_original_policy_corpus | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod policy_tests::impl Ratings | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town.rs | mod protocol_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn check_bound_growth | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn check_placement | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn check_rebuilds | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn check_rebuilds | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod protocol_tests::fn protocol_checks | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town.rs | mod tests::fn gui_and_game_threads_share_original_globals | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/town.rs | mod tests::fn gui_and_game_threads_share_original_globals | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10807,9 +9881,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_cargo_goal | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_cargo_goal | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -10817,14 +9888,8 @@
     "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_growth_rate | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_rating | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_rating | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_set_text | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/commands.rs | fn cmd_town_set_text | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10871,14 +9936,8 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/commands.rs | fn town_destruct | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/commands.rs | fn town_destruct | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/commands.rs | fn town_post_destructor | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/commands.rs | fn town_post_destructor | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -10902,12 +9961,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/commands.rs | impl < ' a > Commands < ' a >::fn town_action_bribe | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/town/commands.rs | impl < ' a > Commands < ' a >::fn town_action_bribe | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10917,14 +9970,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/commands.rs | impl < ' a > Commands < ' a >::fn town_action_build_statue | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/commands.rs | impl < ' a > Commands < ' a >::fn town_action_build_statue | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/commands.rs | impl Commands < ' _ >::fn town_action | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -10944,12 +9990,6 @@
     "rust/openttd-kernels/src/town/founding.rs | fn cmd_found_town | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/founding.rs | fn cmd_found_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/town/founding.rs | fn cmd_found_town | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -10963,9 +10003,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/founding.rs | fn cmd_rename_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/founding.rs | fn cmd_rename_town | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11004,18 +10041,7 @@
     "rust/openttd-kernels/src/town/founding.rs | impl < ' a > Founding < ' a > | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/founding.rs | impl < ' a > Founding < ' a >::fn create_random_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/founding.rs | impl < ' a > Founding < ' a >::fn create_random_town | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/founding.rs | impl < ' a > Founding < ' a >::fn do_create_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
       1,
       1
     ],
@@ -11035,9 +10061,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/house.rs | fn openttd_rust_house_accepted_prototype | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/house.rs | fn openttd_rust_house_accepted_prototype | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -11048,17 +10071,8 @@
     "rust/openttd-kernels/src/town/house.rs | fn openttd_rust_house_produced | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/house.rs | impl < ' a > House < ' a >::fn advance_single_house_construction | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/house.rs | impl < ' a > House < ' a >::fn clear_tile_town | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/house.rs | impl < ' a > House < ' a >::fn tile_loop_town | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/house.rs | impl < ' a > House < ' a >::fn town_generate_cargo | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/house.rs | impl < ' a > House < ' a >::fn town_generate_cargo | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11097,13 +10111,7 @@
     "rust/openttd-kernels/src/town/import.rs | impl ImportServices::fn target | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/town/names.rs | fn generate_town_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/names.rs | fn generate_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/names.rs | fn get_town_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/names.rs | fn get_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11122,9 +10130,6 @@
       1
     ],
     "rust/openttd-kernels/src/town/names.rs | fn set_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/town/names.rs | fn verify_town_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/names.rs | fn verify_town_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11148,9 +10153,6 @@
       1,
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/town/resolver.rs | fn acceptance_history | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/town/resolver.rs | fn acceptance_history | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11232,9 +10234,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/town/resolver.rs | impl HouseResolverObject::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/town/resolver.rs | impl TownScope::fn new | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -11290,9 +10289,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/townname.rs | fn openttd_rust_townname_data | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/townname.rs | fn openttd_rust_townname_data | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -11338,18 +10334,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/train.rs | impl CommandContext < ' _ >::fn check_ownership | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train.rs | impl Game < ' _ >::fn get_running_cost | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train.rs | impl Game < ' _ >::fn reverse_train_swap_veh | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train.rs | impl Game < ' _ >::fn train_enter_station | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/train.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1
@@ -11359,9 +10343,6 @@
     ],
     "rust/openttd-kernels/src/train.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/train/evidence_tests.rs | fn run | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/train/evidence_tests.rs | impl Drop for Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -11384,32 +10365,14 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::fn get_train_stop_location_of_an_unknown_stop_location_takes_the_native_unreachable_path | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::fn tick_times_a_front_engine_after_its_tick_count | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::fn train_crashed_reports_the_crash_once_and_re_reserves_the_track | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/train/tests.rs | mod bodies::impl Fixture | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::impl Fixture::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod collision | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod collision::fn part | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod commands | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod commands::fn is_stopped_in_depot_asserts_the_head_of_the_chain | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod commands::impl Command | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -11417,22 +10380,10 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod commands::impl Command::fn in_depot | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train/tests.rs | mod bodies::mod commands::impl Command::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/train/tests.rs | mod handle_tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/train_reservation.rs | fn choose_train_track | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train_reservation.rs | impl < ' g , ' a > VehicleOrderSaver < ' g , ' a >::fn restore | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/train_reservation.rs | mod tests::fn explicit_or_drop_order_restoration_runs_once_with_nested_snapshots | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/train_reservation.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -11627,15 +10578,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle/maintenance.rs | mod tests::fn age_vehicle_warns_of_old_vehicles | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/maintenance.rs | mod tests::impl Fixture::fn breakdown | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/maintenance.rs | mod tests::impl Fixture::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle/maintenance.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -11697,10 +10639,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | fn call_vehicle_ticks | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/vehicle/scheduler.rs | fn call_vehicle_ticks | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -11715,30 +10653,6 @@
       1
     ],
     "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn day_arm | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn mutate_at_two | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn new_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn retyping_viewport | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn road_part | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod pool::fn tick_dispatches_each_body_and_its_timing_scope_ends_before_the_post_tick_body | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/scheduler.rs | mod tests::mod post_tick::impl Pair::fn new | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/vehicle/scheduler.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -11811,12 +10725,6 @@
     "rust/openttd-kernels/src/vehicle/visits.rs | module | missing_debug_implementations | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/vehicle/visits/tests.rs | fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle/visits/tests.rs | fn vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle/visits/tests.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -11872,9 +10780,6 @@
     ],
     "rust/openttd-kernels/src/vehicle_transactions.rs | fn cmd_rename_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_transactions.rs | fn cmd_sell_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/vehicle_transactions.rs | fn cmd_sell_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -11937,9 +10842,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/articulated.rs | fn add_articulated_parts | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/articulated.rs | fn add_articulated_parts | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -11972,9 +10874,6 @@
     "rust/openttd-kernels/src/vehicle_transactions/build.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/clone.rs | fn cmd_clone_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/clone.rs | fn cmd_clone_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -12001,9 +10900,6 @@
     "rust/openttd-kernels/src/vehicle_transactions/clone.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/clone_name.rs | fn clone_name | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/clone_name.rs | fn clone_name | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -12011,10 +10907,6 @@
       1,
       1,
       1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_transactions/construct.rs | fn cmd_build_road_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1,
       1
     ],
@@ -12033,14 +10925,7 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_depot_mass_auto_replace | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_depot_mass_auto_replace | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_depot_sell_all_vehicles | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
       1
     ],
     "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_depot_sell_all_vehicles | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -12050,9 +10935,6 @@
     "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_mass_start_stop_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_send_vehicle_to_depot | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/vehicle_transactions/mass.rs | fn cmd_send_vehicle_to_depot | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -12105,9 +10987,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/rail.rs | fn get_free_wagons_in_depot | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/rail.rs | fn get_free_wagons_in_depot | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -12127,10 +11006,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/vehicle_transactions/refit.rs | fn cmd_refit_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/vehicle_transactions/refit.rs | fn cmd_refit_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
       1,
       1,
@@ -12142,9 +11017,6 @@
       1
     ],
     "rust/openttd-kernels/src/vehicle_transactions/refit.rs | fn openttd_rust_vehicle_refit | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_transactions/refit.rs | fn refit_vehicle | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/vehicle_transactions/refit.rs | fn refit_vehicle | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -12237,9 +11109,6 @@
     ],
     "rust/openttd-kernels/src/water_map.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/water_map.rs | mod tests::fn water_class_returning_assertions_keep_short_circuit_observations | semicolon_outside_block | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/water_map.rs | mod tests::fn water_class_returning_assertions_keep_short_circuit_observations | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
@@ -12344,5 +11213,6 @@
     "rust/openttd-kernels/src/yapf_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ]
-  }
+  },
+  "version": "rustc 1.99.0 (b940084d7 2026-09-28)"
 }

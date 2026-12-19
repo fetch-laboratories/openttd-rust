@@ -2882,6 +2882,112 @@ class PolicyTests(unittest.TestCase):
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(f"{result}", done.stdout)
 
+    def test_rust_audit_is_gated_on_manifest_or_lockfile_changes(self) -> None:
+        """rustsec/audit-check skips PR/queue runs when Cargo manifests and
+        Cargo.lock are unchanged, and still runs on push or manifest edits."""
+        steps = job("ci-quick.yml", "rust")["steps"]
+        (gate,) = (
+            s
+            for s in steps
+            if s.get("name") == "Check whether Rust dependencies changed"
+        )
+        (audit,) = (s for s in steps if s.get("name") == "Audit Rust dependencies")
+        self.assertEqual(gate.get("id"), "rust-deps")
+        self.assertTrue(
+            evaluate(audit["if"], steps={"rust-deps": {"outputs": {"needed": "true"}}})
+        )
+        self.assertFalse(
+            evaluate(audit["if"], steps={"rust-deps": {"outputs": {"needed": "false"}}})
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+            for cmd in (
+                ["git", "init", "-q"],
+                ["git", "checkout", "-q", "-b", "main"],
+            ):
+                subprocess.run(cmd, cwd=repo, env=git_env, check=True)
+            (repo / "Cargo.toml").write_text("[workspace]\n")
+            (repo / "Cargo.lock").write_text("version = 4\n")
+            (repo / "rust/core").mkdir(parents=True)
+            (repo / "rust/core/Cargo.toml").write_text("[package]\nname = 'core'\n")
+            (repo / "rust/core/lib.rs").write_text("pub fn f() {}\n")
+            subprocess.run(["git", "add", "."], cwd=repo, env=git_env, check=True)
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True
+            )
+            base = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            def run_gate(event: str, base_ref: str) -> str:
+                out_file = repo / "github_output"
+                out_file.write_text("")
+                done = subprocess.run(
+                    [
+                        "bash",
+                        "--noprofile",
+                        "--norc",
+                        "-eo",
+                        "pipefail",
+                        "-c",
+                        gate["run"],
+                    ],
+                    cwd=repo,
+                    env={
+                        **git_env,
+                        "BASE_REF": base_ref,
+                        "GITHUB_EVENT_NAME": event,
+                        "GITHUB_OUTPUT": str(out_file),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(done.returncode, 0)
+                return out_file.read_text().strip()
+
+            (repo / "rust/core/lib.rs").write_text("pub fn f() -> u32 { 1 }\n")
+            subprocess.run(
+                ["git", "commit", "-qam", "rust only"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=false")
+            self.assertEqual(run_gate("merge_group", base), "needed=false")
+            self.assertEqual(run_gate("push", base), "needed=true")
+            self.assertEqual(run_gate("pull_request", ""), "needed=true")
+
+            (repo / "rust/core/Cargo.toml").write_text(
+                "[package]\nname = 'core'\nversion = '0.2.0'\n"
+            )
+            subprocess.run(
+                ["git", "commit", "-qam", "member manifest"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=true")
+
+            subprocess.run(
+                ["git", "reset", "-q", "--hard", "HEAD~1"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            (repo / "Cargo.lock").write_text("version = 4\n# changed\n")
+            subprocess.run(
+                ["git", "commit", "-qam", "lockfile"], cwd=repo, env=git_env, check=True
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=true")
+
     def test_semantic_subset_requires_the_protected_cadence(self) -> None:
         jobs = workflow("ci-build.yml")["jobs"]
         for event, checkout, branch, expected in (

@@ -58,6 +58,9 @@ SKIPPED = {
     "Check every introduced commit against captured base": (
         f"preflight runs the same pinned checker as {COMMITS!r}"
     ),
+    "Check whether Rust dependencies changed": (
+        "gates GitHub's rustsec/audit-check step"
+    ),
     "Require every Quick job to succeed": "reports the other jobs on GitHub",
 }
 # BASE_REF becomes --base only when its expression is an `||` chain of these
