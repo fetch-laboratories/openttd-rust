@@ -497,24 +497,44 @@ class OrphanTests(unittest.TestCase):
         check.assert_called_once_with("fork")
         ratchet.assert_called_once()
 
-    def test_shared_gate_excludes_mm_member_uses(self) -> None:
+    def test_shared_gate_matches_direct_gate_on_mm_ini_and_kept_fixtures(self) -> None:
         files = {
-            "rust/lib.rs": export("mm_only"),
+            "rust/lib.rs": export("mm_only") + export("ini_only") + export("kept_mm"),
             "src/rust/mm_only.h": 'extern "C" void openttd_rust_mm_only();',
+            "src/rust/ini_only.h": 'extern "C" void openttd_rust_ini_only();',
             "src/widget.cpp": (
                 "template <class T> void Widget::Run() { openttd_rust_mm_only(); }\n"
                 "template void Widget::Run<int>();\n"
+                "template <class T> void Settings::Load() { openttd_rust_ini_only(); }\n"
+                "template void Settings::Load<int>();\n"
             ),
             "src/mac.mm": "void Use(Widget &w) { w.Run<int>(); }\n",
+            "src/settings.ini": "var = s.Load<int>();\n",
         }
-        expected = ORPHANS.gate_violations(
-            {k: v for k, v in files.items() if not k.endswith(".mm")}, kept=()
-        )
-        self.assertIn("no production user | openttd_rust_mm_only", expected)
-        prepared = ORPHANS._prepare(files)
-        with patch.object(ORPHANS, "_SHARED_GATE", ({}, (), set())):
-            ORPHANS._stash_shared_gate(prepared, files)
-            self.assertEqual(ORPHANS._SHARED_GATE[2], expected)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kept_path = root / "src/kept.mm"
+            kept_path.parent.mkdir(parents=True)
+            kept_path.write_text(
+                'extern "C" void openttd_rust_kept_mm();\n'
+                "void Keep() { openttd_rust_kept_mm(); }\n"
+            )
+            kept = (ORPHANS.KeptFixture("openttd_rust_kept_mm", "src/kept.mm", "#1"),)
+            narrow = {
+                k: v
+                for k, v in files.items()
+                if Path(k).suffix in {".cpp", ".h", ".hpp", ".inc", ".rs"}
+            }
+            with patch.object(ORPHANS, "ROOT", root):
+                expected = ORPHANS.gate_violations(narrow, kept=kept)
+                self.assertIn("no production user | openttd_rust_mm_only", expected)
+                self.assertIn("no production user | openttd_rust_ini_only", expected)
+                self.assertNotIn("no declaration | openttd_rust_kept_mm", expected)
+                self.assertNotIn("no production user | openttd_rust_kept_mm", expected)
+                prepared = ORPHANS._prepare(files)
+                with patch.object(ORPHANS, "_SHARED_GATE", ({}, kept, set())):
+                    ORPHANS._stash_shared_gate(prepared, files)
+                    self.assertEqual(ORPHANS._SHARED_GATE[2], expected)
 
     def test_persisted_mask_handles_utf8_bom_without_misalignment(self) -> None:
         import code_lines

@@ -3291,9 +3291,9 @@ class Fathom1170RegressionTests(unittest.TestCase):
             )
             script = (
                 "import json, os, sys; from pathlib import Path\n"
-                "Path(os.environ['PROBE_COMPILE_QUEUE']).write_text("
-                "json.dumps({'argv': json.loads(sys.argv[2]), 'cwd': sys.argv[3], "
-                "'log': sys.argv[4]}) + '\\n')\n"
+                "with Path(os.environ['PROBE_COMPILE_QUEUE']).open('a') as handle:\n"
+                "    handle.write(json.dumps({'argv': json.loads(sys.argv[2]), "
+                "'cwd': sys.argv[3], 'log': sys.argv[4]}) + '\\n')\n"
                 "sys.exit(int(sys.argv[5]))\n"
             )
             cmd_ok = [

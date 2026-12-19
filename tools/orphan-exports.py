@@ -438,7 +438,6 @@ def _scan_prepared(
     files: dict[str, str],
     broad: bool = False,
     kept: tuple[KeptFixture, ...] = (),
-    include_mm: bool = True,
 ) -> dict[str, set[str]]:
     declarations, boundary_declarations, references = set(), set(), set()
     uncalled_members = (
@@ -446,8 +445,6 @@ def _scan_prepared(
     ) - prepared.used
     owners: dict[str, set[str]] = {}
     for path, source in prepared.sources.items():
-        if not include_mm and path.endswith(".mm"):
-            continue
         found = set(DECLARATION.findall(source))
         declarations.update(found)
         if path.startswith("src/rust/"):
@@ -637,38 +634,36 @@ def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
     if _SHARED_GATE is None:
         return
     _, kept, _ = _SHARED_GATE
+    gate_suffixes = {".cpp", ".h", ".hpp", ".inc", ".rs"}
+    gate_source_suffixes = {".cpp", ".h", ".hpp", ".inc"}
     gate_files = {
-        path: text
-        for path, text in files.items()
-        if Path(path).suffix in {".cpp", ".h", ".hpp", ".inc", ".rs"}
+        path: text for path, text in files.items() if Path(path).suffix in gate_suffixes
     }
     fixtures = {
         row.fixture: (ROOT / row.fixture).read_text(errors="replace")
         for row in kept
         if row.fixture not in gate_files and (ROOT / row.fixture).is_file()
     }
-    # Prepare member sets from the exact files the narrow gate scans: no `.mm`
-    # files and including any kept fixture loaded under src/ outside src/tests/.
+    # Prepare member sets from the exact files the narrow gate scans: only
+    # gate_files' suffixes, plus any kept fixture loaded under src/ outside src/tests/.
     extra_src = any(
         path.startswith("src/") and not path.startswith("src/tests/")
         for path in fixtures
     )
     if extra_src:
         gate_prepared = _prepare({**gate_files, **fixtures})
-    elif any(path.endswith(".mm") for path in prepared.sources):
-        non_mm = {
+    elif any(
+        Path(path).suffix not in gate_source_suffixes for path in prepared.sources
+    ):
+        narrow = {
             path: source
             for path, source in prepared.sources.items()
-            if not path.endswith(".mm")
+            if Path(path).suffix in gate_source_suffixes
         }
-        gate_prepared = _prepare_sources(prepared.exports, non_mm)
+        gate_prepared = _prepare_sources(prepared.exports, narrow)
     else:
         gate_prepared = prepared
-    hits = set(
-        _scan_prepared(
-            gate_prepared, {**gate_files, **fixtures}, kept=kept, include_mm=False
-        )
-    )
+    hits = set(_scan_prepared(gate_prepared, {**gate_files, **fixtures}, kept=kept))
     _SHARED_GATE = (gate_files, kept, hits)
 
 
