@@ -455,6 +455,29 @@ def boundary(head: str) -> BoundaryMetrics:
 
 
 _EXPANDED: dict[str, str] = {}
+_BOUNDARY_IDENTITIES: dict[str, dict[str, set[str]]] = {}
+
+
+def _git_blobs(rev: str, paths: list[str]) -> dict[str, str]:
+    """Read many blobs at rev with one `git cat-file --batch` call."""
+    if not paths:
+        return {}
+    request = "".join(f"{rev}:{path}\n" for path in paths).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
+    )
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in paths:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        size = int(header.rsplit(" ", 1)[1])
+        blobs[path] = raw[position : position + size].decode(errors="replace")
+        position += size + 1
+    return blobs
 
 
 def extract(archive: bytes, destination: Path) -> None:
@@ -489,7 +512,11 @@ def expanded_rust(revision: str) -> str:
     )
     if key in _EXPANDED:
         return _EXPANDED[key]
-    output = ROOT / ".local/growth-inputs"
+    output = (
+        migration.COMMON_LOCAL / "growth-inputs"
+        if ROOT == migration.ROOT
+        else ROOT / ".local/growth-inputs"
+    )
     output.mkdir(parents=True, exist_ok=True)
     cache = output / (
         hashlib.sha256((key + Path(__file__).read_text()).encode()).hexdigest() + ".rs"
@@ -523,7 +550,9 @@ def expanded_rust(revision: str) -> str:
             text=True,
         )
 
-    cache.write_text(expanded)
+    temporary = cache.with_name(f"{cache.name}.{os.getpid()}")
+    temporary.write_text(expanded)
+    os.replace(temporary, cache)
     _EXPANDED[key] = expanded
     return expanded
 
@@ -540,13 +569,42 @@ def boundary_identities(head: str) -> dict[str, set[str]]:
     from rust_syntax import boundary_ids
 
     if show(head, "rust/openttd-kernels/Cargo.toml"):
-        return boundary_ids({"rust/expanded.rs": expanded_rust(head)}, expanded=True)
+        key = git(
+            "rev-parse",
+            *[
+                f"{head}:{path}"
+                for path in ("rust", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
+            ],
+        )
+        if key not in _BOUNDARY_IDENTITIES:
+            _BOUNDARY_IDENTITIES[key] = boundary_ids(
+                {"rust/expanded.rs": expanded_rust(head)}, expanded=True
+            )
+        return _BOUNDARY_IDENTITIES[key]
     files = {
         path: show(head, path)
         for path in git("ls-tree", "-r", "--name-only", head, "rust/").splitlines()
         if path.endswith(".rs")
     }
     return boundary_ids(files)
+
+
+def _test_glue_lines(base: str, head: str) -> dict[str, int]:
+    """Added compiled glue lines per `src/tests/` source between base and head."""
+    glue: dict[str, int] = {}
+    for status, old, new in changes(base, head, renames=False):
+        if not new.startswith("src/tests/") or not new.endswith(SOURCES):
+            continue
+        if status == "D":
+            continue
+        after = show(head, new)
+        after_code = code_lines(after, new)
+        numbers = added_lines(list(hunks(base, head, old, new, renames=False)))
+        head_tags = classify(after)
+        glue[new] = len(
+            {n for n in numbers if n in after_code and head_tags[n - 1] != "cpp"}
+        )
+    return glue
 
 
 def growth_inventory(head: str) -> dict[str, dict[str, int]]:
@@ -557,19 +615,13 @@ def growth_inventory(head: str) -> dict[str, dict[str, int]]:
     """
     identities = boundary_identities(head)
     evidence = evidence_cpp(head)
-    glue: dict[str, set[int]] = {}
-    source_metrics(BASELINE, head, glue_lines=glue)
     result = {
         "tools_cpp": {
             row["path"]: row["lines"]
             for row in evidence["files"]
             if row["path"].startswith("tools/")
         },
-        "tests_cpp": {
-            path: len(lines)
-            for path, lines in glue.items()
-            if path.startswith("src/tests/")
-        },
+        "tests_cpp": _test_glue_lines(BASELINE, head),
         "exports": dict.fromkeys(sorted(identities["exports"]), 1),
         "callback_slots": dict.fromkeys(sorted(identities["callback_slots"]), 1),
         "generated_records": {
@@ -715,10 +767,14 @@ def generated_records(rev: str) -> dict[str, str]:
 def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
     """Count source identities once; unresolved dependencies stay in the upper bound."""
     rows: list[EvidenceRow] = []
-    for path in git("ls-tree", "-r", "--name-only", head).splitlines():
-        if path.startswith("src/") or not path.endswith(SOURCES):
-            continue
-        text = show(head, path)
+    paths = [
+        path
+        for path in git("ls-tree", "-r", "--name-only", head).splitlines()
+        if not path.startswith("src/") and path.endswith(SOURCES)
+    ]
+    blobs = _git_blobs(head, paths)
+    for path in paths:
+        text = blobs.get(path, "")
         dependency, reason = (
             "unresolved",
             "Conservatively included in candidate distance; dependency not established",
