@@ -199,7 +199,7 @@
 
 - Rust owns: one module per original file, `newgrf_act1.rs`, `newgrf_act5.rs`, `newgrf_acta.rs`, `newgrf_actb.rs`, `newgrf_actc.rs`, `newgrf_act11.rs` and `newgrf_act12.rs`, which the loader dispatch calls directly; the Action 5 type table, one shared record (`Action5Type`) that C++'s sprite aligner reads in place through `GetAction5Types()`.
 - C++ keeps: the loader table's leaves `LoadNextSprite`, `DupSprite`, `GetGRFSpriteOffset` and `SetUnicodeGlyph` (phase 4) and `GRFError`'s members (#1192's PR 4), in `src/rust/newgrf_loading_table.h`; `_sounds`, written through `newgrf_sound::SoundEntryRef` over the shared table's sound slots until F2 moves it; `GRFFile::sound_offset` and `num_sounds` behind `GRFFileRef` (#1192's PR 3).
-- Checks: `newgrf-loading-v1` (the fallback set), `-v2`, `-bindings` and `-reload` (the precedence set), whose `LOADING features`, `sprite`, `sprite-set`, `sound`, `glyph` and `error` lines and Action 0x0C's log line `check` requires in every phase; `newgrf-sets-arctic` and `community-newgrf-large-reload` as regression runs.
+- Checks: `newgrf-loading-v1` (the fallback set), `-v2`, `-bindings` and `-reload` (the precedence set), whose `LOADING features`, `sprite`, `sprite-set`, `sound`, `glyph` and `error` lines `check` requires in every phase, plus Action 0x0C's log line on `v1`, `v2` and `bindings`; `newgrf-sets-arctic` and `community-newgrf-large-reload` as regression runs.
 - Limits: #1041 holds `GRFSound`'s store through `sound + i` past the file's own block on the inline path, which no fixture provokes because it writes outside the allocation.
 
 ## GRFFile and _grf_files (#1192 PR 3)
