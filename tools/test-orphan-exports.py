@@ -497,6 +497,83 @@ class OrphanTests(unittest.TestCase):
         check.assert_called_once_with("fork")
         ratchet.assert_called_once()
 
+    def test_shared_gate_matches_direct_gate_on_mm_ini_and_kept_fixtures(self) -> None:
+        files = {
+            "rust/lib.rs": export("mm_only") + export("ini_only") + export("kept_mm"),
+            "src/rust/mm_only.h": 'extern "C" void openttd_rust_mm_only();',
+            "src/rust/ini_only.h": 'extern "C" void openttd_rust_ini_only();',
+            "src/widget.cpp": (
+                "template <class T> void Widget::Run() { openttd_rust_mm_only(); }\n"
+                "template void Widget::Run<int>();\n"
+                "template <class T> void Settings::Load() { openttd_rust_ini_only(); }\n"
+                "template void Settings::Load<int>();\n"
+            ),
+            "src/mac.mm": "void Use(Widget &w) { w.Run<int>(); }\n",
+            "src/settings.ini": "var = s.Load<int>();\n",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kept_path = root / "src/kept.mm"
+            kept_path.parent.mkdir(parents=True)
+            kept_path.write_text(
+                'extern "C" void openttd_rust_kept_mm();\n'
+                "void Keep() { openttd_rust_kept_mm(); }\n"
+            )
+            kept = (ORPHANS.KeptFixture("openttd_rust_kept_mm", "src/kept.mm", "#1"),)
+            narrow = {
+                k: v
+                for k, v in files.items()
+                if Path(k).suffix in {".cpp", ".h", ".hpp", ".inc", ".rs"}
+            }
+            with patch.object(ORPHANS, "ROOT", root):
+                expected = ORPHANS.gate_violations(narrow, kept=kept)
+                self.assertIn("no production user | openttd_rust_mm_only", expected)
+                self.assertIn("no production user | openttd_rust_ini_only", expected)
+                self.assertNotIn("no declaration | openttd_rust_kept_mm", expected)
+                self.assertNotIn("no production user | openttd_rust_kept_mm", expected)
+                prepared = ORPHANS._prepare(files)
+                with patch.object(ORPHANS, "_SHARED_GATE", ({}, kept, set())):
+                    ORPHANS._stash_shared_gate(prepared, files)
+                    self.assertEqual(ORPHANS._SHARED_GATE[2], expected)
+        # Also verify the non-extra-kept-fixture branch retains src/*.rs sources.
+        rs_files = {
+            "rust/lib.rs": export("src_rs"),
+            "src/rust/src_rs.h": 'extern "C" void openttd_rust_src_rs();',
+            "src/example.rs": "fn f() { openttd_rust_src_rs(); }\n",
+            "src/unused.mm": "void Ignore() {}\n",
+        }
+        narrow_rs = {k: v for k, v in rs_files.items() if not k.endswith(".mm")}
+        expected_rs = ORPHANS.gate_violations(narrow_rs, kept=())
+        self.assertEqual(expected_rs, set())
+        prepared_rs = ORPHANS._prepare(rs_files)
+        with patch.object(ORPHANS, "_SHARED_GATE", ({}, (), set())):
+            ORPHANS._stash_shared_gate(prepared_rs, rs_files)
+            self.assertEqual(ORPHANS._SHARED_GATE[2], expected_rs)
+
+    def test_persisted_mask_handles_utf8_bom_without_misalignment(self) -> None:
+        import code_lines
+
+        source = (
+            "\ufeff#[unsafe(no_mangle)] /* inline */ "
+            'pub extern "C" fn openttd_rust_bom() {}\n'
+        )
+        expected = code_lines._ordinary_mask(source, "rust", True)
+        with tempfile.TemporaryDirectory() as directory:
+            store = code_lines.Store(Path(directory), prefix="mask-spans")
+            with patch.object(code_lines, "MASK_STORE", store):
+                code_lines._without_comments.cache_clear()
+                first = code_lines.without_comments(source, "rust/bom.rs", strings=True)
+                second = code_lines.without_comments(
+                    source, "rust/bom.rs", strings=True
+                )
+            code_lines._without_comments.cache_clear()
+        self.assertEqual(first, expected)
+        self.assertEqual(second, expected)
+        self.assertEqual(store.added, {})
+        violations = ORPHANS.violations({"rust/bom.rs": source})
+        self.assertIn("no declaration | openttd_rust_bom", violations)
+        self.assertIn("no production user | openttd_rust_bom", violations)
+
 
 if __name__ == "__main__":
     unittest.main()

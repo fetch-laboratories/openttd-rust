@@ -308,19 +308,95 @@ def suppressions(files: dict[str, str]) -> Counter[str]:
     return rows
 
 
-def inventory(revision: str | None) -> dict[str, str]:
-    paths = (
-        git("ls-tree", "-r", "--name-only", revision, "rust/", "tools/").splitlines()
-        if revision
-        else git("ls-files", "rust/", "tools/").splitlines()
+def _git_blobs(revision: str, paths: list[str]) -> dict[str, str]:
+    """Read many blobs at revision with one `git cat-file --batch` call."""
+    if not paths:
+        return {}
+    request = "".join(f"{revision}:{path}\n" for path in paths).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
     )
-    return {
-        path: git("show", f"{revision}:{path}")
-        if revision
-        else (ROOT / path).read_text()
-        for path in paths
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in paths:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        size = int(header.rsplit(" ", 1)[1])
+        blobs[path] = raw[position : position + size].decode()
+        position += size + 1
+    return blobs
+
+
+def inventory(revision: str | None) -> dict[str, str]:
+    paths = [
+        path
+        for path in (
+            git(
+                "ls-tree", "-r", "--name-only", revision, "rust/", "tools/"
+            ).splitlines()
+            if revision
+            else git("ls-files", "rust/", "tools/").splitlines()
+        )
         if path.endswith((".rs", ".py")) and (revision or (ROOT / path).is_file())
+    ]
+    if revision:
+        return _git_blobs(revision, paths)
+    return {path: (ROOT / path).read_text() for path in paths}
+
+
+def suppression_diff(
+    before_files: dict[str, str], after_files: dict[str, str]
+) -> tuple[Counter[str], Counter[str], set[str]]:
+    """Compute suppressions for changed files and fidelity sites on added Rust sites.
+
+    Identical (path, text) entries cancel out in `after - before`; only when a
+    new suppression remains do we scan unchanged files so carry checking sees
+    full inventories."""
+    changed_paths = {
+        path
+        for path in before_files.keys() | after_files.keys()
+        if before_files.get(path) != after_files.get(path)
     }
+    before_diff: Counter[str] = Counter()
+    after_diff: Counter[str] = Counter()
+    reasoned: set[str] = set()
+    for path in changed_paths:
+        old = before_files.get(path)
+        new = after_files.get(path)
+        if old is not None:
+            before_diff.update(
+                rust_suppressions(path, old)
+                if path.endswith(".rs")
+                else python_suppressions(path, old)
+            )
+        if new is not None:
+            if path.endswith(".rs"):
+                attrs = rust_attributes(path, new)
+                after_diff.update(site for site, _ in attrs)
+                reasons: dict[str, list[str]] = {}
+                for site, reason in attrs:
+                    reasons.setdefault(site, []).append(reason)
+                reasoned.update(
+                    site
+                    for site, texts in reasons.items()
+                    if all(texts) and item_scoped(site) and rule_name(site) in FIDELITY
+                )
+            else:
+                after_diff.update(python_suppressions(path, new))
+    if not {site for site in (after_diff - before_diff) if site not in reasoned}:
+        return before_diff, after_diff, reasoned
+    before = suppressions(before_files)
+    after = Counter(after_diff)
+    for path, text in after_files.items():
+        if path in changed_paths:
+            continue
+        scanner = rust_suppressions if path.endswith(".rs") else python_suppressions
+        after.update(scanner(path, text))
+    # Unchanged files cannot have new suppressions, so reasoned only matters on changed files.
+    return before, after, reasoned
 
 
 def item_scoped(site: str) -> bool:
@@ -655,11 +731,13 @@ def main() -> int:
         else:
             errors.extend(config_errors(before, after, path))
     head = inventory(None)
+    before_inv = inventory(args.base_ref)
+    before_rows, after_rows, reasoned = suppression_diff(before_inv, head)
     check = partial(
         suppression_errors,
-        suppressions(inventory(args.base_ref)),
-        suppressions(head),
-        fidelity_sites(head),
+        before_rows,
+        after_rows,
+        reasoned,
         args.base_ref,
         args.event,
     )

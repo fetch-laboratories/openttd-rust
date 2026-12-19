@@ -40,10 +40,12 @@ import subprocess
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 import baseline_ratchet
 import vcs
 from code_lines import RUST_EXPORT, without_comments
+from code_lines import persist as persist_masks
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "tools/orphan-export-baseline.txt"
@@ -135,6 +137,16 @@ def member_definitions(source: str) -> list[tuple[str, str, int, int, int]]:
     return found
 
 
+DECLARES_TYPED = re.compile(
+    r"\s*(?:template\s*<[^;{}]*>\s*)?([\w:<>,\s*&]*\w[\w:<>,\s*&]*?)[\s*&]"
+    r"([A-Za-z_]\w*)\s*\([^;{}]*\)[\w\s=]*;\s*"
+)
+DECLARES_UNTYPED = re.compile(
+    r"\s*(?:template\s*<[^;{}]*>\s*)?([\w:<>,\s*&]+?)[\s*&]"
+    r"([A-Za-z_]\w*)\s*\([^;{}]*\)[\w\s=]*;\s*"
+)
+
+
 def declares(statement: str, member: str, typed: bool = False) -> bool:
     """A declaration statement names a type before the member and calls nothing.
 
@@ -145,17 +157,16 @@ def declares(statement: str, member: str, typed: bool = False) -> bool:
     `out << Name(x);` or `in >> Name(x);`, is not one, while a shift inside a
     template argument, as in `std::array<int, 1 << 2> Name();`, still is.
     """
+    if "(" not in statement or not statement.rstrip().endswith(";"):
+        return False
     words = statement.split()
-    kind = r"[\w:<>,\s*&]*\w[\w:<>,\s*&]*?" if typed else r"[\w:<>,\s*&]+?"
-    found = re.fullmatch(
-        rf"\s*(?:template\s*<[^;{{}}]*>\s*)?({kind})[\s*&]{member}\s*"
-        rf"\([^;{{}}]*\)[\w\s=]*;\s*",
-        statement,
-    )
+    pattern = DECLARES_TYPED if typed else DECLARES_UNTYPED
+    found = pattern.fullmatch(statement)
     return (
         bool(words)
         and words[0] not in CALL_FREE
         and found is not None
+        and found[2] == member
         and not found[1].rstrip(" \t\n*&").endswith("<")
         and found[1].count(">") <= found[1].count("<")
     )
@@ -414,17 +425,60 @@ def gate_violations(files: dict[str, str], kept: tuple[KeptFixture, ...]) -> set
     return violations({**files, **fixtures}, kept=kept)
 
 
-def scan(
-    files: dict[str, str], broad: bool = False, kept: tuple[KeptFixture, ...] = ()
+class PreparedScan(NamedTuple):
+    exports: set[str]
+    sources: dict[str, str]
+    used: set[str]
+    defined: set[str]
+    instantiated: set[str]
+
+
+def _scan_prepared(
+    prepared: PreparedScan,
+    files: dict[str, str],
+    broad: bool = False,
+    kept: tuple[KeptFixture, ...] = (),
 ) -> dict[str, set[str]]:
-    """Each violation, with the uncalled members that hold its only references."""
-    exports, declarations, boundary_declarations, references = (
-        set(),
-        set(),
-        set(),
-        set(),
-    )
-    sources = {}
+    declarations, boundary_declarations, references = set(), set(), set()
+    uncalled_members = (
+        prepared.defined if broad else prepared.defined & prepared.instantiated
+    ) - prepared.used
+    owners: dict[str, set[str]] = {}
+    for path, source in prepared.sources.items():
+        found = set(DECLARATION.findall(source))
+        declarations.update(found)
+        if path.startswith("src/rust/"):
+            boundary_declarations.update(found)
+        source = DECLARATION.sub("", source)
+        if not path.startswith("src/script/api/"):
+            source = without_uncalled_members(source, uncalled_members, owners)
+        references.update(re.findall(NAME, source))
+    result = {
+        f"no declaration | {name}": set() for name in prepared.exports - declarations
+    }
+    for name in prepared.exports | boundary_declarations:
+        if name not in references:
+            result[f"no production user | {name}"] = owners.get(name, set())
+    apply_kept_fixtures(result, files, kept)
+    return result
+
+
+def _prepare_sources(exports: set[str], sources: dict[str, str]) -> PreparedScan:
+    used = member_uses(sources)
+    defined = {
+        definition[1]
+        for source in sources.values()
+        for definition in member_definitions(source)
+    }
+    instantiated = {
+        member for source in sources.values() for member in INSTANTIATED.findall(source)
+    }
+    return PreparedScan(exports, sources, used, defined, instantiated)
+
+
+def _prepare(files: dict[str, str]) -> PreparedScan:
+    exports: set[str] = set()
+    sources: dict[str, str] = {}
     for path, text in files.items():
         if path.startswith("rust/") and path.endswith(".rs"):
             exports.update(
@@ -435,32 +489,14 @@ def scan(
             # extern "C" was masked with other strings; it isn't needed to find
             # names, but leaving its prefix would hide a one-line declaration.
             sources[path] = re.sub(r"\bextern\s+(?=\w)", "", source)
-    used = member_uses(sources)
-    defined = {
-        definition[1]
-        for source in sources.values()
-        for definition in member_definitions(source)
-    }
-    instantiated = {
-        member for source in sources.values() for member in INSTANTIATED.findall(source)
-    }
-    uncalled = (defined if broad else defined & instantiated) - used
-    owners: dict[str, set[str]] = {}
-    for path, source in sources.items():
-        found = set(DECLARATION.findall(source))
-        declarations.update(found)
-        if path.startswith("src/rust/"):
-            boundary_declarations.update(found)
-        source = DECLARATION.sub("", source)
-        if not path.startswith("src/script/api/"):
-            source = without_uncalled_members(source, uncalled, owners)
-        references.update(re.findall(NAME, source))
-    result = {f"no declaration | {name}": set() for name in exports - declarations}
-    for name in exports | boundary_declarations:
-        if name not in references:
-            result[f"no production user | {name}"] = owners.get(name, set())
-    apply_kept_fixtures(result, files, kept)
-    return result
+    return _prepare_sources(exports, sources)
+
+
+def scan(
+    files: dict[str, str], broad: bool = False, kept: tuple[KeptFixture, ...] = ()
+) -> dict[str, set[str]]:
+    """Each violation, with the uncalled members that hold its only references."""
+    return _scan_prepared(_prepare(files), files, broad=broad, kept=kept)
 
 
 def tracked_sources(*folders: str) -> dict[str, str]:
@@ -482,10 +518,11 @@ def tracked_sources(*folders: str) -> dict[str, str]:
 
 def uncalled(files: dict[str, str]) -> dict[str, str]:
     """Exports held only by uncalled members, each with those members."""
-    enforced = violations(files)
+    prepared = _prepare(files)
+    enforced = set(_scan_prepared(prepared, files))
     return {
         row.split(" | ")[1]: ", ".join(sorted(members))
-        for row, members in scan(files, broad=True).items()
+        for row, members in _scan_prepared(prepared, files, broad=True).items()
         if row not in enforced
     }
 
@@ -589,9 +626,56 @@ def check_uncalled_free(base_ref: str, functions: dict[str, str]) -> list[str]:
     return errors
 
 
+_SHARED_GATE: tuple[dict[str, str], tuple[KeptFixture, ...], set[str]] | None = None
+
+
+def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
+    global _SHARED_GATE
+    if _SHARED_GATE is None:
+        return
+    _, kept, _ = _SHARED_GATE
+    gate_suffixes = {".cpp", ".h", ".hpp", ".inc", ".rs"}
+    gate_files = {
+        path: text for path, text in files.items() if Path(path).suffix in gate_suffixes
+    }
+    fixtures = {
+        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
+        for row in kept
+        if row.fixture not in gate_files and (ROOT / row.fixture).is_file()
+    }
+    # Prepare member sets from the exact files the narrow gate scans: membership
+    # in gate_files, plus any kept fixture loaded under src/ outside src/tests/.
+    extra_src = any(
+        path.startswith("src/") and not path.startswith("src/tests/")
+        for path in fixtures
+    )
+    if extra_src:
+        gate_prepared = _prepare({**gate_files, **fixtures})
+    elif any(path not in gate_files for path in prepared.sources):
+        narrow = {
+            path: source
+            for path, source in prepared.sources.items()
+            if path in gate_files
+        }
+        gate_prepared = _prepare_sources(prepared.exports, narrow)
+    else:
+        gate_prepared = prepared
+    hits = set(_scan_prepared(gate_prepared, {**gate_files, **fixtures}, kept=kept))
+    _SHARED_GATE = (gate_files, kept, hits)
+
+
 def check_uncalled(base_ref: str) -> int:
+    files = tracked_sources()
+    prepared = _prepare(files)
+    enforced = set(_scan_prepared(prepared, files))
+    rows = {
+        row.split(" | ")[1]: ", ".join(sorted(members))
+        for row, members in _scan_prepared(prepared, files, broad=True).items()
+        if row not in enforced
+    }
+    _stash_shared_gate(prepared, files)
     baseline, previous = baselines(base_ref, UNCALLED)
-    errors = uncalled_errors(uncalled(tracked_sources()), baseline, previous)
+    errors = uncalled_errors(rows, baseline, previous)
     for error in errors:
         print(error)
     print(
@@ -638,17 +722,37 @@ def main() -> int:
     args = parser.parse_args()
     if args.report_uncalled:
         return report_uncalled()
+    global _SHARED_GATE
+    import migration
+
+    if ROOT == migration.ROOT:
+        persist_masks(migration.COMMON_LOCAL / "growth-inputs")
     base = vcs.merge_base(args.base_ref, run=partial(vcs.git, cwd=ROOT))
-    return check_uncalled(base) | baseline_ratchet.main(
-        __doc__,
-        ROOT,
-        BASELINE,
-        ("src", "rust"),
-        {".cpp", ".h", ".hpp", ".inc", ".rs"},
-        partial(gate_violations, kept=kept_fixture_file()),
-        new_label="new orphan",
-        summary="Orphan exports: {count} baselined violations",
-    )
+    kept = kept_fixture_file()
+    # baseline_ratchet.main reads src/ and rust/ for gate_violations; share that
+    # exact prepared scan with check_uncalled when the file set and contents match.
+    _SHARED_GATE = ({}, kept, set())
+    try:
+        uncalled_status = check_uncalled(base)
+        shared = _SHARED_GATE
+
+        def once(files: dict[str, str]) -> set[str]:
+            if shared[0] and files == shared[0]:
+                return shared[2]
+            return gate_violations(files, kept=kept)
+
+        return uncalled_status | baseline_ratchet.main(
+            __doc__,
+            ROOT,
+            BASELINE,
+            ("src", "rust"),
+            {".cpp", ".h", ".hpp", ".inc", ".rs"},
+            once,
+            new_label="new orphan",
+            summary="Orphan exports: {count} baselined violations",
+        )
+    finally:
+        _SHARED_GATE = None
 
 
 if __name__ == "__main__":

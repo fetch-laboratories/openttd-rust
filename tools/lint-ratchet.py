@@ -35,6 +35,7 @@ from cleanup_contract import (
     review_state,
     run,
 )
+from code_lines import persist as persist_masks
 from code_lines import without_comments
 from rust_syntax import Node, syntax_trees
 from vcs import git
@@ -125,6 +126,7 @@ def constant_context(path: str, text: str, start: int) -> bool:
 
 def clippy_rows(raw: str, root: Path) -> dict[str, list[int]]:
     sites: dict[str, dict[tuple[str, int, int], int]] = defaultdict(dict)
+    files: dict[str, tuple[bytes, str, bool]] = {}
     for line in raw.splitlines():
         message = json.loads(line)
         if message.get("reason") != "compiler-message":
@@ -140,17 +142,20 @@ def clippy_rows(raw: str, root: Path) -> dict[str, list[int]]:
             # A debug_assert*! also reports the std assert*! it expands to.
             if lint == "disallowed_macros" and path.startswith("/rustc/"):
                 continue
-            if not path.startswith("rust/") or not (root / path).is_file():
-                raise ValueError(f"unclassified Clippy source: {path}")
-            data = (root / path).read_bytes()
+            cached = files.get(path)
+            if cached is None:
+                if not path.startswith("rust/") or not (root / path).is_file():
+                    raise ValueError(f"unclassified Clippy source: {path}")
+                data = (root / path).read_bytes()
+                cached = (data, data.decode(), data.isascii())
+                files[path] = cached
+            data, text, is_ascii = cached
             start, end = span["byte_start"], span["byte_end"]
-            if lint == "disallowed_macros" and constant_context(
-                path, data.decode(), start
-            ):
+            if lint == "disallowed_macros" and constant_context(path, text, start):
                 continue
             # rustc byte offsets are UTF-8; lexer offsets are Unicode characters.
-            a = len(data[:start].decode())
-            key = rust_site(path, data.decode(), a, lint)
+            a = start if is_ascii else len(data[:start].decode())
+            key = rust_site(path, text, a, lint)
             match = re.search(r"\((\d+)/\d+\)", diagnostic["message"])
             sites[key][(path, start, end)] = int(match[1]) if match else 1
     return {key: sorted(rows.values()) for key, rows in sorted(sites.items())}
@@ -168,6 +173,25 @@ def clippy_errors(raw: str) -> list[str]:
     return errors
 
 
+def python_scopes(
+    tree: ast.AST,
+) -> tuple[frozenset[str], list[tuple[int, int, str]]]:
+    """Every class/function qualified name and its line span in one O(N) walk."""
+    names: set[str] = set()
+    spans: list[tuple[int, int, str]] = []
+    stack: list[tuple[ast.AST, tuple[tuple[int, str], ...]]] = [(tree, ())]
+    while stack:
+        node, enclosing = stack.pop()
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            enclosing = (*enclosing, (node.lineno, node.name))
+            qualified = ".".join(name for _, name in sorted(enclosing))
+            names.add(qualified)
+            spans.append((node.lineno, node.end_lineno or node.lineno, qualified))
+        for child in ast.iter_child_nodes(node):
+            stack.append((child, enclosing))
+    return frozenset(names), spans
+
+
 def python_item(tree: ast.AST, row: int) -> str:
     names = []
     for node in ast.walk(tree):
@@ -180,9 +204,13 @@ def python_item(tree: ast.AST, row: int) -> str:
 
 def ruff_rows(raw: str, root: Path) -> dict[str, list[int]]:
     result: dict[str, list[int]] = defaultdict(list)
+    trees: dict[str, ast.AST] = {}
     for diagnostic in json.loads(raw):
         path = str(Path(diagnostic["filename"]).relative_to(root))
-        tree = ast.parse((root / path).read_text())
+        tree = trees.get(path)
+        if tree is None:
+            tree = ast.parse((root / path).read_text())
+            trees[path] = tree
         item = python_item(tree, diagnostic["location"]["row"])
         message = diagnostic["message"]
         numbers = re.search(r"\((\d+)\s*>\s*\d+\)", message)
@@ -272,6 +300,32 @@ def fits(values: list[int], limit: list[int]) -> bool:
     return not exceeds(values, limit)
 
 
+def _git_blobs(revision: str, paths: set[str]) -> dict[str, str]:
+    """Read many blobs at revision with one `git cat-file --batch` call."""
+    if not paths:
+        return {}
+    ordered = sorted(paths)
+    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
+    )
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in ordered:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        size = int(header.rsplit(" ", 1)[1])
+        blobs[path] = raw[position : position + size].decode()
+        position += size + 1  # trailing newline
+    return blobs
+
+
+_PREFETCHED: dict[tuple[str, str], str] = {}
+
+
 @lru_cache(maxsize=4096)
 def item_names(kind: str, path: str, revision: str | None) -> frozenset[str]:
     """Named items in a file at a revision, or in the working tree for None."""
@@ -280,6 +334,8 @@ def item_names(kind: str, path: str, revision: str | None) -> frozenset[str]:
         if not file.is_file():
             return frozenset()
         text = file.read_text()
+    elif (revision, path) in _PREFETCHED:
+        text = _PREFETCHED[(revision, path)]
     else:
         try:
             text = git("show", f"{revision}:{path}")
@@ -287,12 +343,8 @@ def item_names(kind: str, path: str, revision: str | None) -> frozenset[str]:
             return frozenset()
     if kind == "clippy":
         return frozenset(name for _, _, name in rust_items(path, text)[1])
-    tree = ast.parse(text)
-    return frozenset(
-        python_item(tree, node.lineno)
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-    )
+    names, _ = python_scopes(ast.parse(text))
+    return names
 
 
 def item_exists(kind: str, key: str, revision: str | None) -> bool:
@@ -439,6 +491,14 @@ def check(
     not a renamed item's old row: a rename is recorded in the same change, and
     so is any allowed measured row larger than its recorded one.
     """
+    if base is not None:
+        needed = {
+            key.split(" | ")[0]
+            for key in previous
+            if key.split(" | ")[1] not in ("module", "")
+        }
+        for path, text in _git_blobs(base, needed).items():
+            _PREFETCHED[(base, path)] = text
     live = (
         previous
         if base is None
@@ -490,6 +550,8 @@ def main() -> int:
     global EVENT
     EVENT = args.event
     kind = args.kind
+    if ROOT == migration.ROOT:
+        persist_masks(migration.COMMON_LOCAL / "growth-inputs")
     raw, version = (
         (args.input.read_text(), VERSIONS[kind]) if args.input else collect(kind, ROOT)
     )

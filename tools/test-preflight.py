@@ -733,8 +733,8 @@ class RunTests(unittest.TestCase):
             lines[:4],
             [
                 "skipped 3 unreadable lines in preflight/runs.jsonl",
-                "4 full runs since 2026-11-25 10:00:00 on 3 heads, 1 failed; "
-                "median 250s, longest 480s, 18 minutes in all, "
+                "4 full runs since 2026-11-25 10:00:00 on 3 heads, 1 failed "
+                "(0 with --keep-going); median 250s, longest 480s, 18 minutes in all, "
                 "0 minutes waited for a build slot",
                 "skipped 3 unreadable lines in preflight/runs.jsonl",
                 "no full runs since 2999-01-01",
@@ -1336,7 +1336,8 @@ class SlotTests(unittest.TestCase):
         self.assertEqual([run["waited"] for run in runs], [0, 240])
         self.assertEqual(
             printed.call_args.args[0],
-            "2 full runs since 2026-12-10 on 2 heads, 0 failed; median 350s, "
+            "2 full runs since 2026-12-10 on 2 heads, 0 failed "
+            "(0 with --keep-going); median 350s, "
             "longest 400s, 12 minutes in all, 4 minutes waited for a build slot",
         )
 
@@ -3099,6 +3100,258 @@ class CommitMsgTests(unittest.TestCase):
             record.unlink()
             self.assertEqual(self.run_shim(repo, "pre-push", python).returncode, 0)
             self.assertFalse(record.exists())
+
+
+class Fathom1170RegressionTests(unittest.TestCase):
+    """Regressions fixed in fathom #1170 round 3."""
+
+    def test_keep_going_is_logged_and_reported_and_backwards_compatible(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / preflight.RUNS
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(
+                json.dumps(
+                    {
+                        "at": "2026-12-01T00:00:00Z",
+                        "head": "old",
+                        "jobs": 4,
+                        "seconds": 100,
+                        "failed": [],
+                    }
+                )
+                + "\n"
+            )
+            with patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)):
+                preflight.append_run(
+                    preflight.Run(
+                        at="2026-12-19T00:00:00Z",
+                        head="new",
+                        jobs=4,
+                        seconds=200,
+                        failed=[],
+                        waited=15,
+                        keep_going=True,
+                    )
+                )
+                runs, bad = preflight.read_runs(log)
+                self.assertEqual(bad, 0)
+                self.assertEqual([r["keep_going"] for r in runs], [False, True])
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(preflight.report_runs("2026-12-01"), 0)
+                self.assertIn("1 with --keep-going", output.getvalue())
+
+    def test_force_warn_always_runs_after_rust_checks(self) -> None:
+        for keep_going, rust_rc, expect_fw in (
+            (False, 0, True),
+            (False, 1, False),
+            (True, 1, True),
+        ):
+            with (
+                self.subTest(keep_going=keep_going, rust_rc=rust_rc),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+                patch("builtins.print"),
+            ):
+                root = Path(directory)
+                order_log = root / "events.log"
+                rust_cmd = [
+                    *preflight.SHELL,
+                    f"echo rust-start >> {order_log}; sleep 0.05; "
+                    f"echo rust-end >> {order_log}; exit {rust_rc}",
+                ]
+                fw_cmd = [*preflight.SHELL, f"echo fw-start >> {order_log}"]
+                steps = [
+                    preflight.Step(preflight.RUST_CHECKS, rust_cmd),
+                    preflight.Step(preflight.FORCE_WARN, fw_cmd),
+                ]
+                preflight.run_steps(steps, {}, root, 2, keep_going=keep_going)
+                events = order_log.read_text().splitlines()
+                expected = ["rust-start", "rust-end"]
+                if expect_fw:
+                    expected.append("fw-start")
+                self.assertEqual(events, expected)
+
+    def test_stopped_message_does_not_suggest_keep_going(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            preflight.summary(
+                [preflight.Step(preflight.RUST_CHECKS, ["false"])],
+                preflight.Verdicts([preflight.RUST_CHECKS], ["Other"]),
+                10.0,
+                "",
+            )
+        self.assertNotIn("--keep-going", output.getvalue())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX cross-process locks")
+    def test_rust_checks_runs_in_early_slot_when_both_build_slots_are_held(
+        self,
+    ) -> None:
+        cleared = {
+            k: v
+            for k, v in os.environ.items()
+            if k != validation_execution.SLOT_VARIABLE
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, cleared, clear=True),
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch("builtins.print"),
+        ):
+            slots = Path(directory) / preflight.migration.BUILD_SLOTS
+            with (
+                validation_execution.build_slot(slots, label="hold-1"),
+                validation_execution.build_slot(slots, label="hold-2"),
+            ):
+                os.environ.pop(validation_execution.SLOT_VARIABLE)
+                options = argparse.Namespace(jobs=2, keep_going=False, step=None)
+                chosen = [
+                    preflight.Step(preflight.RUST_CHECKS, ["false"]),
+                    preflight.Step("Other", ["touch", str(Path(directory) / "ran")]),
+                ]
+                # Both build slots stay held for the whole call; RUST_CHECKS
+                # must still run immediately and stop early without deadlocking.
+                verdicts = preflight.execute(
+                    options, chosen, Path(directory), "head", "base"
+                )
+                self.assertEqual(verdicts, ([preflight.RUST_CHECKS], ["Other"]))
+                self.assertFalse((Path(directory) / "ran").exists())
+                runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
+                self.assertEqual(runs[0]["waited"], 0)
+                self.assertFalse(runs[0]["keep_going"])
+
+    def test_stale_build_refuses_missing_object_or_archive(self) -> None:
+        module = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build = root / "build-rust"
+            build.mkdir()
+            target = "x86_64-unknown-linux-gnu"
+            target_dir = build / "cargo"
+            archive = target_dir / target / "release" / "libopenttd_kernels.a"
+            (build / "CMakeCache.txt").write_text(
+                f"RUST_TARGET:STRING={target}\n"
+                "RUST_PLATFORM:STRING=Linux\n"
+                "RUST_POINTER_WIDTH:STRING=8\n"
+                f"RUST_TARGET_DIR:PATH={target_dir}\n"
+                f"RUST_ARCHIVE:FILEPATH={archive}\n"
+            )
+            (build / "openttd-rust").write_text("")
+            missing_obj = build / "CMakeFiles/openttd_lib.dir/rev.cpp.o"
+            (build / "compile_commands.json").write_text(
+                json.dumps(
+                    [
+                        {
+                            "directory": str(build),
+                            "command": "c++ -c rev.cpp",
+                            "file": str(root / "rev.cpp"),
+                            "output": str(missing_obj),
+                        }
+                    ]
+                )
+            )
+            with (
+                patch.object(module, "ROOT", root),
+                patch.object(module, "BUILD", build),
+            ):
+                reason = module.stale_build("origin/rust-migration")
+                self.assertIn("incomplete", reason)
+                self.assertIn("libopenttd_kernels.a", reason)
+                archive.parent.mkdir(parents=True)
+                archive.write_text("")
+                reason = module.stale_build("origin/rust-migration")
+                self.assertIn("incomplete", reason)
+                self.assertIn("rev.cpp.o", reason)
+                missing_obj.parent.mkdir(parents=True)
+                missing_obj.write_text("")
+                with patch.object(module, "base_merge", return_value=None):
+                    self.assertEqual(module.stale_build("origin/rust-migration"), "")
+
+    def test_compile_check_runs_queued_prefix_and_clears_stale_queue(self) -> None:
+        module = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "compile-check"
+            queues = out / "queues"
+            queues.mkdir(parents=True)
+            (out / "logs").mkdir(parents=True)
+            bad = Path(directory) / "bad.cpp"
+            bad.write_text("#error queued failure\n")
+            good = Path(directory) / "good.cpp"
+            good.write_text("int ok = 1;\n")
+            stale_queue = queues / "comp.jsonl"
+            stale_queue.write_text(
+                json.dumps(
+                    {
+                        "argv": ["c++", "-fsyntax-only", str(bad)],
+                        "cwd": directory,
+                        "log": str(out / "stale.log"),
+                    }
+                )
+                + "\n"
+            )
+            script = (
+                "import json, os, sys; from pathlib import Path\n"
+                "with Path(os.environ['PROBE_COMPILE_QUEUE']).open('a') as handle:\n"
+                "    handle.write(json.dumps({'argv': json.loads(sys.argv[2]), "
+                "'cwd': sys.argv[3], 'log': sys.argv[4]}) + '\\n')\n"
+                "sys.exit(int(sys.argv[5]))\n"
+            )
+            cmd_ok = [
+                sys.executable,
+                "-c",
+                script,
+                "--comparison",
+                json.dumps(["c++", "-fsyntax-only", str(good)]),
+                directory,
+                str(out / "good.log"),
+                "0",
+            ]
+            # First run must discard the stale queued `#error` command.
+            with patch.object(module, "OUT", out):
+                early, queued, _ = module._collect_comparisons([("comp", cmd_ok)], {})
+            self.assertEqual(early, [])
+            self.assertEqual(len(queued), 1)
+            self.assertEqual(queued[0][1][-1], str(good))
+            # A comparison that queues `#error` and then exits MISSING (5) must
+            # still execute the queued prefix and surface FAILED (3).
+            bad_cmd = [
+                sys.executable,
+                "-c",
+                script,
+                "--comparison",
+                json.dumps(["c++", "-fsyntax-only", str(bad)]),
+                directory,
+                str(out / "bad.log"),
+                str(module.MISSING),
+            ]
+            with (
+                patch.object(module, "OUT", out),
+                patch.object(module, "BUILD", Path(directory)),
+                patch.object(
+                    module.migration,
+                    "candidate_lock",
+                    lambda *_a, **_kw: nullcontext(),
+                ),
+            ):
+                results, _ = module._run_jobs([("comp", bad_cmd)], {}, {})
+            codes = {name: code for name, code, _ in results}
+            self.assertEqual(codes["comp"], module.MISSING)
+            self.assertIn(module.FAILED, codes.values())
+
+    def test_split_compile_only_splits_multi_tu_and_keeps_x_whole(self) -> None:
+        import probe
+
+        self.assertEqual(
+            probe.split_compile_only(
+                ["g++", "-std=c++20", "-O0", "a.cpp", "b.cpp", "-fsyntax-only"]
+            ),
+            [
+                ["g++", "-std=c++20", "-O0", "-fsyntax-only", "a.cpp"],
+                ["g++", "-std=c++20", "-O0", "-fsyntax-only", "b.cpp"],
+            ],
+        )
+        with_x = ["g++", "-x", "c++", "a.cpp", "b.cpp", "-fsyntax-only"]
+        self.assertEqual(probe.split_compile_only(with_x), [with_x])
 
 
 if __name__ == "__main__":

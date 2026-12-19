@@ -81,11 +81,11 @@ class Store:
     change to either starts an empty store and no entry outlives its meaning.
     """
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, prefix: str = "code-lines") -> None:
         version = hashlib.sha256(
             Path(__file__).read_bytes() + pygments.__version__.encode()
         ).hexdigest()[:20]
-        self.path = directory / f"code-lines-{version}.json"
+        self.path = directory / f"{prefix}-{version}.json"
         self.entries = self.read()
         self.added: dict[str, list[int]] = {}
 
@@ -120,14 +120,64 @@ class Store:
 
 
 STORE: Store | None = None
+MASK_STORE: Store | None = None
 
 
 def persist(directory: Path) -> None:
-    """Keep code-line results in `directory` from this call until exit."""
-    global STORE
+    """Keep code-line and mask-span results in `directory` from this call until exit."""
+    global STORE, MASK_STORE
     if STORE is None:
         STORE = Store(directory)
         atexit.register(STORE.save)
+    if MASK_STORE is None:
+        MASK_STORE = Store(directory, prefix="mask-spans")
+        atexit.register(MASK_STORE.save)
+
+
+def _mask_spans(text: str, lexer: str, strings: bool) -> list[int] | None:
+    spans: list[int] = []
+    raw_parts: list[str] = []
+    position = 0
+    for kind, value in lexed(text, lexer):
+        raw_parts.append(value)
+        if (kind in Comment and kind not in Comment.Preproc) or (
+            strings and kind in String and value != '"C"'
+        ):
+            for match in re.finditer(r"[^\n]+", value):
+                spans.extend((position + match.start(), position + match.end()))
+        position += len(value)
+    # Pygments normalizes inputs such as a leading UTF-8 BOM, shifting offsets
+    # relative to `text`. Refuse to store misaligned spans against `text`.
+    if "".join(raw_parts) != text:
+        return None
+    return spans
+
+
+def _apply_spans(text: str, spans: list[int]) -> str:
+    if not spans:
+        return text
+    parts: list[str] = []
+    cursor = 0
+    for index in range(0, len(spans), 2):
+        start, end = spans[index], spans[index + 1]
+        parts.append(text[cursor:start])
+        parts.append(" " * (end - start))
+        cursor = end
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def _ordinary_mask(text: str, lexer: str, strings: bool) -> str:
+    return "".join(
+        re.sub(r"[^\n]", " ", value)
+        if kind in Comment
+        and kind not in Comment.Preproc
+        or strings
+        and kind in String
+        and value != '"C"'
+        else value
+        for kind, value in lexed(text, lexer)
+    )
 
 
 @lru_cache(maxsize=None)
@@ -157,16 +207,18 @@ def code_lines(text: str, path: str) -> set[int]:
 
 @lru_cache(maxsize=None)
 def _without_comments(text: str, lexer: str, strings: bool) -> str:
-    return "".join(
-        re.sub(r"[^\n]", " ", value)
-        if kind in Comment
-        and kind not in Comment.Preproc
-        or strings
-        and kind in String
-        and value != '"C"'
-        else value
-        for kind, value in lexed(text, lexer)
-    )
+    if MASK_STORE is None:
+        return _ordinary_mask(text, lexer, strings)
+    key = hashlib.sha256(
+        f"{lexer}\0{int(strings)}\0{text}".encode(errors="surrogatepass")
+    ).hexdigest()
+    if key in MASK_STORE.entries:
+        return _apply_spans(text, MASK_STORE.entries[key])
+    spans = _mask_spans(text, lexer, strings)
+    if spans is None:
+        return _ordinary_mask(text, lexer, strings)
+    MASK_STORE.added[key] = MASK_STORE.entries[key] = spans
+    return _apply_spans(text, spans)
 
 
 def without_comments(text: str, path: str, strings: bool = False) -> str:
