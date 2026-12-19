@@ -31,7 +31,7 @@ Done when the issue lets a reader count the problem again.
 
 ## 2. Find the cause
 
-- **Every instance.** Collect every occurrence in the window, and the cases beside them where it did not occur: sessions on both hosts (`python3 tools/transcripts.py --help`), PR timelines (`python3 tools/retrospective.py --help`), CI runs, review reports and the Git history. Give a known pattern to a script or to routine-model subagents to count, and an open question to stronger subagents to read; check yourself what you will act on.
+- **Every instance.** Collect every occurrence in the window, and the cases beside them where it did not occur: PR timelines (`python3 tools/retrospective.py --help`), CI runs (`python3 tools/ci.py failures`), review reports and the Git history. Give a known pattern to a script or to routine-model subagents to count, and an open question to stronger subagents to read; check yourself what you will act on.
 - **What produced it.** Trace each instance to its source:
   - something an agent did: the message that started it and each doc that message sent it to, read in its order;
   - a rule's result: the rule's text and each case it was applied to;
