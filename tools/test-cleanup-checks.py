@@ -139,7 +139,6 @@ os.environ.pop("GITHUB_EVENT_NAME", None)
 LINT = load("lint-ratchet")
 POLICY = load("lint-policy")
 GROWTH = load("growth-ratchet")
-PROOF = load("refactor-proof")
 
 
 class DebtTests(unittest.TestCase):
@@ -2270,103 +2269,6 @@ class RetiredThresholdTests(unittest.TestCase):
         )
 
 
-class ArchiveTests(unittest.TestCase):
-    def test_local_relocation_targets_remain_in_their_object(self) -> None:
-        # Identical section/target names in different objects must not let a
-        # changed function reuse another object's old read-only table.
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            caller = root / "caller.c"
-            caller.write_text(
-                "int a(unsigned); int b(unsigned); int main(void) { return a(0) + 10*b(0); }"
-            )
-            archives = []
-            results = []
-            for variant, tables in (
-                ("base", ("1,2,3,4", "5,6,7,8")),
-                ("head", ("5,6,7,8", "1,2,3,4")),
-            ):
-                objects = []
-                for name, table in zip(("a", "b"), tables, strict=True):
-                    source = root / f"{variant}_{name}.c"
-                    obj = source.with_suffix(".o")
-                    source.write_text(
-                        f"static const int values[4]={{ {table} }}; int {name}(unsigned x) {{ return values[x & 3]; }}"
-                    )
-                    subprocess.run(
-                        [
-                            "cc",
-                            "-c",
-                            "-O2",
-                            "-ffunction-sections",
-                            "-fdata-sections",
-                            str(source),
-                            "-o",
-                            str(obj),
-                        ],
-                        check=True,
-                    )
-                    objects.append(str(obj))
-                archive = root / f"{variant}.a"
-                subprocess.run(["ar", "rcs", str(archive), *objects], check=True)
-                executable = root / variant
-                subprocess.run(
-                    ["cc", str(caller), str(archive), "-o", str(executable)], check=True
-                )
-                results.append(
-                    subprocess.run([str(executable)], check=False).returncode
-                )
-                archives.append(archive)
-            self.assertEqual(results, [51, 15])
-            self.assertFalse(PROOF.compare(archives[0], archives[1], {}))
-
-    def test_code_relocation_data_and_audited_rename(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def archive(
-                name: str,
-                function: str = "work",
-                target: str = "target",
-                constant: str = "hello",
-                addition: int = 1,
-            ) -> Path:
-                source = root / (name + ".c")
-                source.write_text(
-                    f'extern int {target}(int); const char data[]="{constant}"; int {function}(int v) {{ return {target}(v) + {addition}; }}'
-                )
-                obj = root / (name + ".o")
-                result = root / (name + ".a")
-                subprocess.run(
-                    [
-                        "cc",
-                        "-c",
-                        "-O2",
-                        "-fno-asynchronous-unwind-tables",
-                        str(source),
-                        "-o",
-                        str(obj),
-                    ],
-                    check=True,
-                )
-                subprocess.run(["ar", "rcs", str(result), str(obj)], check=True)
-                return result
-
-            base = archive("base")
-            self.assertTrue(PROOF.compare(base, archive("same"), {}))
-            for changed in (
-                archive("code", addition=2),
-                archive("relocation", target="other"),
-                archive("rodata", constant="world"),
-            ):
-                self.assertFalse(PROOF.compare(base, changed, {}))
-            renamed = archive("renamed", function="renamed")
-            self.assertFalse(PROOF.compare(base, renamed, {}))
-            self.assertTrue(PROOF.compare(base, renamed, {"work": "renamed"}))
-            with self.assertRaisesRegex(ValueError, "unused audited"):
-                PROOF.compare(base, base, {"absent": "unused"})
-
-
 class OrdinaryRustTests(unittest.TestCase):
     def test_debt_collection_repeats_the_gate_clippy_command(self) -> None:
         """Cargo replays the gate's run only for the same command, build
@@ -2543,8 +2445,13 @@ class OrdinaryRustTests(unittest.TestCase):
 
 
 class TrackedRecordTests(unittest.TestCase):
-    # The usual archive claim, which successive cleanup PRs repeat exactly.
-    MERGED = {"kind": "refactor-proof", "method": "archive", "renames": {}}
+    # A merged carry record, which a later branch may repeat exactly.
+    MERGED = {
+        "kind": "carry",
+        "tool": "clippy",
+        "from": "old.rs:foo",
+        "to": "new.rs:foo",
+    }
 
     @contextlib.contextmanager
     def branch(self, files: Mapping[str, str]) -> Generator[tuple[Path, str]]:
