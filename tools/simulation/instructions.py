@@ -57,26 +57,26 @@ def candidate_entries(binary: Path | None) -> tuple[str, ...]:
 # Drawing workloads count C++ drawing, which both builds still share (#566).
 DRAW_ENTRY = "ViewportDoDraw(Viewport const&, int, int, int, int)"
 
-# Quiet speed pass at a9e33ee320 (merge 210's game code, #1238), the third since
-# the host's hardware change of 2026-11-23 (docs/rust-migration.md#hardware); the
-# earlier two were at f80cbafdf4 (merge 75) and 764d26e0b9 (merge 179). A ratio
-# is the median of four three-pair medians; Ir and compatible identity come from
-# profiles of the anchored build. The four Padhattan scenarios launch an input
-# moved onto the map since #1219, so their earlier ratios, which measured another
-# input, are dropped as a hardware change's would be: they restart the three-pass
-# record with this pass. Decisions use the mean of the passes a scenario has
-# (docs/speed.md). The drawing workload is anchored for projection only;
-# speed_budget applies no ceiling to it.
-SPEED_HEAD = "a9e33ee320"
+# Quiet speed pass at 674fbd1dbc (merge 235's game code, #1266), the fourth
+# since the host's hardware change of 2026-11-23 (docs/rust-migration.md#hardware);
+# the earlier three were at f80cbafdf4 (merge 75), 764d26e0b9 (merge 179) and
+# a9e33ee320 (merge 210). A ratio is the median of four three-pair medians; Ir
+# and compatible identity come from profiles of the anchored build. TGP, Opus
+# and Grok carry their merge-179, merge-210 and merge-235 ratios; the four
+# Padhattan scenarios restarted their three-pass record at merge 210 (#1219)
+# and carry their merge-210 and merge-235 ratios. Decisions use the mean of the
+# passes a scenario has (docs/speed.md). The drawing workload is anchored for
+# projection only; speed_budget applies no ceiling to it.
+SPEED_HEAD = "674fbd1dbc"
 # fmt: off
 SPEED_PASS = (
-    ("generate-tgp-256-1", (1.1724880276447516, 1.1576073338925625, 1.1590822130959366), 2639876300, "c3ba1836831cdf9be9e7282e17db86e03c7837b895ba2f8e83e229eef20a4a72"),
-    ("play-opus-55-167-002-manual", (1.3178179039495106, 1.227653856191206, 1.197792296460199), 24398131357, "02d8fad619042e08c6f309a6d159f88e9aa9b50315daaf36bd3ff765dc5498ee"),
-    ("play-grok-159-001-manual", (1.3355973518446413, 1.2532485995290026, 1.2048969727555827), 23347080220, "b1c57ba510236fbacd60fd2457bc669fdc110ffb39e2fa8c29ac88c5a7193e80"),
-    ("play-padhattan-ridge-1996-manual", (1.2588193653137973,), 4211126485, "091c38619c945df78ea14e7c7f57c80a61cdb180d2c2ac054e59bb5280bc6f22"),
-    ("play-padhattan-ridge-2000-manual", (1.294672922408002,), 6937992025, "96b1ad63c5d876e333f8e5735fa1b147b901b8f6f49c6db422135e69be4903c8"),
-    ("play-padhattan-ridge-2016-manual", (1.2590262602665394,), 12836488737, "d93436d058cc9b0c3a7057594c30780f602548ebdd73002ab86433879c480dcb"),
-    ("draw-padhattan-ridge-1996-giant", (1.0045821960948982,), 2153826759, "73a050def0b3bf4f022b7af5353c746891ed3491ac552a06af206e138183f936"),
+    ("generate-tgp-256-1", (1.1576073338925625, 1.1590822130959366, 1.1334992386216234), 2636486014, "d15266dbea53ff07a09c9e8bda6963b7d77443631f0b3e263a858bc03e834556"),
+    ("play-opus-55-167-002-manual", (1.227653856191206, 1.197792296460199, 1.2033814680987085), 24596402227, "ea82e685835915b6a6140674beb8de555486c4f9fff668a0fc0e626296d5d38a"),
+    ("play-grok-159-001-manual", (1.2532485995290026, 1.2048969727555827, 1.2091128747825506), 23562970531, "bb92f92d181a0c8ee9cf29c48e2cbf2a4d5b4f1d82a421e5c2f3cd508e5bff52"),
+    ("play-padhattan-ridge-1996-manual", (1.2588193653137973, 1.2585019875396553), 4223936386, "65f212eddda038c2fe3ce7972a0cbce5a8a19e865d1e5087d371aad947da462c"),
+    ("play-padhattan-ridge-2000-manual", (1.294672922408002, 1.3021797078178359), 6963032665, "8745d4465488f2269db331239d08f9d7a8560b47376c3a4ab88ac0ae4d402aa1"),
+    ("play-padhattan-ridge-2016-manual", (1.2590262602665394, 1.2534362524559568), 12909209661, "f5a64090a5a03e995cfafb4d54f73aec902a76c53ae887c27efc152a933de442"),
+    ("draw-padhattan-ridge-1996-giant", (1.0045821960948982, 1.0057603686635943), 2153468583, "b2960c001d7115a990c29335ee4eeed1b317d1a6b61790a228c17ef8ce7238a7"),
 )
 # Loop Ir at the anchor, in SPEED_PASS order, for projecting instruction-count growth.
 SPEED_INTEGRATED = SPEED_HEAD, tuple(ir for _, _, ir, _ in SPEED_PASS)
