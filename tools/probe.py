@@ -6,10 +6,12 @@ It then requires identical output.
 """
 
 import difflib
+import json
 import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -122,6 +124,45 @@ def rust(build: Path = BUILD, *, define: bool = True) -> list[str]:
     return ["-DWITH_RUST"] * define + [archive, *configuration["native_libraries"]]
 
 
+SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".mm")
+_QUEUE_LOCK = threading.Lock()
+
+
+def split_compile_only(argv: list[str]) -> list[list[str]]:
+    """Split a multi-TU `-fsyntax-only` command into one command per source.
+
+    `-x` changes the language for following inputs, so such commands stay whole.
+    """
+    if "-x" in argv or "-fsyntax-only" not in argv:
+        return [argv]
+    sources = [a for a in argv[1:] if a.endswith(SOURCE_SUFFIXES)]
+    if len(sources) <= 1:
+        return [argv]
+    flags = [argv[0], *(a for a in argv[1:] if not a.endswith(SOURCE_SUFFIXES))]
+    return [[*flags, source] for source in sources]
+
+
+def _enqueue_compile(
+    queue: str, argv: list[str], log: Argument, cwd: Path | None
+) -> None:
+    parts = split_compile_only(argv)
+    lines = []
+    for index, part in enumerate(parts):
+        entry_log = str(log) if len(parts) == 1 else f"{log}.{index}"
+        lines.append(
+            json.dumps(
+                {
+                    "argv": part,
+                    "log": entry_log,
+                    "cwd": str(cwd) if cwd is not None else None,
+                }
+            )
+            + "\n"
+        )
+    with _QUEUE_LOCK, Path(queue).open("a") as handle:
+        handle.writelines(lines)
+
+
 def compile(
     command: Sequence[Argument],
     log: Argument,
@@ -138,6 +179,10 @@ def compile(
     argv = compile_only(command) if GENERATED else list(map(str, command))
     if argv is None:
         Path(log).write_text("compile-only: not a compile; not run\n")
+        return
+    queue = os.environ.get("PROBE_COMPILE_QUEUE") if GENERATED else None
+    if queue:
+        _enqueue_compile(queue, argv, log, cwd)
         return
     with continuation.candidate_link(BUILD), Path(log).open("wb") as handle:
         code = subprocess.run(

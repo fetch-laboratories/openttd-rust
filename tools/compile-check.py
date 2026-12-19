@@ -126,19 +126,53 @@ def base_merge(base: str) -> tuple[int, str] | None:
     return None
 
 
-def stale_build(base: str) -> str:
-    """Why build-rust predates this tree's base, or nothing (#1170).
+def _missing_build_outputs() -> list[str]:
+    """Build archive or compiled objects listed in compile_commands.json missing on disk."""
+    missing: list[str] = []
+    try:
+        archive = migration.rust_archive(BUILD)
+    except (OSError, ValueError, KeyError, RuntimeError):
+        return missing
+    if not archive.is_file():
+        missing.append(str(archive.relative_to(ROOT)))
+    try:
+        entries = json.loads((BUILD / "compile_commands.json").read_text())
+    except (OSError, ValueError):
+        return missing
+    for entry in entries:
+        output = entry.get("output")
+        if not output:
+            continue
+        path = Path(output)
+        if not path.is_absolute():
+            path = Path(entry.get("directory", BUILD)) / path
+        if not path.is_file():
+            missing.append(output)
+            if len(missing) >= 3:
+                break
+    return missing
 
-    A base merge newer than the candidate game, with the build's generated ABI
-    unlike the tree's, leaves the adapters to compile and link against the
-    pre-merge build: on 2026-12-08 to 10, 8 of the 20 first runs after such a
-    merge failed this check after 273 to 1041 s and passed on the same head
-    once built. Any other state, including an unconfigured build, is left to
-    the check.
+
+def stale_build(base: str) -> str:
+    """Why build-rust predates this tree's base or is incomplete, or nothing (#1170).
+
+    A partial/interrupted build missing its archive or listed object files
+    cannot link adapters cleanly (e720358b98). A base merge newer than the
+    candidate game, with the build's generated ABI unlike the tree's, leaves
+    the adapters to compile and link against the pre-merge build: on 2026-12-08
+    to 10, 8 of the 20 first runs after such a merge failed this check after
+    273 to 1041 s and passed on the same head once built. Any other state,
+    including an unconfigured build, is left to the check.
     """
     game = BUILD / "openttd-rust"
     if not configured() or not game.is_file():
         return ""
+    if missing := _missing_build_outputs():
+        return (
+            f"build-rust is incomplete (missing {missing[0]}"
+            + (f" and {len(missing) - 1} more" if len(missing) > 1 else "")
+            + "). Run python3 tools/migration.py build, then preflight again"
+        )
     merge = base_merge(base)
     if merge is None or merge[0] <= game.stat().st_mtime:
         return ""
@@ -342,6 +376,71 @@ def newer_than_build(paths: list[str]) -> list[str]:
 HELD: list[int] = []
 
 
+def _run_queued_compile(
+    name: str,
+    argv: list[str],
+    cwd: str | None,
+    log: Path,
+    env: dict[str, str],
+) -> tuple[str, int, Path]:
+    program = Path(argv[0]).name if argv else ""
+    if not ALLOWED.match(program) or (program.startswith("ninja") and "-t" not in argv):
+        log.write_text(f"compile-only: refused to run {argv[:1]}\n")
+        return name, RAN, log
+    with migration.candidate_lock(BUILD, shared=True), log.open("wb") as handle:
+        code = subprocess.run(
+            argv,
+            cwd=cwd or ROOT,
+            env=env,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            pass_fds=tuple(HELD),
+        ).returncode
+    return name, FAILED if code else 0, log
+
+
+def _collect_comparisons(
+    listed: list[tuple[str, list[str]]], env: dict[str, str]
+) -> tuple[
+    list[tuple[str, int, Path]],
+    list[tuple[str, list[str], str | None, Path]],
+    list[tuple[str, list[str]]],
+]:
+    """Run comparison scripts in queue-collection mode, returning their verdicts,
+    unique queued `-fsyntax-only` compiles, and the remaining direct jobs."""
+    queues = OUT / "queues"
+    queues.mkdir(parents=True, exist_ok=True)
+    comparison_jobs = [job for job in listed if "--comparison" in job[1]]
+    direct_jobs = [job for job in listed if "--comparison" not in job[1]]
+    early_results: list[tuple[str, int, Path]] = []
+    queued: list[tuple[str, list[str], str | None, Path]] = []
+    seen: set[tuple[tuple[str, ...], str | None]] = set()
+    for name, command in comparison_jobs:
+        queue_file = queues / f"{name}.jsonl"
+        job_env = env | {"PROBE_COMPILE_QUEUE": str(queue_file)}
+        result = run(name, command, job_env)
+        if result[1] != 0:
+            early_results.append(result)
+            continue
+        if not queue_file.is_file():
+            continue
+        for index, line in enumerate(queue_file.read_text().splitlines()):
+            entry = json.loads(line)
+            argv = [str(part) for part in entry["argv"]]
+            cwd = entry["cwd"]
+            key = (tuple(argv), cwd)
+            if key in seen:
+                continue
+            seen.add(key)
+            source_arg = next(
+                (a for a in reversed(argv) if a.endswith(probe.SOURCE_SUFFIXES)),
+                argv[-1] if argv else str(index),
+            )
+            unit = Path(source_arg).name
+            queued.append((f"{name} [{index}:{unit}]", argv, cwd, Path(entry["log"])))
+    return early_results, queued, direct_jobs
+
+
 def run(name: str, command: list[str], env: dict[str, str]) -> tuple[str, int, Path]:
     log = OUT / "logs" / f"{name.replace(' ', '-')}.log"
     with log.open("w") as handle:
@@ -429,6 +528,34 @@ def check(base: str) -> int:
         return checked(base)
 
 
+def _run_jobs(
+    listed: list[tuple[str, list[str]]],
+    linked: dict[str, str],
+    env: dict[str, str],
+) -> tuple[list[tuple[str, int, Path]], list[tuple[str, list[str]]]]:
+    early_results, queued, direct_jobs = _collect_comparisons(listed, env)
+
+    def execute_direct(job: tuple[str, list[str]]) -> tuple[str, int, Path]:
+        name, command = job
+        return run(name, command, linked if adapter_job(name) else env)
+
+    def execute_queued(
+        job: tuple[str, list[str], str | None, Path],
+    ) -> tuple[str, int, Path]:
+        name, argv, cwd, log = job
+        return _run_queued_compile(name, argv, cwd, log, env)
+
+    with ThreadPoolExecutor(workers()) as pool:
+        direct_futures = [pool.submit(execute_direct, job) for job in direct_jobs]
+        queued_futures = [pool.submit(execute_queued, job) for job in queued]
+        results = (
+            early_results
+            + [future.result() for future in direct_futures]
+            + [future.result() for future in queued_futures]
+        )
+    return results, direct_jobs
+
+
 def checked(base: str) -> int:
     if not configured():
         print(
@@ -473,12 +600,8 @@ def checked(base: str) -> int:
     # A build older than the Rust declarations links against its old headers;
     # the fresh ones must still compile, as preflight checked before #1072.
     listed = jobs(probes, roles, harness, bool(abi)) if links else []
-    with ThreadPoolExecutor(workers()) as pool:
-        results = list(
-            pool.map(
-                lambda job: run(*job, linked if adapter_job(job[0]) else env), listed
-            )
-        )
+    results, direct_jobs = _run_jobs(listed, linked, env)
+    total = len(results)
     labels = {FAILED: "compile failed", RAN: "tried to run a program"}
     for name, _code, log in (result for result in results if result[1] == MISSING):
         print(
@@ -491,8 +614,8 @@ def checked(base: str) -> int:
     for name, code, log in failed:
         print(f"FAIL {labels.get(code, 'error')}: {name}; see {log}")
     elapsed = time.monotonic() - started
-    print(f"{len(listed) - len(failed)}/{len(listed)} built in {elapsed:.0f}s")
-    if any(adapter_job(name) for name, _command in listed) and (
+    print(f"{total - len(failed)}/{total} built in {elapsed:.0f}s")
+    if any(adapter_job(name) for name, _command in direct_jobs) and (
         newer := newer_than_build(paths)
     ):
         print(
