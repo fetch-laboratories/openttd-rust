@@ -635,7 +635,6 @@ def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
         return
     _, kept, _ = _SHARED_GATE
     gate_suffixes = {".cpp", ".h", ".hpp", ".inc", ".rs"}
-    gate_source_suffixes = {".cpp", ".h", ".hpp", ".inc"}
     gate_files = {
         path: text for path, text in files.items() if Path(path).suffix in gate_suffixes
     }
@@ -644,21 +643,19 @@ def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
         for row in kept
         if row.fixture not in gate_files and (ROOT / row.fixture).is_file()
     }
-    # Prepare member sets from the exact files the narrow gate scans: only
-    # gate_files' suffixes, plus any kept fixture loaded under src/ outside src/tests/.
+    # Prepare member sets from the exact files the narrow gate scans: membership
+    # in gate_files, plus any kept fixture loaded under src/ outside src/tests/.
     extra_src = any(
         path.startswith("src/") and not path.startswith("src/tests/")
         for path in fixtures
     )
     if extra_src:
         gate_prepared = _prepare({**gate_files, **fixtures})
-    elif any(
-        Path(path).suffix not in gate_source_suffixes for path in prepared.sources
-    ):
+    elif any(path not in gate_files for path in prepared.sources):
         narrow = {
             path: source
             for path, source in prepared.sources.items()
-            if Path(path).suffix in gate_source_suffixes
+            if path in gate_files
         }
         gate_prepared = _prepare_sources(prepared.exports, narrow)
     else:

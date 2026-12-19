@@ -535,6 +535,20 @@ class OrphanTests(unittest.TestCase):
                 with patch.object(ORPHANS, "_SHARED_GATE", ({}, kept, set())):
                     ORPHANS._stash_shared_gate(prepared, files)
                     self.assertEqual(ORPHANS._SHARED_GATE[2], expected)
+        # Also verify the non-extra-kept-fixture branch retains src/*.rs sources.
+        rs_files = {
+            "rust/lib.rs": export("src_rs"),
+            "src/rust/src_rs.h": 'extern "C" void openttd_rust_src_rs();',
+            "src/example.rs": "fn f() { openttd_rust_src_rs(); }\n",
+            "src/unused.mm": "void Ignore() {}\n",
+        }
+        narrow_rs = {k: v for k, v in rs_files.items() if not k.endswith(".mm")}
+        expected_rs = ORPHANS.gate_violations(narrow_rs, kept=())
+        self.assertEqual(expected_rs, set())
+        prepared_rs = ORPHANS._prepare(rs_files)
+        with patch.object(ORPHANS, "_SHARED_GATE", ({}, (), set())):
+            ORPHANS._stash_shared_gate(prepared_rs, rs_files)
+            self.assertEqual(ORPHANS._SHARED_GATE[2], expected_rs)
 
     def test_persisted_mask_handles_utf8_bom_without_misalignment(self) -> None:
         import code_lines
