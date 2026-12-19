@@ -521,8 +521,9 @@ class BuildSlotOrderTests(unittest.TestCase):
 
 
 class SimulateSelectionTests(unittest.TestCase):
-    """A simulate that names no scenario refuses without `--all`, before the
-    reference check, the build and the sanitizer restart (#1100 item 1)."""
+    """A bare simulate runs the default set without `--all`, while empty
+    selectors and `--pass-count` without names still refuse before the
+    reference check, the build and the sanitizer restart."""
 
     def setUp(self) -> None:
         for target, value in (
@@ -555,27 +556,25 @@ class SimulateSelectionTests(unittest.TestCase):
         migration.check_options(parser, args, simulate_args)
         return simulate_args
 
-    def test_a_simulate_naming_no_scenario_refuses_before_any_build(self) -> None:
-        for argv in (
-            [],
-            ["--self"],
-            ["--soak"],
-            ["--sanitize"],
-            ["--benchmark", "1", "--jobs", "1"],
-            ["--timeout", "600"],
+    def test_bare_simulate_passes_without_all(self) -> None:
+        for argv, child in (
+            ([], []),
+            (["--self"], ["--self"]),
+            (["--soak"], ["--soak"]),
+            (["--sanitize"], []),
+            (["--benchmark", "1", "--jobs", "1"], ["--benchmark", "1"]),
+            (["--timeout", "600"], ["--timeout", "600"]),
+            (["--list"], ["--list"]),
+            (["--instructions"], ["--instructions"]),
+            (["NAME"], ["NAME"]),
         ):
             with self.subTest(argv):
-                errors = self.refusal("simulate", *argv)
-                self.assertIn("--all", errors)
-                self.assertIn("simulate --list", errors)
-                self.assertIn("python3 tools/ci.py request PR --profile native", errors)
+                self.assertEqual(self.checked("simulate", *argv), child)
 
     def test_named_listed_and_fixed_runs_pass(self) -> None:
         for argv, child in (
             (["NAME"], ["NAME"]),
             (["--timeout", "600", "NAME"], ["--timeout", "600", "NAME"]),
-            (["--all"], []),
-            (["--soak", "--all"], ["--soak"]),
             (["--list"], ["--list"]),
             (["--instructions"], ["--instructions"]),
             (["--prepare-aircraft-save"], ["--prepare-aircraft-save"]),
@@ -586,30 +585,19 @@ class SimulateSelectionTests(unittest.TestCase):
             with self.subTest(argv):
                 self.assertEqual(self.checked("simulate", *argv), child)
 
-    def test_contradictions_empty_selectors_and_other_actions_refuse(self) -> None:
+    def test_empty_selectors_refuse(self) -> None:
         for argv, message in (
-            (["simulate", "--all", "NAME"], "drop it or the scenario names"),
             (["simulate", ""], "empty scenario selector"),
-            (["env", "--all"], "--all applies only to simulate"),
-            (["simulate", "--all", ""], "empty scenario selector"),
             (["simulate", "NAME", ""], "empty scenario selector"),
-            (["simulate", "--all", "--threaded"], "--all applies only to simulate"),
-            (["simulate", "--all", "--multiplayer"], "--all applies only to simulate"),
-            (["build", "--all"], "--all applies only to simulate"),
-            (["deep", "--all"], "--all applies only to simulate"),
-            (["coverage", "--all"], "--all applies only to simulate"),
         ):
             with self.subTest(argv):
                 errors = self.refusal(*argv)
                 self.assertIn(message, errors)
-                if "empty" in message:
-                    self.assertIn("simulate --list", errors)
-                    self.assertIn("ci.py request PR --profile native", errors)
+                self.assertIn("simulate --list", errors)
 
     def test_a_pass_count_needs_names_and_an_ordinary_build(self) -> None:
         for argv, message in (
-            (["simulate", "--pass-count"], "simulate with no scenario"),
-            (["simulate", "--all", "--pass-count"], "drop --all"),
+            (["simulate", "--pass-count"], "--pass-count counts the scenarios"),
             (
                 ["simulate", "--sanitize", "--pass-count", "NAME"],
                 "--sanitize conflicts with --pass-count",
@@ -641,8 +629,8 @@ class SimulateSelectionTests(unittest.TestCase):
     def test_a_listing_refuses_as_a_run_does(self) -> None:
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
-            migration.run_listing(["simulate", "--all", "NAME", "--list"])
-        self.assertIn("drop it or the scenario names", errors.getvalue())
+            migration.run_listing(["simulate", "", "--list"])
+        self.assertIn("empty scenario selector", errors.getvalue())
 
 
 if __name__ == "__main__":

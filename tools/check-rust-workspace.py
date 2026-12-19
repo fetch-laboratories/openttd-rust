@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify Rust workspace hygiene, dependency inheritance, glob re-exports and feature powersets.
 
-Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (ADR 0058):
+Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (docs/porting.md):
 - M-CARGO-WORKSPACE & M-CRATES-IN-WORKSPACE: every crate under `rust/` is a workspace member
   with `publish = false`, `[lints] workspace = true`, workspace-inherited metadata, and
   dependencies declared in root `[workspace.dependencies]` (with `default-features = false` and

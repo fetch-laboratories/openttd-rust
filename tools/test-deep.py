@@ -260,13 +260,11 @@ class DeepTests(unittest.TestCase):
         script = self.driver if driver else self.whole
 
         def command(root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
-            every = ["--all"] if driver and not selectors else []
             return [
                 sys.executable,
                 str(script),
                 "--jobs",
                 str(jobs),
-                *every,
                 *selectors,
             ]
 
@@ -496,18 +494,15 @@ class DeepTests(unittest.TestCase):
         self.assertEqual(result["name"], "simulate-sanitized")
         self.assertTrue((self.drop / "simulate-sanitized/report.json").exists())
 
-    def test_whole_set_members_pass_all_only_without_selectors(self) -> None:
-        """A bare simulate refuses without `--all` (#1100), so the soak and
-        sanitized members pass it when no selector narrows them; the threaded,
-        TSan and multiplayer members run fixed sets and never carry it."""
-        whole = {"simulate-soak", "simulate-sanitized"}
+    def test_deep_set_members_pass_options_without_all(self) -> None:
+        """No deep member passes `--all`, and each member's command passes the
+        driver's option checks with and without selectors."""
         root = Path("/checkout")
         for member in deep.DEEP_SET:
             for selectors in ([], ["CASE"]):
                 with self.subTest(member.name, selectors=selectors):
                     command = member.command(root, 4, selectors)
-                    expected = member.name in whole and not selectors
-                    self.assertEqual("--all" in command, expected)
+                    self.assertNotIn("--all", command)
                     self.assertEqual(
                         command[len(command) - len(selectors) :], selectors
                     )

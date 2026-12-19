@@ -517,7 +517,7 @@ class Profiling(enum.IntEnum):
 
     STOCKTAKE is `simulate --instructions`: both roles, their identities, the
     reference cache and the anchor guard. PASS_COUNT is `simulate --pass-count`
-    (ADR 0054): the candidate alone under the same options, with no identity,
+    (docs/implementer-brief.md, Speed check): the candidate alone under the same options, with no identity,
     for a pass's count at its base and head. `True` is STOCKTAKE."""
 
     OFF = 0

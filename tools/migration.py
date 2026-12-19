@@ -61,7 +61,7 @@ REFERENCE_BUILD = COMMON_LOCAL / f"build-reference{SANITIZED}"
 CANDIDATE_BUILD = ROOT / f"build-rust{SANITIZED}"
 # Cargo output shared by driver runs and `env` shells, whatever the sanitizer.
 CARGO_TARGET_DIR = ROOT / "build-rust/cargo"
-# The lints whose debt tools/lint-ratchet.py counts (ADR 0058). The gate's
+# The lints whose debt tools/lint-ratchet.py counts (docs/porting.md). The gate's
 # Clippy run force-warns them and the ratchet repeats that exact command, so
 # Cargo replays the gate's result instead of checking the crate a second time.
 # Function length, nesting and cognitive complexity are not collected: a
@@ -521,7 +521,7 @@ def supply_graphics(build: Path) -> None:
     source = next((path for path in candidates if path.is_dir()), None)
     if source is None:
         raise RuntimeError(
-            "OpenGFX is needed for regression games; install it or run tools/bootstrap-local.py"
+            "OpenGFX is needed for regression games; install it (see docs/rust-migration.md)"
         )
     destination = build / "baseset/opengfx"
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1260,14 +1260,6 @@ def arguments(
         "--multiplayer", action="store_true", help="deep-tier mixed multiplayer"
     )
     parser.add_argument(
-        "--all",
-        action="store_true",
-        help=(
-            "simulate only: run every scenario; a simulate that names none refuses "
-            "without it, since scenario comparisons run on CI (ADR 0020)"
-        ),
-    )
-    parser.add_argument(
         "--member",
         action="append",
         default=[],
@@ -1312,8 +1304,6 @@ def arguments(
         and (args.action != "build" or simulate_args != ["--instructions"])
     ):
         parser.error(f"unrecognized arguments: {' '.join(simulate_args)}")
-    if args.all and args.action != "simulate":
-        parser.error("--all applies only to simulate without --threaded/--multiplayer")
     if args.member and args.action != "deep":
         parser.error("--member applies only to deep")
     if args.action != "deep" and (args.resume or args.call_seconds != 6600):
@@ -1397,27 +1387,15 @@ def check_options(
     check_selection(parser, args, simulate_args)
 
 
-# What a simulate that would run every scenario unasked does instead; the full
-# set runs on CI.
-WHOLE_SET_DIRECTIONS = (
-    "scenario comparisons run on CI (ADR 0020): name scenarios (simulate --list "
-    "lists them), request the PR's run with python3 tools/ci.py request PR "
-    "--profile native, or pass --all to run the whole set here"
-)
-
-
 def check_selection(
     parser: argparse.ArgumentParser, args: argparse.Namespace, simulate_args: list[str]
 ) -> None:
-    """Refuse an ordinary simulate that would run every scenario unasked.
+    """Validate scenario selection for an ordinary `simulate`.
 
-    `--all` belongs to the driver and applies only to the ordinary child, whose
-    names this reads with that child's own parser. The threaded and multiplayer
-    children run fixed small sets, and listing, profiling and fixture preparation
-    run no whole set."""
+    Reads the child's arguments with its own parser to refuse an empty `""`
+    selector and `--pass-count` without scenario names.
+    """
     ordinary = args.action == "simulate" and not (args.threaded or args.multiplayer)
-    if args.all and not ordinary:
-        parser.error("--all applies only to simulate without --threaded/--multiplayer")
     if not ordinary:
         return
     from simulation.cli import argument_parser
@@ -1425,24 +1403,11 @@ def check_selection(
     child = argument_parser(prog="tools/simulate.py").parse_args(simulate_args)
     if "" in child.names:
         parser.error(
-            "an empty scenario selector matches every scenario; " + WHOLE_SET_DIRECTIONS
+            "an empty scenario selector matches every scenario; omit it or name "
+            "scenarios (simulate --list lists them)"
         )
-    if args.all and child.names:
-        parser.error("--all runs every scenario; drop it or the scenario names")
-    if args.all and child.pass_count:
-        parser.error("--pass-count counts the scenarios a pass names; drop --all")
-    if not (
-        args.all
-        or child.names
-        or child.list
-        or child.instructions
-        or child.prepare_water_save
-        or child.prepare_aircraft_save
-    ):
-        parser.error(
-            "simulate with no scenario runs every scenario on this host; "
-            + WHOLE_SET_DIRECTIONS
-        )
+    if child.pass_count and not child.names:
+        parser.error("--pass-count counts the scenarios a pass names; name scenarios")
 
 
 def run_listing(argv: Sequence[str]) -> int | None:

@@ -57,7 +57,7 @@ def compare_generators(env: Mapping[str, str]) -> tuple[int, int]:
             ],
         ]
         # strgen writes tmp.xxx in its working directory and renames it into -d;
-        # run it in out so the rename stays on one filesystem (.local may be linked).
+        # run it in out so the rename stays on one filesystem.
         for index, command in enumerate(invocations):
             probe.compile(command, OUT / f"{name}-generator-{index}.log", env, cwd=out)
         outputs[name] = {

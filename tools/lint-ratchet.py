@@ -45,7 +45,7 @@ import migration
 ROOT = Path(__file__).resolve().parents[1]
 CLIPPY = migration.CLIPPY_DEBT_LINTS
 ITEM = hashlib.sha256(b"item").hexdigest()[:20]
-# Counted only in production code: tests assert and unwrap legitimately (ADR 0058).
+# Counted only in production code: tests assert and unwrap legitimately (docs/porting.md).
 PRODUCTION_CODES = (
     '"code":"clippy::disallowed_macros"',
     '"code":"clippy::unwrap_used"',
@@ -113,7 +113,7 @@ def constant_context(path: str, text: str, start: int) -> bool:
     """Whether the byte offset start lies in code evaluated at compile time.
 
     An `assert!` there is the Rust form of the original's `static_assert`, not
-    a runtime fatal path that ADR 0024 counts.
+    a runtime fatal path that the lint ratchet counts.
     """
     try:
         node = rust_tree(path, text).descendant_for_byte_range(start, start)
