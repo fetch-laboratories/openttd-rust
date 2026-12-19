@@ -86,7 +86,7 @@ No scenario is in its band, and none rose 3% since merge 227 (TGP and the three 
 ## Course
 
 - Execution order: phase 3 readers, then phase 2 storage with each pool's save/load, then phases 4, 5 and 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phase 1 and the cleanup stage have exited.
-- Yardstick: net fork C++ removed, counting C++ under `tools/` and `src/tests` ([cost decisions](planning.md#cost-decisions), [ADR 0022](adr/0022-progress-is-net-cpp-removed.md)).
+- Yardstick: net fork C++ removed, counting C++ under `tools/` and `src/tests` ([cost decisions](planning.md#cost-decisions)).
 - Limits: [implementer slots](team.md#slots) and the [stocktake cadence](root-workflow.md#cadences).
 
 ## Phases
@@ -111,7 +111,7 @@ Position at merge 237 (`613e35c5f6`), measured on 2026-12-19. Counts are code li
 | GUI | 52,179 | 545 (+123) | 51,634 (−123) | 598 (+127) | 52,232 (+4) | Phase 5 |
 | Platform | 11,941 | 8 (0) | 11,933 (0) | 2 (0) | 11,935 (0) | Phase 5 |
 | Vendored | 55,148 | 2,317 (0) | 52,831 (0) | 0 (0) | 52,831 (0) | Phase 6 |
-| Upstream tests and fork test glue | 2,248 | 109 (+52) | 2,139 (−52) | 4,513 (−218) | 6,652 (−270) | Fork tests with the pools and readers they reach ([ADR 0023](adr/0023-cpp-tests-stay-until-code-is-ported.md), #736). Upstream tests go with the code they test; Catch2 goes when the last C++ test leaves |
+| Upstream tests and fork test glue | 2,248 | 109 (+52) | 2,139 (−52) | 4,513 (−218) | 6,652 (−270) | Fork tests with the pools and readers they reach (#736). Upstream tests go with the code they test; Catch2 goes when the last C++ test leaves |
 | Boundary layer | 0 | 0 (0) | 0 (0) | 12,341 (−1) | 12,341 (−1) | Each side's owner; the final exit |
 | **Source total** | **284,355** | **72,093 (25.35%, +8,184)** | **212,262 (−8,184)** | **26,673 (+699)** | **238,935 (−7,485)** | |
 | C++ under `tools/` | | | | 15,432 (+822) | 15,432 (+822) | With the pools, readers and boundaries each file reaches (#736); includes five new Phase-3 `*-fixture.hpp` headers (+329) |

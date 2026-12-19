@@ -71,7 +71,7 @@ sudo apt-get install build-essential cmake ninja-build python3 pkg-config \
 | `python3 tools/check-rust-workspace.py` | Workspace hygiene violations (`M-CARGO-WORKSPACE`, `M-NO-GLOB-REEXPORTS`, `M-CRATES-IN-WORKSPACE`); `--feature-powerset` checks additive feature combinations (skipped in local preflight when manifests and feature gates did not change, always run on CI). |
 | `python3 tools/update-third-party-notices.py --check` | `rust/THIRD_PARTY_NOTICES.txt` out of sync with `Cargo.lock` (`--write` regenerates it). |
 
-- Function length, nesting and cognitive complexity are not measured ([ADR 0058](adr/0058-microsoft-rust-guidelines-and-ratchet.md)).
+- Function length, nesting and cognitive complexity are not measured (a faithful port preserves the original's control-flow structure).
 - When a ratchet reports `rename not recorded` or `debt not recorded`, or lint policy prints a ready carry, run the same command with `--write`.
 
 #### Cleanup records
