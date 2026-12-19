@@ -2632,8 +2632,8 @@ def unsafe_item_unchanged(
     return unchanged
 
 
-def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
-    """Refuse, naming each record the PR adds that no reviewer has accepted.
+def unaccepted_records(repository: str, pr: int, pull: dict, head: str) -> list[str]:
+    """Each record the PR adds at `head` that no reviewer has accepted.
 
     With Quick green at the head every growth, suppression and exception has a
     record, so every record accepted is what the merge group's gates will read.
@@ -2644,7 +2644,7 @@ def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None
         if record["kind"] in cleanup_contract.NEEDS_REVIEW
     ]
     if not records:
-        return
+        return []
     attribution = cleanup_contract.ATTRIBUTION.search(pull.get("body") or "")
     author = attribution[1] if attribution else ""
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
@@ -2663,12 +2663,30 @@ def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None
             if unreadable:
                 why += f", or fetch the accepted {', '.join(sorted(unreadable))}"
             missing.append(f"{name}: {why}")
-    if missing:
+    return missing
+
+
+def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
+    """Refuse, naming each record the PR adds that no reviewer has accepted."""
+    if missing := unaccepted_records(repository, pr, pull, head):
         raise ValueError(
             f"PR #{pr} at {head} lacks {len(missing)} cleanup acceptance(s); have "
             "each accepted, or delete a record nothing uses:\n"
             + "\n".join(f"  {line}" for line in missing)
         )
+
+
+def acceptances_command(args: argparse.Namespace) -> None:
+    repository = repository_of(args.repo)
+    pull = api(repository, f"pulls/{args.pr}")
+    head = pull["head"]["sha"]
+    missing = unaccepted_records(repository, args.pr, pull, head)
+    if not missing:
+        print(f"PR #{args.pr} at {head}: 0 missing cleanup acceptances")
+        return
+    print(f"PR #{args.pr} at {head}: {len(missing)} missing cleanup acceptance(s):")
+    for line in missing:
+        print(f"  {line}")
 
 
 def enqueue(args: argparse.Namespace) -> str:
@@ -3228,6 +3246,7 @@ HANDLERS = {
     "comment": lambda args: status_comment.run(args, repository_of(args.repo)),
     "report": lambda args: review_report_comment.run(args, repository_of(args.repo)),
     "reviewer": lambda args: review_start.run(args, repository_of(args.repo)),
+    "acceptances": acceptances_command,
     "queue-wait": queue_wait_command,
     "ready": ready_command,
     "enqueue": lambda args: print(f"PR #{args.pr}: {enqueue(args)}"),
@@ -3392,6 +3411,12 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     )
     complete_option(waited)
     timing(waited)
+    accepted = commands.add_parser(
+        "acceptances",
+        help="print every cleanup record at the PR's head that lacks a reviewer's acceptance",
+    )
+    accepted.add_argument("pr", type=int)
+    accepted.add_argument("--repo")
     entered = commands.add_parser(
         "enqueue", help="queue a PR whose head has green Quick and requested runs"
     )

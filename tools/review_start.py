@@ -65,7 +65,7 @@ review row of docs/team.md with the fixed message of docs/implementer-brief.md,
 or refuse a review beyond the PR's limits and print the line to send root.
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
-records (the acceptance of a cleanup record or unsafe_code item a fix changed)."""
+records (the acceptance of any pending cleanup record or unsafe_code item at the head)."""
 
 
 def review_row(team: Path = TEAM) -> dict[str, tuple[str, str]]:
@@ -248,16 +248,16 @@ def closure_refusal(earlier: list[Review]) -> Refusal | None:
 
 def recheck_open(kind: str, earlier: list[Review]) -> Refusal | None:
     """A records review while a re-check started here has no report: the re-check
-    accepts the pending records itself (#1096, #1100). Simulation and base reviews
-    read behaviour and are not held."""
+    or closure check accepts the pending records itself (#1096, #1100, #1277).
+    Simulation and base reviews read behaviour and are not held."""
     waiting = [r.name for r in earlier if r.stage == "recheck" and not r.url]
     if kind != "records" or not waiting:
         return None
     return Refusal(
         f"a records review while the re-check {', '.join(waiting)} has no report: "
-        "the re-check accepts the pending records itself (docs/workflow.md, "
-        "Review). Wait for its report, or free a re-check that ended with none "
-        "with --release NAME",
+        "the re-check or closure check accepts the pending records itself "
+        "(docs/workflow.md, Review). Wait for its report, or free a re-check that "
+        "ended with none with --release NAME",
         True,
     )
 
@@ -508,14 +508,17 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
     if start.kind == "recheck":
         return (
             f"Re-check PR {url} under `docs/review-brief.md`. {you} Check the fixing "
-            f"commits {commits} against the findings in {' '.join(start.findings)}."
+            f"commits {commits} against the findings in {' '.join(start.findings)}, "
+            "and judge and accept every cleanup record and `unsafe_code` item still "
+            "pending at the reviewed head."
         )
     if start.kind == "records":
         # An acceptance, not a third review of the fixes (#1073).
         return (
             f"Do a records review of PR {url} under `docs/review-brief.md`. {you} "
             f"Judge the cleanup records and `unsafe_code` items the commits {commits} "
-            "change."
+            "change and any other cleanup record or `unsafe_code` item still pending "
+            "at the reviewed head."
         )
     review = SCOPED.get(start.kind, start.kind)
     scope = f"the commits {commits}" if start.kind in SCOPED else "the whole PR"
