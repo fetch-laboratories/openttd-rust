@@ -4,29 +4,70 @@ A report opens with its header, `Reviewed commit:` or `Reviewed head:` on a PR
 and `Reviewed plan: #<issue> at <commit>` on an issue, carries one attribution
 line and closes with its disposition (docs/review-brief.md). The command reads a
 body as the report readers in review_report.py do, so what it posts is what the
-lint gates and `ci.py state` read. The agent's report is the comment by this
-login that opens with the target's header and whose attribution names the
-agent; a re-check's reviewer has a name of its own, so its report is another's.
-Unlike a status comment, a report carries no marker: its header opens it.
+lint gates and `ci.py state` read. On a PR, the agent's report is the comment
+by this login that opens with the target's header and whose attribution names
+the agent; a re-check's reviewer has a name of its own, so its report is
+another's. On an issue, each checkout records the comment ID it posted under
+its own `.local` ledger (#1266), so a second plan review from another worktree
+adds a new comment while a rewrite from the same checkout replaces only its
+own. Unlike a status comment, a report carries no marker: its header opens it.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
 import re
 import sys
+from pathlib import Path
 
 import review_report
 import review_start
 import status_comment
+import vcs
 from review_report import Comment
 from status_comment import Target
 
+ISSUE_LEDGER = vcs.ROOT / ".local" / "plan-reports"
+
 HELP = """Post a review report on a PR (or a plan review on an --issue) from a
-file, or replace the one this agent posted. The body is posted as written: it
-must open with its header, carry exactly one attribution line naming --agent
-outside fenced blocks and quotations, and close with its disposition. Before
-replacing, the command reads the comment again and refuses if it changed."""
+file, or replace the one this agent posted (on an issue, only the comment this
+checkout posted). The body is posted as written: it must open with its header,
+carry exactly one attribution line naming --agent outside fenced blocks and
+quotations, and close with its disposition. Before replacing, the command reads
+the comment again and refuses if it changed."""
+
+
+def ledger_path(target: Target, agent: str) -> Path:
+    """This checkout's record of the comment ID it posted for `(target, agent)`."""
+    key = f"{target.repository}\0{target.number}\0{agent}".encode()
+    digest = hashlib.sha256(key).hexdigest()[:16]
+    return ISSUE_LEDGER / f"issue-{target.number}-{digest}.json"
+
+
+def recorded_issue_id(target: Target, agent: str) -> int | None:
+    path = ledger_path(target, agent)
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text())
+    comment_id = data.get("comment_id") if isinstance(data, dict) else None
+    return comment_id if type(comment_id) is int else None
+
+
+def record_issue_id(target: Target, agent: str, comment_id: int) -> None:
+    path = ledger_path(target, agent)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    payload = {
+        "repository": target.repository,
+        "issue": target.number,
+        "agent": agent,
+        "comment_id": comment_id,
+    }
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)
 
 
 def opens_report(target: Target, body: str) -> bool:
@@ -92,20 +133,55 @@ def one(target: Target, found: list[Comment], agent: str) -> Comment | None:
     return found[0] if found else None
 
 
+def write_issue(target: Target, agent: str, author: str, body: str) -> Comment:
+    before = status_comment.comments(target)
+    agent_reports = reports(target, before, agent, author)
+    recorded = recorded_issue_id(target, agent)
+    mine = (
+        next((c for c in agent_reports if c["id"] == recorded), None)
+        if recorded is not None
+        else None
+    )
+    if mine is not None:
+        return status_comment.update(target, mine, body)
+    before_ids = {comment["id"] for comment in before}
+
+    def find_created(found: list[Comment]) -> Comment | None:
+        landed = [
+            comment
+            for comment in reports(target, found, agent, author)
+            if comment["id"] not in before_ids and comment.get("body") == body
+        ]
+        if len(landed) > 1:
+            raise ValueError(
+                f"{len(landed)} new matching reports by {agent} on {target.kind} "
+                f"#{target.number}: {status_comment.listed(landed)}. Delete the "
+                "extra ones on GitHub, then run this again"
+            )
+        return landed[0] if landed else None
+
+    result = status_comment.create(target, agent, author, body, find_created)
+    record_issue_id(target, agent, result["id"])
+    return result
+
+
 def write(target: Target, agent: str, body: str) -> None:
     if reason := refusal(target, agent, body):
         raise ValueError(f"not posted: {reason}")
     status_comment.check_kind(target)
     author = status_comment.login()
-
-    def find(found: list[Comment]) -> Comment | None:
-        return one(target, reports(target, found, agent, author), agent)
-
-    mine = find(status_comment.comments(target))
-    if mine is None:
-        result = status_comment.create(target, agent, author, body, find)
+    if target.kind == "issue":
+        result = write_issue(target, agent, author, body)
     else:
-        result = status_comment.update(target, mine, body)
+
+        def find(found: list[Comment]) -> Comment | None:
+            return one(target, reports(target, found, agent, author), agent)
+
+        mine = find(status_comment.comments(target))
+        if mine is None:
+            result = status_comment.create(target, agent, author, body, find)
+        else:
+            result = status_comment.update(target, mine, body)
     print(result["html_url"])
     print("Show it again: " + command(target, agent, "--show"))
 
@@ -113,14 +189,30 @@ def write(target: Target, agent: str, body: str) -> None:
 def show(target: Target, agent: str) -> None:
     status_comment.check_kind(target)
     author = status_comment.login()
-    mine = one(
-        target, reports(target, status_comment.comments(target), agent, author), agent
-    )
-    if mine is None:
-        print(f"No report by {agent} on {target.kind} #{target.number}.")
-        return
+    found = reports(target, status_comment.comments(target), agent, author)
+    if target.kind == "issue":
+        if not found:
+            print(f"No report by {agent} on {target.kind} #{target.number}.")
+            return
+        recorded = recorded_issue_id(target, agent)
+        mine = (
+            next((c for c in found if c["id"] == recorded), None)
+            if recorded is not None
+            else None
+        )
+        if mine is None:
+            mine = found[-1]
+        others = [c for c in found if c["id"] != mine["id"]]
+    else:
+        mine = one(target, found, agent)
+        if mine is None:
+            print(f"No report by {agent} on {target.kind} #{target.number}.")
+            return
+        others = []
     print(mine["body"])
     print(f"Report: {mine['html_url']}", file=sys.stderr)
+    for other in others:
+        print(f"Other report: {other['html_url']}", file=sys.stderr)
     print("Replace it: " + command(target, agent, "--body-file FILE"), file=sys.stderr)
 
 
