@@ -38,7 +38,7 @@ You check that each changed body reaches what it uses the way [porting](porting.
 
 ## A re-check
 
-A re-check reads the fixing commits, not the PR again, against the findings of the reports your message names: the first-stage reports, or for a closure check the re-check's ([ADR 0056](adr/0056-a-re-check-with-findings-gets-one-closure-check.md)). A closure check, or a re-check you accept, is the PR's last review: no reviewer reads what the implementer changes after it (except pending cleanup records or `unsafe_code` items changed later, which get a [records review](#a-records-review)).
+A re-check reads the fixing commits, not the PR again, against the findings of the reports your message names: the first-stage reports, or for a closure check the re-check's ([review](workflow.md#review)). A closure check, or a re-check you accept, is the PR's last review: no reviewer reads what the implementer changes after it (except pending cleanup records or `unsafe_code` items changed later, which get a [records review](#a-records-review)).
 
 - Say for each earlier finding whether its fixing commit resolves it, or whether what the implementer's answer names allows it.
 - Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` at the reviewed head (if the checked-out branch predates `acceptances`, run that script from an up-to-date `rust-migration` checkout while keeping the PR head checked out). Judge every pending cleanup record and unaccepted `unsafe_code` item it lists as [a records review](#a-records-review) judges one, and add the fenced `cleanup-acceptance` block (with the full 40-digit reviewed head SHA) for every one that holds.

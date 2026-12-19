@@ -68,7 +68,7 @@ Done when the result meets the bar written before the run, or the case says the 
 
 ## 5. Land it and name the number
 
-- A change to docs or briefs is a [docs-only](../../workflow.md#change-types) commit on `rust-migration`. A tool or CI fix is your own PR under the [PR lifecycle](../../workflow.md#pr-lifecycle); it takes no implementer slot ([ADR 0053](../../adr/0053-a-fathom-takes-no-slot.md)). Work on game code becomes an issue for root's work order, with its measurements and acceptance.
+- A change to docs or briefs is a [docs-only](../../workflow.md#change-types) commit on `rust-migration`. A tool or CI fix is your own PR under the [PR lifecycle](../../workflow.md#pr-lifecycle); it takes no implementer slot ([slots](../../team.md#slots)). Work on game code becomes an issue for root's work order, with its measurements and acceptance.
 - A fix inside one of the four user-invoked [skills](../../team.md#skills) goes to the user as the proposed edit with its proof.
 - A rule goes once in the doc that owns it ([routing](../../../AGENTS.md#routing)), and a real decision in an ADR.
 - Leave the case open with one comment: the cause, the proof with its figures, what changed by commit or PR, and **the number to watch**, with the command that reads it, its value now and the value at which the fix has failed. Steering reads that number at its next review and closes the case or sends it back.

@@ -8,6 +8,6 @@ Before 2026-11-10, merging was done by hand. Each change had to be brought up to
 
 Every merge goes through GitHub's merge queue, which tests each change on top of the current branch and merges it if it passes. Nobody merges by hand or with an admin override.
 
-The merge queue was the first of the nine changes an agent proposed on 2026-11-10, which the user approved ("i'm willing to give these a try"). The queue removed the integrator agent and the hand-built batches ([ADR 0012](0012-root-decides-implementers-review-and-merge.md)). An admin override would merge a change that the queue has not tested on the current branch. [docs/root-workflow.md](../root-workflow.md) holds the procedure.
+The merge queue was the first of the nine changes an agent proposed on 2026-11-10, which the user approved ("i'm willing to give these a try"). The queue removed the integrator agent and the hand-built batches ([docs/team.md](../team.md)). An admin override would merge a change that the queue has not tested on the current branch. [docs/root-workflow.md](../root-workflow.md) holds the procedure.
 
 The queue's own test runs cost paid CI minutes: on 2026-11-10 they used 1,256 paid Blacksmith minutes.

@@ -48,19 +48,13 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0005](0005-plan-only-the-next-phase.md) | Agents plan only the next phase |
 | [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is decided later |
 | [0008](0008-paid-ci-cost-needs-approval.md) | Paid CI spend and runner ownership require the user's approval |
-| [0010](0010-two-implementers.md) | At most two implementers work at once (superseded by 0049) |
-| [0011](0011-model-and-effort-per-role.md) | Each agent role has a fixed model and effort level |
-| [0012](0012-root-decides-implementers-review-and-merge.md) | Root chooses work and settles questions; implementers run their own reviews and merges |
 | [0013](0013-stocktake-every-12-merges.md) | Root takes stock after every 12 merges |
 | [0015](0015-third-party-test-content.md) | Other people's test content is not committed or uploaded |
 | [0016](0016-automatic-rollback.md) | Root rolls back a merge that breaks the main branch without asking |
 | [0017](0017-deep-checks-on-request.md) | Deep checks run only on the user's request, plus at the end of cleanup and of the reader phase |
 | [0028](0028-rust-not-go.md) | The game is ported to Rust, not Go |
 | [0029](0029-replace-in-place.md) | The port replaces the original game's parts in place, one at a time, inside the working game |
-| [0031](0031-agents-run-the-project.md) | Agents run the project; the user sets the goal and is asked for decisions only rarely |
-| [0032](0032-issue-branch-pr-review-merge.md) | Every change goes through an issue, a branch, a PR, a separate reviewer and a merge, with each agent's model named |
 | [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64, Windows x64, Emscripten TBD) and no releases |
-| [0045](0045-one-github-account.md) | All agents share one GitHub account, so a review is an attributed comment and not a GitHub approval |
 | [0047](0047-output-on-the-hard-disk.md) | This machine's build and test output lives on the hard disk behind symlinks (superseded by 0050) |
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
@@ -78,7 +72,6 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0022](0022-progress-is-net-cpp-removed.md) | Progress is measured by net lines of C++ removed |
 | [0023](0023-cpp-tests-stay-until-code-is-ported.md) | C++ tests of C++ code stay in C++ until that code is ported |
 | [0024](0024-lint-ratchet-scope.md) | The lint check enforces only parameter count, safety documentation and production assertions (superseded by 0058) |
-| [0025](0025-two-review-stages.md) | A pull request gets at most two review stages (superseded by 0056) |
 | [0026](0026-roadmap-commit-timing.md) | Root commits the roadmap only at a stocktake, a change of course or wind-down |
 | [0027](0027-speed-measured-on-merged-branch.md) | Speed is measured on the merged branch, not on each pull request (superseded by 0052) |
 | [0033](0033-correctness-is-compared-game-state.md) | Correctness is judged by running both games on the same scenarios and comparing their saved game state |
@@ -92,9 +85,6 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0041](0041-globals-are-process-wide-statics.md) | A C++ global or static becomes a process-wide Rust static, not thread-local storage |
 | [0042](0042-ids-cross-as-plain-integers.md) | Typed C++ IDs cross the calling layer as their plain integer types |
 | [0043](0043-docs-only-changes-need-no-pr.md) | Docs-only changes are committed straight to the main branch without a PR |
-| [0051](0051-review-whole-pr.md) | A pull request is reviewed whole, by two reviewers and one re-check |
 | [0052](0052-speed-on-the-merged-branch-and-per-pass-counts.md) | Speed is judged on the merged branch, and a pass on a hot path compares instruction counts at its base and head (superseded by 0054) |
-| [0053](0053-a-fathom-takes-no-slot.md) | A fathom agent and the pull request it opens take no implementer slot |
 | [0054](0054-per-pass-counts-run-beside-review.md) | A pass's instruction count runs beside its review, and a rise is explained before merge |
-| [0056](0056-a-re-check-with-findings-gets-one-closure-check.md) | A re-check with findings gets one closure check |
 | [0058](0058-microsoft-rust-guidelines-and-ratchet.md) | Adopt the compatible subset of Microsoft's Pragmatic Rust Guidelines and expand the lint ratchet |
