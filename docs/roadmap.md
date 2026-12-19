@@ -6,7 +6,7 @@ this roadmap over conflicting issues; it is the current state of umbrella issue
 
 ## Where the fork stands
 
-At merge 234 (`a2056079c2`) on 2026-12-18, paused at the user's request. The census below is at merge 233 (`81e7d3f95f`), 8 running hours after the stocktake at merge 227 (`a503eead70`); merge 234 changed one Rust test and no C++. The stream inventories and the speed table further down are that stocktake's, with no new measurement. Zero rollbacks since merge 32.
+At merge 236 (`5a4af1a1e0`) on 2026-12-19, paused at the user's request. The census below is at merge 233 (`81e7d3f95f`), 8 running hours after the stocktake at merge 227 (`a503eead70`); merge 234 changed one Rust test, merge 235 (#1273) updated lint/CI/brief tooling, and merge 236 (#1274, closing #1266) updated speed/report tooling and re-anchored the speed set, with no C++ or Rust game-code change. The stream inventories further down are the merge-227 stocktake's; the speed table below is the fresh merge-235 quiet pass. Zero rollbacks since merge 32.
 
 - **The cleanup stage has exited.** #893 closed on its [all-member deep check at merge 210](https://github.com/fetch-laboratories/openttd-rust/issues/893#issuecomment-7835102575): no difference between the games and no candidate fault.
 - **Fork C++ is 257,818 lines**, 2,138 fewer than at merge 227 (−267 per running hour) and 5,382 fewer than at merge 215. Original C++ retired is 72,093 of 284,355 (25.35%, +2,048 since merge 227, +256 per running hour); simulation 43,092 of 61,148 (70.47%). With the 857 candidate-compiled lines embedded in `COMMAND_SOURCE`, the candidate compiles or is checked by 258,675.
@@ -16,8 +16,8 @@ At merge 234 (`a2056079c2`) on 2026-12-18, paused at the user's request. The cen
 - **Tooling grew by 2,252 code lines** since merge 227, about as much as fork C++ fell, most of it the tools batch #1261 and the ports' probes and scenarios.
 - **Platform:** the cadence at merge 231 was red on one Rust test that #1267 added and that failed on macOS arm64; #1272 (merge 234) fixed it, and its `platform` run passed `Mac OS (arm64 - Release)` in full, the first macOS arm64 pass since before merge 214. No cadence has run at merge 234 ([#1134](https://github.com/fetch-laboratories/openttd-rust/issues/1134#issuecomment-7852469242)).
 - **Implementers:** four for the session of 2026-12-18 (the user), stopped by the user at 17:29Z.
-- **Not measured:** paid CI per merge (`$0.719` at merge 200), slot-time shares and preflight (#1170); the speed set since merge 227, whose anchors wait on #1266's quiet pass.
-- `python3 docs/skills/steer/issues.py` reads `62 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue`. Near-full reproduction is not met. The exclusion conditions were not re-checked issue by issue.
+- **Not measured:** paid CI per merge (`$0.719` at merge 200), slot-time shares and preflight (#1170).
+- `python3 docs/skills/steer/issues.py` reads `61 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue`. Near-full reproduction is not met. The exclusion conditions were not re-checked issue by issue.
 
 Reproduce the census with `python3 tools/port-metrics.py --whole-fork` (metric version 5, `--no-renames` against the pin, cached by revision).
 
@@ -57,7 +57,7 @@ As counted at the stocktake after merge 227. The comment, integer, wrapper, cons
 | #736 | Fork C++ evidence under `tools/` / `src/tests`, code lines | 14,714 / 4,731 | 15,015 / 4,671 |
 | #738 | Rule corpus lines, without `docs/workflow-lessons/` | 4,426 | 4,502 |
 
-The `too_many_arguments` rows fell from 27 to 0 because they were stale, not because the check went: the ledger keeps a row until someone rewrites it, and the functions those rows named had been given argument structs before merge 215 (`World::clear_area` and `World::level`, for two, were no longer in `landscape_cmd.rs`). #1255 rewrote `migration/clippy-debt.json` from a fresh measurement, which found none. The lint is still in the ratchet's list at its threshold of seven: on 2026-12-18 root added a scratch eight-parameter function and the ratchet refused it (`debt growth: ... too_many_arguments ...: [8] exceeds []`). The file now holds 2,480 rows and 7,569 diagnostics over seven lints (`undocumented_unsafe_blocks`, `allow_attributes`, `allow_attributes_without_reason`, `semicolon_outside_block`, `missing_debug_implementations`, `missing_safety_doc`, `disallowed_macros`). Clippy applies `too_many_arguments` to Rust-ABI functions only, so the 45 `extern "C"` exports never have a row; the code-standards inventory is what counts them. The long signatures are all exports, which [porting](porting.md#design-faults) allows as positional shims; the compile-time assertions are the original's `static_assert`s.
+The `too_many_arguments` rows fell from 27 to 0 because they were stale, not because the check went: the ledger keeps a row until someone rewrites it, and the functions those rows named had been given argument structs before merge 215 (`World::clear_area` and `World::level`, for two, were no longer in `landscape_cmd.rs`). #1255 rewrote `migration/clippy-debt.json` from a fresh measurement, which found none. The lint is still in the ratchet's list at its threshold of seven: on 2026-12-18 root added a scratch eight-parameter function and the ratchet refused it (`debt growth: ... too_many_arguments ...: [8] exceeds []`). #1273 (merge 235) dropped `semicolon_outside_block` because it contradicted `clippy::pedantic`'s `semicolon_if_nothing_returned` on multi-line unit `unsafe` blocks, so the file now holds 2,103 rows and 7,005 diagnostics over six lints (`undocumented_unsafe_blocks`, `allow_attributes`, `allow_attributes_without_reason`, `missing_debug_implementations`, `missing_safety_doc`, `disallowed_macros`). Clippy applies `too_many_arguments` to Rust-ABI functions only, so the 45 `extern "C"` exports never have a row; the code-standards inventory is what counts them. The long signatures are all exports, which [porting](porting.md#design-faults) allows as positional shims; the compile-time assertions are the original's `static_assert`s.
 
 Counting commands:
 
@@ -68,21 +68,21 @@ Counting commands:
 
 ### Speed
 
-Root's stocktake profiled merge 227 (`a503eead70`, `.local/worktrees/root-stocktake-227`, run `20261218T140240Z-730004`). The counts are measured and the reference's agree with their cached counts, but **the harness refused all seven projections** with `instruction anchor identity mismatch`: the anchors of merge 210 (`.local/speed-pass/20261216-merge210-a9e33ee`, installed by #1239) carry the digests of the `Cargo.toml` manifests, which #1255 to #1258 changed. No build setting changed: [#1266's plan](https://github.com/fetch-laboratories/openttd-rust/issues/1266) found the CMake cache and the Rust build configuration byte-equal, so the counts compare. The projections below are root's, computed from the counts by [the formula](speed.md#instruction-projections) under the merge-210 anchors; they stand until the quiet pass of the tools batch #1266 re-anchors the set.
+Re-anchored at merge 235's game code (`674fbd1dbc`, installed by #1274 / #1266, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, profile `20261219T031417Z-3900818`; 203 observations, max 1-minute load 1.08, 0 unheld processes, all seven reference counts served from cache with `reference_measurements = 2`).
 
-| Scenario | Candidate Ir (m210, anchor) | Candidate Ir (m215) | Candidate Ir (m227) | Change since m215 | Wall ratio measured (m210) | Projected (m227) | Band starts |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| TGP | 2,639,876,300 | 2,650,334,760 | 2,658,087,426 | +0.29% | 1.1591x | 1.1751x | 1.235x |
-| Opus | 24,398,131,357 | 24,530,178,565 | 24,536,990,972 | +0.03% | 1.1978x | 1.2114x | 1.52x |
-| Grok | 23,347,080,220 | 23,493,619,072 | 23,500,213,288 | +0.03% | 1.2049x | 1.2207x | 1.52x |
-| P1996 | 4,211,126,485 | 4,227,982,977 | 4,230,324,089 | +0.06% | 1.2588x | 1.2703x | 1.52x |
-| P2000 | 6,937,992,025 | 6,983,536,367 | 6,988,890,642 | +0.08% | 1.2947x | 1.3137x | 1.52x |
-| P2016 | 12,836,488,737 | 12,923,160,163 | 12,929,544,026 | +0.05% | 1.2590x | 1.2773x | 1.52x |
-| Drawing (diagnostic) | 2,153,826,759 | 2,153,825,244 | 2,154,031,575 | +0.01% | 1.0046x | | |
+| Scenario | Candidate Ir (m210) | Candidate Ir (m227) | Candidate Ir (m235, anchor) | Change since m227 | Wall ratio (m210) | Wall ratio (m235) | Pass mean | Band starts |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| TGP | 2,639,876,300 | 2,658,087,426 | 2,636,486,014 | −0.81% | 1.1591x | 1.1335x | 1.1501x | 1.235x |
+| Opus | 24,398,131,357 | 24,536,990,972 | 24,596,402,227 | +0.24% | 1.1978x | 1.2034x | 1.2096x | 1.52x |
+| Grok | 23,347,080,220 | 23,500,213,288 | 23,562,970,531 | +0.27% | 1.2049x | 1.2091x | 1.2224x | 1.52x |
+| P1996 | 4,211,126,485 | 4,230,324,089 | 4,223,936,386 | −0.15% | 1.2588x | 1.2585x | 1.2587x | 1.52x |
+| P2000 | 6,937,992,025 | 6,988,890,642 | 6,963,032,665 | −0.37% | 1.2947x | 1.3022x | 1.2984x | 1.52x |
+| P2016 | 12,836,488,737 | 12,929,544,026 | 12,909,209,661 | −0.16% | 1.2590x | 1.2534x | 1.2562x | 1.52x |
+| Drawing (diagnostic) | 2,153,826,759 | 2,154,031,575 | 2,153,468,583 | −0.03% | 1.0046x | 1.0058x | 1.0052x | |
 
-No scenario is in its band, and none rose 3% since the previous tip, so nothing is attributed. The twelve merges added at most 0.29% (TGP) and 0.08% on a play save. The ports' own base-and-head counts are in their PRs: #1254 +0.15% on Opus, #1253 +0.001%, #1263 −0.015% on the drawing scenario, each from inlining shifts in bodies the port did not change.
+No scenario is in its band, and none rose 3% since merge 227 (TGP and the three Padhattan scenarios fell; Opus and Grok rose at most 0.27%), so nothing is attributed.
 
-**The original's count is cached by the measurement's identity** (`tools/simulation/instructions.py`), and since #1215 requires two agreeing measurements within 0.25% before serving from cache ([speed](speed.md#instruction-projections)). The anchors' identity covers the candidate's CMake cache, Cargo configuration and manifest bytes as well as the libraries, so any `Cargo.toml` edit trips the guard as a system library upgrade does, and a quiet pass re-anchors. #1266 takes the manifest bytes out of the identity and keeps the root manifest's `[profile]` tables in it. The one measured noise figure for a play save is the 0.031% of a repeated candidate count ([#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)).
+**The original's count is cached by the measurement's identity** (`tools/simulation/instructions.py`), and since #1215 requires two agreeing measurements within 0.25% before serving from cache ([speed](speed.md#instruction-projections)). Since #1274 (#1266), the candidate's identity covers the CMake cache, Cargo configuration and root `Cargo.toml` `[profile]` tables (excluding non-`[profile]` manifest edits and harness `exit-status.json`), as well as the linked libraries, so adding workspace crates, dependencies or lints no longer trips the guard; a profile or system library change still requires a quiet pass to re-anchor. The one measured noise figure for a play save is the 0.031% of a repeated candidate count ([#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)).
 
 ## Course
 
@@ -207,7 +207,7 @@ Each stream issue holds its batches, rules, proof and inventory. [Selection](pla
 
 Slots: one [implementer slot](team.md#slots) always runs a #734/#735 file pass when one is ready, because the stage exits when the file passes do. With every slot on file passes the lines left fell by 947 a running hour in merges 84 to 89 and by 789 in merges 90 to 96; with file passes at 43% of slot time they rose in merges 76 to 83. Another slot takes, in this order: a defect that fails other PRs' runs, a member of the shared-service family below, and otherwise a file pass of its own chain. Each slot works its own chain of passes, on worksets that do not call the other chains' ([sizing](planning.md#sizing)); the [ready queue](#ready-queue) names the chains. #738 is closed at its end state.
 
-1. **Tools batch.** One per stocktake interval, dispatched within it and ranked by its items' measured cost ([selection](planning.md#selection)). The batch for merges 204 to 215 was #1231 (#1234, merge 208). The batch for merges 216 to 227 is **#1261** (#1240, #1241's four faults and #1259), opened when #893's deep check was read and in review as #1262. The batch for merges 228 to 239 is **#1266**: the quiet speed pass that re-anchors the speed set, and plan review reports that keep each review. The complexity gate's late failures (three of four failed preflights on 2026-12-16) belong to #1170's case.
+1. **Tools batch.** One per stocktake interval, dispatched within it and ranked by its items' measured cost ([selection](planning.md#selection)). The batch for merges 204 to 215 was #1231 (#1234, merge 208). The batch for merges 216 to 227 was #1261 (#1262, merge 229). The batch for merges 228 to 239 was #1266 (#1274, merge 236: root-profile speed identity, `exit-status.json` exclusion, merge-235 quiet speed pass, per-checkout plan review reports and retired cleanup records). The complexity gate's late failures (three of four failed preflights on 2026-12-16) belong to #1170's case.
 2. **The shared-service family:** complete. Merged through merge 179 (#982, #1001, #1005, #1008, #995, #1006, #1033, #1020, #1028, #1011), and #1256 (`e55e14dc79`, merge 219) closed #998 with host-buildable `rust/openttd-core` and multi-crate workspace tooling.
 3. **#734/#735 file passes.** Complete at merge 179 (421 of 421 Rust files finished; #1175 F6a/F6b merged at merges 180 and 183, and #1196 speed repair at merge 189).
 4. **#736 test evidence.** No transfer remains; the classification table in #736's body closes the stream's inventory without a PR ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6834080910)). Console fixtures and Catch2 files reaching live pools (65 files, 14,273 counted lines) retire inside the ports that retire their pools or readers; 33 files (3,909 lines) of retained boundary evidence leave with their boundaries; `aircraft-range.cpp` retires with #656, `src/tests/train.cpp` with #725/#656, and `script-list-comparison.cpp` with the script API reader.
@@ -315,9 +315,8 @@ Planned, reviewed and ready now, with root's answers to their open questions on 
 1. **#1201's third PR** (`NGRF`, `AIPL`, `GSDT` and the script save stream, 320 to 380 net lines); it closes #1201.
 2. **#1227's third PR** (airport and airport-tile definitions, 90 to 135; its implementer reports to root under 100). #634 waits on it.
 3. **#1243's first PR** (script text encoding with the story button, news and viewport wrappers, 125 to 180).
-4. **The tools batch for merges 228 to 239, #1266** (the anchors' identity without manifest bytes, the quiet speed pass, and plan review reports that keep each review); it is dispatched within its interval.
-5. **#906's first PR** (order lists, `ORDR` and `ORDL`, the codec's Rust struct-list handler, 150 to 200). The vehicles wait on it.
-6. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210). #635 and #1227's fourth PR wait on it.
+4. **#906's first PR** (order lists, `ORDR` and `ORDL`, the codec's Rust struct-list handler, 150 to 200). The vehicles wait on it.
+5. **#638's first PR** (persistent storage with `ObjectSpec`, 160 to 210). #635 and #1227's fourth PR wait on it.
 
 Ready to plan, in this order, one planner at a time while four implementers run:
 
@@ -338,21 +337,20 @@ Two small porting points from #1000 wait on `residue/1000-porting-points` ([reco
 
 ## Resume checkpoint
 
-Paused at the user's request since 22:10Z on 2026-12-18, at merge 234 (`a2056079c2`). The merge queue is empty, no PR is open, and no merge is waiting for a rollback. No agent or job of root's is running.
+Paused at the user's request since 22:10Z on 2026-12-18; updated past out-of-cycle merges 235 (#1273) and 236 (#1274, closing #1266) at `5a4af1a1e0` on 2026-12-19. The merge queue is empty, no PR is open, and no merge is waiting for a rollback. No agent or job of root's is running.
 
 | Work | Head | Next action | Jobs and CI |
 | --- | --- | --- | --- |
 | Open drafts | none | | |
-| The six planned entries of the [ready queue](#ready-queue) | their plans, each naming the base it was written against | Dispatch in the queue's order, phase 3 first, reading each plan again at the current base | None |
+| The five planned entries of the [ready queue](#ready-queue) | their plans, each naming the base it was written against | Dispatch in the queue's order, phase 3 first, reading each plan again at the current base | None |
 | The entries ready to plan (#1192's sixth PR, the engine pools, #725's second PR, #638's fourth and fifth) | | One planner each, in the queue's order | None |
-| Speed set | anchors of merge 210, tripped since #1255 to #1258 | #1266's first two items: the anchors' identity without manifest bytes, then the quiet pass | None |
-| Platform cadence | last run at merge 231, red on the test #1272 fixed | Dispatch one on resume: none has run at merge 234, and `Mac OS (arm64 - Debug)` has not passed since before merge 214 | None |
+| Speed set | anchored at merge 235 (`674fbd1dbc`, #1274) | Ready for merge-239 stocktake projections | None |
+| Platform cadence | last run at merge 231, red on the test #1272 fixed | Dispatch one on resume: none has run since merge 231, and `Mac OS (arm64 - Debug)` has not passed since before merge 214 | None |
 
 On resume, root fills the slots from the ready queue and starts the planners it lists. After these, in order:
 
-1. Dispatch #1266 within its interval (merges 228 to 239).
-2. The next stocktake is after merge 239.
-3. Steering 44 compares phase 3's first three ports line by line and judges #1170, #1222 and #1134; #1222 holds this session's review counts and #1264's timeline, and #1134 the cadences.
+1. The next stocktake is after merge 239.
+2. Steering 44 compares phase 3's first three ports line by line and judges #1170, #1222 and #1134; #1222 holds this session's review counts and #1264's timeline, and #1134 the cadences.
 
 The merge-233 census is in `.local/winddown-233/`, the merge-227 stocktake's counts in `.local/stocktake-227/` with its profile in locked `.local/worktrees/root-stocktake-227`, and the phase-2 plan's counts in `.local/phase2-plan/`. Earlier: `.local/stocktake-215/` with locked `.local/worktrees/root-stocktake-215`, `.local/stocktake-203/`, `.local/winddown-200/`, `.local/stocktake-191/` with `.local/worktrees/root-profile-merge191`, and steering 43's audits in `.local/steering-43/audits/`.
 
@@ -365,7 +363,7 @@ The standing implementer limit is two ([ADR 0049](adr/0049-two-implementers-wait
 Flakes and limits carried forward:
 
 - #693: `network-protocol-loopback` stalls are the original's `TCPConnecter` race (#1016); the harness retries once on that signature and counts the retry. `admin-protocol` timed out once on 2026-12-18 waiting for a client-join packet and passed on rerun; it has no such retry. `content-protocol` evidence misses remain unexplained (1 reference-side failure in #1198's queue run, passed on retry). Keep `.local/retained-network-693` and the linked artifacts.
-- A system library upgrade, or until #1266 merges any `Cargo.toml` edit, trips the speed anchors' identity guard; a quiet pass re-anchors ([speed](#speed)). The guard is tripped now (#1266).
+- A system library upgrade or root `Cargo.toml` `[profile]` change trips the speed anchors' identity guard; a quiet pass re-anchors ([speed](#speed)). Anchored at merge 235 (`674fbd1dbc`) by #1274.
 - A child's last report can fail to reach root (#710); a `gpt-6.2-sol` reviewer can stop on a host approval prompt (#710).
 - An implementer started at medium effort does not see its host effort; root's spawn message names the model and effort to sign.
 - P2000 Callgrind counts carry bimodal `±0.45%` wall-clock load noise (`VideoDriver_Null::MainLoop` → `UpdateWindows()`, [#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7213330372)); compare base and head under similar load on one day.
@@ -374,7 +372,7 @@ Flakes and limits carried forward:
 
 Retained state for housekeeping:
 
-- `/` has 3.1 TB free. The locked `.local/worktrees/root-893-deep` and `.local/893/` (31 GB) are free to go: #893 is closed and #1262 has merged. Keep the locked `.local/worktrees/root-profile-merge210` and `.local/speed-pass/20261216-merge210-a9e33ee` (the anchors) until #1266's pass replaces them, the locked `.local/worktrees/root-stocktake-227` with `.local/stocktake-227/` until the next stocktake's profile, and `.local/phase2-plan/` (cited by #716). `.local/worktrees/root-stocktake-215`, `.local/stocktake-215/` and `.local/counts-1228/` are free to go.
+- `/` has 3.1 TB free. The locked `.local/worktrees/root-893-deep` and `.local/893/` (31 GB) are free to go: #893 is closed and #1262 has merged. Keep the locked `.local/worktrees/root-speed-anchors-236` and `.local/speed-pass/20261219-merge235-674fbd1` (the merge-235 anchors installed by #1274), the locked `.local/worktrees/root-stocktake-227` with `.local/stocktake-227/` until the next stocktake's profile, and `.local/phase2-plan/` (cited by #716). `.local/worktrees/root-profile-merge210`, `.local/speed-pass/20261216-merge210-a9e33ee`, `.local/worktrees/root-stocktake-215`, `.local/stocktake-215/` and `.local/counts-1228/` are free to go.
 - Keep the locked profile checkouts `.local/worktrees/root-profile-merge191`, `.local/worktrees/root-profile-merge179`, and `.local/worktrees/root-profile-merge145` (for #275's clock question); `.local/worktrees/root-profile-merge167`, `-merge155`, `-merge131`, `-merge119` and `root-speed-anchors-179` are free to go. Preserve `.local/speed-pass/` anchors (`20261210-merge179-764d26e`, `20261123-hardware-f80cbaf`), `.local/integration-records/`, frozen runtimes and retained simulation evidence.
 - Keep `.local/stocktake-191/`, `.local/stocktake-203/notes.md`, `.local/winddown-200/` and `.local/phase3-plan/` until phase 3's first-wave owners have merged. `.local/stocktake-179/`, `-167/`, `-155/` and `.local/winddown-166/` are free to go.
 - Keep `.local/steering-43/` (cited by #1170, #1222, #1134, #1223, #1221, #1190), `.local/steering-42/` (cited by #1170, #1134), `.local/steering-41/audits/` and `.local/steering-40/work/` until those cases close. `.local/steering-39/` and `.local/steering-38/` are free to go.
