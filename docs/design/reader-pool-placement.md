@@ -18,6 +18,7 @@ These are the accepted ownership boundaries between the reader phase (phase 3), 
 - Every Rust-used name, container or cache field moves in phase 2. Only fields used by original C++ alone may await a named later owner.
 - #627's per-container typed leaves for STL containers are a phase-3 necessity; they do not justify per-field leaves in phase-2 records.
 - Record lookup, coupled save descriptors and generated declarations follow integrated #570.
+- List the [#736](https://github.com/fetch-laboratories/openttd-rust/issues/736) console probes, dual-role `tools/simulation/*-fixture.hpp` headers and Catch2 files reaching this pool, and retire them inside the pool port rather than adding another fixture-shim layer; keep one only where a named unported C++ consumer still requires the shell, and record that consumer's retiring phase on #736.
 
 ## Shell dispositions
 
@@ -36,7 +37,7 @@ These exact remaining dispositions constrain briefs.
 
 ## Workspace crate boundaries
 
-As phases 3 to 6 land, keep `rust/openttd-kernels` as the thin simulation + FFI `staticlib` umbrella linked into C++ and place decoupled subsystems in their own workspace crates under `rust/` rather than growing `openttd-kernels` unboundedly. Multi-crate tooling (`generate-abi.py`, `code-standards-inventory.py`, `ffi-bool-returns.py`, `table-headers.py`, `port-metrics.py`, `.github/unused-strings.py`) already scans `rust/*/src/` automatically (#1256).
+As phases 3 to 6 land, keep `rust/openttd-kernels` as the thin simulation + FFI `staticlib` umbrella linked into C++ and place decoupled subsystems in their own workspace crates under `rust/` rather than growing `openttd-kernels` unboundedly. Multi-crate tooling (`generate-abi.py`, `code-standards-inventory.py`, `ffi-bool-returns.py`, `table-headers.py`, `port-metrics.py`, `.github/unused-strings.py`) already scans `rust/*/src/` automatically (#1256). Rows for phases beyond the next phase are provisional seam notes decided when each phase becomes the next one ([ADR 0005](../adr/0005-plan-only-the-next-phase.md)), not pre-decided commitments.
 
 | Crate | Phase / status | Owns | Dependency direction |
 | --- | --- | --- | --- |

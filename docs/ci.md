@@ -6,7 +6,7 @@ Requesting and reading CI runs, and what costs money. Local builds and checks ar
 
 | File | Role |
 | --- | --- |
-| `ci-quick.yml` | Quick: three parallel jobs, `Rust checks` (the Cargo checks and the Clippy ratchet), `Python checks` (Ruff, ty and the `tools/test-*.py` regression checks) and `Cleanup gates` (the other [cleanup gates](rust-migration.md#quick-cleanup-checks) and the commit checker), then `Quick validation`, which needs the three and fails unless each succeeded. Until it reports, `ci.py` reads the head's unfinished Quick run as running. |
+| `ci-quick.yml` | Quick: three parallel jobs, `Rust checks` (the Cargo checks, Clippy ratchet, additive feature check, third-party notices and Cargo-gated dependency audit), `Python checks` (Ruff, ty and the `tools/test-*.py` regression checks) and `Cleanup gates` (the other [cleanup gates](rust-migration.md#quick-cleanup-checks), workspace hygiene and the commit checker), then `Quick validation`, which needs the three and fails unless each succeeded. Until it reports, `ci.py` reads the head's unfinished Quick run as running. |
 | `ci-request.yml` | Requested runs and the merge queue; publishes `Full validation` and `Validated tree`. |
 | `rust-migration.yml` | Native build, component comparisons and simulation shards. |
 | `ci-build.yml` | Platform builds, `Rust tests (32-bit)`, annotation checks and the platform comparison. |

@@ -33,17 +33,17 @@ Follow the [change workflow](../../workflow.md) from issue through cleanup, and 
 
 ### 3. Plan more work
 
-- Trigger planning when the current phase's last wave of owners is dispatched (to plan the newly adjacent phase in full from current base); at a phase exit; when the current and next phases together hold fewer than three ready unstarted ownership items (not waiting on a draft or merge); or when `issues.py` shows unplaced issues.
+- Trigger planning when the current phase's last wave of owners is dispatched (to plan the newly adjacent phase in full from current base); at a phase exit; when the current and next phases together hold fewer than three ready unstarted ownership items (not waiting on a draft or merge); or when `issues.py` shows unplaced issues. Before planning phase 4 (support, graphics and viewport), open a `question` issue asking the user whether the browser (Emscripten) target remains part of the finished game ([ADR 0044](../../adr/0044-four-build-targets-no-releases.md)).
 - This planning is yours: size remaining code, rank owners of the current and next phase and open maintenance, testing and housekeeping issues under [selection](../../planning.md#selection), and apply [issue placement and deferral](../../planning.md#issue-placement-and-deferral). Work from the roadmap's "Phases" and, for storage owners, the [world-state design](../../design/world-state.md). Hand counts and measurements to the [routine agent](../../team.md#routine-agent).
 - Write what you select into the [ready queue](../../team.md#ready-queue-and-pipelining). A planning agent then plans each work order, one per entry.
 
 ### 4. Refresh the course and take stock
 
 - Before each stocktake and planning round, `git fetch`. If `AGENTS.md`, guidance reached through its routing table, an ADR, the roadmap's "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update your checkout, reread the changes and apply their actions first.
-- After every twelfth merged PR ([ADR 0013](../../adr/0013-stocktake-every-12-merges.md)), take stock with the other duties in its [cadence row](../../root-workflow.md#cadences). Replace "Where the fork stands" with new figures from `python3 tools/port-metrics.py --whole-fork`, keeping the previous column only for change per running hour: retired code lines per phase; fork C++ (original, glue, generated, and C++ under `tools/` and `src/tests`) and its change per running hour; exports and callback slots; rebound-callee, shared-accessor and orphan-export baseline sizes; tooling cost; play-save speed ratio; coverage gaps; unmerged branches. Update the roadmap's stream inventory rows that root counts.
+- After every twelfth merged PR ([ADR 0013](../../adr/0013-stocktake-every-12-merges.md)), take stock with the other duties in its [cadence row](../../root-workflow.md#cadences). Replace "Where the fork stands" with new figures from `python3 tools/port-metrics.py --whole-fork`, keeping the previous column only for change per running hour: retired code lines per phase; fork C++ (original, glue, generated, and C++ under `tools/` and `src/tests`) and its change per running hour; exports and callback slots; rebound-callee, shared-accessor and orphan-export baseline sizes; tooling cost; play-save speed ratio; coverage gaps; unmerged branches. Update the roadmap's code-standards inventory rows.
 - Rerun `issues.py`; place new issues and close those whose remaining scope is done.
 - Run a speed pass under [speed policy](../../speed.md#policy).
-- Change course when fork C++ stops falling, a stream with ready work shows no inventory fall between two stocktakes, a stream inventory rises above its end state, a scenario nears its speed ceiling, or an item stalls across review rounds.
+- Change course when fork C++ stops falling, code-standards residue grows across a stocktake, a scenario nears its speed ceiling, or an item stalls across review rounds.
 
 ### 5. Preserve the checkpoint
 
