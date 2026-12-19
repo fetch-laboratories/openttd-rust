@@ -37,7 +37,7 @@ These exact remaining dispositions constrain briefs.
 
 ## Workspace crate boundaries
 
-As phases 3 to 6 land, keep `rust/openttd-kernels` as the thin simulation + FFI `staticlib` umbrella linked into C++ and place decoupled subsystems in their own workspace crates under `rust/` rather than growing `openttd-kernels` unboundedly. Multi-crate tooling (`generate-abi.py`, `code-standards-inventory.py`, `ffi-bool-returns.py`, `table-headers.py`, `port-metrics.py`, `.github/unused-strings.py`) already scans `rust/*/src/` automatically (#1256). Rows for phases beyond the next phase are provisional seam notes decided when each phase becomes the next one ([ADR 0005](../adr/0005-plan-only-the-next-phase.md)), not pre-decided commitments.
+As phases 3 to 6 land, keep `rust/openttd-kernels` as the thin simulation + FFI `staticlib` umbrella linked into C++ and place decoupled subsystems in their own workspace crates under `rust/` rather than growing `openttd-kernels` unboundedly. Multi-crate tooling (`generate-abi.py`, `code-standards-inventory.py`, `ffi-bool-returns.py`, `table-headers.py`, `port-metrics.py`, `.github/unused-strings.py`) already scans `rust/*/src/` automatically (#1256). Rows for phases beyond the next phase are provisional seam notes decided when each phase becomes the next one ([planning](../planning.md#goal-and-phases)), not pre-decided commitments.
 
 | Crate | Phase / status | Owns | Dependency direction |
 | --- | --- | --- | --- |

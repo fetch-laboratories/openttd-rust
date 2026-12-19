@@ -4,7 +4,7 @@ may change: agents
 ---
 # C++ tests of C++ code stay in C++ until that code is ported
 
-The cleanup moves tests off C++ where that removes more C++ than it adds ([ADR 0004](0004-cleanup-before-porting.md)). Moving a test that checks code still written in C++ does not: the test needs C++ glue to reach that code, and it is lost or weakened along the way. By 2026-11-11 such moves had delivered far less than planned. Two of them removed 27 of 951 and 154 of 836 expected lines, and six observations were lost or weakened. On 2026-11-12, #931 measured a move of four whole test files at 29 more lines of C++, not fewer.
+The cleanup moves tests off C++ where that removes more C++ than it adds. Moving a test that checks code still written in C++ does not: the test needs C++ glue to reach that code, and it is lost or weakened along the way. By 2026-11-11 such moves had delivered far less than planned. Two of them removed 27 of 951 and 154 of 836 expected lines, and six observations were lost or weakened. On 2026-11-12, #931 measured a move of four whole test files at 29 more lines of C++, not fewer.
 
 A C++ test that checks code still written in C++ stays in C++ until that code is ported. It is not converted to Rust early.
 

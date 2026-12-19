@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Speed against the ceilings is measured on the merged branch at each stocktake. A pass on a per-tick or per-tile path also compares instruction counts at its base and head, beside its review, and explains a rise before merge, with no bound a PR must stay under ([ADR 0054](adr/0054-per-pass-counts-run-beside-review.md), [implementer brief](implementer-brief.md#speed-check)). PRs do not edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
+- Speed against the ceilings is measured on the merged branch at each stocktake. A pass on a per-tick or per-tile path also compares instruction counts at its base and head, beside its review, and explains a rise before merge, with no bound a PR must stay under ([implementer brief](implementer-brief.md#speed-check)). PRs do not edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
 - Ceiling and band decisions use the mean of a scenario's last three speed-pass ratios on this host's current [hardware](rust-migration.md#hardware), carried forward by the projection. Until a scenario has three passes on it, use the mean of those it has.
 
 | Scenario | Target ceiling | Band starts |
@@ -12,7 +12,7 @@
 
 | Event | Action |
 | --- | --- |
-| Each stocktake ([ADR 0013](adr/0013-stocktake-every-12-merges.md)) | Root profiles the merged tip in the background and records six projections in the roadmap's "Where the fork stands". |
+| Each stocktake | Root profiles the merged tip in the background and records six projections in the roadmap's "Where the fork stands". |
 | Projection rises over 3% since previous tip | Attribute the rise per function to the intervening PRs; fix forward in the next maintenance PR. A ready ownership PR proceeds meanwhile. |
 | Record first reaches its band | Run a speed pass. |
 | Scenario remains in band | Run another pass only when its projection rises at least 3% over its anchor or a repair batch crediting at least 1.5% of its loop count integrates; otherwise the projection is the record. |

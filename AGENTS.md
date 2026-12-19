@@ -28,7 +28,7 @@ Every line of original C++ and fork-written C++ (glue, tools and tests) will ret
 - Commit [docs-only changes](docs/workflow.md#change-types) directly to `rust-migration`. Everything else goes through a PR that passes CI.
 - The user authorizes ordinary issues, PRs and review reports on this fork. Do not contact upstream maintainers or submit upstream changes (upstream forbids AI contributions). Agents share GitHub credentials: do not self-approve or claim the accounts are independent.
 - Leave host state alone: do not archive threads or edit host databases.
-- Everything of this project is on the 4 TB SSD, mounted at `/` ([ADR 0050](docs/adr/0050-output-on-the-ssd.md)). Search the folders you need, such as the checkout, `~/.t3/worktrees` and `~/storage`, never `/` or `/mnt`: `find /` also walks the old hard disk at `/mnt/storage` and every snap, and sets off the user's disk alerts.
+- Everything of this project is on the 4 TB SSD, mounted at `/`. Search the folders you need, such as the checkout, `~/.t3/worktrees` and `~/storage`, never `/` or `/mnt`: `find /` also walks the old hard disk at `/mnt/storage` and every snap, and sets off the user's disk alerts.
 - Preserve upstream copyright notices, credits and GPLv2. Third-party test inputs, such as NewGRF sets and AIs, stay out of Git and CI artifacts ([ADR 0015](docs/adr/0015-third-party-test-content.md)).
 
 ## Routing

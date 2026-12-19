@@ -43,37 +43,24 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | --- | --- |
 | [0001](0001-full-rust-rewrite.md) | The whole game is rewritten in Rust, and the Rust build is the only build |
 | [0002](0002-original-game-is-the-specification.md) | The original game (OpenTTD 15.3) defines correct behaviour; improvements wait |
-| [0003](0003-work-order-cleanup-readers-storage.md) | Work order: cleanup, then readers, then storage (superseded by 0057) |
-| [0004](0004-cleanup-before-porting.md) | Porting stays paused until the cleanup is finished |
-| [0005](0005-plan-only-the-next-phase.md) | Agents plan only the next phase |
 | [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is decided later |
 | [0008](0008-paid-ci-cost-needs-approval.md) | Paid CI spend and runner ownership require the user's approval |
-| [0013](0013-stocktake-every-12-merges.md) | Root takes stock after every 12 merges |
 | [0015](0015-third-party-test-content.md) | Other people's test content is not committed or uploaded |
-| [0016](0016-automatic-rollback.md) | Root rolls back a merge that breaks the main branch without asking |
-| [0017](0017-deep-checks-on-request.md) | Deep checks run only on the user's request, plus at the end of cleanup and of the reader phase |
 | [0028](0028-rust-not-go.md) | The game is ported to Rust, not Go |
 | [0029](0029-replace-in-place.md) | The port replaces the original game's parts in place, one at a time, inside the working game |
 | [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64, Windows x64, Emscripten TBD) and no releases |
-| [0047](0047-output-on-the-hard-disk.md) | This machine's build and test output lives on the hard disk behind symlinks (superseded by 0050) |
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
-| [0050](0050-output-on-the-ssd.md) | This machine keeps all its output on the SSD |
 | [0057](0057-networking-moves-to-phase-5.md) | Networking waits until Phase 5 |
 
 ### The agents'
 
 | ADR | Header |
 | --- | --- |
-| [0018](0018-builds-before-every-merge.md) | Clang and the GCC dedicated server build run before every merge; macOS runs after every fifth merge |
-| [0019](0019-merge-queue.md) | Every merge goes through the merge queue |
-| [0020](0020-scenario-comparisons-on-ci.md) | Scenario comparisons run on CI, not on this machine |
 | [0021](0021-integer-wrappers-not-rust-enums.md) | Rust wraps the original's integer types instead of using Rust enums |
 | [0022](0022-progress-is-net-cpp-removed.md) | Progress is measured by net lines of C++ removed |
 | [0023](0023-cpp-tests-stay-until-code-is-ported.md) | C++ tests of C++ code stay in C++ until that code is ported |
 | [0024](0024-lint-ratchet-scope.md) | The lint check enforces only parameter count, safety documentation and production assertions (superseded by 0058) |
-| [0026](0026-roadmap-commit-timing.md) | Root commits the roadmap only at a stocktake, a change of course or wind-down |
-| [0027](0027-speed-measured-on-merged-branch.md) | Speed is measured on the merged branch, not on each pull request (superseded by 0052) |
 | [0033](0033-correctness-is-compared-game-state.md) | Correctness is judged by running both games on the same scenarios and comparing their saved game state |
 | [0034](0034-one-copy-of-game-data.md) | Every piece of game data has one copy, read in place from either language |
 | [0035](0035-direct-synchronous-calls.md) | Rust calls C++ directly and waits for the answer |
@@ -81,10 +68,6 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0037](0037-tools-in-python.md) | The fork's tools and harness are written in Python and checked with pinned lint and type checkers |
 | [0038](0038-pools-keep-original-behaviour.md) | Game object pools and IDs keep the original's behaviour |
 | [0039](0039-overflow-checks-and-abort-on-panic.md) | Release builds keep Rust's integer overflow checks on and abort on panic |
-| [0040](0040-speed-by-instruction-counts.md) | Speed is measured by counting executed instructions, with occasional timed passes |
 | [0041](0041-globals-are-process-wide-statics.md) | A C++ global or static becomes a process-wide Rust static, not thread-local storage |
 | [0042](0042-ids-cross-as-plain-integers.md) | Typed C++ IDs cross the calling layer as their plain integer types |
-| [0043](0043-docs-only-changes-need-no-pr.md) | Docs-only changes are committed straight to the main branch without a PR |
-| [0052](0052-speed-on-the-merged-branch-and-per-pass-counts.md) | Speed is judged on the merged branch, and a pass on a hot path compares instruction counts at its base and head (superseded by 0054) |
-| [0054](0054-per-pass-counts-run-beside-review.md) | A pass's instruction count runs beside its review, and a rise is explained before merge |
 | [0058](0058-microsoft-rust-guidelines-and-ratchet.md) | Adopt the compatible subset of Microsoft's Pragmatic Rust Guidelines and expand the lint ratchet |

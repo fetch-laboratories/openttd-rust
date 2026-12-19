@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Deep checks run only on the user's request, plus all members once at cleanup exit and once at reader-phase (phase 3) exit ([ADR 0017](adr/0017-deep-checks-on-request.md)).
+- Deep checks run only on the user's request, plus all members once at reader-phase (phase 3) exit.
 - Root runs the requested members, all by default, on the integrated tip in the background, and reads the report before the next integration after it completes.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request; starting a new run still does.
 - A failure alone does not block integration. Bisect integrations since the last clean deep check: a newly introduced divergence is a code regression under the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); an older one becomes a #156 fidelity item or a new issue.

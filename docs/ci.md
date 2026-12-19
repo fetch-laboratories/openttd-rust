@@ -14,7 +14,7 @@ Requesting and reading CI runs, and what costs money. Local builds and checks ar
 
 ## Jobs and profiles
 
-Full is the merge gate; its builds are set by [ADR 0018](adr/0018-builds-before-every-merge.md). The job conditions in `ci-build.yml` and `ci-request.yml` are the source for this table.
+Full is the merge gate. The job conditions in `ci-build.yml` and `ci-request.yml` are the source for this table.
 
 | Job | `rust` | `native` | `platform` | `full` and merge queue | Cadence dispatch |
 | --- | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ Full is the merge gate; its builds are set by [ADR 0018](adr/0018-builds-before-
 
 ## Merge queue
 
-Every merge goes through GitHub's merge queue ([ADR 0019](adr/0019-merge-queue.md)).
+Every merge goes through GitHub's merge queue.
 
 | Setting | Value |
 | --- | --- |
