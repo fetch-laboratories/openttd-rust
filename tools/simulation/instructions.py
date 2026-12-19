@@ -318,13 +318,16 @@ def identity(
 ) -> dict[str, Any]:
     """Compatibility excludes candidate code; full measurement identity retains it."""
     from .core import RUNTIME_DIRECTORIES
+    from .game import EXIT_STATUS
 
     inputs: dict[str, Any] = {}
     for base in (build, folder):
         for p in sorted(base.rglob("*")):
-            # CMake bookkeeping embeds each worktree's build path; games never read it.
+            # CMake bookkeeping and harness exit-status records embed worktree or
+            # run paths; games never read them.
             if p.is_file() and (
                 base == folder
+                and p.name != EXIT_STATUS
                 or p.parts[len(build.parts)] in RUNTIME_DIRECTORIES
                 and p.suffix != ".cmake"
             ):

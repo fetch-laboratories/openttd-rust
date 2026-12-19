@@ -2014,12 +2014,18 @@ class InstructionSpeedTests(unittest.TestCase):
                     Path(command[0]),
                 )
                 self.assertNotEqual(baseline, changed)
-            # Worktree paths in CMake bookkeeping must not change the identity.
+            # Worktree paths in CMake bookkeeping and harness exit-status records
+            # must not change the identity.
             (root / "regression").mkdir()
             bookkeeping = root / "regression/CTestTestfile.cmake"
             bookkeeping.write_text("/worktree-a")
             previous = ir.identity(scenario, *context, Path(command[0]))
             bookkeeping.write_text("/worktree-b")
+            (run / "exit-status.json").write_text('{"exit": null, "build": "/run-a"}')
+            self.assertEqual(
+                previous, ir.identity(scenario, *context, Path(command[0]))
+            )
+            (run / "exit-status.json").write_text('{"exit": 0, "build": "/run-b"}')
             self.assertEqual(
                 previous, ir.identity(scenario, *context, Path(command[0]))
             )
