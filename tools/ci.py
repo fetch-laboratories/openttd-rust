@@ -2632,7 +2632,7 @@ def unsafe_item_unchanged(
     return unchanged
 
 
-def unaccepted_records(repository: str, pr: int, pull: dict, head: str) -> list[str]:
+def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[str]:
     """Each record the PR adds at `head` that no reviewer has accepted.
 
     With Quick green at the head every growth, suppression and exception has a
@@ -2645,7 +2645,7 @@ def unaccepted_records(repository: str, pr: int, pull: dict, head: str) -> list[
     ]
     if not records:
         return []
-    attribution = cleanup_contract.ATTRIBUTION.search(pull.get("body") or "")
+    attribution = cleanup_contract.ATTRIBUTION.search(body)
     author = attribution[1] if attribution else ""
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
     missing = []
@@ -2668,7 +2668,7 @@ def unaccepted_records(repository: str, pr: int, pull: dict, head: str) -> list[
 
 def missing_acceptances(repository: str, pr: int, pull: dict, head: str) -> None:
     """Refuse, naming each record the PR adds that no reviewer has accepted."""
-    if missing := unaccepted_records(repository, pr, pull, head):
+    if missing := unaccepted_records(repository, pr, pull.get("body") or "", head):
         raise ValueError(
             f"PR #{pr} at {head} lacks {len(missing)} cleanup acceptance(s); have "
             "each accepted, or delete a record nothing uses:\n"
@@ -2680,7 +2680,9 @@ def acceptances_command(args: argparse.Namespace) -> None:
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
     head = pull["head"]["sha"]
-    missing = unaccepted_records(repository, args.pr, pull, head)
+    if args.head and not head.startswith(args.head):
+        raise ValueError(f"PR #{args.pr} head is {head}, not {args.head}")
+    missing = unaccepted_records(repository, args.pr, pull.get("body") or "", head)
     if not missing:
         print(f"PR #{args.pr} at {head}: 0 missing cleanup acceptances")
         return
@@ -3417,6 +3419,12 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     )
     accepted.add_argument("pr", type=int)
     accepted.add_argument("--repo")
+    accepted.add_argument(
+        "--head",
+        metavar="SHA",
+        type=sha,
+        help="refuse unless the PR's head on GitHub is SHA (or starts with it)",
+    )
     entered = commands.add_parser(
         "enqueue", help="queue a PR whose head has green Quick and requested runs"
     )

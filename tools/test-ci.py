@@ -6991,22 +6991,33 @@ class EnqueueTests(unittest.TestCase):
             self.assertIn(f"lacks {len(expected)} cleanup", text)
 
     def test_acceptances_command_lists_missing_and_clears_zero(self) -> None:
-        args = argparse.Namespace(pr=170, repo="example/fork")
-        for missing, expected in (
-            (['growth tools_cpp {"a.cpp": 1}'], "1 missing cleanup acceptance(s):"),
-            ([], "0 missing cleanup acceptances"),
+        for head, missing, expected in (
+            (
+                None,
+                ['growth tools_cpp {"a.cpp": 1}'],
+                "1 missing cleanup acceptance(s):",
+            ),
+            (HEAD[:10], [], "0 missing cleanup acceptances"),
         ):
+            args = argparse.Namespace(pr=170, repo="example/fork", head=head)
             out = io.StringIO()
             with (
-                self.subTest(missing=len(missing)),
+                self.subTest(head=head, missing=len(missing)),
                 patch.object(ci, "api", return_value=PULL),
-                patch.object(ci, "unaccepted_records", return_value=missing),
+                patch.object(ci, "unaccepted_records", return_value=missing) as check,
                 contextlib.redirect_stdout(out),
             ):
                 ci.acceptances_command(args)
+            check.assert_called_once_with("example/fork", 170, PULL["body"], HEAD)
             self.assertIn(expected, out.getvalue())
             for line in missing:
                 self.assertIn(line, out.getvalue())
+        mismatch = argparse.Namespace(pr=170, repo="example/fork", head=PREVIOUS[:10])
+        with (
+            patch.object(ci, "api", return_value=PULL),
+            self.assertRaisesRegex(ValueError, f"head is {HEAD}, not {PREVIOUS[:10]}"),
+        ):
+            ci.acceptances_command(mismatch)
 
     def test_a_skipped_quick_counts_only_when_alone(self) -> None:
         skipped = dict(
