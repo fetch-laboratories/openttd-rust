@@ -6990,6 +6990,35 @@ class EnqueueTests(unittest.TestCase):
                 self.assertIn(part, text)
             self.assertIn(f"lacks {len(expected)} cleanup", text)
 
+    def test_acceptances_command_lists_missing_and_clears_zero(self) -> None:
+        for head, missing, expected in (
+            (
+                None,
+                ['growth tools_cpp {"a.cpp": 1}'],
+                "1 missing cleanup acceptance(s):",
+            ),
+            (HEAD[:10], [], "0 missing cleanup acceptances"),
+        ):
+            args = argparse.Namespace(pr=170, repo="example/fork", head=head)
+            out = io.StringIO()
+            with (
+                self.subTest(head=head, missing=len(missing)),
+                patch.object(ci, "api", return_value=PULL),
+                patch.object(ci, "unaccepted_records", return_value=missing) as check,
+                contextlib.redirect_stdout(out),
+            ):
+                ci.acceptances_command(args)
+            check.assert_called_once_with("example/fork", 170, PULL["body"], HEAD)
+            self.assertIn(expected, out.getvalue())
+            for line in missing:
+                self.assertIn(line, out.getvalue())
+        mismatch = argparse.Namespace(pr=170, repo="example/fork", head=PREVIOUS[:10])
+        with (
+            patch.object(ci, "api", return_value=PULL),
+            self.assertRaisesRegex(ValueError, f"head is {HEAD}, not {PREVIOUS[:10]}"),
+        ):
+            ci.acceptances_command(mismatch)
+
     def test_a_skipped_quick_counts_only_when_alone(self) -> None:
         skipped = dict(
             self.QUICK, conclusion="skipped", started_at="2026-11-12T01:00:05Z"
@@ -9917,7 +9946,7 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertIn("commits aaa bbb against the findings in", task)
             self.assertIn("#issuecomment-1000 ", task)
-            self.assertIn("#issuecomment-1001.", task)
+            self.assertIn("#issuecomment-1001, and judge and accept", task)
 
     def test_a_re_check_with_findings_gets_one_closure_check(self) -> None:
         """The closure check reads the commits after the re-check against the
@@ -9933,7 +9962,9 @@ class ReviewerTests(unittest.TestCase):
             self.assertTrue(
                 task.endswith(
                     "commits c1 c2 against the findings in "
-                    f"{self.URL}#issuecomment-1002."
+                    f"{self.URL}#issuecomment-1002, and judge and accept every "
+                    "cleanup record and `unsafe_code` item still pending at the "
+                    "reviewed head."
                 ),
                 task,
             )
@@ -10065,7 +10096,18 @@ class ReviewerTests(unittest.TestCase):
                 f"Do a records review of PR {self.URL} under `docs/review-brief.md`. "
                 "You are /root/review-170-records-porting, on gpt-6.2-sol at high "
                 "effort. Judge the cleanup records and `unsafe_code` items the "
-                "commits c1 c2 change.",
+                "commits c1 c2 change and any other cleanup record or `unsafe_code` "
+                "item still pending at the reviewed head.",
+            )
+            # A re-check also accepts every pending record and unsafe_code item.
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--commits", "c1", ledger=Path(directory)
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn(
+                "judge and accept every cleanup record and `unsafe_code` item still "
+                "pending at the reviewed head.",
+                json.loads(out)["task"],
             )
             # The other scoped reviews keep their review of the commits.
             code, out, err = self.run_reviewer(
@@ -10365,7 +10407,7 @@ class ReviewerTests(unittest.TestCase):
                 [], "records", "--again", "review-170-records-porting", ledger=ledger
             )
             self.assertEqual(code, 0)
-            self.assertIn("the commits a change.", json.loads(out)["task"])
+            self.assertIn("the commits a change and any other", json.loads(out)["task"])
 
     def test_a_ledger_entry_without_a_usable_call_is_refused(self) -> None:
         entry = {
