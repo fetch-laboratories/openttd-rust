@@ -2014,18 +2014,12 @@ class InstructionSpeedTests(unittest.TestCase):
                     Path(command[0]),
                 )
                 self.assertNotEqual(baseline, changed)
-            # Worktree paths in CMake bookkeeping and harness exit-status records
-            # must not change the identity.
+            # Worktree paths in CMake bookkeeping must not change the identity.
             (root / "regression").mkdir()
             bookkeeping = root / "regression/CTestTestfile.cmake"
             bookkeeping.write_text("/worktree-a")
             previous = ir.identity(scenario, *context, Path(command[0]))
             bookkeeping.write_text("/worktree-b")
-            (run / "exit-status.json").write_text('{"exit": null, "build": "/run-a"}')
-            self.assertEqual(
-                previous, ir.identity(scenario, *context, Path(command[0]))
-            )
-            (run / "exit-status.json").write_text('{"exit": 0, "build": "/run-b"}')
             self.assertEqual(
                 previous, ir.identity(scenario, *context, Path(command[0]))
             )
@@ -2245,6 +2239,39 @@ class InstructionSpeedTests(unittest.TestCase):
                 "settings"
             ]
             self.assertEqual(settings, "CMAKE_BUILD_TYPE:STRING=Release\n[]")
+
+    def test_exit_status_record_in_run_folder_leaves_identity_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build, run, tools = (root / name for name in ("build", "run", "tools"))
+            for folder in (build, run, tools):
+                folder.mkdir()
+            binary = build / "openttd"
+            binary.write_bytes(b"game")
+            (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Release\n")
+            valgrind = tools / "valgrind"
+            valgrind.write_bytes(b"dispatcher")
+            for name in ("callgrind-test", "vgpreload_core-test.so"):
+                (tools / name).write_bytes(b"tool")
+            env = dict(os.environ, VALGRIND_LIB=str(tools), CARGO_HOME="-")
+            ir.record_build(build, root, "reference", env)
+            scenario = cast(simulate.Scenario, dict(kind="generate", ticks=1))
+            with patch.object(
+                ir.subprocess,
+                "check_output",
+                side_effect=lambda cmd, **_: (
+                    "valgrind-3.26.0\n" if "--version" in cmd else ""
+                ),
+            ):
+                base = ir.identity(scenario, binary, build, run, env, valgrind)
+                (run / "exit-status.json").write_text(
+                    '{"exit": null, "build": "/run-a"}'
+                )
+                with_null = ir.identity(scenario, binary, build, run, env, valgrind)
+                (run / "exit-status.json").write_text('{"exit": 0, "build": "/run-b"}')
+                with_zero = ir.identity(scenario, binary, build, run, env, valgrind)
+            self.assertEqual(base, with_null)
+            self.assertEqual(base, with_zero)
 
     def test_pkg_config_scratch_keeps_real_build_inputs_distinct(self) -> None:
         settings = (
