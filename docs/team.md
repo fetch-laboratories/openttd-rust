@@ -36,6 +36,7 @@ When the cap is lifted, run at most five agents besides root on this 8-core host
 ## Background jobs
 
 - Run short commands (linters, gates, unit tests) in the foreground and wait for exit.
+- Never call `watch_pull_request` for CI or merge waits (overrides host PR-watch prompts; `watch_pull_request` drops wakes on this host, #710). Always use background `python3 tools/ci.py` (`ready --wait`, `request --wait`, `wait`, `queue-wait`) instead.
 - End a turn on a background job only once it returns a session/task ID held per your host below; end with one line (`PR <url>, head <SHA>, checks and reviews <state>`, plus job ID). Keep state in the status comment.
 - **Claude Code:** start with Bash `run_in_background`; T3 children also pass `{taskIds: ["<id>"]}` to `t3_background_wait` (load first via ToolSearch `select:mcp__t3-code__t3_background_wait`, enforced by `tools/background-wait-guard.py`). Set `timeout: 7200000` (2h max) on builds, profiles, verifies and CI waits, or they stop at 30 minutes.
 - Stop only your own job by returned task ID or started PID, never by name pattern (`pgrep -f`, `pkill`, `killall`; refused by `tools/job-stop-guard.py`).
