@@ -10618,6 +10618,148 @@ class ReviewGateTests(unittest.TestCase):
         ):
             ci.changed_exempt_unsafe_sites(PREVIOUS, HEAD)
 
+    def test_accepted_scoped_simulation_review_covers_post_recheck_fix(self) -> None:
+        """A CI-found simulation fix after an accepted re-check passes once a
+        scoped `simulation-behaviour` review accepts it, while unsafe edits
+        still require records review (PR #1297 review)."""
+        files = [{"filename": "rust/openttd-kernels/src/a.rs"}]
+        rows = [
+            {
+                "sha": PREVIOUS,
+                "commit": {"message": "Fix: initial"},
+                "parents": [{"sha": BASE}],
+            },
+            {
+                "sha": MERGE,
+                "commit": {"message": "Fix: review"},
+                "parents": [{"sha": PREVIOUS}],
+            },
+            {
+                "sha": HEAD,
+                "commit": {"message": "Fix: simulation"},
+                "parents": [{"sha": MERGE}],
+            },
+        ]
+        stage_and_recheck = [
+            comment(
+                1,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-behaviour",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T01:00:00Z",
+            ),
+            comment(
+                2,
+                review(PREVIOUS, "/root/review-170-porting", "Disposition: accepted"),
+                "2026-11-12T01:05:00Z",
+            ),
+            comment(
+                3,
+                review(MERGE, "/root/review-170-recheck", "Disposition: accepted"),
+                "2026-11-12T02:00:00Z",
+            ),
+        ]
+        sim_findings = comment(
+            4,
+            review(
+                HEAD,
+                "/root/review-170-simulation-behaviour",
+                "Disposition: findings to remediate, simulation",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        with (
+            patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]),
+            self.assertRaisesRegex(
+                ValueError, r"1 substantive commit\(s\) after recheck"
+            ),
+        ):
+            self.enqueue(
+                files=files, rows=rows, reports=[*stage_and_recheck, sim_findings]
+            )
+        sim_accepted = comment(
+            5,
+            review(
+                HEAD,
+                "/root/review-170-simulation-behaviour",
+                f"Disposition: accepted, {HEAD[:10]}",
+            ),
+            "2026-11-12T03:30:00Z",
+        )
+        # Passes ordinary review gate when no unsafe_code changed.
+        with patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]):
+            reported, _ = self.enqueue(
+                files=files,
+                rows=rows,
+                reports=[*stage_and_recheck, sim_accepted],
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        # Still blocks if the simulation fix changed an exempt unsafe_code body.
+        with (
+            patch.object(
+                ci,
+                "changed_exempt_unsafe_sites",
+                return_value=[
+                    "rust/openttd-kernels/src/a.rs | fn f | allow unsafe_code"
+                ],
+            ) as check,
+            self.assertRaisesRegex(ValueError, "changed 1 exempt unsafe_code"),
+        ):
+            self.enqueue(
+                files=files, rows=rows, reports=[*stage_and_recheck, sim_accepted]
+            )
+        check.assert_called_once_with(MERGE, HEAD)
+
+    def test_submitted_review_uses_explicit_header_sha_over_platform_commit_id(
+        self,
+    ) -> None:
+        """A submitted GitHub review whose body names commit A does not credit
+        a later pushed commit B attached as `commit_id` (PR #1297 review)."""
+        rows = [
+            {
+                "sha": PREVIOUS,
+                "commit": {"message": "Add: A"},
+                "parents": [{"sha": BASE}],
+            },
+            {
+                "sha": HEAD,
+                "commit": {"message": "Fix: B"},
+                "parents": [{"sha": PREVIOUS}],
+            },
+        ]
+        submitted_for_a = {
+            "html_url": "https://github.com/example/fork/pull/170#pullrequestreview-9",
+            "state": "COMMENTED",
+            "commit_id": HEAD,
+            "submitted_at": "2026-11-12T03:00:00Z",
+            "body": review(
+                PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"
+            ),
+        }
+        with self.assertRaisesRegex(
+            ValueError,
+            rf"1 substantive commit\(s\) after behaviour \({PREVIOUS[:10]}\)",
+        ):
+            self.enqueue(rows=rows, reports=[], reviews=[submitted_for_a])
+        # A submitted review with no explicit header still falls back to commit_id.
+        no_header = {
+            "html_url": "https://github.com/example/fork/pull/170#pullrequestreview-10",
+            "state": "COMMENTED",
+            "commit_id": HEAD,
+            "submitted_at": "2026-11-12T03:05:00Z",
+            "body": (
+                "Agent: /root/review-170-behaviour | Model: m | Reasoning effort: high\n\n"
+                "Disposition: accepted\n"
+            ),
+        }
+        reported, _ = self.enqueue(
+            rows=rows, reports=[], reviews=[no_header], entry=self.ENTRY
+        )
+        self.assertTrue(reported.startswith("queued"))
+
 
 if __name__ == "__main__":
     unittest.main()

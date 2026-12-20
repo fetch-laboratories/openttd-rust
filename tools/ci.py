@@ -2327,12 +2327,26 @@ def raw_reports(
     reviews: Sequence[Mapping[str, Any]],
     head: str,
 ) -> tuple[list[review_report.ReviewReport], dict[str, review_start.Posted]]:
-    """Reports read from comments and submitted reviews, with posting facts."""
+    """Reports read from comments and submitted reviews, with posting facts.
+
+    A submitted GitHub review that states an explicit `Reviewed commit:` header
+    pins that commit rather than the platform `commit_id` pushed later.
+    """
     found = review_report.review_reports(
         cast(list[review_report.Comment], list(comments)),
         cast(list[review_report.Review], list(reviews)),
         head,
     )
+    explicit_sha = {
+        item["html_url"]: sha
+        for item in reviews
+        if item.get("html_url")
+        and (sha := review_report.reviewed_sha(item.get("body") or ""))
+    }
+    for report in found:
+        if report.url in explicit_sha:
+            report.sha = explicit_sha[report.url]
+            report.matches_head = head.startswith(report.sha)
     posted = {
         item["html_url"]: review_start.posting(
             cast(review_report.Comment | review_report.Review, item)
@@ -2431,8 +2445,39 @@ def is_base_update_merge(row: CommitRow) -> bool:
     )
 
 
+def simulation_covered(
+    pr: int, reports: Sequence[PostedReport], comparison: Comparison | None
+) -> set[str]:
+    """Commit SHAs covered by accepted independent scoped `simulation` reviews."""
+    if comparison is None:
+        return set()
+    rows = comparison.rows
+    found: set[str] = set()
+    for report in reports:
+        if report.disposition != "accepted":
+            continue
+        review = review_start.Review(
+            report.agent.rsplit("/", 1)[-1],
+            review_start.stage(pr, report.agent),
+            report.posted,
+            report.url or None,
+            report.disposition,
+        )
+        if review_start.kind_of(pr, review) != "simulation":
+            continue
+        targets = SHA.findall(report.scope or "") or [report.sha]
+        found |= {
+            row["sha"]
+            for row in rows
+            if any(row["sha"].startswith(target) for target in targets)
+        }
+    return found
+
+
 def uncovered_after(
-    sha: str, comparison: Comparison | None
+    sha: str,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
 ) -> tuple[str | None, list[CommitRow]]:
     """Any coverage verification error, and substantive commits after `sha`."""
     if comparison is None or not comparison.complete:
@@ -2443,8 +2488,11 @@ def uncovered_after(
     )
     if at is None:
         return f"the reviewed commit {sha[:10]} is not among the PR's commits", []
+    covered_set = covered_commits or set()
     substantive = [
-        row for row in comparison.rows[at + 1 :] if not is_base_update_merge(row)
+        row
+        for row in comparison.rows[at + 1 :]
+        if not is_base_update_merge(row) and row["sha"] not in covered_set
     ]
     return None, substantive
 
@@ -2475,13 +2523,16 @@ def stage_one_reports(
 
 
 def stage_one_issue(
-    stage: str, report: PostedReport, comparison: Comparison | None
+    stage: str,
+    report: PostedReport,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
 ) -> str | None:
     """Why one Stage-1 report does not satisfy State A, or None."""
     parts = []
     if report.disposition != "accepted":
         parts.append(f"{stage} reported {report.disposition} at {report.sha[:10]}")
-    problem, substantive = uncovered_after(report.sha, comparison)
+    problem, substantive = uncovered_after(report.sha, comparison, covered_commits)
     if problem:
         parts.append(f"{stage} at {report.sha[:10]}: {problem}")
     elif substantive:
@@ -2491,11 +2542,15 @@ def stage_one_issue(
     return "; ".join(parts) if parts else None
 
 
-def recheck_issue(recheck: PostedReport, comparison: Comparison | None) -> str | None:
+def recheck_issue(
+    recheck: PostedReport,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
+) -> str | None:
     """Why a single re-check does not satisfy State C, or None."""
     if recheck.disposition != "accepted":
         return f"recheck reported {recheck.disposition} at {recheck.sha[:10]}"
-    problem, substantive = uncovered_after(recheck.sha, comparison)
+    problem, substantive = uncovered_after(recheck.sha, comparison, covered_commits)
     if problem:
         return f"recheck at {recheck.sha[:10]}: {problem}"
     if substantive:
@@ -2508,19 +2563,24 @@ def review_gate_reasons(
     stage_reports: Mapping[str, PostedReport],
     rechecks: Sequence[PostedReport],
     comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
 ) -> list[str]:
     """Why the PR is in State D (needs a re-check or --no-recheck), or empty
     for States A (clean stage-1), B (closure check), or C (accepted re-check)."""
     stage_issues = [
         issue
         for stage in required
-        if (issue := stage_one_issue(stage, stage_reports[stage], comparison))
+        if (
+            issue := stage_one_issue(
+                stage, stage_reports[stage], comparison, covered_commits
+            )
+        )
     ]
     if not stage_issues or len(rechecks) >= 2:
         return []
     if not rechecks:
         return stage_issues
-    issue = recheck_issue(rechecks[0], comparison)
+    issue = recheck_issue(rechecks[0], comparison, covered_commits)
     return [*stage_issues, issue] if issue else []
 
 
@@ -2545,7 +2605,10 @@ def review_gate(
         for report in review_facts.reports
         if review_start.stage(ctx.pr, report.agent) == "recheck"
     ]
-    reasons = review_gate_reasons(required, stage_reports, rechecks, ctx.comparison)
+    covered_commits = simulation_covered(ctx.pr, review_facts.reports, ctx.comparison)
+    reasons = review_gate_reasons(
+        required, stage_reports, rechecks, ctx.comparison, covered_commits
+    )
     if not reasons:
         return False
     if no_recheck is not None:
