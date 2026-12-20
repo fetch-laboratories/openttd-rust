@@ -242,21 +242,6 @@ static void Station602CrashEvent(uint step, const char *operation, ScriptEvent *
 #include "rust/news_ffi.h"
 #include "rust/script_core_ffi.h"
 #include "rust/script_host_ffi.h"
-/* AI::NewEvent and Game::NewEvent each switch _current_company (bus owner vs OWNER_DEITY)
- * before queuing into their own Rust script host via add_ref; observe actual dispatch origin
- * and verify each host receives its own event. */
-static const OpenTTDScriptEventServices &Station602Events()
-{
-	static OpenTTDScriptEventServices table = GetRustScriptEventServices();
-	table.add_ref = [](ScriptEvent *event) noexcept {
-		GetRustScriptEventServices().add_ref(event);
-		if (_station602_crash == nullptr) return;
-		bool is_game = _current_company == OWNER_DEITY;
-		StationNeed(is_game || _current_company == _station602_crash->owner, __LINE__);
-		Station602CrashEvent(is_game ? 1 : 0, is_game ? "game-event" : "ai-event", event);
-	};
-	return table;
-}
 #else
 extern "C" void __real__ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent(CompanyID, ScriptEvent *);
 extern "C" void __wrap__ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent(CompanyID company, ScriptEvent *event)
@@ -320,16 +305,26 @@ static void Station602Crash(bool reload)
 	fmt::print(stderr, "STCMD spatial602-crash-input {} {} {} {} {} {}\n", passengers, _station602_crash_victims, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	_station602_crash_step = 0; _station602_other_events = 0; _station602_crash = st;
 #ifdef WITH_RUST
-	Backup<bool> is_ai(Company::Get(st->owner)->is_ai, true);
+	/* AI::NewEvent and Game::NewEvent each switch _current_company (bus owner vs OWNER_DEITY)
+	 * before queuing into their own Rust script host via add_ref; observe actual dispatch origin
+	 * and verify each host receives its own event. */
+	static OpenTTDScriptEventServices events = GetRustScriptEventServices();
+	events.add_ref = [](ScriptEvent *event) noexcept {
+		GetRustScriptEventServices().add_ref(event);
+		if (_station602_crash == nullptr) return;
+		bool is_game = _current_company == OWNER_DEITY;
+		StationNeed(is_game || _current_company == _station602_crash->owner, __LINE__);
+		Station602CrashEvent(is_game ? 1 : 0, is_game ? "game-event" : "ai-event", event);
+	};
 	auto *ai_host = openttd_rust_script_host_new(nullptr), *game_host = openttd_rust_script_host_new(nullptr);
-	auto &ai_slot = RustAICore().companies[st->owner.base()].instance; auto &game_slot = RustGameCore().instance;
-	auto *prev_ai = std::exchange(ai_slot, ai_host), *prev_game = std::exchange(game_slot, game_host);
-	openttd_rust_script_event_bind(&Station602Events());
+	Backup<bool> is_ai(Company::Get(st->owner)->is_ai, true);
+	Backup<OpenTTDScriptHost *> ai_slot(RustAICore().companies[st->owner.base()].instance, ai_host), game_slot(RustGameCore().instance, game_host);
+	openttd_rust_script_event_bind(&events);
 	/* RoadVehicle::Tick through its kept export, with its own command slot. */
 	OpenTTDRoadCommandSlot slot;
 	StationNeed(openttd_rust_road_tick(RustVehicle(bus), bus->GetRustState(), &GetRustRoadLeaves(), &slot), __LINE__);
 	openttd_rust_script_event_bind(&GetRustScriptEventServices());
-	ai_slot = prev_ai; game_slot = prev_game; is_ai.Restore();
+	ai_slot.Restore(); game_slot.Restore(); is_ai.Restore();
 	for (auto *host : {ai_host, game_host}) {
 		ScriptEvent *ev = openttd_rust_script_event_pop(host);
 		StationNeed(ev != nullptr && openttd_rust_script_event_pop(host) == nullptr, __LINE__);
