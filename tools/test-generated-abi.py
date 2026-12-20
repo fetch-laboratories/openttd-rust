@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import cast
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = runpy.run_path(str(ROOT / "tools/generate-abi.py"))
@@ -821,6 +822,96 @@ class GeneratedAbiTests(unittest.TestCase):
                 [(f.name, f.cpp_type) for f in records[0].fields],
                 [("direct", "uint16_t"), ("reexported", "uint16_t")],
             )
+
+    def test_generate_reads_and_scans_each_rust_source_once(self) -> None:
+        root = self.tree(
+            {
+                "scalar.rs": "#[repr(transparent)]\npub struct MyId(pub u32);\n",
+                "layout.rs": 'layouts! { "Legacy" ["single"] => Legacy {}; }\n',
+                "record.rs": (
+                    "use crate::scalar::MyId;\n"
+                    "shared_records! {\n    fn abi_record;\n"
+                    '    "Single" ["single"] => pub struct Single {\n'
+                    "        pub id: MyId,\n"
+                    "        pub legacy: *mut Legacy,\n"
+                    "    }\n}\n"
+                ),
+            }
+        )
+        globals_dict = GENERATOR["generate"].__globals__
+        orig_paths = globals_dict["rust_source_paths"]
+        orig_declarations = globals_dict["declarations"]
+        orig_shared_records = globals_dict["shared_records"]
+        orig_module_texts = globals_dict["module_texts"]
+        orig_literal_spans = globals_dict["literal_spans"]
+        orig_read_text = Path.read_text
+
+        counts = {
+            "rust_source_paths": 0,
+            "declarations": 0,
+            "shared_records": 0,
+            "module_texts": 0,
+            "literal_spans": 0,
+        }
+        rs_reads: list[Path] = []
+
+        def count_paths(*args: object, **kwargs: object) -> object:
+            counts["rust_source_paths"] += 1
+            return orig_paths(*args, **kwargs)
+
+        def count_declarations(*args: object, **kwargs: object) -> object:
+            counts["declarations"] += 1
+            return orig_declarations(*args, **kwargs)
+
+        def count_shared_records(*args: object, **kwargs: object) -> object:
+            counts["shared_records"] += 1
+            return orig_shared_records(*args, **kwargs)
+
+        def count_module_texts(*args: object, **kwargs: object) -> object:
+            counts["module_texts"] += 1
+            return orig_module_texts(*args, **kwargs)
+
+        def count_literal_spans(*args: object, **kwargs: object) -> object:
+            counts["literal_spans"] += 1
+            return orig_literal_spans(*args, **kwargs)
+
+        def count_read_text(
+            self: Path, encoding: str | None = None, errors: str | None = None
+        ) -> str:
+            if self.suffix == ".rs":
+                rs_reads.append(self)
+            return orig_read_text(self, encoding=encoding, errors=errors)
+
+        with (
+            patch.dict(
+                globals_dict,
+                {
+                    "rust_source_paths": count_paths,
+                    "declarations": count_declarations,
+                    "shared_records": count_shared_records,
+                    "module_texts": count_module_texts,
+                    "literal_spans": count_literal_spans,
+                },
+            ),
+            patch.object(Path, "read_text", count_read_text),
+        ):
+            fragments = GENERATOR["generate"](root)
+
+        self.assertIn("abi-record-single.h", fragments)
+        self.assertEqual(
+            counts,
+            {
+                "rust_source_paths": 1,
+                "declarations": 1,
+                "shared_records": 1,
+                "module_texts": 3,
+                "literal_spans": 3,
+            },
+        )
+        self.assertEqual(
+            sorted(rs_reads),
+            sorted((root / "rust/openttd-kernels/src").glob("*.rs")),
+        )
 
 
 if __name__ == "__main__":

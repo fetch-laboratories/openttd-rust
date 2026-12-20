@@ -38,7 +38,7 @@ TRANSPARENT = re.compile(
     r"#\[repr\(transparent\)\][^;{]*?\bstruct\s+(\w+)\s*\("
     r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?([\w:]+)\s*\)\s*;"
 )
-ALIAS = re.compile(r"(?:\bpub(?:\s*\([^)]*\))?\s+)?\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
+ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*([\w:]+)\s*;")
 USE = re.compile(r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);", re.M)
 OPAQUE = re.compile(r"pub\s+struct\s+(\w+)\s*\{\s*_private:\s*\[u8;\s*0\],?\s*\}")
 
@@ -208,29 +208,68 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
+def _blank_non_newlines(text: str) -> str:
+    """Replace every non-newline character with a space, preserving offsets and newlines."""
+    if "\n" not in text:
+        return " " * len(text)
+    return "\n".join(" " * len(line) for line in text.split("\n"))
+
+
+def mask_source(text: str) -> tuple[str, str]:
+    """Return (comment-masked text, comment-and-literal-masked text) in one scan."""
+    uncommented, code, position = [], [], 0
+    for start, end in literal_spans(text):
+        chunk = text[position:start]
+        spaces = _blank_non_newlines(text[start:end])
+        code.append(chunk)
+        code.append(spaces)
+        if text.startswith(("//", "/*"), start):
+            uncommented.append(chunk)
+            uncommented.append(spaces)
+        else:
+            uncommented.append(text[position:end])
+        position = end
+    tail = text[position:]
+    code.append(tail)
+    uncommented.append(tail)
+    return "".join(uncommented), "".join(code)
+
+
+def masked_rust_sources(root: Path) -> list[tuple[Path, str, str]]:
+    """(path, comment-masked text, code-masked text) for every Rust source file."""
+    return [
+        (path, *mask_source(path.read_text(encoding="utf-8")))
+        for path in rust_source_paths(root)
+    ]
+
+
 def code_mask(text: str) -> str:
     """`text` with each comment and literal blanked, offsets kept."""
     out, position = [], 0
     for start, end in literal_spans(text):
         out.append(text[position:start])
-        out.append(re.sub(r"[^\n]", " ", text[start:end]))
+        out.append(_blank_non_newlines(text[start:end]))
         position = end
     out.append(text[position:])
     return "".join(out)
 
 
-CLOSING = {"{": "}", "(": ")", "[": "]"}
+BRACE_PAIRS = {
+    "{": re.compile(r"[{}]"),
+    "(": re.compile(r"[()]"),
+    "[": re.compile(r"[\[\]]"),
+}
 
 
 def closing_brace(code: str, opening: int) -> int:
     """The index of the delimiter closing `code[opening]` (a brace, parenthesis
     or bracket) in masked code."""
-    pair = re.escape(code[opening] + CLOSING[code[opening]])
+    opener = code[opening]
     depth = 0
-    for brace in re.finditer(f"[{pair}]", code[opening:]):
-        depth += 1 if brace[0] == code[opening] else -1
+    for brace in BRACE_PAIRS[opener].finditer(code, opening):
+        depth += 1 if brace[0] == opener else -1
         if depth == 0:
-            return opening + brace.start()
+            return brace.start()
     raise ValueError("unbalanced braces in a Rust source")
 
 
@@ -273,7 +312,7 @@ def comment_mask(text: str) -> str:
     for start, end in literal_spans(text):
         if text.startswith(("//", "/*"), start):
             out.append(text[position:start])
-            out.append(re.sub(r"[^\n]", " ", text[start:end]))
+            out.append(_blank_non_newlines(text[start:end]))
             position = end
     out.append(text[position:])
     return "".join(out)
@@ -284,28 +323,32 @@ LAYOUTS = re.compile(r"\blayouts!\s*\{")
 DELIMITER = re.compile(r"\blayouts!\s*\{|[{}()\[\]]")
 
 
-def layout_bodies(source: str) -> Iterator[str]:
+def layout_bodies(
+    source: str, code: str | None = None, uncommented: str | None = None
+) -> Iterator[str]:
     """Each item-level `layouts!` invocation's body, with its comments blanked and its
     strings kept: found in masked code, so none in a comment or literal counts, and
     outside any delimiter but an inline module's, so none in another macro's input
     or a function body counts (#1221)."""
-    code = code_mask(source)
-    uncommented = comment_mask(source)
+    if code is None or uncommented is None:
+        uncommented, code = mask_source(source)
     modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
     opaque: list[bool] = []
-    position = 0
-    while match := DELIMITER.search(code, position):
-        position = match.end()
-        if match[0] in "{([":
+    skip_until = 0
+    for match in DELIMITER.finditer(code):
+        if match.start() < skip_until:
+            continue
+        token = match[0]
+        if token in "{([":
             opaque.append(match.start() not in modules)
-        elif match[0] in "})]":
+        elif token in "})]":
             if opaque:
                 opaque.pop()
         else:
             close = closing_brace(code, match.end() - 1)
             if not any(opaque):
                 yield uncommented[match.end() : close]
-            position = close + 1
+            skip_until = close + 1
 
 
 class _Cycle(Exception):
@@ -320,7 +363,12 @@ class Scalars:
     resolves in the module that declares it, and a module's `pub use` is followed.
     """
 
-    def __init__(self, sources: list[tuple[Path, str]], root: Path) -> None:
+    def __init__(
+        self,
+        sources: list[tuple[Path, str]],
+        root: Path,
+        module_entries: list[tuple[str, str, str]] | None = None,
+    ) -> None:
         self.types: dict[str, dict[str, str]] = defaultdict(dict)
         self.imports: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
         self.modules: defaultdict[str, list[str]] = defaultdict(list)
@@ -328,15 +376,23 @@ class Scalars:
             prefix for prefix, _ in crate_src_dirs(root) if prefix
         }
         self.known: set[str] = {""} | self.crate_roots
-        for path, source in sources:
-            for module, _, code in module_texts(source, module_path(path, root)):
-                self.known.add(module)
-                for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
-                    self.types[module][name] = inner
-                    self.modules[name].append(module)
-                for tree in module_level(code, USE):
-                    for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
-                        self.imports[module][local] = (module, full)
+        entries = (
+            module_entries
+            if module_entries is not None
+            else (
+                entry
+                for path, source in sources
+                for entry in module_texts(source, module_path(path, root))
+            )
+        )
+        for module, _, code in entries:
+            self.known.add(module)
+            for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
+                self.types[module][name] = inner
+                self.modules[name].append(module)
+            for tree in module_level(code, USE):
+                for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
+                    self.imports[module][local] = (module, full)
 
     def absolute(
         self,
@@ -446,22 +502,45 @@ def record_blocks(text: str, code: str) -> Iterator[str]:
         yield text[match.start(1) : match.end(1)]
 
 
+def _shared_record_defaults(
+    root: Path,
+    sources: list[tuple[Path, str]] | None,
+    declared: list[Declaration] | None,
+    module_entries: list[tuple[str, str, str]] | None,
+) -> tuple[list[tuple[Path, str]], list[tuple[str, str, str]], dict[str, str]]:
+    if sources is None:
+        sources = rust_sources(root)
+    if module_entries is None:
+        module_entries = [
+            pair
+            for path, source in sources
+            for pair in module_texts(source, module_path(path, root))
+        ]
+    if declared is None:
+        declared = list(declarations(root))
+    return (
+        sources,
+        module_entries,
+        {declaration.rust: declaration.cpp for declaration in declared},
+    )
+
+
 def shared_records(
     root: Path = ROOT,
+    sources: list[tuple[Path, str]] | None = None,
+    declared: list[Declaration] | None = None,
+    module_entries: list[tuple[str, str, str]] | None = None,
 ) -> list[SharedRecord]:
     """C++ name, group, Rust name and (field, C++ type) pairs of each shared record."""
-    sources = rust_sources(root)
-    scalars = Scalars(sources, root)
+    sources, module_entries, pointer_names = _shared_record_defaults(
+        root, sources, declared, module_entries
+    )
+    scalars = Scalars(sources, root, module_entries=module_entries)
     opaque: set[str] = set()
     for _, source in sources:
         opaque.update(OPAQUE.findall(source))
     found: list[tuple[str, str, str, str, str, str]] = []
-    texts = [
-        pair
-        for path, source in sources
-        for pair in module_texts(source, module_path(path, root))
-    ]
-    for module, text, code in texts:
+    for module, text, code in module_entries:
         for block in record_blocks(text, code):
             block = re.sub(r"#\[[^\]]*\]", "", block)
             found += [
@@ -469,9 +548,6 @@ def shared_records(
                 for cpp, group, kind, rust, body in RECORD.findall(block)
             ]
     names = {rust: cpp for cpp, _, rust, _, _, _ in found}
-    pointer_names = {
-        declaration.rust: declaration.cpp for declaration in declarations(root)
-    }
     pointer_names.update(names)
 
     def native(rust: str, module: str) -> str:
@@ -605,19 +681,31 @@ def record_header(group: str, entries: list[SharedRecord]) -> list[str]:
     return lines
 
 
-def declarations(root: Path = ROOT) -> Iterator[Declaration]:
+def _declaration_bodies(
+    root: Path,
+    masked_sources: list[tuple[Path, str, str]] | None,
+) -> Iterator[str]:
+    if masked_sources is None:
+        for path in rust_source_paths(root):
+            source = path.read_text(encoding="utf-8")
+            if "layouts! {" in source:
+                yield from layout_bodies(source)
+        return
+    for _, uncommented, code in masked_sources:
+        if "layouts! {" in code:
+            yield from layout_bodies(uncommented, code, uncommented)
+
+
+def declarations(
+    root: Path = ROOT,
+    masked_sources: list[tuple[Path, str, str]] | None = None,
+) -> Iterator[Declaration]:
     """Yield C++ name, probe group, Rust type, field pairs and optional width."""
     seen = set()
-    for path in rust_source_paths(root):
-        source = path.read_text(encoding="utf-8")
-        if "layouts! {" not in source:
-            continue
-        entries = [
-            entry
-            for body in layout_bodies(source)
-            for entry in DECLARATION.findall(body)
-        ]
-        for name, group, rust, body, width, width_type in entries:
+    for body_text in _declaration_bodies(root, masked_sources):
+        for name, group, rust, body, width, width_type in DECLARATION.findall(
+            body_text
+        ):
             if name in seen:
                 raise ValueError(f"duplicate ABI type: {name}")
             seen.add(name)
@@ -649,8 +737,9 @@ def generate(root: Path = ROOT) -> dict[str, str]:
             r"(?:typedef\s+)?struct\s*(\w+)?\s*\{([^{}]*)\}\s*(\w+)?\s*;", text, re.S
         ):
             headers[alias or tag] = (header.name, body)
+    masked = masked_rust_sources(root)
     # Sorted by C++ name, so the output does not depend on the hosting module.
-    records = sorted(declarations(root))
+    records = sorted(declarations(root, masked))
     for name, (_, body) in headers.items():
         if re.search(r"\(\s*(?:\w+\s+)?\*\w+\)\s*\(", body):
             if name not in {aliases.get(r[0], r[0]).split("<")[0] for r in records}:
@@ -680,7 +769,15 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         visitor.append("}")
         output[f"abi-visit-{name}.hpp"].extend(visitor)
     shared: defaultdict[str, list[SharedRecord]] = defaultdict(list)
-    for record in shared_records(root):
+    sources = [(path, uncommented) for path, uncommented, _ in masked]
+    texts = [
+        pair
+        for path, uncommented, code in masked
+        for pair in module_texts(uncommented, module_path(path, root), code)
+    ]
+    for record in shared_records(
+        root, sources=sources, declared=records, module_entries=texts
+    ):
         name, group, _, fields, _ = record
         shared[group].append(record)
         values = [f"sizeof({name})", f"alignof({name})"]
