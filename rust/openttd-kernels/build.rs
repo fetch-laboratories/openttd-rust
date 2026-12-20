@@ -5,6 +5,13 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs, io};
 
+fn write_if_changed(path: &Path, contents: &str) -> io::Result<()> {
+    if fs::read_to_string(path).ok().as_deref() == Some(contents) {
+        return Ok(());
+    }
+    fs::write(path, contents)
+}
+
 fn collect(dir: &Path, module: &str, found: &mut Vec<String>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
@@ -32,7 +39,6 @@ fn collect(dir: &Path, module: &str, found: &mut Vec<String>) -> io::Result<()> 
                 ("shared_records! {\n    fn abi_record;", "abi_record"),
             ] {
                 if source.contains(marker) {
-                    println!("cargo:rerun-if-changed={}", path.display());
                     found.push(format!("crate::{name}::{function}"));
                 }
             }
@@ -51,9 +57,9 @@ fn write_strings(out_dir: &Path) -> io::Result<()> {
     println!("cargo:rerun-if-changed=../openttd-strgen/src");
     let ids = openttd_strgen::strgen_base::master_string_ids(&fs::read(MASTER_LANG_FILE)?)
         .map_err(|error| io::Error::other(format!("{MASTER_LANG_FILE}: {error}")))?;
-    fs::write(
-        out_dir.join("strings.rs"),
-        openttd_strgen::table_strings::write(&ids),
+    write_if_changed(
+        &out_dir.join("strings.rs"),
+        &openttd_strgen::table_strings::write(&ids),
     )
 }
 
@@ -70,5 +76,5 @@ fn main() -> io::Result<()> {
             .expect("writing to a String is infallible");
     }
     list.push(']');
-    fs::write(Path::new(&out_dir).join("abi_layouts.rs"), list)
+    write_if_changed(&Path::new(&out_dir).join("abi_layouts.rs"), &list)
 }
