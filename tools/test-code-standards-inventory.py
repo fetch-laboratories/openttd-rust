@@ -6,6 +6,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -299,7 +300,7 @@ mod tests {
     def gate(self, present: bool, base: str | None, head: str) -> int:
         """The gate over RUST, present in the crate at head or not, with no list."""
 
-        def show_many(revision: str, paths: object) -> dict[str, str]:
+        def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
             text = base if revision == "base" else head
             if text is None or RUST not in paths:
                 return {}
@@ -397,7 +398,7 @@ mod tests {
             RUST, "openttd_rust_kept", "tools/simulation/kept.cpp", "#725"
         )
 
-        def show_many(revision: str, paths: object) -> dict[str, str]:
+        def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
             found: dict[str, str] = {}
             if entry.fixture in paths and fixture:
                 found[entry.fixture] = "// fixture\n"
