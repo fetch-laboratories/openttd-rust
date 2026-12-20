@@ -20,7 +20,7 @@ Snapshot at merge 237 (`613e35c5f6` / `7caf364b98`, 2026-12-19). Zero rollbacks 
 
 - **Baselines:** 12 shared-accessor, 44 rebound-callee, 11 orphan-export, 19 uncalled-export, 0 uncalled-function, 0 uncalled-free-function.
 - **Closed cleanup inventories (zero regression at m237):** 404 missing comments, 530 bare-integer sites, 45 export-only >7-param functions, 0 runtime `#892` assertions (25 const), 0 `too_many_arguments` ratchet rows (`migration/clippy-debt.json`: 2,103 rows / 7,005 diagnostics).
-- **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|components/|history/|workflow-lessons/)') | wc -l`.
+- **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 3's exit ([deep checks](deep-checks.md#policy)).
 
 ### Speed

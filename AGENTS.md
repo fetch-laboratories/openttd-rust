@@ -35,7 +35,7 @@ Every line of original C++ and fork-written C++ (glue, tools and tests) will ret
 | Implementing a work order | [Implementer brief](docs/implementer-brief.md) |
 | Reviewing a PR | [Review brief](docs/review-brief.md) |
 | Writing port standards, or when a check or work order cites them | [Porting](docs/porting.md) |
-| Touching an already-ported component | [Components](docs/components/README.md) |
+| Touching an already-ported component | Owning Rust module's `//!` docs and [world state](docs/design/world-state.md) |
 | Designing a storage port or map access | [World state](docs/design/world-state.md), [storage ports](docs/porting.md#storage-ports) |
 | Opening issues or PRs, committing, or taking a PR to merge | [Workflow](docs/workflow.md) |
 | Running as root (merges, cadences, CI admin, cleanup, rollback, wind-down) | [Root workflow](docs/root-workflow.md) |

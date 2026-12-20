@@ -14,7 +14,7 @@ A Rust game-code change is ready for review when nothing remains on the [porting
 - Run `python3 tools/code-standards-inventory.py --compare origin/rust-migration` and put its table in the status comment. Settle each new or grown row, or cite the allowing rule in the PR body; scope each module `unsafe_code` allow.
 - Run the fixtures calling the changed functions (comparison probes and ABI probes under `tools/migration/windows-abi/`). Preflight only compiles them; only a run catches a fixture relying on a replaced service read.
 - Write each test and scenario observation in the plan's Evidence. If one cannot be built from in-scope fixtures, record the departure in the PR body and list the gap on #156.
-- For an ownership port, run `python3 tools/port-metrics.py` for the PR body's Metrics section and update the owning entry in [`docs/components/README.md`](components/README.md).
+- For an ownership port, run `python3 tools/port-metrics.py` for the PR body's Metrics section and keep the owning Rust module's `//!` doc comment current.
 
 ### Speed check
 
