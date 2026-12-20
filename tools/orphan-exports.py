@@ -37,6 +37,7 @@ its fixture still names it.
 import argparse
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -598,17 +599,40 @@ def uncalled_errors(found: dict[str, str], baseline: str, previous: str) -> list
     return errors
 
 
-def baselines(base_ref: str, relative: str) -> tuple[str, str]:
+def _git_blobs(revision: str, paths: Iterable[str]) -> dict[str, str]:
+    """Read many blobs at revision with one `git cat-file --batch` call."""
+    ordered = sorted(set(paths))
+    if not ordered:
+        return {}
+    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
+    )
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in ordered:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        _, kind, size_text = header.rsplit(" ", 2)
+        size = int(size_text)
+        blob = raw[position : position + size]
+        position += size + 1  # trailing newline
+        if kind == "blob":
+            blobs[path] = blob.decode()
+    return blobs
+
+
+def baselines(
+    base_ref: str, relative: str, base_blobs: dict[str, str] | None = None
+) -> tuple[str, str]:
     """A baseline's text in the tree and at base_ref; an absent base seeds once."""
     path = ROOT / relative
     baseline = path.read_text() if path.exists() else ""
-    shown = subprocess.run(
-        ["git", "show", f"{base_ref}:{relative}"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    return baseline, shown.stdout if shown.returncode == 0 else baseline
+    blobs = _git_blobs(base_ref, (relative,)) if base_blobs is None else base_blobs
+    return baseline, blobs.get(relative, baseline)
 
 
 def refused_uncalled(functions: dict[str, str]) -> dict[str, str]:
@@ -620,9 +644,13 @@ def refused_uncalled(functions: dict[str, str]) -> dict[str, str]:
     }
 
 
-def check_uncalled_free(base_ref: str, functions: dict[str, str]) -> list[str]:
+def check_uncalled_free(
+    base_ref: str,
+    functions: dict[str, str],
+    base_blobs: dict[str, str] | None = None,
+) -> list[str]:
     """Refuse an uncalled free function the baseline does not hold, and print it."""
-    baseline, previous = baselines(base_ref, UNCALLED_FREE)
+    baseline, previous = baselines(base_ref, UNCALLED_FREE, base_blobs)
     errors = [
         error.replace(
             "export held only by uncalled members", "uncalled free function"
@@ -686,14 +714,15 @@ def check_uncalled(base_ref: str) -> int:
         if row not in enforced
     }
     _stash_shared_gate(prepared, files)
-    baseline, previous = baselines(base_ref, UNCALLED)
+    base_blobs = _git_blobs(base_ref, (UNCALLED, UNCALLED_FUNCTIONS, UNCALLED_FREE))
+    baseline, previous = baselines(base_ref, UNCALLED, base_blobs)
     errors = uncalled_errors(rows, baseline, previous)
     for error in errors:
         print(error)
     print(
         f"Exports held only by uncalled members: {len(owners(baseline))} baselined; {len(errors)} errors"
     )
-    functions, previous = baselines(base_ref, UNCALLED_FUNCTIONS)
+    functions, previous = baselines(base_ref, UNCALLED_FUNCTIONS, base_blobs)
     uncalled_functions, _, held = uncalled_free_functions(
         tracked_sources("src", "tools")
     )
@@ -710,7 +739,7 @@ def check_uncalled(base_ref: str) -> int:
         f"Exports held only by uncalled free functions: {len(owners(functions))} "
         f"baselined; {len(function_errors)} errors"
     )
-    free_errors = check_uncalled_free(base_ref, uncalled_functions)
+    free_errors = check_uncalled_free(base_ref, uncalled_functions, base_blobs)
     return int(bool(errors or function_errors or free_errors))
 
 
