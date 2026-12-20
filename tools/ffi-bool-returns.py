@@ -5,7 +5,7 @@ import argparse
 import re
 from pathlib import Path
 
-from code_lines import without_comments
+from code_lines import persist_repo_masks, without_comments
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENT = r"(?:r#)?[A-Za-z_]\w*"
@@ -136,6 +136,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
+    persist_repo_masks(ROOT)
     paths = args.files or sorted(
         path
         for src in sorted((ROOT / "rust").glob("*/src"))

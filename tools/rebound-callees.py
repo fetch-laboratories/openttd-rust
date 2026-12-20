@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import baseline_ratchet
-from code_lines import without_comments
+from code_lines import persist_repo_masks, without_comments
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "tools/rebound-callee-baseline.txt"
@@ -76,6 +76,7 @@ def violations(files: dict[str, str]) -> set[str]:
 
 
 def main() -> int:
+    persist_repo_masks(ROOT)
     return baseline_ratchet.main(
         __doc__,
         ROOT,

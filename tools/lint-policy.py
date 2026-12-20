@@ -34,7 +34,7 @@ from cleanup_contract import (
     tracked,
     write,
 )
-from code_lines import without_comments
+from code_lines import persist_repo_masks, without_comments
 from rust_syntax import Node, nodes, syntax_trees
 from vcs import git, merge_base
 
@@ -665,6 +665,10 @@ def retire_records(base_ref: str) -> int:
     return 0
 
 
+def _persist_masks() -> None:
+    persist_repo_masks(ROOT)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/rust-migration")
@@ -704,6 +708,7 @@ def main() -> int:
         return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
     if args.retire_records:
         return retire_records(args.base_ref)
+    _persist_masks()
     args.base_ref = merge_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated
     # here even when no gate needs its records.

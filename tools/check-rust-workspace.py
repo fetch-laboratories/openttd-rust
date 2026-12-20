@@ -27,7 +27,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from code_lines import without_comments
+from code_lines import persist_masks, without_comments
 
 import migration
 
@@ -533,6 +533,8 @@ def main() -> int:
     )
     args = parser.parse_args()
     base_ref = effective_base_ref(args.base_ref)
+    if ROOT == migration.ROOT:
+        persist_masks(migration.COMMON_LOCAL / "growth-inputs")
     errors = check_all(ROOT, feature_powerset=args.feature_powerset, base_ref=base_ref)
     for error in errors:
         print(error)

@@ -86,8 +86,15 @@ class Store:
             Path(__file__).read_bytes() + pygments.__version__.encode()
         ).hexdigest()[:20]
         self.path = directory / f"{prefix}-{version}.json"
-        self.entries = self.read()
+        self._entries: dict[str, list[int]] | None = None
         self.added: dict[str, list[int]] = {}
+
+    @property
+    def entries(self) -> dict[str, list[int]]:
+        """Lazily load stored results on first access."""
+        if self._entries is None:
+            self._entries = self.read()
+        return self._entries
 
     def read(self) -> dict[str, list[int]]:
         """The stored results, or none when the file is missing or not a
@@ -123,15 +130,36 @@ STORE: Store | None = None
 MASK_STORE: Store | None = None
 
 
-def persist(directory: Path) -> None:
-    """Keep code-line and mask-span results in `directory` from this call until exit."""
-    global STORE, MASK_STORE
+def persist_lines(directory: Path) -> None:
+    """Keep code-line results in `directory` from this call until exit."""
+    global STORE
     if STORE is None:
         STORE = Store(directory)
         atexit.register(STORE.save)
+
+
+def persist_masks(directory: Path) -> None:
+    """Keep mask-span results in `directory` from this call until exit."""
+    global MASK_STORE
     if MASK_STORE is None:
         MASK_STORE = Store(directory, prefix="mask-spans")
         atexit.register(MASK_STORE.save)
+
+
+def persist_repo_masks(root: Path) -> None:
+    """Enable mask persistence when running against the real checkout."""
+    try:
+        import migration
+    except ImportError:
+        return
+    if root == migration.ROOT:
+        persist_masks(migration.COMMON_LOCAL / "growth-inputs")
+
+
+def persist(directory: Path) -> None:
+    """Keep code-line and mask-span results in `directory` from this call until exit."""
+    persist_lines(directory)
+    persist_masks(directory)
 
 
 def _mask_spans(text: str, lexer: str, strings: bool) -> list[int] | None:
