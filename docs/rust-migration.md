@@ -12,7 +12,7 @@ Building, local checks and the comparison harness. CI is in [CI](ci.md).
 | Original | OpenTTD 15.3, `14ec60f248547d4d062a1160f0fc26d742319888`, pinned in `migration/baseline.json` |
 | Shared reference worktree and build | `.local/reference/openttd` and `.local/build-reference` in the main checkout |
 | Candidate build | `build-rust` in each worktree; the game is `build-rust/openttd-rust` |
-| Rust crates | `rust/openttd-core`, shared host-buildable primitives; `rust/openttd-kernels`, the staticlib game umbrella; `rust/openttd-strgen`, the master language file's string-ID assignment (target layout in [workspace crate boundaries](design/reader-pool-placement.md#workspace-crate-boundaries)) |
+| Rust crates | `rust/openttd-core`, shared host-buildable primitives; `rust/openttd-kernels`, the staticlib game umbrella; `rust/openttd-strgen`, the master language file's string-ID assignment |
 
 - Read the original from any worktree with `python3 tools/migration.py original show FILE[:A-B]` or `original grep PATTERN [PATH ...]`, which run `git show <baseline commit>:src/FILE` and `git grep PATTERN <baseline commit> -- src/`; `original path` prints the reference worktree after checking it is clean and at the pin.
 - Direct CMake builds need the pinned commit object for the native-test oracle headers: `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
