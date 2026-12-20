@@ -426,9 +426,9 @@ impl World {
         let pool_view = pool.descriptor();
         let pool_slot = pool.descriptor_slot();
         VEHICLE_TEST_POOL.with_borrow_mut(|slot| *slot = Some(pool));
-        let _pool = ClearVehiclePool;
-        let _vehicle_pool = crate::test_kit::ScopedTls::set(&VEHICLE_POOL, pool_mut);
-        let _vehicle_pool_view = crate::test_kit::ScopedTls::set(&VEHICLE_POOL_VIEW, pool_view);
+        let clear_pool = ClearVehiclePool;
+        let vehicle_pool = crate::test_kit::ScopedTls::set(&VEHICLE_POOL, pool_mut);
+        let vehicle_pool_view = crate::test_kit::ScopedTls::set(&VEHICLE_POOL_VIEW, pool_view);
         let scheduler_owner = Box::new(crate::vehicle::scheduler::SchedulerServices {
             pool: pool_slot,
             ..SCHEDULER
@@ -438,7 +438,7 @@ impl World {
             scheduler: &raw const *scheduler_owner,
             ..ORDERS
         });
-        let _orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, &raw const *orders_owner);
+        let orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, &raw const *orders_owner);
         add_group(
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,
@@ -462,12 +462,12 @@ impl World {
         take();
         calls();
         World {
-            _orders,
-            _vehicle_pool_view,
-            _vehicle_pool,
+            _orders: orders,
+            _vehicle_pool_view: vehicle_pool_view,
+            _vehicle_pool: vehicle_pool,
             _orders_owner: orders_owner,
             _scheduler_owner: scheduler_owner,
-            _pool,
+            _pool: clear_pool,
         }
     }
 }

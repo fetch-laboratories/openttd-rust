@@ -395,11 +395,18 @@ impl PoolId for crate::vehicle_type::VehicleID {
 }
 
 /// Nonowning typed access, invalidated when the owner is destroyed.
-#[derive(Clone, Copy)]
 pub struct TypedPool<I, R, S> {
     view: *const PoolDescriptor,
     marker: PhantomData<fn(I) -> (R, S)>,
 }
+
+impl<I, R, S> Clone for TypedPool<I, R, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<I, R, S> Copy for TypedPool<I, R, S> {}
 impl<I: PoolId, R, S> TypedPool<I, R, S> {
     /// The descriptor must outlive this view; raw reads follow the module's access contract.
     #[must_use]
@@ -529,7 +536,7 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     /// The descriptor must stay live through the iterator's last `next()` call, and nothing may
     /// mutate the pool concurrently during a `next()` call.
     #[must_use]
-    pub unsafe fn iter(&self) -> TypedPoolIter<'_, I, R, S> {
+    pub unsafe fn iter(self) -> TypedPoolIter<I, R, S> {
         TypedPoolIter {
             pool: self,
             next: 0,
@@ -542,7 +549,7 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     /// The descriptor must stay live through the iterator's last `next()` call, and nothing may
     /// mutate the pool concurrently during a `next()` call.
     #[must_use]
-    pub unsafe fn iter_from(&self, from: usize) -> TypedPoolIter<'_, I, R, S> {
+    pub unsafe fn iter_from(self, from: usize) -> TypedPoolIter<I, R, S> {
         TypedPoolIter {
             pool: self,
             next: from,
@@ -619,12 +626,12 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
 
 /// Ascending iterator over live shell slots of a [`TypedPool`], rereading `first_unused` and
 /// `slots` on every `next()` call so mid-iteration pool mutations stay observed.
-pub struct TypedPoolIter<'a, I, R, S> {
-    pool: &'a TypedPool<I, R, S>,
+pub struct TypedPoolIter<I, R, S> {
+    pool: TypedPool<I, R, S>,
     next: usize,
 }
 
-impl<I, R, S> std::fmt::Debug for TypedPoolIter<'_, I, R, S> {
+impl<I, R, S> std::fmt::Debug for TypedPoolIter<I, R, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TypedPoolIter")
             .field("view", &self.pool.view)
@@ -633,7 +640,7 @@ impl<I, R, S> std::fmt::Debug for TypedPoolIter<'_, I, R, S> {
     }
 }
 
-impl<I: PoolId, R, S> Iterator for TypedPoolIter<'_, I, R, S> {
+impl<I: PoolId, R, S> Iterator for TypedPoolIter<I, R, S> {
     type Item = (usize, *mut S, *mut R);
 
     fn next(&mut self) -> Option<Self::Item> {

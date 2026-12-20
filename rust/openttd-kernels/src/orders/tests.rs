@@ -145,9 +145,9 @@ fn leaves() -> Fixture {
     let pool_mut = pool.descriptor_mut();
     let pool_view = pool.descriptor();
     let pool_slot = pool.descriptor_slot();
-    let _pool_owner = ScopedPool::install(pool);
-    let _pool = ScopedTls::set(&POOL, pool_mut);
-    let _pool_view = ScopedTls::set(&POOL_VIEW, pool_view);
+    let pool_owner = ScopedPool::install(pool);
+    let pool_guard = ScopedTls::set(&POOL, pool_mut);
+    let pool_view_guard = ScopedTls::set(&POOL_VIEW, pool_view);
     let scheduler = leak(crate::vehicle::scheduler::SchedulerServices {
         pool: pool_slot,
         ..crate::test_tables::SCHEDULER
@@ -185,9 +185,9 @@ fn leaves() -> Fixture {
     });
     Fixture {
         leaves,
-        _pool_view,
-        _pool,
-        _pool_owner,
+        _pool_view: pool_view_guard,
+        _pool: pool_guard,
+        _pool_owner: pool_owner,
     }
 }
 

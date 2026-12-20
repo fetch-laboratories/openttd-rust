@@ -3225,8 +3225,8 @@ mod evidence_tests {
                 pool.push(std::ptr::without_provenance_mut(id + 1), part.0);
             }
         });
-        let _pool_view = crate::test_kit::ScopedTls::set(&TAKEOVER_POOL_VIEW, pool.descriptor());
-        let _orders = crate::test_kit::ScopedTls::set(
+        let pool_view = crate::test_kit::ScopedTls::set(&TAKEOVER_POOL_VIEW, pool.descriptor());
+        let orders = crate::test_kit::ScopedTls::set(
             &TAKEOVER_ORDERS,
             leak(crate::orders::Leaves {
                 base: vehicles,
@@ -3254,7 +3254,7 @@ mod evidence_tests {
             groups,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
-        let _settings = crate::test_kit::ScopedTls::set(
+        let settings = crate::test_kit::ScopedTls::set(
             &TAKEOVER_SETTINGS,
             leak(crate::settings_table::Services {
                 transactions,
@@ -3274,13 +3274,13 @@ mod evidence_tests {
             set_unitnumber,
             ..base
         });
-        let _takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
+        let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
         TakeoverFixture {
             services: s,
-            _orders,
-            _settings,
-            _takeover,
-            _pool_view,
+            _orders: orders,
+            _settings: settings,
+            _takeover: takeover,
+            _pool_view: pool_view,
             _pool: pool,
         }
     }

@@ -1356,7 +1356,7 @@ pub(crate) fn cmd_story_page_button(
             }
         }
         StoryPageElementType::SPET_BUTTON_VEHICLE => {
-            if crate::vehicle_base::get_if_valid(&s.scheduler.pool(), reference).is_none() {
+            if crate::vehicle_base::get_if_valid(s.scheduler.pool(), reference).is_none() {
                 return false;
             }
             if flags.test(DoCommandFlag::Execute) {

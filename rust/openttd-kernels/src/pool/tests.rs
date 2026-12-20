@@ -505,7 +505,7 @@ fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
         PoolCore::bind_record(p, 4, r4.cast());
 
         let mut it = typed.iter();
-        assert!(!format!("{it:?}").is_empty());
+        assert_ne!(format!("{it:?}"), "");
         assert_eq!(it.next(), Some((0, s0.cast(), r0)));
 
         // Delete slot 2, insert slot 1 ahead of the cursor, and extend first_unused with slot 5.
@@ -533,7 +533,7 @@ fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
 }
 
 #[test]
-fn test_pool_move_stability_mutation_queries_and_drop() {
+fn test_pool_move_stability_and_queries() {
     use crate::test_kit::TestPool;
 
     let mut s0 = Shell {
@@ -556,14 +556,13 @@ fn test_pool_move_stability_mutation_queries_and_drop() {
         serial: 4,
         record: 40,
     };
-    let p0 = &raw mut s0;
-    let p1 = &raw mut s1;
-    let p2 = &raw mut s2;
-    let p3 = &raw mut s3;
-    let r0 = &raw mut s0.record;
-    let r1 = &raw mut s1.record;
-    let r2 = &raw mut s2.record;
-    let r3 = &raw mut s3.record;
+    let (p0, p1, p2, p3) = (&raw mut s0, &raw mut s1, &raw mut s2, &raw mut s3);
+    let (r0, r1, r2, r3) = (
+        &raw mut s0.record,
+        &raw mut s1.record,
+        &raw mut s2.record,
+        &raw mut s3.record,
+    );
 
     let pool = TestPool::<Id, usize, Shell>::new(4);
     let desc = pool.descriptor();
@@ -613,6 +612,45 @@ fn test_pool_move_stability_mutation_queries_and_drop() {
     }
     assert!(!pool.can_allocate(1));
     assert!(pool.can_allocate(5)); // 4usize.wrapping_sub(5) wraps.
+}
+
+#[test]
+fn test_pool_mutations_saveload_and_drop() {
+    use crate::test_kit::TestPool;
+
+    let mut s0 = Shell {
+        index: 0,
+        serial: 1,
+        record: 10,
+    };
+    let mut s1 = Shell {
+        index: 1,
+        serial: 2,
+        record: 20,
+    };
+    let mut s2 = Shell {
+        index: 2,
+        serial: 3,
+        record: 30,
+    };
+    let mut s3 = Shell {
+        index: 3,
+        serial: 4,
+        record: 40,
+    };
+    let (p0, p1, p2, p3) = (&raw mut s0, &raw mut s1, &raw mut s2, &raw mut s3);
+    let (r0, r1, r2, r3) = (
+        &raw mut s0.record,
+        &raw mut s1.record,
+        &raw mut s2.record,
+        &raw mut s3.record,
+    );
+
+    let mut pool = TestPool::<Id, usize, Shell>::new(4);
+    pool.insert(0, p0, r0);
+    pool.insert(1, p1, r1);
+    pool.insert(2, p2, r2);
+    pool.insert(3, p3, r3);
 
     pool.insert(1, null_mut(), null_mut());
     assert_eq!(pool.num_items(), 3);
@@ -624,7 +662,7 @@ fn test_pool_move_stability_mutation_queries_and_drop() {
     assert_eq!(pool.resolve_saveload_shell(3), Ok(p2));
 
     let it = pool.iter();
-    assert!(!format!("{it:?}").is_empty());
+    assert_ne!(format!("{it:?}"), "");
     assert_eq!(
         it.collect::<Vec<_>>(),
         vec![(0, p0, r0), (2, p2, r2), (3, p3, r3)]
