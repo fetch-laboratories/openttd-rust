@@ -399,6 +399,74 @@ class DebtTests(unittest.TestCase):
                 )
             )
 
+    def test_ruff_rows_uses_cached_python_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / "tool.py"
+            file.write_text(
+                "x = 1\n"
+                "class C:\n"
+                "    def work(self):\n"
+                "        def helper():\n"
+                "            return 1\n"
+                "        return helper()\n"
+                "    y = 2\n"
+            )
+            diagnostics = [
+                {
+                    "filename": str(file),
+                    "location": {"row": row},
+                    "message": "Too many branches (15 > 12)",
+                    "code": "PLR0912",
+                }
+                for row in (1, 3, 5, 7)
+            ]
+            with patch.object(
+                LINT, "python_scopes", wraps=LINT.python_scopes
+            ) as scopes:
+                rows = LINT.ruff_rows(json.dumps(diagnostics), root)
+            self.assertEqual(scopes.call_count, 1)
+            self.assertEqual(
+                rows,
+                {
+                    "tool.py |  | PLR0912": [15],
+                    "tool.py | C | PLR0912": [15],
+                    "tool.py | C.work | PLR0912": [15],
+                    "tool.py | C.work.helper | PLR0912": [15],
+                },
+            )
+
+    def test_dump_debt_formats_one_line_per_site_and_round_trips(self) -> None:
+        data = {
+            "version": "rustc 1.99.0",
+            "sites": {
+                "b.rs | fn b | lint | id": [1, 1, 2],
+                "a.rs | fn a | lint | id": [1],
+            },
+            "schema": 1,
+            "inventory_head": "abc",
+        }
+        rendered = LINT.dump_debt(data)
+        self.assertEqual(json.loads(rendered), data)
+        self.assertTrue(rendered.endswith("\n"))
+        self.assertEqual(
+            rendered.splitlines(),
+            [
+                "{",
+                '  "inventory_head": "abc",',
+                '  "schema": 1,',
+                '  "sites": {',
+                '    "a.rs | fn a | lint | id": [1],',
+                '    "b.rs | fn b | lint | id": [1, 1, 2]',
+                "  },",
+                '  "version": "rustc 1.99.0"',
+                "}",
+            ],
+        )
+        empty = LINT.dump_debt({**data, "sites": {}})
+        self.assertEqual(json.loads(empty), {**data, "sites": {}})
+        self.assertIn('  "sites": {},', empty.splitlines())
+
 
 class PolicyTests(unittest.TestCase):
     def test_original_name_suppression_requires_exact_item_review(self) -> None:
