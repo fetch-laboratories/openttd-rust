@@ -367,7 +367,6 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
     clr_bit8(&mut r#type, 7); // Clear the high bit as that only indicates whether there is an offset.
 
     let gps = cur_gps();
-    // SAFETY: The module's contract; each access to `_cur_gps` ends with its statement.
     if r#type == 0x0D
         && num == 10
         // SAFETY: The module's contract; the access ends with its statement.

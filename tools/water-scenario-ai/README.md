@@ -31,15 +31,17 @@ callbacks, which the ordinary ship AI cannot trigger during YAPF traversal.
 
 Witnessed candidate runs (not `--benchmark`) also count map-query crossings:
 the `water.*` counters of `branch-witnesses.json` are copied into the harness
-report; the original is unchanged. Summarize the emitted report with:
+report (`report.json`, printed at the end of the run) under `*_water_profile`;
+the original is unchanged. Run and inspect the emitted report with:
 
 ```sh
 python3 tools/migration.py simulate water --soak --jobs 2
-PYTHONPATH=tools python3 -m simulation.ships <report.json>
+python3 -m json.tool <report.json>
 ```
 
-The summary counts tracks/follower/aqueduct calls, cold cache rebuilds, returned
-scalar payload upper bounds (2/5/4 respectively), and reference/candidate seconds.
+The `*_water_profile` counters record tracks/follower/aqueduct calls and cold
+cache rebuilds (returned scalar payload upper bounds are 2/5/4 respectively);
+the scenario entry records reference/candidate seconds.
 Failed follower queries return only the four-byte tile sentinel; their bridge
 byte is unwritten, so the five-byte term deliberately reports a maximum.
 Warm queries use Rust-owned cached labels without map crossings. Counts include
@@ -64,11 +66,12 @@ This removes the source fixture's west aqueduct ramp from candidate region
 connectivity. It must break the route witness and/or produce semantic differences.
 Ship YAPF ownership reuses this corpus. Every water scenario enables ship
 controller and YAPF branch witnesses for a distinct candidate and fails when a
-profile is missing or a required branch is zero (not in `--self`/`--benchmark`):
+profile is missing or a required branch is zero (not in `--self`/`--benchmark`);
+the emitted `report.json` records them under `*_ship_control_profile` and
+`*_ship_yapf_profile`:
 
 ```sh
 python3 tools/migration.py simulate water --soak --jobs 2
-PYTHONPATH=tools python3 -m simulation.ships <report.json>
 ```
 
 Ferries require intermediate goals, alternate docking, cache truncation/final

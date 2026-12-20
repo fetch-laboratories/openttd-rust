@@ -153,9 +153,11 @@ def edit(data: bytes, writes: list[Write]) -> bytes:
     return bytes(work)
 
 
-def map_size(chunks: Chunks) -> int:
-    if "MAPS" not in chunks:
+def map_size(chunks: Chunks, version: int) -> int:
+    if version < 6:
         return 256 * 256
+    if "MAPS" not in chunks:
+        raise RuntimeError(f"version {version} save lacks MAPS")
     raw = chunks["MAPS"]["raw"]
     return int.from_bytes(raw[:4], "big") * int.from_bytes(raw[4:8], "big")
 
@@ -217,7 +219,7 @@ def extra_labels(tile: OldTile, version: int) -> list[str]:
         labels.append(f"{'clear' if tile.kind == 0 else 'trees'}:fences")
     if tile.kind == 6 and version < 146:
         labels.append(f"water:m3-{tile.m3 & 3}")
-    if tile.kind == 2 and tile.m7 is not None and version < 210:
+    if tile.kind == 2 and tile.m7 is not None and version < 214:
         labels.append(f"road:m7-{tile.m7 >> 6}")
     return labels
 
@@ -232,7 +234,7 @@ def inventory(data: bytes) -> dict[str, int]:
     kinds, m3, m4, m5 = (chunks[cid]["raw"] for cid in ("MAPT", "M3LO", "M3HI", "MAP5"))
     m7 = chunks["MAP7"]["raw"] if "MAP7" in chunks else None
     counts: Counter[str] = Counter()
-    for tile in range(map_size(chunks)):
+    for tile in range(map_size(chunks, version)):
         kind = kinds[tile] >> 4
         label = LABELS.get(kind)
         counts[label(m3[tile], m4[tile], m5[tile]) if label else f"type:{kind}"] += 1

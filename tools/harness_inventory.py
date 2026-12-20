@@ -62,9 +62,9 @@ class Inventory(TypedDict):
 
 
 def discover() -> list[Path]:
-    tools = sorted(ROOT.glob("tools/*-comparison.py"))
-    tools.append(ROOT / "tools/compare-integers.py")
-    return [tool for tool in tools if tool.is_file()]
+    return [
+        tool for tool in sorted(ROOT.glob("tools/*-comparison.py")) if tool.is_file()
+    ]
 
 
 def counts(line: str) -> list[int]:

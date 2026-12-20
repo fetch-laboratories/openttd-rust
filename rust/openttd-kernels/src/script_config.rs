@@ -64,13 +64,7 @@ impl ScriptSettingSource {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScriptConfigFlags(u8);
 crate::strong_typedef_type::impl_base!(ScriptConfigFlags, u8; #[cfg(test)] from_base);
-impl ScriptConfigFlags {
-    /// `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, flag: ScriptConfigFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, flag.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(ScriptConfigFlags, ScriptConfigFlag, u8; from_element, test);
 
 crate::abi::shared_records! {
     fn abi_record;

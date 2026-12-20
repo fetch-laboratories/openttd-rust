@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the accepted wide-integer math templates with the pinned original.
 
-Runs on every platform, including the macOS native library. The former bounded
+Runs on supported platforms (macOS is deferred under ADR 0044). The former bounded
 math-comparison.cpp observations moved to Rust tests and the core boundary
 comparison (#736 U; migration/evidence-replacements/736-u-vectors.json).
 """

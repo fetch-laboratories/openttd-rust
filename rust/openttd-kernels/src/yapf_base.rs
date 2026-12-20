@@ -298,7 +298,7 @@ pub(crate) trait Yapf {
 
 /// `FindPath`'s cache hit ratio: `(float)stats_cache_hits /
 /// (float)(stats_cache_hits + stats_cost_calcs) * 100.0f`, or 0 without hits.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the original's (float) casts of the int statistics"
 )]
@@ -438,12 +438,22 @@ mod tests {
                 )
             }),
         );
-        crate::oracle::check(
-            &oracle,
-            "slot",
-            slot.lines()
-                .enumerate()
-                .map(|(i, line)| (format!("line {i}"), line.to_owned())),
-        );
+        // The original's text is its rows, each ending in a line feed.
+        let section = &oracle["slot"];
+        let mut expected = String::new();
+        for i in 0..section.len() {
+            expected.push_str(section.case(i).unwrap());
+            expected.push('\n');
+        }
+        if slot.as_bytes() != expected.as_bytes() {
+            crate::oracle::check(
+                &oracle,
+                "slot",
+                slot.split('\n')
+                    .enumerate()
+                    .map(|(i, line)| (format!("line {i}"), line.to_owned())),
+            );
+            panic!("slot: the dump's bytes differ from the original's");
+        }
     }
 }

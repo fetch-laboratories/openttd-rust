@@ -1623,8 +1623,9 @@ fn calc_std_string_len(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -
 ///
 /// # Safety
 /// The caller ends the borrow before any native call.
-unsafe fn string_view<'a>(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> &'a [u8] {
+unsafe fn string_view(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> &[u8] {
     let mut len = 0;
+    // SAFETY: `services.shared` is the process-wide shared table, live for the whole program.
     let data = (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
     // SAFETY: `string_data` returns the string's live bytes; the caller's contract.
     unsafe { crate::utf8::borrow(data, len) }
