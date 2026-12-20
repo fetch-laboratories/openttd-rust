@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file setting_addresses.cpp Process-lifetime addresses of canonical settings read by Rust. */
+/** @file services_settings.cpp Process-lifetime addresses of canonical settings read by Rust. */
 #include "../stdafx.h"
 #include "abi-record-setting_addresses.h"
 #include "shared_services_table.h"

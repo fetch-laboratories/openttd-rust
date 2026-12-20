@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file command_cost_services.cpp Native CommandCost and ordinary command lifecycle services for Rust. */
+/** @file services_commands.cpp Native CommandCost and ordinary command lifecycle services for Rust. */
 #include "../stdafx.h"
 #include "command_cost_ffi.h"
 #include "command_cost_native_services.h"

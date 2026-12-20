@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file process_services.cpp Process-lifetime debug, encoded-string, news, script-event, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime debug, encoded-string, news, script-event, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
 #include "debug_ffi.h"
 #include "encoded_adapter.hpp"
