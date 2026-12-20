@@ -54,7 +54,7 @@ inline OpenTTDSettingAddresses Settings()
 	settings.rail_doubleslip_penalty = &zero;
 	settings.rail_firstred_exit_penalty = &zero;
 	settings.rail_firstred_penalty = &zero;
-	settings.rail_firstred_twoway_eol = &zero_bool;
+	settings.forbid_90_deg = &zero_bool; settings.rail_firstred_twoway_eol = &zero_bool;
 	settings.rail_lastred_exit_penalty = &zero;
 	settings.rail_lastred_penalty = &zero;
 	settings.rail_longer_platform_penalty = &zero;
