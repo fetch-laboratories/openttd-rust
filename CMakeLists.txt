@@ -268,6 +268,7 @@ include_directories(${CMAKE_SOURCE_DIR}/src/3rdparty/squirrel/include)
 include(MSVCFilters)
 
 add_library(openttd_lib OBJECT ${GENERATED_SOURCE_FILES})
+add_dependencies(openttd_lib openttd_rust_abi_gen)
 target_compile_definitions(openttd_lib PUBLIC WITH_RUST)
 add_executable(openttd WIN32)
 add_executable(openttd_test)
@@ -309,8 +310,8 @@ target_link_libraries(openttd
 target_link_libraries(openttd_test PRIVATE openttd_lib)
 target_link_libraries(openttd openttd_rust)
 target_link_libraries(openttd_test PRIVATE openttd_rust_native_test_support)
-add_dependencies(openttd openttd_rust_strings_check)
-add_dependencies(openttd_test openttd_rust_strings_check)
+add_dependencies(openttd openttd_rust_strings_check openttd_rust_abi_gen)
+add_dependencies(openttd_test openttd_rust_native_test_strings_check openttd_rust_abi_gen)
 if(ANDROID)
     target_link_libraries(openttd_test PRIVATE log)
 endif()
@@ -322,11 +323,8 @@ if(HAIKU)
     target_link_libraries(openttd_lib "be" "network" "midi")
 endif()
 
-if(IPO_FOUND)
-    set_target_properties(openttd PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE True)
-    set_target_properties(openttd PROPERTIES INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL True)
-    set_target_properties(openttd PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO True)
-endif()
+# Skip IPO on openttd: it only compiles the launcher TU (not openttd_lib or Rust) while
+# forcing lto-wrapper/lto1 on every link. check_ipo_supported stays above for cache invariance.
 set_target_properties(openttd PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 include(LinkPackage)
@@ -463,7 +461,7 @@ if(BUILD_TESTING)
     add_executable(openttd_rust_abi tools/migration/windows-abi.cpp)
     target_include_directories(openttd_rust_abi PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/tools/migration" "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(openttd_rust_abi PRIVATE openttd_rust_native_test_support)
-    add_dependencies(openttd_rust_abi openttd_rust_strings_check)
+    add_dependencies(openttd_rust_abi openttd_rust_native_test_strings_check openttd_rust_abi_gen)
     if(NOT MSVC AND NOT APPLE)
         # GCC emits the original headers' unused non-inline static helpers at -O0, which can
         # read globals such as _settings_game that this probe does not link.

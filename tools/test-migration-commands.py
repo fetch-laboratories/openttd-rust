@@ -632,6 +632,72 @@ class SimulateSelectionTests(unittest.TestCase):
             migration.run_listing(["simulate", "", "--list"])
         self.assertIn("empty scenario selector", errors.getvalue())
 
+    def test_build_targets_keeps_native_test_support_for_sanitized_candidates(
+        self,
+    ) -> None:
+        import argparse
+
+        cases = (
+            ("candidate", "build", False, False, []),
+            ("reference", "build", False, False, []),
+            (
+                "candidate",
+                "build",
+                True,
+                False,
+                [
+                    "--target",
+                    "openttd",
+                    "regression_files",
+                    "openttd_rust_native_test_strings_check",
+                ],
+            ),
+            (
+                "reference",
+                "build",
+                True,
+                False,
+                ["--target", "openttd", "regression_files"],
+            ),
+            (
+                "candidate",
+                "simulate",
+                False,
+                True,
+                [
+                    "--target",
+                    "openttd",
+                    "regression_files",
+                    "openttd_rust_native_test_strings_check",
+                ],
+            ),
+            (
+                "reference",
+                "simulate",
+                False,
+                True,
+                ["--target", "openttd", "regression_files"],
+            ),
+            (
+                "candidate",
+                "coverage",
+                False,
+                False,
+                ["--target", "openttd", "regression_files"],
+            ),
+            (
+                "reference",
+                "coverage",
+                False,
+                False,
+                ["--target", "openttd", "regression_files"],
+            ),
+        )
+        for name, action, sanitize, tsan, expected in cases:
+            with self.subTest(name=name, action=action, sanitize=sanitize, tsan=tsan):
+                args = argparse.Namespace(action=action, sanitize=sanitize, tsan=tsan)
+                self.assertEqual(migration._build_targets(name, args), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

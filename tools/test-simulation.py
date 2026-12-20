@@ -2207,10 +2207,11 @@ class InstructionSpeedTests(unittest.TestCase):
                 ]
 
             base = recorded()
-            # Adding a dependency and a workspace member manifest leaves settings unchanged.
+            # Adding a dependency, workspace member, or [profile.test] leaves settings unchanged.
             manifest.write_text(
                 '[workspace]\nmembers = ["rust/a", "rust/b"]\n'
                 '[workspace.dependencies]\nfoo = "=1.0.0"\n'
+                '[profile.test]\nopt-level = 1\ndebug = "line-tables-only"\n'
                 '[profile.release]\noverflow-checks = true\npanic = "abort"\n'
             )
             extra = root / "rust/b"

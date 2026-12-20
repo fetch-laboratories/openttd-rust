@@ -191,26 +191,56 @@ endif()
 if(NOT RUST_CONFIGURATION STREQUAL RUST_PREVIOUS_CONFIGURATION)
     file(WRITE "${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "${RUST_CONFIGURATION}")
 endif()
+file(GLOB_RECURSE RUST_MANIFEST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
+file(GLOB RUST_BUILD_SCRIPT_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*/build.rs")
 file(GLOB_RECURSE RUST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*.rs" "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
 # openttd-kernels' build script derives table::strings from the master language file.
 set(RUST_MASTER_LANG_FILE "${CMAKE_SOURCE_DIR}/src/lang/english.txt")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_INPUTS} "${RUST_MASTER_LANG_FILE}"
-    "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+# Track only manifest/toolchain/build-script files as configure dependencies; content edits
+# to .rs files trigger the build-time custom commands without a full CMake reconfigure.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} ${RUST_BUILD_SCRIPT_INPUTS}
+    "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
     "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake")
 # Each archive command copies the table::strings source it compiled here, for the string-ID check.
 set(RUST_TABLE_STRINGS "${CMAKE_BINARY_DIR}/rust-table-strings.rs")
-# Build the real crate once so dependency-added native libraries participate in linkage.
-execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${RUST_BUILD_ENV} "${CMAKE_COMMAND}"
-    "-DCARGO=${CARGO_EXECUTABLE}" "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DTARGET=${RUST_TARGET}"
-    "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log" "-DTABLE_STRINGS=${RUST_TABLE_STRINGS}"
-    "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
-    -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE RUST_RESULT)
-if(NOT RUST_RESULT EQUAL 0)
-    message(FATAL_ERROR "Cannot obtain native static libraries for ${RUST_TARGET}; see rust-build.log")
+set(RUST_NATIVE_LIBS_LOG "${CMAKE_BINARY_DIR}/rust-native-libs.log")
+set(RUST_NATIVE_LIBS_DIGEST_FILE "${CMAKE_BINARY_DIR}/rust-native-libs.digest")
+set(RUST_NATIVE_LIBS_INPUTS
+    "${CMAKE_BINARY_DIR}/rust-build-configuration.txt"
+    "${CMAKE_SOURCE_DIR}/Cargo.toml"
+    "${CMAKE_SOURCE_DIR}/Cargo.lock"
+    "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+    "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
+    ${RUST_MANIFEST_INPUTS}
+    ${RUST_BUILD_SCRIPT_INPUTS})
+list(SORT RUST_NATIVE_LIBS_INPUTS)
+set(RUST_NATIVE_LIBS_DIGEST_TEXT "")
+foreach(RUST_DIGEST_INPUT IN LISTS RUST_NATIVE_LIBS_INPUTS)
+    file(SHA256 "${RUST_DIGEST_INPUT}" RUST_INPUT_HASH)
+    string(APPEND RUST_NATIVE_LIBS_DIGEST_TEXT "${RUST_DIGEST_INPUT}=${RUST_INPUT_HASH}\n")
+endforeach()
+string(SHA256 RUST_NATIVE_LIBS_DIGEST "${RUST_NATIVE_LIBS_DIGEST_TEXT}")
+set(RUST_PREVIOUS_NATIVE_LIBS_DIGEST "")
+if(EXISTS "${RUST_NATIVE_LIBS_DIGEST_FILE}")
+    file(READ "${RUST_NATIVE_LIBS_DIGEST_FILE}" RUST_PREVIOUS_NATIVE_LIBS_DIGEST)
 endif()
-file(READ "${CMAKE_BINARY_DIR}/rust-build.log" RUST_LIB_OUTPUT)
-file(WRITE "${CMAKE_BINARY_DIR}/rust-native-libs.log" "${RUST_LIB_OUTPUT}")
+if(NOT EXISTS "${RUST_NATIVE_LIBS_LOG}" OR NOT RUST_NATIVE_LIBS_DIGEST STREQUAL RUST_PREVIOUS_NATIVE_LIBS_DIGEST)
+    # Build the real crate once so dependency-added native libraries participate in linkage.
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${RUST_BUILD_ENV} "${CMAKE_COMMAND}"
+        "-DCARGO=${CARGO_EXECUTABLE}" "-DSOURCE=${CMAKE_SOURCE_DIR}" "-DTARGET=${RUST_TARGET}"
+        "-DLOG=${CMAKE_BINARY_DIR}/rust-build.log" "-DTABLE_STRINGS=${RUST_TABLE_STRINGS}"
+        "-DCONFIGURATION=${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "-DFEATURES=${RUST_FEATURES}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE RUST_RESULT)
+    if(NOT RUST_RESULT EQUAL 0)
+        message(FATAL_ERROR "Cannot obtain native static libraries for ${RUST_TARGET}; see rust-build.log")
+    endif()
+    file(READ "${CMAKE_BINARY_DIR}/rust-build.log" RUST_LIB_OUTPUT)
+    file(WRITE "${RUST_NATIVE_LIBS_LOG}" "${RUST_LIB_OUTPUT}")
+    file(WRITE "${RUST_NATIVE_LIBS_DIGEST_FILE}" "${RUST_NATIVE_LIBS_DIGEST}")
+else()
+    file(READ "${RUST_NATIVE_LIBS_LOG}" RUST_LIB_OUTPUT)
+endif()
 string(REGEX MATCH "native-static-libs:([^\r\n]*)" RUST_NATIVE_LINE "${RUST_LIB_OUTPUT}")
 string(STRIP "${CMAKE_MATCH_1}" CMAKE_MATCH_1)
 # The wasm32-unknown-emscripten standard library needs nothing beyond emcc's default libraries.
@@ -312,34 +342,90 @@ endif()
 
 # Hold the table::strings each Rust archive compiled, which its build script derives from the
 # master language file, to the table/strings.h strgen writes from it. The check builds on the host
-# in its own target directory. The game and the native test executables wait on it; strgen and
-# settingsgen, which link the archive but no string ID, cannot.
+# in its own target directory. The game waits on openttd_rust_strings_check and native test
+# executables wait on openttd_rust_native_test_strings_check so building one never forces the other
+# archive to compile; strgen and settingsgen, which link the archive but no string ID, wait on
+# neither.
 if(NOT OPTION_TOOLS_ONLY)
+    file(GLOB_RECURSE RUST_STRGEN_INPUTS CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/rust/openttd-strgen/src/*.rs"
+        "${CMAKE_SOURCE_DIR}/rust/openttd-strgen/Cargo.toml"
+        "${CMAKE_SOURCE_DIR}/rust/openttd-core/src/*.rs"
+        "${CMAKE_SOURCE_DIR}/rust/openttd-core/Cargo.toml")
     set(RUST_STRINGS_CHECK_STAMP "${CMAKE_BINARY_DIR}/rust-strings-check.stamp")
     add_custom_command(OUTPUT "${RUST_STRINGS_CHECK_STAMP}"
         COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo-strgen"
             "${CARGO_EXECUTABLE}" run --quiet --release --locked --package openttd-strgen --target "${RUST_HOST}"
             --manifest-path "${CMAKE_SOURCE_DIR}/Cargo.toml" --
-            "${CMAKE_BINARY_DIR}/generated/table/strings.h" "${RUST_TABLE_STRINGS}" "${RUST_TEST_TABLE_STRINGS}"
+            "${CMAKE_BINARY_DIR}/generated/table/strings.h" "${RUST_TABLE_STRINGS}"
         COMMAND ${CMAKE_COMMAND} -E touch "${RUST_STRINGS_CHECK_STAMP}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         DEPENDS table_strings "${CMAKE_BINARY_DIR}/generated/table/strings.h"
-            "${RUST_ARCHIVE}" "${RUST_TABLE_STRINGS}" "${RUST_TEST_ARCHIVE}" "${RUST_TEST_TABLE_STRINGS}"
-            ${RUST_INPUTS} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+            "${RUST_ARCHIVE}" "${RUST_TABLE_STRINGS}"
+            ${RUST_STRGEN_INPUTS} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
             "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
         COMMENT "Checking Rust string IDs against table/strings.h" VERBATIM)
     add_custom_target(openttd_rust_strings_check DEPENDS "${RUST_STRINGS_CHECK_STAMP}")
-    # Each copy has one producer: its archive target runs first.
-    add_dependencies(openttd_rust_strings_check openttd_rust_build openttd_rust_native_test_support_build)
+    # The copy has one producer: its archive target runs first.
+    add_dependencies(openttd_rust_strings_check openttd_rust_build)
+
+    set(RUST_TEST_STRINGS_CHECK_STAMP "${CMAKE_BINARY_DIR}/rust-native-test-strings-check.stamp")
+    add_custom_command(OUTPUT "${RUST_TEST_STRINGS_CHECK_STAMP}"
+        COMMAND ${CMAKE_COMMAND} -E env ${RUST_BUILD_ENV} "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo-strgen"
+            "${CARGO_EXECUTABLE}" run --quiet --release --locked --package openttd-strgen --target "${RUST_HOST}"
+            --manifest-path "${CMAKE_SOURCE_DIR}/Cargo.toml" --
+            "${CMAKE_BINARY_DIR}/generated/table/strings.h" "${RUST_TEST_TABLE_STRINGS}"
+        COMMAND ${CMAKE_COMMAND} -E touch "${RUST_TEST_STRINGS_CHECK_STAMP}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        DEPENDS table_strings "${CMAKE_BINARY_DIR}/generated/table/strings.h"
+            "${RUST_TEST_ARCHIVE}" "${RUST_TEST_TABLE_STRINGS}"
+            ${RUST_STRGEN_INPUTS} "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+            "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/Rust.cmake"
+        COMMENT "Checking native-test Rust string IDs against table/strings.h" VERBATIM)
+    add_custom_target(openttd_rust_native_test_strings_check DEPENDS "${RUST_TEST_STRINGS_CHECK_STAMP}")
+    # The copy has one producer: its archive target runs first.
+    add_dependencies(openttd_rust_native_test_strings_check openttd_rust_native_test_support_build)
 endif()
 
 # Derive native ABI checks from the same declarations compiled by Rust.
+# Generate once at configure time when missing (so post-configure tools and the output list see
+# generated-abi/), then keep fragments updated at build time without reconfiguring on .rs edits.
+# A content-stable filename manifest triggers a reconfigure only when the set of abi-* files changes.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(RUST_ABI_DIR "${CMAKE_BINARY_DIR}/generated-abi")
+set(RUST_ABI_STAMP "${CMAKE_BINARY_DIR}/generated-abi.stamp")
+set(RUST_ABI_MANIFEST "${CMAKE_BINARY_DIR}/generated-abi.manifest")
 file(GLOB_RECURSE RUST_ABI_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*/src/*.rs" "${CMAKE_SOURCE_DIR}/src/rust/*.h*" "${CMAKE_SOURCE_DIR}/tools/migration/windows-abi/*.inc")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_ABI_INPUTS} "${CMAKE_SOURCE_DIR}/tools/generate-abi.py")
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/generate-abi.py" "${CMAKE_BINARY_DIR}/generated-abi"
-    RESULT_VARIABLE RUST_ABI_RESULT)
-if(NOT RUST_ABI_RESULT EQUAL 0)
-    message(FATAL_ERROR "Rust ABI generation failed")
+if(NOT IS_DIRECTORY "${RUST_ABI_DIR}" OR NOT EXISTS "${RUST_ABI_STAMP}" OR NOT EXISTS "${RUST_ABI_MANIFEST}")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/generate-abi.py" "${RUST_ABI_DIR}"
+        RESULT_VARIABLE RUST_ABI_RESULT)
+    if(NOT RUST_ABI_RESULT EQUAL 0)
+        message(FATAL_ERROR "Rust ABI generation failed")
+    endif()
+    file(GLOB RUST_ABI_INIT_OUTPUTS "${RUST_ABI_DIR}/abi-*")
+    set(RUST_ABI_INIT_NAMES "")
+    foreach(RUST_ABI_OUTPUT IN LISTS RUST_ABI_INIT_OUTPUTS)
+        get_filename_component(RUST_ABI_NAME "${RUST_ABI_OUTPUT}" NAME)
+        list(APPEND RUST_ABI_INIT_NAMES "${RUST_ABI_NAME}")
+    endforeach()
+    list(SORT RUST_ABI_INIT_NAMES)
+    string(REPLACE ";" "\n" RUST_ABI_MANIFEST_TEXT "${RUST_ABI_INIT_NAMES}")
+    if(RUST_ABI_MANIFEST_TEXT)
+        string(APPEND RUST_ABI_MANIFEST_TEXT "\n")
+    endif()
+    file(WRITE "${RUST_ABI_MANIFEST}" "${RUST_ABI_MANIFEST_TEXT}")
+    file(TOUCH "${RUST_ABI_STAMP}")
 endif()
-include_directories("${CMAKE_BINARY_DIR}/generated-abi" "${CMAKE_SOURCE_DIR}/src/rust")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${RUST_ABI_MANIFEST}" "${CMAKE_SOURCE_DIR}/tools/generate-abi.py")
+file(GLOB RUST_ABI_OUTPUTS "${RUST_ABI_DIR}/abi-*")
+add_custom_command(OUTPUT "${RUST_ABI_STAMP}" ${RUST_ABI_OUTPUTS}
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/generate-abi.py" "${RUST_ABI_DIR}"
+    COMMAND "${Python3_EXECUTABLE}" -c
+        "import pathlib,sys; d,m=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]); t='\\n'.join(sorted(p.name for p in d.glob('abi-*') if p.is_file()))+'\\n'; (m.exists() and m.read_text(encoding='utf-8')==t) or m.write_text(t,encoding='utf-8')"
+        "${RUST_ABI_DIR}" "${RUST_ABI_MANIFEST}"
+    COMMAND "${CMAKE_COMMAND}" -E touch "${RUST_ABI_STAMP}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    DEPENDS ${RUST_ABI_INPUTS} "${CMAKE_SOURCE_DIR}/tools/generate-abi.py"
+    COMMENT "Generating Rust ABI headers" VERBATIM)
+add_custom_target(openttd_rust_abi_gen DEPENDS "${RUST_ABI_STAMP}")
+include_directories("${RUST_ABI_DIR}" "${CMAKE_SOURCE_DIR}/src/rust")

@@ -317,6 +317,9 @@ def compiler_cache_environment(
     result["CCACHE_CONFIGPATH"] = str(ROOT / "migration/ccache.conf")
     result["CCACHE_DIR"] = str(COMMON_LOCAL / "compiler-cache" / role)
     result["CCACHE_BASEDIR"] = str(compiler_cache_base(role))
+    # Raise the candidate cache cap without editing migration/ccache.conf, which
+    # is part of the CI cache compatibility key.
+    result["CCACHE_MAXSIZE"] = "20G" if role == "candidate" else "5G"
     if bypass:
         result["CCACHE_DISABLE"] = "1"
     return result
@@ -604,6 +607,16 @@ def record_instruction_build(
         )["executable"]
 
 
+def _build_targets(name: str, args: argparse.Namespace) -> list[str]:
+    """Target list for sanitized/coverage builds that omit Catch2 test discovery."""
+    if not (args.sanitize or args.tsan or args.action == "coverage"):
+        return []
+    targets = ["--target", "openttd", "regression_files"]
+    if name == "candidate" and (args.sanitize or args.tsan):
+        targets.append("openttd_rust_native_test_strings_check")
+    return targets
+
+
 def build_games(execution: Execution) -> None:
     """Configure and build each game under a build slot, taken before the
     build locks; a caller's games run after the slot is released."""
@@ -696,15 +709,16 @@ def build_games(execution: Execution) -> None:
                     supply_graphics(build)
                 # Sanitized trees build only the game and its runtime data: the test
                 # executables would also run under ASan during test discovery.
-                targets = ["--target", "openttd", "regression_files"]
                 run(
                     f"{name}-build",
-                    ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
-                    + (
-                        targets
-                        if args.sanitize or args.tsan or args.action == "coverage"
-                        else []
-                    ),
+                    [
+                        "cmake",
+                        "--build",
+                        str(build),
+                        "--parallel",
+                        str(args.jobs),
+                        *_build_targets(name, args),
+                    ],
                 )
                 sanitized_rust_tests(execution, name, build)
                 if instruction_mode:

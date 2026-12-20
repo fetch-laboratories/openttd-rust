@@ -5,6 +5,8 @@
 #include "engine_ffi.h"
 #include "../rail_type.h"
 #include "../road_type.h"
+#include "../newgrf_badge_type.h"
+#include "abi-record-probe.h"
 class RoadTypeInfo;
 struct Company;
 struct OpenTTDCompanyIdentityServices;

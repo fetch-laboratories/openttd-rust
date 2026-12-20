@@ -64,6 +64,31 @@ class CompilerCacheTests(unittest.TestCase):
         self.assertEqual(set(identity["policy"]), {"migration/ccache.conf"})
         self.assertTrue(identity["prefix"].startswith("compiler-v1-"))
 
+    def test_candidate_max_size_overrides_config_without_changing_it(self) -> None:
+        original = {"PATH": "/bin", "CCACHE_MAXSIZE": "1G"}
+        reference = migration.compiler_cache_environment(original, "reference")
+        candidate = migration.compiler_cache_environment(original, "candidate")
+        self.assertEqual(candidate["CCACHE_MAXSIZE"], "20G")
+        self.assertEqual(reference["CCACHE_MAXSIZE"], "5G")
+        self.assertEqual(original["CCACHE_MAXSIZE"], "1G")
+        config = (migration.ROOT / "migration/ccache.conf").read_text().splitlines()
+        self.assertIn("max_size = 5G", config)
+
+    def test_policy_accepts_candidate_max_size(self) -> None:
+        executable = shutil.which("ccache", path=migration.environment()["PATH"])
+        if executable is None:
+            self.skipTest("ccache not installed")
+        candidate = migration.compiler_cache_environment(
+            migration.environment(), "candidate"
+        )
+        settings, _ = migration.compiler_cache_settings(executable, candidate)
+        self.assertRegex(settings["max_size"], r"^20(\.0)? ?GB?$")
+        reference = migration.compiler_cache_environment(
+            migration.environment(), "reference"
+        )
+        ref_settings, _ = migration.compiler_cache_settings(executable, reference)
+        self.assertRegex(ref_settings["max_size"], r"^5(\.0)? ?GB?$")
+
 
 if __name__ == "__main__":
     unittest.main()
