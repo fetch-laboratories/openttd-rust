@@ -4,6 +4,7 @@
 import argparse
 import ast
 import io
+import json
 import operator
 import re
 import subprocess
@@ -232,11 +233,13 @@ def attribute_scopes(path: str, text: str) -> dict[tuple[int, int], str]:
     return scopes
 
 
-def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
-    """Each suppressed rule's site and its attribute's `reason` text.
+def rust_attributes(path: str, text: str) -> list[tuple[str, str, str]]:
+    """Each suppressed rule's site, `reason` text, and attribute keyword.
 
     A site spells `allow` and `expect` alike as `allow`: the Clippy ratchet
-    holds the keyword, and lint policy counts suppressions.
+    holds the keyword, and lint policy counts suppressions. The keyword is
+    returned separately because only `#[expect(unsafe_code, reason = "...")]`
+    is exempt from JSON suppression records.
     """
     rows = []
     masked = without_comments(text, path, strings=True)
@@ -252,30 +255,47 @@ def rust_attributes(path: str, text: str) -> list[tuple[str, str]]:
             scope = scopes.get(point, "module")
             if re.match(r"#\s*!", masked[match.start() :]):
                 scope = "module"
+            keyword = allow[1]
+            note = reason[1].strip() if reason else ""
             for rule in rules.split(","):
                 if rule.strip():
                     # `expect` is spelled `allow`: one key and count for both.
                     site = f"{path} | {scope} | allow {rule.strip()}"
-                    rows.append((site, reason[1].strip() if reason else ""))
+                    rows.append((site, note, keyword))
     return rows
 
 
 def rust_suppressions(path: str, text: str) -> Counter[str]:
-    return Counter(site for site, _ in rust_attributes(path, text))
+    return Counter(site for site, _, _ in rust_attributes(path, text))
+
+
+def exempt_suppression(site: str, keyword: str, reason: str) -> bool:
+    """Whether one attribute exempts its item-scoped site from JSON records."""
+    if not reason or not item_scoped(site):
+        return False
+    rule = rule_name(site)
+    return rule in FIDELITY or (rule == UNSAFE and keyword == "expect")
+
+
+def _exempt_sites(attrs: list[tuple[str, str, str]]) -> set[str]:
+    """Sites whose every attribute in a file satisfies `exempt_suppression`."""
+    entries: dict[str, list[tuple[str, str]]] = {}
+    for site, reason, keyword in attrs:
+        entries.setdefault(site, []).append((keyword, reason))
+    return {
+        site
+        for site, pairs in entries.items()
+        if all(exempt_suppression(site, keyword, reason) for keyword, reason in pairs)
+    }
 
 
 def fidelity_sites(files: dict[str, str]) -> set[str]:
-    """Item-scoped fidelity suppressions whose every attribute gives a reason."""
-    reasons: dict[str, list[str]] = {}
+    """Item-scoped fidelity and reasoned `#[expect(unsafe_code)]` suppressions."""
+    found: set[str] = set()
     for path, text in files.items():
         if path.endswith(".rs"):
-            for site, reason in rust_attributes(path, text):
-                reasons.setdefault(site, []).append(reason)
-    return {
-        site
-        for site, texts in reasons.items()
-        if all(texts) and item_scoped(site) and rule_name(site) in FIDELITY
-    }
+            found.update(_exempt_sites(rust_attributes(path, text)))
+    return found
 
 
 def python_suppressions(path: str, text: str) -> Counter[str]:
@@ -350,7 +370,7 @@ def inventory(revision: str | None) -> dict[str, str]:
 def suppression_diff(
     before_files: dict[str, str], after_files: dict[str, str]
 ) -> tuple[Counter[str], Counter[str], set[str]]:
-    """Compute suppressions for changed files and fidelity sites on added Rust sites.
+    """Compute suppressions for changed files and exempt sites on added Rust sites.
 
     Identical (path, text) entries cancel out in `after - before`; only when a
     new suppression remains do we scan unchanged files so carry checking sees
@@ -375,15 +395,8 @@ def suppression_diff(
         if new is not None:
             if path.endswith(".rs"):
                 attrs = rust_attributes(path, new)
-                after_diff.update(site for site, _ in attrs)
-                reasons: dict[str, list[str]] = {}
-                for site, reason in attrs:
-                    reasons.setdefault(site, []).append(reason)
-                reasoned.update(
-                    site
-                    for site, texts in reasons.items()
-                    if all(texts) and item_scoped(site) and rule_name(site) in FIDELITY
-                )
+                after_diff.update(site for site, _, _ in attrs)
+                reasoned.update(_exempt_sites(attrs))
             else:
                 after_diff.update(python_suppressions(path, new))
     if not {site for site in (after_diff - before_diff) if site not in reasoned}:
@@ -566,6 +579,132 @@ def same_code(path: str, old: str, new: str, scope: str) -> bool:
     return before is not None and before == scope_code(path, new, scope)
 
 
+def _resolve_commit(revision: str) -> str:
+    """Resolve a revision to a commit SHA, or exit non-zero on stderr."""
+    try:
+        return git("rev-parse", "--verify", f"{revision}^{{commit}}").strip()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"cannot resolve commit {revision}") from error
+
+
+def _commit_blob(
+    revision: str, path: str, cache: dict[tuple[str, str], str | None]
+) -> str | None:
+    """Read and cache a file's text at `revision`, or None when absent."""
+    key = (revision, path)
+    if key not in cache:
+        try:
+            cache[key] = git("show", f"{revision}:{path}")
+        except subprocess.CalledProcessError:
+            cache[key] = None
+    return cache[key]
+
+
+def _unsafe_sites(path: str, text: str) -> set[str]:
+    """All item-scoped `unsafe_code` sites (`allow` or `expect`) in one file."""
+    return {
+        site
+        for site, _, _ in rust_attributes(path, text)
+        if rule_name(site) == UNSAFE and item_scoped(site)
+    }
+
+
+def _exempt_unsafe_sites(path: str, text: str) -> set[str]:
+    """Item-scoped `#[expect(unsafe_code, reason = "...")]` sites in one file."""
+    return {
+        site
+        for site in _exempt_sites(rust_attributes(path, text))
+        if rule_name(site) == UNSAFE
+    }
+
+
+def _file_changed_unsafe(
+    path: str,
+    commit_sha: str,
+    parents: list[str],
+    blobs: dict[tuple[str, str], str | None],
+) -> set[str]:
+    """Item-scoped `unsafe_code` sites added or changed in one file at `commit_sha`."""
+    c_text = _commit_blob(commit_sha, path, blobs)
+    if c_text is None:
+        return set()
+    c_sites = _unsafe_sites(path, c_text)
+    if not c_sites:
+        return set()
+    p1 = parents[0]
+    p2 = parents[1] if len(parents) >= 2 else None
+    p2_text = _commit_blob(p2, path, blobs) if p2 is not None else None
+    if p2_text is not None and c_text == p2_text:
+        return set()
+    p1_text = _commit_blob(p1, path, blobs)
+    found: set[str] = set()
+    for site in c_sites:
+        scope = site.rsplit(" | ", 2)[1]
+        if p2_text is not None and same_code(path, p2_text, c_text, scope):
+            continue
+        if p1_text is None or not same_code(path, p1_text, c_text, scope):
+            found.add(site)
+    return found
+
+
+def _commit_changed_unsafe(
+    commit_sha: str,
+    parents: list[str],
+    blobs: dict[tuple[str, str], str | None],
+) -> set[str]:
+    """Exempt `unsafe_code` sites added or changed by one first-parent commit.
+
+    For merges, files and items inherited verbatim from the second parent are
+    skipped so clean base-update merges never charge the branch.
+    """
+    changed = git(
+        "diff",
+        "--name-only",
+        "--diff-filter=ACMRT",
+        "-z",
+        parents[0],
+        commit_sha,
+        "--",
+        "rust/",
+    )
+    found: set[str] = set()
+    for path in changed.split("\0"):
+        if path.endswith(".rs"):
+            found.update(_file_changed_unsafe(path, commit_sha, parents, blobs))
+    return found
+
+
+def changed_exempt_unsafe(before_rev: str, after_rev: str) -> list[str]:
+    """Sorted exempt `unsafe_code` sites added or changed between two commits."""
+    before = _resolve_commit(before_rev)
+    after = _resolve_commit(after_rev)
+    if before == after:
+        return []
+    try:
+        git("merge-base", "--is-ancestor", before, after)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"{before_rev} is not an ancestor of {after_rev}") from error
+    blobs: dict[tuple[str, str], str | None] = {}
+    candidates: set[str] = set()
+    history = git(
+        "rev-list", "--first-parent", "--reverse", "--parents", f"{before}..{after}"
+    )
+    for line in history.splitlines():
+        commit_sha, *parents = line.split()
+        if parents:
+            candidates.update(_commit_changed_unsafe(commit_sha, parents, blobs))
+    result: list[str] = []
+    for site in sorted(candidates):
+        path, scope, _ = site.rsplit(" | ", 2)
+        after_text = _commit_blob(after, path, blobs)
+        if after_text is None or site not in _exempt_unsafe_sites(path, after_text):
+            continue
+        before_text = _commit_blob(before, path, blobs)
+        if before_text is None or not same_code(path, before_text, after_text, scope):
+            result.append(site)
+    return result
+
+
 def suppression_state(
     site: str,
     before: int,
@@ -669,6 +808,26 @@ def _persist_masks() -> None:
     persist_repo_masks(ROOT)
 
 
+def _dispatch_mode(args: argparse.Namespace) -> int | None:
+    """Run a single-shot query or maintenance mode, or None for full policy check."""
+    if args.changed_exempt_unsafe:
+        before_rev, after_rev = args.changed_exempt_unsafe
+        print(json.dumps(changed_exempt_unsafe(before_rev, after_rev)))
+        return 0
+    if args.same_item:
+        # 0: the item's code is equal; ITEM_DIFFERS: it differs. An unreadable
+        # file, a crash or a failed start exits otherwise, so a caller never
+        # reads it as a change.
+        site, accepted, head = args.same_item
+        path, scope, _ = site.rsplit(" | ", 2)
+        # Each blob is read once; a failed read raises, exiting 1, never 3.
+        old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
+        return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
+    if args.retire_records:
+        return retire_records(args.base_ref)
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/rust-migration")
@@ -696,18 +855,16 @@ def main() -> int:
         help="exit 0 when the suppressed item's code, comments aside, is equal "
         "at both commits, 3 when it differs",
     )
+    parser.add_argument(
+        "--changed-exempt-unsafe",
+        nargs=2,
+        metavar=("BEFORE", "AFTER"),
+        help="print a JSON list of item-scoped #[expect(unsafe_code, reason = ...)]"
+        " sites added or changed on branch commits between BEFORE and AFTER",
+    )
     args = parser.parse_args()
-    if args.same_item:
-        # 0: the item's code is equal; ITEM_DIFFERS: it differs. An unreadable
-        # file, a crash or a failed start exits otherwise, so a caller never
-        # reads it as a change.
-        site, accepted, head = args.same_item
-        path, scope, _ = site.rsplit(" | ", 2)
-        # Each blob is read once; a failed read raises, exiting 1, never 3.
-        old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
-        return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
-    if args.retire_records:
-        return retire_records(args.base_ref)
+    if (status := _dispatch_mode(args)) is not None:
+        return status
     _persist_masks()
     args.base_ref = merge_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated

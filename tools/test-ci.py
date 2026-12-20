@@ -4904,11 +4904,15 @@ class RetryTests(unittest.TestCase):
             }
             return json.dumps({"data": {"repository": {"pullRequest": pull}}})
 
-        args = argparse.Namespace(repo="example/fork", pr=170, retry=None)
+        args = argparse.Namespace(
+            repo="example/fork", pr=170, retry=None, no_recheck=None
+        )
         with (
             patch.object(ci.vcs, "gh", side_effect=fake),
             patch.object(ci, "api", return_value=PULL),
-            patch.object(ci, "checked", return_value=(HEAD, ci.PrRuns([], []), [])),
+            patch.object(
+                ci, "checked_gate", return_value=(HEAD, ci.PrRuns([], []), [], False)
+            ),
             patch.object(ci, "requeue_gate"),
             patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
@@ -5487,7 +5491,7 @@ class EnqueueWorld:
     ejected: str = HEAD
     behind: int = 0
     base_files: list[dict[str, str]] = field(default_factory=list)
-    commits: list[str] = field(default_factory=list)
+    commits: list[str] = field(default_factory=lambda: [HEAD])
     total: int | None = None
     files: list[dict[str, str]] = field(
         default_factory=lambda: [{"filename": "tools/ci.py"}]
@@ -5499,13 +5503,23 @@ class EnqueueWorld:
     # The jobs of run 8, or the error GitHub answers for them.
     jobs: list[ci_log.Job] | subprocess.CalledProcessError = field(default_factory=list)
     retry: str | None = None
+    no_recheck: str | None = None
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
     records: list[dict[str, Any]] = field(default_factory=list)
     comments: list[dict[str, str]] = field(default_factory=list)
-    # The PR's comments as `enqueue` lists them for review reports, and the
-    # comparison's commit rows in place of bare `commits`.
-    reports: list[dict[str, str]] = field(default_factory=list)
+    # The PR's comments and submitted reviews as `enqueue` lists them for
+    # review reports, and the comparison's commit rows in place of bare `commits`.
+    reports: list[Mapping[str, Any]] = field(
+        default_factory=lambda: [
+            comment(
+                1,
+                review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+                "2026-11-12T03:00:00Z",
+            )
+        ]
+    )
+    reviews: list[Mapping[str, Any]] = field(default_factory=list)
     rows: list[ci.CommitRow] | None = None
     # Successive reads of the head's statuses, the last repeating; the
     # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
@@ -5557,7 +5571,12 @@ class EnqueueTests(unittest.TestCase):
     def enqueue(self, **options: object) -> tuple[str, list[tuple[str, ...]]]:
         """Run enqueue against an EnqueueWorld of `options`."""
         world = EnqueueWorld(**cast(dict[str, Any], options))
-        args = argparse.Namespace(repo="example/fork", pr=170, retry=world.retry)
+        args = argparse.Namespace(
+            repo="example/fork",
+            pr=170,
+            retry=world.retry,
+            no_recheck=world.no_recheck,
+        )
         return self.within(world, lambda: ci.enqueue(args)), self.calls
 
     def pull(
@@ -5647,6 +5666,7 @@ class EnqueueTests(unittest.TestCase):
             "event=pull_request": [{"workflow_runs": world.labeled}],
             "pulls/170/files": [world.files],
             "issues/170/comments": [world.reports],
+            "pulls/170/reviews": [world.reviews],
             "actions/runs/8/jobs": world.jobs
             if isinstance(world.jobs, subprocess.CalledProcessError)
             else [{"jobs": world.jobs}],
@@ -5692,6 +5712,7 @@ class EnqueueTests(unittest.TestCase):
             return json.dumps({"data": {"repository": {"pullRequest": state}}})
 
         with (
+            contextlib.ExitStack() as stack,
             tempfile.TemporaryDirectory() as directory,
             patch.object(ci, "api", side_effect=api),
             patch.object(ci, "gh", side_effect=gh),
@@ -5710,6 +5731,8 @@ class EnqueueTests(unittest.TestCase):
             patch.object(ci.time, "sleep"),
             patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
         ):
+            if not hasattr(ci.unreviewed_base_updates, "assert_called"):
+                stack.enter_context(patch.object(ci, "unreviewed_base_updates"))
             self.printed = printed
             if world.recorded:
                 record = {"pr": 170, "head": HEAD, "run_id": 9}
@@ -5998,11 +6021,17 @@ class EnqueueTests(unittest.TestCase):
     def test_enqueue_lists_unmarked_commits_and_still_queues(self) -> None:
         rows = [row(PREVIOUS, "Feature: Reviewed"), row(HEAD, "Fix: Unmarked")]
         reports = [
-            comment(1, review(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
+            comment(
+                1,
+                review(PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"),
+                "t",
+            )
         ]
         entry = {"state": "QUEUED", "position": 1}
         with patch.object(ci, "unreviewed_base_updates") as refusal:
-            reported, calls = self.enqueue(rows=rows, reports=reports, entry=entry)
+            reported, calls = self.enqueue(
+                rows=rows, reports=reports, no_recheck="rule-exempt fix", entry=entry
+            )
         self.assertEqual(reported, "queued at position 1")
         self.assertEqual(calls[0][:3], ("pr", "merge", "170"))
         printed = [str(call.args[0]) for call in self.printed.call_args_list]
@@ -6260,10 +6289,21 @@ class EnqueueTests(unittest.TestCase):
         self.assertTrue(reported.startswith("queued"))
         with self.assertRaisesRegex(ValueError, "no requested run"):
             self.enqueue(requested=earlier, commits=commits, total=251)
-        reported, _ = self.enqueue(
-            commits=commits, total=251, entry={"state": "QUEUED", "position": 1}
-        )
+        with self.assertRaisesRegex(ValueError, "omits some of the PR's commits"):
+            self.enqueue(commits=commits, total=251)
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                commits=commits,
+                total=251,
+                no_recheck="verified head-only comparison",
+                entry={"state": "QUEUED", "position": 1},
+            )
         self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "no-recheck", "PR #170", HEAD, "verified head-only comparison"
+        )
 
     def test_a_workflow_change_needs_its_passing_run_at_the_head(self) -> None:
         # ci-invalidate.yml can carry a bootstrap's Full status across an inert
@@ -6865,26 +6905,41 @@ class EnqueueTests(unittest.TestCase):
             self.assertIn(f"lacks {len(expected)} cleanup", text)
 
     def test_acceptances_command_lists_missing_and_clears_zero(self) -> None:
-        for head, missing, expected in (
+        for head, missing, unsafe, expected in (
             (
                 None,
                 ['growth tools_cpp {"a.cpp": 1}'],
+                [],
                 "1 missing cleanup acceptance(s):",
             ),
-            (HEAD[:10], [], "0 missing cleanup acceptances"),
+            (
+                HEAD[:10],
+                [],
+                [
+                    "changed unsafe_code since 1111111111: rust/x.rs | f | allow unsafe_code"
+                ],
+                "1 missing cleanup acceptance(s):",
+            ),
+            (HEAD[:10], [], [], "0 missing cleanup acceptances"),
         ):
             args = argparse.Namespace(pr=170, repo="example/fork", head=head)
             out = io.StringIO()
             with (
-                self.subTest(head=head, missing=len(missing)),
+                self.subTest(head=head, missing=len(missing), unsafe=len(unsafe)),
                 patch.object(ci, "api", return_value=PULL),
                 patch.object(ci, "unaccepted_records", return_value=missing) as check,
+                patch.object(
+                    ci, "unreviewed_exempt_unsafe", return_value=unsafe
+                ) as unsafe_check,
                 contextlib.redirect_stdout(out),
             ):
                 ci.acceptances_command(args)
             check.assert_called_once_with("example/fork", 170, PULL["body"], HEAD)
+            unsafe_check.assert_called_once_with(
+                ci.ReviewContext("example/fork", 170, PULL, HEAD)
+            )
             self.assertIn(expected, out.getvalue())
-            for line in missing:
+            for line in [*missing, *unsafe]:
                 self.assertIn(line, out.getvalue())
         mismatch = argparse.Namespace(pr=170, repo="example/fork", head=PREVIOUS[:10])
         with (
@@ -7529,7 +7584,17 @@ class World:
     runs: list[list[ci_log.Run]] = field(default_factory=list)
     queue: ci.QueueState = field(default_factory=queue_state)
     heads: list[str] = field(default_factory=lambda: [HEAD, HEAD])
-    comments: list[list[review_report.Comment]] = field(default_factory=lambda: [[]])
+    comments: list[list[review_report.Comment]] = field(
+        default_factory=lambda: [
+            [
+                comment(
+                    1,
+                    review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+                    "2026-11-12T03:00:00Z",
+                )
+            ]
+        ]
+    )
     group: list[ci.QueueRun] = field(default_factory=list)
     records: list[dict[str, Any]] = field(default_factory=list)
     commits: list[str] = field(default_factory=lambda: [HEAD])
@@ -7731,7 +7796,11 @@ class StateTests(unittest.TestCase):
         ] + [
             comment(
                 10 + n,
-                review(HEAD, f"/root/r{n}", "Disposition: accepted"),
+                review(
+                    HEAD,
+                    "/root/review-170-behaviour" if n == 2 else f"/root/r{n}",
+                    "Disposition: accepted",
+                ),
                 f"2026-11-12T0{n}:10:00Z",
             )
             for n in range(4)
@@ -10103,6 +10172,593 @@ class FailureCountTests(unittest.TestCase):
             ):
                 ci.failures(args)
             self.assertEqual(printed.call_args.args[0], expected)
+
+
+def pr_review(
+    number: int,
+    commit_id: str,
+    body: str,
+    at: str,
+    state: str = "COMMENTED",
+) -> review_report.Review:
+    return {
+        "html_url": f"https://github.com/example/fork/pull/170#pullrequestreview-{number}",
+        "state": state,
+        "body": body,
+        "commit_id": commit_id,
+        "submitted_at": at,
+    }
+
+
+class ReviewGateTests(unittest.TestCase):
+    """Unified report deduplication, Stage-1/re-check gate, and exempt
+    unsafe_code enforcement in ci.py (#1292, #939 A1)."""
+
+    ENTRY: dict[str, object] = {"state": "QUEUED", "position": 1}
+
+    def enqueue(self, **options: object) -> tuple[str, list[tuple[str, ...]]]:
+        return EnqueueTests().enqueue(**options)
+
+    def test_missing_stage_one_reports_and_tools_vs_game_code(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "behaviour.*ci.py reviewer 170 behaviour"
+        ):
+            self.enqueue(reports=[])
+        reported, _ = self.enqueue(entry=self.ENTRY)
+        self.assertTrue(reported.startswith("queued"))
+        behaviour = comment(
+            1,
+            review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        porting = comment(
+            2,
+            review(HEAD, "/root/review-170-porting", "Disposition: accepted"),
+            "2026-11-12T03:05:00Z",
+        )
+        for path in ("src/foo.cpp", "rust/lib.rs"):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(
+                    ValueError, "porting.*ci.py reviewer 170 porting"
+                ),
+            ):
+                self.enqueue(files=[{"filename": path}], reports=[behaviour])
+        reported, _ = self.enqueue(
+            files=[{"filename": "rust/lib.rs"}],
+            reports=[behaviour, porting],
+            entry=self.ENTRY,
+        )
+        self.assertTrue(reported.startswith("queued"))
+
+    def test_self_review_rejected_and_cannot_be_overridden(self) -> None:
+        own = comment(
+            1,
+            review(HEAD, "/implementation", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        for no_recheck in (None, "bypass"):
+            with (
+                self.subTest(no_recheck=no_recheck),
+                self.assertRaisesRegex(
+                    ValueError, "behaviour.*rejected self-review by /implementation"
+                ),
+            ):
+                self.enqueue(reports=[own], no_recheck=no_recheck)
+
+    def test_state_a_requires_every_stage_one_sha_to_cover_head(self) -> None:
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        behaviour_old = comment(
+            1,
+            review(PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        porting_head = comment(
+            2,
+            review(HEAD, "/root/review-170-porting", "Disposition: accepted"),
+            "2026-11-12T03:05:00Z",
+        )
+        with self.assertRaisesRegex(
+            ValueError, r"1 substantive commit\(s\) after behaviour"
+        ):
+            self.enqueue(
+                files=[{"filename": "rust/lib.rs"}],
+                rows=rows,
+                reports=[behaviour_old, porting_head],
+            )
+        behaviour_head = comment(
+            3,
+            review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:10:00Z",
+        )
+        reported, _ = self.enqueue(
+            files=[{"filename": "rust/lib.rs"}],
+            rows=rows,
+            reports=[behaviour_head, porting_head],
+            entry=self.ENTRY,
+        )
+        self.assertTrue(reported.startswith("queued"))
+
+    def test_duplicate_comment_and_submitted_review_count_as_one_recheck(self) -> None:
+        behaviour = comment(
+            1,
+            review(
+                PREVIOUS,
+                "/root/review-170-behaviour",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        recheck_body = review(
+            HEAD, "/root/review-170-recheck", "Disposition: findings to remediate"
+        )
+        recheck_comment = comment(2, recheck_body, "2026-11-12T04:00:00Z")
+        recheck_review = pr_review(10, HEAD, recheck_body, "2026-11-12T05:00:00Z")
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        with self.assertRaisesRegex(ValueError, "recheck reported findings"):
+            self.enqueue(
+                rows=rows,
+                reports=[behaviour, recheck_comment],
+                reviews=[recheck_review],
+            )
+        closure = pr_review(
+            11,
+            HEAD,
+            review(
+                HEAD,
+                "/root/review-170-recheck-2",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T06:00:00Z",
+        )
+        reported, _ = self.enqueue(
+            rows=rows,
+            reports=[behaviour, recheck_comment],
+            reviews=[recheck_review, closure],
+            entry=self.ENTRY,
+        )
+        self.assertTrue(reported.startswith("queued"))
+
+    def test_submitted_only_review_feeds_unreviewed_base_updates(self) -> None:
+        submitted = pr_review(
+            1,
+            HEAD,
+            review(HEAD, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        with patch.object(ci, "unreviewed_base_updates") as check:
+            reported, _ = self.enqueue(
+                reports=[], reviews=[submitted], entry=self.ENTRY
+            )
+        self.assertTrue(reported.startswith("queued"))
+        self.assertEqual(len(check.call_args.args[3]), 1)
+        self.assertEqual(check.call_args.args[3][0].sha, HEAD)
+
+    def test_clean_base_update_merge_passes_without_recheck(self) -> None:
+        behaviour = comment(
+            1,
+            review(PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        merge_rows = [
+            row(PREVIOUS, "Feature: A"),
+            row(HEAD, "Update: Merge rust-migration", parents=2),
+        ]
+        with (
+            patch.object(
+                ci.base_update,
+                "git_bytes",
+                return_value=subprocess.CompletedProcess([], 0, b"", b""),
+            ) as git_bytes,
+            patch.object(ci, "unreviewed_base_updates"),
+        ):
+            reported, _ = self.enqueue(
+                rows=merge_rows, reports=[behaviour], entry=self.ENTRY
+            )
+        self.assertTrue(reported.startswith("queued"))
+        git_bytes.assert_called_once()
+        with (
+            patch.object(
+                ci.base_update,
+                "git_bytes",
+                return_value=subprocess.CompletedProcess([], 1, b"", b""),
+            ),
+            patch.object(ci, "unreviewed_base_updates"),
+            self.assertRaisesRegex(
+                ValueError, r"1 substantive commit\(s\) after behaviour"
+            ),
+        ):
+            self.enqueue(rows=merge_rows, reports=[behaviour], entry=self.ENTRY)
+        # Single-parent rows never invoke git merge-base.
+        with patch.object(ci.base_update, "git_bytes") as git_bytes:
+            self.enqueue(
+                rows=[row(HEAD, "Feature: A")],
+                reports=[
+                    comment(
+                        1,
+                        review(
+                            HEAD, "/root/review-170-behaviour", "Disposition: accepted"
+                        ),
+                        "2026-11-12T03:00:00Z",
+                    )
+                ],
+                entry=self.ENTRY,
+            )
+        git_bytes.assert_not_called()
+
+    def test_state_c_accepted_recheck_and_post_recheck_commit(self) -> None:
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        behaviour = comment(
+            1,
+            review(
+                PREVIOUS,
+                "/root/review-170-behaviour",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        recheck_head = comment(
+            2,
+            review(HEAD, "/root/review-170-recheck", "Disposition: accepted"),
+            "2026-11-12T04:00:00Z",
+        )
+        reported, _ = self.enqueue(
+            rows=rows, reports=[behaviour, recheck_head], entry=self.ENTRY
+        )
+        self.assertTrue(reported.startswith("queued"))
+        recheck_old = comment(
+            2,
+            review(PREVIOUS, "/root/review-170-recheck", "Disposition: accepted"),
+            "2026-11-12T04:00:00Z",
+        )
+        with self.assertRaisesRegex(
+            ValueError, r"1 substantive commit\(s\) after recheck"
+        ):
+            self.enqueue(rows=rows, reports=[behaviour, recheck_old])
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                rows=rows,
+                reports=[behaviour, recheck_old],
+                no_recheck="rule-exempt doc fix",
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "no-recheck", "PR #170", HEAD, "rule-exempt doc fix"
+        )
+
+    def test_post_closure_changed_exempt_unsafe_refused_and_listed(self) -> None:
+        site = "rust/foo.rs | fn f | allow unsafe_code"
+        rows = [row(PREVIOUS, "Feature: A"), row(HEAD, "Fix: B")]
+        files = [{"filename": "rust/foo.rs"}]
+        closure_reports = [
+            comment(
+                1,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-behaviour",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T01:00:00Z",
+            ),
+            comment(
+                2,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-porting",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T02:00:00Z",
+            ),
+            comment(
+                3,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-recheck",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T03:00:00Z",
+            ),
+            comment(
+                4,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-recheck-2",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T04:00:00Z",
+            ),
+        ]
+        # Refused even after closure and even with --no-recheck; no override logged.
+        with (
+            patch.object(ci, "changed_exempt_unsafe_sites", return_value=[site]),
+            patch.object(ci.preflight_stamp, "log_override") as logged,
+            self.assertRaisesRegex(
+                ValueError,
+                f"(?s)exempt unsafe_code.*{re.escape(site)}.*"
+                f"ci\\.py reviewer 170 records --commits "
+                f"{PREVIOUS[:10]}\\.\\.{HEAD[:10]}",
+            ),
+        ):
+            self.enqueue(
+                files=files,
+                rows=rows,
+                reports=closure_reports,
+                no_recheck="cannot skip unsafe",
+            )
+        logged.assert_not_called()
+        # Non-records / non-accepted reviews do not clear changed unsafe_code.
+        for label, extra in (
+            (
+                "simulation",
+                comment(
+                    5,
+                    review(
+                        HEAD,
+                        "/root/review-170-simulation-behaviour",
+                        "Disposition: accepted",
+                    ),
+                    "2026-11-12T05:00:00Z",
+                ),
+            ),
+            (
+                "base",
+                comment(
+                    5,
+                    review(
+                        HEAD, "/root/review-170-base-behaviour", "Disposition: accepted"
+                    ),
+                    "2026-11-12T05:00:00Z",
+                ),
+            ),
+            (
+                "records with findings",
+                comment(
+                    5,
+                    review(
+                        HEAD,
+                        "/root/review-170-records-porting",
+                        "Disposition: findings to remediate",
+                    ),
+                    "2026-11-12T05:00:00Z",
+                ),
+            ),
+        ):
+            with (
+                self.subTest(label),
+                patch.object(
+                    ci, "changed_exempt_unsafe_sites", return_value=[site]
+                ) as check,
+            ):
+                facts = ci.independent_reviews(
+                    170, [*closure_reports, extra], [], HEAD, "/implementation"
+                )
+                self.assertEqual(
+                    ci.unreviewed_exempt_unsafe(
+                        ci.ReviewContext(
+                            "example/fork", 170, PULL, HEAD, files, facts.reports
+                        )
+                    ),
+                    [f"changed unsafe_code since {PREVIOUS[:10]}: {site}"],
+                )
+                check.assert_called_once_with(PREVIOUS, HEAD)
+        # Accepted records review at head clears both acceptances and enqueue.
+        accepted_records = comment(
+            6,
+            review(HEAD, "/root/review-170-records-porting", "Disposition: accepted"),
+            "2026-11-12T06:00:00Z",
+        )
+        with patch.object(ci, "changed_exempt_unsafe_sites") as check:
+            facts = ci.independent_reviews(
+                170, [*closure_reports, accepted_records], [], HEAD, "/implementation"
+            )
+            self.assertEqual(
+                ci.unreviewed_exempt_unsafe(
+                    ci.ReviewContext(
+                        "example/fork", 170, PULL, HEAD, files, facts.reports
+                    )
+                ),
+                [],
+            )
+            reported, _ = self.enqueue(
+                files=files,
+                rows=rows,
+                reports=[*closure_reports, accepted_records],
+                entry=self.ENTRY,
+            )
+        check.assert_not_called()
+        self.assertTrue(reported.startswith("queued"))
+
+    def test_no_recheck_empty_rejected_and_state_never_logs_override(self) -> None:
+        with self.assertRaisesRegex(ValueError, "non-empty REASON"):
+            self.enqueue(no_recheck="   ")
+        findings = comment(
+            1,
+            review(
+                HEAD, "/root/review-170-behaviour", "Disposition: findings to remediate"
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        world = World(runs=[[StateTests.NATIVE_GREEN]], comments=[[findings]])
+        with patch.object(ci.preflight_stamp, "log_override") as logged:
+            code, output, _ = StateTests().state(world=world)
+        self.assertEqual(code, 0)
+        self.assertIn("enqueue checks: blocked:", output)
+        self.assertIn("behaviour reported findings", output)
+        logged.assert_not_called()
+
+    def test_changed_exempt_unsafe_sites_subprocess_wrapper(self) -> None:
+        site = "rust/x.rs | mod m | allow unsafe_code"
+        ok = subprocess.CompletedProcess([], 0, json.dumps([site]), "")
+        with patch.object(ci.subprocess, "run", return_value=ok) as run:
+            self.assertEqual(ci.changed_exempt_unsafe_sites(PREVIOUS, HEAD), [site])
+        run.assert_called_once_with(
+            [
+                sys.executable,
+                str(ci.CHECKOUT / "tools" / "lint-policy.py"),
+                "--changed-exempt-unsafe",
+                PREVIOUS,
+                HEAD,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        failed = subprocess.CompletedProcess([], 1, "", "bad object deadbeef")
+        with (
+            patch.object(ci.subprocess, "run", return_value=failed),
+            self.assertRaisesRegex(ValueError, "git fetch origin.*bad object deadbeef"),
+        ):
+            ci.changed_exempt_unsafe_sites(PREVIOUS, HEAD)
+        bad_json = subprocess.CompletedProcess([], 0, '{"not": "a list"}', "")
+        with (
+            patch.object(ci.subprocess, "run", return_value=bad_json),
+            self.assertRaisesRegex(ValueError, "Unexpected output"),
+        ):
+            ci.changed_exempt_unsafe_sites(PREVIOUS, HEAD)
+
+    def test_accepted_scoped_simulation_review_covers_post_recheck_fix(self) -> None:
+        """A CI-found simulation fix after an accepted re-check passes once a
+        scoped `simulation-behaviour` review accepts it, while unsafe edits
+        still require records review (PR #1297 review)."""
+        files = [{"filename": "rust/openttd-kernels/src/a.rs"}]
+        rows = [
+            {
+                "sha": PREVIOUS,
+                "commit": {"message": "Fix: initial"},
+                "parents": [{"sha": BASE}],
+            },
+            {
+                "sha": MERGE,
+                "commit": {"message": "Fix: review"},
+                "parents": [{"sha": PREVIOUS}],
+            },
+            {
+                "sha": HEAD,
+                "commit": {"message": "Fix: simulation"},
+                "parents": [{"sha": MERGE}],
+            },
+        ]
+        stage_and_recheck = [
+            comment(
+                1,
+                review(
+                    PREVIOUS,
+                    "/root/review-170-behaviour",
+                    "Disposition: findings to remediate",
+                ),
+                "2026-11-12T01:00:00Z",
+            ),
+            comment(
+                2,
+                review(PREVIOUS, "/root/review-170-porting", "Disposition: accepted"),
+                "2026-11-12T01:05:00Z",
+            ),
+            comment(
+                3,
+                review(MERGE, "/root/review-170-recheck", "Disposition: accepted"),
+                "2026-11-12T02:00:00Z",
+            ),
+        ]
+        sim_findings = comment(
+            4,
+            review(
+                HEAD,
+                "/root/review-170-simulation-behaviour",
+                "Disposition: findings to remediate, simulation",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        with (
+            patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]),
+            self.assertRaisesRegex(
+                ValueError, r"1 substantive commit\(s\) after recheck"
+            ),
+        ):
+            self.enqueue(
+                files=files, rows=rows, reports=[*stage_and_recheck, sim_findings]
+            )
+        sim_accepted = comment(
+            5,
+            review(
+                HEAD,
+                "/root/review-170-simulation-behaviour",
+                f"Disposition: accepted, {HEAD[:10]}",
+            ),
+            "2026-11-12T03:30:00Z",
+        )
+        # Passes ordinary review gate when no unsafe_code changed.
+        with patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]):
+            reported, _ = self.enqueue(
+                files=files,
+                rows=rows,
+                reports=[*stage_and_recheck, sim_accepted],
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        # Still blocks if the simulation fix changed an exempt unsafe_code body.
+        with (
+            patch.object(
+                ci,
+                "changed_exempt_unsafe_sites",
+                return_value=[
+                    "rust/openttd-kernels/src/a.rs | fn f | allow unsafe_code"
+                ],
+            ) as check,
+            self.assertRaisesRegex(ValueError, "changed 1 exempt unsafe_code"),
+        ):
+            self.enqueue(
+                files=files, rows=rows, reports=[*stage_and_recheck, sim_accepted]
+            )
+        check.assert_called_once_with(MERGE, HEAD)
+
+    def test_submitted_review_uses_explicit_header_sha_over_platform_commit_id(
+        self,
+    ) -> None:
+        """A submitted GitHub review whose body names commit A does not credit
+        a later pushed commit B attached as `commit_id` (PR #1297 review)."""
+        rows = [
+            {
+                "sha": PREVIOUS,
+                "commit": {"message": "Add: A"},
+                "parents": [{"sha": BASE}],
+            },
+            {
+                "sha": HEAD,
+                "commit": {"message": "Fix: B"},
+                "parents": [{"sha": PREVIOUS}],
+            },
+        ]
+        submitted_for_a = {
+            "html_url": "https://github.com/example/fork/pull/170#pullrequestreview-9",
+            "state": "COMMENTED",
+            "commit_id": HEAD,
+            "submitted_at": "2026-11-12T03:00:00Z",
+            "body": review(
+                PREVIOUS, "/root/review-170-behaviour", "Disposition: accepted"
+            ),
+        }
+        with self.assertRaisesRegex(
+            ValueError,
+            rf"1 substantive commit\(s\) after behaviour \({PREVIOUS[:10]}\)",
+        ):
+            self.enqueue(rows=rows, reports=[], reviews=[submitted_for_a])
+        # A submitted review with no explicit header still falls back to commit_id.
+        no_header = {
+            "html_url": "https://github.com/example/fork/pull/170#pullrequestreview-10",
+            "state": "COMMENTED",
+            "commit_id": HEAD,
+            "submitted_at": "2026-11-12T03:05:00Z",
+            "body": (
+                "Agent: /root/review-170-behaviour | Model: m | Reasoning effort: high\n\n"
+                "Disposition: accepted\n"
+            ),
+        }
+        reported, _ = self.enqueue(
+            rows=rows, reports=[], reviews=[no_header], entry=self.ENTRY
+        )
+        self.assertTrue(reported.startswith("queued"))
 
 
 if __name__ == "__main__":
