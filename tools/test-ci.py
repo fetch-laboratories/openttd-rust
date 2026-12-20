@@ -6935,7 +6935,9 @@ class EnqueueTests(unittest.TestCase):
             ):
                 ci.acceptances_command(args)
             check.assert_called_once_with("example/fork", 170, PULL["body"], HEAD)
-            unsafe_check.assert_called_once_with("example/fork", 170, PULL, HEAD)
+            unsafe_check.assert_called_once_with(
+                ci.ReviewContext("example/fork", 170, PULL, HEAD)
+            )
             self.assertIn(expected, out.getvalue())
             for line in [*missing, *unsafe]:
                 self.assertIn(line, out.getvalue())

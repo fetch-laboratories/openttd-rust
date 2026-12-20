@@ -2192,10 +2192,11 @@ def checked_gate(
     pr: int,
     pull: dict,
     read: PrRuns | None = None,
-    options: GateOptions = GateOptions(),
+    options: GateOptions | None = None,
 ) -> tuple[str, PrRuns, list[PostedReport], bool]:
     """enqueue_checks, returning the head, runs, independent reports, and
     whether --no-recheck was needed to pass State D."""
+    options = options or GateOptions()
     head = pull_checks(pr, pull)
     quick = latest_quick(repository, head)
     if quick and quick["conclusion"] == "skipped":
