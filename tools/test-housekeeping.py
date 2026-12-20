@@ -1395,8 +1395,10 @@ class HousekeepingTests(unittest.TestCase):
         self.assertIn("--limit", gh_calls[0])
 
         # Truncated bulk load falls back to per-branch lookup and memoizes it.
+        # Truncated bulk list (>= limit) only trusts OPEN; non-OPEN/missing branches
+        # fall back to per-branch gh (memoized) so an older OPEN/MERGED PR is never missed.
         full_rows = [
-            {"headRefName": f"b{i}", "state": "CLOSED"}
+            {"headRefName": f"b{i}", "state": "OPEN" if i == 1 else "CLOSED"}
             for i in range(housekeeping.PR_LIST_LIMIT)
         ]
         gh_calls.clear()
@@ -1406,14 +1408,18 @@ class HousekeepingTests(unittest.TestCase):
             gh_calls.append(args)
             if "--limit" in args:
                 return json.dumps(full_rows)
+            if "--head" in args and args[args.index("--head") + 1] == "b0":
+                return "OPEN\nCLOSED\n"
             return "MERGED\n"
 
         with patch.object(housekeeping.vcs, "gh", side_effect=truncated_gh):
             lookup = housekeeping.memoized_pr_state(housekeeping.gh_pr_state)
-            self.assertEqual(lookup(self.main, "b0"), "CLOSED")
+            self.assertEqual(lookup(self.main, "b1"), "OPEN")
+            self.assertEqual(lookup(self.main, "b0"), "OPEN")
+            self.assertEqual(lookup(self.main, "b0"), "OPEN")
             self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
             self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
-        self.assertEqual(len(gh_calls), 2)
+        self.assertEqual(len(gh_calls), 3)
 
         # Injected delegate is memoized across plan_worktrees and with_builds.
         seen: list[str] = []

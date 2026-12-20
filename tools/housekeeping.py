@@ -164,7 +164,7 @@ def memoized_pr_state(delegate: PrState) -> PrState:
             if repo not in bulk:
                 bulk[repo] = load_pr_states(repo)
             states, truncated = bulk[repo]
-            if branch in states or not truncated:
+            if not truncated or states.get(branch) == "OPEN":
                 result = states.get(branch)
                 cache[key] = result
                 return result
