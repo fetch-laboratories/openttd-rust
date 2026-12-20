@@ -23,10 +23,95 @@ struct RustPool : PoolBase {
 
 	template <RustPool *Tpool>
 	using PoolItem = PoolItemBase<Titem, Tindex, Tpool>;
+	/**
+	 * Iterator to iterate all valid T of a pool
+	 * @tparam T Type of the class/struct that is going to be iterated
+	 */
 	template <class T>
-	using IterateWrapper = typename Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>::template IterateWrapper<T>;
+	struct PoolIterator {
+		typedef T value_type;
+		typedef T *pointer;
+		typedef T &reference;
+		typedef size_t difference_type;
+		typedef std::forward_iterator_tag iterator_category;
+
+		explicit PoolIterator(size_t index) : index(index)
+		{
+			this->ValidateIndex();
+		}
+
+		bool operator==(const PoolIterator &other) const { return this->index == other.index; }
+		T * operator*() const { return T::Get(this->index); }
+		PoolIterator & operator++() { this->index++; this->ValidateIndex(); return *this; }
+
+	private:
+		size_t index;
+		void ValidateIndex()
+		{
+			while (this->index < T::GetPoolSize() && !(T::IsValidID(this->index))) this->index++;
+			if (this->index >= T::GetPoolSize()) this->index = T::Pool::MAX_SIZE;
+		}
+	};
+
+	/**
+	 * Iterable ensemble of all valid T
+	 * @tparam T Type of the class/struct that is going to be iterated
+	 */
+	template <class T>
+	struct IterateWrapper {
+		size_t from;
+		IterateWrapper(size_t from = 0) : from(from) {}
+		PoolIterator<T> begin() { return PoolIterator<T>(this->from); }
+		PoolIterator<T> end() { return PoolIterator<T>(T::Pool::MAX_SIZE); }
+		bool empty() { return this->begin() == this->end(); }
+	};
+
+	/**
+	 * Iterator to iterate all valid T of a pool
+	 * @tparam T Type of the class/struct that is going to be iterated
+	 * @tparam F Filter functor taking a pool index
+	 */
 	template <class T, class F>
-	using IterateWrapperFiltered = typename Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>::template IterateWrapperFiltered<T, F>;
+	struct PoolIteratorFiltered {
+		typedef T value_type;
+		typedef T *pointer;
+		typedef T &reference;
+		typedef size_t difference_type;
+		typedef std::forward_iterator_tag iterator_category;
+
+		explicit PoolIteratorFiltered(size_t index, F filter) : index(index), filter(filter)
+		{
+			this->ValidateIndex();
+		}
+
+		bool operator==(const PoolIteratorFiltered &other) const { return this->index == other.index; }
+		T * operator*() const { return T::Get(this->index); }
+		PoolIteratorFiltered & operator++() { this->index++; this->ValidateIndex(); return *this; }
+
+	private:
+		size_t index;
+		F filter;
+		void ValidateIndex()
+		{
+			while (this->index < T::GetPoolSize() && !(T::IsValidID(this->index) && this->filter(this->index))) this->index++;
+			if (this->index >= T::GetPoolSize()) this->index = T::Pool::MAX_SIZE;
+		}
+	};
+
+	/**
+	 * Iterable ensemble of all valid T
+	 * @tparam T Type of the class/struct that is going to be iterated
+	 * @tparam F Filter functor taking a pool index
+	 */
+	template <class T, class F>
+	struct IterateWrapperFiltered {
+		size_t from;
+		F filter;
+		IterateWrapperFiltered(size_t from, F filter) : from(from), filter(filter) {}
+		PoolIteratorFiltered<T, F> begin() { return PoolIteratorFiltered<T, F>(this->from, this->filter); }
+		PoolIteratorFiltered<T, F> end() { return PoolIteratorFiltered<T, F>(T::Pool::MAX_SIZE, this->filter); }
+		bool empty() { return this->begin() == this->end(); }
+	};
 
 	size_t GetPoolSize() const { return this->descriptor->first_unused; }
 	size_t GetNumItems() const { return this->descriptor->items; }
@@ -98,5 +183,108 @@ private:
 		};
 		return openttd_rust_pool_new(&config, &ops);
 	}
+};
+
+/** Tag selecting two-phase binding, where record->shell stays null until PublishShell(). */
+struct RustPoolUnboundTag {
+	explicit RustPoolUnboundTag() = default;
+};
+inline constexpr RustPoolUnboundTag RUST_POOL_UNBOUND{};
+
+/** Non-copyable typed link between a native shell and its Rust-owned record. */
+template <class TRecord, class TShell>
+struct RustRecordLink {
+	TRecord *record = nullptr;
+
+	constexpr RustRecordLink() = default;
+	constexpr explicit RustRecordLink(TRecord *record) noexcept : record(record) {}
+	RustRecordLink(const RustRecordLink &) = delete;
+	RustRecordLink &operator=(const RustRecordLink &) = delete;
+	RustRecordLink(RustRecordLink &&) = delete;
+	RustRecordLink &operator=(RustRecordLink &&) = delete;
+
+	TRecord *get() const noexcept { return this->record; }
+	operator TRecord *() const noexcept { return this->record; }
+	TRecord *operator->() const noexcept { return this->record; }
+	TRecord &operator*() const noexcept { return *this->record; }
+	explicit operator bool() const noexcept { return this->record != nullptr; }
+
+	TShell *Shell() const noexcept
+	{
+		if (this->record == nullptr) return nullptr;
+		if constexpr (std::is_same_v<std::remove_pointer_t<decltype(this->record->shell)>, TShell>) {
+			return this->record->shell;
+		} else {
+			return reinterpret_cast<TShell *>(this->record->shell);
+		}
+	}
+
+	void PublishShell(TShell *shell) noexcept
+	{
+		if (this->record == nullptr) return;
+		if constexpr (std::is_same_v<std::remove_pointer_t<decltype(this->record->shell)>, TShell>) {
+			this->record->shell = shell;
+		} else {
+			this->record->shell = reinterpret_cast<decltype(this->record->shell)>(shell);
+		}
+	}
+};
+
+/**
+ * RAII binding and ownership handle for a pooled native shell's Rust record.
+ * Retires the pool slot binding (idempotently) before invoking Deleter on destruction.
+ */
+template <class TPool, class TShell, class TRecord, auto Deleter>
+struct RustPoolRecord {
+	RustPoolRecord(TPool &pool, size_t index, TShell *shell, TRecord *record) noexcept
+		: pool(&pool), link(record)
+	{
+		this->link.PublishShell(shell);
+		if (record != nullptr) this->pool->BindRecord(index, shell, record);
+	}
+
+	RustPoolRecord(TPool &pool, size_t index, TShell *shell, TRecord *record, RustPoolUnboundTag) noexcept
+		: pool(&pool), link(record)
+	{
+		if (record != nullptr) this->pool->BindRecord(index, shell, record);
+	}
+
+	RustPoolRecord(const RustPoolRecord &) = delete;
+	RustPoolRecord &operator=(const RustPoolRecord &) = delete;
+	RustPoolRecord(RustPoolRecord &&) = delete;
+	RustPoolRecord &operator=(RustPoolRecord &&) = delete;
+
+	~RustPoolRecord()
+	{
+		this->Retire();
+		if (this->link.get() != nullptr) Deleter(this->link.get());
+	}
+
+	void Retire() noexcept
+	{
+		if (this->retired) return;
+		this->retired = true;
+		TRecord *rec = this->link.get();
+		if (rec == nullptr || this->pool == nullptr) return;
+		TShell *shell = this->link.Shell();
+		if (shell == nullptr) {
+			this->pool->RetireUnboundRecord(rec);
+		} else {
+			this->pool->RetireRecord(shell->index.base(), shell, rec);
+		}
+	}
+
+	void PublishShell(TShell *shell) noexcept { this->link.PublishShell(shell); }
+	TShell *Shell() const noexcept { return this->link.Shell(); }
+	TRecord *get() const noexcept { return this->link.get(); }
+	operator TRecord *() const noexcept { return this->link.get(); }
+	TRecord *operator->() const noexcept { return this->link.get(); }
+	TRecord &operator*() const noexcept { return *this->link.get(); }
+	explicit operator bool() const noexcept { return static_cast<bool>(this->link); }
+
+private:
+	TPool *pool = nullptr;
+	RustRecordLink<TRecord, TShell> link;
+	bool retired = false;
 };
 #endif /* RUST_POOL_HPP */

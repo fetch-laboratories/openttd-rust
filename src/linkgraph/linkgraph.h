@@ -92,10 +92,10 @@ public:
 		return openttd_rust_live_graph_scale(val, target_age.base(), orig_age.base());
 	}
 
-	LinkGraph() : owner(openttd_rust_live_graph_new_empty()) { this->owner->shell = this; _link_graph_pool.BindRecord(this->index.base(), this, this->owner); }
-	LinkGraph(CargoType cargo) : owner(openttd_rust_live_graph_new(cargo)) { this->owner->shell = this; _link_graph_pool.BindRecord(this->index.base(), this, this->owner); }
+	LinkGraph() : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new_empty()) {}
+	LinkGraph(CargoType cargo) : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new(cargo)) {}
 	LinkGraph(const LinkGraph &) = delete;
-	~LinkGraph() { _link_graph_pool.RetireRecord(this->index.base(), this, this->owner); openttd_rust_live_graph_delete(this->owner); }
+	~LinkGraph() = default;
 	LinkGraph &operator=(const LinkGraph &) = delete;
 	void Init(uint size) { openttd_rust_live_graph_init(this->owner, size); }
 	void ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_live_graph_shift(this->owner, interval.base()); }
@@ -158,7 +158,7 @@ protected:
 	friend class SlLinkgraphEdge;
 	friend class LinkGraphJob;
 
-	OpenTTDLiveGraph *owner; ///< Sole owner, including for immutable job snapshots.
+	RustPoolRecord<LinkGraphPool, LinkGraph, OpenTTDLiveGraph, &openttd_rust_live_graph_delete> owner; ///< Sole owner, including for immutable job snapshots.
 };
 
 #endif /* LINKGRAPH_H */

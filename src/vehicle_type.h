@@ -12,6 +12,7 @@
 
 #include "core/enum_type.hpp"
 #include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "rust/vehicle_record_ffi.h"
 
 /** The type all our vehicle IDs have. */
@@ -40,6 +41,7 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(VehicleType)
 DECLARE_ENUM_AS_ADDABLE(VehicleType)
 
 struct Vehicle;
+using VehiclePool = RustPool<Vehicle, VehicleID, 512>;
 struct Train;
 struct RoadVehicle;
 struct Ship;
@@ -62,6 +64,9 @@ struct BaseVehicle {
 	/** @return Type of vehicle. */
 	inline VehicleType GetType() const { return static_cast<VehicleType>(this->record->type); }
 	inline void SetType(VehicleType type) { this->record->type = type; }
+
+protected:
+	RustPoolRecord<VehiclePool, Vehicle, OpenTTDVehicle, &openttd_rust_vehicle_record_delete> pool_record; ///< RAII pool binding and record lifetime owner.
 };
 
 /** Flags for goto depot commands. */

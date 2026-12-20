@@ -285,26 +285,18 @@ void VehicleLengthChanged(const Vehicle *u)
 }
 
 /** Bind at record-owner initialization, before subsequent base/member construction. */
-BaseVehicle::BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index) : record(openttd_rust_vehicle_record_new(nullptr, type))
+BaseVehicle::BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index)
+	: record(openttd_rust_vehicle_record_new(nullptr, type)),
+	  pool_record(_vehicle_pool, index.base(), shell, this->record, RUST_POOL_UNBOUND)
 {
-	_vehicle_pool.BindRecord(index.base(), shell, this->record);
 }
 
-BaseVehicle::~BaseVehicle()
-{
-	Vehicle *shell = VehicleFromRecord(this->record);
-	if (shell == nullptr) {
-		_vehicle_pool.RetireUnboundRecord(this->record);
-	} else {
-		_vehicle_pool.RetireRecord(shell->index.base(), shell, this->record);
-	}
-	openttd_rust_vehicle_record_delete(this->record);
-}
+BaseVehicle::~BaseVehicle() = default;
 
 /** Vehicle constructor; common shell and owner links start at their original point. */
 Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 {
-	this->record->shell      = reinterpret_cast<OpenTTDVehicleShell *>(this);
+	this->pool_record.PublishShell(this);
 	this->record->consist    = this->rust_orders.get();
 	this->record->orders     = this->rust_order_state.get();
 	this->record->visual     = &this->vcache.cached_vis_effect;
