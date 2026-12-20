@@ -5,10 +5,10 @@ description: Prepare an OpenTTD-Rust storage-owner brief or assess its checkpoin
 
 # Brief a selected storage owner
 
-Start with root's selection in the [roadmap](../../roadmap.md). Apply the [world-state design](../../design/world-state.md) (including pool-brief requirements and shell dispositions), [storage-port contract](../../porting.md#storage-ports), [boundary rules](../../porting.md#boundary) and [component notes](../../components/README.md) to this owner; do not select new work or create another design framework.
+Start from root's selection in the [roadmap](../../roadmap.md). Apply [world-state design](../../design/world-state.md), [storage ports](../../porting.md#storage-ports), [boundary rules](../../porting.md#boundary) and [component notes](../../components/README.md); do not select new work or add a new design framework.
 
-Trace the actual constructors, allocation, consumers and destruction/reset paths in the pinned original and candidate. Build a compact inventory in the brief: **record or allocation | canonical owner now and after this checkpoint | Rust/C++ readers and writers | acquisition, invalidation and destruction order**. Include GUI/drawing, save/load and fixups, scripts, NewGRF and networking where they consume this state. Name remaining C++ fields, shells and owners, and the consumer whose migration releases each. An ID does not guarantee a live object after reuse. Name pointer/descriptor validity across growth, mutation, reentry, load/reset and destruction.
+Trace constructors, allocation, consumers (including GUI/drawing, save/load/fixups, scripts, NewGRF, networking) and destruction/reset paths in original and candidate. Build a compact table: **record/allocation | owner now → after | Rust/C++ readers/writers | acquisition, invalidation & destruction order**. Name remaining C++ fields/shells/owners and the migration releasing each. Note that IDs do not guarantee liveness after reuse; state pointer/descriptor validity across growth, mutation, reentry, load/reset and destruction.
 
-Reuse the existing [ABI macros](../../../rust/openttd-kernels/src/abi.rs) and [generator](../../../tools/generate-abi.py).
+Reuse [ABI macros](../../../rust/openttd-kernels/src/abi.rs) and [generator](../../../tools/generate-abi.py).
 
-Return an executable brief or checkpoint assessment: scope and concrete C++ retirements, the inventory, ownership delivered versus remaining, focused production-path evidence for affected lifetimes and consumers, and the next checkpoint with its remaining C++ owner. Add no independent build or review gate.
+Return an executable brief or assessment: scope and C++ retirements, inventory table, ownership delivered vs. remaining, focused production-path evidence, and next checkpoint with remaining C++ owner. Add no extra build or review gate.

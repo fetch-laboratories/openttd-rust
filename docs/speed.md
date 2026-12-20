@@ -2,40 +2,38 @@
 
 ## Policy
 
-- Speed against the ceilings is measured on the merged branch at each stocktake. A pass on a per-tick or per-tile path also compares instruction counts at its base and head, beside its review, and explains a rise before merge, with no bound a PR must stay under ([implementer brief](implementer-brief.md#speed-check)). PRs do not edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
-- Ceiling and band decisions use the mean of a scenario's last three speed-pass ratios on this host's current [hardware](rust-migration.md#hardware), carried forward by the projection. Until a scenario has three passes on it, use the mean of those it has.
+- Ceilings are measured on the merged tip at each stocktake. Per-tick/per-tile passes compare base/head instruction counts beside review and explain rises before merge, with no hard PR bound ([implementer brief](implementer-brief.md#speed-check)). PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
+- Decisions use the mean of a scenario's last three speed-pass ratios on current [hardware](rust-migration.md#hardware), carried forward by projection (fewer until three exist).
 
-| Scenario | Target ceiling | Band starts |
+| Scenario | Ceiling | Band starts |
 | --- | --- | --- |
 | Play saves | 1.6x | 1.52x |
 | Generation | 1.3x | 1.235x |
 
 | Event | Action |
 | --- | --- |
-| Each stocktake | Root profiles the merged tip in the background and records six play/generation projections (drawing is anchored for projection only) in the roadmap's "Where the fork stands". |
-| Projection rises over 3% since previous tip | Attribute the rise per function to the intervening PRs; fix forward in the next maintenance PR. A ready ownership PR proceeds meanwhile. |
-| Record first reaches its band | Run a speed pass. |
-| Scenario remains in band | Run another pass only when its projection rises at least 3% over its anchor or a repair batch crediting at least 1.5% of its loop count integrates; otherwise the projection is the record. |
-| A pass has a measured ratio in band | Profile that scenario, attribute net costs, make maintenance PRs for the largest two or three, and re-measure. Otherwise the pass ends. |
+| Stocktake | Profile tip in background; record six play/generation projections (drawing anchored for projection only) in roadmap "Where the fork stands". |
+| Projection rises >3% | Attribute per function; fix forward in next maintenance PR. Ready ownership PRs proceed. |
+| Record enters band | Run a speed pass. |
+| Remains in band | Re-run only if projection rises >=3% over anchor or repair batch credits >=1.5% loop count. |
+| Pass ratio in band | Profile, attribute net costs, fix largest 2–3 in maintenance PRs, re-measure. |
 
-The three-pass record and the 3% and 1.5% thresholds are provisional.
+The three-pass record and 3%/1.5% thresholds are provisional.
 
 ## Instruction projections
 
-`R0 * (1 + 2 * max(0, I / I0 - 1))`, where `R0` and `I0` are the anchor's wall ratio and instruction count and `I` is the tip's count. Compare tips under the same anchor; after re-anchoring, recompute the previous tip from its retained count. Factor 2 is provisional.
+`R0 * (1 + 2 * max(0, I / I0 - 1))` (`R0`/`I0`: anchor ratio/count; `I`: tip count; factor 2 provisional). Recompute prior tips from retained counts after re-anchoring.
 
 ```sh
 python3 tools/migration.py simulate --instructions --jobs 2
 ```
 
-That is the stocktake's profile of the speed set. A pass counts its plan's scenarios at its base and head with `simulate SCENARIO... --pass-count`, which needs no anchor ([implementer brief](implementer-brief.md#speed-check)).
+Single-pass base/head counts without an anchor: `simulate SCENARIO... --pass-count` ([implementer brief](implementer-brief.md#speed-check)). Build only: `migration.py build --instructions`. Identity check only: `python3 tools/simulate.py speed prepare DIR`.
 
-- The driver gives the games half of `--jobs`, and a worker runs a scenario's reference and candidate games in turn: `--jobs 2` profiles the seven scenarios one at a time, which the simulation report records as `jobs: 1`, and `--jobs 4` two at a time.
-- Before expensive profiling, `python3 tools/migration.py build --instructions` builds the instruction games without profiling, and `python3 tools/simulate.py speed prepare DIR` checks their identity without games.
-- Instruction counts compare across the [hardware change](rust-migration.md#hardware) of 2026-11-23; wall ratios `R0` do not compare across it (the current anchors in `tools/simulation/instructions.py` were measured on the post-2026-11-23 hardware).
-- Anchors carry this host's and toolchain's identity — machine, linked libraries, CMake cache, Cargo configuration and the root manifest's `[profile]` tables — so workspace members, dependencies and lints in `Cargo.toml` do not trip it. `simulate --instructions` rejects a profile under another identity; `speed prepare` accepts a profile whose only failure is that mismatch, and the next speed pass replaces the anchors.
-- The reference's count is measured until two counts of one identity agree within 0.25% of the smaller, and only then served from the cache: a scenario's record says `reference_measurements`, its line says `unconfirmed` while one count stands, and two counts that disagree leave that scenario without speed evidence until a later profile agrees with one of them.
-- A changed identity is named: a profile's `instruction_speed.identity_change` lists, for each role whose digest changed, the executable, inputs, libraries (with the package and version that own them) and settings that differ from the last profile, and `speed prepare` prints the same difference from the anchor's profile, by role.
+- Instruction counts compare across the 2026-11-23 [hardware](rust-migration.md#hardware) change; `R0` does not.
+- Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (members/deps/lints excluded). `simulate --instructions` rejects mismatch; `speed prepare` allows it for re-anchoring.
+- Reference counts cache only after two runs of one identity agree within 0.25% (`reference_measurements`); disagreement leaves no speed evidence until a later run agrees.
+- Identity diffs print by role in `instruction_speed.identity_change` and `speed prepare`.
 
 ## Wall timing
 
@@ -43,13 +41,13 @@ That is the stocktake's profile of the speed set. A pass counts its plan's scena
 python3 tools/migration.py simulate play-opus-55-167-002-manual --benchmark 3 --jobs 2
 ```
 
-Benchmark totals include startup, loading, serial link-graph work and save I/O; they are not frame latency, and a median taken outside a speed pass is not a speed result. To profile wall time, replay the kept final pair with `perf record` using `plain_commands` and `tools/simulation/game_launcher.py`, separately from timing.
+Totals include startup, loading, serial link-graph, and save I/O (not frame latency); outside a speed pass, medians are not speed results. Profile wall time separately via `perf record` on `plain_commands` and `tools/simulation/game_launcher.py`.
 
 ## Speed passes
 
-- From a clean checkout of the head to anchor, build and profile with `simulate --instructions`, then run `python3 tools/simulate.py speed prepare DIR --profile REPORT` and `python3 tools/simulate.py speed collect DIR` on a quiet host. A rejected collection needs a freshly prepared directory. Paste the printed `SPEED_HEAD` and `SPEED_PASS` into `tools/simulation/instructions.py`. `collect` prints each new ratio after the scenario's two previous ones; the first pass on new [hardware](rust-migration.md#hardware) deletes the previous ones from each row, which restarts the three-pass record.
-- `collect` holds builds and games only while its timed games run ([shared lock](deep-checks.md#running)); ready owners proceed meanwhile.
-- An unrelated process crossing an uncalibrated CPU threshold alone does not reject a collection; exclude genuinely contaminated samples from anchors and record why.
-- Attribute boundary cost as overhead beyond the original's inline work, ranking net costs rather than callback counts. Candidates under 0.5% of loop count remain notes on #275; batch candidates until they credit 1% together (provisional).
-- When net glue is spread widely, rank the ownership or storage port removing hot crossings above another repair batch.
-- Compare inclusive costs under `StateGameLoop()`, `_GenerateWorld()` or their Rust replacement against the same scenario's retained `.local/speed-reference-profiles/` profile. Keep candidate `callgrind.out` under `.local/simulation/` until the next profile. Keep no C++ frame solely for attribution.
+- From a clean head checkout: run `simulate --instructions`, `python3 tools/simulate.py speed prepare DIR --profile REPORT`, then `python3 tools/simulate.py speed collect DIR` on a quiet host (rejected collections need a fresh dir). Paste `SPEED_HEAD`/`SPEED_PASS` into `tools/simulation/instructions.py`; first pass on new hardware clears prior ratios.
+- `collect` holds the [shared lock](deep-checks.md#running) only while timed games run.
+- Do not reject solely for an uncalibrated CPU spike; exclude genuinely contaminated samples and note why.
+- Attribute boundary cost beyond inline original work (net cost over callback count). Batch candidates <0.5% on #275 until >=1% combined (provisional).
+- Rank ownership/storage ports removing hot crossings above scattered repairs.
+- Compare inclusive costs under `StateGameLoop()`, `_GenerateWorld()`, or Rust replacements against `.local/speed-reference-profiles/`. Keep `callgrind.out` under `.local/simulation/` until next profile; keep no C++ frame solely for attribution.

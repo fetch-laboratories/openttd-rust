@@ -6,49 +6,46 @@ disable-model-invocation: true
 
 # Navigate the OpenTTD-Rust migration
 
-Judge the whole course against this fixed destination, which stays as written:
+Judge the course against this fixed destination:
 
 OpenTTD as a Rust program: every original C++ line retired, the game behaving as the original does, and root's agents getting there on their own.
 
-Everything else, including AGENTS.md's goal, is subject to review. Work at the scale of areas, phases, thousands of lines and rates over weeks; leave transcripts, PRs, CI and individual ports to `/steer`. Judge the whole picture yourself; a subagent may count lines. Correct without waiting for the user, except an ADR marked `may change: user` ([ADRs](../../adr/README.md#changing-a-decision)).
+Everything else (`AGENTS.md`'s goal included) is reviewable. Work at area/phase/kLoC/week scale; leave transcripts, PRs, CI and single ports to `/steer`. Judge yourself (a subagent may count). Act without waiting on the user except `may change: user` ADRs ([ADRs](../../adr/README.md#changing-a-decision)).
 
-Attribution on every issue, comment and commit body you write: `Agent: /root/navigation` per [AGENTS.md](../../../AGENTS.md#every-agent).
+Attribution: `Agent: /root/navigation` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
 ## 1. Fix the position
 
-- Count original C++ code lines retired and still compiled, excluding comments, blank and preprocessor lines, for the whole fork and each area: simulation logic, simulation storage (object classes, pools, map accessors), save/load, script API, network, NewGRF, support, GUI and drawing, platform and vendored. Use `python3 tools/port-metrics.py --whole-fork` where it reports these; count the rest.
-- State the metric's source and build-target scope. Count candidate tooling and generated C++ it omits, keeping reference-only oracle support separate. Recount past endpoints with the same metric version (`--head`) and report inventory corrections apart from retirement.
-- Measure retired lines per running hour ([cadences](../../root-workflow.md#cadences)) across the fork's history and each of the last several steering periods (`git log --format='%h %ad %s' | grep -i 'Doc: .*Steer'`). The host got faster [hardware](../../rust-migration.md#hardware) on 2026-11-23; say so when a compared period spans that date.
-- The last navigation is in [docs/history/navigation.md](../../history/navigation.md) (and `git log --format='%h %ad %s' | grep 'Doc: Navigate'`).
+- Count original C++ retired vs. compiled (no comments/blank/preprocessor) fork-wide and by area: simulation logic, simulation storage (classes, pools, map accessors), save/load, script API, network, NewGRF, support, GUI/drawing, platform, vendored. Use `python3 tools/port-metrics.py --whole-fork`; count the rest.
+- State source/target scope; count omitted tooling/generated C++ separately from reference-only oracle support. Recount past endpoints with the same metric (`--head`), separating inventory fixes from retirement.
+- Measure retired lines/running hour ([cadences](../../root-workflow.md#cadences)) over history and recent steering periods (`git log --format='%h %ad %s' | grep -i 'Doc: .*Steer'`). Flag periods spanning the `2026-11-23` [hardware](../../rust-migration.md#hardware) upgrade.
+- Prior navigation: [docs/history/navigation.md](../../history/navigation.md) (`git log --format='%h %ad %s' | grep 'Doc: Navigate'`).
 
-Done when one table holds done and remaining lines by area and the rate, each with its change since the last navigation.
+Done when one table shows done/remaining per area and rate, with deltas.
 
 ## 2. Read the course
 
-Read, as a newcomer who knows only the destination and position, `AGENTS.md`, every doc its routing table names, `docs/adr/`, `docs/design/`, `.github/PULL_REQUEST_TEMPLATE.md` and every skill under `docs/skills/`.
+Read as a newcomer knowing only destination and position: `AGENTS.md`, routed docs, `docs/adr/`, `docs/design/`, `.github/PULL_REQUEST_TEMPLATE.md` and `docs/skills/*`.
 
 ## 3. Judge the course
 
-Ask whether each part, followed literally, reaches the destination:
+- **Goal**: `AGENTS.md` and restatements in roadmap, skills and briefs.
+- **Plan**: C++ left after planned items/phases; trigger before work runs dry.
+- **Rules**: exclusions/rules retaining C++, misdirecting selection or replacing judgment.
+- **Metrics**: whether every tracked figure measures distance.
+- **Rate**: shifts/causes from merged PRs (not candidates); judge cleanup on its own pace.
+- **Autonomy**: waits, parked work and decisions the destination answers.
+- **Steering and fathoms**: whether steering and closed [fathom](../fathom/SKILL.md) numbers held; recurring problems; open #1067 cases by cost.
 
-- **Goal**: AGENTS.md's goal and every restatement in the roadmap, skills and planning briefs.
-- **Plan**: C++ left after every planned item and phase, and what plans the next phase before work runs dry.
-- **Rules**: rules, decisions or exclusions that retain C++ indefinitely, misdirect selection or waste time; hard limits and mandatory procedures where judgment would work better.
-- **Metrics**: whether every figure root and steer use measures distance.
-- **Rate**: its changes and the parts of the course responsible, measured from each period's merges and PRs, not listed as candidates. In a stage that retires no C++ by design, such as the cleanup, judge that stage's own pace: its intended cost is not a finding.
-- **Autonomy**: waits, parked work and decisions the destination already answers.
-- **Steering and fathoms**: for each steering review and each closed [fathom](../fathom/SKILL.md) case of the period, whether the number it aimed at moved and stayed; which problems came back after a correction; and the cases still open on the tracker, #1067, by cost.
-
-Done when every part has a verdict, and each failure names its text by file and line.
+Done when every part has a verdict and failures cite `file:line`.
 
 ## 4. Reset the course
 
-- Correct each failure at its source: the goal line in `AGENTS.md`, [goal and phases](../../planning.md#goal-and-phases), the roadmap's "Phases", owning guidance and skills. Rewrite or remove a failing rule rather than adding a counter-rule. Record a correction that is a real decision as an ADR ([ADRs](../../adr/README.md)).
-- Hand down a failure whose cause your counts do not establish: a question for the next steering, or a fathom case ([spawning](../../team.md#spawning)), with the rule's history and the test that would settle it.
-- Put a tool change, such as a metric, in an issue at the top of the work order.
-- Prepend the full position delta, rate history, 7-part verdict and any steering handoff to [docs/history/navigation.md](../../history/navigation.md); keep the roadmap's "Phases" lean with only the current area-census table, phase execution-order table and root's first actions.
-- Commit all edits as one docs-only commit on `rust-migration`: `Doc: Navigate toward <correction> [skip ci]`, or `Doc: Navigate, course holds [skip ci]` if only the position changed. Push once settled.
+- Fix at source (`AGENTS.md`, [goal and phases](../../planning.md#goal-and-phases), roadmap "Phases", owning docs, skills); rewrite/remove rather than adding counter-rules. Real decisions go in ADRs ([ADRs](../../adr/README.md)).
+- Send inconclusive failures to steering or [fathom](../../team.md#spawning) (history + settling test). Tool/metric changes: issue atop the work order.
+- Prepend delta, rate history, 7-part verdict and steering handoff to [docs/history/navigation.md](../../history/navigation.md). Keep roadmap "Phases" lean: census table, phase-order table, root's first actions.
+- One docs-only commit (`Doc: Navigate toward <correction> [skip ci]` or `Doc: Navigate, course holds [skip ci]`); push.
 
 ## 5. Report
 
-Give the user the position table, verdict, each change, issue links and the commit hash in a few lines.
+Position table, verdict, changes, issue links and commit hash concisely.

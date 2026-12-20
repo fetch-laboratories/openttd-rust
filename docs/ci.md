@@ -1,26 +1,16 @@
 # CI
 
-Requesting and reading CI runs, and what costs money. Local builds and checks are in [migration tools](rust-migration.md); the cadence and bootstrap procedure are in [CI administration](root-workflow.md#ci-administration).
-
-## Workflows
-
-| File | Role |
-| --- | --- |
-| `ci-quick.yml` | Quick: three parallel jobs, `Rust checks` (the Cargo checks, Clippy ratchet, additive feature check, third-party notices and Cargo-gated dependency audit), `Python checks` (Ruff, ty and the `tools/test-*.py` regression checks) and `Cleanup gates` (the other [cleanup gates](rust-migration.md#quick-cleanup-checks), workspace hygiene and the commit checker), then `Quick validation`, which needs the three and fails unless each succeeded. Until it reports, `ci.py` reads the head's unfinished Quick run as running. |
-| `ci-request.yml` | Requested runs and the merge queue; publishes `Full validation` and `Validated tree`. |
-| `rust-migration.yml` | Native build, component comparisons and simulation shards. |
-| `ci-build.yml` | Platform builds, `Rust tests (32-bit)`, annotation checks and the platform comparison. |
-| `ci-policy.yml`, `ci-invalidate.yml` | Whether a push needs heavy jobs; setting or carrying `Full validation` on PR pushes. `ci-invalidate.yml` starts when a PR push requests a Quick run (`workflow_run`), or by dispatch; GitHub blocks `pull_request_target` on public repositories (#1117). |
+Requesting, reading, and funding CI. Local checks: [rust-migration.md](rust-migration.md); cadence/bootstrap: [root-workflow.md](root-workflow.md#ci-administration).
 
 ## Jobs and profiles
 
-Full is the merge gate. The job conditions in `ci-build.yml` and `ci-request.yml` are the source for this table.
+Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 
-| Job | `rust` | `native` | `platform` | `full` and merge queue | Cadence dispatch |
+| Job | `rust` | `native` | `platform` | `full`/queue | Cadence |
 | --- | --- | --- | --- | --- | --- |
-| Quick | yes | yes | yes | yes | no |
-| Cargo checks job | yes | no | no | no | no |
-| Native comparisons and simulation | no | yes | no | yes | no |
+| Quick (`ci-quick.yml`) | yes | yes | yes | yes | no |
+| Cargo checks | yes | no | no | no | no |
+| Native comparisons & sim | no | yes | no | yes | no |
 | Linux GCC SDL2 | no | yes | yes | yes | no |
 | Linux Clang | no | yes | yes | yes | yes |
 | Linux GCC Dedicated | no | no | yes | yes | yes |
@@ -30,92 +20,68 @@ Full is the merge gate. The job conditions in `ci-build.yml` and `ci-request.yml
 | Platform comparison | no | no | no | no | yes |
 | Annotation checks | no | yes | yes | yes | yes |
 
-- No job builds or tests 32-bit Windows ([ADR 0044](adr/0044-supported-targets-no-releases.md)). `Rust tests (32-bit)` runs the workspace tests for `i686-unknown-linux-gnu`; it builds no game. macOS is deferred until after the rewrite ([ADR 0044](adr/0044-supported-targets-no-releases.md)); its CI workflows have been retired.
-- The cadence dispatch is `gh workflow run ci-build.yml --ref rust-migration`.
-- The annotation checks run `tools/annotation_check.py` from the workflow's own commit. It counts every annotation in the run except `.github` warnings and notices, skips the annotation checks' own jobs, and tries a failed GitHub read again; `--run RUN` reads any run from a checkout.
-- `Full validation` is published only after every selected job succeeds.
-- Keep a warm-cache Full within about 15 minutes, because every merge waits on it: add parallel jobs or shards, not steps on one job's critical path.
-- A draft PR runs no Quick until it is marked ready or a profile is requested.
-- A PR whose merge commit changes only Quick's checker scripts, the Clippy and Ruff debt files, `migration/lints/clippy.toml` and [docs-only](workflow.md#change-types) files runs Quick alone in Full.
+- Quick runs `Rust checks`, `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 3 sim shards.
+- Cadence (`gh workflow run ci-build.yml --ref rust-migration`) also runs `tools/simulate.py platform` (Windows x64 Release vs Linux).
+- No 32-bit Windows; `Rust tests (32-bit)` runs `i686-unknown-linux-gnu` only; macOS is deferred ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
+- Keep warm-cache Full within ~15 min (parallelize, don't serialize).
+- Drafts skip Quick until ready/requested. Quick-checker, debt, `clippy.toml`, and [docs-only](workflow.md#change-types) PRs run Quick alone in Full. `Full validation` publishes only when every selected job succeeds.
 
 ## Requesting CI
 
-| Command | Purpose |
-| --- | --- |
-| `python3 tools/ci.py request PR --profile native --wait` | Request a run for the PR's current head and wait for it, started as one background job; also `rust`, `platform` or `full` (`--bootstrap` for a workflow PR's bootstrap Full under [CI administration](root-workflow.md#ci-administration)). `--head SHA` refuses another head, after waiting up to 300 seconds for a push to show. Without `--head`, in the PR's own checkout (`origin` is the PR's head repository and the branch, or its upstream, is the PR's head branch) the head is that checkout's `HEAD`, taken the same way, and a checkout whose `origin/BRANCH` is not at `HEAD` is refused at once; elsewhere it is the head GitHub shows. The request waits up to 300 seconds for GitHub's mergeability. Once a `native` run has passed on the PR's commits, another is refused unless `--diagnose RUN` names the failed Full it diagnoses ([checks](workflow.md#checks)); the request is logged. |
-| `python3 tools/ci.py wait PR` | Resume waiting on the newest request at the PR's head (or a request file); with requests for several profiles it follows the newest and prints `--profile` for the others. Exit 2 means still running at the timeout (default 5,400 seconds), not failed; it prints the command to resume. |
-| `python3 tools/ci.py wait --run RUN [--complete]` | Wait on any run with no request record, such as a cadence run or a rerun. An `/attempts/N` URL pins that attempt; otherwise the latest attempt at the start is pinned. A bare number after `wait` is still a PR. |
-| `--complete` (with `wait` or `request --wait`) | Report failed jobs as they appear and exit only when the run completes, 1 with every failed job and the `gh run rerun --failed` command. Without it a wait exits on the first failed job. |
-| `python3 tools/ci.py ready PR [--wait]` | Mark a draft PR ready once a preflight stamp covers its head (dispatching a missing `Full validation` status first, as `enqueue` does; if none comes, it says why and marks the PR anyway). With `--wait`, also wait for `Quick validation` at head: exit 0 passed, 1 failed with the log summary, 2 at timeout (`wait PR --quick` resumes, or waits on an already ready PR; a skipped Quick alone is no verdict). With no Quick run or only a skipped one, a conflicting PR exits 1 at once naming the base update. |
-| `python3 tools/ci.py comment PR --agent PATH --body-file FILE` | Create or replace the task's one status comment ([records](workflow.md#records)); `--issue N` for an issue, `--show` to read, `--take-over COMMENT_ID` when resuming another agent's task. |
-| `python3 tools/ci.py log RUN` | Read a failed run: each failed job's failing step, error lines and tail, while other jobs still run. Takes a run or job URL, a request file or `--pr N`; `--grep RE`, `--job NAME`, `--full`. Logs are cached under `.local/ci-logs/`; `wait` and `queue-wait` print the same summary on failure. |
-| `python3 tools/ci.py state PR` | Read a PR's state in one call: head, mergeability, Quick and the newest requested run per profile at head, the run `enqueue` reads when it is on an earlier commit (with how many commits the head is past it), queue position, review reports (agent, disposition, reviewed SHA) and what `enqueue`'s current checks say; `--json` for scripts. `status PR` is the same; `status REQUEST.json` prints a request's state once. |
-| `python3 tools/ci.py report PR --agent PATH --body-file FILE` | Post a review report from a file, or replace the one this agent posted, after reading it again; `--issue N` for a plan review, `--show` prints it. It refuses, before writing, a body without its opening header, with other than one attribution line for `--agent` outside fenced blocks and quotations, or without a closing disposition. |
-| `python3 tools/ci.py reviewer PR KIND` | Print the `delegate_task` call for a PR's next reviewer ([review](workflow.md#review), [starting reviewers](implementer-brief.md#starting-reviewers)) and enforce the review limits under a lock. Flags: `--root approve --root-answer TEXT` for root-approved scoped reviews, `--again [NAME]` after a failed dispatch, `--release NAME` to free a start that ended with no report, and `--check` to print counts without starting. |
-| `python3 tools/ci.py acceptances PR [--head SHA]` | Print every cleanup record (growth, lint or suppression, including changed `unsafe_code` items) at the PR's head that still lacks a reviewer's acceptance, using the same check as `enqueue`; `--head` refuses when GitHub's head differs, and exits 0 whether empty or not. |
-| `python3 tools/ci.py enqueue PR [--retry REASON]` | Queue a PR ([integration](workflow.md#integration)). Needs `Quick validation` green at head, a green requested or bootstrap run on the PR's commits (at head for workflow PRs, plus a green bootstrap Full), all cleanup records accepted, and no merge conflict. Dispatches a missing `Full validation` status (`ci-invalidate.yml`) and waits up to 300 seconds. Use `--retry REASON` for allowed requeues after a runner/network removal or commit-free fix. |
-| `python3 tools/ci.py queue-wait PR` | Wait, as a background job, until a queued PR merges or leaves the queue. A PR armed for auto-merge, out of the queue and conflicting with `rust-migration` exits 1 on the first read with auto-merge disarmed, naming the base update and `enqueue` as the next actions; if the disarm fails, it prints the `gh pr merge PR --disable-auto` command to run, and if the PR has entered the queue meanwhile it waits on. |
-| `python3 tools/ci.py failures --since DATE` | Count failed runs. |
-| `python3 tools/ci.py cadence` | Read each platform cadence back to the newest that passed, at its latest attempt: `running`, `passed` or `red`, with the failed jobs. It then names the newest completed push run of `Quick validation` on `rust-migration` when that did not pass; exit 1 when a cadence is `red` or that Quick failed. `--json` prints the cadences alone and exits 0. |
+Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#checks).
 
-- Reads through `ci.py` (REST GETs, variable lists, the queue-state query) are tried three times on HTTP 502, 503 or 504, and on the `Bad credentials (HTTP 401)` GitHub sometimes gives a healthy login. A dispatch, rerun, variable change or comment is not repeated; `enqueue` reads the queue after a failed merge call and tries once more only when the PR is not queued.
+- `request` — dispatch `rust`, `native`, `platform`, `full`, or `--bootstrap` (`--wait` in background).
+- `wait` — wait on PR's newest request, file, or `--run RUN` (`--complete` for all jobs); exit 2 = still running at timeout.
+- `ready` — mark draft ready once preflight stamps head (`--wait` waits on Quick; exit 2 = timeout).
+- `comment` — create, replace, or show the task's status comment (PR or `--issue`).
+- `log` — read failed run steps/tails (cached in `.local/ci-logs/`).
+- `state` — show PR head, mergeability, runs, queue, reviews, and `enqueue` readiness (`status` alias).
+- `report` — post/replace/show a validated review report (header, attribution, disposition).
+- `reviewer` — print `delegate_task` for next reviewer; enforces limits under a lock.
+- `acceptances` — list cleanup records lacking reviewer acceptance at head.
+- `enqueue` — queue PR once Quick, runs, acceptances, and mergeability pass (dispatches missing `Full validation`).
+- `queue-wait` — wait for queued PR merge/exit; disarms auto-merge if conflicted out of queue.
+- `failures` — count failed runs since `--since DATE`.
+- `cadence` — summarize platform cadences and latest `rust-migration` Quick push.
 
-- Which profile to request, and when, is in [checks](workflow.md#checks).
-- `request --profile full` is an optional pre-check; the queue's Full is the merge gate. A failing pre-check holds the PR out of the queue until a newer requested run on its commits passes.
+`ci.py` retries reads 3x on HTTP 502/503/504 or transient 401; writes never auto-retry. `request --profile full` is optional, but a failing one blocks `enqueue`.
 
 ## Merge queue
 
-Every merge goes through GitHub's merge queue.
+`rust-migration merge queue`: `MERGE`, 90-min timeout, max 5 entries, `ALLGREEN`. Required checks: `Commit checker`, `Script missing mode enforcement`, `Unused strings`, `Quick validation`, `Full validation`.
 
-| Setting | Value |
-| --- | --- |
-| Required checks on `rust-migration` | `Commit checker`, `Script missing mode enforcement`, `Unused strings`, `Quick validation`, `Full validation` |
-| Queue ruleset | `rust-migration merge queue`: merge method `MERGE`, check timeout 90 minutes, at most 5 entries, grouping `ALLGREEN` |
-
-- A pushed PR head's `Full validation` is set successful with the description `Full runs in the merge queue`, a placeholder so the PR can enter the queue; it is not a run.
-- A PR that adds, changes, renames or deletes a file under `.github/workflows/` stays pending: it needs a reviewed bootstrap Full first ([CI administration](root-workflow.md#ci-administration)).
-- The queue runs Full on the group commit (base, the PRs ahead and this PR) and merges it.
-- A head that already has a `Full validation` status keeps it; only a request's `PR head changed` failure and the invalidator's own pending placeholder (`Request full CI for this PR head before merge`) are replaced. A head that started no Quick run gets no status by itself: one pushed before #1117 merged, one pushed while the PR had a merge conflict, one whose commit says `[skip ci]`, or one pushed while `CI_ON_DEMAND` was unset. Rerunning Quick does not help. `ready` and `enqueue` dispatch the status themselves and wait for it; elsewhere, and inside a bootstrap window once it ends, dispatch it by hand: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
+- PR heads get placeholder `Full validation` (`Full runs in the merge queue`) unless touching `.github/workflows/` (stays pending for bootstrap Full; [CI admin](root-workflow.md#ci-administration)).
+- `ci-invalidate.yml` runs on `workflow_run` or dispatch (`pull_request_target` blocked on public repos, #1117). Manual dispatch: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 
 ### Carried validation
 
-When a new commit's tree, outside docs-only files, matches one that already passed Full, the result is copied instead of run again: on a PR push within seconds, provided the new head contains the current base, and in a rebuilt merge group from the earlier group run of the same PR head. On a PR push the earlier head is the branch's newest other head that ran Quick. In merge-queue mode a PR that changes workflow definitions does not carry: it stays pending for its bootstrap Full. A carry waits up to 45 minutes for that earlier run, so the queue's check timeout must exceed 45 minutes plus a Full.
+If a commit's non-docs tree matches one that passed Full (and contains base; workflow PRs never carry in queue mode), the result carries. Carries wait up to 45 min, so queue timeout must exceed 45 min plus Full.
 
 ## Protected pushes
 
-- A [docs-only](workflow.md#change-types) push starts no build; Quick still runs.
-- A push whose tree outside docs-only files already passed Full only refreshes compiler caches; any other push runs the heavy jobs.
-- With `CI_QUEUE_SAVES_CACHES`, the queue's run saves the native build's and Windows x64's compiler caches under the group commit it tests, which is the commit the queue then pushes. With the variable set, that push refreshes neither once it finds the entry itself: the native build's own restore must hit this commit's key for its compilers, and a lookup job must find the key `ci-windows.yml` saves for its runner image before the Windows job starts. When an entry is not there, a failed or evicted save included, the push refreshes it as before. The free-runner builds refresh their caches on every such push.
+- [Docs-only](workflow.md#change-types) pushes skip builds; Quick runs.
+- Pushes whose non-docs tree passed Full only refresh caches. With `CI_QUEUE_SAVES_CACHES`, the queue saves native/Windows caches under the group commit so pushes skip rebuilds when present; free runners always refresh.
 
 ## Runners and variables
 
-Paid Blacksmith runner ownership and spend approval are in [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md). The repository is public, so GitHub-hosted minutes are free and Blacksmith buys speed only.
+Paid Blacksmith ownership/spend: [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md). Live values: `gh variable list`.
 
-| Variable | Selects | Current value | When unset |
-| --- | --- | --- | --- |
-| `CI_LINUX_HEAVY` | Native build and platform-reference runner | `blacksmith-8vcpu-ubuntu-2404` | `ubuntu-24.04` |
-| `CI_LINUX_SIMULATION` | Simulation shard runner | `blacksmith-4vcpu-ubuntu-2404` | `ubuntu-24.04` |
-| `CI_LINUX_COMPARISONS` | Component comparison runner | unset | `ubuntu-24.04` |
-| `CI_LINUX_PLATFORM` | Linux Clang runner | unset | `ubuntu-24.04` |
-| `CI_WINDOWS_HEAVY` | Windows runner | `blacksmith-4vcpu-windows-2025` | `windows-2022` |
-| `CI_MERGE_QUEUE` | [Merge-queue](#merge-queue) behaviour; set it together with the ruleset | `true` | queue behaviour off |
-| `CI_QUEUE_SAVES_CACHES` | Whether the queue's run saves the paid jobs' compiler caches, so the push of its commit rebuilds nothing ([protected pushes](#protected-pushes)) | `true`; it needs Blacksmith's cache shared across branches ([caches](#caches)) | every such push rebuilds on the paid runners to save them |
-| `CI_ON_DEMAND` | Requested CI: PR pushes and `ci:full` label requests skip automatic heavy jobs | `true` | every PR push runs the heavy jobs |
+| Variable | Selects | Unset fallback |
+| --- | --- | --- |
+| `CI_LINUX_HEAVY` | Native build / platform ref | `ubuntu-24.04` |
+| `CI_LINUX_SIMULATION` | Simulation shards | `ubuntu-24.04` |
+| `CI_LINUX_COMPARISONS` | Component comparisons | `ubuntu-24.04` |
+| `CI_LINUX_PLATFORM` | Linux Clang | `ubuntu-24.04` |
+| `CI_WINDOWS_HEAVY` | Windows | `windows-2022` |
+| `CI_MERGE_QUEUE` | [Merge queue](#merge-queue) (with ruleset) | off |
+| `CI_QUEUE_SAVES_CACHES` | Queue saves paid caches (needs unscoped cache) | rebuild on push |
+| `CI_ON_DEMAND` | Skip heavy jobs on PR push / `ci:full` | heavy jobs on push |
 
-- Values read from `gh variable list`; check it before relying on a value.
-- Read spend with `blacksmith usage` and profile runner sizes with `blacksmith jobs list|steps|stats`, `jobs aggregate` and `jobs diagnose rightsize`. On this host the CLI is logged in as the user: use it as it is, for reads only, and ask the user for nothing. Never copy `~/.blacksmith/credentials` to another machine; an agent that runs elsewhere needs an org token, which only an org admin can mint (`blacksmith org-token create`).
+Spend/profiles: `blacksmith usage`, `blacksmith jobs ...`. Host CLI is read-only; ask the user for nothing, never copy `~/.blacksmith/credentials`.
 
 ## Caches
 
-- `ci-cache.yml` bounds total cache use to 8 GiB under GitHub's 10 GiB limit. That is the free runners' cache. A Blacksmith runner's cache actions read and write Blacksmith's own cache instead: 25 GB a repository, least recently used entries evicted after seven days, at no charge. `blacksmith cache list` shows its entries and their scope.
-- Blacksmith scopes each cache entry to the branch that saved it, as GitHub does, so a queue run's entry is invisible to the push that follows it. `CI_QUEUE_SAVES_CACHES` works only with that scoping turned off, in the settings page of Blacksmith's dashboard, which only the user can change; it is off. While an entry is not found, the covered push pays for the Windows lookup and then refreshes as before.
-- The paid native jobs keep the packages `apt-get` downloads in that cache (`package-cache` of the `native-environment` action). apt itself uses a kept archive of the expected name and size without reading its hash, so the cache is restored beside apt's directory, and `tools/apt_archives.py`, which apt runs after every `apt-get update`, moves in only the archives whose SHA-256 the authenticated index lists.
-- Requested dispatches share the `rust-migration` ref's cache-write scope with protected pushes. That is accepted only while every PR comes from the fork's own agents; before the fork accepts outside PRs, enforce candidate cache-write separation by ref or service policy.
-
-## Native validation
-
-`rust-migration.yml` builds once, then runs the component comparisons and three simulation shards in parallel. Reports and failing saves are artifacts.
-
-## Platform comparison
-
-The cadence dispatch compares Windows x64 Release against Linux for a subset of saves (`tools/simulate.py platform`).
+- `ci-cache.yml` caps free GitHub cache at 8 GiB (of 10 GiB). Blacksmith uses a separate 25 GB LRU cache (7-day eviction, free; `blacksmith cache list`).
+- `CI_QUEUE_SAVES_CACHES` requires Blacksmith branch-scoping disabled in the dashboard (user-only; currently off).
+- Paid native jobs cache `apt-get` downloads beside apt; `tools/apt_archives.py` admits only archives matching index SHA-256.
+- Requested dispatches share `rust-migration`'s cache-write scope with pushes; isolate candidate writes before accepting outside PRs.

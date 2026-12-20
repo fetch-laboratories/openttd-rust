@@ -1,98 +1,79 @@
 # Root change workflow
 
-Implementers take their PRs through review and the merge queue under the [PR lifecycle](workflow.md#pr-lifecycle).
+Implementers run their PRs through review and the merge queue under [PR lifecycle](workflow.md#pr-lifecycle).
 
 ## Integration
 
-A merge is one merged PR, counted from the first-parent history of `origin/rust-migration` since the switch to the merge queue.
+A merge is one merged PR on first-parent `origin/rust-migration` since adopting the merge queue.
 
-- Queue an owner's porting checkpoint only once it meets all of the following, then continue in a fresh PR on the same issue:
-  - It removes at least 100 fork C++ lines net, counting C++ under `tools/` and `src/tests` (provisional). A planned harness or Rust evidence PR for an owner, which adds no C++ and removes none, merges on its evidence and review instead.
-  - No moved field remains behind a service.
-  - It has no boundary design fault.
-  - It passes review.
-
-  A checkpoint that increases fork C++ does not merge; take the [cost decision](planning.md#cost-decisions) first.
-- A completion claim, in a PR or the roadmap, names only the scope delivered.
-- A work order may batch small maintenance items in one PR: cleanups, coverage, speed, tooling and fidelity fixes.
-- Keep at most six unmerged component branches, drafts and WIP included. Queue reviewed work before starting a component. Start from current `rust-migration` unless the roadmap names a dependency.
-- A shared accessor or service is not such a dependency. The first PR to merge adds it to the shared layer in final typed form; other drafts adopt it when they update from base. Root builds a shared service or shared-path fix needed by several drafts once, in its own small PR from `rust-migration`.
-- A sweep across most of `src/` merges before any other `src/` change; other drafts continue but queue only after it merges. A reviewed PR gains no new scope before it merges, and no condition from a rule root changed after its review began, unless the PR cannot merge correctly without it.
+- Queue an owner's porting checkpoint (then continue in a fresh PR on the same issue) only when it removes ≥100 fork C++ lines net (including `tools/`, `src/tests`; provisional)—or is a planned zero-C++-delta harness/Rust evidence PR—leaves no moved field behind a service, has no boundary design fault, and passes review. A checkpoint increasing fork C++ takes the [cost decision](planning.md#cost-decisions) first.
+- Claim only delivered scope. Small maintenance items may batch in one PR.
+- Keep ≤6 unmerged component branches (drafts/WIP included); queue reviewed work first; branch from `rust-migration` unless a roadmap dependency exists.
+- Shared accessors/services are not dependencies: first PR adds typed form, others adopt on base update. Root lands shared multi-draft fixes once from `rust-migration`.
+- A `src/`-wide sweep merges before other `src/` changes. Reviewed PRs gain no new scope or post-review conditions unless needed to merge correctly.
 
 ### Merge stops
 
-A red [platform cadence](#cadences) or a confirmed code regression on `rust-migration` stops merges. Root decides whether a red result is such a stop, then removes each queued PR from the queue:
+A red [platform cadence](#cadences) or confirmed code regression on `rust-migration` stops merges. Root decides and dequeues each queued PR:
 
 ```sh
 gh api graphql -f query='mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}' -f id="$(gh pr view N --json id --jq .id)"
 ```
 
-Implementers queue nothing until root lifts the stop. A confirmed regression also triggers [automatic rollback](#automatic-rollback-and-wind-down).
+Queue nothing until lifted. Confirmed regressions also trigger [automatic rollback](#automatic-rollback-and-wind-down).
 
 ## Cadences
 
 | When | Who | What |
 | --- | --- | --- |
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
-| After every fifth merge | Routine agent runs and reports; root decides | Platform cadence: first report `python3 tools/ci.py cadence`, which reads each cadence back to the newest that passed at its latest attempt, then `gh workflow run ci-build.yml --ref rust-migration`; a `red` result [stops merges](#merge-stops) until fixed. Its last line names a failed push `Quick validation` on `rust-migration`, a red result for root to judge likewise. Housekeeping runs with it. |
-| After every twelfth merge | Root | Stocktake under [`/start-development` step 4](skills/start-development/SKILL.md), with `python3 tools/retrospective.py stocktake START END`, and count the interval's post-review fixes with `python3 tools/retrospective.py found-by PR...` over its merged PRs. Measure pace per running hour (an hour in which any branch received a commit, counted from `git log --all --format=%at`). Profile the merged tip in the background ([speed](speed.md#instruction-projections)). Check issue placement and record `python3 docs/skills/steer/issues.py`'s last line verbatim; state that exclusion conditions were re-checked only when each excluded issue was read. Report `python3 tools/code-standards-inventory.py` totals so drift in new ports stays visible. Pick the next interval's [tools batch](planning.md#selection) after checking #939's latest counts. |
+| Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence`, then `gh workflow run ci-build.yml --ref rust-migration` (`red` or failed push `Quick validation` [stops merges](#merge-stops)). Run housekeeping alongside. |
+| Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections)), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection) (check #939). |
 | Phase-3 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration
 
-- A PR that changes `.github/workflows/` needs a reviewed **bootstrap Full** on its head before it queues. Root reviews its workflow after the reviewer accepts the source, and checks that each tool call the workflow changes still runs against the tool as open branches have it: a requested run takes its workflow from base and its tools from the PR's head. The [routine agent](team.md#routine-agent) then:
+- PRs changing `.github/workflows/` need a reviewed **bootstrap Full** at head. After source acceptance, root reviews the workflow and checks tool-call compatibility with open branches (runs take workflows from base, tools from head). The [routine agent](team.md#routine-agent) then:
   1. unsets `CI_ON_DEMAND`;
   2. runs `python3 tools/ci.py request PR --profile full --bootstrap`;
-  3. sets the variable back to `true` as soon as that run's `plan` job has succeeded;
-  4. dispatches the status for each PR pushed inside that window: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
+  3. restores `CI_ON_DEMAND=true` once `plan` succeeds;
+  4. runs `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N` for each PR pushed in that window.
 
-  Record both variable changes in the PR. Root decides whether the result lets the PR queue. The implementer queues it when the run passes and pushes nothing in between.
-- Paid-runner policy and macOS deferral are in [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md) and [ADR 0044](adr/0044-supported-targets-no-releases.md) ([jobs and profiles](ci.md#jobs-and-profiles)).
+  Record both variable changes on the PR. Root clears queueing; implementer pushes nothing in between.
+- Paid runners / macOS deferral: [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md), [ADR 0044](adr/0044-supported-targets-no-releases.md) ([jobs and profiles](ci.md#jobs-and-profiles)).
 
 ## Cleanup
 
-- A worktree and local branch exist only while their PR is open, or before it while the roadmap work order holds the issue. Once its commits are pushed, root removes a review or update task's own worktree.
-- When work stops for good (closed, superseded or paused with no next step), close its draft PR, keep its branch on origin, record its head on the issue, and remove its worktree and local branch.
-- `.local/` holds caches and rebuildable output. Delete ad hoc output once the PR or issue records it; untracked files may be prior agents' output, not the user's.
-- Preserve speed anchors, raw traces, frozen runtimes and failed outputs, and the runtimes, libraries and profiles that current speed anchors or active evidence reference, until replacements are recorded.
+- Keep worktrees/local branches only while their PR is open or the roadmap holds the issue; root removes pushed review/update worktrees.
+- On permanent stop: close draft PR, keep origin branch, record head on issue, remove worktree and local branch.
+- Delete recorded ad hoc `.local/` output (untracked files may be other agents'). Keep speed anchors, raw traces, frozen runtimes, failed outputs and active-evidence assets until replaced.
 
 ### Housekeeping
 
-`python3 tools/housekeeping.py` lists stale worktrees and `.local` output; `--apply` removes the listed `remove` entries. The routine agent reads the dry run and runs `--apply` without asking root; its spawn message adds no condition of its own. It reports what was removed, each `kept:` line the apply printed and the free space.
+`python3 tools/housekeeping.py` lists stale worktrees and `.local` output; `--apply` removes listed `remove` entries. The routine agent runs dry run then `--apply` unasked (no extra conditions) and reports removed items, `kept:` lines and free space.
 
-- A worktree's `remove` line means a clean tree whose head is merged into the base, or is on origin, with no open PR for its branch; or a T3 task's checkout still at a base commit; or a record whose folder is gone.
-- The tool keeps, whatever the head: an open PR's checkout; a lock, unless every issue or PR its note names is closed; a folder whose name or path is in the roadmap or an open issue or PR body; output the current deep report or speed anchors name, and pinned runtimes; a checkout with a live process's working directory inside; a merged or closed PR's checkout whose head origin lacks; and, outside `.t3/worktrees/`, a detached head or a branch with no PR still at a base commit. A branch at a base commit whose PR merged or closed is listed: a base commit holds nothing unpushed.
-- Under `.t3/worktrees/` it also keeps a checkout active in the last twelve hours, unless the checkout's own PR merged or closed with its head on origin. A reviewer's checkout, which has no PR of its own, is listed only after twelve idle hours, whether or not the PR it reviewed has merged. A checkout elsewhere has no such grace.
-- One `--apply` run plans and removes in the same invocation. Before each removal it checks again the references it read at the start, open output handles, live processes' working directories, the twelve-hour activity where it applies, that the tree is clean and is the folder it planned, and that its head and branch are the ones it planned; it deletes the branch only at the planned head. It does not ask GitHub again for the PR's state.
-- A worktree or output folder that holds a kept worktree stays, with the reason `holds kept worktree NAME`: removing it would delete the inner one, locked or dirty. Rows inside another row are removed first, and the dry run's total counts each byte once. A kept worktree's build row whose worktree went after planning prints `kept: worktree gone since planning`. A worktree whose own `.local/deep` holds an unfinished deep run stays, with its build.
-- A missing folder's record goes through `git worktree prune`, which removes every unlocked record whose folder is gone, named in the roadmap or not. Nothing is on disk to lose.
-- Root keeps an entry the tool would remove by naming it in the roadmap, or by locking it with a note that names its issue, before the run. Naming a path or run in the roadmap, or in an open issue or PR body, protects it; removing the name releases it. Name a worktree by its whole folder name: a shortened one, such as `t3-bc6721f0`, protects nothing.
-- A lock stays until every issue or PR its note names is closed or merged, so name the work in a lock note.
+- Protect an entry by full folder name in the roadmap (or open issue/PR body) or a lock note naming its issue/PR; removing the name or closing/merging releases it.
 
 ## Automatic rollback and wind-down
 
-A confirmed code regression on `rust-migration` [stops merges](#merge-stops). When the breaking merge has only docs commits after it, or none, root removes it without asking, by the procedure below, and reports afterwards.
+A confirmed code regression on `rust-migration` [stops merges](#merge-stops). If only docs commits (or none) follow the breaking merge, root rolls it back without asking (procedure below) and reports afterwards—even during wind-down, without a fix PR or CI wait. Runner/API failures alone are not regressions. If later code blocks bounded rollback, preserve state and recover first (during wind-down, hand off).
 
-- This holds even during wind-down, without a fix PR or new CI wait.
-- A runner or API failure alone is not a code regression.
-- If later code prevents this bounded rollback, preserve the state and handle recovery before further merges; during wind-down, hand it off instead.
+Wind-down (user pause) is bounded by actions, not time:
 
-Wind-down is when the user pauses the project. It is bounded by actions, not time estimates:
-
-- Finish an edit underway and save its state even if incomplete; finish an active review by recording findings.
-- Start no new implementation, review, repair round, build, simulation, CI request or retry; do not wait on CI. Queue no PR. A PR already in the queue stays there and merges on a pass; one the queue removes, or one that needs a base update, waits for resume.
-- Perform an eligible automatic rollback, record each unfinished item's next action and running jobs, report and stop. Pending or later CI results do not restart wind-down.
-- Wait on no child's report. Send each child its stop, then write the checkpoint from GitHub, with `python3 tools/ci.py state PR` and the status comment of each open PR, commit it and report. Housekeeping follows the commit. A child's last message can fail to arrive (#710), and its checkpoint is on its PR either way.
-- Keep each open PR's one checkout and every worktree holding uncommitted or unpushed work. Remove review and update checkouts whose commits are pushed, and verified merged work.
-- The user's explicit action scope overrides these defaults.
+- Finish edits underway and save state even if incomplete; finish active reviews by recording findings.
+- Start no new implementation, review, repair, build, simulation, CI request, retry or wait. Queue no PR; queued PRs stay, removed/conflicting ones wait.
+- Run eligible rollback, record next actions and running jobs, report and stop; later CI results do not restart wind-down.
+- Do not wait on children: send stops, checkpoint from GitHub (`ci.py state PR` and open PR status comments), commit, report, run housekeeping (a child's last message may drop, #710).
+- Keep each open PR's checkout and dirty/unpushed worktrees; remove pushed review/update checkouts and verified merged work.
+- Explicit user scope overrides these defaults.
 
 ### Rollback procedure
 
-Read the failing result and identify its code cause; a red check does not justify rolling back an arbitrary latest commit.
+Identify the code cause first; never roll back an arbitrary red tip.
 
-1. Fetch the current remote tip; identify the breaking merge and its first parent, and check that later changes are docs-only. Preserve the old tip on an origin recovery branch and record the component PR's head on its issue. Do not discard dirty work in any checkout.
-2. Prepare the replacement from that first parent in a clean checkout. Reapply later docs with completion claims corrected for removed work.
-3. Push with an explicit lease: `git push --force-with-lease=refs/heads/rust-migration:OLD_REMOTE_SHA origin REPLACEMENT_SHA:refs/heads/rust-migration`. If it fails, fetch and reassess; do not use bare `--force`. If protection requires it, enable force pushes temporarily and preserve every other protection setting: the update replaces the whole configuration. Restore the prior setting even on failure, then read back the force-push setting and the required checks.
-4. Reopen the tracking issue if closed; record the recovery branch, head and next repair step. Resume through a replacement PR linked to the old one, which GitHub keeps marked merged. Keep the recovery ref until replacement work is safely retained.
+1. Fetch remote tip; find breaking merge and first parent (confirm later commits are docs-only). Save old tip on an origin recovery branch; record PR head on its issue; keep dirty checkouts.
+2. Build replacement from first parent in a clean checkout; reapply later docs with corrected claims.
+3. Push with explicit lease: `git push --force-with-lease=refs/heads/rust-migration:OLD_REMOTE_SHA origin REPLACEMENT_SHA:refs/heads/rust-migration` (never `--force`). If temporarily enabling force-push in protection, preserve all other settings (update replaces whole config), restore even on failure, and read back force-push and required checks.
+4. Reopen tracking issue if closed; record recovery branch, head and next step. Resume via replacement PR linked to the old one; keep recovery ref until retained.
 
-Report a failed recovery as failed, not as a reset.
+Report failed recovery as failed, not as a reset.

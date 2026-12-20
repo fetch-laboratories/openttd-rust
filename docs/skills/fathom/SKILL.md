@@ -5,70 +5,56 @@ description: Use when a failure, stall or rework in running the OpenTTD-Rust mig
 
 # Fathom one problem
 
-Take one problem in how the migration is run to its cause, fix it there and prove the fix. [Steer](../steer/SKILL.md) and [navigate](../navigate/SKILL.md) find problems and rank them, and root builds; you find out why. One problem a run.
+Find the cause of one migration-process problem, fix it there and prove it. One problem a run.
 
-The problem: $ARGUMENTS (in Codex, any text sent with `$fathom`), a case issue or a description.
+Problem: $ARGUMENTS (Codex: text with `$fathom`), a case issue or description. If holding other work (root, steering, navigation), write step 1, launch [fathom](../../team.md#spawning) and resume. Other agents report to root.
 
-If you hold other work (root, or a steering or navigation review), hand this off: write the case (step 1), start a fathom agent as [spawning](../../team.md#spawning) says and return to your work. Any other agent reports the problem to root.
+Attribution: `Agent: /fathom-<case issue>` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
-Attribution on everything you write: `Agent: /fathom-<case issue>` per [AGENTS.md](../../../AGENTS.md#every-agent).
-
-Root is usually inactive. Still work in your own worktree under `.local/worktrees/` and take no wall-clock timings while another build runs. Do not message root when you finish: messaging an idle root thread wakes it needlessly. Send root a commit (`t3_thread_send`, mode `queue`) only if `t3_thread_list` shows root is currently running and a pushed rule affects its in-flight work.
+Work in `.local/worktrees/`; no wall-clock timings during another build. Never wake an idle root; send the commit (`t3_thread_send`, mode `queue`) only if `t3_thread_list` shows root running and a pushed rule affects its in-flight work.
 
 ## 1. Write the case
 
-The case is an issue with a line on the checklist of the fathom tracker, #1067. Its body states:
+Open an issue and add it to #1067's checklist:
 
-- **The problem**, as something that can be counted: what happens, and to which agent, tool, rule or PR.
-- **Its cost** over a named window, in hours, runs or changed lines, with the command or query that counts it.
-- **What has been tried**: each earlier correction aimed at it, by commit or issue.
-- **What must hold**: the ADRs marked `may change: user` and the user's instructions that bound the fix.
+- **Problem** (countable): what happens, to which agent/tool/rule/PR.
+- **Cost** over a window (hours, runs, changed lines) + counting command/query.
+- **Tried**: prior corrections (commits/issues).
+- **Must hold**: `may change: user` ADRs and user instructions bounding the fix.
 
-A case stands when the problem recurs, or cost more once than its fix would; when it still occurs in the latest sessions; and when no open issue or existing tool covers it. Where a tool covers it and agents do not use the tool, the problem is that they do not find it. Close any other case with that verdict.
+A case stands if it recurs (or costs more once than its fix), still occurs recently, and isn't covered by an open issue/tool (unused existing tool = discovery problem). Close others with that verdict.
 
-Done when the issue lets a reader count the problem again.
+Done when a reader can recount the problem from the issue.
 
 ## 2. Find the cause
 
-- **Every instance.** Collect every occurrence in the window, and the cases beside them where it did not occur: PR timelines (`gh pr view`, `git log`, `python3 tools/retrospective.py stocktake|found-by`), CI runs (`python3 tools/ci.py failures`), review reports and the Git history. Give a known pattern to a script or to routine-model subagents to count, and an open question to stronger subagents to read; check yourself what you will act on.
-- **What produced it.** Trace each instance to its source:
-  - something an agent did: the message that started it and each doc that message sent it to, read in its order;
-  - a rule's result: the rule's text and each case it was applied to;
-  - a tool or CI step: its code and its logs;
-  - work badly ordered or sized: the selection rule and the figures it was given.
-- **Why the source is so.** Most rules were written to stop something: find what, before changing one (`git log -S`, the ADRs, the commit that wrote it). An earlier correction aimed at this problem did not work; find why first.
-- **The claim.** State the cause as a mechanism: what, given what, produces the problem. Name each other explanation you considered and the evidence that rules it out.
+- **All instances** + nearby non-occurrences: `gh pr view`, `git log`, `python3 tools/retrospective.py stocktake|found-by`, `python3 tools/ci.py failures`, reviews. Delegate pattern counts to scripts/routine subagents, open reading to stronger ones; verify what you act on.
+- **Source**: prompt/docs read in order, rule text, tool/CI code and logs, or selection rule/figures.
+- **History**: why the rule existed (`git log -S`, ADRs, introducing commit) and why prior fixes missed.
+- **Claim**: mechanism (what, given what, produces it) and evidence ruling out alternatives.
 
-Session text is private. Quote session IDs and counts; the digest and text copied from it stay out of Git, issues, fixtures and CI artifacts.
+Session text is private: quote only session IDs and counts; keep digests/excerpts out of Git, issues, fixtures and CI artifacts.
 
-Done when the cause tells the failing instances from the passing ones, with every instance counted.
+Done when the cause separates failing from passing instances with all counted.
 
 ## 3. Fix it at the cause
 
-- Fix the kind of problem, not the instance that showed it.
-- Take the first of these that removes the cause: remove or relax the rule that produces it; have a tool do, refuse or show the thing; give an agent a way to do what it is already told to do; add a rule.
-- A task added to a brief takes from the brief's other tasks: reviewers spend the same minutes whatever theirs holds.
-- A gate says what happens on a miss: a fix round, not a deferral.
-- A cause that is a decision marked `may change: user`, or a fix that raises paid CI cost, goes to the user with the evidence, the cost and your recommendation ([ADRs](../../adr/README.md#changing-a-decision)). Fix what you can inside it meanwhile.
+- Fix the class, not the instance.
+- Prefer: remove/relax the rule; have a tool do/refuse/show it; give agents a way to do what's asked; add a rule.
+- Adding a brief task must drop/replace another (constant review time). Gates name miss actions: fix round, not deferral.
+- Escalate `may change: user` ADRs or paid CI increases to the user with evidence, cost and recommendation ([ADRs](../../adr/README.md#changing-a-decision)); fix what fits meanwhile.
 
 ## 4. Prove it
 
-Before landing, show the problem on past cases without the fix, and its absence with it.
-
-- Write first: the cases, what each should show, and the result that counts as a pass. Include cases you did not use to design the fix.
-- Use the proof the problem allows. Run the changed agent, tool or check again on the past cases, with the model and settings production uses; or recompute from the record what a changed rule, threshold or order would have done. Measure a threshold against its noise under the conditions it runs in.
-- Measure what the fix costs and what it stops: whatever worked on those cases before still works.
-- Where a result varies from run to run, repeat it until the difference exceeds the variation, and give the runs behind each figure.
-- Size the proof to the problem: it costs less than the problem does in one stocktake interval, or the case says why it is worth more.
-- A fix that misses its bar is reported as a miss; return to step 2.
-- Where nothing can be run again or recomputed, say so. The fix lands provisional on the number in step 5.
-
-Done when the result meets the bar written before the run, or the case says the fix is provisional and why.
+- Write cases (including held-out), expected outcomes and pass bar before running.
+- Re-run the changed agent/tool/check with production model/settings, or recompute from history. Check thresholds vs. noise, fix cost, and that prior passes still pass.
+- Repeat noisy runs until difference exceeds variation (state run count). Size proof below one stocktake interval's problem cost (or justify).
+- Miss -> report and return to step 2. Un-runnable -> state why and land provisional on step 5's number.
 
 ## 5. Land it and name the number
 
-- A change to docs or briefs is a [docs-only](../../workflow.md#change-types) commit on `rust-migration`. A tool or CI fix is your own PR under the [PR lifecycle](../../workflow.md#pr-lifecycle); it takes no implementer slot ([slots](../../team.md#slots)). Work on game code becomes an issue for root's work order, with its measurements and acceptance.
-- A fix inside one of the four user-invoked [skills](../../team.md#skills) goes to the user as the proposed edit with its proof.
-- A rule goes once in the doc that owns it ([routing](../../../AGENTS.md#routing)), and a real decision in an ADR.
-- Leave the case open with one comment: the cause, the proof with its figures, what changed by commit or PR, and **the number to watch**, with the command that reads it, its value now and the value at which the fix has failed. Steering reads that number at its next review and closes the case or sends it back.
-- Report in your thread: the cause first, then the proof, the change and the number.
+- Docs/briefs: [docs-only](../../workflow.md#change-types) commit on `rust-migration`. Tool/CI: own PR ([PR lifecycle](../../workflow.md#pr-lifecycle), outside [slots](../../team.md#slots)). Game code: issue for root.
+- User-invoked [skills](../../team.md#skills): send proposed edit + proof to the user.
+- Rules live once in owning doc ([routing](../../../AGENTS.md#routing)); real decisions in ADRs.
+- Leave case open with one comment: cause, proof figures, commit/PR, and **number to watch** (command, current value, failure value). Steering checks next review.
+- Thread report: cause first, proof, change, number.
