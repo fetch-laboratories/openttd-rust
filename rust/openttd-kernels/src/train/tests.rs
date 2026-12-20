@@ -686,9 +686,7 @@ mod bodies {
             v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
             4
         }
-        extern "C" fn yes() -> bool {
-            true
-        }
+        static TRUE: bool = true;
         extern "C" fn map_max_y() -> u32 {
             15
         }
@@ -720,7 +718,10 @@ mod bodies {
                 LOCAL,
                 0,
                 &Services {
-                    disaster_sound: yes,
+                    settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                        disaster_sound: &TRUE,
+                        ..crate::settings_type::SettingAddresses::NULL
+                    })),
                     map_max_y,
                     pbs_services,
                     station_commands,

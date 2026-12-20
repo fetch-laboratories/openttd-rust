@@ -181,7 +181,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		return FixtureCallbackResult(CALLBACK_FAILED);
 	}>(shared, engine.get());
 	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
-	shared.plane_speed = []() noexcept { return uint8_t{1}; };
+	static const uint8_t plane_speed = 1; static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.plane_speed = &plane_speed; return s; }(); shared.settings = &settings;
 	shared.local_company = []() noexcept { return _local_company; };
 
 	movement.shared = &shared;

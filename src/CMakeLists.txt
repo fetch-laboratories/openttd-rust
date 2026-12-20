@@ -249,7 +249,11 @@ add_files(
     landscape.cpp
     rust/company_identity_adapter.cpp
     rust/company_adapter.cpp
+    rust/abi_constants.cpp
+    rust/command_cost_services.cpp
+    rust/process_services.cpp
     rust/services.cpp
+    rust/setting_addresses.cpp
     rust/airport_definitions.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp

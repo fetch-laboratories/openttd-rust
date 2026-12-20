@@ -12,13 +12,8 @@
 #include "byte_span_ffi.h"
 #include "../settings_type.h"
 #include "../road.h"
-#include "../autoslope.h"
 #include "../openttd.h"
 
-inline uint8_t RustPlaneSpeed() noexcept { return _settings_game.vehicle.plane_speed; }
-inline uint8_t RustPlaneCrashes() noexcept { return _settings_game.vehicle.plane_crashes; }
-inline bool RustServiceAtHelipad() noexcept { return _settings_game.order.serviceathelipad; }
-inline bool RustDisasterSound() noexcept { return _settings_client.sound.disaster; }
 inline OpenTTDByteSpan RustNetworkClientName() noexcept
 {
 	const auto &name = _settings_client.network.client_name;
@@ -41,13 +36,9 @@ inline uint8_t OpenTTDTownDensity() noexcept { return _settings_game.difficulty.
 inline uint16_t OpenTTDCustomTownNumber() noexcept { return _settings_newgame.game_creation.custom_town_number; }
 inline uint8_t OpenTTDLargerTowns() noexcept { return _settings_game.economy.larger_towns; }
 inline uint8_t OpenTTDTownNameStyle() noexcept { return _settings_game.game_creation.town_name; }
-inline bool RustBuildOnSlopes() noexcept { return _settings_game.construction.build_on_slopes; }
-inline bool RustAutoslopeEnabled() noexcept { return AutoslopeEnabled(); }
 inline bool RustCrossingWithCompetitor() noexcept { return _settings_game.construction.crossing_with_competitor; }
-inline bool RustForbid90Deg() noexcept { return _settings_game.pf.forbid_90_deg; }
 inline uint8_t OpenTTDTownCargoGenMode() noexcept { return _settings_game.economy.town_cargogen_mode; }
 inline uint8_t OpenTTDPlaceHouses() noexcept { return _settings_game.economy.place_houses; }
-inline bool RustServeNeutralIndustries() noexcept { return _settings_game.station.serve_neutral_industries; }
 inline uint8_t RustStationSpread() noexcept { return _settings_game.station.station_spread; }
 inline bool RustModifiedCatchment() noexcept { return _settings_game.station.modified_catchment; }
 inline bool RustStationStopOnTownRoad() noexcept { return _settings_game.construction.road_stop_on_town_road; }

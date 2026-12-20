@@ -690,7 +690,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         v.base().current_order().get_destination().to_station_id()
     }
     fn plane_speed(&self) -> u8 {
-        Self::call(|| (self.ss.plane_speed)())
+        self.ss.settings().plane_speed()
     }
     /// `v->NeedsAutomaticServicing()`.
     fn needs_automatic_servicing(&self, v: Vehicle) -> bool {
@@ -2164,7 +2164,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| add_tile_news_item(&headline, newstype, vt, station));
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
-        if Self::call(|| (self.ss.disaster_sound)()) {
+        if self.ss.settings().disaster_sound() {
             Self::call(|| {
                 self.vs
                     .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base());
@@ -2184,7 +2184,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         {
             3276
         } else {
-            let plane_crashes = Self::call(|| (self.ss.plane_crashes)());
+            let plane_crashes = self.ss.settings().plane_crashes();
             if plane_crashes == 0 {
                 return;
             }
@@ -2457,7 +2457,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             self.aircraft_event_handler_enter_terminal(v, apc);
             /* on an airport with helipads, a helicopter will always land there
              * and get serviced at the same time - setting */
-            if Self::call(|| (self.ss.service_at_helipad)())
+            if self.ss.settings().service_at_helipad()
                 && v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
                 && self.num_helipads(apc) > 0
             {

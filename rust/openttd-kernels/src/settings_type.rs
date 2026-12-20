@@ -41,6 +41,8 @@ crate::abi::shared_records! {
         pub allow_town_roads: *const bool,
         pub ambient: *const bool,
         pub amount_of_rivers: *const u8,
+        pub autoslope: *const bool,
+        pub build_on_slopes: *const bool,
         pub bytes_per_frame: *const u16,
         pub bytes_per_frame_burst: *const u16,
         pub command_pause_level: *const u8,
@@ -54,6 +56,7 @@ crate::abi::shared_records! {
         pub custom_terrain_type: *const u8,
         pub desert_coverage: *const u8,
         pub disable_elrails: *const bool,
+        pub disaster_sound: *const bool,
         pub disasters: *const bool,
         pub dist_local_authority: *const u8,
         pub dynamic_engines: *const bool,
@@ -62,6 +65,7 @@ crate::abi::shared_records! {
         pub extend_vehicle_life: *const u8,
         pub extra_tree_placement: *const u8,
         pub feeder_payment_share: *const u8,
+        pub forbid_90_deg: *const bool,
         pub frame_freq: *const u8,
         pub freeform_edges: *const bool,
         pub freight_trains: *const u8,
@@ -123,6 +127,8 @@ crate::abi::shared_records! {
         pub path_backoff_interval: *const u8,
         pub pause_on_join: *const bool,
         pub pause_on_newgame: *const bool,
+        pub plane_crashes: *const u8,
+        pub plane_speed: *const u8,
         pub population_in_label: *const bool,
         pub quantity_sea_lakes: *const u8,
         pub rail_crossing_penalty: *const u32,
@@ -169,6 +175,7 @@ crate::abi::shared_records! {
         pub server_admin_port: *const u16,
         pub server_game_type: *const u8,
         pub server_port: *const u16,
+        pub service_at_helipad: *const bool,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
         pub show_finances: *const bool,
@@ -179,6 +186,7 @@ crate::abi::shared_records! {
         pub starting_colour_secondary: *const u8,
         pub starting_year: *const i32,
         pub station_noise_level: *const bool,
+        pub station_serve_neutral: *const bool,
         pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
@@ -705,6 +713,46 @@ impl SettingAddresses {
         // game-state mutex; no reference to the setting is live.
         unsafe { self.freeform_edges.cast_mut().write(value) }
     }
+    /// `_settings_game.construction.autoslope`; one field-sized load.
+    pub(crate) fn autoslope(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.autoslope.read() }
+    }
+    /// `_settings_game.construction.build_on_slopes`; one field-sized load.
+    pub(crate) fn build_on_slopes(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.build_on_slopes.read() }
+    }
+    /// `_settings_client.sound.disaster`; one field-sized load.
+    pub(crate) fn disaster_sound(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.disaster_sound.read() }
+    }
+    /// `_settings_game.pf.forbid_90_deg`; one field-sized load.
+    pub(crate) fn forbid_90_deg(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.forbid_90_deg.read() }
+    }
+    /// `_settings_game.vehicle.plane_crashes`; one field-sized load.
+    pub(crate) fn plane_crashes(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.plane_crashes.read() }
+    }
+    /// `_settings_game.vehicle.plane_speed`; one field-sized load.
+    pub(crate) fn plane_speed(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.plane_speed.read() }
+    }
+    /// `_settings_game.order.serviceathelipad`; one field-sized load.
+    pub(crate) fn service_at_helipad(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.service_at_helipad.read() }
+    }
+    /// `_settings_game.station.serve_neutral_industries`; one field-sized load.
+    pub(crate) fn station_serve_neutral(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.station_serve_neutral.read() }
+    }
     /// `_settings_game.game_creation.water_borders`; one field-sized load.
     pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
         // SAFETY: As `road_side`.
@@ -726,6 +774,8 @@ impl SettingAddresses {
         allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
         amount_of_rivers: std::ptr::null(),
+        autoslope: std::ptr::null(),
+        build_on_slopes: std::ptr::null(),
         bytes_per_frame: std::ptr::null(),
         bytes_per_frame_burst: std::ptr::null(),
         command_pause_level: std::ptr::null(),
@@ -739,6 +789,7 @@ impl SettingAddresses {
         custom_terrain_type: std::ptr::null(),
         desert_coverage: std::ptr::null(),
         disable_elrails: std::ptr::null(),
+        disaster_sound: std::ptr::null(),
         disasters: std::ptr::null(),
         dist_local_authority: std::ptr::null(),
         dynamic_engines: std::ptr::null(),
@@ -747,6 +798,7 @@ impl SettingAddresses {
         extend_vehicle_life: std::ptr::null(),
         extra_tree_placement: std::ptr::null(),
         feeder_payment_share: std::ptr::null(),
+        forbid_90_deg: std::ptr::null(),
         frame_freq: std::ptr::null(),
         freeform_edges: std::ptr::null(),
         freight_trains: std::ptr::null(),
@@ -808,6 +860,8 @@ impl SettingAddresses {
         path_backoff_interval: std::ptr::null(),
         pause_on_join: std::ptr::null(),
         pause_on_newgame: std::ptr::null(),
+        plane_crashes: std::ptr::null(),
+        plane_speed: std::ptr::null(),
         population_in_label: std::ptr::null(),
         quantity_sea_lakes: std::ptr::null(),
         rail_crossing_penalty: std::ptr::null(),
@@ -854,6 +908,7 @@ impl SettingAddresses {
         server_admin_port: std::ptr::null(),
         server_game_type: std::ptr::null(),
         server_port: std::ptr::null(),
+        service_at_helipad: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
         show_finances: std::ptr::null(),
@@ -864,6 +919,7 @@ impl SettingAddresses {
         starting_colour_secondary: std::ptr::null(),
         starting_year: std::ptr::null(),
         station_noise_level: std::ptr::null(),
+        station_serve_neutral: std::ptr::null(),
         sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),

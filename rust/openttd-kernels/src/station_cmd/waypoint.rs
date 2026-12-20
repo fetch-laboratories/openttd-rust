@@ -428,7 +428,7 @@ impl Ctx<'_> {
         }
         let tileh = world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT
-            && (!(self.shared.build_on_slopes)()
+            && (!self.shared.settings().build_on_slopes()
                 || crate::slope_func::is_steep_slope(tileh)
                 || tileh.to_underlying() & (0x3 << axis.to_underlying()) == 0
                 || tileh.to_underlying() & !(0x3 << axis.to_underlying()) == 0)

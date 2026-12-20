@@ -253,17 +253,9 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     local_company: unreachable0,
     next_company: unreachable1,
     set_local_company_id: unreachable1,
-    // Game state and settings, read as values.
-    autoslope: unreachable0,
-    build_on_slopes: unreachable0,
+    // Game state, read as values.
     cargo_name: unreachable1,
-    disaster_sound: unreachable0,
-    forbid_90_deg: unreachable0,
-    plane_crashes: unreachable0,
-    plane_speed: unreachable0,
     recession: unreachable0,
-    service_at_helipad: unreachable0,
-    station_serve_neutral: unreachable0,
     tick_counter: unreachable0,
     // Map reads and writes.
     apply_foundation: unreachable2,

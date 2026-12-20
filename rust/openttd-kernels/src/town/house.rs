@@ -1113,7 +1113,7 @@ impl<'a> House<'a> {
         z_new: i32,
         tileh_new: Slope,
     ) {
-        if (self.s.autoslope)() {
+        if crate::autoslope::autoslope_enabled(self.s) {
             let mut house = self.world().get_house_type(tile);
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);

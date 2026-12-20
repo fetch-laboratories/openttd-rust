@@ -191,7 +191,7 @@ impl<'a> Game<'a> {
     }
     /// `_settings_game.pf.forbid_90_deg`.
     fn forbid_90_deg(&self) -> bool {
-        (self.services.forbid_90_deg)()
+        self.services.settings().forbid_90_deg()
     }
     /// `_settings_client.gui.show_track_reservation`.
     fn show_track_reservation(&self) -> bool {

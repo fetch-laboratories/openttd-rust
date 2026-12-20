@@ -1005,7 +1005,7 @@ impl<'a> Ctx<'a> {
                         & INVALID_TILEH_SLOPES_ROAD[0]
                             [usize::from((tileh & Slope::SLOPE_ELEVATED).to_underlying())])
                         != RoadBits::ROAD_NONE)
-                    || (tileh != Slope::SLOPE_FLAT && !(self.shared.build_on_slopes)())
+                    || (tileh != Slope::SLOPE_FLAT && !self.shared.settings().build_on_slopes())
                 {
                     pieces |= mirror_road_bits(pieces);
                 }
@@ -1234,7 +1234,7 @@ impl<'a> Ctx<'a> {
         let mut type_bits = existing | *pieces;
 
         /* Roads on slopes */
-        if (self.shared.build_on_slopes)()
+        if self.shared.settings().build_on_slopes()
             && (INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.to_underlying())]
                 & (other | type_bits))
                 == RoadBits::ROAD_NONE
@@ -1261,7 +1261,7 @@ impl<'a> Ctx<'a> {
             /* Slopes with foundation ? */
             if is_slope_with_one_corner_raised(tileh) {
                 /* Prevent build on slopes if it isn't allowed */
-                if (self.shared.build_on_slopes)() {
+                if self.shared.settings().build_on_slopes() {
                     /* If we add foundation we've got to pay for it */
                     if (other | existing) == RoadBits::ROAD_NONE {
                         return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -1643,7 +1643,7 @@ impl<'a> Ctx<'a> {
             self.check_road_slope(ret, tileh, &mut pieces, existing, other_bits);
             /* Return an error if we need to build a foundation (ret != 0) but the
              * current setting is turned off */
-            if ret.failed() || (ret.get_cost() != 0 && !(self.shared.build_on_slopes)()) {
+            if ret.failed() || (ret.get_cost() != 0 && !self.shared.settings().build_on_slopes()) {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
             cost.add_cost(ret.get_cost());
@@ -2149,7 +2149,7 @@ impl<'a> Ctx<'a> {
 
         let tileh = self.world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT {
-            if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
+            if !self.shared.settings().build_on_slopes() || !can_build_depot_by_tileh(dir, tileh) {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -2490,7 +2490,9 @@ impl<'a> Ctx<'a> {
         mut tileh_new: Slope,
     ) {
         w::hit(w::ROAD_COMMANDS_TERRAFORM);
-        if (self.shared.build_on_slopes)() && (self.shared.autoslope)() {
+        if self.shared.settings().build_on_slopes()
+            && crate::autoslope::autoslope_enabled(self.shared)
+        {
             match self.world.get_road_tile_type(tile) {
                 RoadTileType::Crossing => {
                     if !is_steep_slope(tileh_new)

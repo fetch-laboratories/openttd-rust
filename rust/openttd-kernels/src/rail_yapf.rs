@@ -1676,7 +1676,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                     );
                     let mut t = cur.tile;
                     let mut td = cur.td;
-                    let forbid_90_deg = (self.s.forbid_90_deg)();
+                    let forbid_90_deg = self.s.settings().forbid_90_deg();
                     /* Arbitrary maximum tiles to follow to avoid infinite loops. */
                     let mut max_tiles = 20_u32;
                     while ft.follow(self.s, t, td) {
@@ -2478,7 +2478,7 @@ pub(crate) fn yapf_train_choose_track(
         target,
         dest,
     } = args;
-    let td_ret = if (s.forbid_90_deg)() {
+    let td_ret = if s.settings().forbid_90_deg() {
         CYapfRailT::<CYapfRailNo90>::st_choose_rail_track(
             s,
             v,
@@ -2563,7 +2563,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         reverse_penalty = 1;
     }
 
-    let reverse = if (s.forbid_90_deg)() {
+    let reverse = if s.settings().forbid_90_deg() {
         CYapfRailT::<CYapfRailNo90>::st_check_reverse_train(
             s,
             v,
@@ -2622,7 +2622,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
         t2: last_tile,
         td2: td_rev,
     };
-    let result = if (s.forbid_90_deg)() {
+    let result = if s.settings().forbid_90_deg() {
         CYapfRailT::<CYapfAnyDepotRailNo90>::st_find_nearest_depot_two_way(
             s,
             v,
@@ -2654,7 +2654,7 @@ pub(crate) fn yapf_train_find_nearest_safe_tile(
     td: Trackdir,
     override_railtype: bool,
 ) -> bool {
-    let found = if (s.forbid_90_deg)() {
+    let found = if s.settings().forbid_90_deg() {
         CYapfRailT::<CYapfAnySafeTileRailNo90>::st_find_nearest_safe_tile(
             s,
             v,

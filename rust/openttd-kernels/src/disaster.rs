@@ -327,7 +327,7 @@ impl<'a> Tables<'a> {
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {
-        if (self.shared.disaster_sound)() {
+        if self.shared.settings().disaster_sound() {
             (self.vehicles.play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }
@@ -1032,7 +1032,7 @@ fn disaster_tick_aircraft(
                 NewsType::Accident,
                 crate::industry::industry_index(i, t.industry()),
             );
-            if (t.shared.disaster_sound)() {
+            if t.shared.settings().disaster_sound() {
                 (t.shared.play_sound)(
                     // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
                     unsafe { crate::industry::location_tile(t.industry_owner(i)) }.base(),

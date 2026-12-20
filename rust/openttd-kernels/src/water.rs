@@ -461,7 +461,7 @@ impl<'a> Flood<'a> {
             StationID::Invalid,
         );
         let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
-        if (self.shared().disaster_sound)() {
+        if self.shared().settings().disaster_sound() {
             (self.water.vehicles().play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
         hit(Witness::VehicleCrash);

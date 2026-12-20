@@ -50,6 +50,6 @@ struct OpenTTDScriptEventServices {
 	void (*release_event)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(release_event);
 };
 extern "C" void openttd_rust_script_event_bind(const OpenTTDScriptEventServices *services);
-/** The production table, which `services.cpp` binds at startup. */
+/** The production table, which `process_services.cpp` binds at startup. */
 const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept;
 #endif /* RUST_NEWS_FFI_H */

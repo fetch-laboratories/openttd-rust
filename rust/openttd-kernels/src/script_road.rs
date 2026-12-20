@@ -633,7 +633,7 @@ pub(crate) fn can_build_connected_road_parts(
 
     /* Without build on slopes the characteristics are vastly different, so use
      * a different helper function (one that is much simpler). */
-    i64::from(if (w.shared.build_on_slopes)() {
+    i64::from(if w.shared.settings().build_on_slopes() {
         lookup_with_build_on_slopes(
             slope,
             &existing_orientations,

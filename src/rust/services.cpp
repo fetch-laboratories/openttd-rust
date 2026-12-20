@@ -8,13 +8,9 @@
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
 #include "command_post_ffi.h"
-#include "../source_type.h"
-#include "../effectvehicle_func.h"
-#include "../airport.h"
 #include "town_services.h"
 #include "services_ffi.h"
 #include "shared_services_table.h"
-#include "abi-record-setting_addresses.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"
 #include "services_bridge.h"
@@ -30,9 +26,6 @@
 #include "services_water.h"
 #include "town_ffi.h"
 #include "services_map.h"
-#include "command_services.h"
-#include "landscape_command_ffi.h"
-#include "command_cost_native_services.h"
 #include "company_services.h"
 #include "company_adapter.h"
 #include "company_identity_ffi.h"
@@ -76,72 +69,25 @@
 #include "services_linkgraph.h"
 #include "../company_base.h"
 #include "../network/network_base.h"
-#include "../network/network_internal.h"
-#include "../network/network_func.h"
-#include "../console_func.h"
 #include "../company_func.h"
 #include "../command_type.h"
-#include "../command_func.h"
 #include "../landscape_cmd.h"
 #include "../vehicle_func.h"
-#include "../vehiclelist.h"
 #include "../tunnelbridge.h"
 #include "../town.h"
 #include "../timer/timer_game_calendar.h"
-#include "../newgrf_callbacks.h"
 #include "../slope_func.h"
 #include "tile_type_access.hpp"
-#include "../effectvehicle_func.h"
 #include "clock_ffi.h"
-#include "../error.h"
-#include "../error_func.h"
-#include "../gfx_func.h"
-#include "../gui.h"
-#include "../texteff.hpp"
 #include "newgrf_storage_ffi.h"
 #include "signal_ffi.h"
-#include "debug_ffi.h"
-#include "framerate_ffi.h"
-#include "../framerate_type.h"
-#include "encoded_adapter.hpp"
-#include "news_ffi.h"
-#include "window_ffi.h"
-#include "../newgrf_debug.h"
-#include "../vehicle_gui.h"
-#include "../widgets/station_widget.h"
-#include "../widgets/vehicle_widget.h"
-#include "../window_func.h"
 #include "services_cargo.h"
-#include "../ai/ai.hpp"
-#include "../game/game.hpp"
-#include "../news_func.h"
-#include "../script/api/script_event_types.hpp"
 #include "engine_services.h"
-#include "../debug.h"
 #include "../newgrf.h"
 #include "../newgrf_airport.h"
 #include "../newgrf_airporttiles.h"
 #include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
-#include "../safeguards.h"
-static_assert(VE_OFFSET_START == 0);
-static_assert(VE_OFFSET_CENTRE == 8);
-static_assert(VE_TYPE_START == 4);
-static_assert(VE_TYPE_DEFAULT == 0);
-static_assert(VE_TYPE_STEAM == 1);
-static_assert(VE_TYPE_DIESEL == 2);
-static_assert(VE_TYPE_ELECTRIC == 3);
-static_assert(VE_DISABLE_EFFECT == 6);
-static_assert(VE_ADVANCED_EFFECT == 6);
-static_assert(VE_DISABLE_WAGON_POWER == 7);
-static_assert(VE_DEFAULT == 255);
-static_assert(EC_STEAM == 0);
-static_assert(EC_MONORAIL == 3);
-static_assert(DIRDIFF_90RIGHT == 2);
-static_assert(CBID_VEHICLE_VISUAL_EFFECT == 16);
-static_assert(VSE_VISUAL_EFFECT == 6);
-
-#include "settings_services.h"
 #include "environment_services.h"
 #include "type_availability_ffi.h"
 #include "services_station.h"
@@ -152,7 +98,7 @@ static_assert(VSE_VISUAL_EFFECT == 6);
 #include "../timer/timer_game_economy.h"
 #include "../economy_func.h"
 #include "orders_ffi.h"
-#include "tile_animation_services.h"
+#include "../safeguards.h"
 
 /* The native API exposes its existing frame; all scope selection is Rust-owned. */
 ScopeResolver *ResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative) { return RustResolverBaseScope(this, scope, relative); }
@@ -162,93 +108,6 @@ OpenTTDIndustryBuilder *RustIndustryBuilderState() noexcept { return _industry_b
 extern "C" uint64_t openttd_orders_tick_counter() noexcept
 {
 	return TimerGameTick::counter;
-}
-
-static CommandCost *NativeCost(OpenTTDCommandCost *cost) noexcept { return reinterpret_cast<CommandCost *>(cost); }
-static const CommandCost *NativeCost(const OpenTTDCommandCost *cost) noexcept { return reinterpret_cast<const CommandCost *>(cost); }
-static_assert(sizeof(CommandCost) <= sizeof(OpenTTDCommandCostStorage));
-static_assert(alignof(CommandCost) <= alignof(OpenTTDCommandCostStorage));
-static OpenTTDCommandCost *CostConstruct(OpenTTDCommandCostStorage *p) noexcept { return reinterpret_cast<OpenTTDCommandCost *>(std::construct_at(reinterpret_cast<CommandCost *>(p))); }
-static void CostDestroy(OpenTTDCommandCost *p) noexcept { std::destroy_at(reinterpret_cast<CommandCost *>(p)); }
-static void CostZero(OpenTTDCommandCost *out) noexcept { OpenTTDCommandCostZero(NativeCost(out)); }
-static void CostError(OpenTTDCommandCost *out, uint32_t message) noexcept { OpenTTDCommandCostError(NativeCost(out), message); }
-static void CostExpenseMoney(OpenTTDCommandCost *out, uint8_t expense, int64_t amount) noexcept { OpenTTDCommandCostExpenseMoney(NativeCost(out), static_cast<ExpensesType>(expense), Money(amount)); }
-static void CostErrorParam(OpenTTDCommandCost *out, uint32_t message, uint64_t parameter) noexcept { *NativeCost(out) = CommandCostWithParam(message, parameter); }
-static void CostErrorExtra(OpenTTDCommandCost *out, uint32_t message, uint32_t extra_message) noexcept { *NativeCost(out) = CommandCost(message, extra_message); }
-static void CostAdd(OpenTTDCommandCost *out, OpenTTDCommandCost *item) noexcept { NativeCost(out)->AddCost(std::move(*NativeCost(item))); }
-static void CostMove(OpenTTDCommandCost *out, OpenTTDCommandCost *item) noexcept { *NativeCost(out) = std::move(*NativeCost(item)); }
-static void CostAmount(OpenTTDCommandCost *out, int64_t amount) noexcept { NativeCost(out)->AddCost(Money(amount)); }
-static bool CostSuccess(const OpenTTDCommandCost *cost) noexcept { return OpenTTDCommandCostSuccess(NativeCost(cost)); }
-static uint32_t CostErrorMessage(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetErrorMessage(); }
-static int64_t CostMoney(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetCost(); }
-static ExpensesType CostExpense(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetExpensesType(); }
-static void CostMakeError(OpenTTDCommandCost *cost, uint32_t message) noexcept { NativeCost(cost)->MakeError(message); }
-EncodedString RustEncodedString(std::string_view bytes);
-/** The EncodedString whose bytes a Rust span borrows. */
-static EncodedString RustEncodedString(OpenTTDByteSpan bytes) noexcept
-{
-	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
-}
-static void CostSetEncodedMessage(OpenTTDCommandCost *cost, OpenTTDByteSpan message) noexcept { NativeCost(cost)->SetEncodedMessage(RustEncodedString(message)); }
-static void CostEncodeOwnedBy(OpenTTDCommandCost *out, uint8_t owner, uint32_t tile) noexcept { RustEncodeOwnedBy(*NativeCost(out), Owner(owner), TileIndex(tile)); }
-static void CostErrorOwner(OpenTTDCommandCost *out, uint8_t owner) noexcept { NativeCost(out)->SetErrorOwner(Owner(owner)); }
-const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
-{
-	static const OpenTTDCommandCostServices services{
-		.add = CostAdd,
-		.amount = CostAmount,
-		.construct = CostConstruct,
-		.destroy = CostDestroy,
-		.encode_owned_by = CostEncodeOwnedBy,
-		.error = CostError,
-		.error_extra = CostErrorExtra,
-		.error_message = CostErrorMessage,
-		.error_owner = CostErrorOwner,
-		.error_param = CostErrorParam,
-		.expense = CostExpense,
-		.expense_money = CostExpenseMoney,
-		.make_error = CostMakeError,
-		.money = CostMoney,
-		.move = CostMove,
-		.set_encoded_message = CostSetEncodedMessage,
-		.success = CostSuccess,
-		.zero = CostZero,
-	};
-	return services;
-}
-
-/* Command lifecycle leaves: input and presentation only. None reenters a command;
- * allocation or error-formatting failure terminates under noexcept. */
-static bool CommandShiftPressed() noexcept { return _shift_pressed; }
-static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
-{
-	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(NativeCost(res)));
-}
-static void CommandEstimate(int64_t cost, int32_t x, int32_t y) noexcept { ShowEstimatedCostOrIncome(cost, x, y); }
-
-const OpenTTDCommandServices &GetRustCommandServices() noexcept
-{
-	static const OpenTTDCommandServices services{
-		.command_flags = [](uint8_t cmd) noexcept { return GetCommandFlags(static_cast<Commands>(cmd)).base(); },
-		.command_name = [](uint8_t cmd) noexcept {
-			std::string_view name = GetCommandName(static_cast<Commands>(cmd));
-			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()};
-		},
-		.command_type = [](uint8_t cmd) noexcept { return GetCommandType(static_cast<Commands>(cmd)); },
-		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
-		.company = []() noexcept { return &GetRustCompanyServices(); },
-		.cost = &GetRustCommandCostServices(),
-		.error_message = CommandErrorMessage,
-		.estimate = CommandEstimate,
-		.finance = &GetRustCompanyFinanceServices(),
-		.infrastructure_dirty = RustInfrastructureDirty,
-		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
-		.rail_map = &GetRustRailMapServices(),
-		.shared = &GetRustSharedServices(),
-		.shift_pressed = CommandShiftPressed,
-		.signals = &GetRustSignalServices(),
-	};
-	return services;
 }
 
 const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
@@ -264,187 +123,10 @@ const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcep
 	return services;
 }
 
-
 static SnowLine *CreateSnowLine() noexcept { return new SnowLine(); }
 static void DestroySnowLine(SnowLine *record) noexcept { delete record; }
 
-static_assert(std::is_same_v<std::underlying_type_t<Colours>, uint8_t>);
-static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
-static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
-static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
-static_assert(std::is_same_v<std::underlying_type_t<ServerGameType>, uint8_t>);
-static_assert(LS_DEFAULT == 0);
-static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
-static_assert(sizeof(TimerGameCalendar::Year) == sizeof(int32_t));
-static const OpenTTDSettingAddresses _rust_setting_addresses{
-	.ai_developer_tools = &_settings_client.gui.ai_developer_tools,
-	.ai_disable_veh_aircraft = &_settings_game.ai.ai_disable_veh_aircraft,
-	.ai_disable_veh_roadveh = &_settings_game.ai.ai_disable_veh_roadveh,
-	.ai_disable_veh_ship = &_settings_game.ai.ai_disable_veh_ship,
-	.ai_disable_veh_train = &_settings_game.ai.ai_disable_veh_train,
-	.ai_in_multiplayer = &_settings_game.ai.ai_in_multiplayer,
-	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
-	.allow_town_roads = &_settings_game.economy.allow_town_roads,
-	.ambient = &_settings_client.sound.ambient,
-	.amount_of_rivers = &_settings_game.game_creation.amount_of_rivers,
-	.bytes_per_frame = &_settings_client.network.bytes_per_frame,
-	.bytes_per_frame_burst = &_settings_client.network.bytes_per_frame_burst,
-	.command_pause_level = reinterpret_cast<const uint8_t *>(&_settings_game.construction.command_pause_level),
-	.commands_per_frame = &_settings_client.network.commands_per_frame,
-	.commands_per_frame_server = &_settings_client.network.commands_per_frame_server,
-	.competitor_speed = &_settings_game.difficulty.competitor_speed,
-	.competitors_interval = &_settings_game.difficulty.competitors_interval,
-	.construction_cost = &_settings_game.difficulty.construction_cost,
-	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
-	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
-	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
-	.desert_coverage = &_settings_game.game_creation.desert_coverage,
-	.disable_elrails = &_settings_game.vehicle.disable_elrails,
-	.disasters = &_settings_game.difficulty.disasters,
-	.dist_local_authority = &_settings_game.economy.dist_local_authority,
-	.dynamic_engines = &_settings_game.vehicle.dynamic_engines,
-	.economy = &_settings_game.difficulty.economy,
-	.economy_type = reinterpret_cast<const uint8_t *>(&_settings_game.economy.type),
-	.extend_vehicle_life = &_settings_game.vehicle.extend_vehicle_life,
-	.extra_tree_placement = &_settings_game.construction.extra_tree_placement,
-	.feeder_payment_share = &_settings_game.economy.feeder_payment_share,
-	.frame_freq = &_settings_client.network.frame_freq,
-	.freeform_edges = &_settings_game.construction.freeform_edges,
-	.freight_trains = &_settings_game.vehicle.freight_trains,
-	.generation_seed = &_settings_game.game_creation.generation_seed,
-	.give_money = &_settings_game.economy.give_money,
-	.gradual_loading = &_settings_game.order.gradual_loading,
-	.heightmap_height = &_settings_game.game_creation.heightmap_height,
-	.heightmap_rotation = &_settings_game.game_creation.heightmap_rotation,
-	.improved_load = &_settings_game.order.improved_load,
-	.industry_cargo_scale = &_settings_game.economy.industry_cargo_scale,
-	.industry_density = &_settings_game.difficulty.industry_density,
-	.industry_platform = &_settings_game.construction.industry_platform,
-	.infinite_money = &_settings_game.difficulty.infinite_money,
-	.inflation = &_settings_game.economy.inflation,
-	.infrastructure_maintenance = &_settings_game.economy.infrastructure_maintenance,
-	.initial_interest = &_settings_game.difficulty.initial_interest,
-	.land_generator = &_settings_game.game_creation.land_generator,
-	.landscape = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.landscape),
-	.limits = &_settings_game.construction.limits,
-	.line_reverse_mode = &_settings_game.difficulty.line_reverse_mode,
-	.loading_indicators = &_settings_client.gui.loading_indicators,
-	.lost_vehicle_warn = &_settings_client.gui.lost_vehicle_warn,
-	.map_height_limit = &_settings_game.construction.map_height_limit,
-	.map_x = &_settings_game.game_creation.map_x,
-	.map_y = &_settings_game.game_creation.map_y,
-	.max_aircraft = &_settings_game.vehicle.max_aircraft,
-	.max_bridge_height = &_settings_game.construction.max_bridge_height,
-	.max_bridge_length = &_settings_game.construction.max_bridge_length,
-	.max_clients = &_settings_client.network.max_clients,
-	.max_commands_in_queue = &_settings_client.network.max_commands_in_queue,
-	.max_companies = &_settings_client.network.max_companies,
-	.max_download_time = &_settings_client.network.max_download_time,
-	.max_init_time = &_settings_client.network.max_init_time,
-	.max_join_time = &_settings_client.network.max_join_time,
-	.max_lag_time = &_settings_client.network.max_lag_time,
-	.max_loan = &_settings_game.difficulty.max_loan,
-	.max_no_competitors = &_settings_game.difficulty.max_no_competitors,
-	.max_password_time = &_settings_client.network.max_password_time,
-	.max_roadveh = &_settings_game.vehicle.max_roadveh,
-	.max_search_nodes = &_settings_game.pf.yapf.max_search_nodes,
-	.max_ships = &_settings_game.vehicle.max_ships,
-	.max_train_length = &_settings_game.vehicle.max_train_length,
-	.max_trains = &_settings_game.vehicle.max_trains,
-	.max_tunnel_length = &_settings_game.construction.max_tunnel_length,
-	.maximum_go_to_depot_penalty = &_settings_game.pf.yapf.maximum_go_to_depot_penalty,
-	.min_active_clients = &_settings_client.network.min_active_clients,
-	.min_river_length = &_settings_game.game_creation.min_river_length,
-	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
-	.multiple_industry_per_town = &_settings_game.economy.multiple_industry_per_town,
-	.never_expire_airports = &_settings_game.station.never_expire_airports,
-	.never_expire_vehicles = &_settings_game.vehicle.never_expire_vehicles,
-	.new_year = &_settings_client.sound.new_year,
-	.newgrf_default_palette = &_settings_client.gui.newgrf_default_palette,
-	.no_servicing_if_no_breakdowns = &_settings_game.order.no_servicing_if_no_breakdowns,
-	.oil_refinery_limit = &_settings_game.game_creation.oil_refinery_limit,
-	.old_vehicle_warn = &_settings_client.gui.old_vehicle_warn,
-	.order_review_system = &_settings_client.gui.order_review_system,
-	.participate_survey = reinterpret_cast<const uint8_t *>(&_settings_client.network.participate_survey),
-	.path_backoff_interval = &_settings_game.pf.path_backoff_interval,
-	.pause_on_join = &_settings_client.network.pause_on_join,
-	.pause_on_newgame = &_settings_client.gui.pause_on_newgame,
-	.population_in_label = &_settings_client.gui.population_in_label,
-	.quantity_sea_lakes = &_settings_game.difficulty.quantity_sea_lakes,
-	.rail_crossing_penalty = &_settings_game.pf.yapf.rail_crossing_penalty,
-	.rail_curve45_penalty = &_settings_game.pf.yapf.rail_curve45_penalty,
-	.rail_curve90_penalty = &_settings_game.pf.yapf.rail_curve90_penalty,
-	.rail_depot_reverse_penalty = &_settings_game.pf.yapf.rail_depot_reverse_penalty,
-	.rail_doubleslip_penalty = &_settings_game.pf.yapf.rail_doubleslip_penalty,
-	.rail_firstred_exit_penalty = &_settings_game.pf.yapf.rail_firstred_exit_penalty,
-	.rail_firstred_penalty = &_settings_game.pf.yapf.rail_firstred_penalty,
-	.rail_firstred_twoway_eol = &_settings_game.pf.yapf.rail_firstred_twoway_eol,
-	.rail_lastred_exit_penalty = &_settings_game.pf.yapf.rail_lastred_exit_penalty,
-	.rail_lastred_penalty = &_settings_game.pf.yapf.rail_lastred_penalty,
-	.rail_longer_platform_penalty = &_settings_game.pf.yapf.rail_longer_platform_penalty,
-	.rail_longer_platform_per_tile_penalty = &_settings_game.pf.yapf.rail_longer_platform_per_tile_penalty,
-	.rail_look_ahead_max_signals = &_settings_game.pf.yapf.rail_look_ahead_max_signals,
-	.rail_look_ahead_signal_p0 = &_settings_game.pf.yapf.rail_look_ahead_signal_p0,
-	.rail_look_ahead_signal_p1 = &_settings_game.pf.yapf.rail_look_ahead_signal_p1,
-	.rail_look_ahead_signal_p2 = &_settings_game.pf.yapf.rail_look_ahead_signal_p2,
-	.rail_pbs_cross_penalty = &_settings_game.pf.yapf.rail_pbs_cross_penalty,
-	.rail_pbs_signal_back_penalty = &_settings_game.pf.yapf.rail_pbs_signal_back_penalty,
-	.rail_pbs_station_penalty = &_settings_game.pf.yapf.rail_pbs_station_penalty,
-	.rail_shorter_platform_penalty = &_settings_game.pf.yapf.rail_shorter_platform_penalty,
-	.rail_shorter_platform_per_tile_penalty = &_settings_game.pf.yapf.rail_shorter_platform_per_tile_penalty,
-	.rail_slope_penalty = &_settings_game.pf.yapf.rail_slope_penalty,
-	.rail_station_penalty = &_settings_game.pf.yapf.rail_station_penalty,
-	.raw_industry_construction = &_settings_game.construction.raw_industry_construction,
-	.recalc_interval = &_settings_game.linkgraph.recalc_interval,
-	.reload_cfg = &_settings_client.network.reload_cfg,
-	.reserve_paths = &_settings_game.pf.reserve_paths,
-	.reverse_at_signals = &_settings_game.pf.reverse_at_signals,
-	.river_route_random = &_settings_game.game_creation.river_route_random,
-	.road_crossing_penalty = &_settings_game.pf.yapf.road_crossing_penalty,
-	.road_curve_penalty = &_settings_game.pf.yapf.road_curve_penalty,
-	.road_side = &_settings_game.vehicle.road_side,
-	.road_slope_penalty = &_settings_game.pf.yapf.road_slope_penalty,
-	.road_stop_bay_occupied_penalty = &_settings_game.pf.yapf.road_stop_bay_occupied_penalty,
-	.road_stop_occupied_penalty = &_settings_game.pf.yapf.road_stop_occupied_penalty,
-	.road_stop_penalty = &_settings_game.pf.yapf.road_stop_penalty,
-	.roadveh_acceleration_model = &_settings_game.vehicle.roadveh_acceleration_model,
-	.roadveh_queue = &_settings_game.pf.roadveh_queue,
-	.script_max_opcode_till_suspend = &_settings_game.script.script_max_opcode_till_suspend,
-	.se_flat_world_height = &_settings_game.game_creation.se_flat_world_height,
-	.selectgoods = &_settings_game.order.selectgoods,
-	.server_admin_port = &_settings_client.network.server_admin_port,
-	.server_game_type = reinterpret_cast<const uint8_t *>(&_settings_client.network.server_game_type),
-	.server_port = &_settings_client.network.server_port,
-	.ship_curve45_penalty = &_settings_game.pf.yapf.ship_curve45_penalty,
-	.ship_curve90_penalty = &_settings_game.pf.yapf.ship_curve90_penalty,
-	.show_finances = &_settings_client.gui.show_finances,
-	.smoke_amount = &_settings_game.vehicle.smoke_amount,
-	.snow_coverage = &_settings_game.game_creation.snow_coverage,
-	.snow_line_height = &_settings_game.game_creation.snow_line_height,
-	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
-	.starting_colour_secondary = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour_secondary),
-	.starting_year = reinterpret_cast<const int32_t *>(&_settings_game.game_creation.starting_year),
-	.station_noise_level = &_settings_game.economy.station_noise_level,
-	.sync_freq = &_settings_client.network.sync_freq,
-	.terrain_type = &_settings_game.difficulty.terrain_type,
-	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,
-	.town_cargo_scale = &_settings_game.economy.town_cargo_scale,
-	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
-	.town_growth_rate = &_settings_game.economy.town_growth_rate,
-	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
-	.train_signal_side = &_settings_game.construction.train_signal_side,
-	.tree_placer = &_settings_game.game_creation.tree_placer,
-	.variety = &_settings_game.game_creation.variety,
-	.vehicle_breakdowns = &_settings_game.difficulty.vehicle_breakdowns,
-	.vehicle_costs = &_settings_game.difficulty.vehicle_costs,
-	.wagon_speed_limits = &_settings_game.vehicle.wagon_speed_limits,
-	.wait_for_pbs_path = &_settings_game.pf.wait_for_pbs_path,
-	.wait_oneway_signal = &_settings_game.pf.wait_oneway_signal,
-	.wait_twoway_signal = &_settings_game.pf.wait_twoway_signal,
-	.water_borders = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.water_borders),
-};
 constinit const OpenTTDMapStatics _rust_map_statics = OpenTTDNativeTileTypeAccess::Statics();
-
 
 static uint32_t SharedRandom(void *) noexcept { return Random(); }
 const OpenTTDStationService *OpenTTDStationActivityOwner(const OpenTTDStation *station) noexcept
@@ -458,7 +140,6 @@ Town *OpenTTDTownShellByID(uint32_t id) noexcept
 }
 
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
-
 
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
@@ -494,59 +175,6 @@ OpenTTDTownRef OpenTTDTownResolveByID(uint32_t id) noexcept
 
 static bool Shared_tile_valid(uint32_t tile) noexcept { return IsValidTile(TileIndex{tile}); }
 static int32_t Shared_tile_max_z(uint32_t tile) noexcept { return OpenTTDTileMaxZ(TileIndex{tile}); }
-static_assert(TILE_HEIGHT == 8 && TILE_SIZE == 16);
-/* Values of the shared Rust header modules (tile_type.rs, slope_func.rs and the like). */
-static_assert(PR_CLEAR_HOUSE == 40);
-static_assert(MP_CLEAR == 0 && MP_RAILWAY == 1 && MP_ROAD == 2 && MP_HOUSE == 3 && MP_TREES == 4 && MP_STATION == 5 && MP_WATER == 6 && MP_VOID == 7 && MP_INDUSTRY == 8 && MP_TUNNELBRIDGE == 9 && MP_OBJECT == 10);
-static_assert(INVALID_TILE.base() == UINT32_MAX && TILE_HEIGHT_STEP == 50 && CALLBACK_FAILED == 0xFFFF && INVALID_STRING_ID == 0xFFFF && SPECSTR_TOWNNAME_START == 0x20C0 && BUILTIN_TOWNNAME_GENERATOR_COUNT == 21 && SPECSTR_COMPANY_NAME_START == 0x70EA && SPECSTR_ANDCO_NAME == 0x70E6 && SPECSTR_PRESIDENT_NAME == 0x70E7 && MAX_LANG == 0x7F);
-static_assert(CURRENCY_GBP == 0 && CURRENCY_USD == 1 && CURRENCY_EUR == 2 && CURRENCY_JPY == 3 && CURRENCY_ATS == 4 && CURRENCY_BEF == 5 && CURRENCY_CHF == 6 && CURRENCY_DEM == 8 && CURRENCY_DKK == 9 && CURRENCY_ESP == 10 && CURRENCY_FIM == 11 && CURRENCY_FRF == 12 && CURRENCY_GRD == 13 && CURRENCY_HUF == 14 && CURRENCY_ITL == 16 && CURRENCY_NLG == 17 && CURRENCY_PLN == 19 && CURRENCY_RUR == 21 && CURRENCY_SEK == 23 && CURRENCY_END == 46);
-static_assert(MAX_NUM_GENDERS == 8 && MAX_NUM_CASES == 16);
-static_assert(SLOPE_FLAT == 0 && SLOPE_W == 1 && SLOPE_S == 2 && SLOPE_E == 4 && SLOPE_N == 8 && SLOPE_STEEP == 0x10 && SLOPE_HALFTILE == 0x20 && SLOPE_HALFTILE_MASK == 0xE0);
-static_assert(DIR_END == 8 && AXIS_Y == 1 && DIAGDIR_BEGIN == 0 && DIAGDIR_END == 4 && DIAGDIR_NE == 0 && DIAGDIR_SE == 1 && DIAGDIR_SW == 2 && DIAGDIR_NW == 3 && INVALID_DIAGDIR == 0xFF);
-static_assert(DIR_N == 0 && DIR_NE == 1 && DIR_E == 2 && DIR_SE == 3 && DIR_S == 4 && DIR_SW == 5 && DIR_W == 6 && DIR_NW == 7);
-static_assert(DIAGDIRDIFF_SAME == 0 && DIAGDIRDIFF_90RIGHT == 1 && DIAGDIRDIFF_REVERSE == 2 && DIAGDIRDIFF_90LEFT == 3 && DIAGDIRDIFF_END == 4);
-static_assert(OWNER_TOWN.base() == 0x0F && OWNER_NONE.base() == 0x10 && OWNER_WATER.base() == 0x11 && OWNER_DEITY.base() == 0x12 && INVALID_OWNER.base() == 0xFF);
-static_assert(to_underlying(DoCommandFlag::Execute) == 0 && to_underlying(DoCommandFlag::Auto) == 1 && to_underlying(DoCommandFlag::QueryCost) == 2 && to_underlying(DoCommandFlag::NoWater) == 3);
-static_assert(to_underlying(DoCommandFlag::NoTestTownRating) == 4 && to_underlying(DoCommandFlag::Bankrupt) == 5 && to_underlying(DoCommandFlag::NoModifyTownRating) == 9 && to_underlying(DoCommandFlag::ForceClearTile) == 10);
-static_assert(std::is_same_v<DoCommandFlags::BaseType, uint16_t>);
-static_assert(INVALID_RAILTYPES.base() == UINT64_MAX && INVALID_RAILTYPE == 255);
-static_assert(GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET == 4);
-static_assert(NEW_STATION.base() == 0xFFFD && StationID::Invalid().base() == 0xFFFF);
-static_assert(to_underlying(StationType::RailWaypoint) == 7 && to_underlying(StationType::RoadWaypoint) == 8 && to_underlying(StationType::Buoy) == 6);
-static_assert(StationFacilities(StationFacility::Train).base() == 1 && StationFacilities(StationFacility::TruckStop).base() == 2 && StationFacilities(StationFacility::BusStop).base() == 4 && StationFacilities(StationFacility::Dock).base() == 16);
-static_assert(MAX_LENGTH_STATION_NAME_CHARS == 32 && StationRect::ADD_TEST == 0 && StationRect::ADD_TRY == 1 && StationRect::ADD_FORCE == 2);
-static_assert(CA_NONE == 0 && CA_BUS == 3 && CA_TRUCK == 3 && CA_TRAIN == 4 && CA_DOCK == 5 && CA_UNMODIFIED == 4);
-static_assert(PR_BUILD_STATION_TRUCK == 13 && PR_BUILD_WAYPOINT_RAIL == 52 && PR_BUILD_WAYPOINT_BUOY == 54 && PR_CLEAR_WAYPOINT_BUOY == 55 && ROAD_STOP_TRACKBIT_FACTOR == 2);
-static_assert(to_underlying(RailTileType::Normal) == 0 && TRACK_BIT_X == 1 && TRACK_BIT_Y == 2 && AXIS_END == 2);
-static_assert(ROAD_X == 10 && ROAD_Y == 5);
-static_assert(AXIS_X == 0 && AXIS_Y == 1 && INVALID_AXIS == 0xFF);
-static_assert(PR_TERRAFORM == 21 && PR_CLEAR_CANAL == 61 && PR_CLEAR_TREES == 26);
-static_assert(to_underlying(DoCommandFlag::AutoReplace) == 6 && to_underlying(DoCommandFlag::NoCargoCapacityCheck) == 7);
-static_assert(to_underlying(DoCommandFlag::AllTiles) == 8 && CMD_COMPANY_CTRL == 90 && CMD_END == 145 && std::is_same_v<CommandFlags::BaseType, uint16_t>);
-static_assert(to_underlying(CommandFlag::Server) == 0 && to_underlying(CommandFlag::Spectator) == 1 && to_underlying(CommandFlag::NoTest) == 5 && to_underlying(CommandFlag::Deity) == 8 && to_underlying(CommandFlag::NoEst) == 10);
-static_assert(to_underlying(CommandType::ServerSetting) == 7 && to_underlying(CommandType::End) == 9);
-static_assert(to_underlying(CommandPauseLevel::NoActions) == 0 && to_underlying(CommandPauseLevel::NoConstruction) == 1 && to_underlying(CommandPauseLevel::NoLandscaping) == 2 && to_underlying(CommandPauseLevel::AllActions) == 3);
-static_assert(AIR_HELICOPTER == 0 && AIR_AIRCRAFT == 2 && AIR_CTOL == 1 && HANGAR == 1);
-static_assert(AIR_HELI == 0 && EC_DIESEL == 1 && EC_ELECTRIC == 2 && EC_MAGLEV == 4);
-static_assert(RAILVEH_SINGLEHEAD == 0 && RAILVEH_MULTIHEAD == 1 && RAILVEH_WAGON == 2);
-static_assert(RAILTYPE_LABEL_RAIL == 0x5241494c && RAILTYPE_LABEL_ELECTRIC == 0x454c524c && RAILTYPE_LABEL_MONO == 0x4d4f4e4f && RAILTYPE_LABEL_MAGLEV == 0x4d474c56);
-static_assert(to_underlying(EngineMiscFlag::Uses2CC) == 1);
-static_assert(OT_NOTHING == 0 && OT_GOTO_STATION == 1 && OT_GOTO_DEPOT == 2 && OT_LOADING == 3 && OT_LEAVESTATION == 4 && OT_DUMMY == 5 && OT_GOTO_WAYPOINT == 6 && OT_CONDITIONAL == 7 && OT_IMPLICIT == 8 && CO_SHARE == 0 && CO_COPY == 1 && CO_UNSHARE == 2);
-static_assert(INVALID_VEH_ORDER_ID == 0xFF && to_underlying(OrderLoadType::NoLoad) == 4 && to_underlying(OrderUnloadType::Unload) == 1 && to_underlying(OrderUnloadType::Transfer) == 2 && to_underlying(OrderUnloadType::NoUnload) == 4);
-static_assert(to_underlying(StationType::Truck) == 2 && to_underlying(StationType::Bus) == 3);
-static_assert(to_underlying(StationType::Rail) == 0 && to_underlying(StationType::Airport) == 1 && to_underlying(StationType::Oilrig) == 4 && to_underlying(StationType::Dock) == 5);
-static_assert(CARGO_NO_REFIT == 0xFE && static_cast<uint8_t>(OrderDepotTypeFlag::Service) == 0 && static_cast<uint8_t>(OrderNonStopFlag::NoIntermediate) == 0);
-static_assert(CARGO_AUTO_REFIT == 0xFD && StationID::Invalid().base() == 0xFFFF);
-static_assert(LinkGraph::MIN_TIMEOUT_DISTANCE == 32 && LinkGraph::STALE_LINK_DEPOT_TIMEOUT.base() == 1024 && LinkGraph::COMPRESSION_INTERVAL.base() == 256);
-static_assert(EconomyTime::INVALID_DATE.base() == -1 && INVALID_NODE == UINT16_MAX && LinkGraphID::Invalid().base() == UINT16_MAX);
-static_assert(EdgeUpdateModes{EdgeUpdateMode::Increase}.base() == 1 && EdgeUpdateModes{EdgeUpdateMode::Refresh}.base() == 2 && EdgeUpdateModes{EdgeUpdateMode::Restricted}.base() == 4 && EdgeUpdateModes{EdgeUpdateMode::Unrestricted}.base() == 8);
-static_assert(VL_STANDARD == 0 && VL_SHARED_ORDERS == 1 && VL_STATION_LIST == 2 && VL_DEPOT_LIST == 3 && VL_GROUP_LIST == 4);
-static_assert(GVSF_FRONT == 0 && GVSF_ARTICULATED_PART == 1 && GVSF_WAGON == 2 && GVSF_ENGINE == 3 && GVSF_FREE_WAGON == 4 && GVSF_MULTIHEADED == 5);
-static_assert(CCF_ARRANGE.base() == 3);
-static_assert(PR_BUILD_SIGNALS == 3 && PR_BUILD_DEPOT_TRAIN == 5 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_SIGNALS == 28 && PR_CLEAR_DEPOT_TRAIN == 30 && PR_CLEAR_WATER == 34 && PR_TOWN_ACTION == 56 && PR_BUILD_FOUNDATION == 57);
-static_assert(to_underlying(SourceType::Town) == 1 && to_underlying(SourceType::Headquarters) == 2);
-static_assert(AT_OILRIG == 9 && OBJECT_STATUE == 2 && EXPENSES_CONSTRUCTION == 0 && EXPENSES_OTHER == 12 && COMPANY_SPECTATOR.base() == 0xFF && MP_INDUSTRY == 8 && MP_OBJECT == 10);
-static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_UP_STEP == 200 && RATING_BRIBE_MAXIMUM == 800 && RATING_BRIBE_DOWN_TO == -50);
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
@@ -584,9 +212,6 @@ static void RustBadVariantAccess() noexcept
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
 static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
 
-/* Action 3's handlers pass these bounds and keys to the slots below as integers. */
-static_assert(CF_END == 9 && RTSG_END == 13 && ROTSG_END == 12 && GSF_DEFAULT == 22);
-static_assert(GSF_ORIGINAL_STRINGS == 0x48 && static_cast<uint8_t>(StandardSpriteGroup::Default) == 0 && static_cast<uint8_t>(StandardSpriteGroup::Purchase) == 1);
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* The entry's context and random draw. */
 	.context = nullptr,
@@ -614,16 +239,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.next_company = SharedNextCompany,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
-	.autoslope = RustAutoslopeEnabled,
-	.build_on_slopes = RustBuildOnSlopes,
 	.cargo_name = RustCargoName,
-	.disaster_sound = RustDisasterSound,
-	.forbid_90_deg = RustForbid90Deg,
-	.plane_crashes = RustPlaneCrashes,
-	.plane_speed = RustPlaneSpeed,
 	.recession = SharedRecession,
-	.service_at_helipad = RustServiceAtHelipad,
-	.station_serve_neutral = RustServeNeutralIndustries,
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
 	.apply_foundation = RustApplyFoundation,
@@ -801,8 +418,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "service_table_check.hpp"
 #include "abi-visit-OpenTTDRandomServices.hpp"
 #include "abi-visit-OpenTTDRailMapServices.hpp"
-#include "abi-visit-OpenTTDCommandServices.hpp"
-#include "abi-visit-OpenTTDCommandCostServices.hpp"
 #include "abi-visit-OpenTTDSharedServices.hpp"
 #include "abi-visit-OpenTTDSnowLineSupport.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
@@ -830,17 +445,17 @@ static bool NewGRFSpecsComplete()
 		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
 		complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard);
 }
+extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
 	return AbiServicesComplete(GetPbsServices()) && AbiServicesComplete(GetRustLiveGraphServices()) &&
 		AbiServicesComplete(GetRustEnvironmentServices()) &&
 		AbiServicesComplete(GetRustRandomServices()) &&
 		AbiServicesComplete(GetRustRailMapServices()) &&
-		AbiServicesComplete(GetRustCommandServices()) &&
-		AbiServicesComplete(GetRustCommandCostServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
+		CheckAbi_command_services() &&
 		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();
 }
 
@@ -864,89 +479,6 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 	return services;
 }
 
-static_assert(EV_CHIMNEY_SMOKE == 0);
-static_assert(EV_STEAM_SMOKE == 1);
-static_assert(EV_DIESEL_SMOKE == 2);
-static_assert(EV_ELECTRIC_SPARK == 3);
-static_assert(EV_CRASH_SMOKE == 4);
-static_assert(EV_EXPLOSION_LARGE == 5);
-static_assert(EV_BREAKDOWN_SMOKE == 6);
-static_assert(EV_EXPLOSION_SMALL == 7);
-static_assert(EV_BULLDOZER == 8);
-static_assert(EV_BUBBLE == 9);
-static_assert(EV_BREAKDOWN_SMOKE_AIRCRAFT == 10);
-static_assert(EV_COPPER_MINE_SMOKE == 11);
-static_assert(EV_END == 12);
-static_assert(VESM_NONE == 0);
-static_assert(VESM_STEAM == 1);
-static_assert(VESM_DIESEL == 2);
-static_assert(VESM_ELECTRIC == 3);
-static_assert(VESM_END == 4);
-static_assert(to_underlying(VehicleCallbackMask::VisualEffect) == 0);
-static_assert(VE_OFFSET_COUNT == 4 && VE_TYPE_COUNT == 2);
-static_assert(CalendarTime::MAX_DATE.base() == 1826212865 && CalendarTime::DAYS_IN_YEAR == 365);
-static_assert(RAILTYPE_END == 64 && ROADTYPE_END == 63);
-static_assert(NUM_AIRPORTS_PER_GRF == 128 && NUM_AIRPORTTILES_PER_GRF == 255);
-static_assert(GSF_AIRPORTS == 0x0D && GSF_TRAMTYPES == 0x13);
-static_assert(MAX_CATCHMENT == 10 && CalendarTime::MAX_YEAR.base() == 5000000);
-
-static_assert(PR_BUILD_INDUSTRY == 48 && PR_CLEAR_INDUSTRY == 49 && PR_BUILD_INDUSTRY_RAW == 58);
-
-static const OpenTTDDebugServices _rust_debug_services{
-	.console = &_debug_console_level,
-	.desync = &_debug_desync_level,
-	.driver = &_debug_driver_level,
-	.fontcache = &_debug_fontcache_level,
-	.gamelog = &_debug_gamelog_level,
-	.grf = &_debug_grf_level,
-	.grf_msg = [](int severity, const char *message, size_t size) noexcept { GrfMsgI(severity, std::string(message, size)); },
-	.map = &_debug_map_level,
-	.misc = &_debug_misc_level,
-	.net = &_debug_net_level,
-	.oldloader = &_debug_oldloader_level,
-	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
-	.script = &_debug_script_level,
-	.sl = &_debug_sl_level,
-	.sprite = &_debug_sprite_level,
-	.yapf = &_debug_yapf_level,
-};
-/* Bound before main, so Rust Debug and GrfMsg see the native levels from the first message. */
-[[maybe_unused]] static const bool _rust_debug_bound = (openttd_rust_debug_bind(&_rust_debug_services), true);
-#include "abi-visit-OpenTTDDebugServices.hpp"
-
-/** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
-EncodedString RustEncodedString(std::string_view bytes)
-{
-	return EncodedString{std::string{bytes}};
-}
-
-/** The NewsReference alternative a Rust record names; no C++ variant layout crosses. */
-static NewsReference RustNewsReference(const OpenTTDNewsReference &reference) noexcept
-{
-	switch (reference.index) {
-		case 0: return {};
-		case 1: return TileIndex{reference.value};
-		case 2: return VehicleID{reference.value};
-		case 3: return StationID{static_cast<uint16_t>(reference.value)};
-		case 4: return IndustryID{static_cast<uint16_t>(reference.value)};
-		case 5: return TownID{static_cast<uint16_t>(reference.value)};
-		case 6: return EngineID{static_cast<uint16_t>(reference.value)};
-		default: NOT_REACHED();
-	}
-}
-
-static_assert(sizeof(StringParameter) <= sizeof(OpenTTDStringParameterSlot) && alignof(StringParameter) <= alignof(OpenTTDStringParameterSlot));
-/** The string parameter a Rust descriptor borrows. */
-static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &parameter) noexcept
-{
-	switch (parameter.kind) {
-		case 0: return std::monostate{};
-		case 1: return parameter.value;
-		case 2: return std::string_view{reinterpret_cast<const char *>(parameter.bytes), parameter.length};
-		default: NOT_REACHED();
-	}
-}
-
 /* Map::Allocate, for the old loader's LoadOldMapPart1 (oldloader_table.h): false when it threw, which the reader carries to LoadOldSaveGame's catch. */
 bool OPENTTD_RUST_CALL RustMapAllocate(uint32_t size_x, uint32_t size_y) noexcept
 {
@@ -957,155 +489,3 @@ bool OPENTTD_RUST_CALL RustMapAllocate(uint32_t size_x, uint32_t size_y) noexcep
 		return false;
 	}
 }
-
-static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
-{
-	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
-}
-
-static_assert(WL_INFO == 0 && WL_WARNING == 1 && WL_ERROR == 2 && WL_CRITICAL == 3);
-static_assert(std::is_same_v<std::underlying_type_t<TextColour>, uint16_t> && TC_SILVER == 0x01 && TC_LIGHT_BLUE == 0x0D);
-static_assert(CC_DEFAULT == TC_SILVER && CC_WARNING == TC_LIGHT_BLUE);
-static_assert(std::is_same_v<std::underlying_type_t<NetworkAction>, uint8_t> && NETWORK_ACTION_JOIN == 0 && NETWORK_ACTION_LEAVE == 1 && NETWORK_ACTION_SERVER_MESSAGE == 2 && NETWORK_ACTION_COMPANY_NEW == 10 && NETWORK_ACTION_KICKED == 11);
-static_assert(std::is_same_v<std::underlying_type_t<DestType>, uint8_t> && DESTTYPE_BROADCAST == 0 && DESTTYPE_CLIENT == 2);
-static const OpenTTDNewsServices _rust_news_services{
-	.add_news_item = [](const OpenTTDAddNewsItemArgs *args) noexcept {
-		AddNewsItem(RustEncodedString({reinterpret_cast<const char *>(args->headline), args->headline_length}), static_cast<NewsType>(args->type), static_cast<NewsStyle>(args->style),
-			NewsFlags(args->flags), RustNewsReference(args->ref1), RustNewsReference(args->ref2), std::unique_ptr<NewsAllocatedData>(args->data), static_cast<AdviceType>(args->advice_type));
-	},
-	.assert_encoded = [](uint32_t codepoint, size_t length) noexcept {
-		AssertRustEncoded({.bytes = nullptr, .length = 0, .diagnostic_count = 0, .assertion_offset = 0, .assertion_length = length, .assertion_codepoint = codepoint, .apply = 0, .assertion_kind = 2}, {});
-	},
-	.company_news_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->company_name); },
-	.company_news_information = [](uint32_t title, const Company *c, const Company *other) noexcept -> NewsAllocatedData * { return new CompanyNewsInformation(StringID{title}, c, other); },
-	.company_news_other_company_name = [](const NewsAllocatedData *data, OpenTTDRustStringSink sink, void *target) noexcept { RustSinkString(sink, target, static_cast<const CompanyNewsInformation *>(data)->other_company_name); },
-	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
-	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
-	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.get_string = [](uint32_t string, const OpenTTDRustEncodedParameter *args, OpenTTDStringParameterSlot *slots, size_t count, OpenTTDRustStringSink sink, void *target) noexcept {
-		/* The parameter array lives in the caller's stack slots, as MakeParameters builds its array. */
-		std::span<StringParameter> params = count == 0 ? std::span<StringParameter>{} : std::span{new (slots) StringParameter[count], count};
-		for (size_t i = 0; i < count; ++i) params[i] = RustStringParameter(args[i]);
-		RustSinkString(sink, target, GetStringWithArgs(StringID{string}, params));
-		std::destroy_n(params.data(), count);
-	},
-	.iconsole_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept {
-		IConsolePrint(static_cast<TextColour>(colour_code), std::string_view{reinterpret_cast<const char *>(string.data), string.size});
-	},
-	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
-		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
-	},
-	.network_text_message = [](uint8_t action, uint16_t colour, bool self_send, OpenTTDByteSpan name, OpenTTDByteSpan str, const OpenTTDRustEncodedParameter *data) noexcept {
-		NetworkTextMessage(static_cast<NetworkAction>(action), static_cast<TextColour>(colour), self_send, {reinterpret_cast<const char *>(name.data), name.size},
-			{reinterpret_cast<const char *>(str.data), str.size}, RustStringParameter(*data));
-	},
-	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
-		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
-	},
-	.string_assertions = RUST_ENCODED_STRING_ASSERTIONS,
-};
-[[maybe_unused]] static const bool _rust_news_bound = (openttd_rust_news_bind(&_rust_news_services), true);
-#include "abi-visit-OpenTTDNewsServices.hpp"
-
-static_assert(ScriptEvent::ET_SUBSIDY_OFFER == 2 && ScriptEvent::ET_SUBSIDY_OFFER_EXPIRED == 3 && ScriptEvent::ET_SUBSIDY_AWARDED == 4 && ScriptEvent::ET_SUBSIDY_EXPIRED == 5);
-static_assert(ScriptEvent::ET_ENGINE_PREVIEW == 6 && ScriptEvent::ET_ENGINE_AVAILABLE == 18);
-static_assert(ScriptEvent::ET_VEHICLE_CRASHED == 12 && ScriptEvent::ET_VEHICLE_WAITING_IN_DEPOT == 14 && ScriptEvent::ET_INDUSTRY_OPEN == 16 && ScriptEvent::ET_INDUSTRY_CLOSE == 17 && ScriptEvent::ET_STATION_FIRST_VEHICLE == 19);
-static_assert(ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED == 20 && ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED == 21);
-static_assert(ScriptEvent::ET_TOWN_FOUNDED == 22 && ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR == 23 && ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS == 27 && ScriptEvent::ET_ROAD_RECONSTRUCTION == 28);
-static_assert(ScriptEvent::ET_VEHICLE_AUTOREPLACED == 29);
-static_assert(ScriptEvent::ET_GOAL_QUESTION_ANSWER == 26 && ScriptEvent::ET_STORYPAGE_BUTTON_CLICK == 30 && ScriptEvent::ET_STORYPAGE_TILE_SELECT == 31 && ScriptEvent::ET_STORYPAGE_VEHICLE_SELECT == 32);
-static_assert(ScriptEvent::ET_COMPANY_RENAMED == 33 && ScriptEvent::ET_PRESIDENT_RENAMED == 34);
-static_assert(ScriptEventVehicleCrashed::CRASH_RV_LEVEL_CROSSING == 1 && ScriptEventVehicleCrashed::CRASH_RV_UFO == 2 && ScriptEventVehicleCrashed::CRASH_PLANE_LANDING == 3 && ScriptEventVehicleCrashed::CRASH_AIRCRAFT_NO_AIRPORT == 4);
-
-/** Construct the native event a Rust record names: each case only constructs its class. */
-static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
-{
-	switch (e.type) {
-		case ScriptEvent::ET_SUBSIDY_OFFER: return new ScriptEventSubsidyOffer(SubsidyID{e.subsidy});
-		case ScriptEvent::ET_SUBSIDY_OFFER_EXPIRED: return new ScriptEventSubsidyOfferExpired(SubsidyID{e.subsidy});
-		case ScriptEvent::ET_SUBSIDY_AWARDED: return new ScriptEventSubsidyAwarded(SubsidyID{e.subsidy});
-		case ScriptEvent::ET_SUBSIDY_EXPIRED: return new ScriptEventSubsidyExpired(SubsidyID{e.subsidy});
-		case ScriptEvent::ET_ENGINE_PREVIEW: return new ScriptEventEnginePreview(EngineID{e.engine});
-		case ScriptEvent::ET_COMPANY_NEW: return new ScriptEventCompanyNew(CompanyID{e.company});
-		case ScriptEvent::ET_COMPANY_IN_TROUBLE: return new ScriptEventCompanyInTrouble(CompanyID{e.company});
-		case ScriptEvent::ET_COMPANY_ASK_MERGER: return new ScriptEventCompanyAskMerger(CompanyID{e.company}, Money{e.value});
-		case ScriptEvent::ET_COMPANY_MERGER: return new ScriptEventCompanyMerger(CompanyID{e.company}, CompanyID{e.other_company});
-		case ScriptEvent::ET_COMPANY_BANKRUPT: return new ScriptEventCompanyBankrupt(CompanyID{e.company});
-		case ScriptEvent::ET_VEHICLE_CRASHED: return new ScriptEventVehicleCrashed(VehicleID{e.vehicle}, TileIndex{e.tile}, static_cast<ScriptEventVehicleCrashed::CrashReason>(e.crash_reason), e.victims, CompanyID{e.company});
-		case ScriptEvent::ET_VEHICLE_WAITING_IN_DEPOT: return new ScriptEventVehicleWaitingInDepot(VehicleID{e.vehicle});
-		case ScriptEvent::ET_INDUSTRY_OPEN: return new ScriptEventIndustryOpen(IndustryID{e.industry});
-		case ScriptEvent::ET_INDUSTRY_CLOSE: return new ScriptEventIndustryClose(IndustryID{e.industry});
-		case ScriptEvent::ET_ENGINE_AVAILABLE: return new ScriptEventEngineAvailable(EngineID{e.engine});
-		case ScriptEvent::ET_STATION_FIRST_VEHICLE: return new ScriptEventStationFirstVehicle(StationID{e.station}, VehicleID{e.vehicle});
-		case ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED: return new ScriptEventDisasterZeppelinerCrashed(StationID{e.station});
-		case ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED: return new ScriptEventDisasterZeppelinerCleared(StationID{e.station});
-		case ScriptEvent::ET_TOWN_FOUNDED: return new ScriptEventTownFounded(TownID{e.town});
-		case ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR: return new ScriptEventAircraftDestTooFar(VehicleID{e.vehicle});
-		case ScriptEvent::ET_GOAL_QUESTION_ANSWER: return new ScriptEventGoalQuestionAnswer(e.unique_id, CompanyID{e.company}, static_cast<ScriptGoal::QuestionButton>(e.button));
-		case ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS: return new ScriptEventExclusiveTransportRights(CompanyID{e.company}, TownID{e.town});
-		case ScriptEvent::ET_ROAD_RECONSTRUCTION: return new ScriptEventRoadReconstruction(CompanyID{e.company}, TownID{e.town});
-		case ScriptEvent::ET_VEHICLE_AUTOREPLACED: return new ScriptEventVehicleAutoReplaced(VehicleID{e.vehicle}, VehicleID{e.other_vehicle});
-		case ScriptEvent::ET_STORYPAGE_BUTTON_CLICK: return new ScriptEventStoryPageButtonClick(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element});
-		case ScriptEvent::ET_STORYPAGE_TILE_SELECT: return new ScriptEventStoryPageTileSelect(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element}, TileIndex{e.tile});
-		case ScriptEvent::ET_STORYPAGE_VEHICLE_SELECT: return new ScriptEventStoryPageVehicleSelect(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element}, VehicleID{e.vehicle});
-		case ScriptEvent::ET_COMPANY_RENAMED: return new ScriptEventCompanyRenamed(CompanyID{e.company}, std::string(reinterpret_cast<const char *>(e.text), e.text_length));
-		case ScriptEvent::ET_PRESIDENT_RENAMED: return new ScriptEventPresidentRenamed(CompanyID{e.company}, std::string(reinterpret_cast<const char *>(e.text), e.text_length));
-		default: NOT_REACHED();
-	}
-}
-
-static const OpenTTDScriptEventServices _rust_script_event_services{
-	.add_ref = [](ScriptEvent *event) noexcept { event->AddRef(); },
-	.create_event = [](const OpenTTDScriptEvent *event) noexcept { ScriptEvent *e = RustScriptEvent(*event); e->AddRef(); return e; },
-	.release_event = [](ScriptEvent *event) noexcept { event->Release(); },
-};
-[[maybe_unused]] static const bool _rust_script_event_bound = (openttd_rust_script_event_bind(&_rust_script_event_services), true);
-const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept { return _rust_script_event_services; }
-#include "abi-visit-OpenTTDScriptEventServices.hpp"
-
-static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
-static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
-static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
-static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
-static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
-static_assert(WC_SCRIPT_SETTINGS == 19 && WC_SCRIPT_LIST == 37 && WC_SCRIPT_DEBUG == 99);
-static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
-static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
-static_assert(WC_SMALLMAP == 8 && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);
-static_assert(std::is_same_v<WidgetID, int32_t> && std::is_same_v<std::underlying_type_t<WindowClass>, uint16_t> && std::is_same_v<std::underlying_type_t<WindowNumberEnum>, uint8_t>);
-static_assert(TDIWD_POPULATION_CHANGE == 1 && TDIWD_FORCE_RESORT == 2);
-static_assert(VIWD_CONSIST_CHANGED == -3);
-static_assert(WID_SV_CLOSE_AIRPORT == 11);
-static_assert(WID_VV_START_STOP == 2 && WID_VV_REFIT == 7);
-
-static const OpenTTDWindowServices _rust_window_services{
-	.close_window_by_class = [](uint16_t cls, int32_t data) noexcept { CloseWindowByClass(static_cast<WindowClass>(cls), data); },
-	.close_window_by_id = [](uint16_t cls, int32_t number, bool force, int32_t data) noexcept { CloseWindowById(static_cast<WindowClass>(cls), number, force, data); },
-	.delete_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.invalidate_window_classes_data = [](uint16_t cls, int32_t data, bool gui_scope) noexcept { InvalidateWindowClassesData(static_cast<WindowClass>(cls), data, gui_scope); },
-	.invalidate_window_data = [](uint16_t cls, int32_t number, int32_t data, bool gui_scope) noexcept { InvalidateWindowData(static_cast<WindowClass>(cls), number, data, gui_scope); },
-	.set_window_classes_dirty = [](uint16_t cls) noexcept { SetWindowClassesDirty(static_cast<WindowClass>(cls)); },
-	.set_window_dirty = [](uint16_t cls, int32_t number) noexcept { SetWindowDirty(static_cast<WindowClass>(cls), number); },
-	.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget_index) noexcept { SetWindowWidgetDirty(static_cast<WindowClass>(cls), number, widget_index); },
-};
-[[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_window_bind(&_rust_window_services), true);
-#include "abi-visit-OpenTTDWindowServices.hpp"
-static_assert(PFE_GAMELOOP == 0 && PFE_GL_ECONOMY == 1 && PFE_GL_TRAINS == 2 && PFE_GL_ROADVEHS == 3 && PFE_GL_SHIPS == 4 && PFE_GL_AIRCRAFT == 5 && PFE_GL_LANDSCAPE == 6 && PFE_GL_LINKGRAPH == 7 && PFE_ALLSCRIPTS == 12 && PFE_GAMESCRIPT == 13 && PFE_AI0 == 14);
-static_assert(sizeof(PerformanceMeasurer) == sizeof(OpenTTDPerformanceMeasurer) && alignof(PerformanceMeasurer) == alignof(OpenTTDPerformanceMeasurer));
-static_assert(sizeof(PerformanceAccumulator) == sizeof(OpenTTDPerformanceAccumulator) && alignof(PerformanceAccumulator) == alignof(OpenTTDPerformanceAccumulator));
-
-static const OpenTTDFramerateServices _rust_framerate_services{
-	.accumulator_begin = [](OpenTTDPerformanceAccumulator *storage, uint8_t elem) noexcept { new (storage) PerformanceAccumulator(static_cast<PerformanceElement>(elem)); },
-	.accumulator_end = [](OpenTTDPerformanceAccumulator *storage) noexcept { reinterpret_cast<PerformanceAccumulator *>(storage)->~PerformanceAccumulator(); },
-	.accumulator_reset = [](uint8_t elem) noexcept { PerformanceAccumulator::Reset(static_cast<PerformanceElement>(elem)); },
-	.measurer_begin = [](OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept { new (storage) PerformanceMeasurer(static_cast<PerformanceElement>(elem)); },
-	.measurer_end = [](OpenTTDPerformanceMeasurer *storage) noexcept { reinterpret_cast<PerformanceMeasurer *>(storage)->~PerformanceMeasurer(); },
-	.measurer_paused = [](uint8_t elem) noexcept { PerformanceMeasurer::Paused(static_cast<PerformanceElement>(elem)); },
-	.measurer_set_inactive = [](uint8_t elem) noexcept { PerformanceMeasurer::SetInactive(static_cast<PerformanceElement>(elem)); },
-};
-const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _rust_framerate_services; }
-[[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
-#include "abi-visit-OpenTTDFramerateServices.hpp"
-/** The tables bound once for the process. */
-bool CheckAbi_debug() { return AbiServicesComplete(_rust_debug_services) && AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_window_services); }

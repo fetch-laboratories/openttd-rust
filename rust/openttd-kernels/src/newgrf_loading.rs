@@ -962,7 +962,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x0A)                                             // newobjects
             | (0 << 0x0B)                                             // enhancedgui
             | (0 << 0x0C)                                             // newagerating
-            | (u32::from((shared.build_on_slopes)()) << 0x0D)         // buildonslopes
+            | (u32::from(settings.build_on_slopes()) << 0x0D)         // buildonslopes
             | (1 << 0x0E)                                             // fullloadany
             | (1 << 0x0F)                                             // planespeed
             | (0 << 0x10)                                             // moreindustriesperclimate - obsolete
@@ -970,7 +970,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x12)                                             // newstations
             | (1 << 0x13)                                             // tracktypecostdiff
             | (1 << 0x14)                                             // manualconvert
-            | (u32::from((shared.build_on_slopes)()) << 0x15)         // buildoncoasts
+            | (u32::from(settings.build_on_slopes()) << 0x15)         // buildoncoasts
             | (1 << 0x16)                                             // canals
             | (1 << 0x17)                                             // newstartyear
             | (u32::from(settings.freight_trains.read() > 1) << 0x18) // freighttrains
@@ -1697,7 +1697,7 @@ fn get_patch_variable(s: &Services, param: u8) -> u32 {
 
         // plane speed factor; our patch option is reversed from TTDPatch's, the following is
         // good for 1x, 2x and 4x (most common?) and... well not really for 3x.
-        0x10 => match (shared.plane_speed)() {
+        0x10 => match shared.settings().plane_speed() {
             3 | 2 => 2,
             1 => 4,
             _ => 1,

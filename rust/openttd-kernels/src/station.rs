@@ -737,7 +737,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         return;
     }
     let industry = (c.c.associated_industry)(st);
-    if !(c.s.station_serve_neutral)() && !industry.is_null() {
+    if !c.s.settings().station_serve_neutral() && !industry.is_null() {
         // The station is associated with an industry, so it only delivers there.
         let location = crate::industry::location((c.c.industry_owner)(industry));
         // SAFETY: Live owner; immediate mutation.
@@ -826,7 +826,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         if kind == TileType::MP_INDUSTRY {
             let i = c.industry_by_tile(&world, tile);
             // An industry with a neutral station cannot be served by this station.
-            if (c.s.station_serve_neutral)() || (c.c.industry_neutral)(i).is_null() {
+            if c.s.settings().station_serve_neutral() || (c.c.industry_neutral)(i).is_null() {
                 // SAFETY: Live industry owner; immediate mutation.
                 unsafe { (*c.industry_stations(i)).insert(st, id) };
                 /* Add if we can deliver to this industry as well */
@@ -894,7 +894,7 @@ pub(crate) fn for_all_stations_around_tiles(
             continue; // Waypoint.
         }
         /* Check if station is attached to an industry */
-        if !(c.s.station_serve_neutral)() && !(c.c.associated_industry)(st).is_null() {
+        if !c.s.settings().station_serve_neutral() && !(c.c.associated_industry)(st).is_null() {
             continue;
         }
         let state = (c.c.owner)(st);
@@ -996,7 +996,7 @@ pub(crate) fn production_around_tiles(
     for industry in industries {
         let i = (c.c.industry_by_id)(industry);
         // Skip industry with neutral station.
-        if !(c.c.industry_neutral)(i).is_null() && !(c.s.station_serve_neutral)() {
+        if !(c.c.industry_neutral)(i).is_null() && !c.s.settings().station_serve_neutral() {
             continue;
         }
         crate::industry::for_each_cargo_produced((c.c.industry_owner)(i), |cargo| {
@@ -1033,7 +1033,7 @@ pub(crate) fn acceptance_around_tiles(
     ta.expand(rad, c.map, c.size_y);
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
-        if !(c.s.station_serve_neutral)()
+        if !c.s.settings().station_serve_neutral()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
             && !(c.c.industry_neutral)(c.industry_by_tile(world, tile)).is_null()
         {

@@ -1307,7 +1307,7 @@ impl<'a> Game<'a> {
             -160,
             22,
         );
-        if service!(self.ss.disaster_sound)() {
+        if self.ss.settings().disaster_sound() {
             service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }

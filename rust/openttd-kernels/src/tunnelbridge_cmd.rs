@@ -948,8 +948,8 @@ impl<'a> Ctx<'a> {
             /* Build a new bridge. */
             w::hit(w::TB_NEW_BRIDGE);
 
-            let allow_on_slopes =
-                (self.shared.build_on_slopes)() && transport_type != TransportType::TRANSPORT_WATER;
+            let allow_on_slopes = self.shared.settings().build_on_slopes()
+                && transport_type != TransportType::TRANSPORT_WATER;
 
             /* Try and clear the start landscape */
             self.landscape_clear(ret, flags, tile_start);
@@ -2021,8 +2021,8 @@ impl<'a> Ctx<'a> {
         mut z_new: i32,
         mut tileh_new: Slope,
     ) {
-        if (self.shared.build_on_slopes)()
-            && (self.shared.autoslope)()
+        if self.shared.settings().build_on_slopes()
+            && crate::autoslope::autoslope_enabled(self.shared)
             && self.world.is_bridge(tile)
             && self.world.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_WATER
         {
