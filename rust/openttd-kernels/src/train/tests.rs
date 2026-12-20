@@ -714,14 +714,16 @@ mod bodies {
         /// The fixture's train and the tables of the collision bodies.
         #[allow(unsafe_code, reason = "stores to the fixture's map")]
         fn fixture() -> Fixture {
+            const COLLISION_SETTINGS: crate::settings_type::SettingAddresses =
+                crate::settings_type::SettingAddresses {
+                    disaster_sound: &raw const TRUE,
+                    ..crate::settings_type::SettingAddresses::NULL
+                };
             let mut f = Fixture::new(
                 LOCAL,
                 0,
                 &Services {
-                    settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                        disaster_sound: &TRUE,
-                        ..crate::settings_type::SettingAddresses::NULL
-                    })),
+                    settings: std::ptr::from_ref(&COLLISION_SETTINGS),
                     map_max_y,
                     pbs_services,
                     station_commands,

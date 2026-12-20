@@ -157,27 +157,29 @@ mod tests {
             CURRENT_COMPANY.load(Ordering::Relaxed)
         }
 
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _restore = RestoreMode(crate::session::game_mode());
 
         // Setting false short-circuits before reading `_current_company`.
         let autoslope_off = false;
         let off_settings = SettingAddresses {
-            autoslope: &autoslope_off,
+            autoslope: &raw const autoslope_off,
             ..SettingAddresses::NULL
         };
         let mut shared = crate::services::fixture(std::ptr::null_mut(), no_random);
-        shared.settings = &off_settings;
+        shared.settings = &raw const off_settings;
         shared.current_company = crate::test_tables::unreachable0;
         crate::session::set_game_mode(GameMode::GM_EDITOR);
         assert!(!autoslope_enabled(&shared));
 
         let autoslope_on = true;
         let on_settings = SettingAddresses {
-            autoslope: &autoslope_on,
+            autoslope: &raw const autoslope_on,
             ..SettingAddresses::NULL
         };
-        shared.settings = &on_settings;
+        shared.settings = &raw const on_settings;
         shared.current_company = read_company;
 
         for company in [0, MAX_COMPANIES - 1] {
