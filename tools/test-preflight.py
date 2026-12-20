@@ -137,8 +137,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_quicks_tool_tests_step_runs_every_test_file_in_order(self) -> None:
         """Quick's own step, run as CI runs it on a scratch suite, runs every
-        tools/test-*.py by name and nothing else, and fails at the first
-        failure without running the rest: the files preflight splits (#1170)."""
+        tools/test-*.py in parallel and nothing else, prints failures clearly,
+        and exits non-zero if any fails: the files preflight splits (#1170)."""
         quick = yaml.safe_load(preflight.WORKFLOW.read_text())
         (run,) = [
             step["run"]
@@ -150,7 +150,7 @@ class WorkflowTests(unittest.TestCase):
             names, sorted(path.name for path in (REPO / "tools").glob("test-*.py"))
         )
         self.assertIn("test-preflight.py", names)
-        for failing, ran, code in ((None, "abc", 0), ("b", "ab", 1)):
+        for failing, code in ((None, 0), ("b", 1)):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 (root / "tools").mkdir()
@@ -160,13 +160,22 @@ class WorkflowTests(unittest.TestCase):
                         "helper.py" if name == "x" else f"test-{name}.py"
                     )
                     (root / path).write_text(
-                        f"open('ran', 'a').write({name!r})\nraise SystemExit({exit})\n"
+                        f"open('ran', 'a').write({name!r})\n"
+                        f"import sys; print('boom-{name}', file=sys.stderr)\n"
+                        f"raise SystemExit({exit})\n"
                     )
                 result = subprocess.run(
                     [*preflight.SHELL, run], cwd=root, capture_output=True, text=True
                 )
                 self.assertEqual(result.returncode != 0, bool(code), result.stderr)
-                self.assertEqual((root / "ran").read_text(), ran)
+                self.assertEqual(sorted((root / "ran").read_text()), ["a", "b", "c"])
+                if failing:
+                    self.assertIn(
+                        f"=== tools/test-{failing}.py (exit 1) ===", result.stdout
+                    )
+                    self.assertIn(f"boom-{failing}", result.stderr)
+                else:
+                    self.assertNotIn("===", result.stdout)
 
     def test_a_pending_suppression_passes_quicks_lint_policy_step(self) -> None:
         """Preflight runs Quick's lint-policy line with no event set, so a
