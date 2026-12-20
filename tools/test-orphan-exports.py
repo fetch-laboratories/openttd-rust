@@ -380,6 +380,33 @@ class OrphanTests(unittest.TestCase):
         uncalled, _, _ = ORPHANS.uncalled_free_functions(files)
         self.assertEqual(uncalled, {})
 
+    def test_baselines_batch_loading_and_missing_files(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(ORPHANS, "ROOT", Path(directory)),
+        ):
+            root = Path(directory)
+            initialize(root, {ORPHANS.UNCALLED: "old | #1\n"})
+            (root / ORPHANS.UNCALLED).write_text("new | #2\n")
+            (root / ORPHANS.UNCALLED_FREE).write_text("seeded | #3\n")
+            blobs = ORPHANS._git_blobs(
+                "HEAD",
+                (ORPHANS.UNCALLED, ORPHANS.UNCALLED_FREE, "tools"),
+            )
+            self.assertEqual(blobs, {ORPHANS.UNCALLED: "old | #1\n"})
+            self.assertEqual(
+                ORPHANS.baselines("HEAD", ORPHANS.UNCALLED, blobs),
+                ("new | #2\n", "old | #1\n"),
+            )
+            self.assertEqual(
+                ORPHANS.baselines("HEAD", ORPHANS.UNCALLED_FREE, blobs),
+                ("seeded | #3\n", "seeded | #3\n"),
+            )
+            self.assertEqual(
+                ORPHANS.baselines("HEAD", ORPHANS.UNCALLED_FUNCTIONS, blobs),
+                ("", ""),
+            )
+
     def test_generated_callers_count_as_called_from_their_generator(self) -> None:
         """An adapter's extracted original body calls these; no tracked file does."""
         kept = sorted(ORPHANS.GENERATED_CALLERS)

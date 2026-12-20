@@ -59,7 +59,7 @@ import subprocess
 import sys
 import tarfile
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Protocol
@@ -1011,12 +1011,35 @@ def crate_files(revision: str) -> list[str]:
     return [path for path in listed.split("\0") if is_crate_source(path)]
 
 
+def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
+    """Read many blobs at revision with one `git cat-file --batch` call."""
+    ordered = sorted(set(paths))
+    if not ordered:
+        return {}
+    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
+    )
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in ordered:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        _, kind, size_text = header.rsplit(" ", 2)
+        size = int(size_text)
+        blob = raw[position : position + size]
+        position += size + 1  # trailing newline
+        if kind == "blob":
+            blobs[path] = blob.decode()
+    return blobs
+
+
 def show(revision: str, path: str) -> str | None:
     """A file's text at revision, or None where it does not exist."""
-    shown = subprocess.run(
-        ["git", "show", f"{revision}:{path}"], cwd=ROOT, capture_output=True
-    )
-    return shown.stdout.decode() if shown.returncode == 0 else None
+    return show_many(revision, (path,)).get(path)
 
 
 def renamed_from(base: str, head: str, scope: str = RUST_ROOT) -> dict[str, str]:
@@ -1071,13 +1094,21 @@ def gate(base_ref: str, head: str) -> int:
     ).strip()
     files = crate_files(head)
     renames = renamed_from(base, head)
+    head_paths = set(files) | {
+        path for call in KEPT_FIXTURE_CALLS for path in (call.fixture, call.path)
+    }
+    head_blobs = show_many(head, head_paths)
+    base_blobs = show_many(base, {renames.get(path, path) for path in files})
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
     failures = []
     for path in files:
-        if (after := show(head, path)) is None:
+        if (after := head_blobs.get(path)) is None:
             continue
-        for site in growth(path, show(base, renames.get(path, path)) or "", after):
+        before = base_blobs.get(renames.get(path, path), "")
+        if before == after:
+            continue
+        for site in growth(path, before, after):
             key = (site.path, site.detail)
             if site.kind == "export call" and kept[key] > 0:
                 kept[key] -= 1
@@ -1085,7 +1116,7 @@ def gate(base_ref: str, head: str) -> int:
                 failures.append(site)
     for site in failures:
         print(f"{site.path}:{site.line}: new {site.kind}: {site.detail}")
-    expired = kept_fixture_problems(head)
+    expired = kept_fixture_problems(head, head_blobs)
     for problem in expired:
         print(problem)
     print(
@@ -1095,18 +1126,25 @@ def gate(base_ref: str, head: str) -> int:
     return int(bool(failures or expired))
 
 
-def kept_fixture_problems(head: str) -> list[str]:
+def kept_fixture_problems(
+    head: str, head_blobs: dict[str, str] | None = None
+) -> list[str]:
     """Each kept-fixture entry whose fixture or calling file is gone at head, or whose file
     there does not hold exactly one call of its callee."""
+    if head_blobs is None:
+        head_blobs = show_many(
+            head,
+            {path for call in KEPT_FIXTURE_CALLS for path in (call.fixture, call.path)},
+        )
     problems = []
     for call in KEPT_FIXTURE_CALLS:
         where = f"{KEPT}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
-        if show(head, call.fixture) is None:
+        if call.fixture not in head_blobs:
             problems.append(
                 f"{where}: fixture {call.fixture} is gone; delete the entry"
             )
             continue
-        source = show(head, call.path)
+        source = head_blobs.get(call.path)
         calls = (
             0
             if source is None

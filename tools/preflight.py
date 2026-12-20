@@ -29,7 +29,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Collection, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -448,18 +448,34 @@ def last_timings() -> dict[str, float]:
     return recorded if isinstance(recorded, dict) else {}
 
 
-def save_timings(seconds: dict[str, float]) -> None:
-    """Merge this run's seconds into the shared timings, under its lock."""
+def save_timings(
+    seconds: dict[str, float], known: Collection[str] | None = None
+) -> None:
+    """Merge this run's seconds into the shared timings, under its lock.
+
+    When KNOWN names the full workflow step set, drop recorded entries not in
+    it while keeping valid steps skipped by --step or --fast."""
     path = timings_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with file_lock(path.with_name(f"{path.name}.lock"), label="preflight timings"):
+            recorded = last_timings()
+            merged = recorded | seconds
+            if known is not None:
+                merged = {k: v for k, v in merged.items() if k in known}
+            if not seconds and merged == recorded:
+                return
             temporary = path.with_name(f"{path.name}.{os.getpid()}")
-            merged = last_timings() | seconds
             temporary.write_text(json.dumps(merged, indent=1) + "\n")
             os.replace(temporary, path)
     except OSError as error:
         print(f"timings not saved: {error}", flush=True)
+
+
+def prune_timings(known: Collection[str]) -> None:
+    """Drop stale step names not in KNOWN from shared timings, under its lock."""
+    if timings_path().exists():
+        save_timings({}, known=known)
 
 
 class Run(TypedDict):
@@ -1140,6 +1156,7 @@ def check(options: argparse.Namespace) -> int:
         steps = workflow_steps(yaml.safe_load(WORKFLOW.read_text()), base)
         probes = ["python3", "tools/compile-check.py", "--base", base]
         steps.append(Step(PROBES, probes))
+        known = frozenset({COMMITS, *(step.name for step in steps)})
         names = selected([COMMITS] + [step.name for step in steps], options.step)
         if options.list:
             print("\n".join(names))
@@ -1159,6 +1176,8 @@ def check(options: argparse.Namespace) -> int:
         chosen = [step for step in steps if step.name in names]
         started = time.monotonic()
         verdicts = execute(options, chosen, logs, head, base)
+        if options.jobs != 1:
+            prune_timings(known)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
         if not verdicts.failed:

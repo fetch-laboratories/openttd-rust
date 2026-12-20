@@ -6,6 +6,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -299,17 +300,18 @@ mod tests {
     def gate(self, present: bool, base: str | None, head: str) -> int:
         """The gate over RUST, present in the crate at head or not, with no list."""
 
-        def show(revision: str, path: str) -> str | None:
-            if path != RUST:
-                return None
-            return base if revision == "base" else head
+        def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
+            text = base if revision == "base" else head
+            if text is None or RUST not in paths:
+                return {}
+            return {RUST: text}
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(
                 INVENTORY, "crate_files", return_value=[RUST] if present else []
             ),
-            patch.object(INVENTORY, "show", side_effect=show),
+            patch.object(INVENTORY, "show_many", side_effect=show_many),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
             patch("builtins.print"),
@@ -396,19 +398,21 @@ mod tests {
             RUST, "openttd_rust_kept", "tools/simulation/kept.cpp", "#725"
         )
 
-        def show(revision: str, path: str) -> str | None:
-            if path == entry.fixture:
-                return "// fixture\n" if fixture else None
-            if path != RUST:
-                return None
-            return base if revision == "base" else head
+        def show_many(revision: str, paths: Iterable[str]) -> dict[str, str]:
+            found: dict[str, str] = {}
+            if entry.fixture in paths and fixture:
+                found[entry.fixture] = "// fixture\n"
+            text = base if revision == "base" else head
+            if RUST in paths and text is not None:
+                found[RUST] = text
+            return found
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
             patch.object(
                 INVENTORY, "crate_files", return_value=[RUST] if present else []
             ),
-            patch.object(INVENTORY, "show", side_effect=show),
+            patch.object(INVENTORY, "show_many", side_effect=show_many),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
             patch("builtins.print") as printed,
@@ -458,6 +462,71 @@ static SCRATCH: GameState<Vec<u8>> = GameState::new(Vec::new());
         pool = renamed.replace("SCRATCH", "POOL")
         self.assertEqual(self.gate(True, pool, renamed), 0)
         self.assertEqual(self.gate(True, pool, pool + renamed), 1)
+
+    def test_batch_gate_skips_unchanged_and_handles_renames_new_and_expired(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = partial(subprocess.run, cwd=root, check=True, capture_output=True)
+            git(["git", "init", "-q"])
+            commit = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit"]
+            crate = INVENTORY.RUST
+            same = f"{crate}/same.rs"
+            moved_old = f"{crate}/moved_old.rs"
+            moved_new = f"{crate}/moved_new.rs"
+            modified = f"{crate}/modified.rs"
+            deleted = f"{crate}/deleted.rs"
+            added = f"{crate}/added.rs"
+            fixture = "tools/simulation/kept.cpp"
+            files = {
+                same: FINISHED_BASE,
+                moved_old: FINISHED_BASE,
+                modified: FINISHED_BASE,
+                deleted: FINISHED_BASE,
+                fixture: "// fixture\n",
+            }
+            for path, content in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(content)
+            git(["git", "add", "."])
+            git([*commit, "-qm", "base"])
+            base = git(["git", "rev-parse", "HEAD"], text=True).stdout.strip()
+            git(["git", "mv", moved_old, moved_new])
+            (root / deleted).unlink()
+            (root / added).write_text("fn fresh() { extra_raw(); }\n")
+            (root / modified).write_text(
+                FINISHED_BASE + "fn more() { openttd_rust_extra(); }\n"
+            )
+            (root / fixture).unlink()
+            git(["git", "add", "-A"])
+            git([*commit, "-qm", "head"])
+            entry = INVENTORY.KeptFixtureCall(
+                same, "openttd_rust_kept", fixture, "#725"
+            )
+            seen: list[str] = []
+            real_growth = INVENTORY.growth
+
+            def spy(path: str, before: str, after: str) -> list[object]:
+                seen.append(path)
+                return real_growth(path, before, after)
+
+            with (
+                patch.object(INVENTORY, "ROOT", root),
+                patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
+                patch.object(INVENTORY, "growth", side_effect=spy),
+                patch("builtins.print") as printed,
+            ):
+                blobs = INVENTORY.show_many(
+                    "HEAD", (same, "missing.rs", INVENTORY.RUST_ROOT)
+                )
+                self.assertEqual(blobs, {same: FINISHED_BASE})
+                self.assertEqual(INVENTORY.gate(base, "HEAD"), 1)
+            lines = [str(call.args[0]) for call in printed.call_args_list]
+            self.assertEqual(seen, [added, modified])
+            self.assertTrue(any(f"{added}:1: new raw adapter call" in s for s in lines))
+            self.assertTrue(any(f"{modified}:6: new export call" in s for s in lines))
+            self.assertTrue(any("is gone; delete the entry" in s for s in lines))
 
 
 SIGNAL = """

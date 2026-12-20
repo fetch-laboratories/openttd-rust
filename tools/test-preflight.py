@@ -520,10 +520,60 @@ class RunTests(unittest.TestCase):
         self.assertEqual(sorted(commands), ["false", "true", "true"])
         self.assertEqual(logs, ["01.log", "02.log", "03.log"])
         self.assertIn("failed: Fails;", lines)
-        self.assertEqual(set(saved), {"Short", "Fails", "Long", "Gone"})
+        self.assertEqual(set(saved), {"Short", "Fails", "Long"})
         self.assertLess(saved["Long"], 90)  # this run's time replaces the last
         # A step's result is printed whole, after its start line.
         self.assertRegex(lines, r"--> Fails\n(.*\n)*    exit 1; full output: .*02\.log")
+
+    def test_step_run_prunes_stale_timings_and_keeps_skipped_valid_steps(
+        self,
+    ) -> None:
+        quick = workflow(
+            {"name": "Short", "run": "true"},
+            {"name": "Fails", "run": "false"},
+            {"name": "Long", "run": "true"},
+        )
+        timings = {"Short": 1.0, "Fails": 5.0, "Long": 90.0, "Gone": 3.0}
+        popen, _ = fake_popen()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight, "hooks_checkout", return_value=Path("/hooks")),
+            patch.object(preflight, "git", return_value="sha"),
+            patch.object(preflight.yaml, "safe_load", return_value=quick),
+            patch.object(preflight.migration, "LOCAL", Path(directory)),
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch.object(preflight.subprocess, "Popen", popen),
+            patch.object(
+                sys, "argv", ["preflight.py", "--step", "Short", "--jobs", "2"]
+            ),
+            patch("builtins.print"),
+        ):
+            path = Path(directory) / preflight.TIMINGS
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(timings))
+            self.assertEqual(preflight.main(), 0)
+            saved = json.loads(path.read_text())
+        self.assertEqual(set(saved), {"Short", "Fails", "Long"})
+        self.assertEqual(saved["Fails"], 5.0)
+        self.assertEqual(saved["Long"], 90.0)
+        self.assertNotIn("Gone", saved)
+
+        # --fast does not touch timings.json at all.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight, "hooks_checkout", return_value=Path("/hooks")),
+            patch.object(preflight, "git", return_value="sha"),
+            patch.object(preflight.migration, "LOCAL", Path(directory)),
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch.object(preflight, "run", return_value=True),
+            patch.object(sys, "argv", ["preflight.py", "--fast"]),
+            patch("builtins.print"),
+        ):
+            path = Path(directory) / preflight.TIMINGS
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(timings))
+            self.assertEqual(preflight.main(), 0)
+            self.assertEqual(json.loads(path.read_text()), timings)
 
     def test_steps_overlap_up_to_jobs(self) -> None:
         """Two steps each wait for the other: only a run of both at once ends."""

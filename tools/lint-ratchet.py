@@ -192,26 +192,37 @@ def python_scopes(
     return frozenset(names), spans
 
 
-def python_item(tree: ast.AST, row: int) -> str:
-    names = []
-    for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ) and node.lineno <= row <= (node.end_lineno or node.lineno):
-            names.append((node.lineno, node.name))
-    return ".".join(name for _, name in sorted(names))
+def dump_debt(data: dict[str, object]) -> str:
+    """Format debt JSON with sorted top-level keys and one line per site."""
+    entries = []
+    for key in sorted(data):
+        value = data[key]
+        if key == "sites" and isinstance(value, dict) and value:
+            rows = ",\n".join(
+                f"    {json.dumps(site)}: {json.dumps(value[site], sort_keys=True)}"
+                for site in sorted(value)
+            )
+            entries.append(f'  "sites": {{\n{rows}\n  }}')
+        else:
+            entries.append(f"  {json.dumps(key)}: {json.dumps(value, sort_keys=True)}")
+    return "{\n" + ",\n".join(entries) + "\n}\n" if entries else "{}\n"
 
 
 def ruff_rows(raw: str, root: Path) -> dict[str, list[int]]:
     result: dict[str, list[int]] = defaultdict(list)
-    trees: dict[str, ast.AST] = {}
+    scopes: dict[str, list[tuple[int, int, str]]] = {}
     for diagnostic in json.loads(raw):
         path = str(Path(diagnostic["filename"]).relative_to(root))
-        tree = trees.get(path)
-        if tree is None:
-            tree = ast.parse((root / path).read_text())
-            trees[path] = tree
-        item = python_item(tree, diagnostic["location"]["row"])
+        spans = scopes.get(path)
+        if spans is None:
+            _, spans = python_scopes(ast.parse((root / path).read_text()))
+            scopes[path] = spans
+        row = diagnostic["location"]["row"]
+        item = max(
+            (name for start, end, name in spans if start <= row <= end),
+            key=lambda name: name.count("."),
+            default="",
+        )
         message = diagnostic["message"]
         numbers = re.search(r"\((\d+)\s*>\s*\d+\)", message)
         if not numbers:
@@ -559,16 +570,14 @@ def main() -> int:
     path = f"migration/{kind}-debt.json"
     if args.initialize:
         (ROOT / path).write_text(
-            json.dumps(
+            dump_debt(
                 {
                     "schema": 1,
                     "version": version,
                     "inventory_head": git("rev-parse", "HEAD").strip(),
                     "sites": rows,
-                },
-                indent=2,
+                }
             )
-            + "\n"
         )
         print(
             f"Initialized {kind}: {sum(map(len, rows.values()))} distinct diagnostics"
@@ -607,7 +616,7 @@ def main() -> int:
     )
     if args.write and not measured:
         recorded["sites"] = rows
-        (ROOT / path).write_text(json.dumps(recorded, indent=2) + "\n")
+        (ROOT / path).write_text(dump_debt(recorded))
         print(f"recorded the measured debt in {path}")
         stored = []
     errors = measured + stored

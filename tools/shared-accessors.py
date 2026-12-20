@@ -6,9 +6,10 @@ import hashlib
 import io
 import json
 import re
+import subprocess
 import tokenize
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import vcs
@@ -146,14 +147,43 @@ def collect(
 NATIVE_SUFFIXES = {".cpp", ".h", ".hpp", ".inc"}
 
 
+def _git_blobs(revision: str, paths: Iterable[str]) -> dict[str, str]:
+    """Read many blobs at revision with one `git cat-file --batch` call."""
+    ordered = sorted(set(paths))
+    if not ordered:
+        return {}
+    request = "".join(f"{revision}:{path}\n" for path in ordered).encode()
+    raw = subprocess.check_output(
+        ["git", "cat-file", "--batch"], cwd=ROOT, input=request
+    )
+    blobs: dict[str, str] = {}
+    position = 0
+    for path in ordered:
+        newline = raw.index(b"\n", position)
+        header = raw[position:newline].decode()
+        position = newline + 1
+        if header.endswith(" missing"):
+            continue
+        _, kind, size_text = header.rsplit(" ", 2)
+        size = int(size_text)
+        blob = raw[position : position + size]
+        position += size + 1  # trailing newline
+        if kind == "blob":
+            blobs[path] = blob.decode()
+    return blobs
+
+
 def sources(revision: str | None = None) -> dict[str, str]:
     command = ("ls-tree", "-r", "--name-only", revision) if revision else ("ls-files",)
-    return {
-        p: git("show", f"{revision}:{p}") if revision else (ROOT / p).read_text()
+    paths = [
+        p
         for p in git(*command, "--", "src", "rust", "tools").splitlines()
         if Path(p).suffix in {".rs", ".cpp", ".h", ".hpp", ".inc", ".py"}
         and (revision or (ROOT / p).is_file())
-    }
+    ]
+    if revision:
+        return _git_blobs(revision, paths)
+    return {p: (ROOT / p).read_text() for p in paths}
 
 
 def callee_copies(files: dict[str, str]) -> dict[str, int]:
@@ -259,6 +289,7 @@ def boundary_hits(
         if p.endswith(".py")
         else re.sub(r"//[^\n]*|/\*.*?\*/", "", s, flags=re.S)
         for p, s in files.items()
+        if "openttd_rust_" in s
     )
     counts = Counter(re.findall(r"\bopenttd_rust_\w+\b", combined))
     prototype = (
@@ -344,18 +375,20 @@ def reclassified(
     return accepted
 
 
-def scan(
+def _scan_parts(
     pinned: str, revision: str | None = None, all_files: dict[str, str] | None = None
-) -> dict[str, int]:
-    """Every hit of the working tree, or of `revision` (sources preloaded) under the same rules."""
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Return `(other_hits, callees)` for the working tree or `revision`."""
     if revision:
         paths = git("diff", "--name-only", pinned, revision, "--", "src").splitlines()
         present = set(git("ls-tree", "-r", "--name-only", revision, "src").splitlines())
-        files = {
-            p: git("show", f"{revision}:{p}")
-            for p in paths
-            if p in present and Path(p).suffix in NATIVE_SUFFIXES
-        }
+        wanted = [
+            p for p in paths if p in present and Path(p).suffix in NATIVE_SUFFIXES
+        ]
+        if all_files is not None and all(p in all_files for p in wanted):
+            files = {p: all_files[p] for p in wanted}
+        else:
+            files = _git_blobs(revision, wanted)
     else:
         paths = git("diff", "--name-only", pinned, "--", "src").splitlines()
         files = {
@@ -364,19 +397,59 @@ def scan(
             if (ROOT / p).is_file() and Path(p).suffix in NATIVE_SUFFIXES
         }
     tracked = set(git("ls-tree", "-r", "--name-only", pinned, "src").splitlines())
-    originals = {p: git("show", f"{pinned}:{p}") for p in files if p in tracked}
+    originals = _git_blobs(pinned, [p for p in files if p in tracked])
     if all_files is None:
         all_files = sources(revision)
-    return (
-        collect(files, originals)
-        | boundary_hits(all_files, files, originals)
-        | callee_copies(all_files)
-    )
+    other = collect(files, originals) | boundary_hits(all_files, files, originals)
+    return other, callee_copies(all_files)
+
+
+def scan(
+    pinned: str, revision: str | None = None, all_files: dict[str, str] | None = None
+) -> dict[str, int]:
+    """Every hit of the working tree, or of `revision` (sources preloaded) under the same rules."""
+    other, callees = _scan_parts(pinned, revision, all_files)
+    return other | callees
 
 
 def fork_point(base_ref: str | None) -> str | None:
     """The merge base of base_ref and HEAD, when a base is given."""
     return base_ref and vcs.merge_base(base_ref, run=git, announce=True)
+
+
+def _previous_baseline(
+    base_ref: str | None, pinned: str, tracked: set[str], baseline: set[str]
+) -> tuple[set[str], int, dict[str, str]]:
+    """Load the base baseline rows, expanded boundary rows, and base sources."""
+    previous = set(baseline)
+    base_rows = len(baseline)
+    base_sources: dict[str, str] | None = None
+    if base_ref:
+        tracked_base = git("ls-tree", "-r", "--name-only", base_ref).splitlines()
+        if BASELINE in tracked_base:
+            previous = set(git("show", f"{base_ref}:{BASELINE}").splitlines())
+            base_rows = len(previous)
+        if not any(
+            k.startswith(("binding |", "write |", "orphan |")) for k in previous
+        ):
+            base_sources = sources(base_ref)
+            base_paths = git(
+                "diff", "--name-only", pinned, base_ref, "--", "src"
+            ).splitlines()
+            wrappers = {
+                p: s
+                for p, s in base_sources.items()
+                if p in base_paths and Path(p).suffix in NATIVE_SUFFIXES
+            }
+            reference = _git_blobs(pinned, [p for p in wrappers if p in tracked])
+            previous |= set(boundary_hits(base_sources, wrappers, reference))
+    for key in previous.copy():
+        if key.startswith("binding | "):
+            name, count = key.rsplit(" | ", 1)
+            previous.update(f"{name} | {n}" for n in range(2, int(count) + 1))
+    if base_sources is None:
+        base_sources = sources(base_ref or "origin/rust-migration")
+    return previous, base_rows, base_sources
 
 
 def main() -> bool:
@@ -387,37 +460,15 @@ def main() -> bool:
     pinned = json.loads((ROOT / "migration/baseline.json").read_text())["commit"]
     tracked = set(git("ls-tree", "-r", "--name-only", pinned, "src").splitlines())
     all_files = sources()
-    hits = scan(pinned, all_files=all_files)
+    other_hits, callees = _scan_parts(pinned, all_files=all_files)
+    hits = other_hits | callees
     baseline = set((ROOT / BASELINE).read_text().splitlines())
-    previous = baseline
-    base_rows = len(baseline)
-    if args.base_ref:
-        tracked_base = git("ls-tree", "-r", "--name-only", args.base_ref).splitlines()
-        if BASELINE in tracked_base:
-            previous = set(git("show", f"{args.base_ref}:{BASELINE}").splitlines())
-            base_rows = len(previous)
-        if not any(
-            k.startswith(("binding |", "write |", "orphan |")) for k in previous
-        ):
-            base_files = sources(args.base_ref)
-            base_paths = git(
-                "diff", "--name-only", pinned, args.base_ref, "--", "src"
-            ).splitlines()
-            wrappers = {
-                p: s
-                for p, s in base_files.items()
-                if p in base_paths and Path(p).suffix in NATIVE_SUFFIXES
-            }
-            reference = {
-                p: git("show", f"{pinned}:{p}") for p in wrappers if p in tracked
-            }
-            previous |= set(boundary_hits(base_files, wrappers, reference))
-    for key in previous.copy():
-        if key.startswith("binding | "):
-            name, count = key.rsplit(" | ", 1)
-            previous.update(f"{name} | {n}" for n in range(2, int(count) + 1))
-    base_sources = sources(args.base_ref or "origin/rust-migration")
-    inherited_callees = callee_copies(base_sources)
+    previous, base_rows, base_sources = _previous_baseline(
+        args.base_ref, pinned, tracked, baseline
+    )
+    inherited_callees = (
+        callees if base_sources == all_files else callee_copies(base_sources)
+    )
     new, growth = set(hits) - baseline - inherited_callees.keys(), baseline - previous
     if growth and args.base_ref:
         # Rows the base already had under these rules are newly visible, not new glue.

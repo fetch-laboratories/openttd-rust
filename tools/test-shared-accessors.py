@@ -375,3 +375,64 @@ with tempfile.TemporaryDirectory() as directory:
     assert "addition forbidden: " + added in check().stdout
     baseline.unlink()
     assert check().returncode != 0
+    # Batch blob loading omits missing paths and non-blob tree entries; renames
+    # and Python string-vs-comment hits stay identical under the pre-filter.
+    import importlib.util
+    import sys
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(root / "tools"))
+    spec = importlib.util.spec_from_file_location(
+        "shared_accessors", root / "tools/shared-accessors.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    baseline.write_text("")
+    renamed = root / "src/moved_port.cpp"
+    git("mv", "src/port.cpp", "src/moved_port.cpp")
+    git("commit", "-qm", "Move: Rename port fixture")
+    with patch.object(module, "ROOT", root):
+        blobs = module._git_blobs(
+            "HEAD", ["src/moved_port.cpp", "src/missing.cpp", "src"]
+        )
+        assert set(blobs) == {"src/moved_port.cpp"}
+        rev_sources = module.sources("HEAD")
+        assert "src/moved_port.cpp" in rev_sources
+        assert "src/port.cpp" not in rev_sources
+        # Pre-filter keeps Python string references, ignores Python comments,
+        # and ignores files without `openttd_rust_`.
+        sample = {
+            "src/a.rs": '#[unsafe(no_mangle)] pub extern "C" fn openttd_rust_s() {}\n'
+            '#[unsafe(no_mangle)] pub extern "C" fn openttd_rust_c() {}',
+            "tools/ref.py": 'REF = "openttd_rust_s"\n# openttd_rust_c\n',
+            "tools/unrelated.py": "def f(): return 1  # no export here\n",
+            "src/unrelated.cpp": "/* header comment */\nint x = 1;\n",
+        }
+        assert module.boundary_hits(sample, {}, {}) == {"orphan | openttd_rust_c": 1}
+        # Clean tree matching base skips duplicate callee_copies(); dirty tree runs it.
+        real_callees = module.callee_copies
+        calls: list[int] = []
+
+        def spy(files: dict[str, str]) -> dict[str, int]:
+            calls.append(len(files))
+            return real_callees(files)
+
+        pinned = json.loads((root / "migration/baseline.json").read_text())["commit"]
+        baseline.write_text("\n".join(sorted(module.scan(pinned))) + "\n")
+        git("add", ".")
+        git("commit", "-qm", "Add: Baseline for renamed fixture")
+        with (
+            patch.object(module, "callee_copies", side_effect=spy),
+            patch.object(sys, "argv", ["shared-accessors.py", "--base-ref", "HEAD"]),
+        ):
+            assert not module.main()
+        assert len(calls) == 1
+        calls.clear()
+        caller.write_text(caller.read_text() + "\n# dirty\n")
+        with (
+            patch.object(module, "callee_copies", side_effect=spy),
+            patch.object(sys, "argv", ["shared-accessors.py", "--base-ref", "HEAD"]),
+        ):
+            assert not module.main()
+        assert len(calls) == 2
