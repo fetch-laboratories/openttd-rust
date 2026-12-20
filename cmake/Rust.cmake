@@ -192,13 +192,14 @@ if(NOT RUST_CONFIGURATION STREQUAL RUST_PREVIOUS_CONFIGURATION)
     file(WRITE "${CMAKE_BINARY_DIR}/rust-build-configuration.txt" "${RUST_CONFIGURATION}")
 endif()
 file(GLOB_RECURSE RUST_MANIFEST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
+file(GLOB RUST_BUILD_SCRIPT_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*/build.rs")
 file(GLOB_RECURSE RUST_INPUTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/rust/*.rs" "${CMAKE_SOURCE_DIR}/rust/*/Cargo.toml")
 # openttd-kernels' build script derives table::strings from the master language file.
 set(RUST_MASTER_LANG_FILE "${CMAKE_SOURCE_DIR}/src/lang/english.txt")
 # Track only manifest/toolchain/build-script files as configure dependencies; content edits
 # to .rs files trigger the build-time custom commands without a full CMake reconfigure.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} "${RUST_MASTER_LANG_FILE}"
-    "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RUST_MANIFEST_INPUTS} ${RUST_BUILD_SCRIPT_INPUTS}
+    "${RUST_MASTER_LANG_FILE}" "${CMAKE_SOURCE_DIR}/Cargo.toml" "${CMAKE_SOURCE_DIR}/Cargo.lock"
     "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake")
 # Each archive command copies the table::strings source it compiled here, for the string-ID check.
 set(RUST_TABLE_STRINGS "${CMAKE_BINARY_DIR}/rust-table-strings.rs")
@@ -209,7 +210,9 @@ set(RUST_NATIVE_LIBS_INPUTS
     "${CMAKE_SOURCE_DIR}/Cargo.toml"
     "${CMAKE_SOURCE_DIR}/Cargo.lock"
     "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
-    ${RUST_MANIFEST_INPUTS})
+    "${CMAKE_SOURCE_DIR}/cmake/BuildRust.cmake"
+    ${RUST_MANIFEST_INPUTS}
+    ${RUST_BUILD_SCRIPT_INPUTS})
 list(SORT RUST_NATIVE_LIBS_INPUTS)
 set(RUST_NATIVE_LIBS_DIGEST_TEXT "")
 foreach(RUST_DIGEST_INPUT IN LISTS RUST_NATIVE_LIBS_INPUTS)

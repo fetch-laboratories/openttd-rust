@@ -306,18 +306,6 @@ def module_level(code: str, pattern: re.Pattern[str]) -> Iterator[str]:
             yield match[1]
 
 
-def comment_mask(text: str) -> str:
-    """`text` with each comment blanked, literals kept, offsets kept."""
-    out, position = [], 0
-    for start, end in literal_spans(text):
-        if text.startswith(("//", "/*"), start):
-            out.append(text[position:start])
-            out.append(_blank_non_newlines(text[start:end]))
-            position = end
-    out.append(text[position:])
-    return "".join(out)
-
-
 # A `layouts!` invocation in braces: the form `rust/openttd-kernels/build.rs` registers.
 LAYOUTS = re.compile(r"\blayouts!\s*\{")
 DELIMITER = re.compile(r"\blayouts!\s*\{|[{}()\[\]]")

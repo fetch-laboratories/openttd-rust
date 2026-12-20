@@ -57,7 +57,7 @@ unused_result_ok = "warn"
 panic = "abort"
 
 # Optimize unit tests (exhaustive industry/tile-loop corpora) while keeping
-# debug-assertions, overflow-checks, panic = "abort", and file:line backtraces.
+# debug-assertions, overflow-checks, and file:line backtraces.
 [profile.test]
 opt-level = 1
 debug = "line-tables-only"
