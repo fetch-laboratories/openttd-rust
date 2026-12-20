@@ -35,7 +35,7 @@ static_assert(std::is_same_v<decltype(_settings_game.vehicle.plane_speed), uint8
 static_assert(std::is_same_v<decltype(_settings_game.order.serviceathelipad), bool>);
 static_assert(std::is_same_v<decltype(_settings_game.station.serve_neutral_industries), bool>);
 
-constinit const OpenTTDSettingAddresses _rust_setting_addresses{
+const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ai_developer_tools = &_settings_client.gui.ai_developer_tools,
 	.ai_disable_veh_aircraft = &_settings_game.ai.ai_disable_veh_aircraft,
 	.ai_disable_veh_roadveh = &_settings_game.ai.ai_disable_veh_roadveh,

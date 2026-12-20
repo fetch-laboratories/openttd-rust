@@ -11,6 +11,7 @@
 #include "command_cost_native_services.h"
 #include "command_services.h"
 #include "command_services_ffi.h"
+#include "company_adapter.h"
 #include "company_services.h"
 #include "landscape_command_ffi.h"
 #include "services_ffi.h"
@@ -18,8 +19,10 @@
 #include "signal_ffi.h"
 #include "../command_func.h"
 #include "../command_type.h"
+#include "../error.h"
 #include "../error_func.h"
 #include "../gfx_func.h"
+#include "../gui.h"
 #include "../texteff.hpp"
 #include "../safeguards.h"
 
