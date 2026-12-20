@@ -562,17 +562,12 @@ LITERALS = {
 }
 
 
-def code_only(source: str) -> str:
-    """Blank comments and strings, keeping offsets and line breaks."""
-    pattern = r'(?s:/\*.*?\*/)|//[^\n]*|r(#+)?".*?"\1|"(?:\\.|[^"\\])*"'
-    return re.sub(pattern, lambda m: re.sub(r"[^\n]", " ", m[0]), source, flags=re.S)
-
-
 def homonym(name: str, kind: str) -> bool:
     """Reviewed names whose integer type shows another concept."""
     return (
         (name in ("tile", "vehicle", "station", "industry", "engine") and kind == "u8")
         or (name == "cargo" and kind != "u8")
+        or (name == "sprite" and kind == "usize")
         or name == "expenses"
     )
 
@@ -595,8 +590,11 @@ class Site:
 
 
 def type_sites(path: str, source: str) -> list[Site]:
-    """Bare-integer concept sites, wrappers, constants and literal sites of one file."""
-    code = code_only(source)
+    """Bare-integer concept sites, wrappers, constants and literal sites outside tests."""
+    if test_path(path):
+        return []
+    data = source.encode()
+    code = assertion_code(data, PARSERS["rust"].parse(data).root_node)
 
     def line(match: re.Match[str]) -> int:
         return code.count("\n", 0, match.start()) + 1
@@ -1369,6 +1367,8 @@ def file_rows(
     """
     sites, long = [], []
     for path in paths:
+        if path in tests:
+            continue
         found = sorted(type_sites(path, rust[path]), key=lambda s: s.line)
         sites += found
         for site in found if shown else []:

@@ -133,9 +133,75 @@ fn f() {
         self.assertEqual([s.line for s in sites if s.kind == "wrapper"], [5])
 
     def test_reviewed_homonyms_are_not_sites(self) -> None:
-        for name, kind in (("cargo", "u32"), ("vehicle", "u8"), ("expenses", "i64")):
+        for name, kind in (
+            ("cargo", "u32"),
+            ("vehicle", "u8"),
+            ("expenses", "i64"),
+            ("sprite", "usize"),
+        ):
             self.assertTrue(INVENTORY.homonym(name, kind))
         self.assertFalse(INVENTORY.homonym("cargo", "u8"))
+        self.assertFalse(INVENTORY.homonym("sprite", "u32"))
+
+    def test_sprite_usize_index_is_excluded_while_integer_sprite_ids_remain(
+        self,
+    ) -> None:
+        source = (
+            "pub(crate) fn sprite_table_entry(self, piece: usize, sprite: usize) {}\n"
+            "pub(crate) fn draw(sprite: u32, sprite_id: u16) {}\n"
+        )
+        found = [
+            s.detail
+            for s in INVENTORY.type_sites(RUST, source)
+            if s.kind == "bare integer"
+        ]
+        self.assertEqual(
+            found,
+            [
+                "sprite: u32 (Other domain masks)",
+                "sprite_id: u16 (Other domain masks)",
+            ],
+        )
+
+    def test_test_items_and_test_files_are_skipped_in_type_sites(self) -> None:
+        source = """
+#[cfg(test)]
+fn helper(tile: u32) {}
+#[test]
+fn probe(owner: u8) {}
+#[cfg(all(test, target_os = "linux"))]
+fn linux_helper(town: u16) {}
+#[cfg(test)]
+mod tests {
+    fn nested(station: u16) {}
+}
+#[cfg(any(test, feature = "x"))]
+fn shared(tile: u32) {}
+pub fn live(owner: u8) {}
+"""
+        found = [
+            (s.kind, s.detail)
+            for s in INVENTORY.type_sites(RUST, source)
+            if s.kind == "bare integer"
+        ]
+        self.assertEqual(
+            found,
+            [
+                ("bare integer", "tile: u32 (TileIndex)"),
+                ("bare integer", "owner: u8 (CompanyID/Owner)"),
+            ],
+        )
+        self.assertEqual(
+            INVENTORY.type_sites(
+                f"{INVENTORY.RUST}/foo/tests.rs", "fn f(tile: u32) {}"
+            ),
+            [],
+        )
+        helper_path = f"{INVENTORY.RUST}/test_helpers.rs"
+        sites, _ = INVENTORY.file_rows(
+            {helper_path: "fn f(tile: u32) {}\n"}, [helper_path], {helper_path}, False
+        )
+        self.assertEqual(sites, [])
 
 
 class LongFunctionTests(unittest.TestCase):

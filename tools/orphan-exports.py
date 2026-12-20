@@ -85,6 +85,17 @@ NO_FREE_DEFINITIONS = ("src/3rdparty/", "src/script/api/", "src/tests/")
 FREE_PREFIX = re.compile(r"[\w:<>,\s*&\[\]]*")
 FREE_SUFFIX = re.compile(r"\s*(?:(?:const|noexcept|override|final)\b\s*|->[^;{}()=]+)*")
 BRACES = re.compile(r"[;{}]")
+# Non-macro preprocessor directives and body-less #define guards (e.g. header
+# guards before the first declaration), including backslash continuations.
+# #define replacement bodies are kept so macro callers stay detected.
+_DIRECTIVE_TEXT = r"[^\n\\]*(?:\\(?!\r?\n)[^\n\\]*)*"
+NON_MACRO_DIRECTIVE = re.compile(
+    r"(?m)^[ \t]*#[ \t]*"
+    r"(?:(?:include(?:_next)?|ifndef|ifdef|if|elif|else|endif|pragma|error|warning|undef|line)\b"
+    rf"{_DIRECTIVE_TEXT}(?:\\\r?\n{_DIRECTIVE_TEXT})*"
+    r"|define[ \t]+[A-Za-z_]\w*[ \t]*(?:\\\r?\n[ \t]*)*"
+    r"|(?:\\\r?\n[ \t]*)*)(?<!\\)\r?$"
+)
 # Control statements, and the program entry, which the runtime calls.
 NOT_FUNCTIONS = {"if", "for", "while", "switch", "catch", "return", "sizeof", "main"}
 NAME = r"openttd_rust_\w+"
@@ -237,6 +248,7 @@ def free_uses(sources: dict[str, str], names: set[str]) -> dict[str, set[str]]:
                 if own is not None:
                     at = start + own.start()
                     source = source[:at] + " " * len(name) + source[at + len(name) :]
+            source = NON_MACRO_DIRECTIVE.sub("", source)
         for statement in re.split(r"(?<=[;{}])", source):
             for name in names.intersection(re.findall(r"\b\w+\b", statement)):
                 if raw or not declares(statement, name, typed=True):

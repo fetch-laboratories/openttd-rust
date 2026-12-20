@@ -9,10 +9,11 @@ Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (docs
 - M-STATIC-VERIFICATION (unused deps): every crate dependency is referenced by its sources.
 - M-NO-GLOB-REEXPORTS: no `pub use ...::*` glob re-exports in non-test Rust sources.
 - M-FEATURES-ADDITIVE (`--feature-powerset`): each member crate's bounded additive feature set
-  (`--no-default-features`, each single feature, and `--all-features`) compiles cleanly under
-  `cargo check --locked`. Under local preflight (`OPENTTD_PREFLIGHT_BASE` / `--base-ref` outside
-  CI), crates whose manifests and `feature = "..."` gates did not change skip the redundant
-  local Cargo invocations while CI always runs the full additive matrix.
+  (`--no-default-features`, each single feature, pairwise combinations when there are more than
+  two features, and `--all-features`) compiles cleanly under `cargo check --locked`. Under local
+  preflight (`OPENTTD_PREFLIGHT_BASE` / `--base-ref` outside CI), crates with no manifest,
+  dependency, or feature-gated source changes skip the redundant local Cargo invocations while
+  CI always runs the full additive matrix.
 """
 
 import argparse
@@ -22,6 +23,7 @@ import subprocess
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,11 @@ GLOB_CANDIDATE = re.compile(
     r'\bpub\b(?:\s*\([^)]*\))?\s*(?:\buse\b|/\*|//|")|\bpub\s*\([^)]*(?:/\*|//|")'
 )
 FEATURE_GATE = re.compile(r'\bfeature\s*=\s*"')
+FEATURE_GATED_MOD = re.compile(
+    r'#\[\s*cfg\s*\([^]]*\bfeature\s*=\s*"[^"]*"[^]]*\)\s*\]'
+    r"(?:\s*#\[[^]]*\])*"
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;"
+)
 WORKSPACE_FEATURE_FILES = frozenset({"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"})
 PREFLIGHT_BASE_ENV = "OPENTTD_PREFLIGHT_BASE"
 DEPENDENCY_SECTIONS = ("dependencies", "build-dependencies", "dev-dependencies")
@@ -235,11 +242,13 @@ def check_glob_reexports(root: Path, crate: CrateInfo) -> list[str]:
 
 
 def additive_feature_sets(features: Sequence[str]) -> list[tuple[str, ...]]:
-    """Bounded O(N) additive feature checks: none, each single feature, and all."""
+    """Bounded O(N^2) additive feature checks: none, single, pairwise, and all."""
     ordered = sorted(features)
     if not ordered:
         return []
     combos: list[tuple[str, ...]] = [(), *((name,) for name in ordered)]
+    if len(ordered) > 2:
+        combos.extend(combinations(ordered, 2))
     if len(ordered) >= 2:
         combos.append(tuple(ordered))
     return combos
@@ -310,11 +319,10 @@ def git_changed_files(root: Path, base_ref: str) -> ChangedFiles | None:
     )
 
 
-def has_untracked_feature_gate(
-    root: Path, crate_paths: Sequence[str], untracked: frozenset[str]
-) -> bool:
+def has_feature_gate_file(root: Path, crate_paths: Sequence[str]) -> bool:
+    """Whether any changed Rust file in the crate currently contains a feature gate."""
     for rel in crate_paths:
-        if rel not in untracked or not rel.endswith(".rs"):
+        if not rel.endswith(".rs"):
             continue
         path = root / rel
         if path.is_file() and FEATURE_GATE.search(
@@ -324,10 +332,96 @@ def has_untracked_feature_gate(
     return False
 
 
+def feature_gated_mod_names(path: Path) -> set[str]:
+    if not path.is_file():
+        return set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if not FEATURE_GATE.search(text):
+        return set()
+    return set(FEATURE_GATED_MOD.findall(without_comments(text, str(path))))
+
+
+def is_path_under_gated_mod(
+    src_dir: Path,
+    parts: tuple[str, ...],
+    checked: dict[Path, set[str]],
+) -> bool:
+    for depth, segment in enumerate(parts):
+        mod_name = segment.removesuffix(".rs")
+        if depth == 0:
+            parents = (src_dir / "lib.rs", src_dir / "main.rs")
+        else:
+            parent_dir = src_dir.joinpath(*parts[:depth])
+            parents = (parent_dir / "mod.rs", parent_dir.with_suffix(".rs"))
+        for parent in parents:
+            if parent not in checked:
+                checked[parent] = feature_gated_mod_names(parent)
+            if mod_name in checked[parent]:
+                return True
+    return False
+
+
+def has_feature_gated_ancestor(
+    root: Path, crate: CrateInfo, crate_paths: Sequence[str]
+) -> bool:
+    """Whether any changed source file sits under a `cfg(feature = ...)` `mod` item."""
+    src_prefix = f"{crate.rel_dir}/src/"
+    src_dir = root / src_prefix
+    checked: dict[Path, set[str]] = {}
+    return any(
+        rel.endswith(".rs")
+        and rel.startswith(src_prefix)
+        and is_path_under_gated_mod(
+            src_dir, Path(rel[len(src_prefix) :]).parts, checked
+        )
+        for rel in crate_paths
+    )
+
+
+def reverse_workspace_deps(crates: Sequence[CrateInfo]) -> dict[str, set[str]]:
+    """Map each workspace crate name to workspace crates that depend on it."""
+    crate_names = {crate.name for crate in crates}
+    reverse: dict[str, set[str]] = {crate.name: set() for crate in crates}
+    for crate in crates:
+        for section in DEPENDENCY_SECTIONS:
+            deps = crate.manifest.get(section, {})
+            if not isinstance(deps, dict):
+                continue
+            for dep_name, spec in deps.items():
+                target = (
+                    spec.get("package", dep_name)
+                    if isinstance(spec, dict)
+                    else dep_name
+                )
+                if target in crate_names and target != crate.name:
+                    reverse[target].add(crate.name)
+    return reverse
+
+
+def affected_by_dep_changes(
+    crates: Sequence[CrateInfo], changes: ChangedFiles
+) -> set[str]:
+    """Workspace crates that transitively depend on a crate with changed files."""
+    reverse = reverse_workspace_deps(crates)
+    pending = [
+        crate.name
+        for crate in crates
+        if any(p.startswith(f"{crate.rel_dir}/") for p in changes.all_paths)
+    ]
+    affected: set[str] = set()
+    while pending:
+        dep_name = pending.pop()
+        for dependent in reverse.get(dep_name, ()):
+            if dependent not in affected:
+                affected.add(dependent)
+                pending.append(dependent)
+    return affected
+
+
 def crate_feature_surface_changed(
     root: Path, crate: CrateInfo, changes: ChangedFiles
 ) -> bool:
-    """Whether manifest or `feature = "..."` cfg edits require checking `crate`."""
+    """Whether manifest or feature-gated source edits require checking `crate`."""
     if changes.all_paths & WORKSPACE_FEATURE_FILES:
         return True
     prefix = f"{crate.rel_dir}/"
@@ -339,7 +433,9 @@ def crate_feature_surface_changed(
     crate_paths = [p for p in changes.all_paths if p.startswith(prefix)]
     if not crate_paths:
         return False
-    if has_untracked_feature_gate(root, crate_paths, changes.untracked):
+    if has_feature_gate_file(root, crate_paths) or has_feature_gated_ancestor(
+        root, crate, crate_paths
+    ):
         return True
     diff = git_run(root, "diff", "-U0", changes.resolved_base, "--", crate.rel_dir)
     if diff.returncode != 0:
@@ -382,6 +478,7 @@ def check_feature_powerset(
 ) -> list[str]:
     errors: list[str] = []
     changes = git_changed_files(root, base_ref) if base_ref else None
+    dep_affected = affected_by_dep_changes(crates, changes) if changes else set()
     env = (
         migration.driver_environment()
         if root.resolve() == ROOT
@@ -391,12 +488,14 @@ def check_feature_powerset(
         combos = additive_feature_sets(list(crate.manifest.get("features", {}).keys()))
         if not combos:
             continue
-        if changes is not None and not crate_feature_surface_changed(
-            root, crate, changes
+        if (
+            changes is not None
+            and crate.name not in dep_affected
+            and not crate_feature_surface_changed(root, crate, changes)
         ):
             print(
                 f"Skipping local feature checks for {crate.name} "
-                f"(no manifest or feature-gate changes since {changes.resolved_base[:10]}; "
+                f"(no manifest, dependency, or feature-gate changes since {changes.resolved_base[:10]}; "
                 "CI checks all additive combinations)"
             )
             continue

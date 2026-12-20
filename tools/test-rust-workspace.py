@@ -174,11 +174,20 @@ class CheckRustWorkspaceTests(unittest.TestCase):
         )
         self.assertEqual(
             MODULE.additive_feature_sets(["c", "a", "b"]),
-            [(), ("a",), ("b",), ("c",), ("a", "b", "c")],
+            [
+                (),
+                ("a",),
+                ("b",),
+                ("c",),
+                ("a", "b"),
+                ("a", "c"),
+                ("b", "c"),
+                ("a", "b", "c"),
+            ],
         )
         self.assertEqual(
             len(MODULE.additive_feature_sets(["d", "c", "b", "a"])),
-            6,
+            12,
         )
 
     def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
@@ -215,6 +224,9 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             ("alpha",),
             ("beta",),
             ("gamma",),
+            ("alpha", "beta"),
+            ("alpha", "gamma"),
+            ("beta", "gamma"),
             ("alpha", "beta", "gamma"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -315,6 +327,225 @@ class CheckRustWorkspaceTests(unittest.TestCase):
 
             # Unresolvable base ref fails closed and runs the checks.
             self.assertEqual(record_checks("nonexistent-ref"), [expected_combos])
+
+    def test_non_gate_edit_in_feature_gated_file_or_module_triggers_checks(
+        self,
+    ) -> None:
+        member_with_features = (
+            BASE_MEMBER + "\n[features]\nalpha = []\nbeta = []\ngamma = []\n"
+        )
+        expected_combos = [
+            (),
+            ("alpha",),
+            ("beta",),
+            ("gamma",),
+            ("alpha", "beta"),
+            ("alpha", "gamma"),
+            ("beta", "gamma"),
+            ("alpha", "beta", "gamma"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib_initial = (
+                '#[cfg(feature = "alpha")]\n'
+                "mod gated;\n"
+                "pub fn f() { let _ = foo::bar(); }\n"
+                "pub fn plain() {}\n"
+            )
+            gated_initial = "pub fn inside() -> u32 { 1 }\n"
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": BASE_WORKSPACE,
+                    "rust/demo/Cargo.toml": member_with_features,
+                    "rust/demo/src/lib.rs": lib_initial,
+                    "rust/demo/src/gated.rs": gated_initial,
+                    "rust/demo/src/unrelated.rs": "pub fn alone() {}\n",
+                },
+            )
+            env = MODULE.clean_git_env()
+            subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, env=env, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "commit",
+                    "-qm",
+                    "Add: base",
+                ],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+            base = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, env=env, text=True
+            ).strip()
+
+            def record_checks() -> list[list[tuple[str, ...]]]:
+                recorded: list[list[tuple[str, ...]]] = []
+
+                def fake_cargo(
+                    _root: Path,
+                    _crate: object,
+                    combos: list[tuple[str, ...]],
+                    _env: dict[str, str],
+                ) -> list[str]:
+                    recorded.append(list(combos))
+                    return []
+
+                with (
+                    patch.object(
+                        MODULE, "cargo_check_features", side_effect=fake_cargo
+                    ),
+                    patch("builtins.print"),
+                ):
+                    self.assertEqual(
+                        MODULE.check_all(root, feature_powerset=True, base_ref=base),
+                        [],
+                    )
+                return recorded
+
+            # Ordinary edit in a file with no feature gates stays skipped locally.
+            unrelated = root / "rust/demo/src/unrelated.rs"
+            unrelated.write_text("pub fn alone() -> u32 { 2 }\n", encoding="utf-8")
+            self.assertEqual(record_checks(), [])
+            unrelated.write_text("pub fn alone() {}\n", encoding="utf-8")
+
+            # Editing a non-gate line in a file containing cfg(feature = "...") triggers checks.
+            lib_rs = root / "rust/demo/src/lib.rs"
+            lib_rs.write_text(
+                lib_initial.replace("plain() {}", "plain() { let _ = 1; }"),
+                encoding="utf-8",
+            )
+            self.assertEqual(record_checks(), [expected_combos])
+            lib_rs.write_text(lib_initial, encoding="utf-8")
+
+            # Editing a module file declared behind cfg(feature = "...") triggers checks.
+            gated_rs = root / "rust/demo/src/gated.rs"
+            gated_rs.write_text("pub fn inside() -> u32 { 2 }\n", encoding="utf-8")
+            self.assertEqual(record_checks(), [expected_combos])
+            gated_rs.write_text(gated_initial, encoding="utf-8")
+
+            # Removing the last feature gate in a file still triggers checks via the diff.
+            lib_rs.write_text("pub fn f() { let _ = foo::bar(); }\n", encoding="utf-8")
+            self.assertEqual(record_checks(), [expected_combos])
+
+    def test_reverse_dependency_change_invalidates_dependent_crate_features(
+        self,
+    ) -> None:
+        workspace = """[workspace]
+members = ["rust/openttd-core", "rust/openttd-kernels"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-2.0-only"
+
+[workspace.dependencies]
+openttd-core = { path = "rust/openttd-core", version = "0.1.0" }
+"""
+        core_manifest = """[package]
+name = "openttd-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+"""
+        kernels_manifest = """[package]
+name = "openttd-kernels"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+alpha = []
+beta = []
+gamma = []
+
+[lints]
+workspace = true
+
+[dependencies]
+openttd-core = { workspace = true }
+"""
+        expected_combos = [
+            (),
+            ("alpha",),
+            ("beta",),
+            ("gamma",),
+            ("alpha", "beta"),
+            ("alpha", "gamma"),
+            ("beta", "gamma"),
+            ("alpha", "beta", "gamma"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": workspace,
+                    "rust/openttd-core/Cargo.toml": core_manifest,
+                    "rust/openttd-core/src/lib.rs": "pub fn shared() -> u32 { 1 }\n",
+                    "rust/openttd-kernels/Cargo.toml": kernels_manifest,
+                    "rust/openttd-kernels/src/lib.rs": "pub fn run() -> u32 { openttd_core::shared() }\n",
+                },
+            )
+            env = MODULE.clean_git_env()
+            subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, env=env, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "commit",
+                    "-qm",
+                    "Add: base",
+                ],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+            base = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, env=env, text=True
+            ).strip()
+
+            (root / "rust/openttd-core/src/lib.rs").write_text(
+                "pub fn shared() -> u32 { 2 }\n", encoding="utf-8"
+            )
+            recorded: list[tuple[str, list[tuple[str, ...]]]] = []
+
+            def fake_cargo(
+                _root: Path,
+                crate: MODULE.CrateInfo,
+                combos: list[tuple[str, ...]],
+                _env: dict[str, str],
+            ) -> list[str]:
+                recorded.append((crate.name, list(combos)))
+                return []
+
+            with (
+                patch.object(MODULE, "cargo_check_features", side_effect=fake_cargo),
+                patch("builtins.print"),
+            ):
+                self.assertEqual(
+                    MODULE.check_all(root, feature_powerset=True, base_ref=base),
+                    [],
+                )
+            self.assertEqual(recorded, [("openttd-kernels", expected_combos)])
 
 
 if __name__ == "__main__":

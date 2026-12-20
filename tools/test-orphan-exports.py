@@ -574,6 +574,53 @@ class OrphanTests(unittest.TestCase):
         self.assertIn("no declaration | openttd_rust_bom", violations)
         self.assertIn("no production user | openttd_rust_bom", violations)
 
+    def test_header_guards_and_directives_do_not_mask_first_declaration(self) -> None:
+        files = {
+            "src/company_func.h": (
+                "#ifndef COMPANY_FUNC_H\n"
+                "#define COMPANY_FUNC_H\n"
+                "\n"
+                '#include "command_type.h"\n'
+                "#if defined(A) || \\\n"
+                "    defined(B)\n"
+                "#pragma once\n"
+                "#endif\n"
+                "\n"
+                "void FirstDecl(int owner);\n"
+                "void SecondDecl(int owner);\n"
+                "#endif\n"
+            ),
+            "src/company.cpp": (
+                "void FirstDecl(int owner) { (void)owner; }\n"
+                "void SecondDecl(int owner) { (void)owner; }\n"
+            ),
+            "src/tests/company.cpp": 'TEST_CASE("x") { FirstDecl(0); }\n',
+        }
+        uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
+        self.assertEqual(uncalled, {"SecondDecl": "src/company.cpp:2"})
+        self.assertEqual(test_only, {"FirstDecl": "src/company.cpp:1"})
+
+    def test_define_macro_replacement_bodies_stay_scanned(self) -> None:
+        files = {
+            "src/macros.h": (
+                "#ifndef MACROS_H\n"
+                "#define MACROS_H\n"
+                "#define CALL_SINGLE(x) SingleMacroTarget(x)\n"
+                "#define CALL_MULTI(x) \\\n"
+                "    MultiMacroTarget(x)\n"
+                "#define ALIAS AliasMacroTarget\n"
+                "#endif\n"
+            ),
+            "src/macros.cpp": (
+                "void SingleMacroTarget(int x) { (void)x; }\n"
+                "void MultiMacroTarget(int x) { (void)x; }\n"
+                "void AliasMacroTarget() {}\n"
+            ),
+        }
+        uncalled, test_only, _ = ORPHANS.uncalled_free_functions(files)
+        self.assertEqual(uncalled, {})
+        self.assertEqual(test_only, {})
+
 
 if __name__ == "__main__":
     unittest.main()
