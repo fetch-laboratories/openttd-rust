@@ -58,6 +58,12 @@ IDLE_HOURS = 2.0
 BUILD = "build-rust"
 # Retained profile checkouts; their builds are evidence, not cache.
 PROFILES = "root-profile-"
+# Keep the newest expanded Rust dumps under .local/growth-inputs (#1285).
+GROWTH_KEEP_RS = 2
+# Keep the newest pre-push log dirs under .local/preflight (#1285).
+PREFLIGHT_KEEP_PUSH = 20
+PR_LIST_LIMIT = 1000
+PR_STATE_PRECEDENCE = ("OPEN", "MERGED", "CLOSED")
 # Session managers hide their cwd from their own user and never run agent work.
 SESSION_MANAGERS = {"systemd", "(sd-pam)"}
 REFERENCE = re.compile(r"\.local/(" + "|".join(OUTPUT) + r")/([^/\"\s]+)")
@@ -112,7 +118,94 @@ def gh_pr_state(repo: Path, branch: str) -> str | None:
     command = ["gh", "pr", "list", "--state", "all", "--head", branch]
     command += ["--json", "state", "--jq", ".[].state"]
     states = vcs.gh(*command[1:], cwd=repo).split()
-    return next((s for s in ("OPEN", "MERGED", "CLOSED") if s in states), None)
+    return next((s for s in PR_STATE_PRECEDENCE if s in states), None)
+
+
+def load_pr_states(repo: Path) -> tuple[dict[str, str], bool]:
+    """Bulk-load PR states keyed by head branch, preferring OPEN > MERGED > CLOSED.
+
+    Returns (states, truncated); when truncated is False every PR in the repo
+    was returned so an absent branch has no PR."""
+    raw = vcs.gh(
+        "pr",
+        "list",
+        "--state",
+        "all",
+        "--limit",
+        str(PR_LIST_LIMIT),
+        "--json",
+        "headRefName,state",
+        cwd=repo,
+    )
+    rows = json.loads(raw)
+    rank = {state: index for index, state in enumerate(PR_STATE_PRECEDENCE)}
+    states: dict[str, str] = {}
+    for row in rows:
+        branch = row.get("headRefName")
+        state = row.get("state")
+        if not branch or state not in rank:
+            continue
+        current = states.get(branch)
+        if current is None or rank[state] < rank[current]:
+            states[branch] = state
+    return states, len(rows) >= PR_LIST_LIMIT
+
+
+def memoized_pr_state(delegate: PrState) -> PrState:
+    """Memoize PR state lookups per (repo, branch); bulk-load when using gh_pr_state."""
+    cache: dict[tuple[Path, str], str | None] = {}
+    bulk: dict[Path, tuple[dict[str, str], bool]] = {}
+
+    def lookup(repo: Path, branch: str) -> str | None:
+        key = (repo, branch)
+        if key in cache:
+            return cache[key]
+        if delegate is gh_pr_state:
+            if repo not in bulk:
+                bulk[repo] = load_pr_states(repo)
+            states, truncated = bulk[repo]
+            if branch in states or not truncated:
+                result = states.get(branch)
+                cache[key] = result
+                return result
+        result = delegate(repo, branch)
+        cache[key] = result
+        return result
+
+    return lookup
+
+
+@dataclass
+class PlanCache:
+    """Per-run read-only git cache shared across planning phases, never during --apply."""
+
+    first_parent: set[str]
+    ancestors: dict[str, bool] = field(default_factory=dict)
+    on_origin_heads: dict[str, bool] = field(default_factory=dict)
+    origin_heads: dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def build(cls, main: Path) -> "PlanCache":
+        return cls(set(git(main, "rev-list", "--first-parent", BASE).split()))
+
+    def is_ancestor(self, main: Path, head: str) -> bool:
+        if head not in self.ancestors:
+            result = subprocess.run(
+                ["git", "-C", str(main), "merge-base", "--is-ancestor", head, BASE],
+                capture_output=True,
+            )
+            self.ancestors[head] = result.returncode == 0
+        return self.ancestors[head]
+
+    def head_on_origin(self, main: Path, head: str) -> bool:
+        if head not in self.on_origin_heads:
+            self.on_origin_heads[head] = on_origin(main, head)
+        return self.on_origin_heads[head]
+
+    def remote_head(self, main: Path, branch: str) -> str:
+        if branch not in self.origin_heads:
+            self.origin_heads[branch] = origin_head(main, branch)
+        return self.origin_heads[branch]
 
 
 def gh_issue_state(repo: Path, number: int) -> str:
@@ -171,6 +264,124 @@ def origin_head(main: Path, branch: str) -> str:
     ).stdout.strip()
 
 
+@dataclass
+class PlanContext:
+    """Per-run inputs and read-only caches shared across planning phases."""
+
+    main: Path
+    pr_state: PrState
+    references: str = ""
+    issue_state: IssueState = gh_issue_state
+    cache: PlanCache | None = None
+    entries: list[Worktree] | None = None
+
+    def plan_cache(self) -> PlanCache:
+        if self.cache is None:
+            self.cache = PlanCache.build(self.main)
+        return self.cache
+
+    def worktrees(self) -> list[Worktree]:
+        if self.entries is None:
+            self.entries = list_worktrees(self.main)
+        return self.entries
+
+
+def _classify_unmerged(
+    ctx: PlanContext,
+    tree: Worktree,
+    state: str | None,
+    task: bool,
+) -> tuple[str, str | None, bool]:
+    """Reason, branch to delete and keep flag when HEAD is not merged into BASE."""
+    plan_cache = ctx.plan_cache()
+    if state in ("MERGED", "CLOSED"):
+        return finished_pr(ctx.main, tree, state, plan_cache)
+    fresh = tree.head in plan_cache.first_parent
+    if task and fresh:
+        # A base-chain head holds no unpublished commits to delete.
+        return "finished T3 task; no commits beyond base", tree.branch, False
+    if not fresh and plan_cache.head_on_origin(ctx.main, tree.head):
+        # Review and update checkouts push to another branch's PR.
+        branch = (
+            tree.branch
+            if tree.branch is not None
+            and plan_cache.remote_head(ctx.main, tree.branch) == tree.head
+            else None
+        )
+        return "no PR; head pushed to origin", branch, False
+    reason = "no PR; branch at a base commit" if fresh else "no PR; unmerged"
+    return reason, tree.branch, True
+
+
+def _finish_worktree_item(
+    ctx: PlanContext,
+    tree: Worktree,
+    reason: str,
+    branch: str | None,
+    state: str | None,
+) -> Item:
+    unlock = False
+    if tree.locked:
+        closed = stale_lock(ctx.main, tree.lock_note, ctx.issue_state)
+        if not closed:
+            hold = f"locked ({tree.lock_note or 'no note'}; {lock_age(tree.path)})"
+            return Item(tree.path, False, f"{reason}, but {hold}", True)
+        reason, unlock = f"{reason}; stale lock: {closed} closed", True
+    if git(tree.path, "status", "--porcelain").strip():
+        return Item(tree.path, False, f"{reason}, but dirty", True, None, unlock)
+    # Only the checkout's own PR finishes its task: a checkout with no PR,
+    # such as a reviewer's at a head that has since merged, may be live.
+    completed = state in ("MERGED", "CLOSED") and ctx.plan_cache().head_on_origin(
+        ctx.main, tree.head
+    )
+    refusal = worktree_refusal(ctx.main, tree.path, ctx.references, completed)
+    return Item(
+        tree.path,
+        not refusal,
+        refusal or reason,
+        True,
+        branch,
+        unlock,
+        completed=completed,
+        head=tree.head,
+        checkout=tree.branch,
+    )
+
+
+def _plan_one_worktree(ctx: PlanContext, tree: Worktree) -> Item | None:
+    if tree.path.is_relative_to(ctx.main / ".local/reference"):
+        return None
+    if tree.prunable or not tree.path.exists():
+        reason = f"folder missing; {'locked' if tree.locked else 'prune its record'}"
+        return Item(tree.path, not tree.locked, reason, True, prune=True)
+    task = ".t3/worktrees/" in tree.path.as_posix()
+    if tree.branch is None and not task:
+        return Item(tree.path, False, "detached HEAD", True)
+    state = ctx.pr_state(ctx.main, tree.branch) if tree.branch else None
+    if state == "OPEN":
+        return Item(tree.path, False, "open PR", True)
+    plan_cache = ctx.plan_cache()
+    merged = tree.head not in plan_cache.first_parent and plan_cache.is_ancestor(
+        ctx.main, tree.head
+    )
+    if merged:
+        reason, branch = f"merged into {BASE}", tree.branch
+    else:
+        reason, branch, kept = _classify_unmerged(ctx, tree, state, task)
+        if kept:
+            return Item(tree.path, False, reason, True)
+    return _finish_worktree_item(ctx, tree, reason, branch, state)
+
+
+def _plan_worktrees(ctx: PlanContext, entries: list[Worktree]) -> list[Item]:
+    # A head on the base's first-parent chain is a fresh branch, not merged work.
+    ctx.plan_cache()
+    items = [
+        item for tree in entries if (item := _plan_one_worktree(ctx, tree)) is not None
+    ]
+    return protect_outputs(items)
+
+
 def plan_worktrees(
     main: Path,
     entries: list[Worktree],
@@ -178,98 +389,25 @@ def plan_worktrees(
     references: str = "",
     issue_state: IssueState = gh_issue_state,
 ) -> list[Item]:
-    # A head on the base's first-parent chain is a fresh branch, not merged work.
-    first_parent = set(git(main, "rev-list", "--first-parent", BASE).split())
-    items = []
-    for tree in entries:
-        if tree.path.is_relative_to(main / ".local/reference"):
-            continue
-        if tree.prunable or not tree.path.exists():
-            reason = (
-                f"folder missing; {'locked' if tree.locked else 'prune its record'}"
-            )
-            items.append(Item(tree.path, not tree.locked, reason, True, prune=True))
-            continue
-        task = ".t3/worktrees/" in tree.path.as_posix()
-        if tree.branch is None and not task:
-            items.append(Item(tree.path, False, "detached HEAD", True))
-            continue
-        state = pr_state(main, tree.branch) if tree.branch else None
-        ancestor = subprocess.run(
-            ["git", "-C", str(main), "merge-base", "--is-ancestor", tree.head, BASE]
-        )
-        merged = tree.head not in first_parent and ancestor.returncode == 0
-        branch: str | None = tree.branch
-        if state == "OPEN":
-            items.append(Item(tree.path, False, "open PR", True))
-            continue
-        if merged:
-            reason = f"merged into {BASE}"
-        elif state in ("MERGED", "CLOSED"):
-            reason, branch, kept = finished_pr(main, tree, state)
-            if kept:
-                items.append(Item(tree.path, False, reason, True))
-                continue
-        else:
-            fresh = tree.head in first_parent
-            if task and fresh:
-                reason = "finished T3 task; no commits beyond base"
-                # A base-chain head holds no unpublished commits to delete.
-            elif not fresh and on_origin(main, tree.head):
-                # Review and update checkouts push to another branch's PR.
-                reason = "no PR; head pushed to origin"
-                if origin_head(main, str(tree.branch)) != tree.head:
-                    branch = None
-            else:
-                reason = (
-                    "no PR; branch at a base commit" if fresh else "no PR; unmerged"
-                )
-                items.append(Item(tree.path, False, reason, True))
-                continue
-        unlock = False
-        if tree.locked:
-            if closed := stale_lock(main, tree.lock_note, issue_state):
-                reason, unlock = f"{reason}; stale lock: {closed} closed", True
-            else:
-                hold = f"locked ({tree.lock_note or 'no note'}; {lock_age(tree.path)})"
-                items.append(Item(tree.path, False, f"{reason}, but {hold}", True))
-                continue
-        if git(tree.path, "status", "--porcelain").strip():
-            dirty = f"{reason}, but dirty"
-            items.append(Item(tree.path, False, dirty, True, None, unlock))
-        else:
-            # Only the checkout's own PR finishes its task: a checkout with no PR,
-            # such as a reviewer's at a head that has since merged, may be live.
-            completed = state in ("MERGED", "CLOSED") and on_origin(main, tree.head)
-            refusal = worktree_refusal(main, tree.path, references, completed)
-            remove = not refusal
-            items.append(
-                Item(
-                    tree.path,
-                    remove,
-                    refusal or reason,
-                    True,
-                    branch,
-                    unlock,
-                    completed=completed,
-                    head=tree.head,
-                    checkout=tree.branch,
-                )
-            )
-    return protect_outputs(items)
+    return _plan_worktrees(
+        PlanContext(main, pr_state, references, issue_state), entries
+    )
 
 
-def finished_pr(main: Path, tree: Worktree, state: str) -> tuple[str, str | None, bool]:
+def finished_pr(
+    main: Path,
+    tree: Worktree,
+    state: str,
+    cache: PlanCache | None = None,
+) -> tuple[str, str | None, bool]:
     """Why a checkout of a merged or closed PR whose head is not merged into the
     base goes or stays, the branch to delete with it, and whether it stays: a
     head that origin lacks holds unpushed commits, so the checkout stays."""
-    if (
-        state == "CLOSED"
-        and tree.branch
-        and origin_head(main, tree.branch) == tree.head
-    ):
+    remote = cache.remote_head if cache is not None else origin_head
+    has_origin = cache.head_on_origin if cache is not None else on_origin
+    if state == "CLOSED" and tree.branch and remote(main, tree.branch) == tree.head:
         return "PR closed; origin keeps the branch", tree.branch, False
-    if not on_origin(main, tree.head):
+    if not has_origin(main, tree.head):
         return (
             f"PR {state.lower()}; origin lacks this head, commits unpushed",
             None,
@@ -280,21 +418,15 @@ def finished_pr(main: Path, tree: Worktree, state: str) -> tuple[str, str | None
     return "PR closed; head on origin under another branch, branch kept", None, False
 
 
-def with_builds(
-    main: Path,
-    items: list[Item],
-    pr_state: PrState,
-    references: str,
-    idle_hours: float,
-) -> list[Item]:
+def _with_builds(ctx: PlanContext, items: list[Item], idle_hours: float) -> list[Item]:
     """Follow each kept worktree with its build-rust row (#824)."""
-    trees = {tree.path: tree for tree in list_worktrees(main)[1:]}
+    trees = {tree.path: tree for tree in ctx.worktrees()[1:]}
     kept = [
         trees[item.path]
         for item in items
         if item.worktree and not item.remove and item.path in trees
     ]
-    builds = [plan_build(main, tree, pr_state, references, idle_hours) for tree in kept]
+    builds = [_plan_build(ctx, tree, idle_hours) for tree in kept]
     protected = iter(protect_outputs([build for build in builds if build]))
     owners = {tree.path for tree, build in zip(kept, builds, strict=True) if build}
     result = []
@@ -305,15 +437,24 @@ def with_builds(
     return result
 
 
-def plan_build(
-    main: Path, tree: Worktree, pr_state: PrState, references: str, idle_hours: float
-) -> Item | None:
+def with_builds(
+    main: Path,
+    items: list[Item],
+    pr_state: PrState,
+    references: str,
+    idle_hours: float,
+) -> list[Item]:
+    """Follow each kept worktree with its build-rust row (#824)."""
+    return _with_builds(PlanContext(main, pr_state, references), items, idle_hours)
+
+
+def _plan_build(ctx: PlanContext, tree: Worktree, idle_hours: float) -> Item | None:
     """A kept worktree's build-rust: reclaimed when idle or its work is finished."""
     build = tree.path / BUILD
     if not build.is_dir() and not build.is_symlink():
         return None
     label = "build-rust of kept worktree"
-    if exclusion := build_exclusion(main, tree, references):
+    if exclusion := build_exclusion(ctx.main, tree, ctx.references):
         return Item(build, False, f"{label}: {exclusion}")
     newest = latest_activity(tree.path)
     shown = "unknown" if newest is None else stamp(newest)
@@ -326,12 +467,19 @@ def plan_build(
         return Item(
             build, True, f"{label}: {why}", owner=tree.path, idle_seconds=seconds
         )
-    if work_done(main, tree, pr_state):
+    if work_done(ctx.main, tree, ctx.pr_state, cache=ctx.plan_cache()):
         why = f"merged/closed; newest activity {shown}"
         return Item(build, True, f"{label}: {why}", owner=tree.path)
     if not task:
         return Item(build, False, f"{label}: not a T3 task; work not merged or closed")
     return Item(build, False, f"{label}: active within {idle_hours:g}h ({shown})")
+
+
+def plan_build(
+    main: Path, tree: Worktree, pr_state: PrState, references: str, idle_hours: float
+) -> Item | None:
+    """A kept worktree's build-rust: reclaimed when idle or its work is finished."""
+    return _plan_build(PlanContext(main, pr_state, references), tree, idle_hours)
 
 
 def build_exclusion(main: Path, tree: Worktree, references: str) -> str | None:
@@ -370,15 +518,32 @@ def indexed_refusal(tree: Path) -> str | None:
     return "tracked or staged files under build-rust" if listed.strip("\0") else None
 
 
-def work_done(main: Path, tree: Worktree, pr_state: PrState) -> bool:
+def work_done(
+    main: Path,
+    tree: Worktree,
+    pr_state: PrState,
+    first_parent: set[str] | None = None,
+    cache: PlanCache | None = None,
+) -> bool:
     """Merged into the base off its first-parent chain, or its branch's PR merged or closed."""
     if tree.branch and pr_state(main, tree.branch) in ("MERGED", "CLOSED"):
         return True
-    first_parent = set(git(main, "rev-list", "--first-parent", BASE).split())
-    ancestor = subprocess.run(
-        ["git", "-C", str(main), "merge-base", "--is-ancestor", tree.head, BASE]
+    parents = (
+        cache.first_parent
+        if cache is not None
+        else first_parent
+        if first_parent is not None
+        else set(git(main, "rev-list", "--first-parent", BASE).split())
     )
-    return tree.head not in first_parent and ancestor.returncode == 0
+    if tree.head in parents:
+        return False
+    if cache is not None:
+        return cache.is_ancestor(main, tree.head)
+    ancestor = subprocess.run(
+        ["git", "-C", str(main), "merge-base", "--is-ancestor", tree.head, BASE],
+        capture_output=True,
+    )
+    return ancestor.returncode == 0
 
 
 def stamp(when: float) -> str:
@@ -725,46 +890,119 @@ def retained_runs(local: Path) -> dict[Path, str]:
     return keep
 
 
+def plan_growth_inputs(entry: Path, now: float) -> list[Item]:
+    """Prune stale expanded Rust dumps under .local/growth-inputs; keep JSON/locks."""
+    dumps: list[tuple[float, Path]] = []
+    for child in entry.iterdir():
+        if not child.name.endswith(".rs") or child.is_symlink():
+            continue
+        try:
+            info = child.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            dumps.append((info.st_mtime, child))
+    dumps.sort(key=lambda pair: (pair[0], pair[1].name), reverse=True)
+    items = [Item(entry, False, "growth-inputs cache")]
+    for mtime, dump in dumps[GROWTH_KEEP_RS:]:
+        if now - mtime >= RUNNING_SECONDS:
+            items.append(
+                Item(
+                    dump,
+                    True,
+                    f"stale expanded Rust dump; idle {RUNNING_SECONDS // 3600} hours",
+                )
+            )
+    return items
+
+
+def plan_preflight(entry: Path, now: float) -> list[Item]:
+    """Prune stale push-* log dirs under .local/preflight; keep records and caches."""
+    pushes: list[tuple[float, Path]] = []
+    for child in entry.iterdir():
+        if (
+            not child.name.startswith("push-")
+            or child.is_symlink()
+            or not child.is_dir()
+        ):
+            continue
+        try:
+            pushes.append((touched(child), child))
+        except OSError:
+            continue
+    pushes.sort(key=lambda pair: (pair[0], pair[1].name), reverse=True)
+    items = [Item(entry, False, "preflight records and caches")]
+    for mtime, folder in pushes[PREFLIGHT_KEEP_PUSH:]:
+        if now - mtime >= RUNNING_SECONDS:
+            items.append(
+                Item(
+                    folder,
+                    True,
+                    f"stale pre-push logs; idle {RUNNING_SECONDS // 3600} hours",
+                )
+            )
+    return items
+
+
+def _plan_output_entry(
+    entry: Path, local: Path, now: float, keep: dict[Path, str], references: str
+) -> list[Item]:
+    items = []
+    for run in sorted(entry.iterdir()):
+        # Bare names cover .local, resolved, inner-file and listed forms.
+        if re.search(r"(?<![\w.-])" + re.escape(run.name) + r"(?![\w.-])", references):
+            keep.setdefault(run, "referenced by roadmap or open issue/PR")
+        if run in keep:
+            items.append(Item(run, False, keep[run]))
+        elif (run / "report.json").exists():
+            items.append(Item(run, *finished(local.parent, run / "report.json")))
+        elif now - touched(run) < RUNNING_SECONDS:
+            items.append(Item(run, False, "no report.json; may be running"))
+        else:
+            items.append(
+                Item(
+                    run,
+                    True,
+                    f"no report.json; idle {RUNNING_SECONDS // 3600} hours",
+                )
+            )
+    return items
+
+
+def _classify_local(entry: Path) -> Item:
+    name = entry.name
+    if name in KEPT:
+        return Item(entry, False, KEPT[name])
+    if name.startswith("build-"):
+        return Item(entry, False, "shared build")
+    if name.endswith((".lock", ".gate", ".holders")):
+        return Item(entry, False, "lock")
+    if (entry / "provenance.json").exists():
+        return Item(entry, False, "pinned runtime (provenance.json)")
+    if name == "comparison-logs" or (entry.is_file() and name.endswith(".log")):
+        return Item(entry, True, "ad hoc log")
+    return Item(entry, False, "unknown; remove by hand if ad hoc output")
+
+
+def _plan_local_entry(
+    entry: Path, local: Path, now: float, keep: dict[Path, str], references: str
+) -> list[Item]:
+    name = entry.name
+    if entry.is_dir():
+        if name in OUTPUT:
+            return _plan_output_entry(entry, local, now, keep, references)
+        if name == "growth-inputs":
+            return plan_growth_inputs(entry, now)
+        if name == "preflight":
+            return plan_preflight(entry, now)
+    return [_classify_local(entry)]
+
+
 def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
     keep = retained_runs(local)
     items = []
     for entry in sorted(local.iterdir()) if local.is_dir() else []:
-        name = entry.name
-        if name in OUTPUT and entry.is_dir():
-            for run in sorted(entry.iterdir()):
-                # Bare names cover .local, resolved, inner-file and listed forms.
-                if re.search(
-                    r"(?<![\w.-])" + re.escape(run.name) + r"(?![\w.-])", references
-                ):
-                    keep.setdefault(run, "referenced by roadmap or open issue/PR")
-                if run in keep:
-                    items.append(Item(run, False, keep[run]))
-                elif (run / "report.json").exists():
-                    items.append(
-                        Item(run, *finished(local.parent, run / "report.json"))
-                    )
-                elif now - touched(run) < RUNNING_SECONDS:
-                    items.append(Item(run, False, "no report.json; may be running"))
-                else:
-                    items.append(
-                        Item(
-                            run,
-                            True,
-                            f"no report.json; idle {RUNNING_SECONDS // 3600} hours",
-                        )
-                    )
-        elif name in KEPT:
-            items.append(Item(entry, False, KEPT[name]))
-        elif name.startswith("build-"):
-            items.append(Item(entry, False, "shared build"))
-        elif name.endswith((".lock", ".gate", ".holders")):
-            items.append(Item(entry, False, "lock"))
-        elif (entry / "provenance.json").exists():
-            items.append(Item(entry, False, "pinned runtime (provenance.json)"))
-        elif name == "comparison-logs" or (entry.is_file() and name.endswith(".log")):
-            items.append(Item(entry, True, "ad hoc log"))
-        else:
-            items.append(Item(entry, False, "unknown; remove by hand if ad hoc output"))
+        items.extend(_plan_local_entry(entry, local, now, keep, references))
     return protect_outputs(items)
 
 
@@ -775,13 +1013,15 @@ def nested_worktrees(trees: list[Worktree], path: Path) -> list[Worktree]:
     ]
 
 
-def hold_kept(main: Path, items: list[Item]) -> list[Item]:
+def hold_kept(
+    main: Path, items: list[Item], entries: list[Worktree] | None = None
+) -> list[Item]:
     """Keep every row whose recursive removal would delete a kept worktree.
 
     `git worktree remove` and `rmtree` take a nested worktree with its
     container, locked or dirty, so a container of one that is not removed
     stays; repeated for nests deeper than two (#1213)."""
-    trees = list_worktrees(main)
+    trees = entries if entries is not None else list_worktrees(main)
     while True:
         removed = {item.path for item in items if item.remove and item.worktree}
         changed = False
@@ -803,6 +1043,12 @@ def hold_kept(main: Path, items: list[Item]) -> list[Item]:
 
 def inner_first(items: list[Item]) -> list[Item]:
     """Each row after the rows that lie under its path, otherwise in order."""
+    paths = {item.path for item in items}
+    children: dict[Path, list[Item]] = {}
+    for item in items:
+        for parent in item.path.parents:
+            if parent in paths:
+                children.setdefault(parent, []).append(item)
     placed: list[Item] = []
     seen: set[int] = set()
 
@@ -810,9 +1056,8 @@ def inner_first(items: list[Item]) -> list[Item]:
         if id(item) in seen:
             return
         seen.add(id(item))
-        for other in items:
-            if other is not item and other.path.is_relative_to(item.path):
-                place(other)
+        for other in children.get(item.path, ()):
+            place(other)
         placed.append(item)
 
     for item in items:
@@ -831,6 +1076,12 @@ def contained(item: Item, items: list[Item]) -> bool:
     )
 
 
+def _plan(ctx: PlanContext, now: float) -> list[Item]:
+    _, *linked = ctx.worktrees()
+    trees = _plan_worktrees(ctx, linked)
+    return trees + plan_local(ctx.main / ".local", now, ctx.references)
+
+
 def plan(
     repo: Path,
     pr_state: PrState,
@@ -839,8 +1090,10 @@ def plan(
     issue_state: IssueState = gh_issue_state,
 ) -> list[Item]:
     main, *linked = list_worktrees(repo)
-    trees = plan_worktrees(main.path, linked, pr_state, references, issue_state)
-    return trees + plan_local(main.path / ".local", now, references)
+    ctx = PlanContext(
+        main.path, pr_state, references, issue_state, entries=[main, *linked]
+    )
+    return _plan(ctx, now)
 
 
 def size(path: Path) -> int:
@@ -1024,6 +1277,11 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true", help="remove the listed items")
     parser.add_argument(
+        "--fetch",
+        action="store_true",
+        help="fetch and prune origin refs before planning (always done with --apply)",
+    )
+    parser.add_argument(
         "--repo", type=Path, default=Path(__file__).resolve().parents[1]
     )
     parser.add_argument(
@@ -1033,19 +1291,27 @@ def main(
         help="reclaim a kept worktree's build-rust after this long idle (default: %(default)g)",
     )
     args = parser.parse_args(argv)
-    main_root = list_worktrees(args.repo)[0].path
-    git(main_root, "fetch", "--prune", "--quiet", "origin")
+    entries = list_worktrees(args.repo)
+    main_root = entries[0].path
+    if args.apply or args.fetch:
+        git(main_root, "fetch", "--prune", "--quiet", "origin")
+    pr_lookup = memoized_pr_state(pr_state)
+    cache = PlanCache.build(main_root)
     references = references_reader(main_root)
-    items = plan(args.repo, pr_state, time.time(), references, issue_state)
-    items = hold_kept(main_root, items)
-    items = with_builds(main_root, items, pr_state, references, args.idle_hours)
-    items = inner_first(hold_kept(main_root, items))
+    ctx = PlanContext(
+        main_root, pr_lookup, references, issue_state, cache=cache, entries=entries
+    )
+    items = _plan(ctx, time.time())
+    items = hold_kept(main_root, items, entries=entries)
+    items = _with_builds(ctx, items, args.idle_hours)
+    items = inner_first(hold_kept(main_root, items, entries=entries))
     total = 0
+    removed = [row for row in items if row.remove]
     for item in items:
         bytes_ = size(item.path) if item.remove and item.path.exists() else 0
         # Dry, an outer row's size already holds the rows inside it; applied,
         # the inner rows are gone before the outer row is sized.
-        if args.apply or not contained(item, items):
+        if bytes_ and (args.apply or not contained(item, removed)):
             total += bytes_
         shown = human(bytes_) if item.remove else "-"
         label = "remove" if item.remove else "keep  "

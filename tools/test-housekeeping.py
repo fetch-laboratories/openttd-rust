@@ -1348,6 +1348,194 @@ class HousekeepingTests(unittest.TestCase):
 
         self.assertEqual(self.run_main(), [])
 
+    def test_dry_run_skips_fetch_and_apply_or_flag_fetches(self) -> None:
+        calls: list[tuple[str, ...]] = []
+        real_git = housekeeping.git
+
+        def spy_git(repo: Path, *arguments: str) -> str:
+            if arguments and arguments[0] == "fetch":
+                calls.append(arguments)
+                return ""
+            return real_git(repo, *arguments)
+
+        with patch.object(housekeeping, "git", side_effect=spy_git):
+            self.run_main()
+            self.assertEqual(calls, [])
+            self.run_main("--fetch")
+            self.assertEqual(calls, [("fetch", "--prune", "--quiet", "origin")])
+            calls.clear()
+            self.run_main("--apply")
+            self.assertEqual(calls, [("fetch", "--prune", "--quiet", "origin")])
+
+    def test_bulk_pr_state_preload_and_memoization(self) -> None:
+        rows = [
+            {"headRefName": "dup", "state": "CLOSED"},
+            {"headRefName": "dup", "state": "MERGED"},
+            {"headRefName": "dup-open", "state": "MERGED"},
+            {"headRefName": "dup-open", "state": "OPEN"},
+            {"headRefName": "only-closed", "state": "CLOSED"},
+        ]
+        gh_calls: list[tuple[str, ...]] = []
+
+        def fake_gh(*args: str, cwd: Path | None = None) -> str:
+            del cwd
+            gh_calls.append(args)
+            if "--limit" in args:
+                return json.dumps(rows)
+            return "OPEN\n"
+
+        with patch.object(housekeeping.vcs, "gh", side_effect=fake_gh):
+            lookup = housekeeping.memoized_pr_state(housekeeping.gh_pr_state)
+            self.assertEqual(lookup(self.main, "dup"), "MERGED")
+            self.assertEqual(lookup(self.main, "dup-open"), "OPEN")
+            self.assertEqual(lookup(self.main, "only-closed"), "CLOSED")
+            self.assertIsNone(lookup(self.main, "absent"))
+            self.assertEqual(lookup(self.main, "dup"), "MERGED")
+        self.assertEqual(len(gh_calls), 1)
+        self.assertIn("--limit", gh_calls[0])
+
+        # Truncated bulk load falls back to per-branch lookup and memoizes it.
+        full_rows = [
+            {"headRefName": f"b{i}", "state": "CLOSED"}
+            for i in range(housekeeping.PR_LIST_LIMIT)
+        ]
+        gh_calls.clear()
+
+        def truncated_gh(*args: str, cwd: Path | None = None) -> str:
+            del cwd
+            gh_calls.append(args)
+            if "--limit" in args:
+                return json.dumps(full_rows)
+            return "MERGED\n"
+
+        with patch.object(housekeeping.vcs, "gh", side_effect=truncated_gh):
+            lookup = housekeeping.memoized_pr_state(housekeeping.gh_pr_state)
+            self.assertEqual(lookup(self.main, "b0"), "CLOSED")
+            self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
+            self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
+        self.assertEqual(len(gh_calls), 2)
+
+        # Injected delegate is memoized across plan_worktrees and with_builds.
+        seen: list[str] = []
+
+        def counting_pr(_repo: Path, branch: str) -> str | None:
+            seen.append(branch)
+            return "OPEN" if branch == "open" else PR_STATES.get(branch)
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = housekeeping.main(
+                ["--repo", str(self.main)],
+                counting_pr,
+                lambda _: "",
+                lambda *_: "OPEN",
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(seen), len(set(seen)))
+
+    def test_first_parent_is_computed_once_per_plan(self) -> None:
+        dirty = self.top / "trees/merged-dirty"
+        self.build(dirty, 60)
+        real_git = housekeeping.git
+        rev_lists = 0
+
+        def spy_git(repo: Path, *arguments: str) -> str:
+            nonlocal rev_lists
+            if arguments[:2] == ("rev-list", "--first-parent"):
+                rev_lists += 1
+            return real_git(repo, *arguments)
+
+        with patch.object(housekeeping, "git", side_effect=spy_git):
+            self.run_main()
+        self.assertEqual(rev_lists, 1)
+
+    def test_detached_t3_pushed_head_does_not_query_origin_none(self) -> None:
+        tree = self.t3_tree("t3-detached-pushed", detached=True)
+        git(tree, "commit", "--quiet", "--allow-empty", "-m", "Add: detached")
+        git(tree, "push", "--quiet", "origin", "HEAD:refs/heads/pushed-detached")
+        self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
+        real_origin_head = housekeeping.origin_head
+        queried: list[str] = []
+
+        def spy_origin_head(main: Path, branch: str) -> str:
+            queried.append(branch)
+            return real_origin_head(main, branch)
+
+        entries = [
+            entry
+            for entry in housekeeping.list_worktrees(self.main)[1:]
+            if entry.path == tree
+        ]
+        with patch.object(housekeeping, "origin_head", side_effect=spy_origin_head):
+            [item] = housekeeping.plan_worktrees(self.main, entries, pr_state)
+        self.assertTrue(item.remove, item.reason)
+        self.assertIsNone(item.branch)
+        self.assertNotIn("None", queried)
+        self.assertEqual(queried, [])
+
+    def test_growth_inputs_prunes_only_old_rs_dumps_beyond_keep(self) -> None:
+        local = self.top / "local-growth"
+        folder = local / "growth-inputs"
+        now = time.time()
+        old = now - 2 * housekeeping.RUNNING_SECONDS
+        recent = now - 60
+        dumps = []
+        for idx in range(5):
+            path = write(folder / f"dump-{idx}.rs", f"// {idx}\n")
+            stamp = recent if idx == 2 else old + idx
+            os.utime(path, (stamp, stamp))
+            dumps.append(path)
+        keep_files = [
+            write(folder / "code-lines-abc.json", "{}"),
+            write(folder / "mask-spans-abc.json", "{}"),
+            write(folder / "cache-123.json", "{}"),
+            write(folder / "cache-123.lock", ""),
+        ]
+        for path in keep_files:
+            os.utime(path, (old, old))
+        items = {item.path: item for item in housekeeping.plan_local(local, now)}
+        self.assertFalse(items[folder].remove)
+        # Newest 2 are dump-2 (recent) and dump-4 (old+4); dump-3, dump-1, dump-0 are stale.
+        for kept in (dumps[2], dumps[4]):
+            self.assertNotIn(kept, items)
+        for stale in (dumps[0], dumps[1], dumps[3]):
+            self.assertTrue(items[stale].remove, items[stale].reason)
+        for path in keep_files:
+            self.assertNotIn(path, items)
+
+    def test_preflight_prunes_only_old_push_dirs_beyond_keep(self) -> None:
+        local = self.top / "local-preflight"
+        folder = local / "preflight"
+        now = time.time()
+        old = now - 2 * housekeeping.RUNNING_SECONDS
+        recent = now - 60
+        total = housekeeping.PREFLIGHT_KEEP_PUSH + 4
+        pushes = []
+        for idx in range(total):
+            log = write(folder / f"push-20260101-{idx:06d}/01.log", "ok\n")
+            stamp = recent if idx == 0 else old + idx
+            os.utime(log, (stamp, stamp))
+            os.utime(log.parent, (stamp, stamp))
+            pushes.append(log.parent)
+        kept_entries = [
+            write(folder / "runs.jsonl", ""),
+            write(folder / "timings.json", "{}"),
+            write(folder / "stamps/abc.json", "{}").parent,
+            write(folder / "20260101-000000/01.log", "ok\n").parent,
+            write(folder / "timings.json.lock", ""),
+        ]
+        for path in kept_entries:
+            os.utime(path, (old, old))
+        items = {item.path: item for item in housekeeping.plan_local(local, now)}
+        self.assertFalse(items[folder].remove)
+        # push-0 (recent) + newest 19 (idx total-19..total-1) stay; idx 1,2,3,4 are stale.
+        for stale in pushes[1:5]:
+            self.assertTrue(items[stale].remove, items[stale].reason)
+        for kept in [pushes[0], *pushes[5:]]:
+            self.assertNotIn(kept, items)
+        for path in kept_entries:
+            self.assertNotIn(path, items)
+
 
 if __name__ == "__main__":
     unittest.main()
