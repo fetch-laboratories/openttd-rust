@@ -11,7 +11,6 @@
 #include "byte_span_ffi.h"
 #include "../tile_storage_type.h"
 #include "../newgrf_badge_type.h"
-#include "abi-record-probe.h"
 #include "service_defaults.hpp"
 #include <cstdint>
 #include <cstddef>

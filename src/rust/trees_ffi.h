@@ -11,6 +11,8 @@
 #include "service_defaults.hpp"
 #include <cstdint>
 #include "services_ffi.h"
+#include "../newgrf_badge_type.h"
+#include "abi-record-probe.h"
 
 /* Settings of one tile-loop batch. climate is a LandscapeType and extra an ExtraTreePlacement. */
 struct OpenTTDTreeLoopSettings {

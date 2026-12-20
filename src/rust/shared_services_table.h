@@ -4,6 +4,8 @@
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
 #include "abi-record-setting_addresses.h"
+#include "../newgrf_badge_type.h"
+#include "abi-record-probe.h"
 #include "../strings_type.h"
 #include "../direction_type.h"
 #include "../gfx_type.h"
