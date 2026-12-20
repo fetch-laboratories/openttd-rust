@@ -8,11 +8,12 @@ Specify model and effort from the table on every spawn; effort follows the role,
 | --- | --- | --- |
 | Implementation and fixes | `claude-opus-5-5`, medium; high for difficult analysis | `gpt-6.1-sol`, high |
 | Planning | `claude-fable-5-2`, medium | `gpt-6-astra`, high |
+| Plan review | `gpt-6.3-astra`, xhigh; high for routine plans | `gpt-6.3-astra`, xhigh; high for routine plans |
 | Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
 | Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |
 | [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-5`, high | `claude-opus-5-5`, high |
 
-Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work.
+Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work. Pre-code plan reviews use the `Plan review` row (`xhigh` for complex or architectural plans, `high` for small or routine plans) with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
 
 ## Slots
 
@@ -27,7 +28,7 @@ When the cap is lifted, run at most five agents besides root on this 8-core host
 - Implementer (adding only facts not in the plan or docs, e.g. base changes since planning):
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
 - [Fathom](skills/fathom/SKILL.md) (separate thread via `t3_thread_launch`, without waiting): role-table model/effort as `modelSelection`, `workspaceStrategy: {type: "root"}`, case-naming title, stable `clientRequestId`, prompt `/fathom <case issue URL>`.
-- Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on the review row, never the parent's model.
+- Name each fresh agent for its task; its name is its attribution. The spawn message supplies the child's model and effort (hosts do not report them); reviewers always run on their role-table row (`Plan review` or `Independent review`), never the parent's model.
 - Do not message agents started by an earlier root (their turn ends wake that thread); resume unfinished work with a fresh agent taking over via `ci.py comment PR --agent PATH --take-over COMMENT_ID`.
 - A child's turn end wakes its parent only when no job is held by `t3_background_wait`. Root does not summarize waiting notices.
 - Own thread ID: `$T3CODE_THREAD_ID` (or thread metadata). Mid-task messages go to `parentThreadId`.

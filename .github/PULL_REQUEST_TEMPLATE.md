@@ -34,8 +34,8 @@ Agent: <agent path> | Model: <exact model> | Reasoning effort: <effort>
 Review report (reviewer posts it as a separate comment):
 Reviewed commit: <sha>
 Agent: <path> | Model: <exact model> | Reasoning effort: <effort>
-Findings: <one to three sentences each: file:line, what it departs from, how it was found, the remedy. A duplicate callback or an orphan body, export or declaration is a finding. Leave this line out when there are none.>
+Findings: <Major findings, 1-3 sentences each: severity, file:line, departure, Trigger (required for every Major), check/reading, remedy. A duplicate callback or an orphan body, export or declaration is a Major finding. Concise one-line Minor notes above Disposition keep acceptance. Write "No findings." when there are none.>
 Disposition: <accepted | findings to remediate>, <whole PR behaviour | whole PR porting | re-check | the commits a scoped review covers>
-An acceptance is these three lines. A re-check gives one line per finding: resolved in <sha>, or what remains.
+A clean acceptance is these four lines (with `Findings: No findings.`). A re-check gives one line per finding: resolved in <sha>, or what remains.
 Shared credentials require an attributed report, not a GitHub platform approval.
 -->
