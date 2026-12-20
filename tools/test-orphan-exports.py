@@ -648,6 +648,111 @@ class OrphanTests(unittest.TestCase):
         self.assertEqual(uncalled, {})
         self.assertEqual(test_only, {})
 
+    def test_permanent_abi_export_requires_boundary_header_and_live_probe(self) -> None:
+        abi_export = export("abi_layout_named")
+        header = (
+            'extern "C" size_t openttd_rust_abi_layout_named('
+            "const char *name, size_t item);\n"
+        )
+        # Passes when declared in src/rust/abi_ffi.h and called in either probe.
+        for probe_path in (
+            "src/tests/abi_layout.hpp",
+            "tools/migration/windows-abi.cpp",
+        ):
+            files = {
+                "rust/lib.rs": abi_export,
+                "src/rust/abi_ffi.h": header,
+                probe_path: 'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n',
+            }
+            self.assertEqual(ORPHANS.violations(files), set(), probe_path)
+
+        # Removing the last live probe caller fails, including comments/strings/decls.
+        for probe_source in (
+            "void Probe() {}\n",
+            '// openttd_rust_abi_layout_named("x", 0);\n',
+            'const char *s = "openttd_rust_abi_layout_named";\n',
+            'extern "C" size_t openttd_rust_abi_layout_named(const char *, size_t);\n',
+        ):
+            files = {
+                "rust/lib.rs": abi_export,
+                "src/rust/abi_ffi.h": header,
+                "src/tests/abi_layout.hpp": probe_source,
+                "tools/migration/windows-abi.cpp": "void Probe() {}\n",
+            }
+            self.assertEqual(
+                ORPHANS.violations(files),
+                {"no production user | openttd_rust_abi_layout_named"},
+                probe_source,
+            )
+
+        # Declaring only outside src/rust/abi_ffi.h fails even with a live probe.
+        live_probe = 'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n'
+        for other_header in ("src/other.h", "src/rust/other_ffi.h"):
+            files = {
+                "rust/lib.rs": abi_export,
+                other_header: header,
+                "src/tests/abi_layout.hpp": live_probe,
+            }
+            self.assertEqual(
+                ORPHANS.violations(files),
+                {"no production user | openttd_rust_abi_layout_named"},
+                other_header,
+            )
+
+        # Removing the declaration completely reports both violations.
+        files = {
+            "rust/lib.rs": abi_export,
+            "src/tests/abi_layout.hpp": live_probe,
+        }
+        self.assertEqual(
+            ORPHANS.violations(files),
+            {
+                "no declaration | openttd_rust_abi_layout_named",
+                "no production user | openttd_rust_abi_layout_named",
+            },
+        )
+
+    def test_cli_reads_permanent_abi_probe_outside_src(self) -> None:
+        """The ratchet loads tools/migration/windows-abi.cpp for permanent ABI exports."""
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(ORPHANS, "ROOT", Path(directory)),
+        ):
+            root = Path(directory)
+            initialize(
+                root,
+                {
+                    "rust/lib.rs": export("abi_layout_named"),
+                    "src/rust/abi_ffi.h": (
+                        'extern "C" size_t openttd_rust_abi_layout_named('
+                        "const char *name, size_t item);\n"
+                    ),
+                    "tools/migration/windows-abi.cpp": (
+                        'void Probe() { openttd_rust_abi_layout_named("x", 0); }\n'
+                    ),
+                    ORPHANS.BASELINE: "",
+                },
+            )
+
+            def check() -> tuple[int, str]:
+                output = io.StringIO()
+                with (
+                    patch.object(
+                        sys, "argv", ["orphan-exports.py", "--base-ref", "HEAD"]
+                    ),
+                    contextlib.redirect_stdout(output),
+                ):
+                    return ORPHANS.main(), output.getvalue()
+
+            self.assertEqual(check()[0], 0)
+            (root / "tools/migration/windows-abi.cpp").write_text("void Probe() {}\n")
+            code, output = check()
+            self.assertEqual(code, 1)
+            self.assertIn("no production user | openttd_rust_abi_layout_named", output)
+
+    def test_real_orphan_export_baseline_is_empty(self) -> None:
+        self.assertEqual((ORPHANS.ROOT / ORPHANS.BASELINE).read_bytes(), b"")
+
 
 if __name__ == "__main__":
     unittest.main()
