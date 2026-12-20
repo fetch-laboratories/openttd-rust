@@ -56,6 +56,12 @@ unused_result_ok = "warn"
 [profile.dev]
 panic = "abort"
 
+# Optimize unit tests (exhaustive industry/tile-loop corpora) while keeping
+# debug-assertions, overflow-checks, panic = "abort", and file:line backtraces.
+[profile.test]
+opt-level = 1
+debug = "line-tables-only"
+
 # Keep panic = "abort" and overflow-checks = true in release builds so missing
 # explicit wrapping_* conversions fail loudly instead of silently diverging from OpenTTD 15.3 (docs/porting.md#fidelity).
 [profile.release]

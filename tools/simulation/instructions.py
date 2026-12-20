@@ -255,7 +255,13 @@ def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -
     )
     manifest = source / "Cargo.toml"
     if manifest.is_file():
-        profiles = tomllib.loads(manifest.read_text()).get("profile", {})
+        profiles = {
+            name: table
+            for name, table in tomllib.loads(manifest.read_text())
+            .get("profile", {})
+            .items()
+            if name != "test"
+        }
         settings += json.dumps(profiles, sort_keys=True)
     # Longest first: the clone's shared .local stays absolute even under the main
     # checkout's source path, so every worktree records one identity.

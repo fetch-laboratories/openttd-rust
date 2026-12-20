@@ -31,7 +31,7 @@ python3 tools/migration.py simulate --instructions --jobs 2
 Single-pass base/head counts without an anchor: `simulate SCENARIO... --pass-count` ([implementer brief](implementer-brief.md#speed-check)). Build only: `migration.py build --instructions`. Identity check only: `python3 tools/simulate.py speed prepare DIR`.
 
 - Instruction counts compare across the 2026-11-23 [hardware](rust-migration.md#hardware) change; `R0` does not.
-- Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (members/deps/lints excluded). `simulate --instructions` rejects mismatch; `speed prepare` allows it for re-anchoring.
+- Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (excluding `[profile.test]`, members, deps, and lints). `simulate --instructions` rejects mismatch; `speed prepare` allows it for re-anchoring.
 - Reference counts cache only after two runs of one identity agree within 0.25% (`reference_measurements`); disagreement leaves no speed evidence until a later run agrees.
 - Identity diffs print by role in `instruction_speed.identity_change` and `speed prepare`.
 
