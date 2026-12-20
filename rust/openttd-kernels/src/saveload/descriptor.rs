@@ -310,7 +310,7 @@ pub(crate) struct SaveLoadCompat {
     /// The scalar members, first, so that an [`Slc`] addresses them as in a native table.
     base: CompatDescriptor,
     /// `name`.
-    name: &'static [u8],
+    pub(super) name: &'static [u8],
 }
 
 /// `SLE_GENERAL_NAME` of a member at `offset` of its object, between `from` and `to`.

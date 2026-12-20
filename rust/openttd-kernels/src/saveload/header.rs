@@ -17,7 +17,7 @@
 
 #![deny(unsafe_code)]
 use super::descriptor::{
-    self, CompatTable, CompatView, Handler, Member, SaveLoad, Sld, Table, View,
+    self, CompatMember, CompatTable, CompatView, Handler, Member, SaveLoad, Sld, Table, View,
 };
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
@@ -592,10 +592,16 @@ pub(super) fn compat_table_header(
             // If this branch triggers, it means that an entry in the SaveLoadCompat list is
             // not mentioned in the SaveLoad list. Did you rename a field in one and not in
             // the other?
-            let name = slc.name_bytes(services);
-            let Some(entries) = key_lookup.get(&name) else {
+            let entries = match slc {
+                CompatMember::Native(native_slc) => {
+                    find_string(services, &key_lookup, native_slc.name(services))
+                }
+                CompatMember::Rust(rust_slc) => key_lookup.get(rust_slc.name),
+            };
+            let Some(entries) = entries else {
                 // This isn't an assert, as that leaves no information what field was to
                 // blame. This way at least we have breadcrumbs.
+                let name = slc.name_bytes(services);
                 debug!(
                     sl,
                     0,

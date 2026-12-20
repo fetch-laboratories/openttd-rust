@@ -124,6 +124,25 @@ class UpdateThirdPartyNoticesTests(unittest.TestCase):
             self.assertEqual(len(collected), 1)
             self.assertEqual(collected[0].body, "Custom text")
 
+    def test_appends_copyright_footer_after_license(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pkg = fake_package(
+                root,
+                "fiat-crypto-0.3.0",
+                "MIT OR Apache-2.0 OR BSD-1-Clause",
+                {
+                    "LICENSE-MIT": "MIT body\n",
+                    "COPYRIGHT": "SPDX-License-Identifier: MIT OR Apache-2.0 OR BSD-1-Clause\n\nTri-license note.\n",
+                },
+            )
+            collected = MOD.collect_packages({"packages": [pkg]})
+            self.assertEqual(len(collected), 1)
+            self.assertEqual(
+                collected[0].body,
+                "MIT body\n\nSPDX-License-Identifier: MIT OR Apache-2.0 OR BSD-1-Clause\n\nTri-license note.",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

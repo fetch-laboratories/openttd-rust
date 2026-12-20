@@ -101,6 +101,11 @@ def select_license_files(
         )
         if unicode_file is not None and unicode_file not in selected:
             selected.append(unicode_file)
+    copyright_file = find_named_file(
+        package_dir, ("COPYRIGHT", "COPYRIGHT.txt", "COPYRIGHT.md")
+    )
+    if copyright_file is not None and copyright_file not in selected:
+        selected.append(copyright_file)
     return selected
 
 

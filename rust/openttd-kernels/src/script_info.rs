@@ -508,7 +508,7 @@ pub(crate) mod tests {
             b"boolean",
             &[K::NAME, K::DESCRIPTION, K::DEFAULT_VALUE, K::FLAGS],
         );
-        boolean.properties.flags = ScriptConfigFlags::from_base(1 << 1);
+        boolean.properties.flags = ScriptConfigFlags::from_flag(ScriptConfigFlag::BOOLEAN);
         assert!(add(&mut list, &boolean));
         let mut ranged_bool = boolean;
         ranged_bool.properties.flags = ScriptConfigFlags::default();
