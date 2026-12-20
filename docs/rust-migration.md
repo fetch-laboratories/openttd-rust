@@ -55,9 +55,11 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 #### Cleanup records
 
 - Path: `migration/cleanup-records/<branch with / as ->.json` (enforced by `cleanup_contract.py`/`lint-policy.py`); merged files are inert and retired via `lint-policy.py --retire-records`.
-- Item-scoped `allow`/`expect` on `non_upper_case_globals`, `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` needs no record when `reason` names the preserved original.
-- Acceptances use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `unsafe_code` requires the item body (sans comments) unchanged.
-- `expect` is keyed as `allow`. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
+- Exempt from JSON records (module-level suppressions remain forbidden):
+  - Item-scoped `allow`/`expect` on `non_upper_case_globals`, `cast_possible_truncation`, `cast_possible_wrap`, or `cast_sign_loss` when `reason` names the preserved original.
+  - Item-scoped `#[expect(unsafe_code, reason = "...")]` with a non-empty `reason` below module level.
+- `#[allow(unsafe_code)]`, other suppressions, carries, and growth exceptions keep JSON records (`expect` is keyed as `allow`). Acceptances for non-exempt records (`#[allow(unsafe_code)]`, other suppressions, growth exceptions; carries need none) use a `cleanup-acceptance` fence with a 40-char `head` SHA; wording-field edits keep validity, and `#[allow(unsafe_code)]` requires the item body (sans comments) unchanged. Unaccepted records print `pending review`, pass PR/requested runs, and block merge queue / `ci.py enqueue`.
+- Post-review branch edits to exempt `#[expect(unsafe_code)]` item bodies (comments outside macro inputs aside, clean base merges excluded) are detected by `lint-policy.py --changed-exempt-unsafe`, listed by `ci.py acceptances`, and gated by `ci.py enqueue` until a scoped `records` review covers head (no `cleanup-acceptance` fence needed for exempt items).
 
 ### Generated ABI probes and fixture defaults
 
