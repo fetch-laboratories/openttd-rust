@@ -1,0 +1,82 @@
+# Steering log
+
+Archive of steering reviews, closed cleanup-stage inventories, historical metric series and session rulings moved out of [docs/roadmap.md](../roadmap.md). Add new steering entries at the top; keep `docs/roadmap.md` forward-looking.
+
+---
+
+## Steering 44 (merge 237, `613e35c5f6` / `7caf364b98`, 2026-12-19)
+
+Reviewed merges 201 to 237 (37 merges, 72 running hours) and root's sessions `6f44fe4c` (Dec 16–17) and `9e3f03c4` (Dec 18; 27 implementer PRs, `6,831.0` slot-minutes), with eight independent Gemini Helium (xhigh) audits (`A`, `B`, `C1`–`C5`, `D`) in `.local/steering-44/audits/`; full findings are in the Steering 44 commit message on `rust-migration`.
+
+- **Merge 234–237 notes:** Merge 234 (`#1272`) fixed one Rust test, merge 235 (`#1273`) updated lint/CI/brief tooling, merge 236 (`#1274`, closing `#1266`) updated speed/report tooling and re-anchored the speed set, and merge 237 (`#1276`) registered Antigravity skills, with zero `src/` or `rust/` game-code change after merge 233 (`81e7d3f95f`).
+- **Steering 43 rules held:** `0` shared-checkout detaches across 204/204 worktree spawns, `0` third-round plan reviews, `0.0%` `DEP-WAIT` (predecessor-merge rule moved into [docs/team.md](../team.md#ready-queue-and-pipelining)), `0/3` `mode: "auto"` in `9e3f03c4`, `#1223`/M1b exceeded speed targets by >4× at `−1,483.5M` Grok / `−1,459.5M` Opus Ir.
+- **Slot time, preflight and paid CI (m201–m237, 27 implementer PRs / 6,831.0 slot-minutes):** Preflight #1 at `32.2%` overall (`33.3%` on 17 ports = `1,863.0 m`: `28.0%` active + `5.3%` slot-wait; 217 full runs since `#1225` took `39.1` job-hours, passing median `574.0 s`, Rust-fail median `434.5 s`), ahead of Builds `24.6%` (`24.1%` / `25.3%` incl. `BASE:BUILD` on ports), Editing `23.2%` (`24.4%` on ports), Queue `7.2%`, Review waits `4.8%`, CI waits `3.9%`, Speed counts `2.6%`, Base updates `1.5%`, Idle `0.4%` (`0` unregistered gaps `>= 60 s`) and `DEP-WAIT` `0.0%` (`0.1 m`, down from `3.0%`). `FIX` across all stages was `35.1%` overall (`22.8%` cleanup, `37.9%` on 17 ports; `FIX@S2` `14.0%`, `FIX@S3` `4.3%`). Blacksmith paid CI averaged **`$0.843/merge`** across m201–m237 (`$31.208 / 37`; `$0.849/merge` Dec 16–19; `$0.719` in Steering 43; `+$0.076/m` from bootstrap/workflow PRs and `+$0.053/m` from larger queue builds; `$0.000` paid macOS; `37/37` `CI_QUEUE_SAVES_CACHES` hits; [#896](https://github.com/fetch-laboratories/openttd-rust/issues/896#issuecomment-7864178683)).
+- **Platform cadence history:** four consecutive cadences (`49832072327`–`50269441407`) stayed `unbuilt` after catch-up (`#1134`); the merge-231 cadence (`50375221189`) caught `#1267`'s macOS arm64 test bug (`#1271`, fixed in `#1272`, sibling queued in `#1278`). macOS CI was subsequently retired under [ADR 0044](../adr/0044-supported-targets-no-releases.md) in `#1281`.
+
+### Fathom case verdicts (`#1067`)
+
+- **Closed on its numbers:** **#1222** (first 10 re-checked PRs `42.6` unread lines vs `<= 46`; across all 25, closure-check fixes alone fell 70% to `29.6/PR` and `27.6/PR` on ports; escaped defects fell `32.1% -> 8.0%` with `0` game-state divergences; overall FIX `35.1%` vs `<= 38%`, ports `37.9%`). Closed watches `#1168`, `#1072`, `#1104` and `#1138` all held (`0` host-stopped jobs, `0` native freeze/probe escapes, `0` `ar` exit 9); `#1103` regressed (folded into `#1170`); `#1090`/`#1073` returned on ownership ports (opened as `#1277`).
+- **Sent back and restarted:** **#1170** (preflight #1 at `33.3%` of port slots / `39.1` job-hours; passing median `574.0 s` vs `< 380 s` driven by `598–603 s` probes beside heavy Python gates and `#1255`'s `58 s` Clippy ratchet; `#1103` regressed to `434.5 s` via `29.7%` `--keep-going`, parallel `Force-warn` on shared `CARGO_TARGET_DIR`, and build slot taken before `RUST_CHECKS`; keep `#1171` `6/6` and `#1225`'s `0` `test-deep.py` fails).
+- **Opened and started:** **#1277** (`19` records reviews across 17 Phase-3/2 ports = `11.2/10`, max `3` on `#1264`, `20` total incl. `#1232`; `FIX@S2+S3` = `18.3%` / `1,025.2 m` of port slots; `9/16` closure checks omitted `cleanup-acceptance`, `14/19` came from post-review `unsafe_code` edits with `2` real UB catches, `3/19` from retiring-owner wording churn on `#1264`, `1/19` from `#1270`'s stale-SHA rerun).
+- **Sent back then superseded:** **#1134** (`4` consecutive unbuilt cadences across 14 since `#1165`; `13/29` catch-up crons drifted into `10:00–21:00 UTC` and off-peak runner acquisition fell to `56.5%`). Closed after macOS CI retired in `#1281` ([ADR 0044](../adr/0044-supported-targets-no-releases.md)).
+
+### Direct corrections, issues and fidelity audit
+
+- Opened **#1278** (seed items for merge-239 tools batch: `#1271` macOS arm64 test sibling in `ship_yapf.rs:1550`/`nodelist.rs:340`/`ship_yapf.rs:1558`, `#1257`'s dropped `fiat-crypto-0.3.0` notice footer, `#1077`'s diagnosed `tools/orphan-exports.py:229` fix, `#1230`/`#1264` escaped tool/probe defects, `#1245` `legacy_saves.py` checks, `#1258` `check-rust-workspace.py` skip gaps, `code-standards-inventory.py` test-module filter, minor fidelity hygiene).
+- Recorded Phase 3's five untracked `tools/simulation/*-fixture.hpp` headers (192 code / 329 raw lines) and `windows-abi/sprite.inc` on [#736](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-7864178415), coverage gaps on [#1041](https://github.com/fetch-laboratories/openttd-rust/issues/1041#issuecomment-7864179388) and [#1042](https://github.com/fetch-laboratories/openttd-rust/issues/1042#issuecomment-7864179644), speed attribution on [#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7864179159), Blacksmith spend on [#896](https://github.com/fetch-laboratories/openttd-rust/issues/896#issuecomment-7864178683), and rule counts on [#939](https://github.com/fetch-laboratories/openttd-rust/issues/939#issuecomment-7864178900).
+- Fixed [docs/components/newgrf.md](../components/newgrf.md) (`check` skips Action 0x0C on `reload`) and moved the predecessor-merge dispatch rule into [docs/team.md](../team.md#ready-queue-and-pipelining).
+- **Fidelity measured (5 ports, 29,367 changed lines, 100% prod diff read line by line):** **`0` reachable divergences (`0.00/1k`)** across Phase 3's first three ports (`#1244` 4,034 lines, `0.99–1.24/1k` minor; `#1246` 5,260 lines, `0.95/1k` merge / `0.76/1k` surviving; `#1245` 6,452 lines, `0.77–1.24/1k`), Phase 3's first Script API port (`#1247` 4,923 lines, `0.61–0.81/1k`), and Phase 2's first port (`#1267` 8,698 lines, `0.57–0.69/1k`, caught `#1271` sibling) — combined `0.72–0.92/1k` minor, holding Steering 43's `0.74–0.98/1k` baseline. Also verified `0` game-state divergences across the 6 user-authorized consultant PRs (`#1255`–`#1258`, `#1273`, `#1274`) and `0` genuine `#734`/`#735` debt regressions.
+
+### Historical census & speed series (merges 200 to 237)
+
+| Measured quantity | Merge 200 | Merge 227 | Merge 237 | Change since m200 |
+| --- | ---: | ---: | ---: | ---: |
+| Original C++ remaining | 220,446 | 214,310 | 212,262 | −8,184 |
+| Fork source glue, including generated records | 25,974 | 26,885 | 26,673 | +699 |
+| Compiled source and generated records C++ | 246,420 | 241,195 | 238,935 | −7,485 |
+| Tracked tools C++ evidence | 14,610 | 15,015 | 15,432 | +822 |
+| ABI-generated non-record C++ evidence | 3,755 | 3,746 | 3,451 | −304 |
+| Measured fork C++ series | 264,785 | 259,956 | 257,818 | −6,967 |
+| Historical regex exports / callback slots | 1,552 / 2,052 | 1,695 / 1,991 | 1,723 / 1,847 | +171 / −205 |
+| Candidate-compiled embedded C++ (`COMMAND_SOURCE`) / reference-only recipes | 857 / 344 | 857 / 344 | 857 / 532 | 0 / +188 |
+| Rust `.rs` code lines / oracle text | 220,329 / 25,092 | 239,894 / 25,087 | 243,543 / 25,325 | +23,214 / +233 |
+| Tooling code lines | 95,263 | 103,206 | 105,886 | +10,623 |
+
+Speed anchor history (re-anchored at merge 235 `674fbd1dbc` by `#1274`/`#1266`; profile `20261219T031417Z-3900818`, 203 observations, max 1-min load 1.08, 0 unheld processes, all 7 reference counts cached with `reference_measurements = 2`):
+
+| Scenario | Candidate Ir (m210) | Candidate Ir (m227) | Candidate Ir (m235) | Wall ratio (m210) | Wall ratio (m235) | Pass mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TGP | 2,639,876,300 | 2,658,087,426 | 2,636,486,014 | 1.1591x | 1.1335x | 1.1501x |
+| Opus | 24,398,131,357 | 24,536,990,972 | 24,596,402,227 | 1.1978x | 1.2034x | 1.2096x |
+| Grok | 23,347,080,220 | 23,500,213,288 | 23,562,970,531 | 1.2049x | 1.2091x | 1.2224x |
+| P1996 | 4,211,126,485 | 4,230,324,089 | 4,223,936,386 | 1.2588x | 1.2585x | 1.2587x |
+| P2000 | 6,937,992,025 | 6,988,890,642 | 6,963,032,665 | 1.2947x | 1.3022x | 1.2984x |
+| P2016 | 12,836,488,737 | 12,929,544,026 | 12,909,209,661 | 1.2590x | 1.2534x | 1.2562x |
+| Drawing (diagnostic) | 2,153,826,759 | 2,154,031,575 | 2,153,468,583 | 1.0046x | 1.0058x | 1.0052x |
+
+### Closed cleanup-stage inventories (`#893` exited at merge 210)
+
+`#893` closed on its [all-member deep check at merge 210](https://github.com/fetch-laboratories/openttd-rust/issues/893#issuecomment-7835102575) (no difference between games, no candidate fault). Steering 44 audited every delta from merge 215 to merge 237 and confirmed **zero genuine Rust-internal debt regressions**: all +62 missing comment lines were analyzer false positives, all +18 bare-integer sites were allowed `extern "C"` exports (13), `repr(C)` fields (3), test helpers (4, queued in `#1278`) or a `usize` array index (1), and all +3 functions over seven parameters were allowed positional `extern "C"` shims.
+
+| Stream | Inventory | Merge 215 | Merge 227 | Merge 237 |
+| --- | --- | ---: | ---: | ---: |
+| `#734` | Rust files / lines of the game crates | 442 / 301,553 | 492 / 320,831 | 502 / 326,505 |
+| `#734` | Explanatory comment lines missing inside matched ported bodies | 342 | 420 | 404 |
+| `#734` | Bare-integer parameters and fields whose concept has a named type | 512 | 527 | 530 |
+| `#734` | Transparent wrapper types / named constants | 471 / 3,754 | 491 / 3,973 | 495 / 4,012 |
+| `#734` | Literal sites standing for a named value | 0 | 0 | 0 |
+| `#734` | `#892` production runtime / compile-time `assert!` sites | 0 / 24 | 0 / 25 | 0 / 25 |
+| `#735` | Functions over seven parameters (exports, helpers, commands) | 42 (42, 0, 0) | 45 (45, 0, 0) | 45 (45, 0, 0) |
+| `#735` | `too_many_arguments` ratchet rows / `allow` sites | 27 / 4 | 0 / 4 | 0 / 4 |
+| `#736` | Fork C++ evidence under `tools/` / `src/tests`, code lines | 14,714 / 4,731 | 15,015 / 4,671 | 15,432 / 4,513 |
+| `#738` | Rule corpus lines, without `docs/workflow-lessons/` | 4,426 | 4,502 | 4,500 |
+
+- **`too_many_arguments` and `semicolon_outside_block` note:** `#1255` rewrote `migration/clippy-debt.json` from a fresh measurement, clearing 27 stale rows whose functions had already gained argument structs before merge 215 (`World::clear_area`, `World::level`). The lint remains active at threshold 7 (verified on 2026-12-18). `#1273` (merge 235) dropped `semicolon_outside_block` because it contradicted `clippy::pedantic`'s `semicolon_if_nothing_returned` on multi-line unit `unsafe` blocks, leaving 2,103 rows / 7,005 diagnostics over six lints.
+- **Completed tools batches:** merges 204–215 (`#1231`/`#1234`, merge 208), merges 216–227 (`#1261`/`#1262`, merge 229) and merges 228–239 (`#1266`/`#1274`, merge 236).
+- **Closed issues:** `#168`, `#199` and `#500` closed (`#565`, `#717` and `#734` owned what remained).
+
+### Archived session rulings & retired housekeeping paths
+
+- **Root's rulings of 2026-12-18** are on `#1251`/`#1259` (suppression records under `expect`), `#1250`/`#1252` (seventh TTO engine field), `#1201`/`#1194` (third-PR order), `#1192` (PRs 4–6), `#638`, `#906` with `#656`/`#736`, `#1227`, `#1266`, `#1264` (third records review), `#1134` (red cadence) and `#716` (phase-2 plan).
+- **Root's rulings of 2026-12-10/11** are on `#1172–#1178`, `#1190`, `#1196`, `#1213`, `#1216`, `#893`, `#669`, `#1192`, `#730`, `#1194`, `#573`, `#668` and `#1199–#1201`.
+- **Paths released for housekeeping (moved off `docs/roadmap.md` so `housekeeping.py` no longer protects them):** `.local/worktrees/root-893-deep`, `.local/893/` (31 GB), `.local/worktrees/root-profile-merge210`, `.local/speed-pass/20261216-merge210-a9e33ee`, `.local/worktrees/root-stocktake-215`, `.local/stocktake-215/`, `.local/counts-1228/`, `.local/worktrees/root-profile-merge167`, `root-profile-merge155`, `root-profile-merge131`, `root-profile-merge119`, `root-speed-anchors-179`, `.local/stocktake-179/`, `.local/stocktake-167/`, `.local/stocktake-155/`, `.local/winddown-166/`, `.local/steering-39/`, `.local/steering-38/`.

@@ -19,7 +19,7 @@
 - Evidence is exact-head CI runs and commands recorded in the PR. Do not put receipt bundles, executable hashes or `.local/` paths in comments or docs.
 - Edit one status comment per task on its PR, or issue before the PR, at start, milestones and stop, with `python3 tools/ci.py comment PR --agent PATH --body-file FILE` (`--show` reads it, `--issue N` for an issue). An agent resuming a stopped agent's task takes that agent's status comment over with `--take-over COMMENT_ID`, which records whose it was, rather than writing a second. A milestone is a pushed checkpoint whose checks pass, a blocking failure or a handoff, not each push or job start. A status comment holds the current state only: replace its text at each edit and append nothing. A tracker issue body is its current list, edited as items open or close.
 - Root commits the roadmap only at a stocktake, a change of course or wind-down; the one exception is root's [ready-queue](team.md#ready-queue-and-pipelining) refill.
-- Keep the roadmap forward-looking and update it in place: a completed item becomes one row with issue, PR, commit and metrics. CI run IDs, executable hashes, probe values and per-PR plans go in the PR or issue.
+- Keep the roadmap forward-looking and update it in place: put navigation and steering logs in [docs/history/navigation.md](history/navigation.md) and [docs/history/steering.md](history/steering.md), and CI run IDs, executable hashes, probe values and per-PR plans in the PR or issue.
 - Put rules every agent needs in [AGENTS.md](../AGENTS.md) and other rules in the doc its routing table names, each in one place.
 
 ## Branches and worktrees

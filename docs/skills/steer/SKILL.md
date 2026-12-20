@@ -23,7 +23,7 @@ Root may keep running in the main checkout. Edit only in your own worktree under
 
 ## 1. Load the last steering
 
-1. Find the last steering commit: `git log --format='%h %ad %s' --date=short | grep -i 'Doc: .*Steer'`. Read its message, which holds that review's findings, and the roadmap's "Latest steering actions".
+1. Find the last steering entry in [docs/history/steering.md](../../history/steering.md) (and `git log --format='%h %ad %s' --date=short | grep -i 'Doc: .*Steer'`) and read the roadmap's "Latest steering actions".
 2. `python3 docs/skills/steer/transcript.py` lists Claude Code sessions, newest first; `--codex` lists Codex sessions; `transcript.py <id>` reads one and `--tools` adds tool calls. Read root's sessions since that commit (they start with `/start-development` or `$start-development`): the user's messages and how each ended.
 3. Read `AGENTS.md`, every doc its routing table names, `docs/adr/`, `docs/design/` and `.github/PULL_REQUEST_TEMPLATE.md`.
 4. A user message, wind-down included, binds only its session. Check its premises against the code before carrying it forward.
@@ -79,7 +79,7 @@ Rank the problems by what each cost since the last steering, in hours, runs or c
 - **Every other problem is a case.** Where the fix would add or rewrite a rule, a brief, a tool or a CI step, write the case ([fathom](../fathom/SKILL.md#1-write-the-case)) and start a fathom agent ([spawning](../../team.md#spawning)) for the one or two that cost most. The rest stay open on the tracker with their figures.
 - Put a standing rule once in the doc that owns it ([routing](../../../AGENTS.md#routing)), and a correction that is a real decision in an ADR ([ADRs](../../adr/README.md)).
 - Give new work an issue with problem, measurements, scope and acceptance; label it `roadmap` when ordered there. Put PR findings in a PR comment that separates what blocks integration from what can follow. Put new coverage gaps on #156.
-- Rewrite "Where the fork stands" and the work order. Replace "Latest steering actions" with this review's current actions and their issues, plus provisional items to judge at the next review; first move each earlier action that still stands into its owning doc or an ADR. Findings go in the commit message and issues, not the roadmap.
+- Update "Where the fork stands" (HEAD figures only) and the work order. Replace "Latest steering actions" with this review's active actions for root and provisional items for the next review; move any standing action into its owning doc. Prepend the full findings, measurements, case verdicts and closed-stage snapshots to [docs/history/steering.md](../../history/steering.md) (and the commit message/issues), not `docs/roadmap.md`.
 - Prune completed rows and superseded text, and move per-PR plans to PRs or issues.
 - Commit guidance, ADRs, roadmap and any step 5 edit as one docs-only commit on `rust-migration`, such as `Doc: Steer migration toward <corrections> [skip ci]`, and push once settled.
 

@@ -40,7 +40,7 @@ Follow the [change workflow](../../workflow.md) from issue through cleanup, and 
 ### 4. Refresh the course and take stock
 
 - Before each stocktake and planning round, `git fetch`. If `AGENTS.md`, guidance reached through its routing table, an ADR, the roadmap's "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update your checkout, reread the changes and apply their actions first.
-- After every twelfth merged PR, take stock with the other duties in its [cadence row](../../root-workflow.md#cadences). Replace "Where the fork stands" with new figures from `python3 tools/port-metrics.py --whole-fork`, keeping the previous column only for change per running hour: retired code lines per phase; fork C++ (original, glue, generated, and C++ under `tools/` and `src/tests`) and its change per running hour; exports and callback slots; rebound-callee, shared-accessor and orphan-export baseline sizes; tooling cost; play-save speed ratio; coverage gaps; unmerged branches. Update the roadmap's code-standards inventory rows.
+- After every twelfth merged PR, take stock under its [cadence row](../../root-workflow.md#cadences). Replace the roadmap's "Where the fork stands" snapshot with current HEAD figures from `python3 tools/port-metrics.py --whole-fork` and `python3 tools/code-standards-inventory.py` (keep the roadmap compact; log historical series in [steering log](../../history/steering.md) or the commit message).
 - Rerun `issues.py`; place new issues and close those whose remaining scope is done.
 - Run a speed pass under [speed policy](../../speed.md#policy).
 - Change course when fork C++ stops falling, code-standards residue grows across a stocktake, a scenario nears its speed ceiling, or an item stalls across review rounds.

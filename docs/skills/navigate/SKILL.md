@@ -19,7 +19,7 @@ Attribution on every issue, comment and commit body you write: `Agent: /root/nav
 - Count original C++ code lines retired and still compiled, excluding comments, blank and preprocessor lines, for the whole fork and each area: simulation logic, simulation storage (object classes, pools, map accessors), save/load, script API, network, NewGRF, support, GUI and drawing, platform and vendored. Use `python3 tools/port-metrics.py --whole-fork` where it reports these; count the rest.
 - State the metric's source and build-target scope. Count candidate tooling and generated C++ it omits, keeping reference-only oracle support separate. Recount past endpoints with the same metric version (`--head`) and report inventory corrections apart from retirement.
 - Measure retired lines per running hour ([cadences](../../root-workflow.md#cadences)) across the fork's history and each of the last several steering periods (`git log --format='%h %ad %s' | grep -i 'Doc: .*Steer'`). The host got faster [hardware](../../rust-migration.md#hardware) on 2026-11-23; say so when a compared period spans that date.
-- The last navigation is `git log --format='%h %ad %s' | grep 'Doc: Navigate'`; its figures are in that commit's roadmap "Phases".
+- The last navigation is in [docs/history/navigation.md](../../history/navigation.md) (and `git log --format='%h %ad %s' | grep 'Doc: Navigate'`).
 
 Done when one table holds done and remaining lines by area and the rate, each with its change since the last navigation.
 
@@ -46,7 +46,7 @@ Done when every part has a verdict, and each failure names its text by file and 
 - Correct each failure at its source: the goal line in `AGENTS.md`, [goal and phases](../../planning.md#goal-and-phases), the roadmap's "Phases", owning guidance and skills. Rewrite or remove a failing rule rather than adding a counter-rule. Record a correction that is a real decision as an ADR ([ADRs](../../adr/README.md)).
 - Hand down a failure whose cause your counts do not establish: a question for the next steering, or a fathom case ([spawning](../../team.md#spawning)), with the rule's history and the test that would settle it.
 - Put a tool change, such as a metric, in an issue at the top of the work order.
-- Replace the roadmap's "Phases" chart with the position table, each phase's size, exit criterion and status, and root's first actions.
+- Prepend the full position delta, rate history, 7-part verdict and any steering handoff to [docs/history/navigation.md](../../history/navigation.md); keep the roadmap's "Phases" lean with only the current area-census table, phase execution-order table and root's first actions.
 - Commit all edits as one docs-only commit on `rust-migration`: `Doc: Navigate toward <correction> [skip ci]`, or `Doc: Navigate, course holds [skip ci]` if only the position changed. Push once settled.
 
 ## 5. Report
