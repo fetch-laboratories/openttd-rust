@@ -9,9 +9,13 @@ the candidate's stdout to equal the original's at -O0 and -O2 -DNDEBUG.
 Linux only (GNU ld --wrap).
 """
 
+import argparse
+import os
 import re
 import subprocess
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import probe
@@ -127,31 +131,87 @@ def outcome(binary: Path, argument: str) -> tuple[int, bytes, bytes]:
     return result.returncode, result.stdout, stderr
 
 
-def encoded(out: Path) -> int:
-    builds = 0
-    for mode, flags in ENCODED_MODES.items():
-        outcomes = {}
-        for label, source in probe.LABELS:
-            sources = [scoped(out, label, source)]
-            sources += [source / "src" / name for name in ENCODED_SOURCES]
-            binary = build(
-                out,
-                f"encoded-{mode}",
-                label,
-                "ENCODED",
-                ["-O0", *sources, *flags],
-            )
-            builds += 1
-            if not probe.RUN:
-                continue
-            probe.execute([binary, "--logs"], f"{binary}-logs")
-            outcomes[label] = [
-                outcome(binary, argument)
-                for argument in ("--assert-numeric", "--assert-string")
-            ]
-        if probe.RUN and outcomes["reference"] != outcomes["candidate"]:
-            raise RuntimeError(f"Encoded assertion outcomes differ in {mode}")
-    sources = [scoped(out, "candidate", probe.ROOT)]
+@dataclass(frozen=True)
+class SectionTask:
+    section: str
+    label: str
+    source: Path
+    optimization: str
+    defines: list[str]
+    sources: list[str]
+
+
+@dataclass(frozen=True)
+class EncodedTask:
+    mode: str
+    label: str
+    source: Path
+    flags: list[str]
+    scoped_source: Path
+
+
+@dataclass(frozen=True)
+class PacketTask:
+    mode: str
+    label: str
+    source: Path
+    flags: list[str]
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="maximum parallel compile/run tasks",
+    )
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    return args
+
+
+def _worker_count(jobs: int) -> int:
+    # Keep compile-only queue collection single-threaded for deterministic order.
+    return 1 if os.environ.get("PROBE_COMPILE_QUEUE") else jobs
+
+
+def _run_section(out: Path, task: SectionTask) -> None:
+    flags: list[probe.Argument] = [
+        task.optimization,
+        *task.defines,
+        *(task.source / "src" / name for name in task.sources),
+    ]
+    binary = build(out, task.section.lower(), task.label, task.section, flags)
+    if probe.RUN:
+        probe.execute([binary], binary, stderr="merged")
+
+
+def _run_encoded(
+    out: Path, task: EncodedTask
+) -> tuple[str, str, list[tuple[int, bytes, bytes]] | None]:
+    sources = [task.scoped_source]
+    sources += [task.source / "src" / name for name in ENCODED_SOURCES]
+    binary = build(
+        out,
+        f"encoded-{task.mode}",
+        task.label,
+        "ENCODED",
+        ["-O0", *sources, *task.flags],
+    )
+    if not probe.RUN:
+        return task.mode, task.label, None
+    probe.execute([binary, "--logs"], f"{binary}-logs")
+    results = [
+        outcome(binary, argument)
+        for argument in ("--assert-numeric", "--assert-string")
+    ]
+    return task.mode, task.label, results
+
+
+def _run_encoded_sanitized(out: Path, scoped_source: Path) -> None:
+    sources = [scoped_source]
     sources += [probe.ROOT / "src" / name for name in ENCODED_SOURCES]
     sanitized = build(
         out,
@@ -166,48 +226,86 @@ def encoded(out: Path) -> int:
     }
     for argument in ("--logs", "--copy-throw") if probe.RUN else ():
         probe.execute([sanitized, argument], f"{sanitized}{argument}", env=env)
-    return builds + 1
 
 
-def packet(out: Path) -> int:
-    """Native Packet glue: the candidate's stream must equal the original's in each mode."""
-    for mode, flags in PACKET_MODES.items():
-        outputs = {}
-        for label, source in probe.LABELS:
-            sources = [source / "src" / name for name in PACKET_SOURCES]
-            binary = build(
-                out,
-                f"packet-{mode}",
-                label,
-                "PACKET",
-                [*flags, "-DUNIX", "-Werror=mismatched-tags", *sources],
-            )
-            if probe.RUN:
-                outputs[label] = probe.execute([binary], binary)
-        if not probe.RUN:
-            continue
-        if not outputs["reference"].endswith(b"packet boundary passed\n"):
+def _run_packet(out: Path, task: PacketTask) -> tuple[str, str, bytes | None]:
+    sources = [task.source / "src" / name for name in PACKET_SOURCES]
+    binary = build(
+        out,
+        f"packet-{task.mode}",
+        task.label,
+        "PACKET",
+        [*task.flags, "-DUNIX", "-Werror=mismatched-tags", *sources],
+    )
+    if not probe.RUN:
+        return task.mode, task.label, None
+    return task.mode, task.label, probe.execute([binary], binary)
+
+
+def _check_encoded(
+    results: list[tuple[str, str, list[tuple[int, bytes, bytes]] | None]],
+) -> None:
+    if not probe.RUN:
+        return
+    outcomes = {(mode, label): value for mode, label, value in results}
+    for mode in ENCODED_MODES:
+        if outcomes[(mode, "reference")] != outcomes[(mode, "candidate")]:
+            raise RuntimeError(f"Encoded assertion outcomes differ in {mode}")
+
+
+def _check_packet(out: Path, results: list[tuple[str, str, bytes | None]]) -> None:
+    if not probe.RUN:
+        return
+    outputs = {(mode, label): value for mode, label, value in results}
+    for mode in PACKET_MODES:
+        reference = outputs[(mode, "reference")]
+        candidate = outputs[(mode, "candidate")]
+        if reference is None or not reference.endswith(b"packet boundary passed\n"):
             raise RuntimeError(f"Packet boundary stream incomplete in {mode}")
-        probe.same(outputs["reference"], outputs["candidate"], f"packet-{mode}", out)
-    return len(PACKET_MODES) * len(probe.LABELS)
+        if candidate is None:
+            raise RuntimeError(f"Packet boundary candidate output missing in {mode}")
+        probe.same(reference, candidate, f"packet-{mode}", out)
 
 
 def main() -> None:
+    args = _parse_args()
     out = probe.output("core-boundary-comparison")
-    builds = 0
-    for section, (optimization, defines, sources) in SECTIONS.items():
-        for label, source in probe.LABELS:
-            flags = [
-                optimization,
-                *defines,
-                *(source / "src" / name for name in sources),
-            ]
-            binary = build(out, section.lower(), label, section, flags)
-            if probe.RUN:
-                probe.execute([binary], binary, stderr="merged")
-            builds += 1
-    builds += encoded(out)
-    builds += packet(out)
+    # Write each label's scoped source once before spawning parallel builds.
+    scoped_sources = {
+        label: scoped(out, label, source) for label, source in probe.LABELS
+    }
+    section_tasks = [
+        SectionTask(section, label, source, optimization, defines, sources)
+        for section, (optimization, defines, sources) in SECTIONS.items()
+        for label, source in probe.LABELS
+    ]
+    encoded_tasks = [
+        EncodedTask(mode, label, source, flags, scoped_sources[label])
+        for mode, flags in ENCODED_MODES.items()
+        for label, source in probe.LABELS
+    ]
+    packet_tasks = [
+        PacketTask(mode, label, source, flags)
+        for mode, flags in PACKET_MODES.items()
+        for label, source in probe.LABELS
+    ]
+    with ThreadPoolExecutor(max_workers=_worker_count(args.jobs)) as pool:
+        section_futures = [
+            pool.submit(_run_section, out, task) for task in section_tasks
+        ]
+        encoded_futures = [
+            pool.submit(_run_encoded, out, task) for task in encoded_tasks
+        ]
+        sanitized_future = pool.submit(
+            _run_encoded_sanitized, out, scoped_sources["candidate"]
+        )
+        packet_futures = [pool.submit(_run_packet, out, task) for task in packet_tasks]
+    for future in section_futures:
+        future.result()
+    _check_encoded([future.result() for future in encoded_futures])
+    sanitized_future.result()
+    _check_packet(out, [future.result() for future in packet_futures])
+    builds = len(section_tasks) + len(encoded_tasks) + 1 + len(packet_tasks)
     probe.passed("Core boundary comparison", sections=len(SECTIONS) + 2, builds=builds)
 
 

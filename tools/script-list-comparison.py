@@ -12,16 +12,64 @@ probes are unexecuted, while their validation and goods-guard bodies and
 order are checked unchanged.
 """
 
+import argparse
+import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import probe
 
 ROOT = probe.ROOT
 REFERENCE = probe.REFERENCE
+BINDING_APIS = (("ai", "AI"), ("game", "GS"), ("template", "Template"))
+MODES = ("O0", "O2")
+EXPORTER = Path("cmake/scripts/SquirrelExport.cmake")
 
 
-def main() -> None:
-    out = probe.output("script-list-comparison")
+@dataclass(frozen=True)
+class CompileTask:
+    command: list[probe.Argument]
+    log: Path
+
+
+@dataclass(frozen=True)
+class BindingTask:
+    apilc: str
+    apiuc: str
+    label: str
+    source: Path
+    target: Path
+
+
+@dataclass(frozen=True)
+class LinkTask:
+    mode: str
+    label: str
+    command: list[probe.Argument]
+    binary: Path
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="maximum parallel compile/run tasks",
+    )
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    return args
+
+
+def _worker_count(jobs: int) -> int:
+    # Keep compile-only queue collection single-threaded for deterministic order.
+    return 1 if os.environ.get("PROBE_COMPILE_QUEUE") else jobs
+
+
+def _write_allocator(out: Path) -> Path:
     squirrel = (REFERENCE / "src/script/squirrel.cpp").read_text()
     allocator_body = probe.body(squirrel, "struct ScriptAllocator {") + ";"
     if allocator_body not in (ROOT / "src/script/squirrel.cpp").read_text():
@@ -39,6 +87,10 @@ def main() -> None:
         "void BeginAllocator() { _squirrel_allocator = new ScriptAllocator; }\n"
         "size_t EndAllocator() { auto n = _squirrel_allocator->GetAllocatedSize(); delete _squirrel_allocator; _squirrel_allocator = nullptr; return n; }\n"
     )
+    return allocator
+
+
+def _write_tile_persistence(out: Path) -> Path:
     tile_source = (REFERENCE / "src/script/api/script_tilelist.cpp").read_text()
     signatures = (
         "bool ScriptTileList::SaveObject(",
@@ -56,6 +108,10 @@ def main() -> None:
         + "\n".join(bodies)
         + "\n"
     )
+    return tile
+
+
+def _write_cargo_reducer(out: Path) -> None:
     # Scalar cargo gaps use exact original Update/SetValue/destructor and planned
     # traversal bodies. Only direct collector construction omits world lookup;
     # saved-game regressions remain the actual station/cargo validity evidence.
@@ -128,45 +184,166 @@ def main() -> None:
         "FlowStat::SharesMap::const_iterator flow_iter", "auto flow_iter"
     )
     (out / "cargo-reducer.hpp").write_text(cargo_text)
+
+
+def _run_binding(out: Path, task: BindingTask) -> tuple[str, str, bytes]:
+    probe.compile(
+        [
+            "cmake",
+            f"-DSCRIPT_API_SOURCE_FILE={task.source / 'src/script/api/squirrel_export.sq.hpp.in'}",
+            f"-DSCRIPT_API_BINARY_FILE={task.target}",
+            f"-DSCRIPT_API_FILE={task.source / 'src/script/api/script_list.hpp'}",
+            f"-DAPIUC={task.apiuc}",
+            f"-DAPILC={task.apilc}",
+            "-P",
+            str(task.source / EXPORTER),
+        ],
+        out / f"bindings-{task.label}-{task.apilc}-compile.log",
+    )
+    return task.apilc, task.label, task.target.read_bytes()
+
+
+def _run_compile(task: CompileTask) -> None:
+    probe.compile(task.command, task.log)
+
+
+def _run_link(task: LinkTask) -> tuple[str, str, bytes]:
+    probe.compile(task.command, f"{task.binary}.log")
+    if not probe.RUN:
+        return task.mode, task.label, b""
+    return task.mode, task.label, probe.execute([task.binary], task.binary)
+
+
+def _vm_compile_tasks(
+    out: Path,
+    flags: list[str],
+    vm_sources: list[Path],
+    allocator: Path,
+) -> tuple[dict[str, list[Path]], list[CompileTask]]:
+    # VM and allocator are real unchanged code. Each label uses its actual string
+    # helpers and resolves relative includes beside its own source copy.
+    objects: dict[str, list[Path]] = {}
+    tasks: list[CompileTask] = []
+    for group, source_root in (("reference", REFERENCE), ("rust", ROOT)):
+        objects[group] = []
+        group_flags: list[probe.Argument] = [
+            *flags,
+            *(["-DWITH_RUST"] if group == "rust" else []),
+            "-O2",
+            "-I",
+            str(source_root / "src"),
+            "-I",
+            str(source_root / "src/3rdparty/squirrel/include"),
+        ]
+        for number, source in enumerate(vm_sources + [allocator]):
+            if source.is_relative_to(REFERENCE):
+                source = source_root / source.relative_to(REFERENCE)
+            obj = out / f"vm-{group}-{number}.o"
+            tasks.append(
+                CompileTask(
+                    command=[*group_flags, "-c", str(source), "-o", str(obj)],
+                    log=out / f"vm-{group}-{number}-compile.log",
+                )
+            )
+            objects[group].append(obj)
+    return objects, tasks
+
+
+def _mode_tasks(
+    out: Path,
+    flags: list[str],
+    tile: Path,
+    objects: dict[str, list[Path]],
+) -> tuple[list[CompileTask], list[LinkTask]]:
+    fixture = ROOT / "tools/migration/script-list-comparison.cpp"
+    compile_tasks: list[CompileTask] = []
+    link_tasks: list[LinkTask] = []
+    for mode in MODES:
+        for label, source in probe.LABELS:
+            label_flags: list[probe.Argument] = [
+                *flags,
+                *(["-DWITH_RUST"] if label == "candidate" else []),
+                f"-{mode}",
+                "-I",
+                source / "src",
+                "-I",
+                source / "src/3rdparty/squirrel/include",
+            ]
+            sources = [
+                fixture,
+                tile,
+                source / "src/script/api/script_list.cpp",
+                source / "src/core/string_consumer.cpp",
+                source / "src/core/utf8.cpp",
+            ]
+            mode_objs: list[Path] = []
+            for index, unit in enumerate(sources):
+                obj = out / f"{label}-{mode}-{index}.o"
+                compile_tasks.append(
+                    CompileTask(
+                        command=[*label_flags, "-c", unit, "-o", obj],
+                        log=out / f"{label}-{mode}-{index}-compile.log",
+                    )
+                )
+                mode_objs.append(obj)
+            binary = out / f"{label}-{mode}"
+            group = "rust" if label == "candidate" else "reference"
+            link_tasks.append(
+                LinkTask(
+                    mode=mode,
+                    label=label,
+                    binary=binary,
+                    command=[
+                        *label_flags,
+                        *mode_objs,
+                        *objects[group],
+                        *(probe.rust(define=False) if label == "candidate" else []),
+                        "-Wl,--gc-sections",
+                        "-o",
+                        binary,
+                    ],
+                )
+            )
+    return compile_tasks, link_tasks
+
+
+def _check_bindings(results: list[tuple[str, str, bytes]]) -> None:
+    if not probe.RUN:
+        return
+    generated = {(apilc, label): content for apilc, label, content in results}
+    for apilc, _apiuc in BINDING_APIS:
+        if generated[(apilc, "reference")] != generated[(apilc, "candidate")]:
+            raise RuntimeError(f"ScriptList {apilc} generated bindings changed")
+
+
+def _check_outputs(out: Path, results: list[tuple[str, str, bytes]]) -> bytes:
+    if not probe.RUN:
+        return b""
+    outputs = {(mode, label): data for mode, label, data in results}
+    for mode in MODES:
+        probe.same(
+            outputs[(mode, "reference")],
+            outputs[(mode, "candidate")],
+            f"candidate-{mode}",
+            out,
+        )
+    return outputs[(MODES[-1], "reference")]
+
+
+def main() -> None:
+    args = _parse_args()
+    out = probe.output("script-list-comparison")
+    allocator = _write_allocator(out)
+    tile = _write_tile_persistence(out)
+    _write_cargo_reducer(out)
     vm_sources = sorted((REFERENCE / "src/3rdparty/squirrel/squirrel").glob("*.cpp"))
     for source in vm_sources:
         if source.read_bytes() != (ROOT / source.relative_to(REFERENCE)).read_bytes():
             raise RuntimeError("Bundled VM source changed")
-
-    def compile(command: list[str], name: str) -> None:
-        probe.compile(command, out / f"{name}-compile.log")
-
     # The inherited export parser tracks access markers without recognizing an
     # un-inherited nested helper class. Preserve the actual List API in all modes.
-    exporter = Path("cmake/scripts/SquirrelExport.cmake")
-    if (ROOT / exporter).read_bytes() != (REFERENCE / exporter).read_bytes():
+    if (ROOT / EXPORTER).read_bytes() != (REFERENCE / EXPORTER).read_bytes():
         raise RuntimeError("Original binding generator changed")
-
-    # Compile-only mode (#933) runs no generator, and no compile reads the bindings.
-    for apilc, apiuc in (
-        (("ai", "AI"), ("game", "GS"), ("template", "Template")) if probe.RUN else ()
-    ):
-        generated: list[bytes] = []
-        for label, source in (("reference", REFERENCE), ("candidate", ROOT)):
-            target = out / f"bindings-{label}-{apilc}.sq.hpp"
-            compile(
-                [
-                    "cmake",
-                    f"-DSCRIPT_API_SOURCE_FILE={source / 'src/script/api/squirrel_export.sq.hpp.in'}",
-                    f"-DSCRIPT_API_BINARY_FILE={target}",
-                    f"-DSCRIPT_API_FILE={source / 'src/script/api/script_list.hpp'}",
-                    f"-DAPIUC={apiuc}",
-                    f"-DAPILC={apilc}",
-                    "-P",
-                    str(source / exporter),
-                ],
-                f"bindings-{label}-{apilc}",
-            )
-            generated.append(target.read_bytes())
-        if generated[0] != generated[1]:
-            raise RuntimeError(f"ScriptList {apilc} generated bindings changed")
-
-    # VM and allocator are real unchanged code. Each label uses its actual string helpers.
     flags = [
         probe.compiler(),
         "-std=c++20",
@@ -183,52 +360,29 @@ def main() -> None:
         "-I",
         str(ROOT / "build-rust/generated-abi"),
     ]
-    objects: dict[str, list[Path]] = {}
-    for group, source_root in (("reference", REFERENCE), ("rust", ROOT)):
-        objects[group] = []
-        group_flags = flags + (["-DWITH_RUST"] if group == "rust" else [])
-        for number, source in enumerate(vm_sources + [allocator]):
-            # Relative includes resolve beside the source; use this group's copy.
-            if source.is_relative_to(REFERENCE):
-                source = source_root / source.relative_to(REFERENCE)
-            obj = out / f"vm-{group}-{number}.o"
-            compile(
-                [
-                    *group_flags,
-                    "-O2",
-                    "-I",
-                    str(source_root / "src"),
-                    "-I",
-                    str(source_root / "src/3rdparty/squirrel/include"),
-                    "-c",
-                    str(source),
-                    "-o",
-                    str(obj),
-                ],
-                f"vm-{group}-{number}",
-            )
-            objects[group].append(obj)
-    fixture = ROOT / "tools/migration/script-list-comparison.cpp"
-    for mode in ("O0", "O2"):
-
-        def command(label: str, source: Path, mode: str = mode) -> list[probe.Argument]:
-            return [
-                *flags,
-                "-" + mode,
-                "-I",
-                source / "src",
-                "-I",
-                source / "src/3rdparty/squirrel/include",
-                fixture,
-                tile,
-                source / "src/script/api/script_list.cpp",
-                source / "src/core/string_consumer.cpp",
-                source / "src/core/utf8.cpp",
-                *objects["rust" if label == "candidate" else "reference"],
-                "-Wl,--gc-sections",
-            ]
-
-        output = probe.compare(out, mode, command)
+    # Compile-only mode (#933) runs no generator, and no compile reads the bindings.
+    binding_tasks = [
+        BindingTask(
+            apilc, apiuc, label, source, out / f"bindings-{label}-{apilc}.sq.hpp"
+        )
+        for apilc, apiuc in (BINDING_APIS if probe.RUN else ())
+        for label, source in probe.LABELS
+    ]
+    objects, vm_tasks = _vm_compile_tasks(out, flags, vm_sources, allocator)
+    mode_compile_tasks, link_tasks = _mode_tasks(out, flags, tile, objects)
+    with ThreadPoolExecutor(max_workers=_worker_count(args.jobs)) as pool:
+        binding_futures = [
+            pool.submit(_run_binding, out, task) for task in binding_tasks
+        ]
+        compile_futures = [
+            pool.submit(_run_compile, task) for task in vm_tasks + mode_compile_tasks
+        ]
+        _check_bindings([future.result() for future in binding_futures])
+        for future in compile_futures:
+            future.result()
+        link_futures = [pool.submit(_run_link, task) for task in link_tasks]
+        link_results = [future.result() for future in link_futures]
+    output = _check_outputs(out, link_results)
     probe.passed("ScriptList comparison", records_at_O0_and_O2=len(output.splitlines()))
 
 
