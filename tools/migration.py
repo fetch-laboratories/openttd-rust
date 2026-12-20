@@ -317,6 +317,9 @@ def compiler_cache_environment(
     result["CCACHE_CONFIGPATH"] = str(ROOT / "migration/ccache.conf")
     result["CCACHE_DIR"] = str(COMMON_LOCAL / "compiler-cache" / role)
     result["CCACHE_BASEDIR"] = str(compiler_cache_base(role))
+    # Raise the candidate cache cap without editing migration/ccache.conf, which
+    # is part of the CI cache compatibility key.
+    result["CCACHE_MAXSIZE"] = "20G" if role == "candidate" else "5G"
     if bypass:
         result["CCACHE_DISABLE"] = "1"
     return result
