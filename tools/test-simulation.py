@@ -1975,7 +1975,7 @@ class InstructionSpeedTests(unittest.TestCase):
                         counts.append(ir.count(run / "callgrind.out"))
                         (run / "callgrind.out").unlink()
                         (run / "callgrind.log").unlink()
-                frozen.write_bytes(frozen.read_bytes() + b"changed")
+                _rewrite_unlinked(frozen, frozen.read_bytes() + b"changed")
                 with self.assertRaisesRegex(ValueError, "stale instruction build"):
                     ir.prepare(case, [str(frozen)], *context, False)
                 (builds["candidate"] / "instruction-build.json").unlink()
@@ -5067,6 +5067,217 @@ class ReferenceStopTests(unittest.TestCase):
             simulation_cli.sanitizer_summary([result, stopped])["reference_stops"],
             {"S": ["b"]},
         )
+
+
+class RuntimeStagingTests(unittest.TestCase):
+    def test_link_or_copy_hardlinks_and_falls_back_on_oserror(self) -> None:
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.bin"
+            source.write_bytes(b"immutable")
+            target = root / "target.bin"
+
+            returned = game_module.link_or_copy(source, target)
+            self.assertEqual(returned, str(target))
+            self.assertTrue(os.path.samefile(source, target))
+
+            # Calling again when already hardlinked preserves the inode.
+            game_module.link_or_copy(source, target)
+            self.assertTrue(os.path.samefile(source, target))
+
+            # Symlink sources resolve to the target file, matching shutil.copy2.
+            symlink = root / "link.bin"
+            symlink.symlink_to(source)
+            from_symlink = root / "from-symlink.bin"
+            game_module.link_or_copy(symlink, from_symlink)
+            self.assertFalse(from_symlink.is_symlink())
+            self.assertTrue(os.path.samefile(source, from_symlink))
+
+            # Existing dangling symlink at destination is cleanly replaced.
+            dangling = root / "dangling.bin"
+            dangling.symlink_to(root / "missing.bin")
+            game_module.link_or_copy(source, dangling)
+            self.assertFalse(dangling.is_symlink())
+            self.assertTrue(os.path.samefile(source, dangling))
+
+            # Cross-device / permission OSError falls back to shutil.copy2.
+            fallback = root / "fallback.bin"
+            fallback.write_bytes(b"old")
+            with patch.object(
+                os, "link", side_effect=OSError(errno.EXDEV, "cross-device link")
+            ):
+                game_module.link_or_copy(source, fallback)
+            self.assertEqual(fallback.read_bytes(), b"immutable")
+            self.assertFalse(os.path.samefile(source, fallback))
+
+    def test_copy_runtime_hardlink_flag_and_prepared_adapter(self) -> None:
+        import errno
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build"
+            (build / "lang").mkdir(parents=True)
+            binary = build / "openttd-rust"
+            binary.write_bytes(b"binary")
+            meta = build / "instruction-build.json"
+            meta.write_text("{}")
+            lng = build / "lang/english.lng"
+            lng.write_bytes(b"lang")
+
+            copied = root / "copied"
+            game_module.copy_runtime(build, binary, copied)
+            self.assertFalse(os.path.samefile(binary, copied / binary.name))
+            self.assertFalse(os.path.samefile(meta, copied / "instruction-build.json"))
+            self.assertFalse(os.path.samefile(lng, copied / "lang/english.lng"))
+
+            linked = root / "linked"
+            game_module.copy_runtime(build, binary, linked, hardlink=True)
+            self.assertTrue(os.path.samefile(binary, linked / binary.name))
+            self.assertTrue(os.path.samefile(meta, linked / "instruction-build.json"))
+            self.assertTrue(os.path.samefile(lng, linked / "lang/english.lng"))
+
+            adapter_src = root / "bundle/fleet/openttd-fleet"
+            adapter_src.parent.mkdir(parents=True)
+            adapter_src.write_bytes(b"adapter")
+            adapter_dst = runtime.prepared_adapter(
+                "fleet", "reference", {"reference": root / "bundle"}, root / "out"
+            )
+            assert adapter_dst is not None
+            self.assertTrue(os.path.samefile(adapter_src, adapter_dst))
+
+            with patch.object(
+                os, "link", side_effect=OSError(errno.EXDEV, "cross-device link")
+            ):
+                fallback_dst = runtime.prepared_adapter(
+                    "fleet",
+                    "reference",
+                    {"reference": root / "bundle"},
+                    root / "out-fallback",
+                )
+            assert fallback_dst is not None
+            self.assertEqual(fallback_dst.read_bytes(), b"adapter")
+            self.assertFalse(os.path.samefile(adapter_src, fallback_dst))
+
+    def test_required_adapters_covers_all_prepared_console_calls(self) -> None:
+        import ast
+
+        sim_dir = Path(simulation_cli.__file__).resolve().parent
+        ast_calls: dict[str, set[str]] = {}
+        for path in sorted(sim_dir.glob("*.py")):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "prepared_console"
+                ):
+                    self.assertTrue(
+                        bool(node.args),
+                        f"dynamic prepared_console call in {path.name}",
+                    )
+                    arg = node.args[0]
+                    assert isinstance(arg, ast.Constant) and isinstance(
+                        arg.value, str
+                    ), f"dynamic prepared_console call in {path.name}"
+                    ast_calls.setdefault(path.stem, set()).add(arg.value)
+
+        adapter_names = {
+            module.__name__.rsplit(".", 1)[1] for module in registry.adapter_modules()
+        }
+        for module_name, kinds in ast_calls.items():
+            if module_name in adapter_names:
+                self.assertEqual(kinds, {module_name})
+            else:
+                self.assertEqual(
+                    kinds,
+                    set(simulation_cli.CROSS_MODULE_ADAPTERS.get(module_name, ())),
+                    f"CROSS_MODULE_ADAPTERS missing {module_name}",
+                )
+
+        # Shared cross-module scenarios must resolve their callee's adapter.
+        by_name = {s["name"]: s for s in registry.scenario_list(False)}
+        company_scenarios = [s for s in by_name.values() if "companies" in s]
+        self.assertTrue(company_scenarios)
+        self.assertIn("fleet", simulation_cli.required_adapters(company_scenarios))
+        stockpile = [s for s in by_name.values() if s.get("economy") == "stockpile"]
+        self.assertTrue(stockpile)
+        self.assertIn("engines", simulation_cli.required_adapters(stockpile))
+        gen_owners = [s for s in by_name.values() if s.get("generation_owner")]
+        self.assertTrue(gen_owners)
+        self.assertIn("objects", simulation_cli.required_adapters(gen_owners))
+        self.assertEqual(
+            simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()
+        )
+
+    def test_runtime_copies_scopes_adapters_and_hardlinks_frozen_bundles(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "bundle"
+            adapters = [
+                module.__name__.rsplit(".", 1)[1]
+                for module in registry.adapter_modules()
+            ]
+            for role, exe_name in (
+                ("reference", "openttd"),
+                ("candidate", "openttd-rust"),
+            ):
+                src_dir = bundle / f"{role}-runtime"
+                (src_dir / "lang").mkdir(parents=True)
+                (src_dir / exe_name).write_bytes(f"{role}-bin".encode())
+                (src_dir / "lang/english.lng").write_bytes(b"lang")
+                for name in adapters:
+                    (src_dir / name).mkdir()
+                    (src_dir / name / f"openttd-{name}").write_bytes(name.encode())
+
+            parser = simulation_cli.argument_parser()
+            args = parser.parse_args(["--frozen-runtimes", str(bundle)])
+            all_scenarios = registry.scenario_list(False)
+            gen_only = [s for s in all_scenarios if s["name"] == "generate-tgp-256-1"]
+            stockpile = [s for s in all_scenarios if s.get("economy") == "stockpile"][
+                :1
+            ]
+            needed_stockpile = simulation_cli.required_adapters(stockpile)
+
+            for label, selected, expected in (
+                ("none", gen_only, set()),
+                ("scoped", stockpile, needed_stockpile),
+                ("empty", [], set(adapters)),
+                ("all", None, set(adapters)),
+            ):
+                with self.subTest(case=label):
+                    out = root / f"out-{label}"
+                    out.mkdir()
+                    builds, binaries, _ = simulation_cli.runtime_copies(
+                        args, migration, parser, out, selected
+                    )
+                    for role, exe_name in (
+                        ("reference", "openttd"),
+                        ("candidate", "openttd-rust"),
+                    ):
+                        src_dir = bundle / f"{role}-runtime"
+                        self.assertTrue(
+                            os.path.samefile(src_dir / exe_name, binaries[role])
+                        )
+                        present = {
+                            name for name in adapters if (builds[role] / name).is_dir()
+                        }
+                        self.assertEqual(present, expected)
+                        for name in expected:
+                            self.assertTrue(
+                                os.path.samefile(
+                                    src_dir / name / f"openttd-{name}",
+                                    builds[role] / name / f"openttd-{name}",
+                                )
+                            )
+
+
+def _rewrite_unlinked(path: Path, data: bytes) -> None:
+    path.unlink()
+    path.write_bytes(data)
 
 
 if __name__ == "__main__":

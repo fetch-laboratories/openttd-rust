@@ -14,10 +14,16 @@ from typing import Any
 from validation_execution import file_lock
 
 from . import configuration, continuation, reference_stops
-from .game import copy_runtime
+from .game import copy_runtime, link_or_copy
 from .instructions import Profiling, digest
 from .models import ROOT, Scenario
-from .registry import adapter_modules, scenario_list, scenario_modules
+from .registry import (
+    SHARED_HOOKS,
+    adapter_modules,
+    hook_modules,
+    scenario_list,
+    scenario_modules,
+)
 from .savegame import KNOWN_FAILURES, MASKS
 from .scenario_runner import run_scenario
 
@@ -390,8 +396,9 @@ def run_simulation(
     staging = out / f".staging-{os.getpid()}" if run else out
     staging.mkdir(exist_ok=True)
     try:
-        links: dict[str, str] = {}
-        builds, binaries = runtime_copies(args, migration, parser, staging, links)
+        builds, binaries, links = runtime_copies(
+            args, migration, parser, staging, scenarios
+        )
         if run:
             selected = run.begin(
                 {
@@ -540,23 +547,73 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
         )
 
 
+# Non-adapter modules whose prepare hook invokes prepared_console with another
+# module's adapter. Verified against tools/simulation/ AST in test-simulation.py.
+CROSS_MODULE_ADAPTERS: dict[str, tuple[str, ...]] = {
+    "companies": ("fleet",),
+    "economy": ("engines",),
+    "generated": ("objects",),
+    "landscape": ("objects",),
+}
+
+
+def _shared_prepare_adapters(
+    module_name: str, scenario: Scenario, adapter_names: set[str]
+) -> tuple[str, ...]:
+    """Adapters a SHARED_HOOKS prepare module can invoke for `scenario`."""
+    guarded: dict[str, tuple[str, bool]] = {
+        "generated": ("objects", bool(scenario.get("generation_owner"))),
+        "engines": ("engines", "engines" in scenario),
+        "fleet": ("fleet", "fleet" in scenario),
+        "economy": ("engines", scenario.get("economy") == "stockpile"),
+        "companies": ("fleet", "companies" in scenario),
+    }
+    if module_name in guarded:
+        adapter, needed = guarded[module_name]
+        return (adapter,) if needed else ()
+    if module_name in adapter_names:
+        return (module_name,)
+    return CROSS_MODULE_ADAPTERS.get(module_name, ())
+
+
+def required_adapters(scenarios: Sequence[Scenario]) -> set[str]:
+    """Return adapter names any scenario in `scenarios` may need during preparation."""
+    adapter_names = {module.__name__.rsplit(".", 1)[1] for module in adapter_modules()}
+    shared_prepare = {
+        name for name, hooks in SHARED_HOOKS.items() if "prepare" in hooks
+    }
+    needed: set[str] = set()
+    for scenario in scenarios:
+        for module in hook_modules(scenario, "prepare"):
+            name = module.__name__.rsplit(".", 1)[1]
+            if name in shared_prepare:
+                needed.update(_shared_prepare_adapters(name, scenario, adapter_names))
+            elif name in adapter_names:
+                needed.add(name)
+            else:
+                needed.update(CROSS_MODULE_ADAPTERS.get(name, ()))
+    return needed
+
+
 def runtime_copies(
     args: argparse.Namespace,
     migration: ModuleType,
     parser: argparse.ArgumentParser,
     out: Path,
-    links: dict[str, str],
-) -> tuple[dict[str, Path], dict[str, Path]]:
+    scenarios: Sequence[Scenario] | None = None,
+) -> tuple[dict[str, Path], dict[str, Path], dict[str, str]]:
     """Freeze both games and their data in `out` for this call's scenarios.
     A continued run also captures, under each live tree's lock, the inputs its
     scenarios link from that tree later (#1213): a sanitized run's include the
     ordinary candidate tree's, which the probes link, when that tree exists."""
+    links: dict[str, str] = {}
     capture = continuation.captured if continuation.active else lambda build: {}
     builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
     if args.frozen_runtimes:
         if args.self or args.candidate:
             parser.error("--frozen-runtimes conflicts with --self/--candidate")
         bundle = args.frozen_runtimes.resolve()
+        needed = None if not scenarios else required_adapters(scenarios)
         binaries: dict[str, Path] = {}
         for role in ("reference", "candidate"):
             source = (
@@ -564,10 +621,18 @@ def runtime_copies(
                 / f"{role}-runtime"
                 / ("openttd" if role == "reference" else "openttd-rust")
             )
-            binaries[role] = copy_runtime(source.parent, source, builds[role])
+            binaries[role] = copy_runtime(
+                source.parent, source, builds[role], hardlink=True
+            )
             for module in adapter_modules():
                 name = module.__name__.rsplit(".", 1)[1]
-                shutil.copytree(source.parent / name, builds[role] / name)
+                if needed is not None and name not in needed:
+                    continue
+                shutil.copytree(
+                    source.parent / name,
+                    builds[role] / name,
+                    copy_function=link_or_copy,
+                )
     else:
         # The game finds its data next to the executable, so copy the shared
         # reference's runtime while no other worktree can rebuild it,
@@ -602,4 +667,4 @@ def runtime_copies(
         # A sanitized run's probes still link the ordinary tree (#1241).
         with migration.candidate_lock(ordinary, shared=True):
             links.update(capture(ordinary))
-    return builds, binaries
+    return builds, binaries, links
