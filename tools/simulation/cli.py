@@ -547,13 +547,16 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
         )
 
 
-# Non-adapter modules whose prepare hook invokes prepared_console with another
-# module's adapter. Verified against tools/simulation/ AST in test-simulation.py.
+# Modules whose prepare hook invokes prepared_console (directly or transitively
+# via another module's prepare()) for another module's adapter. Verified against
+# tools/simulation/ AST in test-simulation.py.
 CROSS_MODULE_ADAPTERS: dict[str, tuple[str, ...]] = {
     "companies": ("fleet",),
     "economy": ("engines",),
     "generated": ("objects",),
     "landscape": ("objects",),
+    "rails": ("signals",),
+    "roads": ("signals",),
 }
 
 
@@ -571,9 +574,8 @@ def _shared_prepare_adapters(
     if module_name in guarded:
         adapter, needed = guarded[module_name]
         return (adapter,) if needed else ()
-    if module_name in adapter_names:
-        return (module_name,)
-    return CROSS_MODULE_ADAPTERS.get(module_name, ())
+    own = (module_name,) if module_name in adapter_names else ()
+    return own + CROSS_MODULE_ADAPTERS.get(module_name, ())
 
 
 def required_adapters(scenarios: Sequence[Scenario]) -> set[str]:
@@ -588,9 +590,9 @@ def required_adapters(scenarios: Sequence[Scenario]) -> set[str]:
             name = module.__name__.rsplit(".", 1)[1]
             if name in shared_prepare:
                 needed.update(_shared_prepare_adapters(name, scenario, adapter_names))
-            elif name in adapter_names:
-                needed.add(name)
             else:
+                if name in adapter_names:
+                    needed.add(name)
                 needed.update(CROSS_MODULE_ADAPTERS.get(name, ()))
     return needed
 

@@ -5083,8 +5083,11 @@ class RuntimeStagingTests(unittest.TestCase):
             self.assertEqual(returned, str(target))
             self.assertTrue(os.path.samefile(source, target))
 
-            # Calling again when already hardlinked preserves the inode.
-            game_module.link_or_copy(source, target)
+            # Calling again when already hardlinked preserves the inode without relinking.
+            with patch.object(
+                os, "link", side_effect=AssertionError("os.link should not run")
+            ):
+                game_module.link_or_copy(source, target)
             self.assertTrue(os.path.samefile(source, target))
 
             # Symlink sources resolve to the target file, matching shutil.copy2.
@@ -5161,42 +5164,22 @@ class RuntimeStagingTests(unittest.TestCase):
             self.assertFalse(os.path.samefile(adapter_src, fallback_dst))
 
     def test_required_adapters_covers_all_prepared_console_calls(self) -> None:
-        import ast
-
         sim_dir = Path(simulation_cli.__file__).resolve().parent
-        ast_calls: dict[str, set[str]] = {}
-        for path in sorted(sim_dir.glob("*.py")):
-            tree = ast.parse(path.read_text())
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id == "prepared_console"
-                ):
-                    self.assertTrue(
-                        bool(node.args),
-                        f"dynamic prepared_console call in {path.name}",
-                    )
-                    arg = node.args[0]
-                    assert isinstance(arg, ast.Constant) and isinstance(
-                        arg.value, str
-                    ), f"dynamic prepared_console call in {path.name}"
-                    ast_calls.setdefault(path.stem, set()).add(arg.value)
-
+        ast_calls = _simulation_transitive_adapters(sim_dir)
         adapter_names = {
             module.__name__.rsplit(".", 1)[1] for module in registry.adapter_modules()
         }
         for module_name, kinds in ast_calls.items():
-            if module_name in adapter_names:
-                self.assertEqual(kinds, {module_name})
-            else:
-                self.assertEqual(
-                    kinds,
-                    set(simulation_cli.CROSS_MODULE_ADAPTERS.get(module_name, ())),
-                    f"CROSS_MODULE_ADAPTERS missing {module_name}",
-                )
+            expected = ({module_name} & adapter_names) | set(
+                simulation_cli.CROSS_MODULE_ADAPTERS.get(module_name, ())
+            )
+            self.assertEqual(
+                kinds,
+                expected,
+                f"CROSS_MODULE_ADAPTERS mismatch for {module_name}",
+            )
 
-        # Shared cross-module scenarios must resolve their callee's adapter.
+        # Direct and transitive cross-module scenarios must resolve all needed adapters.
         by_name = {s["name"]: s for s in registry.scenario_list(False)}
         company_scenarios = [s for s in by_name.values() if "companies" in s]
         self.assertTrue(company_scenarios)
@@ -5207,6 +5190,13 @@ class RuntimeStagingTests(unittest.TestCase):
         gen_owners = [s for s in by_name.values() if s.get("generation_owner")]
         self.assertTrue(gen_owners)
         self.assertIn("objects", simulation_cli.required_adapters(gen_owners))
+        self.assertIn(
+            "signals", simulation_cli.required_adapters([by_name["roads-commands"]])
+        )
+        self.assertEqual(
+            simulation_cli.required_adapters([by_name["movement-train-bridge"]]),
+            {"rails", "signals"},
+        )
         self.assertEqual(
             simulation_cli.required_adapters([by_name["generate-tgp-256-1"]]), set()
         )
@@ -5273,6 +5263,74 @@ class RuntimeStagingTests(unittest.TestCase):
                                     builds[role] / name / f"openttd-{name}",
                                 )
                             )
+
+
+def _simulation_transitive_adapters(sim_dir: Path) -> dict[str, set[str]]:
+    """Collect direct prepared_console() and transitive sibling .prepare() adapters."""
+    import ast
+
+    sibling_names = {path.stem for path in sim_dir.glob("*.py")}
+    direct: dict[str, set[str]] = {}
+    delegates: dict[str, set[str]] = {}
+    for path in sorted(sim_dir.glob("*.py")):
+        tree = ast.parse(path.read_text(), str(path))
+        aliases = _sibling_import_aliases(tree, sibling_names)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            if _is_prepared_console_call(node):
+                arg = node.args[0] if node.args else None
+                assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), (
+                    f"dynamic prepared_console call in {path.name}"
+                )
+                direct.setdefault(path.stem, set()).add(arg.value)
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "prepare"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in aliases
+            ):
+                delegates.setdefault(path.stem, set()).add(aliases[node.func.value.id])
+    return _close_adapter_graph(direct, delegates)
+
+
+def _sibling_import_aliases(tree: object, sibling_names: set[str]) -> dict[str, str]:
+    import ast
+
+    assert isinstance(tree, ast.Module)
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module is None:
+            for item in node.names:
+                if item.name in sibling_names:
+                    aliases[item.asname or item.name] = item.name
+    return aliases
+
+
+def _is_prepared_console_call(node: object) -> bool:
+    import ast
+
+    assert isinstance(node, ast.Call)
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "prepared_console"
+    return isinstance(node.func, ast.Attribute) and node.func.attr == "prepared_console"
+
+
+def _close_adapter_graph(
+    direct: dict[str, set[str]], delegates: dict[str, set[str]]
+) -> dict[str, set[str]]:
+    resolved = {name: set(kinds) for name, kinds in direct.items()}
+    for caller in delegates:
+        resolved.setdefault(caller, set())
+    changed = True
+    while changed:
+        changed = False
+        for caller, callees in delegates.items():
+            for callee in callees:
+                before = len(resolved[caller])
+                resolved[caller].update(resolved.get(callee, ()))
+                changed = changed or len(resolved[caller]) > before
+    return {name: kinds for name, kinds in resolved.items() if kinds}
 
 
 def _rewrite_unlinked(path: Path, data: bytes) -> None:
