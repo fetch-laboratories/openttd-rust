@@ -477,8 +477,32 @@ def log_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def link_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> str:
+    """Hardlink a read-only file, falling back to ``shutil.copy2`` on ``OSError``."""
+    source = Path(os.path.realpath(src))
+    target = Path(dst)
+    if os.path.lexists(target):
+        if (
+            not target.is_symlink()
+            and target.exists()
+            and os.path.samefile(source, target)
+        ):
+            return str(target)
+        target.unlink()
+    try:
+        os.link(source, target)
+        return str(target)
+    except OSError:
+        return str(shutil.copy2(source, target))
+
+
 def copy_runtime(
-    build: Path, binary: Path, destination: Path, *, candidate: bool = False
+    build: Path,
+    binary: Path,
+    destination: Path,
+    *,
+    candidate: bool = False,
+    hardlink: bool = False,
 ) -> Path:
     if candidate:
         with file_lock(
@@ -486,12 +510,18 @@ def copy_runtime(
             shared=True,
             label="candidate capture",
         ):
-            return _copy_runtime(build, binary, destination)
-    return _copy_runtime(build, binary, destination)
+            return _copy_runtime(build, binary, destination, hardlink=hardlink)
+    return _copy_runtime(build, binary, destination, hardlink=hardlink)
 
 
-def _copy_runtime(build: Path, binary: Path, destination: Path) -> Path:
-    """Freeze the executable and its data, including symlink targets, for one run."""
+def _copy_runtime(
+    build: Path, binary: Path, destination: Path, *, hardlink: bool = False
+) -> Path:
+    """Freeze the executable and its data, including symlink targets, for one run.
+
+    When ``hardlink`` is true (immutable sources only, such as a frozen runtime
+    bundle), files are hardlinked with a ``shutil.copy2`` fallback.
+    """
 
     def missing_links(directory: str, names: list[str]) -> list[str]:
         # Extracted basesets can contain dangling documentation links. They were
@@ -502,12 +532,20 @@ def _copy_runtime(build: Path, binary: Path, destination: Path) -> Path:
             if (path := Path(directory) / name).is_symlink() and not path.exists()
         ]
 
+    copy_fn = link_or_copy if hardlink else shutil.copy2
     destination.mkdir()
     executable = destination / binary.name
-    shutil.copy2(binary, executable)
+    copy_fn(binary, executable)
     if (build / "instruction-build.json").is_file():
-        shutil.copy2(build / "instruction-build.json", destination)
+        copy_fn(
+            build / "instruction-build.json", destination / "instruction-build.json"
+        )
     for name in RUNTIME_DIRECTORIES:
         if (build / name).is_dir():
-            shutil.copytree(build / name, destination / name, ignore=missing_links)
+            shutil.copytree(
+                build / name,
+                destination / name,
+                ignore=missing_links,
+                copy_function=copy_fn,
+            )
     return executable

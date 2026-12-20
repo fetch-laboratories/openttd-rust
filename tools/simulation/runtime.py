@@ -2,13 +2,13 @@
 
 import concurrent.futures
 import os
-import shutil
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
 from . import core
+from .game import link_or_copy
 
 
 def strip_debug(source: Path, destination: Path | None = None) -> None:
@@ -63,5 +63,5 @@ def prepared_adapter(
         return None
     folder.mkdir(parents=True, exist_ok=True)
     binary = folder / source.name
-    shutil.copy2(source, binary)
+    link_or_copy(source, binary)
     return binary
