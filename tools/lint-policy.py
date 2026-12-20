@@ -600,6 +600,15 @@ def _commit_blob(
     return cache[key]
 
 
+def _unsafe_sites(path: str, text: str) -> set[str]:
+    """All item-scoped `unsafe_code` sites (`allow` or `expect`) in one file."""
+    return {
+        site
+        for site, _, _ in rust_attributes(path, text)
+        if rule_name(site) == UNSAFE and item_scoped(site)
+    }
+
+
 def _exempt_unsafe_sites(path: str, text: str) -> set[str]:
     """Item-scoped `#[expect(unsafe_code, reason = "...")]` sites in one file."""
     return {
@@ -615,11 +624,11 @@ def _file_changed_unsafe(
     parents: list[str],
     blobs: dict[tuple[str, str], str | None],
 ) -> set[str]:
-    """Exempt `unsafe_code` sites added or changed in one file at `commit_sha`."""
+    """Item-scoped `unsafe_code` sites added or changed in one file at `commit_sha`."""
     c_text = _commit_blob(commit_sha, path, blobs)
     if c_text is None:
         return set()
-    c_sites = _exempt_unsafe_sites(path, c_text)
+    c_sites = _unsafe_sites(path, c_text)
     if not c_sites:
         return set()
     p1 = parents[0]

@@ -2511,6 +2511,45 @@ class ExemptUnsafeCodeTests(unittest.TestCase):
                 ["rust/shared.rs | fn from_base | allow unsafe_code"],
             )
 
+    def test_changed_exempt_unsafe_catches_body_edit_before_allow_to_expect_conversion(
+        self,
+    ) -> None:
+        """A body edit on `#[allow(unsafe_code)]` followed by a separate conversion to
+        reasoned `#[expect(unsafe_code)]` is still reported (PR #1297 review)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git("init", "-q", "-b", "main", cwd=root)
+            (root / "rust").mkdir()
+            source = root / "rust/x.rs"
+            source.write_text(
+                '#[allow(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p }\n"
+                "}\n"
+            )
+            git("add", "rust/x.rs", cwd=root)
+            before = commit(root)
+            source.write_text(
+                '#[allow(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p.add(1) }\n"
+                "}\n"
+            )
+            commit(root)
+            source.write_text(
+                '#[expect(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p.add(1) }\n"
+                "}\n"
+            )
+            converted = commit(root)
+            done = self.run_cli(root, before, converted)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                json.loads(done.stdout),
+                ["rust/x.rs | fn f | allow unsafe_code"],
+            )
+
 
 class RetiredThresholdTests(unittest.TestCase):
     def test_only_the_three_retired_thresholds_may_be_removed(self) -> None:
