@@ -661,6 +661,13 @@ def poll(run: Session, events: Admin, client_id: int) -> Admin:
     return polls
 
 
+def is_rcon_debug(packet: bytes) -> bool:
+    """Whether `packet` is a CONSOLE packet carrying RCON_DEBUG's two strings."""
+    return packet[:1] == bytes((CONSOLE,)) and packet[1:].startswith(
+        b"\0".join(RCON_DEBUG) + b"\0"
+    )
+
+
 def rcon_console(run: Session) -> None:
     """RCON replies only to the issuing admin; a typed command reaches the
     console admin, and so does the RCON line, in the `net` category's debug
@@ -674,10 +681,7 @@ def rcon_console(run: Session) -> None:
         "the typed command's output",
     )
     console.until(
-        lambda: any(
-            p[0] == CONSOLE and strings(p, 1, 2)[0] == RCON_DEBUG
-            for p in console.packets[console.taken :]
-        ),
+        lambda: any(is_rcon_debug(p) for p in console.packets[console.taken :]),
         "the rcon line from the debug drain",
     )
     run.record("rcon-console")
@@ -1048,8 +1052,11 @@ def joined_client(steps: dict[str, Step]) -> list[str]:
     absent = []
     replies = steps["poll-1-client"]["packets"].get("polls", [])
     answers = [p for p in replies if not p.startswith(f"{PONG:02x}")]
+    pongs = [p for p in replies if p.startswith(f"{PONG:02x}")]
     if len(answers) != 1 or not answers[0].startswith(f"{CLIENT_INFO:02x}{client}"):
         absent.append("poll-1-client: not one info for the joined client")
+    if len(pongs) != 1:
+        absent.append("poll-1-client: not one pong")
     departure = [
         p[:10]
         for p in steps["client-quit"]["packets"].get("events", [])

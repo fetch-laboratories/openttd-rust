@@ -4220,6 +4220,76 @@ class InputViewportTests(unittest.TestCase):
             with self.subTest(write=write), self.assertRaisesRegex(RuntimeError, cause):
                 legacy_saves.edit(data, [write])
 
+    def test_legacy_inventory_checks_road_types_and_map_size_versions(self) -> None:
+        """`road:m7-*` runs before `SLV_ROAD_TYPES` (214), and only saves before
+        `SLV_6` fall back to 256x256 without `MAPS` (#1278)."""
+
+        def riff(cid: str, raw: bytes) -> bytes:
+            return cid.encode() + b"\0" + len(raw).to_bytes(3, "big") + raw
+
+        def make_save(version: int, tiles: int, maps: tuple[int, int] | None) -> bytes:
+            chunks = []
+            if maps is not None:
+                chunks.append(
+                    riff(
+                        "MAPS",
+                        maps[0].to_bytes(4, "big") + maps[1].to_bytes(4, "big"),
+                    )
+                )
+            chunks.extend(
+                (
+                    riff("MAPT", bytes([0x20]) * tiles),
+                    riff("M3LO", bytes(tiles)),
+                    riff("M3HI", bytes(tiles)),
+                    riff("MAP5", bytes(tiles)),
+                    riff("MAP7", bytes([0x40]) * tiles),
+                )
+            )
+            return (
+                b"OTTN"
+                + version.to_bytes(2, "big")
+                + b"\0\0"
+                + b"".join(chunks)
+                + b"\0\0\0\0"
+            )
+
+        road_tile = legacy_saves.OldTile(kind=2, m3=0, m4=0, m5=0, m7=0x40)
+        for version in (210, 213):
+            with self.subTest(road_version=version):
+                self.assertEqual(
+                    legacy_saves.extra_labels(road_tile, version), ["road:m7-1"]
+                )
+                self.assertEqual(
+                    legacy_saves.inventory(make_save(version, 1, (1, 1))),
+                    {"road:0": 1, "road:m7-1": 1},
+                )
+        self.assertEqual(legacy_saves.extra_labels(road_tile, 214), [])
+        self.assertEqual(
+            legacy_saves.inventory(make_save(214, 1, (1, 1))), {"road:0": 1}
+        )
+
+        maps_chunk: legacy_saves.Chunks = {
+            "MAPS": {
+                "kind": 0,
+                "elements": [],
+                "header": None,
+                "raw": b"\0\0\0\x02\0\0\0\x03",
+                "span": (0, 8),
+                "noncanonical": 0,
+            }
+        }
+        self.assertEqual(legacy_saves.map_size({}, 5), 256 * 256)
+        self.assertEqual(legacy_saves.map_size(maps_chunk, 5), 256 * 256)
+        self.assertEqual(legacy_saves.map_size(maps_chunk, 6), 6)
+        with self.assertRaisesRegex(RuntimeError, "version 6 save lacks MAPS"):
+            legacy_saves.map_size({}, 6)
+        self.assertEqual(
+            legacy_saves.inventory(make_save(5, 256 * 256, None)),
+            {"road:0": 256 * 256, "road:m7-1": 256 * 256},
+        )
+        with self.assertRaisesRegex(RuntimeError, "version 6 save lacks MAPS"):
+            legacy_saves.inventory(make_save(6, 256 * 256, None))
+
     def test_other_screens_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check native macOS arm64 and Windows MSVC Rust builds against cmake/Rust.cmake.
+"""Check Windows MSVC Rust builds (and deferred macOS arm64, ADR 0044) against cmake/Rust.cmake.
 
 Rust consumers need WITH_RUST, the original assertion flags and (Windows) only
 the static release CRT; Windows refuses unsupported configurations; the archive
@@ -21,7 +21,7 @@ from typing import Any
 import migration
 
 # Consumer: compile source suffix and binary. Tools builds hold the first two;
-# macOS game builds the first four.
+# macOS (deferred under ADR 0044) game builds hold the first four.
 CONSUMERS = {
     "strgen": ("/strgen/strgen.cpp", "src/strgen/strgen"),
     "settingsgen": ("/settingsgen/settingsgen.cpp", "src/settingsgen/settingsgen"),

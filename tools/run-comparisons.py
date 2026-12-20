@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every reference comparison tool in parallel after a candidate build.
 
-Tools are discovered as tools/*-comparison.py plus tools/compare-integers.py, so
+Tools are discovered as tools/*-comparison.py, so
 adding a comparison never requires a workflow edit. Each tool keeps its own
 scratch directory under .local/; their logs go to .local/comparison-logs/.
 Each passing tool's case inventory (its "passed" and "cases" lines) is printed

@@ -120,9 +120,10 @@ class Check(unittest.TestCase):
 
     def test_the_joined_client_poll_must_answer_once_with_its_id(self) -> None:
         server = f"{admin.CLIENT_INFO:02x}01000000"
+        info = f"{admin.CLIENT_INFO:02x}{CLIENT}"
         for polls in (
             [server, PONG],
-            [server, f"{admin.CLIENT_INFO:02x}{CLIENT}", PONG],
+            [server, info, PONG],
         ):
             run = complete()
             run["steps"]["poll-1-client"]["packets"]["polls"] = polls
@@ -130,6 +131,24 @@ class Check(unittest.TestCase):
                 admin.missing(run),
                 ["poll-1-client: not one info for the joined client"],
             )
+        for polls in ([info], [info, PONG, PONG]):
+            run = complete()
+            run["steps"]["poll-1-client"]["packets"]["polls"] = polls
+            self.assertEqual(admin.missing(run), ["poll-1-client: not one pong"])
+
+    def test_truncated_console_packets_do_not_match_rcon_debug(self) -> None:
+        valid = bytes([admin.CONSOLE]) + b"\0".join(admin.RCON_DEBUG) + b"\0"
+        self.assertTrue(admin.is_rcon_debug(valid))
+        for packet in (
+            b"",
+            bytes([admin.CONSOLE]),
+            bytes([admin.CONSOLE]) + b"net",
+            bytes([admin.CONSOLE]) + b"net\0",
+            valid[:-1],
+            bytes([admin.CONSOLE]) + admin.text("net", "other"),
+        ):
+            with self.subTest(packet=packet):
+                self.assertFalse(admin.is_rcon_debug(packet))
 
     def test_the_joined_client_must_quit_then_err(self) -> None:
         wrong = "client-quit: not the joined client's quit, then its error"
