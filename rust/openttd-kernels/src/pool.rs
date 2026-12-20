@@ -53,6 +53,10 @@ crate::abi::shared_records! {
         pub cleaning: bool,
         /// LIFO list of dead native shell allocations.
         pub alloc_cache: *mut PoolCacheLink,
+        /// `Tindex::End().base()`: maximum number of pool slots.
+        pub max_size: usize,
+        /// Native `WITH_ASSERT`, independent of Rust build profile.
+        pub assertions: bool,
     }
     /// Native leaves, copied before callbacks so no Rust owner borrow survives reentry.
     #[derive(Clone, Copy)]
@@ -105,6 +109,25 @@ pub enum AllocationError {
     AlreadyUsed,
 }
 
+impl PoolDescriptor {
+    /// Source unsigned subtraction, including `count > max_size` wraparound.
+    ///
+    /// # Safety
+    /// `view` must point to a live, writable `PoolDescriptor` with no concurrent conflicting
+    /// access.
+    #[must_use]
+    pub unsafe fn can_allocate(view: *mut Self, count: usize) -> bool {
+        // SAFETY: Caller guarantees `view` points to a live, uniquely accessible descriptor.
+        unsafe {
+            let ok = (*view).items <= (*view).max_size.wrapping_sub(count);
+            if (*view).assertions {
+                (*view).checked = if ok { count } else { 0 };
+            }
+            ok
+        }
+    }
+}
+
 /// Stable owner. There is no second `Vec` or descriptor metadata to synchronize.
 pub struct PoolCore {
     view: PoolDescriptor,
@@ -126,6 +149,8 @@ impl PoolCore {
                 checked: 0,
                 cleaning: false,
                 alloc_cache: null_mut(),
+                max_size: config.max_size,
+                assertions: config.assertions,
             },
             config,
             ops,
@@ -139,13 +164,8 @@ impl PoolCore {
 
     /// Source unsigned subtraction, including `n > max_size` wraparound.
     pub unsafe fn can_allocate(pool: *mut Self, n: usize) -> bool {
-        unsafe {
-            let result = (*pool).view.items <= (*pool).config.max_size.wrapping_sub(n);
-            if (*pool).config.assertions {
-                (*pool).view.checked = if result { n } else { 0 };
-            }
-            result
-        }
+        // SAFETY: Caller guarantees `pool` points to a live, uniquely accessible `PoolCore`.
+        unsafe { PoolDescriptor::can_allocate(&raw mut (*pool).view, n) }
     }
 
     /// `ResizeFor`: resizes the pool so `index` can be addressed. Preconditions:
@@ -455,11 +475,500 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
             None
         }
     }
+    /// `Pool::CanAllocate`: tests whether `count` items can be allocated using source unsigned
+    /// subtraction (including wraparound when `count > max_size`) and updates `checked` when
+    /// `assertions` is enabled.
+    ///
+    /// # Safety
+    /// `self.view` must point to live mutable pool storage (`PoolCore` heap allocation or
+    /// `TestPool`) with no concurrent conflicting access.
+    #[must_use]
+    pub unsafe fn can_allocate(&self, count: usize) -> bool {
+        // SAFETY: Caller guarantees `self.view` points to live mutable pool storage with exclusive
+        // access.
+        unsafe { PoolDescriptor::can_allocate(self.view.cast_mut(), count) }
+    }
+    /// `Pool::IsValidID`: tests whether `id` is within the live extent and holds a non-null shell.
+    /// Checks `shell` rather than `record`, matching `Pool::IsValidID` and `RustPool::IsValidID`.
+    ///
+    /// # Safety
+    /// The view's descriptor is live and nothing mutates the pool during this call.
+    #[must_use]
+    pub unsafe fn is_valid_id(&self, id: I) -> bool {
+        // SAFETY: Caller guarantees the descriptor is live with no concurrent mutation.
+        unsafe {
+            let index = id.index();
+            index < (*self.view).first_unused
+                && !(*(*self.view).slots.as_mut_ptr().add(index))
+                    .shell
+                    .is_null()
+        }
+    }
+    /// `Pool::GetNumItems`: returns the number of occupied shell slots.
+    ///
+    /// # Safety
+    /// The view's descriptor is live.
+    #[must_use]
+    pub unsafe fn num_items(&self) -> usize {
+        // SAFETY: Caller guarantees the descriptor is live.
+        unsafe { (*self.view).items }
+    }
+    /// `Pool::CleaningPool`: returns whether the pool is currently being cleaned.
+    ///
+    /// # Safety
+    /// The view's descriptor is live.
+    #[must_use]
+    pub unsafe fn cleaning(&self) -> bool {
+        // SAFETY: Caller guarantees the descriptor is live.
+        unsafe { (*self.view).cleaning }
+    }
+    /// `Pool::Iterate`: ascending iterator over all live shell slots starting at index `0`.
+    /// Each `next()` call rereads `first_unused` and `slots` via [`Self::next_item`].
+    ///
+    /// # Safety
+    /// The descriptor must stay live through the iterator's last `next()` call, and nothing may
+    /// mutate the pool concurrently during a `next()` call.
+    #[must_use]
+    pub unsafe fn iter(&self) -> TypedPoolIter<'_, I, R, S> {
+        TypedPoolIter {
+            pool: self,
+            next: 0,
+        }
+    }
+    /// `Pool::Iterate(from)`: ascending iterator over all live shell slots starting at `from`.
+    /// Each `next()` call rereads `first_unused` and `slots` via [`Self::next_item`].
+    ///
+    /// # Safety
+    /// The descriptor must stay live through the iterator's last `next()` call, and nothing may
+    /// mutate the pool concurrently during a `next()` call.
+    #[must_use]
+    pub unsafe fn iter_from(&self, from: usize) -> TypedPoolIter<'_, I, R, S> {
+        TypedPoolIter {
+            pool: self,
+            next: from,
+        }
+    }
+    /// Resolve an ordinary 1-based wire saveload reference to `(shell, record)`.
+    ///
+    /// Wire value `0` denotes null (`Ok(None)`). Non-zero values address slot `raw_ref - 1`.
+    /// Pre-save-version-4.4 `REF_VEHICLE_OLD` translation stays with the saveload codec.
+    ///
+    /// # Errors
+    /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant (null
+    /// shell).
+    ///
+    /// # Safety
+    /// The view's descriptor is live and nothing mutates the pool during this call.
+    pub unsafe fn resolve_saveload_ref(
+        &self,
+        raw_ref: usize,
+    ) -> Result<Option<(*mut S, *mut R)>, usize> {
+        let Some(index) = raw_ref.checked_sub(1) else {
+            return Ok(None);
+        };
+        // SAFETY: Caller guarantees the descriptor is live with no concurrent mutation.
+        unsafe {
+            if index < (*self.view).first_unused {
+                let slot = *(*self.view).slots.as_mut_ptr().add(index);
+                if !slot.shell.is_null() {
+                    return Ok(Some((slot.shell.cast(), slot.record.cast())));
+                }
+            }
+        }
+        Err(index)
+    }
+    /// Resolve an ordinary 1-based wire saveload reference to its record pointer.
+    ///
+    /// Wire value `0` returns `Ok(null_mut())`. Pre-save-version-4.4 `REF_VEHICLE_OLD` translation
+    /// stays with the saveload codec.
+    ///
+    /// # Errors
+    /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant (null
+    /// shell).
+    ///
+    /// # Safety
+    /// The view's descriptor is live and nothing mutates the pool during this call.
+    pub unsafe fn resolve_saveload_record(&self, raw_ref: usize) -> Result<*mut R, usize> {
+        // SAFETY: Caller guarantees the descriptor is live with no concurrent mutation.
+        unsafe { self.resolve_saveload_ref(raw_ref) }
+            .map(|entry| entry.map_or(null_mut(), |(_, record)| record))
+    }
+    /// Resolve an ordinary 1-based wire saveload reference to its shell pointer.
+    ///
+    /// Wire value `0` returns `Ok(null_mut())`. Pre-save-version-4.4 `REF_VEHICLE_OLD` translation
+    /// stays with the saveload codec.
+    ///
+    /// # Errors
+    /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant (null
+    /// shell).
+    ///
+    /// # Safety
+    /// The view's descriptor is live and nothing mutates the pool during this call.
+    pub unsafe fn resolve_saveload_shell(&self, raw_ref: usize) -> Result<*mut S, usize> {
+        // SAFETY: Caller guarantees the descriptor is live with no concurrent mutation.
+        unsafe { self.resolve_saveload_ref(raw_ref) }
+            .map(|entry| entry.map_or(null_mut(), |(shell, _)| shell))
+    }
     /// `PoolIterator::ValidateIndex`: reread live extent/slots, using the native end sentinel.
     #[must_use]
     pub unsafe fn next_index(&self, index: usize, max_size: usize) -> usize {
         // SAFETY: The caller's live descriptor.
         unsafe { self.next_item(index) }.map_or(max_size, |(index, _, _)| index)
+    }
+}
+
+/// Ascending iterator over live shell slots of a [`TypedPool`], rereading `first_unused` and
+/// `slots` on every `next()` call so mid-iteration pool mutations stay observed.
+pub struct TypedPoolIter<'a, I, R, S> {
+    pool: &'a TypedPool<I, R, S>,
+    next: usize,
+}
+
+impl<I, R, S> std::fmt::Debug for TypedPoolIter<'_, I, R, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedPoolIter")
+            .field("view", &self.pool.view)
+            .field("next", &self.next)
+            .finish()
+    }
+}
+
+impl<I: PoolId, R, S> Iterator for TypedPoolIter<'_, I, R, S> {
+    type Item = (usize, *mut S, *mut R);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        // SAFETY: `TypedPool::iter` / `iter_from` guarantee the descriptor stays live through
+        // the last `next()` call and nothing mutates the pool concurrently during `next()`.
+        let item = unsafe { self.pool.next_item(self.next) }?;
+        self.next = item.0 + 1;
+        Some(item)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{PoolDescriptor, PoolId, PoolSlot, TypedPool};
+    use crate::industrytype::NativeVec;
+    use std::cell::UnsafeCell;
+    use std::marker::PhantomData;
+    use std::ptr::{NonNull, null, null_mut};
+
+    struct TestPoolInner {
+        descriptor: UnsafeCell<PoolDescriptor>,
+        descriptor_ptr: *const PoolDescriptor,
+    }
+
+    /// Drop-safe, address-stable in-memory pool fixture for unit tests.
+    ///
+    /// Both `descriptor()` and `descriptor_slot()` point into a single heap allocation whose
+    /// address stays fixed even when `TestPool` is moved.
+    pub(crate) struct TestPool<I, R, S> {
+        inner: NonNull<TestPoolInner>,
+        marker: PhantomData<fn(I) -> (R, S)>,
+    }
+
+    impl<I, R, S> Drop for TestPool<I, R, S> {
+        fn drop(&mut self) {
+            // SAFETY: `self.inner` was allocated with `Box::into_raw` in `with_assertions` and is
+            // reclaimed exactly once here. `NativeVec` drops its slot buffer with the descriptor.
+            unsafe {
+                drop(Box::from_raw(self.inner.as_ptr()));
+            }
+        }
+    }
+
+    impl<I, R, S> TestPool<I, R, S> {
+        /// Create an empty pool fixture with `assertions = false`.
+        #[must_use]
+        pub(crate) fn new(max_size: usize) -> Self {
+            Self::with_assertions(max_size, false)
+        }
+
+        /// Create an empty pool fixture with explicit `max_size` and `assertions` flags.
+        #[must_use]
+        pub(crate) fn with_assertions(max_size: usize, assertions: bool) -> Self {
+            let raw = Box::into_raw(Box::new(TestPoolInner {
+                descriptor: UnsafeCell::new(PoolDescriptor {
+                    slots: NativeVec::new(),
+                    used_bitmap: NativeVec::new(),
+                    first_free: 0,
+                    first_unused: 0,
+                    items: 0,
+                    checked: 0,
+                    cleaning: false,
+                    alloc_cache: null_mut(),
+                    max_size,
+                    assertions,
+                }),
+                descriptor_ptr: null(),
+            }));
+            // SAFETY: `raw` is a non-null, uniquely owned allocation returned by `Box::into_raw`.
+            // Computing `descriptor_ptr` after `Box::into_raw` avoids invalidating it on move.
+            let inner = unsafe {
+                (*raw).descriptor_ptr = UnsafeCell::raw_get(&raw const (*raw).descriptor);
+                NonNull::new_unchecked(raw)
+            };
+            Self {
+                inner,
+                marker: PhantomData,
+            }
+        }
+
+        /// Stable pointer to the heap-allocated `PoolDescriptor`.
+        #[must_use]
+        pub(crate) fn descriptor(&self) -> *const PoolDescriptor {
+            self.descriptor_mut().cast_const()
+        }
+
+        /// Stable mutable pointer to the heap-allocated `PoolDescriptor`.
+        #[must_use]
+        pub(crate) fn descriptor_mut(&self) -> *mut PoolDescriptor {
+            // SAFETY: `self.inner` points to a live `TestPoolInner` owned by `self`.
+            unsafe { UnsafeCell::raw_get(&raw const (*self.inner.as_ptr()).descriptor) }
+        }
+
+        /// Stable pointer to a slot holding `self.descriptor()`, matching service tables that
+        /// store `*const *const PoolDescriptor`.
+        #[must_use]
+        pub(crate) fn descriptor_slot(&self) -> *const *const PoolDescriptor {
+            // SAFETY: `self.inner` points to a live `TestPoolInner` owned by `self`.
+            unsafe { &raw const (*self.inner.as_ptr()).descriptor_ptr }
+        }
+
+        /// Insert `(shell, record)` at `index`, growing `slots` with empty entries as needed, and
+        /// update `first_unused`, `items`, and `first_free`.
+        pub(crate) fn insert(&mut self, index: usize, shell: *mut S, record: *mut R) {
+            // SAFETY: `&mut self` grants unique access to the descriptor.
+            let descriptor = unsafe { &mut *self.descriptor_mut() };
+            let empty = PoolSlot {
+                shell: null_mut(),
+                record: null_mut(),
+            };
+            if index >= descriptor.slots.len() {
+                descriptor.slots.resize(index + 1, empty);
+            }
+            let slot = &mut descriptor.slots[index];
+            let was_occupied = !slot.shell.is_null();
+            let now_occupied = !shell.is_null();
+            *slot = PoolSlot {
+                shell: shell.cast(),
+                record: record.cast(),
+            };
+            descriptor.first_unused = descriptor.first_unused.max(index + 1);
+            match (was_occupied, now_occupied) {
+                (false, true) => descriptor.items += 1,
+                (true, false) => {
+                    descriptor.items -= 1;
+                    descriptor.first_free = descriptor.first_free.min(index);
+                }
+                _ => {}
+            }
+            while descriptor.first_free < descriptor.first_unused
+                && !descriptor.slots[descriptor.first_free].shell.is_null()
+            {
+                descriptor.first_free += 1;
+            }
+        }
+
+        /// Insert `(shell, record)` at `first_unused` and return that index.
+        pub(crate) fn push(&mut self, shell: *mut S, record: *mut R) -> usize {
+            // SAFETY: `&mut self` grants unique access to the descriptor.
+            let index = unsafe { (*self.descriptor_mut()).first_unused };
+            self.insert(index, shell, record);
+            index
+        }
+
+        /// Clear slot `index` if it holds a live shell, updating `items` and `first_free`.
+        /// Matches `PoolCore::free_item` by leaving `first_unused` unchanged.
+        pub(crate) fn remove(&mut self, index: usize) {
+            // SAFETY: `&mut self` grants unique access to the descriptor.
+            let descriptor = unsafe { &mut *self.descriptor_mut() };
+            if index < descriptor.slots.len() && !descriptor.slots[index].shell.is_null() {
+                descriptor.slots[index] = PoolSlot {
+                    shell: null_mut(),
+                    record: null_mut(),
+                };
+                descriptor.first_free = descriptor.first_free.min(index);
+                descriptor.items -= 1;
+            }
+        }
+
+        /// Remove all slots and reset `first_unused`, `first_free`, `items`, and `checked`.
+        pub(crate) fn clear(&mut self) {
+            // SAFETY: `&mut self` grants unique access to the descriptor.
+            let descriptor = unsafe { &mut *self.descriptor_mut() };
+            descriptor.slots = NativeVec::new();
+            descriptor.first_unused = 0;
+            descriptor.first_free = 0;
+            descriptor.items = 0;
+            descriptor.checked = 0;
+        }
+
+        /// Set the descriptor's `cleaning` flag.
+        pub(crate) fn set_cleaning(&mut self, cleaning: bool) {
+            // SAFETY: `&mut self` grants unique access to the descriptor.
+            unsafe {
+                (*self.descriptor_mut()).cleaning = cleaning;
+            }
+        }
+
+        /// Return the slot stored at `index`.
+        ///
+        /// # Panics
+        /// Panics if `index >= self.slots_len()`.
+        #[must_use]
+        pub(crate) fn slot(&self, index: usize) -> PoolSlot {
+            // SAFETY: `self.inner` points to a live descriptor with no concurrent mutable
+            // reference.
+            unsafe { (*self.descriptor()).slots.as_slice()[index] }
+        }
+
+        /// Return the allocated length of the descriptor's `slots` vector.
+        #[must_use]
+        pub(crate) fn slots_len(&self) -> usize {
+            // SAFETY: `self.inner` points to a live descriptor with no concurrent mutable
+            // reference.
+            unsafe { (*self.descriptor()).slots.len() }
+        }
+    }
+
+    /// Borrowed ascending iterator over live slots of a [`TestPool`].
+    pub(crate) struct TestPoolIter<'a, I, R, S> {
+        pool: &'a TestPool<I, R, S>,
+        next: usize,
+    }
+
+    impl<I, R, S> std::fmt::Debug for TestPoolIter<'_, I, R, S> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("TestPoolIter")
+                .field("descriptor", &self.pool.descriptor())
+                .field("next", &self.next)
+                .finish()
+        }
+    }
+
+    impl<I: PoolId, R, S> Iterator for TestPoolIter<'_, I, R, S> {
+        type Item = (usize, *mut S, *mut R);
+
+        fn next(&mut self) -> Option<Self::Item> {
+            // SAFETY: `self.pool` is borrowed immutably for `'a`, so its descriptor stays live and
+            // cannot be mutated through `&mut TestPool` while this iterator exists.
+            let item = unsafe { self.pool.typed().next_item(self.next) }?;
+            self.next = item.0 + 1;
+            Some(item)
+        }
+    }
+
+    impl<I: PoolId, R, S> TestPool<I, R, S> {
+        /// Construct a non-owning [`TypedPool`] pointing at this fixture's descriptor.
+        ///
+        /// # Safety
+        /// The caller must not use the returned [`TypedPool`] after `self` is dropped.
+        #[must_use]
+        pub(crate) unsafe fn typed(&self) -> TypedPool<I, R, S> {
+            // SAFETY: Caller ensures the returned view is not used after `self` drops.
+            unsafe { TypedPool::from_descriptor(self.descriptor()) }
+        }
+
+        /// `Pool::CanAllocate`: tests whether `count` items can be allocated and updates `checked`
+        /// when `assertions` is enabled.
+        #[must_use]
+        pub(crate) fn can_allocate(&self, count: usize) -> bool {
+            // SAFETY: `self.inner` points to a live `UnsafeCell<PoolDescriptor>`, and no other
+            // reference to the descriptor exists during this synchronous call.
+            unsafe { self.typed().can_allocate(count) }
+        }
+
+        /// `Pool::IsValidID`: tests whether `id` is within `first_unused` and has a non-null
+        /// shell.
+        #[must_use]
+        pub(crate) fn is_valid_id(&self, id: I) -> bool {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().is_valid_id(id) }
+        }
+
+        /// `Pool::GetNumItems`: returns the number of occupied shell slots.
+        #[must_use]
+        pub(crate) fn num_items(&self) -> usize {
+            // SAFETY: `self` stays live during this synchronous call.
+            unsafe { self.typed().num_items() }
+        }
+
+        /// `Pool::GetPoolSize`: returns `first_unused`.
+        #[must_use]
+        pub(crate) fn pool_size(&self) -> usize {
+            // SAFETY: `self` stays live during this synchronous call.
+            unsafe { self.typed().pool_size() }
+        }
+
+        /// `Pool::CleaningPool`: returns whether `cleaning` is set.
+        #[must_use]
+        pub(crate) fn cleaning(&self) -> bool {
+            // SAFETY: `self` stays live during this synchronous call.
+            unsafe { self.typed().cleaning() }
+        }
+
+        /// Resolve the record pointer at `id`, returning null if out of range or empty.
+        #[must_use]
+        pub(crate) fn record(&self, id: I) -> *mut R {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().record(id) }
+        }
+
+        /// Resolve the shell pointer at `id`, returning null if out of range or empty.
+        #[must_use]
+        pub(crate) fn shell(&self, id: I) -> *mut S {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().shell(id) }
+        }
+
+        /// Borrowed ascending iterator over all live shell slots starting at index `0`.
+        #[must_use]
+        pub(crate) fn iter(&self) -> TestPoolIter<'_, I, R, S> {
+            TestPoolIter {
+                pool: self,
+                next: 0,
+            }
+        }
+
+        /// Borrowed ascending iterator over all live shell slots starting at `from`.
+        #[must_use]
+        pub(crate) fn iter_from(&self, from: usize) -> TestPoolIter<'_, I, R, S> {
+            TestPoolIter {
+                pool: self,
+                next: from,
+            }
+        }
+
+        /// Resolve an ordinary 1-based wire saveload reference to `(shell, record)`.
+        ///
+        /// # Errors
+        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
+        pub(crate) fn resolve_saveload_ref(
+            &self,
+            raw_ref: usize,
+        ) -> Result<Option<(*mut S, *mut R)>, usize> {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().resolve_saveload_ref(raw_ref) }
+        }
+
+        /// Resolve an ordinary 1-based wire saveload reference to its record pointer.
+        ///
+        /// # Errors
+        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
+        pub(crate) fn resolve_saveload_record(&self, raw_ref: usize) -> Result<*mut R, usize> {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().resolve_saveload_record(raw_ref) }
+        }
+
+        /// Resolve an ordinary 1-based wire saveload reference to its shell pointer.
+        ///
+        /// # Errors
+        /// Returns `Err(raw_ref - 1)` when the decoded slot index is out of range or vacant.
+        pub(crate) fn resolve_saveload_shell(&self, raw_ref: usize) -> Result<*mut S, usize> {
+            // SAFETY: `self` stays live and unaliased mutably during this synchronous call.
+            unsafe { self.typed().resolve_saveload_shell(raw_ref) }
+        }
     }
 }
 

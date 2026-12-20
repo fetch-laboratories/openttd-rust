@@ -1,0 +1,13 @@
+[
+  {
+    "added": {
+      "abi-record-pool.h": 2
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Passing *mut PoolCore alongside *const PoolDescriptor in every Phase-2 service table would duplicate pool pointer plumbing across every pool boundary just to read max_size and assertions.",
+    "kind": "growth",
+    "reason": "Adds max_size and assertions to RustPoolDescriptor (abi-record-pool.h) so TypedPool::can_allocate shares the exact PoolCore::can_allocate capacity and WITH_ASSERT checked-credit logic without per-pool C++ *_can_allocate_item callbacks.",
+    "retirement_condition": "When all pool shells move to Rust and shared C++/Rust PoolDescriptor headers retire.",
+    "retiring_owner": "#716 (shared Rust pool storage)"
+  }
+]

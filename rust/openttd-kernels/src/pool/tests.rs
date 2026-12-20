@@ -369,3 +369,307 @@ fn two_threads_share_serialized_owner() {
         *OWNER.get() = null_mut();
     }
 }
+
+#[test]
+fn typed_pool_can_allocate_matches_assertions_and_feeds_allocate() {
+    // SAFETY: Each fixture owns its live descriptor exclusively for this test.
+    unsafe {
+        let mut f = Fixture::new(4, false, true);
+        let p = f.raw();
+        let v = PoolCore::descriptor(p);
+        let typed = TypedPool::<Id, usize, Shell>::from_descriptor(v);
+
+        assert!(typed.can_allocate(3));
+        assert_eq!((*v).checked, 3);
+        if let Err(err) = PoolCore::allocate(p, SIZE) {
+            panic!("allocate must consume credit from TypedPool::can_allocate: {err:?}");
+        }
+        assert_eq!((*v).checked, 2);
+
+        // Unsigned wraparound when count > max_size matches `Pool::CanAllocate`.
+        assert!(typed.can_allocate(5));
+        assert_eq!((*v).checked, 5);
+        for _ in 0..3 {
+            if let Err(err) = PoolCore::allocate(p, SIZE) {
+                panic!("allocate must succeed within max_size: {err:?}");
+            }
+        }
+        assert_eq!((*v).items, 4);
+        assert_eq!((*v).checked, 2);
+
+        assert!(!typed.can_allocate(1));
+        assert_eq!((*v).checked, 0);
+        assert!(typed.can_allocate(0));
+        assert_eq!((*v).checked, 0);
+
+        let mut f = Fixture::new(4, false, false);
+        let p = f.raw();
+        let v = PoolCore::descriptor(p);
+        let typed = TypedPool::<Id, usize, Shell>::from_descriptor(v);
+        (*v).checked = 77;
+        assert!(typed.can_allocate(2));
+        assert_eq!((*v).checked, 77);
+        for _ in 0..4 {
+            if let Err(err) = PoolCore::allocate(p, SIZE) {
+                panic!("allocate must succeed with assertions disabled: {err:?}");
+            }
+        }
+        assert!(!typed.can_allocate(1));
+        assert_eq!((*v).checked, 77);
+    }
+}
+
+#[test]
+fn typed_pool_validity_counts_cleaning_and_saveload_refs() {
+    // SAFETY: The fixture owns its descriptor exclusively and stays live through every call.
+    unsafe {
+        let mut f = Fixture::new(8, false, true);
+        let p = f.raw();
+        let v = PoolCore::descriptor(p);
+        let typed = TypedPool::<Id, usize, Shell>::from_descriptor(v);
+
+        assert_eq!(typed.num_items(), 0);
+        assert!(!typed.cleaning());
+        assert!(!typed.is_valid_id(Id(0)));
+        assert_eq!(typed.resolve_saveload_ref(0), Ok(None));
+        assert_eq!(typed.resolve_saveload_record(0), Ok(null_mut()));
+        assert_eq!(typed.resolve_saveload_shell(0), Ok(null_mut()));
+        assert_eq!(typed.resolve_saveload_ref(1), Err(0));
+
+        let Ok(shell2_void) = PoolCore::allocate_at(p, SIZE, 2) else {
+            panic!("allocate_at(2) must succeed");
+        };
+        let shell2 = shell2_void.cast::<Shell>();
+        assert!(typed.is_valid_id(Id(2)));
+        assert!(!typed.is_valid_id(Id(0)));
+        assert!(!typed.is_valid_id(Id(3)));
+        assert_eq!(typed.num_items(), 1);
+        assert_eq!(
+            typed.resolve_saveload_ref(3),
+            Ok(Some((shell2, null_mut())))
+        );
+        assert_eq!(typed.resolve_saveload_record(3), Ok(null_mut()));
+        assert_eq!(typed.resolve_saveload_shell(3), Ok(shell2));
+
+        let rec2 = &raw mut (*shell2).record;
+        rec2.write(99);
+        PoolCore::bind_record(p, 2, rec2.cast());
+        assert_eq!(typed.resolve_saveload_ref(3), Ok(Some((shell2, rec2))));
+        assert_eq!(typed.resolve_saveload_record(3), Ok(rec2));
+
+        // Shell remains valid after retiring its record.
+        PoolCore::retire_record(p, 2);
+        assert!(typed.is_valid_id(Id(2)));
+        assert_eq!(typed.resolve_saveload_record(3), Ok(null_mut()));
+        assert_eq!(typed.resolve_saveload_shell(3), Ok(shell2));
+
+        // Hole below first_unused fails saveload lookup and validity checks.
+        destroy((&raw mut *f.context).cast(), shell2_void);
+        assert!(!typed.is_valid_id(Id(2)));
+        assert_eq!(typed.num_items(), 0);
+        assert_eq!(typed.resolve_saveload_ref(3), Err(2));
+        assert_eq!(typed.resolve_saveload_record(3), Err(2));
+        assert_eq!(typed.resolve_saveload_shell(3), Err(2));
+        assert_eq!(typed.resolve_saveload_ref(4), Err(3));
+
+        (*v).cleaning = true;
+        assert!(typed.cleaning());
+        (*v).cleaning = false;
+        assert!(!typed.cleaning());
+    }
+}
+
+#[test]
+fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
+    // SAFETY: Mutations happen strictly between `next()` calls on the single test thread.
+    unsafe {
+        let mut f = Fixture::new(8, false, false);
+        let p = f.raw();
+        let v = PoolCore::descriptor(p);
+        let typed = TypedPool::<Id, usize, Shell>::from_descriptor(v);
+
+        let Ok(s0) = PoolCore::allocate_at(p, SIZE, 0) else {
+            panic!("allocate_at(0) must succeed");
+        };
+        let Ok(s2) = PoolCore::allocate_at(p, SIZE, 2) else {
+            panic!("allocate_at(2) must succeed");
+        };
+        let Ok(s4) = PoolCore::allocate_at(p, SIZE, 4) else {
+            panic!("allocate_at(4) must succeed");
+        };
+        let r0 = &raw mut (*s0.cast::<Shell>()).record;
+        let r2 = &raw mut (*s2.cast::<Shell>()).record;
+        let r4 = &raw mut (*s4.cast::<Shell>()).record;
+        PoolCore::bind_record(p, 0, r0.cast());
+        PoolCore::bind_record(p, 2, r2.cast());
+        PoolCore::bind_record(p, 4, r4.cast());
+
+        let mut it = typed.iter();
+        assert!(!format!("{it:?}").is_empty());
+        assert_eq!(it.next(), Some((0, s0.cast(), r0)));
+
+        // Delete slot 2, insert slot 1 ahead of the cursor, and extend first_unused with slot 5.
+        destroy((&raw mut *f.context).cast(), s2);
+        let Ok(s1) = PoolCore::allocate_at(p, SIZE, 1) else {
+            panic!("allocate_at(1) must succeed");
+        };
+        let Ok(s5) = PoolCore::allocate_at(p, SIZE, 5) else {
+            panic!("allocate_at(5) must succeed");
+        };
+        let r1 = &raw mut (*s1.cast::<Shell>()).record;
+        let r5 = &raw mut (*s5.cast::<Shell>()).record;
+        PoolCore::bind_record(p, 1, r1.cast());
+        PoolCore::bind_record(p, 5, r5.cast());
+
+        assert_eq!(it.next(), Some((1, s1.cast(), r1)));
+        assert_eq!(it.next(), Some((4, s4.cast(), r4)));
+        assert_eq!(it.next(), Some((5, s5.cast(), r5)));
+        assert_eq!(it.next(), None);
+
+        let tail: Vec<_> = typed.iter_from(4).collect();
+        assert_eq!(tail, vec![(4, s4.cast(), r4), (5, s5.cast(), r5)]);
+        assert_eq!(typed.iter_from(6).next(), None);
+    }
+}
+
+#[test]
+fn test_pool_move_stability_mutation_queries_and_drop() {
+    use crate::test_kit::TestPool;
+
+    let mut s0 = Shell {
+        index: 0,
+        serial: 1,
+        record: 10,
+    };
+    let mut s1 = Shell {
+        index: 1,
+        serial: 2,
+        record: 20,
+    };
+    let mut s2 = Shell {
+        index: 2,
+        serial: 3,
+        record: 30,
+    };
+    let mut s3 = Shell {
+        index: 3,
+        serial: 4,
+        record: 40,
+    };
+    let p0 = &raw mut s0;
+    let p1 = &raw mut s1;
+    let p2 = &raw mut s2;
+    let p3 = &raw mut s3;
+    let r0 = &raw mut s0.record;
+    let r1 = &raw mut s1.record;
+    let r2 = &raw mut s2.record;
+    let r3 = &raw mut s3.record;
+
+    let pool = TestPool::<Id, usize, Shell>::new(4);
+    let desc = pool.descriptor();
+    let slot_ptr = pool.descriptor_slot();
+    let boxed = Box::new(pool);
+    let mut pool = *boxed;
+    assert_eq!(pool.descriptor(), desc);
+    assert_eq!(pool.descriptor_slot(), slot_ptr);
+    // SAFETY: `pool` is alive and owns the stable allocation holding `slot_ptr`.
+    unsafe {
+        assert_eq!(*slot_ptr, desc);
+    }
+
+    assert_eq!(pool.slots_len(), 0);
+    assert_eq!(pool.pool_size(), 0);
+    assert_eq!(pool.num_items(), 0);
+    assert!(!pool.cleaning());
+    assert!(pool.can_allocate(4));
+    assert!(pool.can_allocate(5)); // `max_size.wrapping_sub(count)` wraps when `count > max_size`.
+
+    pool.insert(2, p2, r2);
+    assert_eq!(pool.slots_len(), 3);
+    assert_eq!(pool.pool_size(), 3);
+    assert_eq!(pool.num_items(), 1);
+    // SAFETY: `pool` owns its descriptor exclusively for this read.
+    unsafe {
+        assert_eq!((*pool.descriptor()).first_free, 0);
+    }
+    assert!(!pool.is_valid_id(Id(0)));
+    assert!(pool.is_valid_id(Id(2)));
+    assert_eq!(pool.slot(2).shell, p2.cast());
+    assert_eq!(pool.slot(2).record, r2.cast());
+    assert_eq!(pool.shell(Id(2)), p2);
+    assert_eq!(pool.record(Id(2)), r2);
+
+    // Replacing an occupied slot leaves `num_items` unchanged; pushing appends at `first_unused`.
+    pool.insert(2, p2, r2);
+    assert_eq!(pool.num_items(), 1);
+    assert_eq!(pool.push(p3, r3), 3);
+    pool.insert(0, p0, r0);
+    pool.insert(1, p1, r1);
+    assert_eq!(pool.num_items(), 4);
+    assert_eq!(pool.pool_size(), 4);
+    // SAFETY: `pool` owns its descriptor exclusively for this read.
+    unsafe {
+        assert_eq!((*pool.descriptor()).first_free, 4);
+    }
+    assert!(!pool.can_allocate(1));
+    assert!(pool.can_allocate(5)); // 4usize.wrapping_sub(5) wraps.
+
+    pool.insert(1, null_mut(), null_mut());
+    assert_eq!(pool.num_items(), 3);
+    assert!(!pool.is_valid_id(Id(1)));
+    assert_eq!(pool.resolve_saveload_ref(0), Ok(None));
+    assert_eq!(pool.resolve_saveload_ref(2), Err(1));
+    assert_eq!(pool.resolve_saveload_ref(3), Ok(Some((p2, r2))));
+    assert_eq!(pool.resolve_saveload_record(3), Ok(r2));
+    assert_eq!(pool.resolve_saveload_shell(3), Ok(p2));
+
+    let it = pool.iter();
+    assert!(!format!("{it:?}").is_empty());
+    assert_eq!(
+        it.collect::<Vec<_>>(),
+        vec![(0, p0, r0), (2, p2, r2), (3, p3, r3)]
+    );
+    assert_eq!(
+        pool.iter_from(2).collect::<Vec<_>>(),
+        vec![(2, p2, r2), (3, p3, r3)]
+    );
+
+    // `remove` clears a live slot while leaving `first_unused` unchanged and ignores holes/OOB.
+    pool.remove(2);
+    pool.remove(2);
+    pool.remove(9);
+    assert_eq!(pool.num_items(), 2);
+    assert_eq!(pool.pool_size(), 4);
+    // SAFETY: `pool` owns its descriptor exclusively for this read.
+    unsafe {
+        assert_eq!((*pool.descriptor()).first_free, 1);
+    }
+    assert!(!pool.is_valid_id(Id(2)));
+    assert!(pool.record(Id(2)).is_null());
+
+    pool.set_cleaning(true);
+    assert!(pool.cleaning());
+    // SAFETY: `pool` outlives this local `TypedPool` view.
+    unsafe {
+        assert!(pool.typed().cleaning());
+    }
+
+    pool.clear();
+    assert_eq!(pool.slots_len(), 0);
+    assert_eq!(pool.pool_size(), 0);
+    assert_eq!(pool.num_items(), 0);
+    assert!(pool.can_allocate(4));
+
+    let mut asserted = TestPool::<Id, usize, Shell>::with_assertions(2, true);
+    assert!(asserted.can_allocate(2));
+    // SAFETY: `asserted` owns its descriptor exclusively for this read.
+    unsafe {
+        assert_eq!((*asserted.descriptor()).checked, 2);
+    }
+    asserted.push(p0, r0);
+    assert!(!asserted.can_allocate(2));
+    // SAFETY: `asserted` owns its descriptor exclusively for this read and write.
+    unsafe {
+        assert_eq!((*asserted.descriptor_mut()).checked, 0);
+    }
+}
