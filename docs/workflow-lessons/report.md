@@ -6,6 +6,8 @@ It is the source for [the guide](guide.md), which holds only what is needed to s
 
 Agents working on OpenTTD-Rust itself follow [AGENTS.md](../../AGENTS.md); this report does not bind them.
 
+Historical snapshot from before the ADR consolidation: many older ADR numbers cited below were since consolidated or retired; live ADRs live in [docs/adr](../adr/README.md).
+
 ## How to read it
 
 - Each lesson has a **Rule**, a **Why**, a **Cost** and, where there was one, a **History**. A closing line gives its status (active, reversed or superseded), its scope (general, or specific to this project and why) and its sources.
@@ -48,7 +50,7 @@ The agents are Claude Code and Codex sessions under the T3 Code orchestration ho
 **Rule.** Agents choose work, write the process, review, merge and commit without stopping for routine approval. The owner decides only what sets the goal or scope, spends money, depends on the owner's machine, or is legal. When such a decision is needed, ask once with a recommendation and keep working on what is not blocked.
 **Why.** On day one an agent planned for the owner to drive development. The owner: "I told you this will run completely autonomously, but you're trying to get me to drive development" and "do not stop to ask for approvel nor permission to continue" (10-02); "decisions for me should be very rare" (10-26); "I'm here to help and guide because agents do dumbass shit all the time" (11-12). Offered a cadence anywhere from 2 to 50, the owner told the agent to pick one (ADR 0013).
 **Cost.** Reversing it would change every role and procedure.
-*Active · general · ADR 0031, ADR 0013, [docs/adr/README.md](../adr/README.md#how-the-user-sorts-ownership)*
+*Active · general · ADR 0031, ADR 0013, [docs/adr/README.md](../adr/README.md)*
 
 ### 1.2 Record costly decisions as ADRs that name who may change them
 **Rule.** Write an ADR only for a decision that is costly to reverse, that a later reader would question, and that came from a real trade-off. It states the situation with figures, the decision, who actually made it (quoting the owner where the owner did), the cost of reversing it, a History of earlier versions, and a `may change: user` or `may change: agents` line. An owner-owned ADR changes only after asking the owner. An agent-owned ADR changes through a replacement ADR with a measured reason; the old file stays, marked superseded. Working rules get no ADR and live in their rule doc, where agents may edit them.
@@ -663,7 +665,7 @@ The review loop that came out of these lessons: the implementer starts two revie
 **Rule.** Assume a job's end may not wake its agent and a child's last message may not reach its parent. At each independent wake the coordinator makes one listing call; a cheap agent resumes any child idle on a finished job for over 30 minutes. Shutdown reads state from GitHub, not from pending reports.
 **Why.** Four children ended turns on jobs that exited without resuming them: about 6 agent-hours, and a top-ranked PR held (a728d50781). A scan of 398 sessions found 479 completions left unread and 27 turns stranded (#710). On 11-24 a child's last report never reached root, root waited on it, and housekeeping, the plan commit and the final report never ran; 126 worktrees were left (808f67a6d7). A process-fix agent sat 171 minutes on a reviewer notice that arrived three hours late (#1091).
 **Cost.** The listing call was made at only 2 of 5 and 2 of 8 independent wakes, so the rule leans on habit; 0 lost wakes in 55 sessions at the latest reading.
-*Active · general (host-specific mechanisms) · #710, [team.md](../team.md#missed-resumes)*
+*Active · general (host-specific mechanisms) · #710, [team.md](../team.md)*
 
 ### 10.5 Messages between agents queue; they do not interrupt
 **Rule.** Send agent-to-agent messages in a mode that waits for the receiver's turn to end, unless the sender means to interrupt. An agent whose tool call is cancelled as a message arrives reads it, reruns the call and carries on unless told to stop.
@@ -735,7 +737,7 @@ The review loop that came out of these lessons: the implementer starts two revie
 **Rule.** State each rule as the behaviour wanted, in plain, complete words. Keep dates, incident histories and approval tags out of rule docs; reasons go in ADRs and commit messages. Define jargon or avoid it.
 **Why.** An audit found "canonical" used 307 times and "shell" 497 times undefined, and bullets up to 1,960 characters with incident statistics inside the rule text (#452). Dated "(user, date)" tags let agents cite rules by date and approver (1.3) and were stripped (4f8f4978ae).
 **Cost.** Rule docs lose their inline reasons, which is why this report exists.
-*Active · general · #452, [docs/adr/README.md](../adr/README.md#how-to-refer-to-one)*
+*Active · general · #452, [docs/adr/README.md](../adr/README.md)*
 
 ### 11.7 The plan doc is current state, updated in place
 **Rule.** The roadmap is forward-looking state, not a log. A finished item becomes one row with its issue, PR, commit and metrics; evidence stays in PRs. Each steering review replaces the "latest actions" section, first moving any action that still stands into its owning doc or an ADR. Do not keep a second list beside a tracker.

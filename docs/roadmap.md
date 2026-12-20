@@ -97,16 +97,16 @@ Queued behind in-flight PRs (plan when predecessor is in review):
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Tools batch:** next opens at merge-239 stocktake, seeded by **#1278** (also closes **#1077**).
+- **Tools batch:** next opens at merge-239 stocktake, seeded by **#1278** (also closes **#1077** and **#940**, and fixes the live `test-preflight.py` Quick-CI race).
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions
 
 Full Steering 44 audit findings and metrics live in [steering log](history/steering.md). Active actions for root on resume:
 
-1. Read **#1170** and **#1277** before first dispatch and apply any landed tool or rule fix (run bootstrap Full if either edits `.github/workflows/`).
+1. **#1279** (#1277) and **#1280** (#1170) are merged on `rust-migration` (neither touched `.github/workflows/`); monitor their metrics at Steering 45.
 2. Fill slots from the [ready queue](#ready-queue) under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md) (standing limit: two implementers).
-3. Fold **#1278** into the merge-239 stocktake's tools batch (closes **#1077**, fixes `#1271` sibling and `fiat-crypto-0.3.0` notice).
+3. Fold **#1278** into the merge-239 stocktake's tools batch (closes **#1077** and **#940**, fixes `#1271` sibling, `fiat-crypto-0.3.0` notice, and the live `test-preflight.py` Quick-CI race).
 4. Keep `sleep` polling out of root and child commands (#939), and avoid running an all-member deep check beside four implementers.
 
 Provisional for Steering 45 to judge:
@@ -120,7 +120,7 @@ Provisional for Steering 45 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-3 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #1077 (orphan free functions; closes with #1278), #940 (docs cleanup follow-ups), #860 (process record), #1058 (`CargoSpec::array`, queued with #638/#498).
+- **Process & maintenance:** #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #1077 (orphan free functions; closes with #1278), #940 (docs cleanup follow-ups; closes with #1278), #860 (process record), #1058 (`CargoSpec::array`, queued with #638/#498).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -135,9 +135,9 @@ Paused at the user's request. Merge queue is empty, zero PRs open, zero rollback
 | Open drafts | none | — |
 | Planned queue (5 items) | Plans on issues | Dispatch in queue order (phase 3 first), re-reading each plan at current base |
 | Ready to plan (4 entries) | Queued | One planner each in queue order |
-| Speed set & stocktake | Anchored at m235 (`674fbd1dbc`) | Next stocktake after merge 239 (seed tools batch with #1278) |
+| Speed set & stocktake | Anchored at m235 (`674fbd1dbc`) | Next stocktake after merge 239 (seed tools batch with #1278; closes #1077 and #940, fixes live `test-preflight.py` Quick-CI race) |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
-- Speed & stocktake: `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/worktrees/root-stocktake-227`, `.local/stocktake-227/`, `.local/worktrees/root-profile-merge191`, `.local/worktrees/root-profile-merge179`, `.local/worktrees/root-profile-merge145`, `.local/integration-records/`.
-- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/stocktake-191/`, `.local/stocktake-203/notes.md`, `.local/winddown-200/`, `.local/winddown-233/`, `.local/steering-44/`, `.local/steering-43/`, `.local/steering-42/`, `.local/steering-41/audits/`, `.local/steering-40/work/`, `.local/retained-network-693`.
-- Preserved worktrees/branches: `t3-f6bd08df`, `t3-f4cf7a0b`, `t3-20fec9ce`, `preserve/housekeeping-foundation-6ab9c20e5d`, `.local/worktrees/root-profile-125`, `.local/worktrees/root-profile-119`, `.local/worktrees/root-profile-113`, `t3-a490295e`, `t3-03c1e2da`, `t3-1ddaadfd`, `t3-5575ebe4`, `t3-83082b90`, `t3-c68d914a`, `t3-e0361d8c`, `t3-3b491ddb`, `t3-431c84b4`, `t3-d78d5f8b`, `t3-32cf4edc`, `t3-e130d5a3`, `.local/worktrees/root-docs-72`, `.local/worktrees/profile-after*`.
+- Speed & stocktake: `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/worktrees/root-stocktake-227`, `.local/stocktake-227/`, `.local/integration-records/`.
+- Phase & steering evidence: `.local/phase2-plan/`, `.local/phase3-plan/`, `.local/steering-44/`, `.local/retained-network-693`.
+- Preserved worktrees/branches: `t3-f6bd08df`, `t3-f4cf7a0b`, `t3-03c1e2da`, `t3-1ddaadfd`, `t3-5575ebe4`, `t3-83082b90`, `t3-c68d914a`, `t3-e0361d8c`, `t3-3b491ddb`, `t3-431c84b4`, `t3-d78d5f8b`, `t3-32cf4edc`, `t3-e130d5a3`.

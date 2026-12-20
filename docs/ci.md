@@ -44,7 +44,7 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 - `failures` — count failed runs since `--since DATE`.
 - `cadence` — summarize platform cadences and latest `rust-migration` Quick push.
 
-`ci.py` retries reads 3x on HTTP 502/503/504 or transient 401; writes never auto-retry. `request --profile full` is optional, but a failing one blocks `enqueue`.
+`ci.py` retries reads 3x on HTTP 502/503/504 or transient 401; writes never auto-retry. Routine PRs do not request `--profile full` (use `Full` only for workflow bootstrap or diagnosing a failed Full); if a `full` request exists and fails, it blocks `enqueue`.
 
 ## Merge queue
 
