@@ -1112,10 +1112,10 @@ mod tests {
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::DistributionType;
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
-    use crate::pool::{PoolDescriptor, PoolSlot};
     use crate::settings_type::LinkGraphSettings;
     use crate::station::BaseStation;
     use crate::station_base::GoodsEntry;
+    use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;
     use crate::window_func::testing::Effect;
     use crate::window_type::{WindowClass, WindowNumber};
@@ -1371,29 +1371,18 @@ mod tests {
     }
 
     /// A pool descriptor with 43 slots, holding `graph` at index 42.
-    fn graph_pool(graph: *mut LinkGraph) -> *mut PoolDescriptor {
-        let mut slots = vec![
-            PoolSlot {
-                shell: std::ptr::null_mut(),
-                record: std::ptr::null_mut(),
-            };
-            43
-        ];
-        slots[42].record = graph.cast();
-        Box::into_raw(Box::new(PoolDescriptor {
-            slots: crate::industrytype::NativeVec::from_vec(slots),
-            used_bitmap: crate::industrytype::NativeVec::new(),
-            first_free: 0,
-            first_unused: 43,
-            items: 0,
-            checked: 0,
-            cleaning: false,
-            alloc_cache: std::ptr::null_mut(),
-        }))
+    fn graph_pool(graph: *mut LinkGraph) -> TestPool<LinkGraphID, LinkGraph, std::ffi::c_void> {
+        let mut pool = TestPool::new(43);
+        if !graph.is_null() {
+            pool.insert(42, std::ptr::null_mut(), graph);
+        }
+        pool
     }
-    fn graph_services(pool: *mut PoolDescriptor) -> &'static live::Services {
+    fn graph_services(
+        pool: &TestPool<LinkGraphID, LinkGraph, std::ffi::c_void>,
+    ) -> &'static live::Services {
         Box::leak(Box::new(live::Services {
-            pool: Box::leak(Box::new(pool.cast_const())),
+            pool: pool.descriptor_slot(),
             graph_id,
             node: node_id,
             ..crate::test_tables::LINK_GRAPHS
@@ -1542,7 +1531,7 @@ mod tests {
                 FlowStatMap::default(),
             ]);
             let pool = graph_pool(graph);
-            let graphs = graph_services(pool);
+            let graphs = graph_services(&pool);
             let stations = crate::station_service::World {
                 graphs,
                 get: station_get,
@@ -1599,9 +1588,9 @@ mod tests {
             EVENTS.with(|events| assert_eq!(*events.borrow(), expected_events(manual)));
 
             unsafe {
+                drop(pool);
                 drop(Box::from_raw(job));
                 drop(Box::from_raw(graph));
-                drop(Box::from_raw(pool));
                 crate::cargo_storage::tests::clean(list);
                 crate::station_service::destroy(OWNER.get());
                 for map in LIVE.get() {
@@ -1634,7 +1623,7 @@ mod tests {
         ]);
         // The pool holds no graph at the job's index: it was merged into another one.
         let pool = graph_pool(std::ptr::null_mut());
-        let graphs = graph_services(pool);
+        let graphs = graph_services(&pool);
         let stations = crate::station_service::World {
             graphs,
             ..crate::test_tables::STATION_WORLD
@@ -1659,9 +1648,9 @@ mod tests {
                     .find(StationID::from_base(1))
                     .is_some()
             );
+            drop(pool);
             drop(Box::from_raw(job));
             drop(Box::from_raw(graph));
-            drop(Box::from_raw(pool));
         }
     }
 }

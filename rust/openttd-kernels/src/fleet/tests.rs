@@ -43,6 +43,20 @@ thread_local! {
     pub(super) static RENEWALS: Cell<*mut ()> = const { Cell::new(ptr::null_mut()) };
     /// The vehicle pool's descriptor, which the scheduler table names.
     static VEHICLE_POOL: Cell<*mut crate::pool::PoolDescriptor> = const { Cell::new(ptr::null_mut()) };
+    /// Read-only view of the live vehicle pool descriptor.
+    static VEHICLE_POOL_VIEW: Cell<*const crate::pool::PoolDescriptor> = const { Cell::new(ptr::null()) };
+    /// The live `orders` table whose `scheduler.pool` points at the current `World`'s pool.
+    static ORDERS_TABLE: Cell<*const crate::orders::Leaves> = const { Cell::new(ptr::null()) };
+    /// Owned vehicle pool fixture for the current `World`.
+    static VEHICLE_TEST_POOL: RefCell<
+        Option<
+            crate::test_kit::TestPool<
+                crate::vehicle_type::VehicleID,
+                crate::vehicle_base::VehicleRecord,
+                std::ffi::c_void,
+            >,
+        >,
+    > = const { RefCell::new(None) };
     /// The group the last guard row's `CmdAddVehicleGroup` returned.
     static ADDED: Cell<GroupID> = const { Cell::new(GroupID::Invalid) };
     /// The company's liveries.
@@ -277,36 +291,11 @@ extern "C" fn no_backup(_: *mut u32) -> *mut crate::orders::NativeOrderBackup {
 fn vehicles() -> &'static VehicleServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static TABLE: &'static VehicleServices = {
-            let pool: *mut crate::pool::PoolDescriptor = Box::leak(Box::new(
-                crate::pool::PoolDescriptor {
-                    slots: crate::industrytype::NativeVec::new(),
-                    used_bitmap: crate::industrytype::NativeVec::new(),
-                    first_free: 0,
-                    first_unused: 0,
-                    items: 0,
-                    checked: 0,
-                    cleaning: false,
-                    alloc_cache: ptr::null_mut(),
-                },
-            ));
-            VEHICLE_POOL.set(pool);
-            let orders: &'static crate::orders::Leaves = Box::leak(Box::new(crate::orders::Leaves {
-                next_backup: no_backup,
-                scheduler: Box::leak(Box::new(crate::vehicle::scheduler::SchedulerServices {
-                    pool: Box::leak(Box::new(pool.cast_const())),
-                    ..SCHEDULER
-                })),
-                ..ORDERS
-            }));
-            ORDERS_TABLE.set(orders);
-            Box::leak(Box::new(VehicleServices {
-                newgrf,
-                orders: orders_table,
-                ..VEHICLE
-            }))
-        };
-        static ORDERS_TABLE: Cell<*const crate::orders::Leaves> = const { Cell::new(ptr::null()) };
+        static TABLE: &'static VehicleServices = Box::leak(Box::new(VehicleServices {
+            newgrf,
+            orders: orders_table,
+            ..VEHICLE
+        }));
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
@@ -341,27 +330,17 @@ fn add_vehicle(index: usize, kind: VehicleType, owner: CompanyID, primary: bool)
         0
     };
     let record = vehicle(kind, subtype).0.as_ptr();
-    vehicles();
-    let pool = VEHICLE_POOL.get();
-    // SAFETY: The fresh record and the thread's live pool descriptor, with no access to either
-    // in progress.
+    // SAFETY: The fresh record has no other access in progress.
     unsafe {
         (*record).owner = owner;
-        let mut slots = std::mem::take(&mut (*pool).slots).into_vec();
-        slots.resize(
-            slots.len().max(index + 1),
-            crate::pool::PoolSlot {
-                shell: ptr::null_mut(),
-                record: ptr::null_mut(),
-            },
-        );
-        slots[index] = crate::pool::PoolSlot {
-            shell: ptr::without_provenance_mut(index + 1),
-            record: record.cast(),
-        };
-        (*pool).first_unused = slots.len();
-        (*pool).slots = crate::industrytype::NativeVec::from_vec(slots);
     }
+    VEHICLE_TEST_POOL.with_borrow_mut(|pool| {
+        pool.as_mut().expect("fixture vehicle pool").insert(
+            index,
+            ptr::without_provenance_mut(index + 1),
+            record,
+        );
+    });
 }
 
 /// The group table over the fixture pool.
@@ -409,24 +388,57 @@ fn add_group(owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
     index
 }
 
+struct ClearVehiclePool;
+impl Drop for ClearVehiclePool {
+    fn drop(&mut self) {
+        VEHICLE_TEST_POOL.with_borrow_mut(Option::take);
+    }
+}
+
+/// Capacity for the fixture's vehicle pool.
+const VEHICLE_POOL_MAX: usize = 16;
+
 /// The fixture world: a fresh pool with, for company 0, the road group 0 and its child 1;
 /// the road group 2 of company 1; and the train group 3 of company 0.
-pub(super) struct World;
+pub(super) struct World {
+    // Declared before `_orders_owner`, `_scheduler_owner`, and `_pool` so every TLS cell
+    // clears before the tables or `TestPool` drop.
+    _orders: crate::test_kit::ScopedTls<*const crate::orders::Leaves>,
+    _vehicle_pool_view: crate::test_kit::ScopedTls<*const crate::pool::PoolDescriptor>,
+    _vehicle_pool: crate::test_kit::ScopedTls<*mut crate::pool::PoolDescriptor>,
+    _orders_owner: Box<crate::orders::Leaves>,
+    _scheduler_owner: Box<crate::vehicle::scheduler::SchedulerServices>,
+    _pool: ClearVehiclePool,
+}
 impl World {
-    #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
     pub(super) fn new() -> Self {
         POOL.with_borrow_mut(Vec::clear);
         COMPANY_STATS.set((0..10).map(|_| openttd_rust_fleet_stats_create()).collect());
         CAN_ALLOCATE.set(true);
         CURRENT.set(0);
         RENEWALS.set(ptr::null_mut());
-        vehicles();
-        // SAFETY: The thread's live pool descriptor, with no access in progress.
-        unsafe {
-            let pool = VEHICLE_POOL.get();
-            (*pool).slots = crate::industrytype::NativeVec::new();
-            (*pool).first_unused = 0;
-        }
+        let pool = crate::test_kit::TestPool::<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            std::ffi::c_void,
+        >::new(VEHICLE_POOL_MAX);
+        let pool_mut = pool.descriptor_mut();
+        let pool_view = pool.descriptor();
+        let pool_slot = pool.descriptor_slot();
+        VEHICLE_TEST_POOL.with_borrow_mut(|slot| *slot = Some(pool));
+        let _pool = ClearVehiclePool;
+        let _vehicle_pool = crate::test_kit::ScopedTls::set(&VEHICLE_POOL, pool_mut);
+        let _vehicle_pool_view = crate::test_kit::ScopedTls::set(&VEHICLE_POOL_VIEW, pool_view);
+        let scheduler_owner = Box::new(crate::vehicle::scheduler::SchedulerServices {
+            pool: pool_slot,
+            ..SCHEDULER
+        });
+        let orders_owner = Box::new(crate::orders::Leaves {
+            next_backup: no_backup,
+            scheduler: &raw const *scheduler_owner,
+            ..ORDERS
+        });
+        let _orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, &raw const *orders_owner);
         add_group(
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,
@@ -449,7 +461,14 @@ impl World {
         );
         take();
         calls();
-        World
+        World {
+            _orders,
+            _vehicle_pool_view,
+            _vehicle_pool,
+            _orders_owner: orders_owner,
+            _scheduler_owner: scheduler_owner,
+            _pool,
+        }
     }
 }
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]

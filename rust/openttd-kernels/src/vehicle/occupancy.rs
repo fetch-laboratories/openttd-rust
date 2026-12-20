@@ -715,26 +715,15 @@ mod index_tests {
         // Reset clears current positions only, keeping stale links. Each slot holds a shell
         // identity and its record, as a pooled vehicle's does.
         let shells = [0_u8; 2];
-        let slot = |shell: &u8, v: VehicleRef| crate::pool::PoolSlot {
-            shell: (&raw const *shell).cast_mut().cast(),
-            record: v.0.as_ptr().cast(),
-        };
-        let descriptor = crate::pool::PoolDescriptor {
-            slots: crate::industrytype::NativeVec::from_vec(vec![
-                slot(&shells[0], a),
-                slot(&shells[1], b),
-            ]),
-            used_bitmap: crate::industrytype::NativeVec::new(),
-            first_free: 2,
-            first_unused: 2,
-            items: 2,
-            checked: 0,
-            cleaning: false,
-            alloc_cache: ptr::null_mut(),
-        };
-        let descriptor_address = &raw const descriptor;
+        let mut pool = crate::test_kit::TestPool::<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            u8,
+        >::new(2);
+        pool.push((&raw const shells[0]).cast_mut(), a.0.as_ptr());
+        pool.push((&raw const shells[1]).cast_mut(), b.0.as_ptr());
         let mut scheduler = crate::test_tables::SCHEDULER;
-        scheduler.pool = &raw const descriptor_address;
+        scheduler.pool = pool.descriptor_slot();
         // SAFETY: The test's live descriptor, read through the scheduler table.
         unsafe { openttd_rust_occupancy_reset(&scheduler) };
         assert!(a.hash_tile_current().is_null());

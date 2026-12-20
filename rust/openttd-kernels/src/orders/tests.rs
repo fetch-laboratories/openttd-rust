@@ -17,7 +17,6 @@ use super::{
 use crate::cargo_type::CargoType;
 use crate::command_type::DoCommandFlags;
 use crate::company_type::CompanyID;
-use crate::industrytype::NativeVec;
 use crate::order_type::{
     DestinationID, ModifyTimetableFlags, OrderConditionComparator, OrderConditionVariable,
     OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlags, OrderLoadType,
@@ -33,6 +32,7 @@ use crate::table::strings::{
     STR_NEWS_VEHICLE_HAS_DUPLICATE_ENTRY, STR_NEWS_VEHICLE_HAS_TOO_FEW_ORDERS,
     STR_NEWS_VEHICLE_HAS_VOID_ORDER,
 };
+use crate::test_kit::{ScopedTls, TestPool};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::GroundVehicleSubtypeFlags;
 use crate::vehicle_base::VehicleRecord;
@@ -51,6 +51,8 @@ const SLOTS: usize = 8;
 thread_local! {
     static POOL: Cell<*mut PoolDescriptor> = const { Cell::new(null_mut()) };
     static POOL_VIEW: Cell<*const PoolDescriptor> = const { Cell::new(ptr::null()) };
+    static POOL_OWNER: RefCell<Option<TestPool<VehicleID, VehicleRecord, c_void>>> =
+        const { RefCell::new(None) };
     static LIST: Cell<*mut List> = const { Cell::new(null_mut()) };
     static VECTOR: Cell<*mut Vector> = const { Cell::new(null_mut()) };
     static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
@@ -60,8 +62,7 @@ thread_local! {
 /// The fixture pool's slot `index`.
 fn slot(index: usize) -> PoolSlot {
     assert!(index < SLOTS);
-    // SAFETY: The thread's live fixture pool; one slot copied out.
-    unsafe { *(*POOL.get()).slots.as_mut_ptr().add(index) }
+    POOL_OWNER.with_borrow(|pool| pool.as_ref().expect("fixture pool").slot(index))
 }
 extern "C" fn record_from_shell(
     shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
@@ -111,27 +112,44 @@ fn leak<T>(value: T) -> &'static T {
 /// `OrderReviewSystem` 2: check every vehicle's orders.
 static ORDER_REVIEW_SYSTEM: u8 = 2;
 
+/// Restores the previous `POOL_OWNER` entry on drop, dropping the current `TestPool`.
+struct ScopedPool(Option<TestPool<VehicleID, VehicleRecord, c_void>>);
+
+impl ScopedPool {
+    fn install(pool: TestPool<VehicleID, VehicleRecord, c_void>) -> Self {
+        Self(POOL_OWNER.with_borrow_mut(|slot| slot.replace(pool)))
+    }
+}
+
+impl Drop for ScopedPool {
+    fn drop(&mut self) {
+        let restored = self.0.take();
+        let _dropped = POOL_OWNER.with_borrow_mut(|slot| std::mem::replace(slot, restored));
+    }
+}
+
+/// Active orders fixture; keeps `POOL` and `POOL_VIEW` cleared before `TestPool` drops.
+#[must_use]
+struct Fixture {
+    leaves: &'static Leaves,
+    // Declared before `_pool_owner` so TLS pointers restore before `TestPool` drops.
+    _pool_view: ScopedTls<*const PoolDescriptor>,
+    _pool: ScopedTls<*mut PoolDescriptor>,
+    _pool_owner: ScopedPool,
+}
+
 /// The thread's fixture: an empty pool of `SLOTS` slots, a fresh list and vector, and the
-/// orders table over them. The fixture's owners are leaked.
-fn leaves() -> &'static Leaves {
-    let empty = PoolSlot {
-        shell: null_mut(),
-        record: null_mut(),
-    };
-    let pool = Box::into_raw(Box::new(PoolDescriptor {
-        slots: NativeVec::from_vec(vec![empty; SLOTS]),
-        used_bitmap: NativeVec::new(),
-        first_free: 0,
-        first_unused: SLOTS,
-        items: 0,
-        checked: 0,
-        cleaning: false,
-        alloc_cache: null_mut(),
-    }));
-    POOL.set(pool);
-    POOL_VIEW.set(pool);
+/// orders table over them. The pool is owned by the returned [`Fixture`]; table owners are leaked.
+fn leaves() -> Fixture {
+    let pool = TestPool::<VehicleID, VehicleRecord, c_void>::new(SLOTS);
+    let pool_mut = pool.descriptor_mut();
+    let pool_view = pool.descriptor();
+    let pool_slot = pool.descriptor_slot();
+    let _pool_owner = ScopedPool::install(pool);
+    let _pool = ScopedTls::set(&POOL, pool_mut);
+    let _pool_view = ScopedTls::set(&POOL_VIEW, pool_view);
     let scheduler = leak(crate::vehicle::scheduler::SchedulerServices {
-        pool: POOL_VIEW.with(|view| leak(view.get())),
+        pool: pool_slot,
         ..crate::test_tables::SCHEDULER
     });
     LIST.set(openttd_rust_orderlist_new());
@@ -156,7 +174,7 @@ fn leaves() -> &'static Leaves {
         record_from_shell,
         ..crate::test_tables::VEHICLE
     });
-    leak(Leaves {
+    let leaves = leak(Leaves {
         list,
         vector,
         debug_check_sanity,
@@ -164,23 +182,32 @@ fn leaves() -> &'static Leaves {
         base,
         scheduler,
         ..crate::test_tables::ORDERS
-    })
+    });
+    Fixture {
+        leaves,
+        _pool_view,
+        _pool,
+        _pool_owner,
+    }
 }
 
 /// `new (VehicleID(index)) Vehicle(kind)` in the fixture pool, a front engine of company 0
 /// with its consist and order owners.
 fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
     let record = VehicleRecord::new(ptr::without_provenance_mut(index + 1), kind);
-    // SAFETY: The fresh record and the thread's live fixture pool.
+    // SAFETY: The fresh record has no other access in progress.
     unsafe {
         (*record).consist = openttd_rust_consist_new();
         (*record).orders = openttd_rust_vehicle_orders_new();
         (*record).first = record;
-        *(*POOL.get()).slots.as_mut_ptr().add(index) = PoolSlot {
-            shell: ptr::without_provenance_mut(index + 1),
-            record: record.cast(),
-        };
     }
+    POOL_OWNER.with_borrow_mut(|pool| {
+        pool.as_mut().expect("fixture pool").insert(
+            index,
+            ptr::without_provenance_mut(index + 1),
+            record,
+        );
+    });
     let v = VehicleRef::of(record.cast());
     v.set_subtype(1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying());
     v.set_owner(CompanyID::from_base(0));
@@ -277,7 +304,8 @@ fn ends_unreachable(name: &str, body: impl FnOnce()) {
 /// departure is still ahead, and does not wait once that tick comes or without a shared list.
 #[test]
 fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
-    let s = leaves();
+    let fixture = leaves();
+    let s = fixture.leaves;
     let v = vehicle(0, VehicleType::VEH_ROAD);
     let other = vehicle(1, VehicleType::VEH_ROAD);
     share(&[v, other]);
@@ -349,7 +377,8 @@ fn assign_order_copies_every_member() {
 /// pair or an index at or past the order count.
 #[test]
 fn move_order_rotates_the_order_into_place_both_ways() {
-    let s = leaves();
+    let fixture = leaves();
+    let s = fixture.leaves;
     for i in 0..6 {
         push(order_with(|o| {
             o.make_go_to_station(StationID::from_base(i));
@@ -481,7 +510,7 @@ fn free_and_make_dummy_write_only_the_original_fields() {
             o.max_speed.into(),
         ]
     }
-    leaves();
+    let _fixture = leaves();
     let v = vehicle(0, VehicleType::VEH_TRAIN);
     let full = Order {
         r#type: 0x12,
@@ -642,7 +671,8 @@ extern "C" fn no_facilities(_: *mut crate::station::BaseStation) -> u8 {
 /// original's positions.
 #[test]
 fn order_errors_construct_the_original_command_costs() {
-    let base = leaves();
+    let fixture = leaves();
+    let base = fixture.leaves;
     let station_commands = leak(crate::station_cmd::CommandServicesTable {
         cost: &raw const COSTS,
         command: leak(crate::services::CommandServices {
@@ -766,7 +796,8 @@ fn conditional(variable: OrderConditionVariable, skip_to: u8) -> Order {
 /// whose record here holds no consist or order owners.
 #[test]
 fn process_conditional_order_returns_the_skip_to_order_or_none() {
-    let s = leaves();
+    let fixture = leaves();
+    let s = fixture.leaves;
     let record = VehicleRecord::new(ptr::without_provenance_mut(1), VehicleType::VEH_TRAIN);
     let v = VehicleRef::of(record.cast());
     let unconditional = conditional(OrderConditionVariable::Unconditionally, 3);
@@ -792,7 +823,8 @@ fn process_conditional_order_past_the_last_variable_is_not_reached() {
     ends_unreachable(
         "orders::tests::process_conditional_order_past_the_last_variable_is_not_reached",
         || {
-            let s = leaves();
+            let fixture = leaves();
+            let s = fixture.leaves;
             let v = vehicle(0, VehicleType::VEH_TRAIN);
             let order = conditional(OrderConditionVariable::End, 1);
             process_conditional_order(view(&order), v, s);
@@ -805,7 +837,8 @@ fn process_conditional_order_past_the_last_variable_is_not_reached() {
 /// order and `current_order` equals it, and dirties each vehicle's timetable window.
 #[test]
 fn change_timetable_updates_only_matching_current_orders() {
-    let s = leaves();
+    let fixture = leaves();
+    let s = fixture.leaves;
     let matching = vehicle(0, VehicleType::VEH_TRAIN);
     let other_order = vehicle(1, VehicleType::VEH_TRAIN);
     let other_index = vehicle(2, VehicleType::VEH_TRAIN);
@@ -875,7 +908,8 @@ fn change_timetable_past_the_last_flag_is_not_reached() {
     ends_unreachable(
         "orders::tests::change_timetable_past_the_last_flag_is_not_reached",
         || {
-            let s = leaves();
+            let fixture = leaves();
+            let s = fixture.leaves;
             let v = vehicle(0, VehicleType::VEH_TRAIN);
             share(&[v]);
             push(order_with(|o| {
@@ -912,7 +946,8 @@ fn shared_window(first: u32) -> WindowNumber {
 #[allow(clippy::cast_possible_wrap, reason = "the original's `int` data")]
 fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     use crate::window_func::testing::{Effect, take};
-    let s = leaves();
+    let fixture = leaves();
+    let s = fixture.leaves;
     let first = vehicle(0, VehicleType::VEH_TRAIN);
     let second = vehicle(1, VehicleType::VEH_TRAIN);
     share(&[first, second]);
@@ -942,7 +977,9 @@ fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
         assert_eq!((*LIST.get()).num_vehicles, 1);
     }
 
-    let s = leaves();
+    drop(fixture);
+    let fixture = leaves();
+    let s = fixture.leaves;
     let first = vehicle(2, VehicleType::VEH_TRAIN);
     let second = vehicle(3, VehicleType::VEH_TRAIN);
     let third = vehicle(4, VehicleType::VEH_TRAIN);
@@ -1071,7 +1108,8 @@ fn check_orders_posts_the_original_advice() {
         ),
         (2, vec![waypoint(1)], STR_NEWS_VEHICLE_HAS_TOO_FEW_ORDERS),
     ] {
-        let s = leaves();
+        let fixture = leaves();
+        let s = fixture.leaves;
         let first = vehicle(index, VehicleType::VEH_TRAIN);
         let second = vehicle(index + 1, VehicleType::VEH_TRAIN);
         share(&[first, second]);
