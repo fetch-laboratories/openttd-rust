@@ -6,7 +6,7 @@ You review a PR or a plan. The message that started you names your review: a beh
 
 1. Read [porting](porting.md), which holds the standards you enforce, and [review](workflow.md#review). Read them and this brief as `origin/rust-migration` has them (`git show origin/rust-migration:docs/review-brief.md`): a PR head that predates a rule change still carries the old rule.
 2. Read the stream issue body's `## Rules` section and the issue comments the PR body links, the implementation plan in the body of the issue the PR closes, the PR body with its flagged points, its branch's cleanup records file and its earlier review reports.
-3. Check out the reviewed head. The original is `.local/reference/openttd` in the main checkout. From any worktree, read it with `python3 tools/migration.py original show FILE[:A-B]` and search it with `python3 tools/migration.py original grep PATTERN [PATH ...]`, which run `git show <baseline commit>:src/FILE` and `git grep PATTERN <baseline commit> -- src/`.
+3. Check out the reviewed head and read the pinned original through `python3 tools/migration.py original show|grep` ([reading the original](rust-migration.md#repository-and-reference)).
 
 ## Report only
 
@@ -41,7 +41,7 @@ You check that each changed body reaches what it uses the way [porting](porting.
 A re-check reads the fixing commits, not the PR again, against the findings of the reports your message names: the first-stage reports, or for a closure check the re-check's ([review](workflow.md#review)). A closure check, or a re-check you accept, is the PR's last review: no reviewer reads what the implementer changes after it (except pending cleanup records or `unsafe_code` items changed later, which get a [records review](#a-records-review)).
 
 - Say for each earlier finding whether its fixing commit resolves it, or whether what the implementer's answer names allows it.
-- Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` at the reviewed head (if the checked-out branch predates `acceptances`, run that script from an up-to-date `rust-migration` checkout while keeping the PR head checked out). Judge every pending cleanup record and unaccepted `unsafe_code` item it lists as [a records review](#a-records-review) judges one, and add the fenced `cleanup-acceptance` block (with the full 40-digit reviewed head SHA) for every one that holds.
+- Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` at the reviewed head. Judge every pending cleanup record and unaccepted `unsafe_code` item it lists as [a records review](#a-records-review) judges one, and add the fenced `cleanup-acceptance` block (with the full 40-digit reviewed head SHA) for every one that holds.
 - Raise a new finding only in a line a fixing commit changed, in a pending cleanup record or `unsafe_code` item you judge (including each obligation Rust adds beyond the original), or for a behaviour difference on input the game can produce, wherever you see one.
 - Anything else you notice is one line under the disposition and does not change it or withhold an acceptance. The implementer fixes it without a further review where the operations stay unchanged, or records it as residue in the PR body.
 
@@ -49,7 +49,7 @@ A re-check reads the fixing commits, not the PR again, against the findings of t
 
 A records review gives back the acceptance that a fix took from a cleanup record or an `unsafe_code` item ([review](workflow.md#review)). It is not a further review of the fixes: no reviewer reads them after the PR's last review.
 
-- Review at the PR's current head, never a superseded commit. Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>` (if the checked-out branch predates `acceptances`, run that script from an up-to-date `rust-migration` checkout while keeping the PR head checked out), and judge each record and `unsafe_code` item the named commits change **and** any other pending cleanup record or unaccepted `unsafe_code` item it lists, as a porting review judges [cleanup records](#a-porting-review) and [where `unsafe` sits](porting.md#where-unsafe-sits) reviews an item: whether the item needs the allow and the allow covers only items that need it, and each obligation Rust adds beyond the original. These are your findings; accept each record that holds.
+- Review at the PR's current head, never a superseded commit. Run `python3 tools/ci.py acceptances <PR> --head <reviewed SHA>`, and judge each record and `unsafe_code` item the named commits change **and** any other pending cleanup record or unaccepted `unsafe_code` item it lists, as a porting review judges [cleanup records](#a-porting-review) and [where `unsafe` sits](porting.md#where-unsafe-sits) reviews an item: whether the item needs the allow and the allow covers only items that need it, and each obligation Rust adds beyond the original. These are your findings; accept each record that holds.
 - Raise a finding about other lines only for a behaviour difference on input the game can produce.
 - Anything else you notice is one line under the disposition, as in a re-check. It does not change the disposition or withhold an acceptance.
 - Report as a porting review does, with its acceptance block. Your line of bodies compared names the items you judged.
@@ -84,12 +84,12 @@ Rule on a policy question yourself, from the decisions recorded on the stream is
 
 To confirm a suspected difference, run the narrowest check: a focused test through `python3 tools/migration.py exec -- cargo test ...`, `python3 tools/migration.py rust-checks`, or the affected scenarios by name.
 
-- Run long jobs in the background as `exec python3 tools/signal-witness.py -- <command>`.
+- Run long jobs in the background under [background jobs](team.md#background-jobs).
 - Keep `TMPDIR` and build output under your worktree's `.local`. You may borrow another worktree's build read-only if its stamp matches; name the build's commit in the report.
 
 ## Report
 
-Post one report on the PR as a separate comment, with the PR template's review skeleton, starting `Reviewed commit: <sha>` and attributed exactly as `Agent: <your name> | Model: <model> | Reasoning effort: <effort>`. The lint gates parse this exact form. Write it to a file under your worktree's `.local` and post or correct it with `python3 tools/ci.py report <PR> --agent <your name> --body-file FILE`, which refuses a body the gates cannot read; run no hand-written `gh api` for it.
+Post one report on the PR as a separate comment, with the PR template's review skeleton, starting `Reviewed commit: <sha>` and attributed per [AGENTS.md](../AGENTS.md#every-agent) (the lint gates parse this exact form). Write it to a file under your worktree's `.local` and post or correct it with `python3 tools/ci.py report <PR> --agent <your name> --body-file FILE`, which refuses a body the gates cannot read; run no hand-written `gh api` for it.
 
 - Write only findings; every later reviewer and the implementer reads each report in full. Leave out what you compared, what you found unchanged and the checks that passed.
 - A point about text alone (the PR body, a record's wording, a status comment) is not a finding and does not change the disposition: give it one line under the disposition.

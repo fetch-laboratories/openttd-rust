@@ -10,16 +10,15 @@ Judge the whole course against this fixed destination, which stays as written:
 
 OpenTTD as a Rust program: every original C++ line retired, the game behaving as the original does, and root's agents getting there on their own.
 
-Everything else, including AGENTS.md's goal, is subject to review. Work at the scale of areas, phases, thousands of lines and rates over weeks; leave transcripts, PRs, CI and individual ports to `/steer`. Judge the whole picture yourself; a subagent may count lines. Correct without waiting for the user, except an ADR marked `may change: user` ([ADRs](../../adr/README.md#who-may-change-one)).
+Everything else, including AGENTS.md's goal, is subject to review. Work at the scale of areas, phases, thousands of lines and rates over weeks; leave transcripts, PRs, CI and individual ports to `/steer`. Judge the whole picture yourself; a subagent may count lines. Correct without waiting for the user, except an ADR marked `may change: user` ([ADRs](../../adr/README.md#changing-a-decision)).
 
-Attribution on every issue, comment and commit body you write:
-`Agent: /root/navigation | Model: <your exact model ID> | Reasoning effort: <as the host reports it, else not-reported-by-host> | Host: <host>`. The path, model and effort are one word each, because the tools read each up to its first space: `ci.py ready` and the merge group's growth gate refuse a PR whose path is more, and `ci.py comment` refuses an `--effort` that is more.
+Attribution on every issue, comment and commit body you write: `Agent: /root/navigation` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
 ## 1. Fix the position
 
 - Count original C++ code lines retired and still compiled, excluding comments, blank and preprocessor lines, for the whole fork and each area: simulation logic, simulation storage (object classes, pools, map accessors), save/load, script API, network, NewGRF, support, GUI and drawing, platform and vendored. Use `python3 tools/port-metrics.py --whole-fork` where it reports these; count the rest.
 - State the metric's source and build-target scope. Count candidate tooling and generated C++ it omits, keeping reference-only oracle support separate. Recount past endpoints with the same metric version (`--head`) and report inventory corrections apart from retirement.
-- Measure retired lines per running hour ([who decides](../../../AGENTS.md#who-decides)) across the fork's history and each of the last several steering periods (`git log --format='%h %ad %s' | grep -i 'Doc: .*Steer'`). The host got faster [hardware](../../rust-migration.md#hardware) on 2026-11-23; say so when a compared period spans that date.
+- Measure retired lines per running hour ([cadences](../../root-workflow.md#cadences)) across the fork's history and each of the last several steering periods (`git log --format='%h %ad %s' | grep -i 'Doc: .*Steer'`). The host got faster [hardware](../../rust-migration.md#hardware) on 2026-11-23; say so when a compared period spans that date.
 - The last navigation is `git log --format='%h %ad %s' | grep 'Doc: Navigate'`; its figures are in that commit's roadmap "Phases".
 
 Done when one table holds done and remaining lines by area and the rate, each with its change since the last navigation.

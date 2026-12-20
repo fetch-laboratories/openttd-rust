@@ -36,6 +36,8 @@ When the user lifts that limit for a session, this 8-core host carries five agen
 
 ## Background jobs
 
+- Run short commands, such as linters, gates and unit tests, in the foreground and wait for them to exit, even when the call returns a session ID.
+- End a turn on a background job only after its start call has returned a session or task ID and the job is held as your host's mechanics say below, and name that ID in your final message. A turn ending only to wait on a job ends with one line (`PR <url>, head <SHA>, checks and reviews <state>`, plus the job ID); state belongs in the PR's status comment.
 - Claude Code: start the job with Bash `run_in_background`; a T3 child also passes its ID to `t3_background_wait` as `{taskIds: ["<id>"]}`. Load that tool with ToolSearch `select:mcp__t3-code__t3_background_wait` before your first job: T3 Code stops an unheld job within a minute of the turn end and nothing wakes the agent, so the project's `Stop` hook (`tools/background-wait-guard.py`) refuses, once, a T3 turn end that leaves a job running unheld. A background job is stopped after 30 minutes unless the call sets `timeout`: give a build, profile, verify or CI wait `timeout: 7200000`, the two-hour maximum.
 - Stop only your own job, by the task ID its start returned or the process ID you started. Never stop one by a name pattern (`pgrep -f`, `pkill`, `killall`): several agents run the same tools on this host, and a pattern stops theirs too. In Claude Code the `PreToolUse` hook `tools/job-stop-guard.py` refuses such a Bash call.
 - Codex, root or child: start the job with `exec_command` and check it once, as your last action before the final message; if it has already exited, read its output now.

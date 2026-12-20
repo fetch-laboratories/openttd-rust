@@ -35,7 +35,7 @@ Implementers queue nothing until root lifts the stop. A confirmed regression als
 | --- | --- | --- |
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
 | After every fifth merge | Routine agent runs and reports; root decides | Platform cadence: first report `python3 tools/ci.py cadence`, which reads each cadence back to the newest that passed at its latest attempt, then `gh workflow run ci-build.yml --ref rust-migration`; a `red` result [stops merges](#merge-stops) until fixed. Its last line names a failed push `Quick validation` on `rust-migration`, a red result for root to judge likewise. Housekeeping runs with it. |
-| After every twelfth merge | Root | Stocktake under [`/start-development` step 4](skills/start-development/SKILL.md), with `python3 tools/retrospective.py stocktake START END`, and count the interval's post-review fixes with `python3 tools/retrospective.py found-by PR...` over its merged PRs. Profile the merged tip in the background ([speed](speed.md#instruction-projections)). Check issue placement and record `issues.py`'s last line verbatim; state that exclusion conditions were re-checked only when each excluded issue was read. Report `python3 tools/code-standards-inventory.py` totals so drift in new ports stays visible. Pick the next interval's [tools batch](planning.md#selection) after checking #939's latest counts. |
+| After every twelfth merge | Root | Stocktake under [`/start-development` step 4](skills/start-development/SKILL.md), with `python3 tools/retrospective.py stocktake START END`, and count the interval's post-review fixes with `python3 tools/retrospective.py found-by PR...` over its merged PRs. Measure pace per running hour (an hour in which any branch received a commit, counted from `git log --all --format=%at`). Profile the merged tip in the background ([speed](speed.md#instruction-projections)). Check issue placement and record `python3 docs/skills/steer/issues.py`'s last line verbatim; state that exclusion conditions were re-checked only when each excluded issue was read. Report `python3 tools/code-standards-inventory.py` totals so drift in new ports stays visible. Pick the next interval's [tools batch](planning.md#selection) after checking #939's latest counts. |
 | Phase-3 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
 
 ## CI administration
@@ -47,7 +47,7 @@ Implementers queue nothing until root lifts the stop. A confirmed regression als
   4. dispatches the status for each PR pushed inside that window: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 
   Record both variable changes in the PR. Root decides whether the result lets the PR queue. The implementer queues it when the run passes and pushes nothing in between.
-- macOS CI jobs are retired while macOS is deferred until after the rewrite ([ADR 0044](adr/0044-supported-targets-no-releases.md)), and no macOS job runs on a paid runner ([ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)).
+- Paid-runner policy and macOS deferral are in [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md) and [ADR 0044](adr/0044-supported-targets-no-releases.md) ([jobs and profiles](ci.md#jobs-and-profiles)).
 
 ## Cleanup
 

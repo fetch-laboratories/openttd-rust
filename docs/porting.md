@@ -119,7 +119,7 @@ Each changed body calls each callee through its one shared binding, even while a
 
 The fork follows the compatible subset of Microsoft's [Pragmatic Rust Guidelines](https://github.com/microsoft/rust-guidelines), enforced by root `Cargo.toml`, the Clippy ratchet and `tools/check-rust-workspace.py`:
 
-- **Lint overrides (`M-LINT-OVERRIDE-EXPECT`):** Use `#[expect(lint, reason = "...")]`, never `#[allow]` without a reason; reserve `#[allow]` for generated code, macros or target/feature-conditional sites where `#[expect]` cannot stay fulfilled across all four targets.
+- **Lint overrides (`M-LINT-OVERRIDE-EXPECT`):** Use `#[expect(lint, reason = "...")]`, never `#[allow]` without a reason; reserve `#[allow]` for generated code, macros or target/feature-conditional sites where `#[expect]` cannot stay fulfilled across all supported targets ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
 - **Public types (`M-PUBLIC-DEBUG`, `M-PUBLIC-DISPLAY`, `M-ERRORS-CANONICAL-STRUCTS`):** Every new public type implements `Debug` (with a custom redacting impl + unit test for secrets); types meant for human reading and error types implement `Display`, and Rust error types implement `std::error::Error`.
 - **Production panics (`M-PANIC-MESSAGE`):** Never call `.unwrap()` in production code. Use `.expect("reason")` only for unreachable invariants the original cannot violate; remember `assert!`/`panic!`/`unreachable!` remain disallowed in production ([fidelity](#fidelity)). Tests may use `.unwrap()` and `assert!` freely.
 - **Safety comments (`M-UNSAFE`):** Put a `// SAFETY: ...` comment directly above each `unsafe { ... }` block citing the module's contract, and never put `// SAFETY:` comments on safe items.
@@ -131,7 +131,7 @@ The fork follows the compatible subset of Microsoft's [Pragmatic Rust Guidelines
   | OpenTTD dependency / area | Preferred Rust replacement (GPL-2.0-compatible) | Notes / OpenTTD quirks |
   | --- | --- | --- |
   | Network crypto (adopted) | `blake2`, `chacha20`, `curve25519-dalek`, `poly1305`, `sha2`, `subtle`, `zeroize` | Already pinned in root `Cargo.toml`. |
-  | `ZLIB` (`saveload.cpp`, `network_content.cpp`) | `flate2` (`MIT OR Apache-2.0`, `features = ["rust_backend"]` via `miniz_oxide`) | Pure Rust works identically across Linux, macOS, Windows MSVC, and `wasm32-unknown-emscripten`. |
+  | `ZLIB` (`saveload.cpp`, `network_content.cpp`) | `flate2` (`MIT OR Apache-2.0`, `features = ["rust_backend"]` via `miniz_oxide`) | Pure Rust works identically across all supported targets ([ADR 0044](adr/0044-supported-targets-no-releases.md); macOS deferred). |
   | `LibLZMA` (`saveload.cpp`) | `lzma-rs` (`MIT`, pure Rust) or `xz2` (`MIT OR Apache-2.0`) | Verify LZMA1/XZ header and stream compatibility with OpenTTD's `lzma_easy_encoder`/`lzma_auto_decoder` saves; avoid Apache-2.0-only crates (e.g. `lzma-rust2`). |
   | `LZO` (`saveload.cpp`, legacy saves) | Evaluate maintained GPL-2.0-compatible `lzo1x` crate, or keep a small pure-Rust `lzo1x` codec | Only legacy LZO1X savegames use LZO; exact `lzo1x_decompress_safe` framing takes precedence over an unmaintained crate. |
   | `src/3rdparty/md5` (`newgrf_config.cpp`, `base_media_base.h`, `network_content.cpp`) | `md-5` (`MIT OR Apache-2.0`, RustCrypto) | Same RustCrypto family as `sha2` and `blake2`. |

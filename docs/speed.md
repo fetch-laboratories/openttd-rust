@@ -12,7 +12,7 @@
 
 | Event | Action |
 | --- | --- |
-| Each stocktake | Root profiles the merged tip in the background and records six projections in the roadmap's "Where the fork stands". |
+| Each stocktake | Root profiles the merged tip in the background and records six play/generation projections (drawing is anchored for projection only) in the roadmap's "Where the fork stands". |
 | Projection rises over 3% since previous tip | Attribute the rise per function to the intervening PRs; fix forward in the next maintenance PR. A ready ownership PR proceeds meanwhile. |
 | Record first reaches its band | Run a speed pass. |
 | Scenario remains in band | Run another pass only when its projection rises at least 3% over its anchor or a repair batch crediting at least 1.5% of its loop count integrates; otherwise the projection is the record. |
@@ -32,7 +32,7 @@ That is the stocktake's profile of the speed set. A pass counts its plan's scena
 
 - The driver gives the games half of `--jobs`, and a worker runs a scenario's reference and candidate games in turn: `--jobs 2` profiles the seven scenarios one at a time, which the simulation report records as `jobs: 1`, and `--jobs 4` two at a time.
 - Before expensive profiling, `python3 tools/migration.py build --instructions` builds the instruction games without profiling, and `python3 tools/simulate.py speed prepare DIR` checks their identity without games.
-- Instruction counts compare across the [hardware change](rust-migration.md#hardware) of 2026-11-23. The anchors' wall ratios `R0` were measured before it and stand until a speed pass on the current hardware replaces them.
+- Instruction counts compare across the [hardware change](rust-migration.md#hardware) of 2026-11-23; wall ratios `R0` do not compare across it (the current anchors in `tools/simulation/instructions.py` were measured on the post-2026-11-23 hardware).
 - Anchors carry this host's and toolchain's identity — machine, linked libraries, CMake cache, Cargo configuration and the root manifest's `[profile]` tables — so workspace members, dependencies and lints in `Cargo.toml` do not trip it. `simulate --instructions` rejects a profile under another identity; `speed prepare` accepts a profile whose only failure is that mismatch, and the next speed pass replaces the anchors.
 - The reference's count is measured until two counts of one identity agree within 0.25% of the smaller, and only then served from the cache: a scenario's record says `reference_measurements`, its line says `unconfirmed` while one count stands, and two counts that disagree leave that scenario without speed evidence until a later profile agrees with one of them.
 - A changed identity is named: a profile's `instruction_speed.identity_change` lists, for each role whose digest changed, the executable, inputs, libraries (with the package and version that own them) and settings that differ from the last profile, and `speed prepare` prints the same difference from the anchor's profile, by role.

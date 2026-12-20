@@ -10,8 +10,7 @@ Inspect root's session and the project in /home/fetch/projects/openttd-rust, the
 
 User input: $ARGUMENTS. It may give a trigger or an action scope; explicit scope changes the action allowance, not the merge checks or automatic rollback. If a PR number or name does not match, name the likely match in your note. Read `AGENTS.md` and `docs/roadmap.md` first.
 
-Attribution line for the message:
-`Agent: /root/wind-down | Model: <your exact model ID> | Reasoning effort: <as the host reports it, else not-reported-by-host> | Host: <host>`. The path, model and effort are one word each, as the tools read them.
+Attribution line for the message: `Agent: /root/wind-down` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
 ## 1. Read root's live session
 

@@ -11,8 +11,7 @@ The problem: $ARGUMENTS (in Codex, any text sent with `$fathom`), a case issue o
 
 If you hold other work (root, or a steering or navigation review), hand this off: write the case (step 1), start a fathom agent as [spawning](../../team.md#spawning) says and return to your work. Any other agent reports the problem to root.
 
-Attribution on everything you write:
-`Agent: /fathom-<case issue> | Model: <your exact model ID> | Reasoning effort: <as the host reports it, else not-reported-by-host> | Host: <host>`. The path, model and effort are one word each, because the tools read each up to its first space: `ci.py ready` and the merge group's growth gate refuse a PR whose path is more, and `ci.py comment` refuses an `--effort` that is more.
+Attribution on everything you write: `Agent: /fathom-<case issue>` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
 Root is usually inactive. Still work in your own worktree under `.local/worktrees/` and take no wall-clock timings while another build runs. Do not message root when you finish: messaging an idle root thread wakes it needlessly. Send root a commit (`t3_thread_send`, mode `queue`) only if `t3_thread_list` shows root is currently running and a pushed rule affects its in-flight work.
 
@@ -31,7 +30,7 @@ Done when the issue lets a reader count the problem again.
 
 ## 2. Find the cause
 
-- **Every instance.** Collect every occurrence in the window, and the cases beside them where it did not occur: PR timelines (`python3 tools/retrospective.py --help`), CI runs (`python3 tools/ci.py failures`), review reports and the Git history. Give a known pattern to a script or to routine-model subagents to count, and an open question to stronger subagents to read; check yourself what you will act on.
+- **Every instance.** Collect every occurrence in the window, and the cases beside them where it did not occur: PR timelines (`gh pr view`, `git log`, `python3 tools/retrospective.py stocktake|found-by`), CI runs (`python3 tools/ci.py failures`), review reports and the Git history. Give a known pattern to a script or to routine-model subagents to count, and an open question to stronger subagents to read; check yourself what you will act on.
 - **What produced it.** Trace each instance to its source:
   - something an agent did: the message that started it and each doc that message sent it to, read in its order;
   - a rule's result: the rule's text and each case it was applied to;
@@ -50,7 +49,7 @@ Done when the cause tells the failing instances from the passing ones, with ever
 - Take the first of these that removes the cause: remove or relax the rule that produces it; have a tool do, refuse or show the thing; give an agent a way to do what it is already told to do; add a rule.
 - A task added to a brief takes from the brief's other tasks: reviewers spend the same minutes whatever theirs holds.
 - A gate says what happens on a miss: a fix round, not a deferral.
-- A cause that is a decision marked `may change: user`, or a fix that raises paid CI cost, goes to the user with the evidence, the cost and your recommendation ([ADRs](../../adr/README.md#who-may-change-one)). Fix what you can inside it meanwhile.
+- A cause that is a decision marked `may change: user`, or a fix that raises paid CI cost, goes to the user with the evidence, the cost and your recommendation ([ADRs](../../adr/README.md#changing-a-decision)). Fix what you can inside it meanwhile.
 
 ## 4. Prove it
 

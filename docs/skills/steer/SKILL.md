@@ -10,8 +10,7 @@ Review root's autonomous work since the last steering commit. Find what root can
 
 User focus: $ARGUMENTS (in Codex, any text sent with `$steer`). Answer a focused question first, to its root cause, and tell the user which of steps 2 and 3 still run.
 
-Attribution on every issue, comment and commit body you write:
-`Agent: /root/steering | Model: <your exact model ID> | Reasoning effort: <as the host reports it, else not-reported-by-host> | Host: <host>`. The path, model and effort are one word each, because the tools read each up to its first space: `ci.py ready` and the merge group's growth gate refuse a PR whose path is more, and `ci.py comment` refuses an `--effort` that is more.
+Attribution on every issue, comment and commit body you write: `Agent: /root/steering` per [AGENTS.md](../../../AGENTS.md#every-agent).
 
 ## While root runs
 
@@ -35,12 +34,12 @@ Done when you can list each standing correction and the issue or ADR that tracks
 
 1. `git fetch`; read `git log` from the steering commit to `origin/rust-migration`, `git diff <steer>..origin/rust-migration -- AGENTS.md docs/ .github/` and the whole roadmap.
 2. Inspect `gh run list --branch rust-migration`, cancelled runs, open PRs with their checks and latest reviews, and open issues.
-3. Run `python3 tools/port-metrics.py --whole-fork`; progress is the fall in the fork C++ census ([cost decisions](../../planning.md#cost-decisions)), and original C++ retired is the share of it that ports deliver. Re-measure the roadmap's stream inventory rows that steering owns with `python3 tools/code-standards-inventory.py`.
+3. Run `python3 tools/port-metrics.py --whole-fork`; progress is the fall in the fork C++ census ([cost decisions](../../planning.md#cost-decisions)), and original C++ retired is the share of it that ports deliver. Check that closed stream inventories have not regressed with `python3 tools/code-standards-inventory.py`.
 4. Inspect `git worktree list` and disk use. Run `python3 docs/skills/steer/issues.py`: an unplaced issue, or an exclusion with no return condition, is a problem to rank.
 5. Post a short status line to the user and continue.
 6. Judge each standing correction from the last two reviews and each rule changed outside steering: applied, slipped, reinterpreted or harmful, with its cost in agent hours, CI runs and parked PRs against what it caught, and whether the problem it was written for still occurs. A rule loosened without an ADR is a red flag.
 7. Read the fathom tracker, #1067. For each case whose fix has landed, read its number with the command the case gives: tick and close a case whose number held, and send back one whose number reached its failure value, with the new figures.
-8. Trace each problem to its rule, roadmap action or user message. A harmful rule resting on an ADR marked `may change: user` goes back to the user with evidence and cost ([ADRs](../../adr/README.md#who-may-change-one)).
+8. Trace each problem to its rule, roadmap action or user message. A harmful rule resting on an ADR marked `may change: user` goes back to the user with evidence and cost ([ADRs](../../adr/README.md#changing-a-decision)).
 
 Watch for:
 
@@ -59,7 +58,7 @@ Done when every standing correction and every case with a landed fix has a verdi
 
 ## 3. Audit independently
 
-1. Launch fresh audits together under the host's orchestration rules, on the parent's model family (Opus under Claude Code). They leave root's worktrees, branches and `.local/` output unchanged. Give every agent `AGENTS.md` and the roadmap.
+1. Launch fresh audits together under the host's orchestration rules, using the [role table](../../team.md#roles-and-models). They leave root's worktrees, branches and `.local/` output unchanged. Give every agent `AGENTS.md` and the roadmap.
 2. Assign audits where the survey found most cost or risk: blockers, process time against port time, review findings against the code, or speed.
 3. A fidelity audit compares a merged pass with the original line by line. Assign one only where one of these holds:
    - the review rules, the review model or the kind of work changed since a fidelity audit last measured what review leaves behind: one or two passes merged under the change;
