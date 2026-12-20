@@ -64,15 +64,7 @@ impl ScriptSettingSource {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScriptConfigFlags(u8);
 crate::strong_typedef_type::impl_base!(ScriptConfigFlags, u8; #[cfg(test)] from_base);
-crate::base_bitset_type::impl_enum_bitset!(ScriptConfigFlags, ScriptConfigFlag, u8; test);
-#[cfg(test)]
-impl ScriptConfigFlags {
-    /// Construct a set containing only `flag`.
-    #[must_use]
-    pub const fn from_flag(flag: ScriptConfigFlag) -> Self {
-        Self(crate::base_bitset_type::set_u8(0, flag.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(ScriptConfigFlags, ScriptConfigFlag, u8; from_element, test);
 
 crate::abi::shared_records! {
     fn abi_record;
