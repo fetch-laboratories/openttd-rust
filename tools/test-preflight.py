@@ -3199,26 +3199,38 @@ class Fathom1170RegressionTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             slots = Path(directory) / preflight.migration.BUILD_SLOTS
-            with (
-                validation_execution.build_slot(slots, label="hold-1"),
-                validation_execution.build_slot(slots, label="hold-2"),
-            ):
-                os.environ.pop(validation_execution.SLOT_VARIABLE)
-                options = argparse.Namespace(jobs=2, keep_going=False, step=None)
-                chosen = [
-                    preflight.Step(preflight.RUST_CHECKS, ["false"]),
-                    preflight.Step("Other", ["touch", str(Path(directory) / "ran")]),
-                ]
-                # Both build slots stay held for the whole call; RUST_CHECKS
-                # must still run immediately and stop early without deadlocking.
-                verdicts = preflight.execute(
-                    options, chosen, Path(directory), "head", "base"
+            with validation_execution.build_slot(slots, label="hold-1") as slot_1:
+                self.assertIsNotNone(slot_1)
+                self.assertEqual(
+                    Path(os.environ[validation_execution.SLOT_VARIABLE]),
+                    slots / "build-slot-1.lock",
                 )
-                self.assertEqual(verdicts, ([preflight.RUST_CHECKS], ["Other"]))
-                self.assertFalse((Path(directory) / "ran").exists())
-                runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
-                self.assertEqual(runs[0]["waited"], 0)
-                self.assertFalse(runs[0]["keep_going"])
+                os.environ.pop(validation_execution.SLOT_VARIABLE)
+                with validation_execution.build_slot(slots, label="hold-2") as slot_2:
+                    self.assertIsNotNone(slot_2)
+                    self.assertNotEqual(slot_1, slot_2)
+                    self.assertEqual(
+                        Path(os.environ[validation_execution.SLOT_VARIABLE]),
+                        slots / "build-slot-2.lock",
+                    )
+                    os.environ.pop(validation_execution.SLOT_VARIABLE)
+                    options = argparse.Namespace(jobs=2, keep_going=False, step=None)
+                    chosen = [
+                        preflight.Step(preflight.RUST_CHECKS, ["false"]),
+                        preflight.Step(
+                            "Other", ["touch", str(Path(directory) / "ran")]
+                        ),
+                    ]
+                    # Both build slots stay held for the whole call; RUST_CHECKS
+                    # must still run immediately and stop early without deadlocking.
+                    verdicts = preflight.execute(
+                        options, chosen, Path(directory), "head", "base"
+                    )
+                    self.assertEqual(verdicts, ([preflight.RUST_CHECKS], ["Other"]))
+                    self.assertFalse((Path(directory) / "ran").exists())
+                    runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
+                    self.assertEqual(runs[0]["waited"], 0)
+                    self.assertFalse(runs[0]["keep_going"])
 
     def test_stale_build_refuses_missing_object_or_archive(self) -> None:
         module = tool("compile-check")
