@@ -3,7 +3,7 @@ name: Bound compilation caches
 on:
   workflow_run:
     workflows: [Migration baseline validation, CI - Build]
-    types: [requested, completed]
+    types: [completed]
 
 permissions:
   actions: write
@@ -26,13 +26,19 @@ jobs:
           const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
             ...context.repo, per_page: 100
           });
-          const owned = key => /^(compiler-v\d+-|ccache-(linux|macos|msvc|emscripten)-v\d+-|vcpkg-bin-)/.test(key);
+          const owned = key => /^(compiler-v\d+-|ccache-(linux|macos|msvc|emscripten)-v\d+-|vcpkg-bin-|setup-uv-2-)/.test(key);
+          const prefixOf = key => key.startsWith('setup-uv-2-')
+            ? key.replace(/-[0-9a-f]{64}(-.+)?$/, '$1')
+            : key.replace(/-[0-9a-f]{40}$/, '');
+          const isProtected = cache => cache.ref === 'refs/heads/rust-migration';
           const newest = new Set();
           const obsolete = new Set();
-          const sorted = [...caches].sort((a, b) => b.created_at.localeCompare(a.created_at));
+          const sorted = [...caches].sort(
+            (a, b) => (Number(isProtected(b)) - Number(isProtected(a))) || b.created_at.localeCompare(a.created_at)
+          );
           for (const cache of sorted) {
             if (!owned(cache.key)) continue;
-            const prefix = cache.key.replace(/-[0-9a-f]{40}$/, '');
+            const prefix = prefixOf(cache.key);
             if (newest.has(prefix)) obsolete.add(cache.id);
             else newest.add(prefix);
           }

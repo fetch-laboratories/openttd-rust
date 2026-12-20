@@ -59,8 +59,9 @@ SKIPPED = {
     "Check every introduced commit against captured base": (
         f"preflight runs the same pinned checker as {COMMITS!r}"
     ),
-    "Check whether Rust dependencies changed": (
-        "gates GitHub's rustsec/audit-check step"
+    "Check whether Rust dependencies changed": "gates GitHub's cargo-audit step",
+    "Audit Rust dependencies": (
+        "runs conditionally on GitHub using a prebuilt cargo-audit binary"
     ),
     "Require every Quick job to succeed": "reports the other jobs on GitHub",
 }

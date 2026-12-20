@@ -2254,6 +2254,8 @@ const github = {{paginate: async () => {json.dumps(caches)}, rest: {{actions: {{
             )
 
     def test_pruning_follows_only_protected_push_runs(self) -> None:
+        triggers = cast(dict[Any, Any], workflow("ci-cache.yml"))[True]
+        self.assertEqual(triggers["workflow_run"]["types"], ["completed"])
         predicate = job("ci-cache.yml", "prune")["if"]
         for event, branch, expected in (
             ("push", "rust-migration", True),
@@ -2264,6 +2266,104 @@ const github = {{paginate: async () => {json.dumps(caches)}, rest: {{actions: {{
                 "event": {"workflow_run": {"event": event, "head_branch": branch}}
             }
             self.assertEqual(evaluate(predicate, github=github), expected)
+
+    def test_cache_controller_normalizes_uv_keys_and_prefers_protected_refs(
+        self,
+    ) -> None:
+        gib = 1024**3
+        protected = "refs/heads/rust-migration"
+        pr_ref = "refs/pull/42/merge"
+        base = "setup-uv-2-x86_64-unknown-linux-gnu-3.12"
+        hashes = [f"{digit}" * 64 for digit in "123456789abc"]
+        # Distinct suffixes (-rust, -python, -cleanup, and none) stay separate;
+        # older 64-hex hashes under the same normalized prefix are pruned.
+        caches = [
+            {
+                "id": 1,
+                "key": f"{base}-{hashes[0]}-rust",
+                "ref": protected,
+                "created_at": "2026-10-01",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 2,
+                "key": f"{base}-{hashes[1]}-rust",
+                "ref": protected,
+                "created_at": "2026-10-02",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 3,
+                "key": f"{base}-{hashes[2]}-python",
+                "ref": protected,
+                "created_at": "2026-10-01",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 4,
+                "key": f"{base}-{hashes[3]}-python",
+                "ref": pr_ref,
+                "created_at": "2026-10-09",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 5,
+                "key": f"{base}-{hashes[4]}-cleanup",
+                "ref": protected,
+                "created_at": "2026-10-03",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 6,
+                "key": f"{base}-{hashes[5]}-cleanup",
+                "ref": protected,
+                "created_at": "2026-10-04",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 7,
+                "key": f"{base}-{hashes[6]}",
+                "ref": protected,
+                "created_at": "2026-10-01",
+                "size_in_bytes": gib,
+            },
+            {
+                "id": 8,
+                "key": f"{base}-{hashes[7]}",
+                "ref": protected,
+                "created_at": "2026-10-05",
+                "size_in_bytes": gib,
+            },
+        ]
+        # Non-protected entry (4) is pruned before older protected hashes
+        # (7, 1, 5); one protected entry per normalized suffix (2, 3, 6, 8) remains.
+        self.assertEqual(self.prune(caches), {"deleted": [4, 7, 1, 5], "failures": []})
+        # Under the 8 GiB cap, a newer non-protected entry evicts before older
+        # protected entries.
+        cap_caches = [
+            {
+                "id": 10,
+                "key": f"ccache-linux-v2-gcc-{'a' * 40}",
+                "ref": protected,
+                "created_at": "2026-10-01",
+                "size_in_bytes": 5 * gib,
+            },
+            {
+                "id": 11,
+                "key": f"compiler-v1-linux-{'b' * 40}",
+                "ref": protected,
+                "created_at": "2026-10-02",
+                "size_in_bytes": 3 * gib,
+            },
+            {
+                "id": 12,
+                "key": f"ccache-macos-v2-arm64-{'c' * 40}",
+                "ref": pr_ref,
+                "created_at": "2026-10-10",
+                "size_in_bytes": 2 * gib,
+            },
+        ]
+        self.assertEqual(self.prune(cap_caches), {"deleted": [12], "failures": []})
 
 
 APT_STUB = r"""#!/bin/bash
@@ -2760,9 +2860,9 @@ class PolicyTests(unittest.TestCase):
             # Native adds Clang and the 32-bit Rust job before the queue (#904).
             ("native", "merge", dispatch, "", "", ["clang", "sdl2"], [], True),
             ("platform", "merge", dispatch, "", "", all_linux, x64, True),
-            ("", "", dispatch, "", "", ["clang", "dedicated"], x64, True),
+            ("", "", dispatch, "", "", [], x64, False),
             # A covered push refreshes every cached flavour Full restores and tests nothing.
-            ("", "", "push", "false", "true", ["sdl2", "dedicated"], x64, False),
+            ("", "", "push", "false", "true", all_linux, x64, False),
             ("", "", "push", "true", "", all_linux, x64, True),
             ("", "", "pull_request", "true", "", ["sdl2"], x64, False),
         ):
@@ -2835,7 +2935,7 @@ class PolicyTests(unittest.TestCase):
                 (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
                 self.assertEqual(
                     uv["with"]["cache-dependency-glob"],
-                    ".github/workflows/ci-quick.yml",
+                    "ruff.toml\ntools/code_lines.py\ntools/rust_syntax.py",
                 )
                 self.assertEqual(uv["with"]["cache-suffix"], name)
 
@@ -2883,8 +2983,9 @@ class PolicyTests(unittest.TestCase):
                 self.assertIn(f"{result}", done.stdout)
 
     def test_rust_audit_is_gated_on_manifest_or_lockfile_changes(self) -> None:
-        """rustsec/audit-check skips PR/queue runs when Cargo manifests and
-        Cargo.lock are unchanged, and still runs on push or manifest edits."""
+        """The pinned cargo-audit release skips PR/queue runs when Cargo
+        manifests and Cargo.lock are unchanged, and still runs on push or
+        manifest edits."""
         steps = job("ci-quick.yml", "rust")["steps"]
         (gate,) = (
             s
@@ -2893,6 +2994,12 @@ class PolicyTests(unittest.TestCase):
         )
         (audit,) = (s for s in steps if s.get("name") == "Audit Rust dependencies")
         self.assertEqual(gate.get("id"), "rust-deps")
+        self.assertNotIn("uses", audit)
+        audit_run = audit["run"]
+        self.assertIn("cargo-audit/v0.23.0/", audit_run)
+        self.assertRegex(audit_run, r'sha256="[0-9a-f]{64}"')
+        self.assertIn("sha256sum -c -", audit_run)
+        self.assertIn("--file ./Cargo.lock", audit_run)
         self.assertTrue(
             evaluate(audit["if"], steps={"rust-deps": {"outputs": {"needed": "true"}}})
         )
@@ -3313,14 +3420,26 @@ class PolicyTests(unittest.TestCase):
                 if runs(step, False, outputs) and not runs(step, True, outputs)
             }
             self.assertEqual(observed, skipped, filename)
-        linux = job("ci-linux.yml", "linux")["if"]
-        for cache_only, compiler, expected in (
-            (True, "clang", False),
-            (True, "gcc", True),
-            (False, "clang", True),
-        ):
-            inputs = {"cache-only": cache_only, "compiler": compiler}
-            self.assertEqual(evaluate(linux, inputs=inputs), expected)
+        linux_job = job("ci-linux.yml", "linux")
+        self.assertNotIn("if", linux_job)
+        by_name = {step.get("name"): step for step in linux_job["steps"]}
+        self.assertNotIn("if", by_name["Restore compiler cache"])
+        self.assertNotIn("clang", by_name["Build"]["run"])
+        for step_name in ("Trim compiler cache", "Save compiler cache"):
+            predicate = by_name[step_name]["if"]
+            self.assertNotIn("clang", predicate)
+            for compiler in ("clang", "gcc"):
+                self.assertTrue(
+                    evaluate(
+                        predicate,
+                        inputs={"compiler": compiler},
+                        github={
+                            "event_name": "push",
+                            "ref": "refs/heads/rust-migration",
+                        },
+                        steps={"compiler-cache": {"outputs": {"cache-hit": "false"}}},
+                    )
+                )
 
     def test_windows_targets_x64_alone(self) -> None:
         """Windows x86 is retired (#899), with no Rust-only path left."""
@@ -3355,9 +3474,14 @@ class PolicyTests(unittest.TestCase):
                     (True, "head", "true", "full", "push", False),
                     (True, "", "true", "full", "push", False),
                 ]
-                if filename == "ci-build.yml" and name in ("linux", "windows"):
+                if filename == "ci-build.yml" and name == "windows":
                     cases += [
                         (False, "", "", "", dispatch, True),
+                        (True, "", "", "", dispatch, False),
+                    ]
+                if filename == "ci-build.yml" and name == "linux":
+                    cases += [
+                        (False, "", "", "", dispatch, False),
                         (True, "", "", "", dispatch, False),
                     ]
                 if name == "rust-32bit":
@@ -3367,7 +3491,7 @@ class PolicyTests(unittest.TestCase):
                         (False, "head", "", "native", dispatch, True),
                         (False, "", "true", "", "push", True),
                         (False, "", "false", "", "push", False),
-                        (False, "", "", "", dispatch, True),
+                        (False, "", "", "", dispatch, False),
                         (True, "", "", "", dispatch, False),
                     ]
                 for cancelled, checkout, heavy, profile, event, expected in cases:
@@ -3416,28 +3540,31 @@ class PolicyTests(unittest.TestCase):
     ) -> None:
         jobs = workflow("ci-build.yml")["jobs"]
         for platform in ("emscripten", "linux", "windows"):
-            annotations = jobs[f"annotations_{platform}"]
-            self.assertEqual(annotations["needs"], platform)
-            for result, event in itertools.product(
-                ("success", "failure", "skipped"),
-                ("pull_request", "workflow_dispatch", "push"),
-            ):
-                needs = {platform: {"result": result}}
-                ran = evaluate(
-                    annotations["if"],
-                    needs=needs,
-                    inputs={"checkout-ref": ""},
-                    github={"event_name": event},
+            self.assertNotIn(f"annotations_{platform}", jobs)
+        deps = ["platform-reference", "emscripten", "linux", "windows", "rust-32bit"]
+        annotations = jobs["check_annotations"]
+        self.assertEqual(annotations["needs"], deps)
+        all_skipped = {name: {"result": "skipped"} for name in deps}
+        for checkout, event, overrides, expected in (
+            ("", "workflow_dispatch", {"windows": "success"}, True),
+            ("", "workflow_dispatch", {"platform-reference": "success"}, True),
+            ("", "workflow_dispatch", {}, False),
+            ("", "push", {name: "success" for name in deps}, False),
+            ("", "pull_request", {}, False),
+            ("", "pull_request", {"linux": "success"}, True),
+            ("head", "workflow_dispatch", {}, True),
+        ):
+            needs = all_skipped | {k: {"result": v} for k, v in overrides.items()}
+            with self.subTest(checkout=checkout, event=event, overrides=overrides):
+                self.assertEqual(
+                    evaluate(
+                        annotations["if"],
+                        inputs={"checkout-ref": checkout},
+                        github={"event_name": event},
+                        needs=needs,
+                    ),
+                    expected,
                 )
-                self.assertEqual(ran, result != "skipped" and event != "push")
-        self.assertTrue(
-            evaluate(
-                jobs["check_annotations"]["if"],
-                inputs={"checkout-ref": ""},
-                github={"event_name": "workflow_dispatch"},
-                needs={"linux": {"result": "success"}},
-            )
-        )
         run = jobs["complete"]["steps"][0]["run"]
         script = run.split("<<'PY'\n", 1)[1].rsplit("PY\n", 1)[0]
         for profile, platforms in (
@@ -3445,12 +3572,7 @@ class PolicyTests(unittest.TestCase):
             ("platform", ["linux", "emscripten", "windows"]),
             ("native", ["linux"]),
         ):
-            required = [
-                "check_annotations",
-                *platforms,
-                *[f"annotations_{name}" for name in platforms],
-                "rust-32bit",
-            ]
+            required = ["check_annotations", *platforms, "rust-32bit"]
             cases = [
                 (None, "success"),
                 *itertools.product(
@@ -9148,12 +9270,7 @@ class AnnotationCheckTests(unittest.TestCase):
                 )
                 self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}"})
                 self.assertEqual(run["run"], "python3 -I tools/annotation_check.py")
-        jobs = ("emscripten", "linux", "windows")
-        self.assertEqual(
-            running,
-            {("ci-build.yml", name) for name in ("check_annotations",)}
-            | {("ci-build.yml", f"annotations_{job}") for job in jobs},
-        )
+        self.assertEqual(running, {("ci-build.yml", "check_annotations")})
 
     def test_reads_every_page(self) -> None:
         asked = []

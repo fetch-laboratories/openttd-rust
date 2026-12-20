@@ -12,9 +12,9 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 | Cargo checks | yes | no | no | no | no |
 | Native comparisons & sim | no | yes | no | yes | no |
 | Linux GCC SDL2 | no | yes | yes | yes | no |
-| Linux Clang | no | yes | yes | yes | yes |
-| Linux GCC Dedicated | no | no | yes | yes | yes |
-| `Rust tests (32-bit)` | no | yes | yes | yes | yes |
+| Linux Clang | no | yes | yes | yes | no |
+| Linux GCC Dedicated | no | no | yes | yes | no |
+| `Rust tests (32-bit)` | no | yes | yes | yes | no |
 | Emscripten | no | no | yes | yes | no |
 | Windows x64 | no | no | yes | yes | yes |
 | Platform comparison | no | no | no | no | yes |

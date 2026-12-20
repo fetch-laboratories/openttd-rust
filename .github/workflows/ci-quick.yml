@@ -48,7 +48,10 @@ jobs:
     - uses: astral-sh/setup-uv@v10.2.0
       with:
         version: "0.12.18"
-        cache-dependency-glob: .github/workflows/ci-quick.yml
+        cache-dependency-glob: |-
+          ruff.toml
+          tools/code_lines.py
+          tools/rust_syntax.py
         cache-suffix: rust
         ignore-nothing-to-cache: true
     - name: Install pinned Rust compiler
@@ -78,9 +81,16 @@ jobs:
         fi
     - name: Audit Rust dependencies
       if: steps.rust-deps.outputs.needed == 'true'
-      uses: rustsec/audit-check@v2.0.0
-      with:
-        token: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        tmpdir=$(mktemp -d)
+        trap 'rm -rf "$tmpdir"' EXIT
+        url="https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz"
+        sha256="4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
+        curl -fsSL --retry 3 "$url" -o "$tmpdir/cargo-audit.tgz"
+        echo "$sha256  $tmpdir/cargo-audit.tgz" | sha256sum -c -
+        tar -xzf "$tmpdir/cargo-audit.tgz" -C "$tmpdir" --strip-components=1
+        "$tmpdir/cargo-audit" audit --file ./Cargo.lock
 
   python:
     name: Python checks
@@ -97,7 +107,10 @@ jobs:
     - uses: astral-sh/setup-uv@v10.2.0
       with:
         version: "0.12.18"
-        cache-dependency-glob: .github/workflows/ci-quick.yml
+        cache-dependency-glob: |-
+          ruff.toml
+          tools/code_lines.py
+          tools/rust_syntax.py
         cache-suffix: python
         ignore-nothing-to-cache: true
     - name: Install pinned Rust compiler
@@ -309,11 +322,51 @@ jobs:
     - name: Python maintenance regression checks
       run: |
         python3 - <<'PY'
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        import os
         from pathlib import Path
         import subprocess
-        for test in sorted(Path('tools').glob('test-*.py')):
-            print(f'Running {test}', flush=True)
-            subprocess.run(['python3', str(test)], check=True)
+        import sys
+        import time
+
+        tests = sorted(
+            Path('tools').glob('test-*.py'),
+            key=lambda p: (-p.stat().st_size, p.name),
+        )
+        workers = max(1, os.cpu_count() or 4)
+        print(f'Running {len(tests)} test scripts with {workers} workers', flush=True)
+
+        def run_test(test: Path) -> tuple[Path, int, float, str, str]:
+            start = time.monotonic()
+            result = subprocess.run(
+                ['python3', str(test)], capture_output=True, text=True
+            )
+            return (
+                test,
+                result.returncode,
+                time.monotonic() - start,
+                result.stdout,
+                result.stderr,
+            )
+
+        failed: list[tuple[Path, int, float, str, str]] = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(run_test, test) for test in tests]
+            for future in as_completed(futures):
+                test, code, elapsed, stdout, stderr = future.result()
+                status = 'PASS' if code == 0 else f'FAIL (exit {code})'
+                print(f'{status} {elapsed:5.1f}s {test}', flush=True)
+                if code != 0:
+                    failed.append((test, code, elapsed, stdout, stderr))
+
+        if failed:
+            for test, code, _elapsed, stdout, stderr in sorted(failed):
+                print(f'\n=== {test} (exit {code}) ===', flush=True)
+                if stdout:
+                    print(stdout, end='', flush=True)
+                if stderr:
+                    print(stderr, end='', file=sys.stderr, flush=True)
+            raise SystemExit(1)
         PY
 
   cleanup:
@@ -331,7 +384,10 @@ jobs:
     - uses: astral-sh/setup-uv@v10.2.0
       with:
         version: "0.12.18"
-        cache-dependency-glob: .github/workflows/ci-quick.yml
+        cache-dependency-glob: |-
+          ruff.toml
+          tools/code_lines.py
+          tools/rust_syntax.py
         cache-suffix: cleanup
         ignore-nothing-to-cache: true
     - name: Install pinned Rust compiler
