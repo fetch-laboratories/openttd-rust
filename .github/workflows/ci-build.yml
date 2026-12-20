@@ -84,15 +84,16 @@ jobs:
 
   linux:
     needs: policy
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true') }}
     strategy:
       fail-fast: false
       matrix:
         # Full runs every flavour (#860): each red cadence from 11-05 to 11-09 came from
-        # Clang, GCC Dedicated or Windows x86. A covered push refreshes both ccache flavours.
-        # Native adds Clang so its annotation check sees Clang-only C++ test warnings before
-        # the queue (#904: #885's -Wmissing-field-initializers).
-        flavour: ${{ fromJSON((inputs.profile == 'platform' || inputs.profile == 'full' || (github.event_name == 'push' && needs.policy.outputs.heavy == 'true')) && '["clang","sdl2","dedicated"]' || (inputs.checkout-ref == '' && github.event_name == 'workflow_dispatch') && '["clang","dedicated"]' || (inputs.checkout-ref == '' && github.event_name == 'push') && '["sdl2","dedicated"]' || inputs.profile == 'native' && '["clang","sdl2"]' || '["sdl2"]') }}
+        # Clang, GCC Dedicated or Windows x86. A covered push refreshes all three ccache
+        # flavours. Direct cadence dispatch skips Linux because merge-queue Full already
+        # covers Clang, SDL2 and Dedicated. Native adds Clang so its annotation check sees
+        # Clang-only C++ test warnings before the queue (#904: #885's -Wmissing-field-initializers).
+        flavour: ${{ fromJSON((inputs.profile == 'platform' || inputs.profile == 'full' || (inputs.checkout-ref == '' && github.event_name == 'push')) && '["clang","sdl2","dedicated"]' || inputs.profile == 'native' && '["clang","sdl2"]' || '["sdl2"]') }}
 
     name: Linux (${{ matrix.flavour == 'clang' && 'Clang' || matrix.flavour == 'dedicated' && 'GCC - Dedicated' || 'GCC - SDL2' }})
 
@@ -201,7 +202,7 @@ jobs:
   # A test proxy on a free runner, not a game target: cmake/Rust.cmake refuses this host.
   rust-32bit:
     needs: policy
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || (github.event_name == 'workflow_dispatch' || github.event_name == 'push' && needs.policy.outputs.heavy == 'true')) }}
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || (github.event_name == 'push' && needs.policy.outputs.heavy == 'true')) }}
     name: Rust tests (32-bit)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -230,60 +231,9 @@ jobs:
     - name: Workspace Rust tests at 32 bits
       run: cargo test --workspace --locked --target "$RUST_TARGET"
 
-  # The annotation checks run tools/annotation_check.py from the workflow's own
+  # The annotation check runs tools/annotation_check.py from the workflow's own
   # commit: a requested run takes this workflow from base and its tree from a PR
   # head that may predate the script.
-  annotations_emscripten:
-    name: Check emscripten annotations
-    needs: emscripten
-    if: always() && needs.emscripten.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ github.workflow_sha }}
-        persist-credentials: false
-        sparse-checkout: tools/annotation_check.py
-        sparse-checkout-cone-mode: false
-    - name: Check annotations
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 -I tools/annotation_check.py
-
-  annotations_linux:
-    name: Check linux annotations
-    needs: linux
-    if: always() && needs.linux.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ github.workflow_sha }}
-        persist-credentials: false
-        sparse-checkout: tools/annotation_check.py
-        sparse-checkout-cone-mode: false
-    - name: Check annotations
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 -I tools/annotation_check.py
-
-  annotations_windows:
-    name: Check windows annotations
-    needs: windows
-    if: always() && needs.windows.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v6
-      with:
-        ref: ${{ github.workflow_sha }}
-        persist-credentials: false
-        sparse-checkout: tools/annotation_check.py
-        sparse-checkout-cone-mode: false
-    - name: Check annotations
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 -I tools/annotation_check.py
-
   check_annotations:
     name: Check Annotations
     needs:
@@ -291,11 +241,9 @@ jobs:
     - emscripten
     - linux
     - windows
-    - annotations_emscripten
-    - annotations_linux
-    - annotations_windows
+    - rust-32bit
 
-    if: always() && (inputs.checkout-ref != '' || ((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.linux.result != 'skipped'))
+    if: always() && (inputs.checkout-ref != '' || ((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && (needs.windows.result != 'skipped' || needs.linux.result != 'skipped' || needs.emscripten.result != 'skipped' || needs.platform-reference.result != 'skipped' || needs.rust-32bit.result != 'skipped')))
 
     runs-on: ubuntu-latest
 
@@ -318,7 +266,7 @@ jobs:
 
   complete:
     if: always() && inputs.checkout-ref != ''
-    needs: [emscripten, linux, windows, rust-32bit, check_annotations, annotations_emscripten, annotations_linux, annotations_windows]
+    needs: [emscripten, linux, windows, rust-32bit, check_annotations]
     runs-on: ubuntu-latest
     outputs:
       validated: ${{ steps.complete.outputs.validated }}
@@ -332,13 +280,11 @@ jobs:
         import json
         import os
         results = json.loads(os.environ['RESULTS'])
-        required = ['linux', 'check_annotations']
+        required = ['linux', 'check_annotations', 'rust-32bit']
         if os.environ['PROFILE'] in ('platform', 'full'):
             required += ['emscripten', 'windows']
         elif os.environ['PROFILE'] != 'native':
             raise SystemExit('Unsupported platform profile')
-        required += [f'annotations_{job}' for job in required if job != 'check_annotations']
-        required.append('rust-32bit')
         failed = [job for job in required if results.get(job, {}).get('result') != 'success']
         if failed:
             raise SystemExit(f'Required builds/checks did not succeed: {failed}')

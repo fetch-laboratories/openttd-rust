@@ -30,10 +30,9 @@ env:
 jobs:
   linux:
     name: CI
-    if: ${{ !inputs.cache-only || inputs.compiler != 'clang' }}
 
-    # Only the uncached Clang (PCH) build benefits from the paid runner. The
-    # ccache GCC builds finish within the free Emscripten/macOS critical path.
+    # CI_LINUX_PLATFORM is unset (falls back to free ubuntu-24.04). All Linux
+    # flavours now use ccache with PCH disabled.
     runs-on: ${{ inputs.compiler == 'clang' && vars.CI_LINUX_PLATFORM || 'ubuntu-24.04' }}
     env:
       CC: ${{ inputs.compiler }}
@@ -47,7 +46,7 @@ jobs:
         persist-credentials: false
         fetch-depth: 1
 
-    # Keep the Clang build's upstream PCH coverage; cache both GCC flavours.
+    # Cache every compiler flavour (GCC and Clang) with PCH disabled.
     - name: Identify compiler cache
       id: compiler-image
       env:
@@ -57,7 +56,6 @@ jobs:
         echo "flavour=$(printf '%s' "$EXTRA_CMAKE_PARAMETERS" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
     - name: Restore compiler cache
-      if: inputs.compiler != 'clang'
       id: compiler-cache
       uses: actions/cache/restore@v4
       with:
@@ -138,12 +136,9 @@ jobs:
         cd build
 
         echo "::group::CMake"
-        cache_parameters=()
-        if [ "${{ inputs.compiler }}" != clang ]; then
-          cache_parameters=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON)
-          ccache -z
-        fi
+        cache_parameters=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON)
+        ccache -z
         cmake .. -DCMAKE_TOOLCHAIN_FILE=${{ runner.temp }}/vcpkg/scripts/buildsystems/vcpkg.cmake \
           ${{ inputs.extra-cmake-parameters }} "${cache_parameters[@]}"
         echo "::endgroup::"
@@ -152,9 +147,7 @@ jobs:
         echo "Running on $(nproc) cores"
         cmake --build . -j $(nproc)
         echo "::endgroup::"
-        if [ "${{ inputs.compiler }}" != clang ]; then
-          ccache -sv
-        fi
+        ccache -sv
 
     - name: Restore the dependency manifest
       run: mv vcpkg-disabled.json vcpkg.json
@@ -171,7 +164,7 @@ jobs:
         git diff --exit-code
 
     - name: Trim compiler cache
-      if: inputs.compiler != 'clang' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'
+      if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'
       env:
         CCACHE_CONFIGPATH: ${{ github.workspace }}/migration/ccache.conf
         CCACHE_DIR: ${{ runner.temp }}/ccache
@@ -179,7 +172,7 @@ jobs:
       run: ccache --cleanup
 
     - name: Save compiler cache
-      if: inputs.compiler != 'clang' && github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' && steps.compiler-cache.outputs.cache-hit != 'true'
+      if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' && steps.compiler-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ runner.temp }}/ccache
