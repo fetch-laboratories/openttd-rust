@@ -70,59 +70,41 @@ pub(crate) fn completed(success: bool) -> Unwound {
     if success { Ok(()) } else { Err(Raised) }
 }
 
-/// The native frames of the instances.
-#[derive(Debug)]
-#[repr(C)]
-pub struct Services {
-    /// The script scanner table, resolved at the call. Its shared table's command post also
-    /// leads to the company table, through the command table, and to the world generation
-    /// table's `_network_dedicated`, through the session table.
-    pub scanner: extern "C" fn() -> &'static crate::script_scanner::Services,
-
-    /// `AIInstance::Initialize(info)` of an AI instance, for an AI info.
-    pub ai_initialize:
-        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
-    /// `std::make_unique<AIInstance>()`: the new instance's host, or null when it raised.
-    pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
-    /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
-    pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
-    /// `Company::GetPoolSize()`: the company pool's first unused index.
-    pub company_pool_size: extern "C" fn() -> usize,
-    /// `Squirrel::DecreaseOps(vm, ops)`, `Pause`'s suspension by
-    /// `script_max_opcode_till_suspend`.
-    pub decrease_ops: extern "C" fn(*mut ScriptInstance, u32),
-    /// `GameInstance::Initialize(info)` of a Game Script instance, for a Game Script info.
-    pub game_initialize:
-        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
-    /// `ScriptInstance::GameLoop`.
-    pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
-    /// `std::make_unique<GameInstance>()`: the new instance's host, or null when it raised.
-    pub game_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
-    /// `delete` of an instance, the owning pointer's reset.
-    pub instance_delete: extern "C" fn(*mut ScriptInstance),
-    /// `ScriptInstance::LoadOnStack(data)`.
-    pub load_on_stack:
-        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptData) -> bool,
-    /// `ScriptInstance::Save`.
-    pub save: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDScriptInstanceServices" ["script_instance"] => Services {
-        scanner,
-        ai_initialize,
-        ai_new,
-        collect_garbage,
-        company_pool_size,
-        decrease_ops,
-        game_initialize,
-        game_loop,
-        game_new,
-        instance_delete,
-        load_on_stack,
-        save,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native frames of the instances.
+    "OpenTTDScriptInstanceServices" ["script_instance"] => pub struct Services {
+        /// `AIInstance::Initialize(info)` of an AI instance, for an AI info.
+        pub ai_initialize:
+            extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
+        /// `std::make_unique<AIInstance>()`: the new instance's host, or null when it raised.
+        pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
+        /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
+        pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
+        /// `Company::GetPoolSize()`: the company pool's first unused index.
+        pub company_pool_size: extern "C" fn() -> usize,
+        /// `Squirrel::DecreaseOps(vm, ops)`, `Pause`'s suspension by
+        /// `script_max_opcode_till_suspend`.
+        pub decrease_ops: extern "C" fn(*mut ScriptInstance, u32),
+        /// `GameInstance::Initialize(info)` of a Game Script instance, for a Game Script info.
+        pub game_initialize:
+            extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,
+        /// `ScriptInstance::GameLoop`.
+        pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
+        /// `std::make_unique<GameInstance>()`: the new instance's host, or null when it raised.
+        pub game_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
+        /// `delete` of an instance, the owning pointer's reset.
+        pub instance_delete: extern "C" fn(*mut ScriptInstance),
+        /// `ScriptInstance::LoadOnStack(data)`.
+        pub load_on_stack:
+            extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptData) -> bool,
+        /// `ScriptInstance::Save`.
+        pub save: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
+        /// The script scanner table, resolved at the call. Its shared table's command post also
+        /// leads to the company table, through the command table, and to the world generation
+        /// table's `_network_dedicated`, through the session table.
+        pub scanner: extern "C" fn() -> &'static crate::script_scanner::Services,
+    }
 }
 
 /// `ScriptInstance::SQSaveLoadType : uint8_t`: the type of the data that follows in the

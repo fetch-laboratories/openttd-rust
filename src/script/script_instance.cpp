@@ -107,8 +107,6 @@ struct RustScriptInstanceFrames {
 
 /* Each frame is the original's own statement over the VM or the script save stream, which no Rust port has. */
 static const OpenTTDScriptInstanceServices _rust_script_instance_services{
-	.scanner = GetRustScriptScannerServices,
-
 	.ai_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(instance)->Initialize(static_cast<AIInfo *>(info)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
 	.collect_garbage = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->CollectGarbage(); }); },
@@ -120,6 +118,7 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 	.instance_delete = [](ScriptInstance *instance) noexcept { delete instance; },
 	.load_on_stack = [](ScriptUnwind *unwind, ScriptInstance *instance, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { instance->LoadOnStack(data); }); },
 	.save = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->Save(); }); },
+	.scanner = []() noexcept { return &GetRustScriptScannerServices(); },
 };
 [[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);
 
