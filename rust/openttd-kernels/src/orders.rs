@@ -224,14 +224,6 @@ pub struct Backup {
 pub(crate) mod native_storage {
     use std::ffi::c_void;
 
-    #[expect(unsafe_code, reason = "declares the C library allocator")]
-    unsafe extern "C" {
-        #[link_name = "realloc"]
-        fn c_realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
-        #[link_name = "free"]
-        fn c_free(ptr: *mut c_void);
-    }
-
     /// The layout of `count` values of `T`, past which no allocation is made.
     fn layout<T>(count: usize) -> std::alloc::Layout {
         std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| std::alloc::Layout::new::<T>())
@@ -252,6 +244,12 @@ pub(crate) mod native_storage {
     /// `ptr` is null or a live allocation of this module, which no address outlives.
     #[expect(unsafe_code, reason = "calls the C library allocator")]
     pub(crate) unsafe fn reallocate<T>(ptr: *mut T, count: usize) -> *mut T {
+        unsafe extern "C" {
+            #[link_name = "realloc"]
+            fn c_realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+            #[link_name = "free"]
+            fn c_free(ptr: *mut c_void);
+        }
         if count == 0 {
             // SAFETY: The caller's live allocation or null.
             unsafe { c_free(ptr.cast()) };
@@ -273,6 +271,10 @@ pub(crate) mod native_storage {
     /// `ptr` is null or a live allocation of this module, which no address outlives.
     #[expect(unsafe_code, reason = "calls the C library allocator")]
     pub(crate) unsafe fn free<T>(ptr: *mut T) {
+        unsafe extern "C" {
+            #[link_name = "free"]
+            fn c_free(ptr: *mut c_void);
+        }
         // SAFETY: The caller's live allocation or null.
         unsafe { c_free(ptr.cast()) };
     }
