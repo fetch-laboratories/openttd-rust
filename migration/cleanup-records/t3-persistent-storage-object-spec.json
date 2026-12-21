@@ -2,7 +2,7 @@
   {
     "added": {
       "abi-record-newgrf_storage.h": 12,
-      "abi-record-object_spec.h": 25,
+      "abi-record-object_spec.h": 20,
       "abi-table-newgrf_storage.h": 8
     },
     "counter": "generated_records",
