@@ -251,7 +251,7 @@ static void GenericPrograms()
 	const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS); GenericNeed(IsValidCargoType(cargo));
 	first.cargo_map[cargo] = 11; second.cargo_map[cargo] = 22;
 	GenericObservedResult yes(0x1234), no(CALLBACK_FAILED), error(0x4567);
-	DeterministicSpriteGroup program, failure, procedure;
+	FixtureStack<DeterministicSpriteGroup> program, failure, procedure;
 	for (auto *p : {&program, &failure, &procedure}) { p->size = DSG_SIZE_DWORD; p->var_scope = VSG_SCOPE_SELF; }
 	procedure.default_result.calculated_result = true;
 	FixtureAssign(procedure.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x0F, .and_mask = UINT32_MAX}});
