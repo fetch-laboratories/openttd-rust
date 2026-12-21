@@ -127,24 +127,24 @@ mod tests {
     fn map() -> TestMap {
         let mut map = TestMap::new(3, 3);
         for index in 0..64 {
-            map.tile_mut(TileIndex::from_base(index)).height = 1;
+            map.set_height(TileIndex::from_base(index), 1);
         }
         for y in 0..8 {
-            map.tile_mut(xy(0, y)).kind = 0x60;
+            map.set_kind(xy(0, y), 0x60);
         }
         for y in [1, 2] {
             for x in 2..=6 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for y in [5, 6] {
             for x in 2..=3 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for y in [4, 5] {
             for x in 5..=6 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for (t, m5) in [
@@ -155,8 +155,8 @@ mod tests {
             (xy(5, 3), 0x01),
             (xy(5, 5), 0x03),
         ] {
-            map.tile_mut(t).kind = 0x90;
-            map.tile_mut(t).m5 = m5;
+            map.set_kind(t, 0x90);
+            map.set_m5(t, m5);
         }
         map
     }
@@ -167,34 +167,35 @@ mod tests {
     #[test]
     fn tunnel_in_way_follows_the_search_direction() {
         let map = map();
-        let w = map.world();
-        assert_eq!(w.tile_z(xy(1, 1)), 1);
-        assert_eq!(w.tile_z(xy(4, 1)), 2);
-        assert_eq!(w.tile_z(xy(6, 1)), 1);
-        assert_eq!(w.tile_z(xy(2, 5)), 2);
-        assert_eq!(w.tile_z(xy(4, 5)), 1);
-        // Tunnel A's portal on either side of a tile under the hill.
-        assert!(w.is_tunnel_in_way_dir(xy(4, 1), 1, DiagDirection::DIAGDIR_SW));
-        assert!(w.is_tunnel_in_way_dir(xy(3, 1), 1, DiagDirection::DIAGDIR_NE));
-        // Tunnel B's far portal, at the asked height but facing back against the search.
-        assert!(!w.is_tunnel_in_way_dir(xy(4, 5), 1, DiagDirection::DIAGDIR_SW));
-        // Tunnel A lies below the asked height: the walk stops on the hill.
-        assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 2, DiagDirection::DIAGDIR_SW));
-        // Tunnel B ends before the tile: the walk stops on flat land at its height.
-        assert!(!w.is_tunnel_in_way_dir(xy(5, 5), 1, DiagDirection::DIAGDIR_SW));
-        // Below every tile of row 1, the walk reaches the void column of the map edge.
-        assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 0, DiagDirection::DIAGDIR_SW));
-        // `IsTunnelInWay` searches X away from the nearer map half, then Y: from (4, 1) east
-        // of the middle it walks to tunnel A's far portal; from (4, 5) it meets flat land.
-        assert!(w.is_tunnel_in_way(xy(4, 1), 1));
-        assert!(!w.is_tunnel_in_way(xy(4, 5), 1));
-        // From (5, 4) above tunnel C, the X search meets flat land at (6, 4) and only the Y
-        // search finds a portal, tunnel C's at (5, 5).
-        assert_eq!(w.tile_z(xy(5, 3)), 1);
-        assert_eq!(w.tile_z(xy(5, 4)), 2);
-        assert_eq!(w.tile_z(xy(5, 5)), 1);
-        assert!(!w.is_tunnel_in_way_dir(xy(5, 4), 1, DiagDirection::DIAGDIR_NE));
-        assert!(w.is_tunnel_in_way_dir(xy(5, 4), 1, DiagDirection::DIAGDIR_NW));
-        assert!(w.is_tunnel_in_way(xy(5, 4), 1));
+        map.with_world(|w| {
+            assert_eq!(w.tile_z(xy(1, 1)), 1);
+            assert_eq!(w.tile_z(xy(4, 1)), 2);
+            assert_eq!(w.tile_z(xy(6, 1)), 1);
+            assert_eq!(w.tile_z(xy(2, 5)), 2);
+            assert_eq!(w.tile_z(xy(4, 5)), 1);
+            // Tunnel A's portal on either side of a tile under the hill.
+            assert!(w.is_tunnel_in_way_dir(xy(4, 1), 1, DiagDirection::DIAGDIR_SW));
+            assert!(w.is_tunnel_in_way_dir(xy(3, 1), 1, DiagDirection::DIAGDIR_NE));
+            // Tunnel B's far portal, at the asked height but facing back against the search.
+            assert!(!w.is_tunnel_in_way_dir(xy(4, 5), 1, DiagDirection::DIAGDIR_SW));
+            // Tunnel A lies below the asked height: the walk stops on the hill.
+            assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 2, DiagDirection::DIAGDIR_SW));
+            // Tunnel B ends before the tile: the walk stops on flat land at its height.
+            assert!(!w.is_tunnel_in_way_dir(xy(5, 5), 1, DiagDirection::DIAGDIR_SW));
+            // Below every tile of row 1, the walk reaches the void column of the map edge.
+            assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 0, DiagDirection::DIAGDIR_SW));
+            // `IsTunnelInWay` searches X away from the nearer map half, then Y: from (4, 1) east
+            // of the middle it walks to tunnel A's far portal; from (4, 5) it meets flat land.
+            assert!(w.is_tunnel_in_way(xy(4, 1), 1));
+            assert!(!w.is_tunnel_in_way(xy(4, 5), 1));
+            // From (5, 4) above tunnel C, the X search meets flat land at (6, 4) and only the Y
+            // search finds a portal, tunnel C's at (5, 5).
+            assert_eq!(w.tile_z(xy(5, 3)), 1);
+            assert_eq!(w.tile_z(xy(5, 4)), 2);
+            assert_eq!(w.tile_z(xy(5, 5)), 1);
+            assert!(!w.is_tunnel_in_way_dir(xy(5, 4), 1, DiagDirection::DIAGDIR_NE));
+            assert!(w.is_tunnel_in_way_dir(xy(5, 4), 1, DiagDirection::DIAGDIR_NW));
+            assert!(w.is_tunnel_in_way(xy(5, 4), 1));
+        });
     }
 }
