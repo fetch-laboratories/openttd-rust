@@ -25,9 +25,6 @@ add_test_files(
     mock_spritecache.h
     network_connection.cpp
     orders.cpp
-    rail_yapf.cpp
-    rail_yapf_protocol.hpp
-    road_yapf.cpp
     roadvehicle.cpp
     vehicle_scheduler.cpp
     session.cpp
@@ -46,10 +43,6 @@ add_test_files(
     town_growth.cpp
     townname.cpp
     train.cpp
-    ship_yapf.cpp
-    ship_yapf_protocol.hpp
-    water_regions.cpp
-    water_regions_protocol.hpp
     world_generation_probe.hpp
     tilearea.cpp
     utf8.cpp

@@ -885,7 +885,7 @@ mod income_tests {
         std::ptr::null()
     }
     extern "C" fn group(_: *const CargoSpec) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        std::ptr::NonNull::dangling().as_ptr()
+        crate::newgrf_spritegroup::native_group()
     }
 
     /// Split a case index of nested loops into its digits, innermost loop first.

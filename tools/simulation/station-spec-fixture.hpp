@@ -12,6 +12,7 @@
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"
 #include <algorithm>
+#include "sprite-group-fixture.hpp"
 #include <span>
 #ifdef WITH_RUST
 extern "C" {
@@ -37,7 +38,8 @@ struct FixtureRoadStopSpec : RoadStopSpec {
 	FixtureRoadStopSpec &operator=(const FixtureRoadStopSpec &) = delete;
 };
 /** `spec.grf_prop.SetSpriteGroup(cargo, group)`. */
-template <typename Spec> inline void FixtureSetSpriteGroup(Spec &spec, CargoType cargo, const SpriteGroup *group) { openttd_test_grf_props_sprite(&spec.grf_prop, cargo, group); }
+template <typename Spec, typename G> inline void FixtureSetSpriteGroup(Spec &spec, CargoType cargo, const G *group) { openttd_test_grf_props_sprite(&spec.grf_prop, cargo, FixtureBase(group)); }
+template <typename Spec> inline void FixtureSetSpriteGroup(Spec &spec, CargoType cargo, std::nullptr_t) { openttd_test_grf_props_sprite(&spec.grf_prop, cargo, nullptr); }
 /** `spec.grf_prop.GetSpriteGroup(cargo)`: the group of `cargo` in the sorted vector, or null. */
 template <typename Spec> inline const SpriteGroup *FixtureGetSpriteGroup(const Spec &spec, CargoType cargo)
 {

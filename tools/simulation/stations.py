@@ -555,12 +555,12 @@ struct RoadResolverFixture {
 		file.grfid = waypoint ? 0x41000002 : 0x41000001; file.grf_version = 8;
 		std::vector<CargoLabel> labels; for (CargoType cargo = 0; cargo < NUM_CARGO; cargo++) { file.cargo_map[cargo] = cargo; labels.push_back(CargoSpec::Get(cargo)->label); } FixtureAssign(file.cargo_list, labels);
 		cls = waypoint ? ROADSTOP_CLASS_WAYP : ROADSTOP_CLASS_DFLT;
-		SpriteGroup::CanAllocateItem(5);
-		one = new CallbackResultSpriteGroup(1); empty = new CallbackResultSpriteGroup(13); cargo0 = new CallbackResultSpriteGroup(17); cargo1 = new CallbackResultSpriteGroup(23);
-		purchase = new DeterministicSpriteGroup(); purchase->size = DSG_SIZE_DWORD; purchase->var_scope = VSG_SCOPE_SELF; purchase->default_result.group = one;
+		FixtureCanAllocateGroups(5);
+		one = FixtureNew<CallbackResultSpriteGroup>(1); empty = FixtureNew<CallbackResultSpriteGroup>(13); cargo0 = FixtureNew<CallbackResultSpriteGroup>(17); cargo1 = FixtureNew<CallbackResultSpriteGroup>(23);
+		purchase = FixtureNew<DeterministicSpriteGroup>(); purchase->size = DSG_SIZE_DWORD; purchase->var_scope = VSG_SCOPE_SELF; purchase->default_result.group = FixtureBase(one);
 		for (uint8_t var : {0x40, 0x41, 0x43, 0x44, 0x50}) {
-			purchase->adjusts.push_back({.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = var, .and_mask = UINT32_MAX});
-			purchase->adjusts.push_back({.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = uint32_t(0x100 + purchase->adjusts.size() / 2)});
+			FixturePush(purchase->adjusts, {.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = var, .and_mask = UINT32_MAX});
+			FixturePush(purchase->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = uint32_t(0x100 + purchase->adjusts.size() / 2)});
 		}
 		for (uint i = 0; i < specs.size(); i++) {
 			auto &spec = specs[i]; spec.grf_prop.grffile = &file; spec.grf_prop.grfid = file.grfid; spec.grf_prop.local_id = i + 256;
@@ -614,10 +614,10 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	/* GetTown of the object GetRoadStopCallback builds: a parent-scope group stores town variable 0x80
 	 * in register 0x100, for the live station and for no station at its tile. The station's town is
 	 * set apart from the tile's closest town for the two calls, so the two registers differ. */
-	SpriteGroup::CanAllocateItem(1);
-	auto *parent = new DeterministicSpriteGroup(); parent->size = DSG_SIZE_DWORD; parent->var_scope = VSG_SCOPE_PARENT; parent->default_result.group = f.one;
-	parent->adjusts.push_back({.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = 0x80, .and_mask = UINT32_MAX});
-	parent->adjusts.push_back({.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
+	FixtureCanAllocateGroups(1);
+	auto *parent = FixtureNew<DeterministicSpriteGroup>(); parent->size = DSG_SIZE_DWORD; parent->var_scope = VSG_SCOPE_PARENT; parent->default_result.group = FixtureBase(f.one);
+	FixturePush(parent->adjusts, {.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = 0x80, .and_mask = UINT32_MAX});
+	FixturePush(parent->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, parent); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, parent);
 	Town *own = st->town, *other = nullptr;
 	for (Town *t : Town::Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
@@ -633,24 +633,24 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	StationNeed(parent_registers[0] != parent_registers[1], __LINE__);
 	st->town = own;
 	FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE, f.purchase); FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
-	delete parent;
+	FixtureDelete(parent);
 	fmt::print(stderr, "STCMD resolver-parent-towns {} station tile\n", waypoint);
 }
 static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 {
 	auto &f = RoadResolverSpecs(waypoint); auto *spec = &f.specs[0];
-	SpriteGroup::CanAllocateItem(3); auto *lower = new RandomizedSpriteGroup(), *upper = new RandomizedSpriteGroup(); auto *publication = new DeterministicSpriteGroup();
+	FixtureCanAllocateGroups(3); auto *lower = FixtureNew<RandomizedSpriteGroup>(), *upper = FixtureNew<RandomizedSpriteGroup>(); auto *publication = FixtureNew<DeterministicSpriteGroup>();
 	publication->var_scope = VSG_SCOPE_SELF; publication->size = DSG_SIZE_DWORD;
 	for (auto [var, reg] : {std::pair<uint8_t, uint32_t>{0x5F, 0x105}, {0x0C, 0x106}}) {
-		publication->adjusts.push_back({.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = var, .and_mask = 0xFF});
-		publication->adjusts.push_back({.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = reg});
+		FixturePush(publication->adjusts, {.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = var, .and_mask = 0xFF});
+		FixturePush(publication->adjusts, {.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = reg});
 	}
 	lower->var_scope = upper->var_scope = VSG_SCOPE_SELF; lower->lowest_randbit = 3; upper->lowest_randbit = 18;
-	lower->groups = {f.one, f.one}; upper->groups = {lower, lower};
+	FixtureAssign(lower->groups, {FixtureBase(f.one), FixtureBase(f.one)}); FixtureAssign(upper->groups, {FixtureBase(lower), FixtureBase(lower)});
 	for (uint8_t mask : {1, 2, 3}) for (StationRandomTrigger trigger : {StationRandomTrigger::NewCargo, StationRandomTrigger::CargoTaken, StationRandomTrigger::VehicleArrives, StationRandomTrigger::VehicleDeparts, StationRandomTrigger::VehicleLoads}) {
 		if (waypoint && (trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken)) continue;
 		lower->triggers = mask & 1 ? 1 << to_underlying(trigger) : 0; upper->triggers = mask & 2 ? 1 << to_underlying(trigger) : 0;
-		publication->default_result.group = mask == 1 ? lower : upper;
+		publication->default_result.group = mask == 1 ? FixtureBase(lower) : FixtureBase(upper);
 		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, publication);
 		st->waiting_random_triggers = {}; st->random_bits = 0xA55A;
 		StationNeed(std::ranges::any_of(st->custom_roadstop_tile_data, [tile](const auto &data) { return data.tile == tile; }), __LINE__);
@@ -676,7 +676,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 		StationNeed(st->waiting_random_triggers.Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}
 	st->waiting_random_triggers = {}; FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
-	delete publication; delete upper; delete lower;
+	FixtureDelete(publication); FixtureDelete(upper); FixtureDelete(lower);
 	fmt::print(stderr, "STCMD resolver-gating {} cached cargo all-empty\n", waypoint);
 }
 static void StationRoadResolver(TileIndex tile, bool waypoint, DoCommandFlags test, DoCommandFlags exec)

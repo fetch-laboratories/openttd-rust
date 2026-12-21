@@ -39,10 +39,6 @@ use crate::tree_map::{
 };
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
-use crate::witness::{
-    RAIL_CACHE_FLUSHES, RAIL_LIMIT_STOPS, RAIL_SIGNALS_RED, RAIL_SIGNALS_RESTORED,
-    openttd_rust_witness_count as count, openttd_rust_witness_enable,
-};
 
 /// `Edge::LastUpdate`, compared with the original graph trace.
 #[unsafe(no_mangle)]
@@ -748,23 +744,91 @@ pub unsafe extern "C" fn openttd_test_engine_overrides_clear(
 ) {
     *destination = crate::industrytype::NativeVec::new();
 }
-/// Replaces a vector of 32-bit values, such as an engine's badges or a fixture file's labels,
-/// with `count` values from `items`.
+/// Replaces a vector of plain elements of `size` bytes aligned to `align`, such as an engine's
+/// badges, a fixture file's labels or a sprite group's groups, adjusts or ranges, with `count`
+/// elements from `items`.
 /// # Safety
-/// `items` is readable for `count` values and may alias `destination`.
+/// `destination` is a `RustVector` of such elements, which have no destructor, and `items` is
+/// readable for `count` of them and may alias `destination`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_u32_vector_assign(
-    destination: &mut crate::industrytype::NativeVec<u32>,
-    items: *const u32,
+pub unsafe extern "C" fn openttd_test_vector_assign(
+    destination: *mut crate::industrytype::NativeVec<u8>,
+    items: *const u8,
     count: usize,
+    size: usize,
+    align: usize,
 ) {
-    let items = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: The caller's contract: `items` is readable for `count` values.
-        unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
+    // SAFETY: The caller's contract; every `NativeVec` has the same header whatever its
+    // element, and the element layout is the caller's.
+    unsafe {
+        crate::industrytype::NativeVec::assign_bytes(destination, items, count, size, align);
+    }
+}
+/// `new T()` of the group kind `kind`: a group with the original's default members, in the
+/// sprite-group pool. The caller sets a constructor's arguments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_new(
+    shared: &Services,
+    kind: crate::newgrf_spritegroup::SpriteGroupKind,
+) -> *mut crate::newgrf_spritegroup::SpriteGroup {
+    use crate::newgrf_spritegroup::{
+        CallbackResultSpriteGroup, DeterministicSpriteGroup, IndustryProductionSpriteGroup,
+        RandomizedSpriteGroup, RealSpriteGroup, ResultSpriteGroup, SpriteGroupKind,
+        TileLayoutSpriteGroup, allocate_group,
     };
-    *destination = crate::industrytype::NativeVec::from_vec(items);
+    // SAFETY: Fixtures run serialized.
+    unsafe {
+        match kind {
+            SpriteGroupKind::REAL => allocate_group(shared, RealSpriteGroup::new).cast(),
+            SpriteGroupKind::DETERMINISTIC => {
+                allocate_group(shared, DeterministicSpriteGroup::new).cast()
+            }
+            SpriteGroupKind::RANDOMIZED => {
+                allocate_group(shared, RandomizedSpriteGroup::new).cast()
+            }
+            SpriteGroupKind::CALLBACK => {
+                allocate_group(shared, |base| CallbackResultSpriteGroup { base, result: 0 }).cast()
+            }
+            SpriteGroupKind::RESULT => allocate_group(shared, |base| ResultSpriteGroup {
+                base,
+                num_sprites: 0,
+                sprite: 0,
+            })
+            .cast(),
+            SpriteGroupKind::LAYOUT => allocate_group(shared, TileLayoutSpriteGroup::new).cast(),
+            SpriteGroupKind::PRODUCTION => {
+                allocate_group(shared, IndustryProductionSpriteGroup::new).cast()
+            }
+            _ => crate::services_assert::not_reached(),
+        }
+    }
+}
+/// `delete group` of a group of the sprite-group pool.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_delete(
+    group: *mut crate::newgrf_spritegroup::SpriteGroup,
+) {
+    // SAFETY: The fixture's live pooled group, not read after.
+    unsafe { crate::newgrf_spritegroup::destroy_group(group) };
+}
+/// The destructor of an unpooled group's members (a fixture's stack group): its vectors or its
+/// layout, freed in place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_drop(
+    group: *mut crate::newgrf_spritegroup::SpriteGroup,
+) {
+    // SAFETY: The fixture's live unpooled group, not read after.
+    unsafe { crate::newgrf_spritegroup::drop_group_in_place(group) };
+}
+/// `SpriteGroup::CanAllocateItem(n)`, which grants the next `n` allocations' assertion credit.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_sprite_group_can_allocate(n: usize) -> u8 {
+    u8::from(crate::newgrf_spritegroup::can_allocate_item(n))
+}
+/// The sprite-group pool's descriptor, for the fixtures' pool reads.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_sprite_group_pool() -> *const crate::pool::PoolDescriptor {
+    crate::newgrf_spritegroup::pool_descriptor()
 }
 /// `e->grf_prop.SetSpriteGroup(cargo, group)` of the live engine record `engine`.
 #[unsafe(no_mangle)]
@@ -799,240 +863,6 @@ pub unsafe extern "C" fn openttd_test_engine_override(
         group,
         ids,
     );
-}
-
-/// A ship search's input, the ship's current order and the ship facts the controller
-/// supplies, with the search's `path_found` and `best_origin_dir`, for the native ship
-/// tests.
-#[repr(C)]
-pub struct ShipYapfProbe {
-    pub input: crate::ship_yapf::Input,
-    pub order_type: crate::order_type::OrderType,
-    pub order_destination: u16,
-    pub state: u8,
-    pub trackdir: u8,
-    pub path_found: u8,
-    pub best_origin_dir: u8,
-}
-impl ShipYapfProbe {
-    fn vehicle<'a>(&self, s: &'a Services, ship: &ProbeShip) -> crate::ship_yapf::Vehicle<'a> {
-        crate::ship_yapf::Vehicle::new(
-            s,
-            ship.vehicle(),
-            self.input,
-            crate::track_type::TrackBits::from_underlying(self.state),
-            Trackdir::from_underlying(self.trackdir),
-        )
-    }
-}
-
-/// The ship a probe's search runs over: a vehicle record whose live current order holds the
-/// probe's order type and destination. An entry holds it for the search and drops it, which
-/// deletes the record, after the search returns.
-struct ProbeShip {
-    /// The record's orders, from `Box::into_raw`, which outlive the record.
-    orders: *mut crate::orders::VehicleOrders,
-    record: *mut crate::vehicle_base::VehicleRecord,
-}
-impl ProbeShip {
-    fn new(probe: &ShipYapfProbe) -> Self {
-        let orders = Box::into_raw(Box::new(crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: probe.order_type.to_underlying(),
-                dest: probe.order_destination,
-                ..crate::orders::Order::default()
-            }),
-            orders: std::ptr::null_mut(),
-            next_shared: std::ptr::null_mut(),
-            previous_shared: std::ptr::null_mut(),
-        }));
-        let record = crate::vehicle_base::VehicleRecord::new(
-            std::ptr::null_mut(),
-            crate::vehicle_type::VehicleType::VEH_SHIP,
-        );
-        // SAFETY: The fresh record; the orders are freed only after it is deleted.
-        unsafe { (*record).orders = orders };
-        Self { orders, record }
-    }
-    fn vehicle(&self) -> crate::vehicle::VehicleRef {
-        crate::vehicle::VehicleRef(
-            std::ptr::NonNull::new(self.record)
-                .expect("VehicleRecord::new returns non-null record"),
-        )
-    }
-}
-impl Drop for ProbeShip {
-    fn drop(&mut self) {
-        // SAFETY: The record came from `VehicleRecord::new` and the orders from
-        // `Box::into_raw`; each is released once, the record first.
-        unsafe {
-            crate::vehicle_base::VehicleRecord::delete(self.record);
-            drop(Box::from_raw(self.orders));
-        }
-    }
-}
-
-/// Run the production `ChooseShipTrack` over the probe's input.
-/// # Safety
-/// The probe and path cache are exclusive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ship_choose_ship_track(
-    shared: *const Services,
-    probe: *mut ShipYapfProbe,
-    tile: u32,
-    forward_dirs: u16,
-    reverse_dirs: u16,
-    path_cache: *mut crate::ship_yapf::ShipPathCache,
-) -> u8 {
-    let (s, probe, path_cache) = unsafe { (&*shared, &mut *probe, &mut *path_cache) };
-    let ship = ProbeShip::new(probe);
-    let v = probe.vehicle(s, &ship);
-    let mut path_found = false;
-    let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
-    let td = crate::ship_yapf::choose_ship_track(
-        &v,
-        TileIndex::from_base(tile),
-        crate::track_type::TrackdirBits::from_underlying(forward_dirs),
-        crate::track_type::TrackdirBits::from_underlying(reverse_dirs),
-        &mut path_found,
-        path_cache,
-        &mut best_origin_dir,
-    );
-    probe.path_found = u8::from(path_found);
-    probe.best_origin_dir = best_origin_dir.to_underlying();
-    td.to_underlying()
-}
-
-/// Run the production `CheckShipReverse` over the probe's input; `trackdir`
-/// may be null, as the original's.
-/// # Safety
-/// `trackdir` is null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ship_check_ship_reverse(
-    shared: *const Services,
-    probe: *const ShipYapfProbe,
-    trackdir: *mut u8,
-) -> u8 {
-    let (s, probe) = unsafe { (&*shared, &*probe) };
-    let ship = ProbeShip::new(probe);
-    let v = probe.vehicle(s, &ship);
-    let mut out = Trackdir::INVALID_TRACKDIR;
-    let reverse =
-        crate::ship_yapf::check_ship_reverse(&v, (!trackdir.is_null()).then_some(&mut out));
-    if !trackdir.is_null() {
-        unsafe { trackdir.write(out.to_underlying()) };
-    }
-    u8::from(reverse)
-}
-
-/// Run the production `FindWaterRegionPath` over the probe's input, writing at
-/// most `capacity` patches of the path to `out`; returns the path's length.
-/// # Safety
-/// `out` holds `capacity` writable patches.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_ship_find_water_region_path(
-    shared: *const Services,
-    probe: *const ShipYapfProbe,
-    start_tile: u32,
-    max_returned_path_length: i32,
-    out: *mut crate::water_regions::WaterRegionPatchDesc,
-    capacity: usize,
-) -> usize {
-    let (s, probe) = unsafe { (&*shared, &*probe) };
-    let ship = ProbeShip::new(probe);
-    let v = probe.vehicle(s, &ship);
-    let path = crate::ship_yapf::find_water_region_path(
-        &v,
-        TileIndex::from_base(start_tile),
-        max_returned_path_length,
-    );
-    for (index, patch) in path.iter().take(capacity).enumerate() {
-        unsafe { out.add(index).write(*patch) };
-    }
-    path.len()
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDShipYapfProbe" ["probe"] => ShipYapfProbe {
-        input,
-        order_type,
-        order_destination,
-        state,
-        trackdir,
-        path_found,
-        best_origin_dir,
-    };
-}
-
-/// One rail search's result, statistics and the witness counts it added.
-#[repr(C)]
-pub struct RailYapfSearch {
-    pub num_steps: i32,
-    pub open: i32,
-    pub closed: i32,
-    pub cache_hits: i32,
-    pub cost_calcs: i32,
-    pub cost: i32,
-    pub distance: i32,
-    pub flushes: u32,
-    pub limits: u32,
-    pub red: u32,
-    pub restored: u32,
-    pub found: u8,
-    pub td: u8,
-}
-/// The production rail search over the native fixture: `ChooseRailTrack`, or
-/// `FindNearestSafeTile` from `tile` and `td` with `safe_tile`. Witnesses turn
-/// on, and the counts are the differences around the search.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_rail_yapf(
-    s: *const Services,
-    v: *mut VehicleRecord,
-    safe_tile: bool,
-    tile: u32,
-    td: u8,
-    reserve_track: bool,
-) -> RailYapfSearch {
-    openttd_rust_witness_enable();
-    let before = [
-        RAIL_CACHE_FLUSHES,
-        RAIL_LIMIT_STOPS,
-        RAIL_SIGNALS_RED,
-        RAIL_SIGNALS_RESTORED,
-    ]
-    .map(|i| count(i));
-    let result = crate::rail_yapf::native_test_search(
-        unsafe { &*s },
-        crate::train::Handle::from_record(v),
-        safe_tile,
-        TileIndex::from_base(tile),
-        Trackdir::from_underlying(td),
-        reserve_track,
-    );
-    let after = [
-        RAIL_CACHE_FLUSHES,
-        RAIL_LIMIT_STOPS,
-        RAIL_SIGNALS_RED,
-        RAIL_SIGNALS_RESTORED,
-    ]
-    .map(|i| count(i));
-    let delta = |i: usize| u32::try_from(after[i] - before[i]).unwrap_or(u32::MAX);
-    RailYapfSearch {
-        num_steps: result.num_steps,
-        open: result.open,
-        closed: result.closed,
-        cache_hits: result.cache_hits,
-        cost_calcs: result.cost_calcs,
-        cost: result.cost,
-        distance: result.distance,
-        flushes: delta(0),
-        limits: delta(1),
-        red: delta(2),
-        restored: delta(3),
-        found: u8::from(result.found),
-        td: result.td.to_underlying(),
-    }
 }
 
 /// `HouseSpec::Specs().resize(count)` for a fixture: new slots are `HouseSpec{}`.

@@ -707,7 +707,7 @@ mod payment {
     extern "C" fn group(
         _: *const crate::cargotype::CargoSpec,
     ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        std::ptr::NonNull::dangling().as_ptr()
+        crate::newgrf_spritegroup::native_group()
     }
     extern "C" fn town_acceptance_effect(_: *const crate::cargotype::CargoSpec) -> u8 {
         0

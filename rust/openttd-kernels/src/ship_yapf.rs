@@ -92,12 +92,11 @@ impl ShipPathCache {
 }
 
 /// What a search reads from the ship, its engine and `_settings_game.pf.yapf`,
-/// filled once per entry by [`ship_input`] or by a native test. Nothing a search
+/// filled once per entry by [`ship_input`] or by a test. Nothing a search
 /// does can change them. The search reads the ship's current order itself, where
 /// the original does.
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct Input {
+pub(crate) struct Input {
     pub tile: u32,
     pub dest_tile: u32,
     pub direction: u8,
@@ -1172,40 +1171,18 @@ pub unsafe extern "C" fn openttd_rust_ship_path_push(p: *mut ShipPathCache, td: 
     // SAFETY: The path-cache contract of this function.
     unsafe { &mut *p }.0.push(Trackdir::from_underlying(td));
 }
-/// Empty the path cache, for the ship YAPF protocol fixture (`src/tests/ship_yapf_protocol.hpp`).
-///
-/// # Safety
-/// `p` meets the module's path-cache contract.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export that borrows its path cache")]
-pub unsafe extern "C" fn openttd_rust_ship_path_clear(p: *mut ShipPathCache) {
-    // SAFETY: The path-cache contract of this function.
-    unsafe { &mut *p }.clear();
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDShipYapfInput" ["probe"] => Input {
-        tile,
-        dest_tile,
-        direction,
-        max_speed,
-        ocean_speed_frac,
-        canal_speed_frac,
-        ship_curve45_penalty,
-        ship_curve90_penalty,
-        unit_number,
-    };
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CYapfShip, CYapfShipNode, Input, Vehicle, Yapf, ship_input};
+    use super::{CYapfShip, CYapfShipNode, Input, ShipPathCache, Vehicle, Yapf, ship_input};
+    use crate::direction_type::Direction;
     use crate::map_func::TileTypeAllocation;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
+    use crate::tile_type::TileType;
+    use crate::track_type::TrackdirBits;
     use crate::track_type::{TrackBits, Trackdir};
     use crate::vehicle::VehicleRef;
+    use crate::witness;
     use crate::yapf_node::CYapfNodeKeyExitDir;
     use std::cell::Cell;
     use std::ffi::c_void;
@@ -1586,5 +1563,362 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    thread_local! {
+        static DRAWS: Cell<u32> = const { Cell::new(0) };
+        /// The probe's region owner, installed per map as the native fixture's
+        /// `install` did.
+        static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
+        static PROBE_WATER: crate::water::WaterServices = crate::water::WaterServices {
+            water_regions: probe_regions,
+            ..crate::water::fixture()
+        };
+    }
+    extern "C" fn probe_random(_: *mut c_void) -> u32 {
+        DRAWS.set(DRAWS.get() + 1);
+        0x9abc_def0
+    }
+    extern "C" fn probe_regions() -> *mut crate::water_regions::Regions {
+        REGIONS.get()
+    }
+    extern "C" fn probe_water_services() -> *const crate::water::WaterServices {
+        PROBE_WATER.with(ptr::from_ref)
+    }
+
+    /// The native ship fixture's map, shared table and region owner: a
+    /// `2^log` square map whose every tile is `kind` inside the void border a
+    /// map with freeform edges has on all four sides, a fresh owner, and a
+    /// random draw that counts. No fixture tile is a lock.
+    struct Probe {
+        map: crate::map_func::fixture::TestMap,
+        s: &'static Services,
+        width: u32,
+    }
+    impl Probe {
+        fn new(log: u32, kind: TileType) -> Self {
+            let map = crate::map_func::fixture::TestMap::new(log, log);
+            let width = 1 << log;
+            let movement = Box::leak(Box::new(crate::movement::MovementServices {
+                ..crate::test_tables::MOVEMENT
+            }));
+            let s: &'static Services = Box::leak(Box::new(Services {
+                movement,
+                water_services: probe_water_services,
+                ..crate::services::fixture(ptr::null_mut(), probe_random)
+            }));
+            movement.shared = s;
+            let mut probe = Self { map, s, width };
+            probe.fill(kind);
+            probe.install();
+            DRAWS.set(0);
+            probe
+        }
+        /// A fresh region owner for the map, as `Map::Allocate` makes; the
+        /// replaced one is leaked, as a caller may still hold it.
+        fn install(&mut self) {
+            REGIONS.set(Box::into_raw(Box::new(crate::water_regions::Regions::new(
+                self.width, self.width,
+            ))));
+        }
+        /// `Tile(t, kind)`: the tile's type, every other field zero.
+        fn tile(&mut self, t: u32, kind: TileType) {
+            let t = TileIndex::from_base(t);
+            self.map.set_tile_type(t, kind);
+            self.map.set_m5(t, 0);
+        }
+        /// Every tile `kind`, inside the void border.
+        fn fill(&mut self, kind: TileType) {
+            let w = self.width;
+            for t in 0..w * w {
+                let (x, y) = (t % w, t / w);
+                let border = x == 0 || y == 0 || x == w - 1 || y == w - 1;
+                self.tile(t, if border { TileType::MP_VOID } else { kind });
+            }
+        }
+        /// One-tile-wide river rows on every odd y below `rows`, from x = 1 to
+        /// width - 2, each joined to the next at alternating ends.
+        fn carve_river(&mut self, rows: u32) {
+            let w = self.width;
+            self.fill(TileType::MP_CLEAR);
+            for y in (1..rows).step_by(2) {
+                for x in 1..=w - 2 {
+                    self.tile(x + y * w, TileType::MP_WATER);
+                }
+                if y < rows - 2 {
+                    let x = if (y / 2) & 1 != 0 { 1 } else { w - 2 };
+                    self.tile(x + (y + 1) * w, TileType::MP_WATER);
+                }
+            }
+        }
+        /// The cases' search over a ship at `tile` facing `direction` on the
+        /// one track `state` as `trackdir`, bound for `dest_tile`, at speed 100
+        /// with the cases' curve penalties. The ship has no order (`OT_NOTHING`).
+        #[expect(
+            unsafe_code,
+            reason = "attaches the leaked order state to the fresh record"
+        )]
+        fn vehicle(
+            &self,
+            tile: u32,
+            dest_tile: u32,
+            direction: Direction,
+            trackdir: Trackdir,
+        ) -> Vehicle<'_> {
+            let record = crate::vehicle_base::VehicleRecord::new(
+                ptr::null_mut(),
+                crate::vehicle_type::VehicleType::VEH_SHIP,
+            );
+            let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
+                current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
+                orders: ptr::null_mut(),
+                next_shared: ptr::null_mut(),
+                previous_shared: ptr::null_mut(),
+            }));
+            // SAFETY: The fresh record is exclusive to the test, which leaks it.
+            unsafe { (*record).orders = orders };
+            Vehicle::new(
+                self.s,
+                VehicleRef(NonNull::new(record).unwrap()),
+                Input {
+                    tile,
+                    dest_tile,
+                    direction: direction.to_underlying(),
+                    max_speed: 100,
+                    ocean_speed_frac: 0,
+                    canal_speed_frac: 0,
+                    ship_curve45_penalty: 20,
+                    ship_curve90_penalty: 100,
+                    unit_number: 0,
+                },
+                crate::track_func::track_to_track_bits(crate::track_func::trackdir_to_track(
+                    trackdir,
+                )),
+                trackdir,
+            )
+        }
+    }
+    /// `ChooseShipTrack` from the ship's tile, forward along its trackdir only.
+    fn choose(v: &Vehicle<'_>, path: &mut ShipPathCache) -> (Trackdir, bool, Trackdir) {
+        let mut path_found = false;
+        let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
+        let td = super::choose_ship_track(
+            v,
+            TileIndex::from_base(v.input.tile),
+            crate::track_func::trackdir_to_trackdir_bits(v.trackdir),
+            TrackdirBits::TRACKDIR_BIT_NONE,
+            &mut path_found,
+            path,
+            &mut best_origin_dir,
+        );
+        (td, path_found, best_origin_dir)
+    }
+    /// The `ship_yapf` witnesses one search hits, as the differences around it.
+    /// The caller holds [`scratch_lock`], which every test running a ship search
+    /// takes, so no other search counts meanwhile.
+    struct Stats([u64; 7]);
+    impl Stats {
+        const NAMES: [usize; 7] = [
+            witness::SHIP_YAPF_REGION_NODES,
+            witness::SHIP_YAPF_TRACK_NODES,
+            witness::SHIP_YAPF_RETRIES,
+            witness::SHIP_YAPF_TRACK_LIMITS,
+            witness::SHIP_YAPF_LOST,
+            witness::SHIP_YAPF_RANDOM_DRAWS,
+            witness::SHIP_YAPF_REGION_LIMITS,
+        ];
+        fn start() -> Self {
+            witness::openttd_rust_witness_enable();
+            Self(Self::NAMES.map(|i| witness::openttd_rust_witness_count(i)))
+        }
+        fn get(&self, name: usize) -> u64 {
+            let i = Self::NAMES.iter().position(|&n| n == name).unwrap();
+            witness::openttd_rust_witness_count(name) - self.0[i]
+        }
+    }
+
+    /// The path a ship owner holds, through the exports `ship.h` calls from save
+    /// and load: push, size and get, and save/load's staging write of one
+    /// element by index, which changes only that element.
+    #[test]
+    #[expect(unsafe_code, reason = "calls the path exports on a live ship owner")]
+    fn the_ship_owner_holds_its_path_through_the_save_load_exports() {
+        use super::{
+            openttd_rust_ship_path_get, openttd_rust_ship_path_push, openttd_rust_ship_path_set,
+            openttd_rust_ship_path_size,
+        };
+        let state = crate::ship_control::openttd_rust_ship_state_new();
+        // SAFETY: The owner is live until it is destroyed below, and the path is
+        // its own, which no other reference reaches.
+        unsafe {
+            let path = crate::ship_control::openttd_rust_ship_state_path(state);
+            openttd_rust_ship_path_push(path, 255);
+            openttd_rust_ship_path_push(path, 13);
+            assert_eq!(openttd_rust_ship_path_size(path), 2);
+            assert_eq!(
+                (
+                    openttd_rust_ship_path_get(path, 0),
+                    openttd_rust_ship_path_get(path, 1)
+                ),
+                (255, 13)
+            );
+            openttd_rust_ship_path_set(path, 0, 2);
+            assert_eq!(openttd_rust_ship_path_size(path), 2);
+            assert_eq!(
+                (
+                    openttd_rust_ship_path_get(path, 0),
+                    openttd_rust_ship_path_get(path, 1)
+                ),
+                (2, 13)
+            );
+            crate::ship_control::openttd_rust_ship_state_destroy(state);
+        }
+    }
+
+    /// The three searches on a 32 by 32 sea, a ship on (10, 20) heading
+    /// south-east: the track search goes straight on without a random draw, a
+    /// destination four tiles behind makes the reverse origin the better one, a
+    /// blocked ship reverses into the one trackdir that leads anywhere, and the
+    /// high-level path is the ship's own patch.
+    #[test]
+    #[expect(unsafe_code, reason = "invalidates the probe's own region owner")]
+    fn sea_searches_choose_reverse_and_find_the_region_path() {
+        let _scratch = scratch_lock();
+        let mut p = Probe::new(5, TileType::MP_WATER);
+        let tile = 10 + 32 * 20;
+        let mut path = ShipPathCache::default();
+        let v = p.vehicle(
+            tile,
+            10 + 32 * 24,
+            Direction::DIR_SE,
+            Trackdir::TRACKDIR_Y_SE,
+        );
+        let (td, path_found, best_origin_dir) = choose(&v, &mut path);
+        assert!(path_found);
+        assert_eq!(td, Trackdir::TRACKDIR_Y_SE);
+        assert_eq!(best_origin_dir, Trackdir::TRACKDIR_Y_SE);
+        assert!(path.empty());
+        assert_eq!(DRAWS.get(), 0);
+        // The destination four tiles behind: the reverse origin is the better one.
+        let v = p.vehicle(
+            tile,
+            tile - 4 * 32,
+            Direction::DIR_SE,
+            Trackdir::TRACKDIR_Y_SE,
+        );
+        assert!(super::check_ship_reverse(&v, None));
+        assert_eq!(DRAWS.get(), 0);
+        // A blocked ship may reverse into Y_NW, LOWER_W or RIGHT_N. The water
+        // beside it is land, so that only Y_NW leads anywhere, as the reverse
+        // trackdir the case observes.
+        for t in [tile - 1, tile + 1] {
+            p.tile(t, TileType::MP_CLEAR);
+            // SAFETY: The probe's owner, which no other reference reaches.
+            crate::water_regions::invalidate_water_region(
+                unsafe { &mut *REGIONS.get() },
+                p.s,
+                TileIndex::from_base(t),
+            );
+        }
+        // Each native probe call built its ship afresh over the edited map.
+        let v = p.vehicle(
+            tile,
+            tile - 4 * 32,
+            Direction::DIR_SE,
+            Trackdir::TRACKDIR_Y_SE,
+        );
+        let mut trackdir = Trackdir::INVALID_TRACKDIR;
+        assert!(super::check_ship_reverse(&v, Some(&mut trackdir)));
+        assert_eq!(trackdir, Trackdir::TRACKDIR_Y_NW);
+        assert_eq!(DRAWS.get(), 0);
+        let patches = super::find_water_region_path(&v, TileIndex::from_base(tile), 5);
+        assert_eq!(patches.len(), 1);
+        assert!(patches[0].label == crate::water_regions::WaterRegionPatchLabel::from_base(1));
+    }
+
+    /// A one-tile-wide winding river exceeds the low-level node limit, then a
+    /// failed retry. The region cache is stale on purpose: each region was
+    /// queried while the map was open sea and the river was carved without
+    /// invalidating it, which production never does. The high-level path is
+    /// then five regions straight south from the ship, the unrestricted search
+    /// follows the river past the limit, and the restricted retry is shut
+    /// inside a corridor that the river leaves at once. The case observes that
+    /// retry's failure, which a consistent cache cannot give.
+    #[test]
+    #[expect(unsafe_code, reason = "warms the probe's own region owner")]
+    fn a_winding_river_exceeds_the_node_limit_then_a_failed_retry() {
+        // The unchanged generic search's follows on this chain at the 5120 node
+        // limit, which `yapf_base`'s test of the shared loop observes against
+        // the pinned original.
+        const LIMIT_FOLLOWS: u64 = 5121;
+        let _scratch = scratch_lock();
+        let mut p = Probe::new(8, TileType::MP_WATER);
+        for y in (0..256).step_by(16) {
+            for x in (0..256).step_by(16) {
+                let world = crate::map_func::World::new(p.s);
+                // SAFETY: The probe's owner, which no other reference reaches.
+                let patch = crate::water_regions::get_water_region_patch_info(
+                    unsafe { &mut *REGIONS.get() },
+                    &world,
+                    p.s,
+                    TileIndex::from_base(x + 8 + (y + 8) * 256),
+                );
+                assert!(patch.label == crate::water_regions::WaterRegionPatchLabel::from_base(1));
+            }
+        }
+        p.carve_river(255);
+        DRAWS.set(0);
+        let v = p.vehicle(
+            1 + 256,
+            1 + 256 * 101,
+            Direction::DIR_SW,
+            Trackdir::TRACKDIR_X_SW,
+        );
+        let mut path = ShipPathCache::default();
+        let stats = Stats::start();
+        let (_, path_found, _) = choose(&v, &mut path);
+        assert!(!path_found);
+        assert_eq!(stats.get(witness::SHIP_YAPF_TRACK_LIMITS), 1);
+        assert_eq!(stats.get(witness::SHIP_YAPF_RETRIES), 1);
+        assert_eq!(stats.get(witness::SHIP_YAPF_LOST), 1);
+        // The long winding route reaches the same fixed limit as the unchanged
+        // generic search. The restricted retry additionally searches its start
+        // patch.
+        let track_nodes = stats.get(witness::SHIP_YAPF_TRACK_NODES);
+        assert!(
+            (LIMIT_FOLLOWS..=LIMIT_FOLLOWS + 256).contains(&track_nodes),
+            "{track_nodes}"
+        );
+        let random_draws = stats.get(witness::SHIP_YAPF_RANDOM_DRAWS);
+        assert!((1..=8).contains(&random_draws), "{random_draws}");
+        assert_eq!(u64::from(DRAWS.get()), random_draws);
+    }
+
+    /// The map-derived high-level node limit: on 128 by 128 tiles the river is
+    /// one chain of more than 256 region patches. The destination is at its
+    /// head and the ship at its tail, with eight tiles of river ahead.
+    #[test]
+    fn a_region_chain_past_the_map_derived_limit_loses_the_ship() {
+        let _scratch = scratch_lock();
+        let mut p = Probe::new(7, TileType::MP_CLEAR);
+        p.carve_river(127);
+        p.install();
+        DRAWS.set(0);
+        let v = p.vehicle(
+            118 + 128 * 125,
+            1 + 128,
+            Direction::DIR_SW,
+            Trackdir::TRACKDIR_X_SW,
+        );
+        let mut path = ShipPathCache::default();
+        let stats = Stats::start();
+        let (_, path_found, _) = choose(&v, &mut path);
+        assert!(!path_found);
+        assert_eq!(stats.get(witness::SHIP_YAPF_REGION_NODES), 257);
+        assert_eq!(stats.get(witness::SHIP_YAPF_REGION_LIMITS), 1);
+        assert_eq!(stats.get(witness::SHIP_YAPF_TRACK_NODES), 0);
+        assert_eq!(stats.get(witness::SHIP_YAPF_LOST), 1);
+        assert_eq!(stats.get(witness::SHIP_YAPF_RANDOM_DRAWS), 8);
+        assert_eq!(DRAWS.get(), 8);
     }
 }

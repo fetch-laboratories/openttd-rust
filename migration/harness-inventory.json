@@ -810,6 +810,7 @@
   "tools/simulation/session-fixture.hpp",
   "tools/simulation/signals-console.cpp",
   "tools/simulation/signs-console.cpp",
+  "tools/simulation/sprite-group-fixture.hpp",
   "tools/simulation/station-lifecycle-console.hpp",
   "tools/simulation/station-resolver-console.hpp",
   "tools/simulation/station-spatial-console.hpp",

@@ -2056,16 +2056,12 @@ mod tests {
         7
     }
 
-    /// The sprite-group table the test's resolver table returns, which `parent_scope_table`
-    /// builds over that resolver table.
+    /// The sprite-group table the test's resolver table returns, over that resolver table.
     static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
         std::sync::atomic::AtomicPtr::new(ptr::null_mut());
     extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
         COMMON.load(Ordering::SeqCst)
     }
-    /// The borrowed spec's root group: any non-null address, since every group of the test's
-    /// table is the same parent-scope group.
-    static ROOT: u8 = 0;
 
     /// `IndustriesResolverObject::GetTown` of a Rust-built object, through the evaluator: the
     /// first resolution's parent-scope lookup reads the industry's town and index and builds
@@ -2087,6 +2083,8 @@ mod tests {
             crate::industry::openttd_rust_industry_new(),
             Ordering::SeqCst,
         );
+        // The borrowed spec's root group, a deterministic group of the parent scope.
+        let root = Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_group()));
         // SAFETY: The owner and the spec table, which only this child uses.
         unsafe {
             (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3;
@@ -2096,7 +2094,7 @@ mod tests {
             .unwrap();
             (*get_industry_spec(IndustryType::from_base(3)))
                 .grf_prop
-                .spritegroups[default] = (&raw const ROOT).cast();
+                .spritegroups[default] = &raw const root.base;
         }
         CATCHMENT.store(
             Box::leak(Box::new(crate::station::CatchmentServices {
@@ -2133,7 +2131,9 @@ mod tests {
             ..crate::test_tables::INDUSTRY_RESOLVER
         }));
         COMMON.store(
-            Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_table(s))),
+            Box::leak(Box::new(
+                crate::newgrf_spritegroup::TEST_TABLE.with_industry(s),
+            )),
             Ordering::SeqCst,
         );
         for (index, readonly) in [

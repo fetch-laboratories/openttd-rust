@@ -171,7 +171,7 @@ static void AnimationLoadProbe(std::string_view kind)
 	std::fflush(stderr);
 	std::_Exit(0); // SlNullPointers invalidates other pools; never return to play or normal shutdown.
 }
-struct AnimationGroup : SpriteGroup {
+struct AnimationGroup : FixtureNativeSpriteGroup {
 	AnimationGroup() {} // Preserve the pool index assigned by operator new.
 	uint16_t speed = 0, next = 0;
 	std::function<void(ResolverObject &)> observation;
@@ -191,7 +191,7 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	const auto old_frame = GetAnimationFrame(tile);
 	Backup<uint64_t> ticks(TimerGameTick::counter, 0);
 	FixtureGRFFile file; file.grf_version = 7; file.grfid = 0x385;
-	SpriteGroup::CanAllocateItem(); auto group = std::make_unique<AnimationGroup>();
+	FixtureCanAllocateGroups(); auto group = std::make_unique<AnimationGroup>();
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid;
 	if constexpr (std::is_same_v<Spec, StationSpec> || std::is_same_v<Spec, RoadStopSpec>) {
 		FixtureSetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT, group.get());

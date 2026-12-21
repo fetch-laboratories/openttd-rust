@@ -24,6 +24,7 @@
 #include "townname_func.h"
 #include "house.h"
 #include "house-spec-fixture.hpp"
+#include "sprite-group-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
 #include "strings_func.h"
@@ -243,7 +244,7 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 	const HouseID override = static_cast<HouseID>(GetHouseSpecs().size());
 	assert(override >= NEW_HOUSE_OFFSET);
 	ResizeHouseSpecs(override + parts.size());
-	CallbackResultSpriteGroup frame(7);
+	FixtureStack<CallbackResultSpriteGroup> frame(7);
 	for (uint mask : {0U, 5U, 15U}) {
 		CommandCost clear = Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile);
 		Cost("house-override-clear", clear);
@@ -254,7 +255,7 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 			CopyHouseSpec(target, source);
 			target->callback_mask.Reset();
 			if ((mask & (1U << i)) != 0) target->callback_mask.Set(HouseCallbackMask::AnimationTriggerConstructionStageChanged);
-			target->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &frame);
+			target->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(&frame));
 			source->grf_prop.override_id = override + i;
 		}
 		Randomizer trace = _random;

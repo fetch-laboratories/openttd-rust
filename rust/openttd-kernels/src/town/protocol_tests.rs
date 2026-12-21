@@ -92,7 +92,7 @@ fn fixture_specs() -> Vec<HouseSpec> {
             );
             spec.grf_prop.set_sprite_group(
                 crate::newgrf_commons::StandardSpriteGroup::Default,
-                ptr::NonNull::<u8>::dangling().as_ptr().cast(),
+                crate::newgrf_spritegroup::native_group(),
             );
             spec
         })

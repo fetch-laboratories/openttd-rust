@@ -5,40 +5,18 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file ship_yapf_ffi.h Rust ship pathfinding and the ship's path cache. */
+/** @file ship_yapf_ffi.h The ship's path cache, which the Rust ship pathfinding fills. */
 #ifndef OPENTTD_RUST_SHIP_YAPF_FFI_H
 #define OPENTTD_RUST_SHIP_YAPF_FFI_H
-#include "services_ffi.h"
-#include "water_regions_ffi.h"
 #include <stddef.h>
 #include <stdint.h>
 extern "C" {
 struct OpenTTDShipPath;
-/** What a search reads from the ship, its engine and the settings; native tests fill it themselves. */
-struct OpenTTDShipYapfInput {
-	uint32_t tile, dest_tile;
-	uint8_t direction;
-	uint16_t max_speed;
-	uint8_t ocean_speed_frac, canal_speed_frac;
-	uint32_t ship_curve45_penalty, ship_curve90_penalty;
-	uint16_t unit_number;
-};
 /* The path a ship owner holds, reached through openttd_rust_ship_state_path; save errors occur
  * outside Rust frames. */
 size_t openttd_rust_ship_path_size(const OpenTTDShipPath *);
 uint8_t openttd_rust_ship_path_get(const OpenTTDShipPath *, size_t);
 void openttd_rust_ship_path_set(OpenTTDShipPath *, size_t, uint8_t);
 void openttd_rust_ship_path_push(OpenTTDShipPath *, uint8_t);
-void openttd_rust_ship_path_clear(OpenTTDShipPath *);
-/* Native test probes: the production searches over a test's own input and a ship whose current order the probe gives. */
-struct OpenTTDShipYapfProbe {
-	OpenTTDShipYapfInput input;
-	uint8_t order_type;
-	uint16_t order_destination;
-	uint8_t state, trackdir, path_found, best_origin_dir;
-};
-uint8_t openttd_test_ship_choose_ship_track(const OpenTTDSharedServices *, OpenTTDShipYapfProbe *, uint32_t, uint16_t, uint16_t, OpenTTDShipPath *);
-uint8_t openttd_test_ship_check_ship_reverse(const OpenTTDSharedServices *, const OpenTTDShipYapfProbe *, uint8_t *);
-size_t openttd_test_ship_find_water_region_path(const OpenTTDSharedServices *, const OpenTTDShipYapfProbe *, uint32_t, int32_t, OpenTTDWaterPatch *, size_t);
 }
 #endif

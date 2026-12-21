@@ -6,7 +6,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-struct SpriteGroup;
+/** The kind of a sprite group: the fork's replacement for the original's virtual table (Rust `SpriteGroupKind`). */
+enum class SpriteGroupKind : uint8_t { Real, Deterministic, Randomized, Callback, Result, Layout, Production, Native };
+/* The common header of every sprite group, defined once in Rust (`newgrf_spritegroup.rs`). */
+#include "abi-record-sprite_group_header.h"
 struct ResolverObject;
 struct ScopeResolver;
 struct GRFFile;
@@ -39,5 +42,6 @@ OpenTTDResolverResult openttd_rust_resolver_resolve(const OpenTTDSpriteGroupServ
 uint16_t openttd_rust_resolver_callback(const OpenTTDSpriteGroupServices *, OpenTTDResolverObject *, int32_t *, size_t);
 uint8_t openttd_rust_resolver_feature(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
 uint32_t openttd_rust_resolver_debug_id(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
+void openttd_rust_spritegroup_pool_clean();
 }
 #endif

@@ -24,6 +24,7 @@
 #include "object_ffi.h"
 #include "newgrf_storage_ffi.h"
 #include "newgrf_spritegroup_table.h"
+#include "../newgrf/newgrf_internal.h"
 #include "../safeguards.h"
 
 static_assert(VSG_SCOPE_SELF == 0 && VSG_SCOPE_PARENT == 1 && VSG_SCOPE_RELATIVE == 2 && VSG_END == 3);
@@ -35,16 +36,27 @@ static_assert(DSGA_OP_STO == 14 && DSGA_OP_RST == 15 && DSGA_OP_STOP == 16 && DS
 static_assert(RSG_CMP_ANY == 0 && RSG_CMP_ALL == 1 && SP_CUSTOM == 3 && VEHICLEINFO_FULL_VEHICLE_WIDTH == 32);
 static_assert(RAILTYPE_RAIL == 0 && RAILTYPE_ELECTRIC == 1 && RAILTYPE_MONO == 2 && RAILTYPE_MAGLEV == 3 && to_underlying(GrfMiscBit::TrainWidth32Pixels) == 3);
 
-static_assert(to_underlying(SpriteGroup::Kind::Real) == 0 && to_underlying(SpriteGroup::Kind::Deterministic) == 1 && to_underlying(SpriteGroup::Kind::Randomized) == 2 && to_underlying(SpriteGroup::Kind::Callback) == 3);
-static_assert(to_underlying(SpriteGroup::Kind::Result) == 4 && to_underlying(SpriteGroup::Kind::Layout) == 5 && to_underlying(SpriteGroup::Kind::Production) == 6 && to_underlying(SpriteGroup::Kind::Native) == 7);
+static_assert(to_underlying(SpriteGroupKind::Real) == 0 && to_underlying(SpriteGroupKind::Deterministic) == 1 && to_underlying(SpriteGroupKind::Randomized) == 2 && to_underlying(SpriteGroupKind::Callback) == 3);
+static_assert(to_underlying(SpriteGroupKind::Result) == 4 && to_underlying(SpriteGroupKind::Layout) == 5 && to_underlying(SpriteGroupKind::Production) == 6 && to_underlying(SpriteGroupKind::Native) == 7);
+// Scalar enum aliases have explicit uint8_t representation, including unnamed grammar values.
+static_assert(std::is_same_v<std::underlying_type_t<DeterministicSpriteGroupAdjustOperation>, uint8_t> && std::is_same_v<std::underlying_type_t<DeterministicSpriteGroupAdjustType>, uint8_t>);
+static_assert(std::is_same_v<std::underlying_type_t<VarSpriteGroupScope>, uint8_t> && std::is_same_v<std::underlying_type_t<RandomizedSpriteGroupCompareMode>, uint8_t>);
+static_assert(GSF_TRAINS == 0 && GSF_ROADVEHICLES == 1 && GSF_SHIPS == 2 && GSF_AIRCRAFT == 3 && GSF_STATIONS == 4 && GSF_CANALS == 5 && GSF_HOUSES == 7);
+static_assert(GSF_INDUSTRYTILES == 9 && GSF_INDUSTRIES == 10 && GSF_AIRPORTS == 13 && GSF_OBJECTS == 15 && GSF_AIRPORTTILES == 17 && GSF_TRAMTYPES == 19 && GSF_ROADSTOPS == 20 && GSF_BADGES == 21 && MAX_SPRITEGROUP == UINT8_MAX);
+static_assert(TLF_DODRAW == 1 && TLF_SPRITE == 2 && TLF_PALETTE == 4 && TLF_CUSTOM_PALETTE == 8);
+static_assert(TLF_BB_XY_OFFSET == 16 && TLF_BB_Z_OFFSET == 32 && TLF_CHILD_X_OFFSET == 16 && TLF_CHILD_Y_OFFSET == 32);
+static_assert(TLF_SPRITE_VAR10 == 64 && TLF_PALETTE_VAR10 == 128 && TLF_KNOWN_FLAGS == 255 && TLR_MAX_VAR10 == 7);
+static_assert(SPR_IMG_QUERY == 723 && PAL_NONE == 0 && SPRITE_WIDTH == 24);
+static_assert(SPRITE_MODIFIER_CUSTOM_SPRITE == 29 && SPRITE_MODIFIER_OPAQUE == 28 && PALETTE_MODIFIER_TRANSPARENT == 31 && PALETTE_MODIFIER_COLOUR == 30);
+static_assert(INDUSTRY_NUM_INPUTS == 16 && INDUSTRY_NUM_OUTPUTS == 16 && INDUSTRY_ORIGINAL_NUM_INPUTS == 3 && INDUSTRY_ORIGINAL_NUM_OUTPUTS == 2);
 
 static ResolverResult NativeResult(const OpenTTDResolverResult &result)
 {
 	switch (result.kind) {
 		case 1: return result.callback;
-		case 2: return static_cast<const ResultSpriteGroup *>(result.group);
-		case 3: return static_cast<const TileLayoutSpriteGroup *>(result.group);
-		case 4: return static_cast<const IndustryProductionSpriteGroup *>(result.group);
+		case 2: return reinterpret_cast<const ResultSpriteGroup *>(result.group);
+		case 3: return reinterpret_cast<const TileLayoutSpriteGroup *>(result.group);
+		case 4: return reinterpret_cast<const IndustryProductionSpriteGroup *>(result.group);
 		default: return std::monostate{};
 	}
 }
@@ -54,11 +66,10 @@ static OpenTTDResolverResult RustResult(const ResolverResult &result)
 	std::visit([&](auto value) {
 		using T = decltype(value);
 		if constexpr (std::is_same_v<T, CallbackResult>) out.callback = value;
-		else if constexpr (!std::is_same_v<T, std::monostate>) out.group = value;
+		else if constexpr (!std::is_same_v<T, std::monostate>) out.group = value == nullptr ? nullptr : &value->base;
 	}, result);
 	return out;
 }
-ResolverResult RustNativeSpriteGroup(const SpriteGroup *group, ResolverObject &object) { return group->Resolve(object); }
 
 /** The C++ view of a record a Rust caller built, for the unported bodies that take a C++ object: a fixture group's Resolve and the profiler's BeginResolve. */
 struct RustResolverView final : ResolverObject {
@@ -80,16 +91,6 @@ static NewGRFProfiler *ActiveProfiler(const GRFFile *grf) noexcept
 	if (profiler == _newgrf_profilers.end() || !profiler->active) return nullptr;
 	return &*profiler;
 }
-template <typename T>
-static const T *VectorLeaf(const std::vector<T> &vector, size_t *size) noexcept
-{
-	*size = vector.size();
-	return vector.data();
-}
-static const DeterministicSpriteGroup &Deterministic(const SpriteGroup *group) { return *static_cast<const DeterministicSpriteGroup *>(group); }
-static const RandomizedSpriteGroup &Randomized(const SpriteGroup *group) { return *static_cast<const RandomizedSpriteGroup *>(group); }
-static const RealSpriteGroup &Real(const SpriteGroup *group) { return *static_cast<const RealSpriteGroup *>(group); }
-static const IndustryProductionSpriteGroup &Production(const SpriteGroup *group) { return *static_cast<const IndustryProductionSpriteGroup *>(group); }
 static OpenTTDScopeResolver ScopeValue(OpenTTDScopeClass class_, const void *data, ScopeResolver *native) { return {class_, data, native}; }
 static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexcept
 {
@@ -164,53 +165,27 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 {
 	static const OpenTTDSpriteGroupServices services{
 		.active_profiler = ActiveProfiler,
-		.add_output = [](const SpriteGroup *g) noexcept { return Production(g).add_output.data(); },
-		.adjusts = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Deterministic(g).adjusts, size); },
-		.again = [](const SpriteGroup *g) noexcept { return &Production(g).again; },
 		.airport = &GetAirportResolverServices(),
 		.begin_resolve = [](NewGRFProfiler *p, OpenTTDResolverObject *ro) noexcept { WithResolver(ro, [&](ResolverObject &object) { p->BeginResolve(object); }); },
-		.cargo_input = [](const SpriteGroup *g) noexcept { return Production(g).cargo_input.data(); },
-		.cargo_output = [](const SpriteGroup *g) noexcept { return Production(g).cargo_output.data(); },
-		.cmp_mode = [](const SpriteGroup *g) noexcept -> uint8_t { return Randomized(g).cmp_mode; },
-		.count = [](const SpriteGroup *g) noexcept { return Randomized(g).count; },
-		.default_result = [](const SpriteGroup *g) noexcept { return &Deterministic(g).default_result; },
-		.deterministic_var_scope = [](const SpriteGroup *g) noexcept -> uint8_t { return Deterministic(g).var_scope; },
 		.divide = IntDivide,
 		.end_resolve = [](NewGRFProfiler *p, const OpenTTDResolverResult *result) noexcept { p->EndResolve(NativeResult(*result)); },
-		.error_group = [](const SpriteGroup *g) noexcept { return Deterministic(g).error_group; },
 		.global = &GetRustGlobalVariableServices(),
-		.groups = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Randomized(g).groups, size); },
 		.house = &GetHouseResolverServices(),
 		.industry = &GetIndustryResolverServices(),
 		.industry_builder = RustIndustryBuilderState,
-		.kind = [](const SpriteGroup *g) noexcept { return to_underlying(g->kind); },
-		.loaded = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Real(g).loaded, size); },
-		.loading = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Real(g).loading, size); },
-		.lowest_randbit = [](const SpriteGroup *g) noexcept { return Randomized(g).lowest_randbit; },
-		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(RustNativeSpriteGroup(g, object)); }); },
-		.num_input = [](const SpriteGroup *g) noexcept { return &Production(g).num_input; },
-		.num_output = [](const SpriteGroup *g) noexcept { return &Production(g).num_output; },
-		.num_sprites = [](const SpriteGroup *g) noexcept { return static_cast<const ResultSpriteGroup *>(g)->num_sprites; },
+		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(static_cast<const NativeSpriteGroup *>(g)->Resolve(object)); }); },
 		.object = &GetRustObjectServices(),
-		.randomized_var_scope = [](const SpriteGroup *g) noexcept -> uint8_t { return Randomized(g).var_scope; },
 		.random_bits = [](const ScopeResolver *s) noexcept { return s->GetRandomBits(); },
 		.random_triggers = [](const ScopeResolver *s) noexcept { return s->GetRandomTriggers(); },
-		.ranges = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Deterministic(g).ranges, size); },
 		.recursive_resolve = [](NewGRFProfiler *p) noexcept { p->RecursiveResolve(); },
 		.remainder = IntRemainder,
 		.resolver_binding = ResolverBinding,
-		.result = [](const SpriteGroup *g) noexcept { return static_cast<const CallbackResultSpriteGroup *>(g)->result; },
 		.scope = [](ResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return ro->GetScope(static_cast<VarSpriteGroupScope>(scope), relative); },
 		.scope_binding = ScopeBinding,
-		.size = [](const SpriteGroup *g) noexcept -> uint8_t { return Deterministic(g).size; },
-		.sprite = [](const SpriteGroup *g) noexcept { return static_cast<const ResultSpriteGroup *>(g)->sprite; },
 		.storage = &GetRustStorageServices(),
 		.store_psa = [](ScopeResolver *s, uint32_t reg, int32_t value) noexcept { s->StorePSA(reg, value); },
-		.subtract_input = [](const SpriteGroup *g) noexcept { return Production(g).subtract_input.data(); },
-		.triggers = [](const SpriteGroup *g) noexcept { return Randomized(g).triggers; },
 		.variable = [](const ScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return s->GetVariable(var, param, *available); },
 		.vehicle = &GetRustVehicleResolverServices(),
-		.version = [](const SpriteGroup *g) noexcept { return &Production(g).version; },
 	};
 	return services;
 }
@@ -222,7 +197,7 @@ const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
 	};
 	return services;
 }
-ResolverResult SpriteGroup::Resolve(const SpriteGroup *group, ResolverObject &object, bool top_level)
+ResolverResult ResolveSpriteGroup(const SpriteGroup *group, ResolverObject &object, bool top_level)
 {
 	return NativeResult(openttd_rust_spritegroup_resolve(&GetRustSpriteGroupServices(), group, object.CommonState(), top_level));
 }

@@ -1,6 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_spritegroup.h` and `newgrf_spritegroup.cpp`: handling of primarily `NewGRF` Action 2,
-//! without `TileLayoutSpriteGroup::ProcessRegisters` and the sprite-group pool, which stay C++.
+//! without `TileLayoutSpriteGroup::ProcessRegisters`, which stays C++ with the drawing builders.
+//!
+//! # The sprite groups and their pool
+//!
+//! Each group kind is a record that starts with the [`SpriteGroup`] header, defined here once
+//! with generated C++ declarations; the header's `kind` stands for the original's virtual
+//! table, and a pointer to a kind is the address of its header. The sprite-group pool is a
+//! process-wide [`PoolCore`] owner whose items are these records: [`allocate_group`] is the
+//! original's `new T(...)`, [`destroy_group`] its `delete`, and [`clean_pool`] its `CleanPool`,
+//! which C++'s `PoolBase` facade reaches for `PoolBase::Clean`. Action 2 builds the groups in
+//! place, and the resolver and the C++ drawing builders read their fields in place.
 //!
 //! # The resolver record
 //!
@@ -25,25 +35,31 @@
 //!   virtuals. They leave with those classes (#669's `NewGRF` line).
 //!
 //! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view
-//! of a Rust-built record serve the native fixture groups (`SpriteGroup::Kind::Native`) and
-//! the profiler, which take a C++ `ResolverObject`; `resolver_binding` and `scope_binding`
-//! serve the C++-built objects; the group-member leaves read the C++ `SpriteGroup` classes,
-//! which have virtual tables and vectors, until the sprite-group pool moves (#669).
+//! of a Rust-built record serve the fixtures' own C++ groups (`NativeSpriteGroup`, of kind
+//! `NATIVE`, unpooled, which retire with the last fixture that derives from it, #736) and the
+//! profiler, which take a C++ `ResolverObject`; `resolver_binding` and `scope_binding` serve
+//! the C++-built objects.
 //!
 //! # Contract
 //!
 //! Every entry holds the game-state mutex. A record, its scopes' state and its groups are
-//! live for the evaluation; groups are built by Action 2 during loading, so no call inside
-//! an evaluation grows a group's vectors. A scope, procedure, storage or profiler call may
+//! live for the evaluation; groups are built by Action 2 during loading and live until the
+//! pool is cleaned, so no call inside an evaluation grows a group's vectors or frees a group,
+//! and each group member is read by a field-sized load through the group's pointer. A scope, procedure, storage or profiler call may
 //! reenter the evaluator with the same record, so every access to the record is a
 //! field-sized load or store through its pointer and no Rust reference to it lives across
 //! such a call.
 use crate::bitmath_func::gb;
+use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::game_state::GameState;
+use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
+use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::newgrf_commons::NewGRFSpriteLayout;
 use crate::newgrf_storage::TemporaryStorageArray;
+use crate::pool::{NativeOps, PoolConfig, PoolCore, TypedPool};
 use crate::services_assert;
 use crate::services_assert::native_assert;
 use crate::town::resolver::RustTownHolder;
@@ -90,12 +106,6 @@ pub extern "C" fn openttd_rust_storage_temp_store(i: u32, value: i32) {
     set_register(i, value);
 }
 
-/// The C++ `SpriteGroup`: a pool item with a virtual table, read through the table's leaves.
-#[repr(C)]
-pub struct SpriteGroup {
-    _private: [u8; 0],
-}
-
 /// The C++ `ResolverObject` that embeds a record.
 #[repr(C)]
 pub struct NativeResolverObject {
@@ -135,10 +145,16 @@ impl SpriteGroupID {
     pub const Invalid: Self = Self(0xFFFF_FFFF);
 }
 
+impl crate::pool::PoolId for SpriteGroupID {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// `CallbackResult`.
 pub type CallbackResult = u16;
 
-/// `SpriteGroup::Kind`.
+/// `SpriteGroup::Kind`: the kind of a group's record.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpriteGroupKind(pub u8);
@@ -158,7 +174,7 @@ impl SpriteGroupKind {
     pub const LAYOUT: Self = Self(5);
     /// `IndustryProductionSpriteGroup`.
     pub const PRODUCTION: Self = Self(6);
-    /// A group of another class, which resolves through its own virtual `Resolve`.
+    /// A fixture's `NativeSpriteGroup`, which resolves through its own virtual `Resolve`.
     pub const NATIVE: Self = Self(7);
 }
 
@@ -277,52 +293,6 @@ impl RandomizedSpriteGroupCompareMode {
     pub const RSG_CMP_ANY: Self = Self(0);
     /// All of the triggers.
     pub const RSG_CMP_ALL: Self = Self(1);
-}
-
-/// `DeterministicSpriteGroupAdjust`, read in place from the group's vector.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DeterministicSpriteGroupAdjust {
-    /// The operation.
-    pub operation: DeterministicSpriteGroupAdjustOperation,
-    /// The division or modulo applied first.
-    pub r#type: DeterministicSpriteGroupAdjustType,
-    /// The variable.
-    pub variable: u8,
-    /// Used for variables between 0x60 and 0x7F inclusive.
-    pub parameter: u8,
-    /// The shift applied to the variable's value.
-    pub shift_num: u8,
-    /// The mask applied after the shift.
-    pub and_mask: u32,
-    /// Added before a division or modulo.
-    pub add_val: u32,
-    /// The divisor of a division or modulo.
-    pub divmod_val: u32,
-    /// The procedure of variable 0x7E.
-    pub subroutine: *const SpriteGroup,
-}
-
-/// `DeterministicSpriteGroupResult`.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct DeterministicSpriteGroupResult {
-    /// The result is the value itself, as a callback result.
-    pub calculated_result: bool,
-    /// The group otherwise.
-    pub group: *const SpriteGroup,
-}
-
-/// `DeterministicSpriteGroupRange`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DeterministicSpriteGroupRange {
-    /// The result of a value in the range.
-    pub result: DeterministicSpriteGroupResult,
-    /// The lowest value of the range.
-    pub low: u32,
-    /// The highest value of the range.
-    pub high: u32,
 }
 
 /// `ResolverResult`: the result of resolving sprite groups.
@@ -574,6 +544,154 @@ crate::abi::shared_records! {
         pub native: *mut NativeResolverObject => "ResolverObject *",
         /// The object's class and scopes, bound when an evaluation starts.
         pub scopes: ResolverScopes,
+    }
+
+    /// `SpriteGroup`: the common header of every sprite group, the first field of each kind's
+    /// record, so that a pointer to a kind and a pointer to its header are the same address.
+    /// `kind` stands for the original's virtual table.
+    #[derive(Clone, Copy)]
+    "SpriteGroup" ["sprite_group_header"] => pub struct SpriteGroup {
+        /// `PoolItem::index`: the group's index in the sprite-group pool.
+        pub index: SpriteGroupID => "uint32_t",
+        /// The kind of the record this header starts.
+        pub kind: SpriteGroupKind => "SpriteGroupKind",
+        /// The line of the `NFO` file that defined the group.
+        pub nfo_line: u32,
+    }
+    /// `RealSpriteGroup`: 'Real' sprite groups contain a list of other result or callback
+    /// sprite groups.
+    "RealSpriteGroup" ["sprite_group"] => pub struct RealSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// List of loaded groups (can be `SpriteID`s or Callback results). Loaded = in motion.
+        /// For stations the meaning is different - loaded is for stations with small amount
+        /// of cargo.
+        pub loaded: NativeVec<*const SpriteGroup> => "RustVector<const SpriteGroup *>",
+        /// List of loading groups (can be `SpriteID`s or Callback results). Loading = not
+        /// moving. For stations the meaning is different - loading is for stations with a lot
+        /// of cargo.
+        pub loading: NativeVec<*const SpriteGroup> => "RustVector<const SpriteGroup *>",
+    }
+    /// `DeterministicSpriteGroupAdjust`.
+    #[derive(Clone, Copy)]
+    "DeterministicSpriteGroupAdjust" ["sprite_group"] => pub struct DeterministicSpriteGroupAdjust {
+        /// The operation.
+        pub operation: DeterministicSpriteGroupAdjustOperation => "DeterministicSpriteGroupAdjustOperation",
+        /// The division or modulo applied first.
+        pub r#type: DeterministicSpriteGroupAdjustType => "DeterministicSpriteGroupAdjustType",
+        /// The variable.
+        pub variable: u8,
+        /// Used for variables between 0x60 and 0x7F inclusive.
+        pub parameter: u8,
+        /// The shift applied to the variable's value.
+        pub shift_num: u8,
+        /// The mask applied after the shift.
+        pub and_mask: u32,
+        /// Added before a division or modulo.
+        pub add_val: u32,
+        /// The divisor of a division or modulo.
+        pub divmod_val: u32,
+        /// The procedure of variable 0x7E.
+        pub subroutine: *const SpriteGroup,
+    }
+    /// `DeterministicSpriteGroupResult`.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    "DeterministicSpriteGroupResult" ["sprite_group"] => pub struct DeterministicSpriteGroupResult {
+        /// The result is the value itself, as a callback result.
+        pub calculated_result: bool,
+        /// The group otherwise.
+        pub group: *const SpriteGroup,
+    }
+    /// `DeterministicSpriteGroupRange`.
+    #[derive(Clone, Copy)]
+    "DeterministicSpriteGroupRange" ["sprite_group"] => pub struct DeterministicSpriteGroupRange {
+        /// The result of a value in the range.
+        pub result: DeterministicSpriteGroupResult,
+        /// The lowest value of the range.
+        pub low: u32,
+        /// The highest value of the range.
+        pub high: u32,
+    }
+    /// `DeterministicSpriteGroup`.
+    "DeterministicSpriteGroup" ["sprite_group"] => pub struct DeterministicSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// The scope of the variables.
+        pub var_scope: VarSpriteGroupScope => "VarSpriteGroupScope",
+        /// The width of the evaluation.
+        pub size: DeterministicSpriteGroupSize => "DeterministicSpriteGroupSize",
+        /// The adjusts, evaluated in order.
+        pub adjusts: NativeVec<DeterministicSpriteGroupAdjust> => "RustVector<DeterministicSpriteGroupAdjust>",
+        /// The ranges, sorted ascending.
+        pub ranges: NativeVec<DeterministicSpriteGroupRange> => "RustVector<DeterministicSpriteGroupRange>",
+        /// The result of a value in no range.
+        pub default_result: DeterministicSpriteGroupResult,
+        /// The result of an unavailable variable: was first range, before sorting ranges.
+        pub error_group: *const SpriteGroup,
+    }
+    /// `RandomizedSpriteGroup`.
+    "RandomizedSpriteGroup" ["sprite_group"] => pub struct RandomizedSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// Take this object:
+        pub var_scope: VarSpriteGroupScope => "VarSpriteGroupScope",
+        /// Check for these triggers:
+        pub cmp_mode: RandomizedSpriteGroupCompareMode => "RandomizedSpriteGroupCompareMode",
+        /// The triggers.
+        pub triggers: u8,
+        /// The relative position of a relative scope.
+        pub count: u8,
+        /// Look for this in the per-object randomized bitmask:
+        pub lowest_randbit: u8,
+        /// Take the group with appropriate index:
+        pub groups: NativeVec<*const SpriteGroup> => "RustVector<const SpriteGroup *>",
+    }
+    /// `CallbackResultSpriteGroup`: this contains a callback result. A failed callback has a
+    /// value of `CALLBACK_FAILED`.
+    "CallbackResultSpriteGroup" ["sprite_group"] => pub struct CallbackResultSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// The value that was used to represent this callback result.
+        pub result: CallbackResult => "CallbackResult",
+    }
+    /// `ResultSpriteGroup`: a result sprite group returns the first `SpriteID` and the number
+    /// of sprites in the set.
+    "ResultSpriteGroup" ["sprite_group"] => pub struct ResultSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// The number of sprites per set.
+        pub num_sprites: u8,
+        /// The sprite number.
+        pub sprite: crate::gfx_type::SpriteID => "SpriteID",
+    }
+    /// `TileLayoutSpriteGroup`: Action 2 sprite layout for houses, industry tiles, objects and
+    /// airport tiles.
+    "TileLayoutSpriteGroup" ["sprite_group"] => pub struct TileLayoutSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// The layout.
+        pub dts: NewGRFSpriteLayout => "NewGRFSpriteLayout",
+    }
+    /// `IndustryProductionSpriteGroup`.
+    "IndustryProductionSpriteGroup" ["sprite_group"] => pub struct IndustryProductionSpriteGroup {
+        /// The common header.
+        pub base: SpriteGroup => "SpriteGroup",
+        /// Production callback version used, or 0xFF if marked invalid
+        pub version: u8,
+        /// How many `subtract_input` values are valid
+        pub num_input: u8,
+        /// Take this much of the input cargo (can be negative, is indirect in cb version 1+)
+        pub subtract_input: [i16; INDUSTRY_NUM_INPUTS] => "std::array<int16_t, INDUSTRY_NUM_INPUTS>",
+        /// Which input cargoes to take from (only cb version 2)
+        pub cargo_input: [CargoType; INDUSTRY_NUM_INPUTS] => "std::array<CargoType, INDUSTRY_NUM_INPUTS>",
+        /// How many `add_output` values are valid
+        pub num_output: u8,
+        /// Add this much output cargo when successful (unsigned, is indirect in cb version 1+)
+        pub add_output: [u16; INDUSTRY_NUM_OUTPUTS] => "std::array<uint16_t, INDUSTRY_NUM_OUTPUTS>",
+        /// Which output cargoes to add to (only cb version 2)
+        pub cargo_output: [CargoType; INDUSTRY_NUM_OUTPUTS] => "std::array<CargoType, INDUSTRY_NUM_OUTPUTS>",
+        /// Whether the callback is called again.
+        pub again: u8,
     }
 }
 
@@ -1019,23 +1137,21 @@ impl ResolverObject {
             match (*ro).scopes.resolver_class {
                 ResolverClass::VEHICLE => crate::newgrf_vehicle::resolve_real(
                     &*s.vehicle,
-                    s,
                     (*ro).scopes.self_scope.data.vehicle,
                     group,
                 ),
                 ResolverClass::STATION => {
                     crate::newgrf_station::StationResolverObject::resolve_real(
-                        s,
                         (*ro).scopes.self_scope.data.station,
                         group,
                     )
                 }
                 _ => {
-                    let loaded = loaded(s, group);
+                    let loaded = loaded(group);
                     if loaded.len != 0 {
                         return *loaded.data;
                     }
-                    let loading = loading(s, group);
+                    let loading = loading(group);
                     if loading.len != 0 {
                         return *loading.data;
                     }
@@ -1596,6 +1712,394 @@ impl<'a> From<&'a mut [core::mem::MaybeUninit<i32>]> for RegisterSpan<'a> {
     }
 }
 
+/// A kind of sprite group: a record whose first field is the [`SpriteGroup`] header, whose
+/// `kind` is this kind's.
+pub(crate) trait SpriteGroupRecord {
+    /// The header's `kind`.
+    const KIND: SpriteGroupKind;
+}
+
+impl SpriteGroupRecord for RealSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::REAL;
+}
+impl SpriteGroupRecord for DeterministicSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::DETERMINISTIC;
+}
+impl SpriteGroupRecord for RandomizedSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::RANDOMIZED;
+}
+impl SpriteGroupRecord for CallbackResultSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::CALLBACK;
+}
+impl SpriteGroupRecord for ResultSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::RESULT;
+}
+impl SpriteGroupRecord for TileLayoutSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::LAYOUT;
+}
+impl SpriteGroupRecord for IndustryProductionSpriteGroup {
+    const KIND: SpriteGroupKind = SpriteGroupKind::PRODUCTION;
+}
+
+impl SpriteGroup {
+    /// The record of kind `T` that the header `group` starts: the same address. The caller has
+    /// read the header's `kind`.
+    pub(crate) const fn record<T: SpriteGroupRecord>(group: *const Self) -> *const T {
+        group.cast()
+    }
+
+    /// The header of a new group of kind `T` at pool index `index`, whose `nfo_line` is the
+    /// original's default.
+    pub(crate) const fn of<T: SpriteGroupRecord>(index: SpriteGroupID) -> Self {
+        Self {
+            index,
+            kind: T::KIND,
+            nfo_line: 0,
+        }
+    }
+}
+
+impl RealSpriteGroup {
+    /// `RealSpriteGroup()`.
+    pub(crate) const fn new(base: SpriteGroup) -> Self {
+        Self {
+            base,
+            loaded: NativeVec::new(),
+            loading: NativeVec::new(),
+        }
+    }
+}
+
+/// `DeterministicSpriteGroupResult`'s default: not calculated, no group.
+const NO_RESULT: DeterministicSpriteGroupResult = DeterministicSpriteGroupResult {
+    calculated_result: false,
+    group: ptr::null(),
+};
+
+impl DeterministicSpriteGroup {
+    /// `DeterministicSpriteGroup()`.
+    pub(crate) const fn new(base: SpriteGroup) -> Self {
+        Self {
+            base,
+            var_scope: VarSpriteGroupScope::VSG_BEGIN,
+            size: DeterministicSpriteGroupSize::DSG_SIZE_BYTE,
+            adjusts: NativeVec::new(),
+            ranges: NativeVec::new(),
+            default_result: NO_RESULT,
+            error_group: ptr::null(),
+        }
+    }
+}
+
+impl DeterministicSpriteGroupAdjust {
+    /// The value-initialised adjust, which `adjusts.emplace_back()` appends.
+    pub(crate) const DEFAULT: Self = Self {
+        operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD,
+        r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
+        variable: 0,
+        parameter: 0,
+        shift_num: 0,
+        and_mask: 0,
+        add_val: 0,
+        divmod_val: 0,
+        subroutine: ptr::null(),
+    };
+}
+
+impl DeterministicSpriteGroupRange {
+    /// The value-initialised range, which `ranges.emplace_back()` appends.
+    pub(crate) const DEFAULT: Self = Self {
+        result: NO_RESULT,
+        low: 0,
+        high: 0,
+    };
+}
+
+impl RandomizedSpriteGroup {
+    /// `RandomizedSpriteGroup()`.
+    pub(crate) const fn new(base: SpriteGroup) -> Self {
+        Self {
+            base,
+            var_scope: VarSpriteGroupScope::VSG_BEGIN,
+            cmp_mode: RandomizedSpriteGroupCompareMode::RSG_CMP_ANY,
+            triggers: 0,
+            count: 0,
+            lowest_randbit: 0,
+            groups: NativeVec::new(),
+        }
+    }
+}
+
+impl TileLayoutSpriteGroup {
+    /// `TileLayoutSpriteGroup()`.
+    pub(crate) fn new(base: SpriteGroup) -> Self {
+        Self {
+            base,
+            dts: NewGRFSpriteLayout::default(),
+        }
+    }
+}
+
+impl IndustryProductionSpriteGroup {
+    /// `IndustryProductionSpriteGroup()`.
+    pub(crate) const fn new(base: SpriteGroup) -> Self {
+        Self {
+            base,
+            version: 0,
+            num_input: 0,
+            subtract_input: [0; INDUSTRY_NUM_INPUTS],
+            cargo_input: [CargoType::from_base(0); INDUSTRY_NUM_INPUTS],
+            num_output: 0,
+            add_output: [0; INDUSTRY_NUM_OUTPUTS],
+            cargo_output: [CargoType::from_base(0); INDUSTRY_NUM_OUTPUTS],
+            again: 0,
+        }
+    }
+}
+
+/// `SpriteGroupPool`'s `Tgrowth_step`.
+const SPRITE_GROUP_GROWTH_STEP: usize = 1024;
+
+/// The alignment of every group's allocation, the largest of the kinds': the pool frees a
+/// group by its size alone.
+const SPRITE_GROUP_ALIGN: usize = {
+    let mut align = align_of::<SpriteGroup>();
+    let kinds = [
+        align_of::<RealSpriteGroup>(),
+        align_of::<DeterministicSpriteGroup>(),
+        align_of::<RandomizedSpriteGroup>(),
+        align_of::<CallbackResultSpriteGroup>(),
+        align_of::<ResultSpriteGroup>(),
+        align_of::<TileLayoutSpriteGroup>(),
+        align_of::<IndustryProductionSpriteGroup>(),
+    ];
+    let mut i = 0;
+    while i < kinds.len() {
+        if kinds[i] > align {
+            align = kinds[i];
+        }
+        i += 1;
+    }
+    align
+};
+
+/// `_spritegroup_pool`: the pool of every sprite group, made at its first use and never
+/// freed, as the original's static.
+static SPRITE_GROUP_POOL: GameState<*mut PoolCore> = GameState::new(ptr::null_mut());
+
+/// The allocation layout of a group of `size` bytes.
+fn group_layout(size: usize) -> std::alloc::Layout {
+    std::alloc::Layout::from_size_align(size, SPRITE_GROUP_ALIGN)
+        .expect("a group's size is a multiple of its power-of-two alignment")
+}
+
+/// The pool's `allocate`: `std::allocator<uint8_t>::allocate(size)`, whose bytes are not
+/// zeroed.
+#[expect(unsafe_code, reason = "the pool's allocation leaf")]
+unsafe extern "C" fn allocate_group_bytes(_: *mut c_void, size: usize) -> *mut c_void {
+    let layout = group_layout(size);
+    // SAFETY: Every kind's size is nonzero.
+    let bytes = unsafe { std::alloc::alloc(layout) };
+    if bytes.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    bytes.cast()
+}
+
+/// The pool's `deallocate`, with the size the group was allocated with.
+#[expect(unsafe_code, reason = "the pool's deallocation leaf")]
+unsafe extern "C" fn deallocate_group_bytes(_: *mut c_void, group: *mut c_void, size: usize) {
+    // SAFETY: The pool frees a group it allocated, with its size.
+    unsafe { std::alloc::dealloc(group.cast(), group_layout(size)) };
+}
+
+/// The pool's `set_index`: a store to the new group's header, whose other bytes are not yet
+/// written.
+#[expect(unsafe_code, reason = "a field-sized store to the new group's header")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+)]
+unsafe extern "C" fn set_group_index(_: *mut c_void, group: *mut c_void, index: usize) {
+    // SAFETY: `group` is the pool's new allocation, large enough for the header.
+    unsafe { (&raw mut (*group.cast::<SpriteGroup>()).index).write(SpriteGroupID(index as u32)) };
+}
+
+/// The pool's `destroy`: `delete group`.
+#[expect(unsafe_code, reason = "the pool's destruction leaf")]
+unsafe extern "C" fn destroy_group_leaf(_: *mut c_void, group: *mut c_void) {
+    // SAFETY: The pool destroys a live group of its own.
+    unsafe { destroy_group(group.cast()) };
+}
+
+/// The pool's `post_destructor`: `SpriteGroup` has none.
+extern "C" fn group_post_destructor(_: *mut c_void, _: usize) {}
+
+/// The sprite-group pool, made at its first use.
+#[expect(unsafe_code, reason = "the process-wide pool's slot")]
+fn sprite_group_pool() -> *mut PoolCore {
+    // SAFETY: The module's contract: the game-state mutex serializes the slot.
+    unsafe {
+        let slot = SPRITE_GROUP_POOL.get();
+        if (*slot).is_null() {
+            let config = PoolConfig {
+                max_size: SpriteGroupID::End.0 as usize,
+                growth_step: SPRITE_GROUP_GROWTH_STEP,
+                cache: false,
+                item_size: size_of::<SpriteGroup>(),
+                assertions: services_assert::asserting(),
+            };
+            let ops = NativeOps {
+                context: ptr::null_mut(),
+                allocate: allocate_group_bytes,
+                deallocate: deallocate_group_bytes,
+                set_index: set_group_index,
+                destroy: destroy_group_leaf,
+                post_destructor: group_post_destructor,
+            };
+            *slot = Box::into_raw(PoolCore::new(config, ops));
+        }
+        *slot
+    }
+}
+
+/// The typed view of the sprite-group pool.
+#[expect(unsafe_code, reason = "a view of the process-wide pool")]
+pub(crate) fn sprite_groups() -> TypedPool<SpriteGroupID, SpriteGroup, SpriteGroup> {
+    // SAFETY: The pool is never freed.
+    unsafe { TypedPool::from_descriptor(PoolCore::descriptor(sprite_group_pool())) }
+}
+
+/// The sprite-group pool's descriptor, which the fixtures' inline pool readers view.
+#[cfg(feature = "native-test-support")]
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn pool_descriptor() -> *const crate::pool::PoolDescriptor {
+    // SAFETY: The pool is never freed.
+    unsafe { PoolCore::descriptor(sprite_group_pool()) }
+}
+
+/// `SpriteGroup::CanAllocateItem(n)`: whether `n` more groups fit, which the next `n`
+/// allocations' assertion credit records.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn can_allocate_item(n: usize) -> bool {
+    // SAFETY: The module's contract: the game-state mutex serializes the pool.
+    unsafe { PoolCore::can_allocate(sprite_group_pool(), n) }
+}
+
+/// `SpriteGroup::Get(index)`.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn get(index: SpriteGroupID) -> *const SpriteGroup {
+    // SAFETY: As above.
+    unsafe { sprite_groups().get(index) }
+}
+
+/// `new T(...)`: `Pool::GetNew` of a group of kind `T`, whose value `init` builds from its
+/// header, keeping the index the pool stored. `FatalError` when the pool is full.
+///
+/// # Safety
+/// The module's contract: the game-state mutex serializes the pool.
+#[expect(unsafe_code, reason = "allocates and initialises a pool item")]
+pub(crate) unsafe fn allocate_group<T: SpriteGroupRecord>(
+    shared: &crate::services::Services,
+    init: impl FnOnce(SpriteGroup) -> T,
+) -> *mut T {
+    let pool = sprite_group_pool();
+    // SAFETY: The caller's contract; the allocation is the pool's, of `T`'s size, and its
+    // header's index is the one `set_index` stored. The record is written before it is bound.
+    unsafe {
+        let Ok(group) = PoolCore::allocate(pool, size_of::<T>()) else {
+            crate::error_func::fatal_error(shared, "SpriteGroup: no more free items");
+        };
+        let index = (*group.cast::<SpriteGroup>()).index;
+        group.cast::<T>().write(init(SpriteGroup::of::<T>(index)));
+        PoolCore::bind_record(pool, index.0 as usize, group);
+        group.cast()
+    }
+}
+
+/// Drop the record of kind `T` that `group` starts, and return its size.
+///
+/// # Safety
+/// `group` is a live group of kind `T`, not read after.
+#[expect(unsafe_code, reason = "drops a record in place")]
+unsafe fn drop_group<T: SpriteGroupRecord>(group: *mut SpriteGroup) -> usize {
+    // SAFETY: The caller's contract.
+    unsafe { ptr::drop_in_place(group.cast::<T>()) };
+    size_of::<T>()
+}
+
+/// The destructor of the record `group` starts (its vectors, or its layout), by its kind; the
+/// record's size.
+///
+/// # Safety
+/// `group` is a live group, not read after.
+#[expect(unsafe_code, reason = "drops a record in place")]
+pub(crate) unsafe fn drop_group_in_place(group: *mut SpriteGroup) -> usize {
+    // SAFETY: The caller's contract; the header's kind is its record's.
+    unsafe {
+        match (*group).kind {
+            SpriteGroupKind::REAL => drop_group::<RealSpriteGroup>(group),
+            SpriteGroupKind::DETERMINISTIC => drop_group::<DeterministicSpriteGroup>(group),
+            SpriteGroupKind::RANDOMIZED => drop_group::<RandomizedSpriteGroup>(group),
+            SpriteGroupKind::CALLBACK => drop_group::<CallbackResultSpriteGroup>(group),
+            SpriteGroupKind::RESULT => drop_group::<ResultSpriteGroup>(group),
+            SpriteGroupKind::LAYOUT => drop_group::<TileLayoutSpriteGroup>(group),
+            SpriteGroupKind::PRODUCTION => drop_group::<IndustryProductionSpriteGroup>(group),
+            _ => services_assert::not_reached(),
+        }
+    }
+}
+
+/// `delete group`: the kind's destructor (its vectors, or its layout), then `FreeItem`.
+///
+/// # Safety
+/// `group` is a live group of the pool, not read after.
+#[expect(unsafe_code, reason = "destroys a pool item")]
+pub(crate) unsafe fn destroy_group(group: *mut SpriteGroup) {
+    let pool = sprite_group_pool();
+    // SAFETY: The caller's contract; the record is retired before it is dropped, and freed
+    // with its kind's size.
+    unsafe {
+        let index = (*group).index.0 as usize;
+        PoolCore::retire_record(pool, index);
+        let size = drop_group_in_place(group);
+        PoolCore::free_item(pool, size, index);
+    }
+}
+
+/// `SpriteGroupPool::CleanPool`: destroy every group in ascending index order and reset the
+/// pool, so that the next group's index is 0.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn clean_pool() {
+    // SAFETY: The module's contract: the game-state mutex serializes the pool.
+    unsafe { PoolCore::clean(sprite_group_pool()) };
+}
+
+/// `_spritegroup_pool.CleanPool()`, for the C++ pool facade that `PoolBase::Clean` reaches.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_spritegroup_pool_clean() {
+    clean_pool();
+}
+
+/// `RealSpriteGroup::loaded`: loaded = in motion. For stations the meaning is different -
+/// loaded is for stations with small amount of cargo.
+/// `group` is a `RealSpriteGroup`.
+#[expect(unsafe_code, reason = "a read of the live group's vector")]
+pub(crate) fn loaded(group: *const SpriteGroup) -> RealGroups {
+    // SAFETY: The module's contract: the group is live; field-sized loads.
+    unsafe { RealGroups::of(&raw const (*SpriteGroup::record::<RealSpriteGroup>(group)).loaded) }
+}
+
+/// `RealSpriteGroup::loading`: loading = not moving. For stations the meaning is different -
+/// loading is for stations with a lot of cargo.
+/// `group` is a `RealSpriteGroup`.
+#[expect(unsafe_code, reason = "a read of the live group's vector")]
+pub(crate) fn loading(group: *const SpriteGroup) -> RealGroups {
+    // SAFETY: The module's contract: the group is live; field-sized loads.
+    unsafe { RealGroups::of(&raw const (*SpriteGroup::record::<RealSpriteGroup>(group)).loading) }
+}
+
 /// A group vector's `data()` and `size()`, read in place.
 #[derive(Clone, Copy)]
 struct Vector<T> {
@@ -1605,52 +2109,15 @@ struct Vector<T> {
     len: usize,
 }
 
-/// Read one vector leaf of `group`.
-#[expect(unsafe_code, reason = "a C++ leaf over a live group")]
-fn vector<T>(
-    leaf: unsafe extern "C" fn(*const SpriteGroup, *mut usize) -> *const T,
-    group: *const SpriteGroup,
-) -> Vector<T> {
-    let mut len = 0;
-    // SAFETY: The module's contract: the group is live.
-    let data = unsafe { leaf(group, &raw mut len) };
+/// Read the vector member `vector` of a live group: two field-sized loads.
+///
+/// # Safety
+/// `vector` is a live group's member.
+#[expect(unsafe_code, reason = "a read of a live group's vector")]
+unsafe fn vector<T>(vector: *const NativeVec<T>) -> Vector<T> {
+    // SAFETY: The caller's contract.
+    let (data, len) = unsafe { NativeVec::raw_parts(vector) };
     Vector { data, len }
-}
-
-/// `RealSpriteGroup::loaded`: loaded = in motion. For stations the meaning is different -
-/// loaded is for stations with small amount of cargo.
-pub(crate) fn loaded(s: &Services, group: *const SpriteGroup) -> RealGroups {
-    let v = vector(s.loaded, group);
-    RealGroups {
-        data: v.data,
-        len: v.len,
-    }
-}
-
-/// `RealSpriteGroup::loading`: loading = not moving. For stations the meaning is different -
-/// loading is for stations with a lot of cargo.
-pub(crate) fn loading(s: &Services, group: *const SpriteGroup) -> RealGroups {
-    let v = vector(s.loading, group);
-    RealGroups {
-        data: v.data,
-        len: v.len,
-    }
-}
-
-/// `DeterministicSpriteGroup::adjusts.size()`.
-pub(crate) fn adjusts_size(s: &Services, group: *const SpriteGroup) -> usize {
-    vector(s.adjusts, group).len
-}
-
-/// `&DeterministicSpriteGroup::default_result`, which Action 2 writes in place while it builds
-/// the group. The member lives as long as the group.
-#[expect(unsafe_code, reason = "a C++ leaf over a live group")]
-pub(crate) fn default_result(
-    s: &Services,
-    group: *const SpriteGroup,
-) -> *mut DeterministicSpriteGroupResult {
-    // SAFETY: The module's contract: the group is live.
-    unsafe { (s.default_result)(group) }.cast_mut()
 }
 
 /// A `RealSpriteGroup`'s list of groups (can be `SpriteID`s or Callback results), read in place.
@@ -1660,6 +2127,19 @@ pub(crate) struct RealGroups {
     pub(crate) data: *const *const SpriteGroup,
     /// `size()`.
     pub(crate) len: usize,
+}
+
+impl RealGroups {
+    /// The data and size of the live vector `vector`.
+    ///
+    /// # Safety
+    /// `vector` is live.
+    #[expect(unsafe_code, reason = "a read of the live vector")]
+    unsafe fn of(groups: *const NativeVec<*const SpriteGroup>) -> Self {
+        // SAFETY: The caller's contract.
+        let Vector { data, len } = unsafe { vector(groups) };
+        Self { data, len }
+    }
 }
 
 impl SpriteGroup {
@@ -1714,11 +2194,13 @@ impl SpriteGroup {
     ) -> ResolverResult {
         // SAFETY: The module's contract.
         unsafe {
-            match SpriteGroupKind((s.kind)(group)) {
+            match (*group).kind {
                 SpriteGroupKind::REAL => resolve_real_sprite_group(s, group, ro),
                 SpriteGroupKind::DETERMINISTIC => resolve_deterministic(s, group, ro),
                 SpriteGroupKind::RANDOMIZED => resolve_randomized(s, group, ro),
-                SpriteGroupKind::CALLBACK => ResolverResult::CallbackResult((s.result)(group)),
+                SpriteGroupKind::CALLBACK => ResolverResult::CallbackResult(
+                    (*group.cast::<CallbackResultSpriteGroup>()).result,
+                ),
                 SpriteGroupKind::RESULT => ResolverResult::ResultSpriteGroup(group),
                 SpriteGroupKind::LAYOUT => ResolverResult::TileLayoutSpriteGroup(group),
                 SpriteGroupKind::PRODUCTION => ResolverResult::IndustryProductionSpriteGroup(group),
@@ -2021,16 +2503,12 @@ unsafe fn resolve_deterministic(
     let mut last_value: u32 = 0;
     let mut value: u32 = 0;
 
+    let group = SpriteGroup::record::<DeterministicSpriteGroup>(group);
     // SAFETY: The module's contract.
     unsafe {
-        let scope = ResolverObject::get_scope(
-            s,
-            ro,
-            VarSpriteGroupScope((s.deterministic_var_scope)(group)),
-            0,
-        );
+        let scope = ResolverObject::get_scope(s, ro, (*group).var_scope, 0);
 
-        let adjusts = vector(s.adjusts, group);
+        let adjusts = vector(&raw const (*group).adjusts);
         for index in 0..adjusts.len {
             let adjust = adjusts.data.add(index);
             // Try to get the variable. We shall assume it is available, unless told
@@ -2072,10 +2550,10 @@ unsafe fn resolve_deterministic(
                 // Unsupported variable: skip further processing and return either the group
                 // from the first range or the default group.
                 witness::hit(witness::ACTION2_ERROR);
-                return SpriteGroup::resolve(s, (s.error_group)(group), ro, false);
+                return SpriteGroup::resolve(s, (*group).error_group, ro, false);
             }
 
-            value = match DeterministicSpriteGroupSize((s.size)(group)) {
+            value = match (*group).size {
                 DeterministicSpriteGroupSize::DSG_SIZE_BYTE => {
                     eval_adjust_t::<(u8, i8)>(adjust, s, ro, scope, last_value, value)
                 }
@@ -2092,9 +2570,9 @@ unsafe fn resolve_deterministic(
 
         (*ro).last_value = last_value;
 
-        let mut result = *(s.default_result)(group);
+        let mut result = (*group).default_result;
 
-        let ranges = vector(s.ranges, group);
+        let ranges = vector(&raw const (*group).ranges);
         if ranges.len > 4 {
             witness::hit(witness::ACTION2_BINARY);
             // std::lower_bound over the ranges, comparing each probed range's `high`.
@@ -2150,20 +2628,18 @@ unsafe fn resolve_randomized(
     group: *const SpriteGroup,
     ro: *mut ResolverObject,
 ) -> ResolverResult {
+    let group = SpriteGroup::record::<RandomizedSpriteGroup>(group);
     // SAFETY: The module's contract.
     unsafe {
-        let var_scope = (s.randomized_var_scope)(group);
-        let scope =
-            ResolverObject::get_scope(s, ro, VarSpriteGroupScope(var_scope), (s.count)(group));
-        let groups = vector(s.groups, group);
-        let lowest_randbit = (s.lowest_randbit)(group);
+        let var_scope = (*group).var_scope;
+        let scope = ResolverObject::get_scope(s, ro, var_scope, (*group).count);
+        let groups = vector(&raw const (*group).groups);
+        let lowest_randbit = (*group).lowest_randbit;
         if (*ro).callback == CallbackID::CBID_RANDOM_TRIGGER {
             // Handle triggers
-            let triggers = (s.triggers)(group);
+            let triggers = (*group).triggers;
             let r#match = triggers & ResolverObject::get_waiting_random_triggers(ro) as u8;
-            let res = if RandomizedSpriteGroupCompareMode((s.cmp_mode)(group))
-                == RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
-            {
+            let res = if (*group).cmp_mode == RandomizedSpriteGroupCompareMode::RSG_CMP_ANY {
                 r#match != 0
             } else {
                 r#match == triggers
@@ -2175,7 +2651,7 @@ unsafe fn resolve_randomized(
                 // The original indexes `reseed` by `var_scope` unchecked.
                 let reseed = (&raw mut (*ro).reseed)
                     .cast::<u32>()
-                    .add(usize::from(var_scope));
+                    .add(usize::from(var_scope.0));
                 *reseed |= (groups.len.wrapping_sub(1) << lowest_randbit) as u32;
             }
         }
@@ -2204,284 +2680,225 @@ unsafe fn resolve_real_sprite_group(
     unsafe { SpriteGroup::resolve(s, ResolverObject::resolve_real(s, ro, group), ro, false) }
 }
 
-/// The sprite-group table: the group-member leaves, the profiler, the bindings of a C++-built
-/// object and the unported classes' virtuals, and the features' tables.
+/// The sprite-group table: the profiler, the bindings of a C++-built object, the unported
+/// classes' virtuals, the native groups' `Resolve`, the native divisions, and the features'
+/// tables.
 #[repr(C)]
 pub struct Services {
     /// The file's active profiler, or null (`std::ranges::find` with the `active` test).
     active_profiler: unsafe extern "C" fn(*const GRFFile) -> *mut NewGRFProfiler,
-    /// `&IndustryProductionSpriteGroup::add_output`: `data()`.
-    add_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u16,
-    /// `DeterministicSpriteGroup::adjusts`: `data()`, with `size()` written.
-    adjusts: unsafe extern "C" fn(
-        *const SpriteGroup,
-        *mut usize,
-    ) -> *const DeterministicSpriteGroupAdjust,
-    /// `&IndustryProductionSpriteGroup::again`.
-    again: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
     /// The airport resolver table.
     airport: *const crate::newgrf_airport::Services,
     /// `NewGRFProfiler::BeginResolve`, with the record's C++ object or its view.
     begin_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *mut ResolverObject),
-    /// `&IndustryProductionSpriteGroup::cargo_input`: `data()`.
-    cargo_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    /// `&IndustryProductionSpriteGroup::cargo_output`: `data()`.
-    cargo_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    /// `RandomizedSpriteGroup::cmp_mode`.
-    cmp_mode: unsafe extern "C" fn(*const SpriteGroup) -> u8,
-    /// `RandomizedSpriteGroup::count`.
-    count: unsafe extern "C" fn(*const SpriteGroup) -> u8,
-    /// `&DeterministicSpriteGroup::default_result`.
-    default_result:
-        unsafe extern "C" fn(*const SpriteGroup) -> *const DeterministicSpriteGroupResult,
-    /// `DeterministicSpriteGroup::var_scope`.
-    deterministic_var_scope: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// `a / b` on `int` operands, performed by the native processor's division.
     divide: extern "C" fn(i32, i32) -> i32,
     /// `NewGRFProfiler::EndResolve`.
     end_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *const ResultValue),
-    /// `DeterministicSpriteGroup::error_group`.
-    error_group: unsafe extern "C" fn(*const SpriteGroup) -> *const SpriteGroup,
     /// The global-variable table.
     global: *const crate::newgrf::Services,
-    /// `RandomizedSpriteGroup::groups`: `data()`, with `size()` written.
-    groups: unsafe extern "C" fn(*const SpriteGroup, *mut usize) -> *const *const SpriteGroup,
     /// The house resolver table.
     house: *const crate::town::resolver::ResolverServices,
     /// The industry resolver table.
     industry: *const crate::industry::resolver::ResolverServices,
     /// The industry builder's state.
     pub(crate) industry_builder: unsafe extern "C" fn() -> *mut crate::industry::Builder,
-    /// `SpriteGroup::kind`.
-    kind: unsafe extern "C" fn(*const SpriteGroup) -> u8,
-    /// `RealSpriteGroup::loaded`: `data()`, with `size()` written.
-    loaded: unsafe extern "C" fn(*const SpriteGroup, *mut usize) -> *const *const SpriteGroup,
-    /// `RealSpriteGroup::loading`: `data()`, with `size()` written.
-    loading: unsafe extern "C" fn(*const SpriteGroup, *mut usize) -> *const *const SpriteGroup,
-    /// `RandomizedSpriteGroup::lowest_randbit`.
-    lowest_randbit: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The virtual `Resolve` of a native group, with the record's C++ object or its view.
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
-    /// `&IndustryProductionSpriteGroup::num_input`.
-    num_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    /// `&IndustryProductionSpriteGroup::num_output`.
-    num_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    /// `ResultSpriteGroup::num_sprites`.
-    num_sprites: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The object table.
     object: *const crate::objects::ObjectServices,
-    /// `RandomizedSpriteGroup::var_scope`.
-    randomized_var_scope: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The virtual `ScopeResolver::GetRandomBits` of an unported class.
     random_bits: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
     /// The virtual `ScopeResolver::GetRandomTriggers` of an unported class.
     random_triggers: unsafe extern "C" fn(*const NativeScopeResolver) -> u32,
-    /// `DeterministicSpriteGroup::ranges`: `data()`, with `size()` written.
-    ranges: unsafe extern "C" fn(
-        *const SpriteGroup,
-        *mut usize,
-    ) -> *const DeterministicSpriteGroupRange,
     /// `NewGRFProfiler::RecursiveResolve`.
     recursive_resolve: unsafe extern "C" fn(*mut NewGRFProfiler),
     /// `a % b` on `int` operands, performed by the native processor's division.
     remainder: extern "C" fn(i32, i32) -> i32,
     /// The class and scopes of a C++-built object.
     resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
-    /// `CallbackResultSpriteGroup::result`.
-    result: unsafe extern "C" fn(*const SpriteGroup) -> u16,
     /// The virtual `ResolverObject::GetScope` of an unported class.
     scope: unsafe extern "C" fn(*mut NativeResolverObject, u8, u8) -> *mut NativeScopeResolver,
     /// The class and state of a C++ scope that a C++ `GetScope` returned.
     scope_binding: unsafe extern "C" fn(*mut NativeScopeResolver, *mut ScopeResolver),
-    /// `DeterministicSpriteGroup::size`.
-    size: unsafe extern "C" fn(*const SpriteGroup) -> u8,
-    /// `ResultSpriteGroup::sprite`.
-    sprite: unsafe extern "C" fn(*const SpriteGroup) -> u32,
     /// The persistent storage table.
     storage: *const crate::newgrf_storage::Services,
     /// The virtual `ScopeResolver::StorePSA` of an unported class.
     store_psa: unsafe extern "C" fn(*mut NativeScopeResolver, u32, i32),
-    /// `&IndustryProductionSpriteGroup::subtract_input`: `data()`.
-    subtract_input: unsafe extern "C" fn(*const SpriteGroup) -> *const i16,
-    /// `RandomizedSpriteGroup::triggers`.
-    triggers: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The virtual `ScopeResolver::GetVariable` of an unported class.
     variable: unsafe extern "C" fn(*const NativeScopeResolver, u8, u32, *mut bool) -> u32,
     /// The vehicle resolver table.
     vehicle: *const crate::newgrf_vehicle::Services,
-    /// `&IndustryProductionSpriteGroup::version`.
-    version: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
 }
 
-/// `ResultSpriteGroup::num_sprites` of the result group `group`, through the group-member
-/// leaf of the record C++ still stores; it retires with the sprite-group records (#1192's
-/// sixth PR).
-#[expect(unsafe_code, reason = "a leaf over the live native group")]
-pub(crate) fn result_num_sprites(s: &Services, group: *const SpriteGroup) -> u8 {
+/// `ResultSpriteGroup::num_sprites` of the result group `group`.
+#[expect(unsafe_code, reason = "a field-sized load from the live group")]
+pub(crate) fn result_num_sprites(group: *const SpriteGroup) -> u8 {
     // SAFETY: The module's contract: a resolved result group is live.
-    unsafe { (s.num_sprites)(group) }
+    unsafe { (*group.cast::<ResultSpriteGroup>()).num_sprites }
 }
 
-/// `ResultSpriteGroup::sprite` of the result group `group`, through the group-member leaf of
-/// the record C++ still stores; it retires with the sprite-group records (#1192's sixth PR).
-#[expect(unsafe_code, reason = "a leaf over the live native group")]
-pub(crate) fn result_sprite(s: &Services, group: *const SpriteGroup) -> crate::gfx_type::SpriteID {
+/// `ResultSpriteGroup::sprite` of the result group `group`.
+#[expect(unsafe_code, reason = "a field-sized load from the live group")]
+pub(crate) fn result_sprite(group: *const SpriteGroup) -> crate::gfx_type::SpriteID {
     // SAFETY: The module's contract: a resolved result group is live.
-    unsafe { (s.sprite)(group) }
+    unsafe { (*group.cast::<ResultSpriteGroup>()).sprite }
 }
 
-/// An `IndustryProductionSpriteGroup`, whose members are read in place through the
-/// sprite-group table's leaves.
+/// An `IndustryProductionSpriteGroup`, whose members are read and written in place by
+/// field-sized loads and stores.
 #[derive(Clone, Copy)]
-pub(crate) struct ProductionGroup<'a> {
-    /// The sprite-group table.
-    s: &'a Services,
+pub(crate) struct ProductionGroup {
     /// The group.
-    group: *const SpriteGroup,
+    group: *mut IndustryProductionSpriteGroup,
 }
 
 #[expect(
     unsafe_code,
     reason = "unchecked constructor plus raw-pointer reads and non-aliased writes of a live mutable IndustryProductionSpriteGroup's members"
 )]
-impl<'a> ProductionGroup<'a> {
+impl ProductionGroup {
     /// The production group `group`.
     ///
     /// # Safety
     /// `group` is an `IndustryProductionSpriteGroup` that outlives the value.
-    pub(crate) const unsafe fn new(s: &'a Services, group: *const SpriteGroup) -> Self {
-        Self { s, group }
+    pub(crate) const unsafe fn new(group: *const SpriteGroup) -> Self {
+        Self {
+            group: group.cast_mut().cast(),
+        }
     }
 
     /// `version`: production callback version used, or 0xFF if marked invalid.
     pub(crate) fn version(self) -> u8 {
         // SAFETY: `new`'s contract, as for every reader below.
-        unsafe { *(self.s.version)(self.group) }
+        unsafe { (*self.group).version }
     }
 
     /// `num_input`: how many `subtract_input` values are valid.
     pub(crate) fn num_input(self) -> usize {
         // SAFETY: As above.
-        usize::from(unsafe { *(self.s.num_input)(self.group) })
+        usize::from(unsafe { (*self.group).num_input })
     }
 
     /// `subtract_input[i]`: take this much of the input cargo (can be negative, is indirect in
     /// cb version 1+).
     pub(crate) fn subtract_input(self, i: usize) -> i16 {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(self.s.subtract_input)(self.group).add(i) }
+        unsafe {
+            *(&raw const (*self.group).subtract_input)
+                .cast::<i16>()
+                .add(i)
+        }
     }
 
     /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
-    pub(crate) fn cargo_input(self, i: usize) -> crate::cargo_type::CargoType {
+    pub(crate) fn cargo_input(self, i: usize) -> CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        crate::cargo_type::CargoType::from_base(unsafe { *(self.s.cargo_input)(self.group).add(i) })
+        unsafe {
+            *(&raw const (*self.group).cargo_input)
+                .cast::<CargoType>()
+                .add(i)
+        }
     }
 
     /// `num_output`: how many `add_output` values are valid.
     pub(crate) fn num_output(self) -> usize {
         // SAFETY: As above.
-        usize::from(unsafe { *(self.s.num_output)(self.group) })
+        usize::from(unsafe { (*self.group).num_output })
     }
 
     /// `add_output[i]`: add this much output cargo when successful (unsigned, is indirect in
     /// cb version 1+).
     pub(crate) fn add_output(self, i: usize) -> u16 {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { *(self.s.add_output)(self.group).add(i) }
+        unsafe { *(&raw const (*self.group).add_output).cast::<u16>().add(i) }
     }
 
     /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
-    pub(crate) fn cargo_output(self, i: usize) -> crate::cargo_type::CargoType {
+    pub(crate) fn cargo_output(self, i: usize) -> CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        crate::cargo_type::CargoType::from_base(unsafe {
-            *(self.s.cargo_output)(self.group).add(i)
-        })
+        unsafe {
+            *(&raw const (*self.group).cargo_output)
+                .cast::<CargoType>()
+                .add(i)
+        }
     }
 
     /// `again`.
     pub(crate) fn again(self) -> u8 {
         // SAFETY: As above.
-        unsafe { *(self.s.again)(self.group) }
+        unsafe { (*self.group).again }
     }
 
-    // The writers below store through the same leaves, for Action 2, which builds the group.
+    // The writers below are Action 2's, which builds the group.
 
     /// Store `version`.
     pub(crate) fn set_version(self, version: u8) {
-        // SAFETY: `new`'s contract, as for every writer below; the group is not `const` in
-        // C++, and no reference to the member is live.
-        unsafe {
-            (self.s.version)(self.group).cast_mut().write(version);
-        }
+        // SAFETY: `new`'s contract, as for every writer below; no reference to the member is
+        // live.
+        unsafe { (*self.group).version = version };
     }
 
     /// Store `num_input`.
     pub(crate) fn set_num_input(self, num_input: u8) {
         // SAFETY: As above.
-        unsafe {
-            (self.s.num_input)(self.group).cast_mut().write(num_input);
-        }
+        unsafe { (*self.group).num_input = num_input };
     }
 
     /// Store `subtract_input[i]`.
     pub(crate) fn set_subtract_input(self, i: usize, value: i16) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
         unsafe {
-            (self.s.subtract_input)(self.group)
-                .cast_mut()
+            (&raw mut (*self.group).subtract_input)
+                .cast::<i16>()
                 .add(i)
                 .write(value);
-        }
+        };
     }
 
     /// Store `cargo_input[i]`.
-    pub(crate) fn set_cargo_input(self, i: usize, cargo: crate::cargo_type::CargoType) {
+    pub(crate) fn set_cargo_input(self, i: usize, cargo: CargoType) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
         unsafe {
-            (self.s.cargo_input)(self.group)
-                .cast_mut()
+            (&raw mut (*self.group).cargo_input)
+                .cast::<CargoType>()
                 .add(i)
-                .write(cargo.base());
-        }
+                .write(cargo);
+        };
     }
 
     /// Store `num_output`.
     pub(crate) fn set_num_output(self, num_output: u8) {
         // SAFETY: As above.
-        unsafe {
-            (self.s.num_output)(self.group).cast_mut().write(num_output);
-        }
+        unsafe { (*self.group).num_output = num_output };
     }
 
     /// Store `add_output[i]`.
     pub(crate) fn set_add_output(self, i: usize, value: u16) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
         unsafe {
-            (self.s.add_output)(self.group)
-                .cast_mut()
+            (&raw mut (*self.group).add_output)
+                .cast::<u16>()
                 .add(i)
                 .write(value);
-        }
+        };
     }
 
     /// Store `cargo_output[i]`.
-    pub(crate) fn set_cargo_output(self, i: usize, cargo: crate::cargo_type::CargoType) {
+    pub(crate) fn set_cargo_output(self, i: usize, cargo: CargoType) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
         unsafe {
-            (self.s.cargo_output)(self.group)
-                .cast_mut()
+            (&raw mut (*self.group).cargo_output)
+                .cast::<CargoType>()
                 .add(i)
-                .write(cargo.base());
-        }
+                .write(cargo);
+        };
     }
 
     /// Store `again`.
     pub(crate) fn set_again(self, again: u8) {
         // SAFETY: As above.
-        unsafe {
-            (self.s.again)(self.group).cast_mut().write(again);
-        }
+        unsafe { (*self.group).again = again };
     }
 }
 
@@ -2624,59 +3041,30 @@ pub unsafe extern "C" fn openttd_rust_resolver_debug_id(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "DeterministicSpriteGroupAdjust" ["storage"] => DeterministicSpriteGroupAdjust { operation, r#type => type, variable, parameter, shift_num, and_mask, add_val, divmod_val, subroutine };
-    "DeterministicSpriteGroupRange" ["storage"] => DeterministicSpriteGroupRange { result, low, high };
-    "DeterministicSpriteGroupResult" ["storage"] => DeterministicSpriteGroupResult { calculated_result, group };
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
     "OpenTTDSpriteGroupServices" ["storage"] => Services {
         active_profiler,
-        add_output,
-        adjusts,
-        again,
         airport,
         begin_resolve,
-        cargo_input,
-        cargo_output,
-        cmp_mode,
-        count,
-        default_result,
-        deterministic_var_scope,
         divide,
         end_resolve,
-        error_group,
         global,
-        groups,
         house,
         industry,
         industry_builder,
-        kind,
-        loaded,
-        loading,
-        lowest_randbit,
         native,
-        num_input,
-        num_output,
-        num_sprites,
         object,
-        randomized_var_scope,
         random_bits,
         random_triggers,
-        ranges,
         recursive_resolve,
         remainder,
         resolver_binding,
-        result,
         scope,
         scope_binding,
-        size,
-        sprite,
         storage,
         store_psa,
-        subtract_input,
-        triggers,
         variable,
         vehicle,
-        version,
     };
 }
 
@@ -2701,53 +3089,27 @@ pub(crate) const TEST_TABLE: Services = {
     }
     Services {
         active_profiler,
-        add_output: unreachable1,
-        adjusts: unreachable2,
-        again: unreachable1,
         airport: ptr::null(),
         begin_resolve: unreachable2,
-        cargo_input: unreachable1,
-        cargo_output: unreachable1,
-        cmp_mode: unreachable1,
-        count: unreachable1,
-        default_result: unreachable1,
-        deterministic_var_scope: unreachable1,
         divide: unreachable2,
         end_resolve: unreachable2,
-        error_group: unreachable1,
         global: ptr::null(),
-        groups: unreachable2,
         house: ptr::null(),
         industry: ptr::null(),
         industry_builder: unreachable0,
-        kind: unreachable1,
-        loaded: unreachable2,
-        loading: unreachable2,
-        lowest_randbit: unreachable1,
         native: unreachable2,
-        num_input: unreachable1,
-        num_output: unreachable1,
-        num_sprites: unreachable1,
         object: ptr::null(),
-        randomized_var_scope: unreachable1,
         random_bits: unreachable1,
         random_triggers: unreachable1,
-        ranges: unreachable2,
         recursive_resolve: unreachable1,
         remainder: unreachable2,
         resolver_binding: unreachable2,
-        result: unreachable1,
         scope: unreachable3,
         scope_binding: unreachable2,
-        size: unreachable1,
-        sprite: unreachable1,
         storage: ptr::null(),
         store_psa: unreachable3,
-        subtract_input: unreachable1,
-        triggers: unreachable1,
         variable: unreachable4,
         vehicle: ptr::null(),
-        version: unreachable1,
     }
 };
 
@@ -2766,162 +3128,72 @@ impl Services {
             ..self
         }
     }
+
+    /// This table over the industry resolver table `industry`, for tests outside this
+    /// module.
+    pub(crate) const fn with_industry(
+        self,
+        industry: *const crate::industry::resolver::ResolverServices,
+    ) -> Self {
+        Self { industry, ..self }
+    }
 }
 
-/// A test table whose every group is a native group answered by `native`, which receives the
-/// record being resolved: a stand-in for a feature's sprite groups in the tests of its callers.
+/// A test's native group: a header of kind `NATIVE`, which a [`native_table`]'s `native`
+/// resolves. A test that tells groups apart gives each its own `static`.
+#[cfg(test)]
+pub(crate) const NATIVE_GROUP: SpriteGroup = SpriteGroup {
+    index: SpriteGroupID::Invalid,
+    kind: SpriteGroupKind::NATIVE,
+    nfo_line: 0,
+};
+
+/// The address of a process-wide [`NATIVE_GROUP`], for tests whose groups need not be told
+/// apart.
+#[cfg(test)]
+pub(crate) fn native_group() -> *const SpriteGroup {
+    static GROUP: SpriteGroup = NATIVE_GROUP;
+    &raw const GROUP
+}
+
+/// A test table whose native groups are answered by `native`, which receives the group and
+/// the record being resolved: a stand-in for a feature's sprite groups in the tests of its
+/// callers.
 #[cfg(test)]
 pub(crate) const fn native_table(
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
 ) -> Services {
-    extern "C" fn kind(_: *const SpriteGroup) -> u8 {
-        SpriteGroupKind::NATIVE.0
-    }
     Services {
-        kind,
         native,
         ..TEST_TABLE
     }
 }
 
-/// A test table whose every group is a deterministic group of `VSG_SCOPE_PARENT` with no
-/// adjusts, no ranges and a calculated default result, over the industry resolver table
-/// `industry`: each resolution asks the object's `GetScope` for its parent scope once.
+/// A test's unpooled deterministic group of `VSG_SCOPE_PARENT` with no adjusts, no ranges and
+/// a calculated default result: each resolution asks the object's `GetScope` for its parent
+/// scope once.
 #[cfg(test)]
-pub(crate) const fn parent_scope_table(
-    industry: *const crate::industry::resolver::ResolverServices,
-) -> Services {
-    const RESULT: DeterministicSpriteGroupResult = DeterministicSpriteGroupResult {
-        calculated_result: true,
-        group: ptr::null(),
-    };
-    extern "C" fn kind(_: *const SpriteGroup) -> u8 {
-        SpriteGroupKind::DETERMINISTIC.0
-    }
-    extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
-        VarSpriteGroupScope::VSG_SCOPE_PARENT.0
-    }
-    extern "C" fn size(_: *const SpriteGroup) -> u8 {
-        DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0
-    }
-    /// No adjusts: `vector` leaves the size it passes at zero.
-    extern "C" fn adjusts(
-        _: *const SpriteGroup,
-        _: *mut usize,
-    ) -> *const DeterministicSpriteGroupAdjust {
-        ptr::null()
-    }
-    /// No ranges, as above.
-    extern "C" fn ranges(
-        _: *const SpriteGroup,
-        _: *mut usize,
-    ) -> *const DeterministicSpriteGroupRange {
-        ptr::null()
-    }
-    extern "C" fn default_result(_: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
-        &RESULT
-    }
-    Services {
-        adjusts,
-        default_result,
-        deterministic_var_scope: var_scope,
-        industry,
-        kind,
-        ranges,
-        size,
-        ..TEST_TABLE
+pub(crate) const fn parent_scope_group() -> DeterministicSpriteGroup {
+    DeterministicSpriteGroup {
+        base: SpriteGroup::of::<DeterministicSpriteGroup>(SpriteGroupID::Invalid),
+        var_scope: VarSpriteGroupScope::VSG_SCOPE_PARENT,
+        size: DeterministicSpriteGroupSize::DSG_SIZE_DWORD,
+        adjusts: NativeVec::new(),
+        ranges: NativeVec::new(),
+        default_result: DeterministicSpriteGroupResult {
+            calculated_result: true,
+            group: ptr::null(),
+        },
+        error_group: ptr::null(),
     }
 }
 
-/// A test's `IndustryProductionSpriteGroup`: the members a [`production_table`] reads, which
-/// a native group of that table returns as its production group.
+/// A test's unpooled production group with the original's default members.
 #[cfg(test)]
-#[repr(C)]
-pub(crate) struct TestProductionGroup {
-    pub(crate) version: u8,
-    pub(crate) num_input: u8,
-    pub(crate) subtract_input: [i16; crate::industry_type::INDUSTRY_NUM_INPUTS],
-    pub(crate) cargo_input:
-        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_INPUTS],
-    pub(crate) num_output: u8,
-    pub(crate) add_output: [u16; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
-    pub(crate) cargo_output:
-        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
-    pub(crate) again: u8,
-}
-
-/// [`native_table`] whose production groups are [`TestProductionGroup`]s.
-#[cfg(test)]
-#[expect(unsafe_code, reason = "the test's live production group")]
-pub(crate) const fn production_table(
-    native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
-) -> Services {
-    /// The test group `group` stands for.
-    fn test(group: *const SpriteGroup) -> *const TestProductionGroup {
-        group.cast()
-    }
-    extern "C" fn version(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: Every production group of the table is a test's live group.
-        unsafe { &raw const (*test(group)).version }
-    }
-    extern "C" fn num_input(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: As above.
-        unsafe { &raw const (*test(group)).num_input }
-    }
-    extern "C" fn subtract_input(group: *const SpriteGroup) -> *const i16 {
-        // SAFETY: As above.
-        unsafe { (&raw const (*test(group)).subtract_input).cast() }
-    }
-    extern "C" fn cargo_input(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: As above.
-        unsafe { (&raw const (*test(group)).cargo_input).cast() }
-    }
-    extern "C" fn num_output(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: As above.
-        unsafe { &raw const (*test(group)).num_output }
-    }
-    extern "C" fn add_output(group: *const SpriteGroup) -> *const u16 {
-        // SAFETY: As above.
-        unsafe { (&raw const (*test(group)).add_output).cast() }
-    }
-    extern "C" fn cargo_output(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: As above.
-        unsafe { (&raw const (*test(group)).cargo_output).cast() }
-    }
-    extern "C" fn again(group: *const SpriteGroup) -> *const u8 {
-        // SAFETY: As above.
-        unsafe { &raw const (*test(group)).again }
-    }
-    Services {
-        add_output,
-        again,
-        cargo_input,
-        cargo_output,
-        num_input,
-        num_output,
-        subtract_input,
-        version,
-        ..native_table(native)
-    }
-}
-
-/// [`production_table`] whose deterministic groups answer `adjusts` and `default_result`, for
-/// Action 2's tests, which build both kinds of group. No group is resolved.
-#[cfg(test)]
-pub(crate) const fn construction_table(
-    adjusts: unsafe extern "C" fn(
-        *const SpriteGroup,
-        *mut usize,
-    ) -> *const DeterministicSpriteGroupAdjust,
-    default_result: unsafe extern "C" fn(
-        *const SpriteGroup,
-    ) -> *const DeterministicSpriteGroupResult,
-) -> Services {
-    Services {
-        adjusts,
-        default_result,
-        ..production_table(crate::test_tables::unreachable2)
-    }
+pub(crate) const fn production_group() -> IndustryProductionSpriteGroup {
+    IndustryProductionSpriteGroup::new(SpriteGroup::of::<IndustryProductionSpriteGroup>(
+        SpriteGroupID::Invalid,
+    ))
 }
 
 #[cfg(test)]

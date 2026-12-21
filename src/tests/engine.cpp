@@ -147,7 +147,7 @@ TEST_CASE("Engine runtime observes live specs and original property and price ki
 	/* The engine's default group is native: it answers the property callback with `result`. */
 	static OpenTTDSpriteGroupServices groups{};
 	groups.active_profiler = [](const GRFFile *) noexcept -> NewGRFProfiler * { return nullptr; };
-	groups.kind = [](const SpriteGroup *) noexcept { return to_underlying(SpriteGroup::Kind::Native); };
+	static const SpriteGroup group{UINT32_MAX, SpriteGroupKind::Native, 0};
 	groups.native = [](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept -> OpenTTDResolverResult {
 		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY);
 		CHECK(ro->callback_param2 == 0);
@@ -174,7 +174,7 @@ TEST_CASE("Engine runtime observes live specs and original property and price ki
 	}) {
 		Engine e(c.type, 0); e.index = EngineID{123};
 		Backup<const OpenTTDEngine *> live_engine(runtime_engine, RustEngine(&e));
-		openttd_test_engine_sprite(RustEngine(&e), CargoGRFFileProps::SG_DEFAULT, reinterpret_cast<const SpriteGroup *>(&groups));
+		openttd_test_engine_sprite(RustEngine(&e), CargoGRFFileProps::SG_DEFAULT, &group);
 		GRFFile file{}; file.grfid = 0x613A0003;
 		e.Record().bindings.grf_prop.grfid = 0xBAD;
 		e.Record().bindings.grf_prop.grffile = &file;
