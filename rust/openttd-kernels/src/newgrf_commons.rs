@@ -733,22 +733,17 @@ impl StandardProps {
         }
     }
     /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
-    )]
     pub(crate) fn set_sprite_group(
         &mut self,
         index: StandardSpriteGroup,
         spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
     ) {
-        self.spritegroups[index.to_underlying() as usize] = spritegroup;
+        set_standard_sprite_group(&mut self.spritegroups, index, spritegroup);
     }
     /// `StandardGRFFileProps::HasSpriteGroups`: check whether the entity has sprite groups.
     #[must_use]
     pub fn has_sprite_groups(&self) -> bool {
-        !self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
-            .is_null()
+        has_standard_sprite_groups(&self.spritegroups)
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`: get the standard sprite group.
     #[must_use]
@@ -756,18 +751,50 @@ impl StandardProps {
         &self,
         entity_exists: bool,
     ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        let purchase = if entity_exists {
-            std::ptr::null()
-        } else {
-            self.spritegroups[StandardSpriteGroup::Purchase
-                .to_underlying()
-                .cast_unsigned() as usize]
-        };
-        if purchase.is_null() {
-            self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
-        } else {
-            purchase
-        }
+        standard_sprite_group(&self.spritegroups, entity_exists)
+    }
+}
+
+/// The sprite groups of a `StandardGRFFileProps`, `SubstituteGRFFileProps` included, by
+/// `StandardSpriteGroup`.
+pub(crate) type StandardSpriteGroups = [*const crate::newgrf_spritegroup::SpriteGroup;
+    StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize];
+
+/// `StandardGRFFileProps::SetSpriteGroup` over the props' `spritegroups`.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
+)]
+pub(crate) fn set_standard_sprite_group(
+    spritegroups: &mut StandardSpriteGroups,
+    index: StandardSpriteGroup,
+    spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
+) {
+    spritegroups[index.to_underlying() as usize] = spritegroup;
+}
+
+/// `StandardGRFFileProps::HasSpriteGroups` over the props' `spritegroups`.
+pub(crate) fn has_standard_sprite_groups(spritegroups: &StandardSpriteGroups) -> bool {
+    !spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize].is_null()
+}
+
+/// `StandardGRFFileProps::GetSpriteGroup(entity_exists)` over the props' `spritegroups`: the
+/// purchase group before the entity exists, when there is one, otherwise the default group.
+pub(crate) fn standard_sprite_group(
+    spritegroups: &StandardSpriteGroups,
+    entity_exists: bool,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
+    let purchase = if entity_exists {
+        std::ptr::null()
+    } else {
+        spritegroups[StandardSpriteGroup::Purchase
+            .to_underlying()
+            .cast_unsigned() as usize]
+    };
+    if purchase.is_null() {
+        spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
+    } else {
+        purchase
     }
 }
 

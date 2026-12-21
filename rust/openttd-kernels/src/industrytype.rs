@@ -262,26 +262,22 @@ impl SubstituteProps {
             override_id: subst_id,
         }
     }
-    /// The `StandardGRFFileProps` base, which the record starts with.
-    #[expect(unsafe_code, reason = "the base the record starts with")]
-    pub fn standard(&self) -> &crate::newgrf_commons::StandardProps {
-        // SAFETY: Both are `repr(C)` and the record starts with the base's members, in order.
-        unsafe { &*(&raw const *self).cast() }
-    }
-    /// The `StandardGRFFileProps` base, writable.
-    #[expect(unsafe_code, reason = "the base the record starts with")]
-    pub fn standard_mut(&mut self) -> &mut crate::newgrf_commons::StandardProps {
-        // SAFETY: As for `standard`.
-        unsafe { &mut *(&raw mut *self).cast() }
-    }
     /// `GRFFilePropsBase::HasGrfFile`.
     pub fn has_grf_file(&self) -> bool {
-        self.standard().has_grf_file()
+        !self.grffile.is_null()
     }
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// grf props.
+    #[expect(unsafe_code, reason = "the props' own members and the live file")]
     pub(crate) fn set_grf_file(&mut self, grffile: Option<crate::newgrf::GRFFileRef<'_>>) {
-        self.standard_mut().set_grf_file(grffile);
+        // SAFETY: The members are this record's, and a file handle names a live file.
+        unsafe {
+            crate::newgrf_commons::set_grf_file(
+                (&raw mut self.grffile).cast(),
+                &raw mut self.grfid,
+                grffile.map_or(std::ptr::null(), crate::newgrf::GRFFileRef::as_ptr),
+            );
+        }
     }
     /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
     pub(crate) fn set_sprite_group(
@@ -289,31 +285,24 @@ impl SubstituteProps {
         index: StandardSpriteGroup,
         spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
     ) {
-        self.standard_mut().set_sprite_group(index, spritegroup);
+        crate::newgrf_commons::set_standard_sprite_group(
+            &mut self.spritegroups,
+            index,
+            spritegroup,
+        );
     }
     /// `StandardGRFFileProps::HasSpriteGroups`.
     pub fn has_sprite_groups(&self) -> bool {
-        self.standard().has_sprite_groups()
+        crate::newgrf_commons::has_standard_sprite_groups(&self.spritegroups)
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`.
     pub fn sprite_group(
         &self,
         entity_exists: bool,
     ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        self.standard().sprite_group(entity_exists)
+        crate::newgrf_commons::standard_sprite_group(&self.spritegroups, entity_exists)
     }
 }
-// `SubstituteGRFFileProps` derives from `StandardGRFFileProps`, whose members it starts with.
-const _: () = assert!(
-    std::mem::offset_of!(SubstituteProps, local_id)
-        == std::mem::offset_of!(crate::newgrf_commons::StandardProps, local_id)
-        && std::mem::offset_of!(SubstituteProps, grfid)
-            == std::mem::offset_of!(crate::newgrf_commons::StandardProps, grfid)
-        && std::mem::offset_of!(SubstituteProps, grffile)
-            == std::mem::offset_of!(crate::newgrf_commons::StandardProps, grffile)
-        && std::mem::offset_of!(SubstituteProps, spritegroups)
-            == std::mem::offset_of!(crate::newgrf_commons::StandardProps, spritegroups)
-);
 /// `AnimationInfo<IndustryAnimationTriggers>`.
 #[repr(C)]
 #[derive(Clone, Copy)]
