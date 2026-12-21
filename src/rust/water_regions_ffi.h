@@ -15,24 +15,11 @@ extern "C" {
 #endif
 typedef struct OpenTTDWaterRegions OpenTTDWaterRegions;
 typedef struct { int32_t x, y; uint8_t label; } OpenTTDWaterPatch;
-/* One VisitWaterRegionPatchNeighbours in progress; a zeroed record starts a visit. */
-typedef struct OpenTTDWaterVisit {
-	OpenTTDWaterPatch origin;
-	int32_t neighbour_x, neighbour_y;
-	uint32_t aqueduct_tile;
-	uint8_t labels[16];
-	uint8_t started, side, count, read, aqueducts_read, has_cross_region_aqueducts;
-} OpenTTDWaterVisit;
 /* One map-lifetime owner, replaced at Map::Allocate and destroyed once. Each call
- * holds the owner only until it returns: a visitor between two next steps may enter
- * it again, and each step observes the caller's live descriptor and the live cache
- * at the original points. Replacing the owner during a visit violates the original
- * region-reference lifetime. */
+ * holds the owner only until it returns. */
 OpenTTDWaterRegions *OPENTTD_RUST_CALL openttd_rust_water_new(const struct OpenTTDSharedServices *, uint32_t, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_destroy(OpenTTDWaterRegions *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_water_label(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_water_invalidate(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_water_visit_next(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, OpenTTDWaterVisit *, OpenTTDWaterPatch, OpenTTDWaterPatch *);
 void OPENTTD_RUST_CALL openttd_rust_water_print_debug_info(OpenTTDWaterRegions *, const struct OpenTTDSharedServices *, uint32_t);
 #ifdef __cplusplus
 }

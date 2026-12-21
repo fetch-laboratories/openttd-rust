@@ -280,7 +280,7 @@ impl<'a> Pbs<'a> {
                         let st = (self.0.station)(tile.base());
                         // The PBS comparison probe interposes these two exports
                         // (`tools/simulation/rails.py`'s `pbs_interpose`); the probe
-                        // leaves with `tools/simulation/pbs-console.cpp` (#725).
+                        // leaves with `tools/simulation/pbs-console.cpp` (#656).
                         crate::newgrf_station::openttd_rust_station_randomisation(
                             st,
                             tile.base(),
@@ -970,4 +970,73 @@ crate::abi::layouts! {
         has_pbs,
         index,
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PbsServices, TrainOutput, openttd_rust_pbs_follow_train};
+    use crate::map_func::fixture::TestMap;
+    use crate::tile_type::{TileIndex, TileType};
+    use crate::track_type::{TrackBits, Trackdir};
+    use crate::train::Handle;
+    use std::ffi::c_void;
+    use std::ptr;
+
+    extern "C" fn no_depot_bits(_: u32) -> TrackBits {
+        TrackBits::TRACK_BIT_NONE
+    }
+
+    /// `FollowTrainReservation` returns at a rail depot with no reserved depot
+    /// bits before it reads or writes `*train_on_res`: the slot's bytes stay
+    /// null, and the result is the train's own tile and trackdir, not okay.
+    /// The table's slot services are unreachable, so a read or write fails here.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "calls the export over the test's own tables and slot"
+    )]
+    fn depot_early_return_does_not_read_or_write_train_on_res() {
+        let mut map = TestMap::new(6, 6);
+        let depot = TileIndex::from_base(23);
+        map.set_tile_type(depot, TileType::MP_RAILWAY);
+        map.set_m5(depot, 3 << 6);
+        let pbs = PbsServices {
+            shared: map.shared(),
+            train: &crate::test_tables::TRAIN_LEAVES,
+            depot_bits: no_depot_bits,
+            ..crate::test_tables::PBS
+        };
+        let mut state = crate::train_state::State {
+            track: TrackBits::TRACK_BIT_X,
+            ..Default::default()
+        };
+        let record = crate::vehicle_base::VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
+        );
+        // SAFETY: The fresh record is exclusive to this test.
+        unsafe {
+            (*record).tile = depot;
+            (*record).direction = crate::direction_type::Direction::DIR_NE;
+            (*record).train = &raw mut state;
+        }
+        let mut other: *mut c_void = ptr::null_mut();
+        // SAFETY: The tables, the record and the slot outlive the call.
+        let result = unsafe {
+            openttd_rust_pbs_follow_train(
+                &raw const pbs,
+                Handle {
+                    record,
+                    owner: &raw mut state,
+                },
+                (&raw mut other).cast::<TrainOutput>(),
+            )
+        };
+        // SAFETY: The record came from `VehicleRecord::new` and is released once.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
+        assert_eq!(result.tile, 23);
+        assert_eq!(result.td, Trackdir::TRACKDIR_X_NE.to_underlying());
+        assert_eq!(result.okay, 0);
+        assert!(other.is_null());
+    }
 }

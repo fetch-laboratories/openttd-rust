@@ -41,17 +41,15 @@ use crate::track_func::{
 use crate::track_type::{Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_base::VehicleRecord;
 use crate::yapf_base::{CYapfBaseT, Yapf};
 use crate::yapf_common::{octile_distance_cost, set_origin};
 use crate::yapf_node::{CYapfNodeKeyExitDir, TrackNode, YapfNode};
 use std::cell::OnceCell;
 
 /// What the search reads from the vehicle and `_settings_game.pf.yapf`, filled
-/// by [`road_input`] or by a native test.
-#[repr(C)]
+/// by [`road_input`] or by a test.
 #[derive(Clone, Copy)]
-pub struct Input {
+pub(crate) struct Input {
     pub tile: u32,
     pub dest_tile: u32,
     pub max_nodes: i32,
@@ -65,20 +63,6 @@ pub struct Input {
     pub articulated: u8,
     pub trackdir: u8,
 }
-/// A search's chosen trackdir or depot, with the statistics `FindPath` reports.
-#[repr(C)]
-pub struct Result {
-    pub tile: u32,
-    pub cost: i32,
-    pub direction: u8,
-    pub found: u8,
-    pub rounds: i32,
-    pub open: i32,
-    pub closed: i32,
-    pub calcs: i32,
-    pub distance: i32,
-}
-
 /// `CYapfRoadNode`: yapf node for road vehicles.
 #[derive(Clone, Copy)]
 struct CYapfRoadNode {
@@ -541,24 +525,6 @@ impl<'a> CYapfRoad<'a> {
                 FindDepotData::new(n.segment_last_tile, n.cost.cast_unsigned(), false)
             })
     }
-
-    /// The search's chosen direction and result, with its statistics and best node.
-    fn result(&self, direction: Trackdir, found: bool) -> Result {
-        let best = self.get_best_node().map(|i| self.base.nodes.items[i]);
-        Result {
-            tile: best
-                .map_or(TileIndex::INVALID_TILE, |n| n.segment_last_tile)
-                .base(),
-            cost: best.map_or(0, |n| n.cost),
-            direction: direction.to_underlying(),
-            found: u8::from(found),
-            rounds: self.base.num_steps,
-            open: self.base.nodes.open_count(),
-            closed: self.base.nodes.closed_count(),
-            calcs: self.base.stats_cost_calcs,
-            distance: best.map_or(0, |n| n.estimate.wrapping_sub(n.cost)),
-        }
-    }
 }
 
 impl Yapf for CYapfRoad<'_> {
@@ -841,12 +807,12 @@ pub(crate) unsafe fn yapf_road_vehicle_find_nearest_depot(
 ) -> FindDepotData {
     let input = road_input(s, v, trackdir);
     let mut pf = CYapfRoad::reused(s, v, input, true);
-    find_nearest_depot(&mut pf, max_distance).0
+    find_nearest_depot(&mut pf, max_distance)
 }
 
 /// The body of `YapfRoadVehicleFindNearestDepot` from the vehicle's tile and
-/// trackdir in `Input`, with the search's statistics for the native export.
-fn find_nearest_depot(pf: &mut CYapfRoad<'_>, max_distance: i32) -> (FindDepotData, Result) {
+/// trackdir in `Input`.
+fn find_nearest_depot(pf: &mut CYapfRoad<'_>, max_distance: i32) -> FindDepotData {
     let tile = TileIndex::from_base(pf.settings.tile);
     let trackdir = Trackdir::from_underlying(pf.settings.trackdir);
 
@@ -854,108 +820,17 @@ fn find_nearest_depot(pf: &mut CYapfRoad<'_>, max_distance: i32) -> (FindDepotDa
         get_trackdir_bits_for_road(crate::movement::table(pf.s), tile, pf.road_tram_type()),
         trackdir,
     ) {
-        return (
-            FindDepotData::default(),
-            pf.result(Trackdir::INVALID_TRACKDIR, false),
-        );
+        return FindDepotData::default();
     }
 
-    let depot = pf.find_nearest_depot(tile, trackdir, max_distance);
-    let found = pf.base.best_dest_node.is_some();
-    (depot, pf.result(Trackdir::INVALID_TRACKDIR, found))
-}
-
-/// The native tests' entry to [`yapf_road_vehicle_choose_track`], with their
-/// own `Input`. `found` is the caller's `path_found`, which the search writes
-/// only when it runs.
-///
-/// # Safety
-/// The caller holds the game-state mutex and supplies the live shared table,
-/// an initialised `input`, a live non-null vehicle record and its sole road
-/// owner `state`. Services cannot reenter either owner. No pointer escapes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
-    state: *mut State,
-    input: *const Input,
-    shared: *const Services,
-    vehicle: *const VehicleRecord,
-    tile: u32,
-    entry: u8,
-    dirs: u16,
-    found: u8,
-) -> Result {
-    // SAFETY: As this function's contract.
-    let (s, input) = unsafe { (&*shared, *input) };
-    // SAFETY: The caller supplies a live non-null vehicle record.
-    let v = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked(vehicle.cast_mut()) });
-    let mut path_found = found != 0;
-    let mut pf = CYapfRoad::reused(s, v, input, false);
-    // SAFETY: As this function's contract.
-    let direction = unsafe {
-        choose_track(
-            &mut pf,
-            state,
-            TileIndex::from_base(tile),
-            DiagDirection::from_underlying(entry),
-            TrackdirBits::from_underlying(dirs),
-            &mut path_found,
-        )
-    };
-    pf.result(direction, path_found)
-}
-/// The native tests' entry to [`yapf_road_vehicle_find_nearest_depot`], with
-/// their own `Input`, whose `tile` and `trackdir` are the vehicle's.
-///
-/// # Safety
-/// As [`openttd_rust_road_yapf_choose`]; no path is mutated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_yapf_depot(
-    input: *const Input,
-    shared: *const Services,
-    vehicle: *const VehicleRecord,
-    max_cost: i32,
-) -> Result {
-    // SAFETY: As this function's contract.
-    let (s, input) = unsafe { (&*shared, *input) };
-    // SAFETY: The caller supplies a live non-null vehicle record.
-    let v = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked(vehicle.cast_mut()) });
-    let mut pf = CYapfRoad::reused(s, v, input, true);
-    find_nearest_depot(&mut pf, max_cost).1
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRoadYapfInput" ["probe"] => Input {
-        tile,
-        dest_tile,
-        max_nodes,
-        slope,
-        crossing,
-        stop,
-        occupied,
-        bay,
-        curve,
-        bus,
-        articulated,
-        trackdir,
-    };
-    "OpenTTDRoadYapfResult" ["probe"] => Result {
-        tile,
-        cost,
-        direction,
-        found,
-        rounds,
-        open,
-        closed,
-        calcs,
-        distance,
-    };
+    pf.find_nearest_depot(tile, trackdir, max_distance)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{CYapfRoad, CYapfRoadNode, Input, road_input};
     use crate::direction_type::DiagDirection;
+    use crate::map_func::fixture::TestMap;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::nodelist::NodeList;
     use crate::order_type::OrderType;
@@ -1446,5 +1321,345 @@ mod tests {
             ),
             &follower,
         );
+    }
+
+    /// The native road fixture's tables over a map the test binds: the road kind,
+    /// every road type compatible, and `road_type_speed` as given.
+    fn road_services(
+        road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
+        configure: impl FnOnce(&mut Services),
+    ) -> Services {
+        extern "C" fn compatible(_: VehicleRef) -> u64 {
+            1
+        }
+        let mut s = shared();
+        let movement = Box::leak(Box::new(crate::movement::MovementServices {
+            road_kind,
+            road_compatible: compatible,
+            road_type_speed,
+            ..crate::test_tables::MOVEMENT
+        }));
+        s.movement = movement;
+        configure(&mut s);
+        movement.shared = Box::leak(Box::new(s));
+        s
+    }
+    extern "C" fn no_road_limit(_: crate::road_type::RoadType) -> u16 {
+        0
+    }
+    /// A road vehicle record of company 0 that lives for the test process, with no
+    /// order and the native fixture's order speed limit of 40.
+    fn road_vehicle(cached_max_speed: u16) -> VehicleRef {
+        let record = crate::vehicle_base::VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_ROAD,
+        );
+        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
+            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
+                max_speed: 40,
+                ..crate::orders::Order::default()
+            }),
+            orders: ptr::null_mut(),
+            next_shared: ptr::null_mut(),
+            previous_shared: ptr::null_mut(),
+        }));
+        // SAFETY: The record is live and owned by the test.
+        unsafe {
+            (*record).orders = orders;
+            (*record).owner = crate::company_type::CompanyID::from_base(0);
+            (*record).cached_max_speed = cached_max_speed;
+        }
+        VehicleRef(NonNull::new(record).unwrap())
+    }
+    /// The native fixture's `Tile(t, MP_ROAD, m5)`: a road tile whose other fields are zero.
+    fn road_tile(map: &mut TestMap, t: u32, m5: u8) {
+        let t = TileIndex::from_base(t);
+        map.set_tile_type(t, crate::tile_type::TileType::MP_ROAD);
+        map.set_m5(t, m5);
+    }
+
+    /// The origin masks `ChooseRoadTrack` applies, against `track_func.h`'s
+    /// `DiagdirReachesTrackdirs` (`_exitdir_reaches_trackdirs`) written out here.
+    /// Each case's start tile carries one road trackdir, as its road bits and
+    /// one-way state leave it; its exit neighbour is a full junction and the
+    /// destination tile, so a reachable origin finds the destination one step on.
+    #[test]
+    #[allow(unsafe_code, reason = "runs the search over the test's own road owner")]
+    fn origin_masks_match_the_shared_track_constants() {
+        const START: u32 = 32 + 32 * 64;
+        const BITS: [u8; 6] = [10, 5, 9, 6, 3, 12];
+        const EXIT_OFFSET: [i32; 4] = [-1, 64, 1, -64];
+        // NE: X_NE, LOWER_E, LEFT_N; SE: Y_SE, LEFT_S, UPPER_E;
+        // SW: X_SW, UPPER_W, RIGHT_S; NW: Y_NW, RIGHT_N, LOWER_W.
+        const REACHES: [u16; 4] = [
+            1 << 0 | 1 << 3 | 1 << 12,
+            1 << 1 | 1 << 4 | 1 << 2,
+            1 << 8 | 1 << 10 | 1 << 5,
+            1 << 9 | 1 << 13 | 1 << 11,
+        ];
+        let mut state = Box::<crate::road::State>::default();
+        for entry in 0..4_u8 {
+            for td in (0..14_u8).filter(|td| *td != 6 && *td != 7) {
+                let s = road_services(no_road_limit, |_| {});
+                let mut map = TestMap::new(6, 6);
+                road_tile(
+                    &mut map,
+                    START,
+                    BITS[usize::from(td & 7)] | (if td > 7 { 1 } else { 2 }) << 4,
+                );
+                let exitdir = crate::track_func::trackdir_to_exitdir(Trackdir::from_underlying(td));
+                let exit =
+                    START.wrapping_add_signed(EXIT_OFFSET[usize::from(exitdir.to_underlying())]);
+                road_tile(&mut map, exit, 15);
+                let mut pf = CYapfRoad::new(
+                    &s,
+                    road_vehicle(0),
+                    Input {
+                        dest_tile: exit,
+                        ..input()
+                    },
+                    false,
+                    NodeList::new(),
+                );
+                let mut path_found = true;
+                // SAFETY: The test's road owner is exclusive to the search.
+                let direction = unsafe {
+                    super::choose_track(
+                        &mut pf,
+                        &raw mut *state,
+                        TileIndex::from_base(START),
+                        DiagDirection::from_underlying(entry),
+                        TrackdirBits::TRACKDIR_BIT_Y_NW,
+                        &mut path_found,
+                    )
+                };
+                let reachable = REACHES[usize::from(entry)] & (1 << td) != 0;
+                let at = format!("entry {entry} td {td}");
+                assert_eq!(
+                    direction,
+                    if reachable {
+                        Trackdir::from_underlying(td)
+                    } else {
+                        Trackdir::TRACKDIR_Y_NW
+                    },
+                    "{at}"
+                );
+                assert_eq!(path_found, reachable, "{at}");
+            }
+        }
+    }
+
+    /// Low limits and open-key replacement in the production depot search on a
+    /// concrete junction grid with the production follower. Each row is what the
+    /// unchanged `CYapfBaseT` over `CRoadNodeList` gave on this grid with the same
+    /// costs and a zero estimate, at merge 227 (`a503eead70`): limit, distance,
+    /// max cost, found, the best node's segment end (none when absent) and cost,
+    /// `num_steps`, `OpenCount`, `ClosedCount` and `stats_cost_calcs`.
+    #[test]
+    fn low_limit_timing_and_exit_key_replacement_match_the_unchanged_base() {
+        const START: u32 = 32 + 32 * 64;
+        #[rustfmt::skip]
+        const ROWS: [(i32, u32, i32, bool, Option<u32>, i32, i32, i32, i32, i32); 32] = [
+            (0, 2, 0, true, Some(2078), 200, 10, 19, 9, 27),
+            (0, 2, 70, false, None, 0, 2, 0, 1, 3),
+            (0, 2, 71, false, None, 0, 4, 0, 3, 9),
+            (0, 2, 100, true, Some(2078), 200, 4, 1, 3, 9),
+            (0, 10, 0, true, Some(2070), 1000, 968, 170, 967, 2901),
+            (0, 10, 70, false, None, 0, 2, 0, 1, 3),
+            (0, 10, 71, false, None, 0, 4, 0, 3, 9),
+            (0, 10, 100, false, None, 0, 5, 0, 4, 12),
+            (1, 2, 0, false, Some(2078), 200, 2, 6, 1, 6),
+            (1, 2, 70, false, None, 0, 2, 0, 1, 3),
+            (1, 2, 71, false, Some(2079), 71, 2, 2, 1, 6),
+            (1, 2, 100, false, Some(2078), 200, 2, 3, 1, 6),
+            (1, 10, 0, false, Some(2079), 100, 2, 6, 1, 6),
+            (1, 10, 70, false, None, 0, 2, 0, 1, 3),
+            (1, 10, 71, false, Some(2079), 71, 2, 2, 1, 6),
+            (1, 10, 100, false, Some(2079), 100, 2, 3, 1, 6),
+            (2, 2, 0, false, Some(2078), 200, 3, 8, 2, 9),
+            (2, 2, 70, false, None, 0, 2, 0, 1, 3),
+            (2, 2, 71, false, Some(2079), 71, 3, 1, 2, 9),
+            (2, 2, 100, false, Some(2078), 200, 3, 2, 2, 9),
+            (2, 10, 0, false, Some(2079), 100, 3, 8, 2, 9),
+            (2, 10, 70, false, None, 0, 2, 0, 1, 3),
+            (2, 10, 71, false, Some(2079), 71, 3, 1, 2, 9),
+            (2, 10, 100, false, Some(2079), 100, 3, 2, 2, 9),
+            (7, 2, 0, false, Some(2078), 200, 8, 18, 7, 24),
+            (7, 2, 70, false, None, 0, 2, 0, 1, 3),
+            (7, 2, 71, false, Some(2079), 71, 4, 0, 3, 9),
+            (7, 2, 100, true, Some(2078), 200, 4, 1, 3, 9),
+            (7, 10, 0, false, Some(2079), 100, 8, 18, 7, 24),
+            (7, 10, 70, false, None, 0, 2, 0, 1, 3),
+            (7, 10, 71, false, Some(2079), 71, 4, 0, 3, 9),
+            (7, 10, 100, false, Some(2079), 100, 5, 0, 4, 12),
+        ];
+        let s = road_services(no_road_limit, |_| {});
+        let mut map = TestMap::new(6, 6);
+        for t in 0..64 * 64 {
+            road_tile(&mut map, t, 15);
+        }
+        let v = road_vehicle(0);
+        for (limit, distance, max_cost, found, tile, cost, rounds, open, closed, calcs) in ROWS {
+            let at = format!("limit {limit} distance {distance} max cost {max_cost}");
+            let goal = TileIndex::from_base(START - distance);
+            // A road depot facing south-west.
+            map.set_m5(goal, 0x82);
+            let mut pf = CYapfRoad::new(
+                &s,
+                v,
+                Input {
+                    max_nodes: limit,
+                    tile: START,
+                    ..input()
+                },
+                true,
+                NodeList::new(),
+            );
+            super::find_nearest_depot(&mut pf, max_cost);
+            // A failed limited search still reports its best node.
+            let best = pf.get_best_node().map(|n| pf.base.nodes.items[n]);
+            assert_eq!(pf.base.best_dest_node.is_some(), found, "{at}");
+            assert_eq!(best.map(|n| n.segment_last_tile.base()), tile, "{at}");
+            assert_eq!(best.map_or(0, |n| n.cost), cost, "{at}");
+            assert_eq!(pf.base.num_steps, rounds, "{at}");
+            assert_eq!(pf.base.nodes.open_count(), open, "{at}");
+            assert_eq!(pf.base.nodes.closed_count(), closed, "{at}");
+            assert_eq!(pf.base.stats_cost_calcs, calcs, "{at}");
+            map.set_m5(goal, 15);
+        }
+    }
+
+    thread_local! {
+        static ROAD_LIMITS: Cell<u32> = const { Cell::new(0) };
+    }
+    extern "C" fn counted_road_limit(_: crate::road_type::RoadType) -> u16 {
+        ROAD_LIMITS.set(ROAD_LIMITS.get() + 1);
+        40
+    }
+    /// `ApplyFoundationToSlope` (`landscape.cpp`) for the foundations this
+    /// fixture's slopes reach: none, and an inclined one.
+    extern "C" fn apply_foundation(
+        f: crate::slope_type::Foundation,
+        slope: crate::slope_type::Slope,
+    ) -> crate::services::FoundationSlope {
+        use crate::slope_type::{Corner, Foundation, Slope};
+        let highest = || crate::slope_func::get_highest_slope_corner(slope, || unreachable!());
+        let z = i32::from(crate::slope_func::is_steep_slope(slope));
+        let slope = match f {
+            Foundation::FOUNDATION_NONE => {
+                return crate::services::FoundationSlope { z: 0, slope };
+            }
+            Foundation::FOUNDATION_INCLINED_X => {
+                if matches!(highest(), Corner::CORNER_W | Corner::CORNER_S) {
+                    Slope::SLOPE_SW
+                } else {
+                    Slope::SLOPE_NE
+                }
+            }
+            Foundation::FOUNDATION_INCLINED_Y => {
+                if matches!(highest(), Corner::CORNER_S | Corner::CORNER_E) {
+                    Slope::SLOPE_SE
+                } else {
+                    Slope::SLOPE_NW
+                }
+            }
+            _ => unreachable!("the fixture's slopes take no other foundation"),
+        };
+        crate::services::FoundationSlope { z, slope }
+    }
+
+    /// The road type limit is observed once per accepted continuation, after the
+    /// transient rejection, destination, junction and cost-limit checks; the
+    /// order's speed limit beside it is read in place from the vehicle record.
+    #[test]
+    fn accepted_traversal_is_observed_once_after_transient_exits() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Mode {
+            Rejected,
+            Junction,
+            Destination,
+            MaxCost,
+            Accepted,
+            Startup,
+        }
+        use Mode::{Accepted, Destination, Junction, MaxCost, Rejected, Startup};
+        // A one-way NE road along row 2, clear of the map edge, so that no step from
+        // its tiles leaves the map: a missing next tile cannot be replaced by a
+        // reversal.
+        const ROW: u32 = 2 * 64 + 31;
+        // ROAD_X with its one-way bits.
+        const ONE_WAY_X: u8 = 10 | 0x20;
+        for mode in [Rejected, Junction, Destination, MaxCost, Accepted, Startup] {
+            let s = road_services(counted_road_limit, |s| {
+                s.apply_foundation = apply_foundation
+            });
+            let mut map = TestMap::new(6, 6);
+            for t in [ROW + 3, ROW + 2, ROW + 1, ROW] {
+                road_tile(&mut map, t, ONE_WAY_X);
+            }
+            if mode == Rejected {
+                map.set_tile_type(
+                    TileIndex::from_base(ROW + 1),
+                    crate::tile_type::TileType::MP_CLEAR,
+                );
+                map.set_m5(TileIndex::from_base(ROW + 1), 0);
+            }
+            // The goal is a depot facing south-west. In Junction mode the junction
+            // takes the goal's tile, there is no depot, and the junction's exits are
+            // unenterable, so that no continuation is accepted.
+            if mode == Junction {
+                map.set_m5(TileIndex::from_base(ROW + 1), 15);
+                map.set_tile_type(
+                    TileIndex::from_base(ROW),
+                    crate::tile_type::TileType::MP_CLEAR,
+                );
+                map.set_m5(TileIndex::from_base(ROW), 0);
+            } else if mode != Rejected {
+                let depot = match mode {
+                    Startup => ROW + 3,
+                    Destination => ROW + 2,
+                    _ => ROW + 1,
+                };
+                map.set_m5(TileIndex::from_base(depot), 0x80 | 2);
+            }
+            // Raising the north corner of tile ROW + 1 raises its centre above flat
+            // tile ROW + 2, so the accepted step pays the uphill penalty.
+            map.set_height(TileIndex::from_base(ROW + 1), 1);
+            ROAD_LIMITS.set(0);
+            // `RoadVehicle::GetDisplayMaxSpeed()` is 100. The fixture's order limit of
+            // 40 caps the vehicle at 80, under its display speed of 100, so the
+            // accepted step pays 100 * (80 - 40) * 4 / 80 = 200 for the road limit of
+            // 40; an unlimited order would pay 240, for a cost of 457 instead of 417.
+            let mut pf = CYapfRoad::new(
+                &s,
+                road_vehicle(200),
+                Input {
+                    tile: ROW + 3,
+                    slope: 17,
+                    ..input()
+                },
+                true,
+                NodeList::new(),
+            );
+            super::find_nearest_depot(&mut pf, if mode == MaxCost { 99 } else { 0 });
+            let found = pf.base.best_dest_node.is_some();
+            let cost = pf
+                .get_best_node()
+                .map_or(0, |n| pf.base.nodes.items[n].cost);
+            let at = format!("{mode:?}");
+            if mode == Accepted {
+                assert_eq!(ROAD_LIMITS.get(), 1, "{at}");
+                assert!(found, "{at}");
+                assert_eq!(cost, 417, "{at}");
+            } else {
+                assert_eq!(ROAD_LIMITS.get(), 0, "{at}");
+                match mode {
+                    Destination => assert_eq!((found, cost), (true, 100), "{at}"),
+                    Startup => assert_eq!((found, cost), (true, 0), "{at}"),
+                    Rejected | MaxCost => assert!(!found, "{at}"),
+                    _ => {}
+                }
+            }
+        }
     }
 }

@@ -11,8 +11,8 @@
 //! The C++ facade holds one [`Regions`] owner per map and replaces it at every
 //! `Map::Allocate`. Each export receives that owner exclusively for the call and
 //! the immutable shared services table; no Rust borrow of the owner survives a
-//! return, so a C++ visitor between two [`openttd_rust_water_visit_next`] steps
-//! may enter the owner again. Replacing the owner during a visit breaks the
+//! return, so a visitor between two [`visit_water_region_patch_neighbours`]
+//! steps may enter the owner again. Replacing the owner during a visit breaks the
 //! original's region-reference lifetime and is outside its defined behaviour.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{gb, has_bit};
@@ -678,14 +678,12 @@ pub(crate) fn invalidate_water_region(regions: &mut Regions, s: &Services, tile:
 }
 
 /// The progress of one `VisitWaterRegionPatchNeighbours` call, held by its caller
-/// between steps; a zeroed record starts a visit. The C++ side declares it as
-/// `OpenTTDWaterVisit`.
+/// between steps; a zeroed record starts a visit.
 ///
 /// Each step returns the next neighbour the original would pass to its callback.
 /// The pending labels stand for `VisitAdjacentWaterRegionPatchNeighbours`'s
 /// function static `unique_labels`, here one buffer per visit.
-#[repr(C)]
-pub struct WaterVisit {
+pub(crate) struct WaterVisit {
     /// The descriptor at the first step, whose region is the original's `current_region`.
     origin: WaterRegionPatchDesc,
     /// Region coordinates of the pending neighbour labels.
@@ -959,22 +957,6 @@ pub unsafe extern "C" fn openttd_rust_water_destroy(owner: *mut Regions) {
     drop(unsafe { Box::from_raw(owner) });
 }
 
-/// The label of `GetWaterRegionPatchInfo(tile)`.
-/// # Safety
-/// As the module contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_label(
-    owner: *mut Regions,
-    shared: *const Services,
-    tile: u32,
-) -> u8 {
-    let (regions, s) = unsafe { (&mut *owner, &*shared) };
-    let world = World::new(s);
-    get_water_region_patch_info(regions, &world, s, TileIndex::from_base(tile))
-        .label
-        .0
-}
-
 /// `InvalidateWaterRegion`.
 /// # Safety
 /// As the module contract.
@@ -986,29 +968,6 @@ pub unsafe extern "C" fn openttd_rust_water_invalidate(
 ) {
     let (regions, s) = unsafe { (&mut *owner, &*shared) };
     invalidate_water_region(regions, s, TileIndex::from_base(tile));
-}
-
-/// The next neighbour of a `VisitWaterRegionPatchNeighbours` visit, written to
-/// `out`; returns 0 once the visit is done.
-/// # Safety
-/// As the module contract; `visit` and `out` are exclusive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_visit_next(
-    owner: *mut Regions,
-    shared: *const Services,
-    visit: *mut WaterVisit,
-    water_region_patch: WaterRegionPatchDesc,
-    out: *mut WaterRegionPatchDesc,
-) -> u8 {
-    let (regions, s, visit) = unsafe { (&mut *owner, &*shared, &mut *visit) };
-    let world = World::new(s);
-    match visit_water_region_patch_neighbours(regions, &world, s, visit, water_region_patch) {
-        Some(patch) => {
-            unsafe { out.write(patch) };
-            1
-        }
-        None => 0,
-    }
 }
 
 /// `PrintWaterRegionDebugInfo`.
@@ -1030,19 +989,6 @@ crate::abi::layouts! {
         x,
         y,
         label,
-    };
-    "OpenTTDWaterVisit" ["probe"] => WaterVisit {
-        origin,
-        neighbour_x,
-        neighbour_y,
-        aqueduct_tile,
-        labels,
-        started,
-        side,
-        count,
-        read,
-        aqueducts_read,
-        has_cross_region_aqueducts,
     };
 }
 
@@ -1118,6 +1064,98 @@ mod tests {
         movement.shared = std::ptr::from_ref(s);
         s.movement = Box::leak(Box::new(movement));
         s
+    }
+
+    /// The label of `GetWaterRegionPatchInfo(tile)`.
+    fn label(regions: &mut Regions, s: &crate::services::Services, tile: u32) -> u8 {
+        let world = World::new(s);
+        get_water_region_patch_info(regions, &world, s, TileIndex::from_base(tile))
+            .label
+            .0
+    }
+    /// The next neighbour of a visit from `patch`, as a region and label.
+    fn visit_next(
+        regions: &mut Regions,
+        s: &crate::services::Services,
+        visit: &mut super::WaterVisit,
+        patch: (i32, i32, u8),
+    ) -> Option<(i32, i32, u8)> {
+        let world = World::new(s);
+        let patch = super::WaterRegionPatchDesc {
+            x: patch.0,
+            y: patch.1,
+            label: WaterRegionPatchLabel::from_base(patch.2),
+        };
+        super::visit_water_region_patch_neighbours(regions, &world, s, visit, patch)
+            .map(|next| (next.x, next.y, next.label.0))
+    }
+    /// Each tile of the north-west region, in its local index order.
+    fn region_labels(regions: &mut Regions, s: &crate::services::Services) -> [u8; 256] {
+        std::array::from_fn(|local| {
+            let local = u32::try_from(local).unwrap();
+            label(regions, s, local % 16 + local / 16 * SIZE_X)
+        })
+    }
+
+    /// The owner's labels, its warm cache, and visits whose callbacks mutate the
+    /// warmed cache between two steps, a gap the ship AI corpus cannot reach: YAPF
+    /// visitors do not execute world commands. Moved from the native
+    /// `water_regions_protocol.hpp` with its checks in order.
+    #[test]
+    fn owner_labels_and_reentrant_visitor_observe_the_live_cache() {
+        let s = services();
+        install(|_| false);
+        let mut regions = Regions::allocate(&World::new(s), SIZE_X, SIZE_X);
+        assert_eq!(label(&mut regions, s, 0), 0);
+        install(|_| true);
+        super::invalidate_water_region(&mut regions, s, TileIndex::from_base(0));
+        assert_eq!(label(&mut regions, s, 0), 1);
+        // A warm region keeps its label without reading the map again until invalidated.
+        install(|_| false);
+        assert_eq!(label(&mut regions, s, 0), 1);
+        install(|_| true);
+        // One patch: every tile has the first label.
+        assert!(region_labels(&mut regions, s).iter().all(|&l| l == 1));
+        // Both southern edges are traversable: a whole visit reaches the SE and then
+        // the SW neighbour.
+        let mut whole = super::WaterVisit::new();
+        assert_eq!(
+            visit_next(&mut regions, s, &mut whole, (0, 0, 1)),
+            Some((0, 1, 1))
+        );
+        assert_eq!(
+            visit_next(&mut regions, s, &mut whole, (0, 0, 1)),
+            Some((1, 0, 1))
+        );
+        assert_eq!(visit_next(&mut regions, s, &mut whole, (0, 0, 1)), None);
+        let mut visit = super::WaterVisit::new();
+        assert!(matches!(
+            visit_next(&mut regions, s, &mut visit, (0, 0, 1)),
+            Some((0, 1, _))
+        ));
+        // Const-reference arguments may be mutated through a caller-owned alias.
+        let mut aliased = super::WaterVisit::new();
+        assert!(matches!(
+            visit_next(&mut regions, s, &mut aliased, (0, 0, 1)),
+            Some((0, 1, _))
+        ));
+        assert_eq!(visit_next(&mut regions, s, &mut aliased, (0, 0, 0)), None);
+        // A reentrant visitor removes the east connection. The next side must refresh.
+        install(|t| t % SIZE_X != 16 || t / SIZE_X >= 16);
+        for y in 0..16 {
+            super::invalidate_water_region(&mut regions, s, TileIndex::from_base(16 + y * SIZE_X));
+        }
+        assert_eq!(visit_next(&mut regions, s, &mut visit, (0, 0, 1)), None);
+        install(|t| t == 0 || t == 2);
+        super::invalidate_water_region(&mut regions, s, TileIndex::from_base(0));
+        // Two patches: the two water tiles take labels 1 and 2, every land tile none.
+        let pair = region_labels(&mut regions, s);
+        assert_eq!((pair[0], pair[1], pair[2]), (1, 0, 2));
+        assert!(pair[3..].iter().all(|&l| l == 0));
+        // A replacement map gets fresh private validity and labels.
+        let mut regions = Regions::allocate(&World::new(s), SIZE_X, SIZE_X);
+        install(|_| false);
+        assert_eq!(label(&mut regions, s, 0), 0);
     }
 
     /// `CalculateWaterRegionPatchHash` on a map 64 tiles wide and 256 tall: the
