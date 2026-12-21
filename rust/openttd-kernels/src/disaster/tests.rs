@@ -197,8 +197,8 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
 /// One effect `DisasterClearSquare` and the command it runs have, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
-    /// `_current_company = company`.
-    SetCompany(CompanyID),
+    /// `_current_company = company`, with the signal buffer's queued block ends at that point.
+    SetCompany { company: CompanyID, queued: u32 },
     /// A run of the landscape command's clear, with the current company of that run.
     Clear { tile: TileIndex, company: CompanyID },
     /// `DoClearSquare`'s `MakeClear` of the tile: the executed clear's body, which the
@@ -227,7 +227,10 @@ extern "C" fn current_company() -> u8 {
 }
 extern "C" fn set_current_company(company: u8) {
     CURRENT.set(company);
-    event(Event::SetCompany(CompanyID::from_base(company)));
+    event(Event::SetCompany {
+        company: CompanyID::from_base(company),
+        queued: queued_signal_blocks(),
+    });
 }
 extern "C" fn map_max_y() -> u32 {
     63
@@ -310,7 +313,8 @@ extern "C" fn nothing1(_: u32) {}
 )]
 fn queued_signal_blocks() -> u32 {
     let mut snapshot = Box::new(std::mem::MaybeUninit::<crate::signal::Snapshot>::zeroed());
-    // SAFETY: The snapshot is writable and the test holds the game-state lock.
+    // SAFETY: The snapshot is writable, and the test runs alone in its isolated subprocess
+    // (`isolate_test_check`), which serializes every access to the signal state.
     unsafe {
         crate::signal::openttd_rust_signal_inspect(snapshot.as_mut_ptr());
         snapshot.assume_init_ref().global_count
@@ -424,13 +428,15 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     let depot = TileIndex::from_base(300);
     let ai_rail = TileIndex::from_base(400);
     let block = TileIndex::from_base(1000);
-    let (mut base, _extended) = install_map(TileType::MP_CLEAR, 0);
-    base[house.base() as usize].kind = TileType::MP_HOUSE.to_underlying() << 4;
+    // A 64x64 map of clear tiles, writable through the map fixture for the command's clears.
+    let mut map = fixture::TestMap::new(6, 6);
+    map.set_tile_type(house, TileType::MP_HOUSE);
     for (tile, owner, m5) in [(rail, 1, 0x01), (depot, 1, 0xC0), (ai_rail, 2, 0x01)] {
-        let tile = tile.base() as usize;
-        base[tile].kind = TileType::MP_RAILWAY.to_underlying() << 4;
-        base[tile].m1 = owner;
-        base[tile].m5 = m5;
+        map.set_tile_type(tile, TileType::MP_RAILWAY);
+        map.with_world(|w| {
+            let _ = w.types.set_m1(tile, owner);
+        });
+        map.set_m5(tile, m5);
     }
     let (services, shared) = clear_fixture();
     // SAFETY: `DisasterClearSquare` and the nested release reach the identity, shared and
@@ -466,16 +472,22 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         CLEARING.set(tile);
         COMMAND_COST.set(ptr::null_mut());
         super::disaster_clear_square(&t, tile);
+        // The company is restored with the block still queued; the house's clear leaves it
+        // queued, and the rail's updates it after the restoration.
         let expected = vec![
-            Event::SetCompany(company),
+            Event::SetCompany {
+                company,
+                queued: block_ends,
+            },
             Event::Clear { tile, company },
             Event::Clear { tile, company },
             Event::Cleared(tile),
-            Event::SetCompany(saved),
+            Event::SetCompany {
+                company: saved,
+                queued: block_ends,
+            },
         ];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
-        // The house's clear leaves the block queued; the rail's updates it after the
-        // company is restored.
         assert_eq!(queued_signal_blocks(), queued, "tile {}", tile.base());
         assert_eq!(
             airplane.state(),
