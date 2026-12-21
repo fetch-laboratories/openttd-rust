@@ -77,7 +77,7 @@ extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
     crate::vehicle::EngineRef(std::ptr::NonNull::new(ENGINE.get()).unwrap())
 }
 /// The trip occupancy `v` stores.
-#[allow(unsafe_code, reason = "a field-sized load of the test's record")]
+#[expect(unsafe_code, reason = "a field-sized load of the test's record")]
 fn trip_occupancy(v: VehicleRef) -> i8 {
     // SAFETY: The test's live record.
     unsafe { (*v.0.as_ptr()).trip_occupancy }

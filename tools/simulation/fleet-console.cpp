@@ -1713,7 +1713,7 @@ static bool FleetScenario(std::span<std::string_view> args)
 		bool free_rng = SameRandom(before, after);
 		Checked("free-execute", Command<CMD_AUTOREPLACE_VEHICLE>::Do(DoCommandFlag::Execute, free_engine));
 		const Train *head = Train::Get(free_head);
-		fmt::print(stderr, "FLEET free-replaced {} {} {} {}\n", free_rng, !Vehicle::IsValidID(free_engine), head->IsFreeWagon(), head->GetNextUnit() != nullptr && FIXTURE_GET(head->GetNextUnit(), EngineType, engine_type) == engine && head->GetNextUnit()->age == 0);
+		fmt::print(stderr, "FLEET free-replaced {} {} {} {}\n", free_rng, !Vehicle::IsValidID(free_engine), head->IsFreeWagon(), head->GetNextUnit() != nullptr && FIXTURE_GET(head->GetNextUnit(), EngineType, engine_type) == engine && FIXTURE_GET(head->GetNextUnit(), Age, age) == 0);
 		/* ReplaceChain: a different, longer engine; replaced wagons that no longer fit are sold. */
 		VehicleID original = train;
 		uint vehicles = 0;
