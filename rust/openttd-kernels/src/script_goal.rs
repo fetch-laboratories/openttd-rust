@@ -131,11 +131,6 @@ const fn u16_of(value: i64) -> u16 {
     value as u16
 }
 
-/// The objectives table.
-fn objectives(s: &Services) -> &'static crate::objectives::Services {
-    (script_host::company_services(s).objectives)()
-}
-
 /// `ScriptGoal::IsValidGoal`: checks whether the given goal index is valid.
 pub(crate) fn is_valid_goal(o: &crate::objectives::Services, goal_id: GoalID) -> bool {
     !(o.goal)(goal_id).is_null()
@@ -170,7 +165,7 @@ pub(crate) fn is_valid_goal_destination(
             ) != CompanyID::COMPANY_INVALID
         }
         GoalType::GT_STORY_PAGE => {
-            let o = objectives(s);
+            let o = script_host::objectives(s);
             let page_id = StoryPageID::from_base(u16_of(destination));
             if !is_valid_story_page(o, page_id) {
                 return false;
@@ -248,7 +243,7 @@ pub(crate) fn remove(s: &Services, goal_id: GoalID, plan: &mut CommandPlan) -> b
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_goal(objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
         return false;
     }
 
@@ -264,7 +259,7 @@ pub(crate) fn set_destination(
     destination: i64,
     plan: &mut CommandPlan,
 ) -> bool {
-    let o = objectives(s);
+    let o = script_host::objectives(s);
     if !enforce_deity_mode() {
         return false;
     }
@@ -292,7 +287,7 @@ pub(crate) fn set_text(
     goal: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    if !enforce_precondition(is_valid_goal(objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
         return Ok(false);
     }
     if !enforce_deity_mode() {
@@ -320,7 +315,7 @@ pub(crate) fn set_progress(
     progress: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    if !enforce_precondition(is_valid_goal(objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
         return Ok(false);
     }
     if !enforce_deity_mode() {
@@ -342,7 +337,7 @@ pub(crate) fn set_completed(
     completed: bool,
     plan: &mut CommandPlan,
 ) -> bool {
-    if !enforce_precondition(is_valid_goal(objectives(s), goal_id)) {
+    if !enforce_precondition(is_valid_goal(script_host::objectives(s), goal_id)) {
         return false;
     }
     if !enforce_deity_mode() {
@@ -358,7 +353,7 @@ pub(crate) fn set_completed(
 
 /// `ScriptGoal::IsCompleted`: checks if a given goal is completed.
 pub(crate) fn is_completed(s: &Services, goal_id: GoalID) -> bool {
-    let o = objectives(s);
+    let o = script_host::objectives(s);
     let g = (o.goal)(goal_id);
     if !enforce_precondition(!g.is_null()) {
         return false;
@@ -481,7 +476,7 @@ pub(crate) extern "C" fn openttd_rust_script_goal_is_valid_goal(
     s: &Services,
     goal_id: GoalID,
 ) -> u8 {
-    u8::from(is_valid_goal(objectives(s), goal_id))
+    u8::from(is_valid_goal(script_host::objectives(s), goal_id))
 }
 
 /// `ScriptGoal::IsValidGoalDestination`.

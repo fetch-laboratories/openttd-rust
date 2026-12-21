@@ -14,9 +14,8 @@ use crate::script_list::List;
 pub(crate) fn script_story_page_list(s: &Services, list: &mut List, company: CompanyID) {
     let c = script_company::from_script_company_id(company);
 
-    let companies = script_host::company_services(s);
-    let o = (companies.objectives)();
-    pool_items(companies.next_story_page, |p| {
+    let o = script_host::objectives(s);
+    pool_items(script_host::company_services(s).next_story_page, |p| {
         let page_company = load((o.page_company)(p.item.cast()));
         if page_company == c || page_company == crate::company_type::CompanyID::Invalid {
             list.add_item(i64::from(p.index), 0);

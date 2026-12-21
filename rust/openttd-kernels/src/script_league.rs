@@ -50,11 +50,6 @@ fn link(link_type: LinkType, link_target: i64) -> Link {
     }
 }
 
-/// The objectives table.
-fn objectives(s: &Services) -> &'static Objectives {
-    (script_host::company_services(s).objectives)()
-}
-
 /// `company == ScriptCompany::COMPANY_INVALID || ResolveCompanyID(company) !=
 /// COMPANY_INVALID`.
 fn is_company_or_invalid(s: &Services, company: CompanyID) -> bool {
@@ -135,7 +130,7 @@ pub(crate) fn new_element(
     args: &NewElement<'_>,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    let o = objectives(s);
+    let o = script_host::objectives(s);
     if !enforce_deity_mode() {
         return Ok(false);
     }
@@ -201,7 +196,7 @@ pub(crate) fn update_element_data(
     args: &UpdateElementData<'_>,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    let o = objectives(s);
+    let o = script_host::objectives(s);
     if !enforce_deity_mode() {
         return Ok(false);
     }
@@ -247,7 +242,10 @@ pub(crate) fn update_element_score(
     if !enforce_deity_mode() {
         return Ok(false);
     }
-    if !enforce_precondition(is_valid_league_table_element(objectives(s), element)) {
+    if !enforce_precondition(is_valid_league_table_element(
+        script_host::objectives(s),
+        element,
+    )) {
         return Ok(false);
     }
 
@@ -276,7 +274,10 @@ pub(crate) fn remove_element(
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_league_table_element(objectives(s), element)) {
+    if !enforce_precondition(is_valid_league_table_element(
+        script_host::objectives(s),
+        element,
+    )) {
         return false;
     }
 
@@ -291,7 +292,7 @@ pub extern "C" fn openttd_rust_script_league_is_valid_league_table(
     s: &Services,
     table_id: LeagueTableID,
 ) -> u8 {
-    u8::from(is_valid_league_table(objectives(s), table_id))
+    u8::from(is_valid_league_table(script_host::objectives(s), table_id))
 }
 
 /// `ScriptLeagueTable::New`.
@@ -326,7 +327,10 @@ pub extern "C" fn openttd_rust_script_league_is_valid_league_table_element(
     s: &Services,
     element_id: LeagueTableElementID,
 ) -> u8 {
-    u8::from(is_valid_league_table_element(objectives(s), element_id))
+    u8::from(is_valid_league_table_element(
+        script_host::objectives(s),
+        element_id,
+    ))
 }
 
 /// `ScriptLeagueTable::NewElement`.

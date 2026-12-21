@@ -60,7 +60,7 @@ crate::abi::service_table! {
 
 /// The value at a member address a leaf returned.
 #[allow(unsafe_code, reason = "a field-sized load of a live native member")]
-fn load<T: Copy>(member: *const T) -> T {
+pub(crate) fn load<T: Copy>(member: *const T) -> T {
     // SAFETY: The module contract: the leaf returned the address of a live sign's member.
     unsafe { member.read() }
 }
@@ -78,7 +78,7 @@ fn current_company(s: &Services) -> CompanyID {
 }
 
 /// `Utf8StringLength(text)`.
-fn utf8_string_length(s: &Services, text: ByteSpan) -> usize {
+pub(crate) fn utf8_string_length(s: &Services, text: ByteSpan) -> usize {
     (s.shared.utf8_length)(text.data, text.size)
 }
 

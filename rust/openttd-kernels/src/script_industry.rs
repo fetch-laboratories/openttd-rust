@@ -13,6 +13,6 @@ use crate::script_host::{self, Services};
 
 /// `ScriptIndustry::IsValidIndustry`: checks whether the given industry index is valid.
 pub(crate) fn is_valid_industry(s: &Services, industry_id: IndustryID) -> bool {
-    let objectives = (script_host::company_services(s).objectives)();
+    let objectives = script_host::objectives(s);
     (objectives.industry_valid)(u32::from(industry_id.base()))
 }

@@ -18,7 +18,7 @@ pub(crate) fn script_story_page_element_list(
     list: &mut List,
     story_page_id: StoryPageID,
 ) {
-    let o = (script_host::company_services(s).objectives)();
+    let o = script_host::objectives(s);
     if !is_valid_story_page(o, story_page_id) {
         return;
     }
