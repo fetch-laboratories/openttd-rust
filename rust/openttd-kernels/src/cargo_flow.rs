@@ -900,8 +900,8 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
     unsafe { &*map }.get_flow_from_via(StationID::from_base(from), StationID::from_base(via))
 }
 
-/// The finished job, the station tables and the three `GoodsEntry` members the station pool
-/// stores in C++ (#634), each taking the goods entry.
+/// The station tables, the job pool and the three `GoodsEntry` members the station pool stores
+/// in C++ (#634), each taking the goods entry. One static table serves every publication.
 #[repr(C)]
 pub struct Services {
     /// `GoodsEntry::ClearData`.
@@ -911,9 +911,19 @@ pub struct Services {
     /// `&GoodsEntry::GetOrCreateData().flows`.
     pub get_or_create_data_flows:
         extern "C" fn(*mut crate::station_base::GoodsEntry) -> *mut FlowStatMap,
-    pub job: *mut crate::linkgraph::job::LinkGraphJob,
+    /// The job pool's descriptor, for `CleaningPool()`.
+    pub job_pool: *const *const crate::pool::PoolDescriptor,
     pub links: *const crate::station_service::Links,
     pub stations: *const crate::station_service::World,
+}
+
+impl Services {
+    /// The live job pool.
+    #[expect(unsafe_code, reason = "the binding's stable native descriptor member")]
+    fn job_pool(&self) -> crate::linkgraph::job::Pool {
+        // SAFETY: The binding points at the pool's stable descriptor member.
+        unsafe { crate::linkgraph::job::Pool::from_descriptor(*self.job_pool) }
+    }
 }
 
 /// `LinkGraphJob::EraseFlows`: erase all flows originating at a specific station.
@@ -930,27 +940,43 @@ fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: Stati
 }
 
 /// `LinkGraphJob::~LinkGraphJob` after the join: apply the job's flows to the stations. The
-/// join, the `CleaningPool()` return and the assertion that the job was not aborted stay in the
-/// native destructor.
+/// join stays in the native destructor. This is the one entry through which a job's flows reach
+/// the stations: the job hands over its immutable graph snapshot, its nodes' flow maps and its
+/// edge flows, and the publication writes only the stations' goods entry flows, the reroute
+/// and the station windows.
 /// # Safety
-/// `s` holds the joined job, private to the game thread, and the live station tables; the call
+/// `job` is the joined job, private to the game thread, and `s` holds the live tables; the call
 /// runs under the game-state mutex.
 #[expect(
     unsafe_code,
     reason = "the joined job, the live graph and each station's flows, borrowed between calls"
 )]
-unsafe fn link_graph_job_destruct(s: &Services) {
+unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job::LinkGraphJob) {
+    /* Don't update stuff from other pools, when everything is being removed.
+     * Accessing other pools may be invalid. */
+    // SAFETY: The binding's live job pool.
+    if unsafe { s.job_pool().cleaning() } {
+        return;
+    }
+
+    /* If the job has been aborted, the job state is invalid.
+     * This should never be reached, as once the job has been marked as aborted
+     * the only valid job operation is to clear the LinkGraphJob pool. */
+    native_assert!(!crate::linkgraph::job::LinkGraphJob::is_job_aborted(job));
+
     // SAFETY: The caller's live tables and joined job.
-    let (job, stations, links) = unsafe { (&*s.job, &*s.stations, &*s.links) };
+    let (job, stations, links) = unsafe { (&*job, &*s.stations, &*s.links) };
+
+    // SAFETY: The job's immutable snapshot, which the job owns.
+    let snapshot = unsafe { &*job.graph };
+    let graph_index = snapshot.index;
 
     // Link graph has been merged into another one.
-    let lg = links.graphs.get(job.graph_index);
+    let lg = links.graphs.get(graph_index);
     if lg.is_null() {
         return;
     }
 
-    // SAFETY: The job's immutable snapshot, which the job owns.
-    let snapshot = unsafe { &*job.graph };
     let cargo = snapshot.cargo;
     let size = snapshot.size().base();
     let mut edge_begin = 0;
@@ -970,7 +996,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
         // Link graph merging and station deletion may change around IDs. Make sure that
         // everything is still consistent or ignore it otherwise.
         if crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(st, cargo.base()))
-            != job.graph_index
+            != graph_index
             || NodeID::from_base((links.graphs.node)(st, cargo.base())) != node_id
         {
             erase_flows(job, size, station);
@@ -997,7 +1023,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                 || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
                     st2,
                     cargo.base(),
-                )) != job.graph_index
+                )) != graph_index
                 || NodeID::from_base((links.graphs.node)(st2, cargo.base())) != dest_id
                 || live_edge().is_none_or(|edge| {
                     edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE
@@ -1077,9 +1103,12 @@ unsafe fn link_graph_job_destruct(s: &Services) {
 /// As for [`link_graph_job_destruct`].
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's tables")]
-pub unsafe extern "C" fn openttd_rust_flow_apply(services: *const Services) {
-    // SAFETY: The caller's tables.
-    unsafe { link_graph_job_destruct(&*services) }
+pub unsafe extern "C" fn openttd_rust_flow_apply(
+    services: *const Services,
+    job: *mut crate::linkgraph::job::LinkGraphJob,
+) {
+    // SAFETY: The caller's tables and joined job.
+    unsafe { link_graph_job_destruct(&*services, job) }
 }
 
 crate::abi::layouts! {
@@ -1098,7 +1127,7 @@ crate::abi::layouts! {
         clear_data,
         data_is_empty,
         get_or_create_data_flows,
-        job,
+        job_pool,
         links,
         stations,
     };
@@ -1111,7 +1140,7 @@ mod tests {
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::DistributionType;
-    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
+    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
     use crate::station::BaseStation;
     use crate::station_base::GoodsEntry;
@@ -1386,6 +1415,12 @@ mod tests {
         }
         pool
     }
+    /// An empty job pool, cleaning when `cleaning`.
+    fn job_pool(cleaning: bool) -> TestPool<LinkGraphJobID, LinkGraphJob, std::ffi::c_void> {
+        let mut pool = TestPool::new(1);
+        pool.set_cleaning(cleaning);
+        pool
+    }
     fn graph_services(
         pool: &TestPool<LinkGraphID, LinkGraph, std::ffi::c_void>,
     ) -> &'static live::Services {
@@ -1427,12 +1462,9 @@ mod tests {
                 0,
                 EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
             );
+            (*graph).index = LinkGraphID::from_base(42);
         }
-        let job = Box::into_raw(Box::new(LinkGraphJob::new(
-            unsafe { &*graph },
-            LinkGraphID::from_base(42),
-            settings,
-        )));
+        let job = Box::into_raw(Box::new(LinkGraphJob::new(unsafe { &*graph }, settings)));
         unsafe {
             (*job).nodes = crate::industrytype::NativeVec::from_vec(
                 flows
@@ -1554,16 +1586,17 @@ mod tests {
                 station_resolver: &raw const resolver,
                 ..crate::test_tables::STATION_LINKS
             };
+            let jobs = job_pool(false);
             let services = Services {
                 clear_data,
                 data_is_empty,
                 get_or_create_data_flows,
-                job,
+                job_pool: jobs.descriptor_slot(),
                 links: &raw const links,
                 stations: &raw const stations,
             };
             unsafe {
-                openttd_rust_flow_apply(&raw const services);
+                openttd_rust_flow_apply(&raw const services, job);
             }
             crate::window_func::testing::observe(None);
 
@@ -1597,6 +1630,7 @@ mod tests {
 
             unsafe {
                 drop(pool);
+                drop(jobs);
                 drop(Box::from_raw(job));
                 drop(Box::from_raw(graph));
                 crate::cargo_storage::tests::clean(list);
@@ -1608,29 +1642,32 @@ mod tests {
         }
     }
 
-    #[test]
+    extern "C" fn trap_goods(_: *mut GoodsEntry) {
+        unreachable!()
+    }
+    extern "C" fn trap_empty(_: *const GoodsEntry) -> bool {
+        unreachable!()
+    }
+    extern "C" fn trap_flows(_: *mut GoodsEntry) -> *mut FlowStatMap {
+        unreachable!()
+    }
+
+    /// Apply a job of graph 42, whose node 0 plans a flow from origin 1, with the live graph at
+    /// index 42 when `live` (a merged graph's freed slot otherwise), the job pool cleaning when
+    /// `cleaning` and the job aborted when `aborted`, through station leaves that trap; the
+    /// job's flows are left untouched.
     #[expect(
         unsafe_code,
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
-    fn merged_graph_returns_before_reading_any_station() {
-        extern "C" fn trap_goods(_: *mut GoodsEntry) {
-            unreachable!()
-        }
-        extern "C" fn trap_empty(_: *const GoodsEntry) -> bool {
-            unreachable!()
-        }
-        extern "C" fn trap_flows(_: *mut GoodsEntry) -> *mut FlowStatMap {
-            unreachable!()
-        }
+    fn apply_without_reading_stations(live: bool, cleaning: bool, aborted: bool) {
         let (graph, job) = job_fixture([
             map([(1, 102, 10)]),
             FlowStatMap::default(),
             FlowStatMap::default(),
             FlowStatMap::default(),
         ]);
-        // The pool holds no graph at the job's index: it was merged into another one.
-        let pool = graph_pool(std::ptr::null_mut());
+        let pool = graph_pool(if live { graph } else { std::ptr::null_mut() });
         let graphs = graph_services(&pool);
         let stations = crate::station_service::World {
             graphs,
@@ -1640,16 +1677,20 @@ mod tests {
             graphs,
             ..crate::test_tables::STATION_LINKS
         };
+        let jobs = job_pool(cleaning);
         let services = Services {
             clear_data: trap_goods,
             data_is_empty: trap_empty,
             get_or_create_data_flows: trap_flows,
-            job,
+            job_pool: jobs.descriptor_slot(),
             links: &raw const links,
             stations: &raw const stations,
         };
         unsafe {
-            openttd_rust_flow_apply(&raw const services);
+            (*job)
+                .aborted
+                .store(aborted, std::sync::atomic::Ordering::Release);
+            openttd_rust_flow_apply(&raw const services, job);
             // The job's flows are untouched.
             assert!(
                 (*(&(*job).nodes)[0].flows)
@@ -1657,8 +1698,33 @@ mod tests {
                     .is_some()
             );
             drop(pool);
+            drop(jobs);
             drop(Box::from_raw(job));
             drop(Box::from_raw(graph));
         }
+    }
+
+    #[test]
+    fn merged_graph_returns_before_reading_any_station() {
+        // The pool holds no graph at the job's index: it was merged into another one.
+        apply_without_reading_stations(false, false, false);
+    }
+
+    /// `CleanPool` destroys jobs, aborted ones too, without publication: the cleaning return
+    /// comes before the abort assertion and before any station or graph read.
+    #[test]
+    fn job_destroyed_while_its_pool_is_cleaning_reads_no_station() {
+        apply_without_reading_stations(true, true, true);
+    }
+
+    /// Outside cleaning, an aborted job takes the native assertion.
+    #[test]
+    fn aborted_job_outside_cleaning_takes_the_native_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "cargo_flow::tests::aborted_job_outside_cleaning_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        apply_without_reading_stations(true, false, true);
     }
 }

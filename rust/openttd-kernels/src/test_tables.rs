@@ -1588,14 +1588,13 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TAB
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
     pool: ptr::null(),
     station_id: unreachable1,
-    index: unreachable1,
     delete_graph: unreachable1,
     graph_id: unreachable2,
     node: unreachable2,
     set_link_graph: unreachable3,
     set_node: unreachable3,
-    available: unreachable0,
     allocate: unreachable1,
+    allocate_at: unreachable1,
     shared: ptr::null(),
 };
 

@@ -12,7 +12,7 @@ use super::live::LinkGraph;
 use crate::cargo_flow::FlowStatMap;
 use crate::cargotype::CargoClasses;
 use crate::industrytype::NativeVec;
-use crate::linkgraph_type::{LinkGraphID, NodeID};
+use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
 use crate::services_assert::native_assert;
 use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::economy_date;
@@ -27,8 +27,7 @@ pub struct NativeJob {
 }
 
 /// Typed view of the job pool; its records are live from binding through post-join retirement.
-pub(crate) type Pool =
-    crate::pool::TypedPool<crate::linkgraph_type::LinkGraphJobID, LinkGraphJob, NativeJob>;
+pub(crate) type Pool = crate::pool::TypedPool<LinkGraphJobID, LinkGraphJob, NativeJob>;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -41,13 +40,13 @@ crate::abi::shared_records! {
     "OpenTTDLinkGraphJobRecord" ["station_service"] => pub struct LinkGraphJob {
         /// The native shell, which holds the thread and the pool identity.
         pub shell: *mut NativeJob => "LinkGraphJob *",
+        /// `index`: the job's pool index, which the shell writes where it binds the record.
+        pub index: LinkGraphJobID,
         /// Link graph to by analyzed. Is copied when job is started and mustn't be modified
         /// later.
         pub graph: *mut LinkGraph,
         /// Copy of `_settings_game.linkgraph` at spawn time.
         pub settings: LinkGraphSettings,
-        /// The index of the link graph the job copied.
-        pub graph_index: LinkGraphID,
         /// Date when the job is to be joined. The date cheat can shift it while the worker
         /// runs, so every Rust access is atomic; C++ accesses it as the plain `int32_t` it was,
         /// under the game-state mutex or before the worker exists.
@@ -87,36 +86,26 @@ impl LinkGraphJob {
     /// `LinkGraphJob()`: bare constructor, only for save/load. `link_graph`, `join_date` and
     /// actually settings have to be brutally const-casted in order to populate them.
     pub(crate) fn new_empty(settings: LinkGraphSettings) -> Self {
-        Self::with(
-            LinkGraph::new_empty(),
-            LinkGraphID::Invalid,
-            settings,
-            EconomyTime::INVALID_DATE,
-        )
+        Self::with(LinkGraph::new_empty(), settings, EconomyTime::INVALID_DATE)
     }
 
     /// `LinkGraphJob(const LinkGraph &orig)`: create a link graph job from a link graph. The link
     /// graph will be copied so that the calculations don't interfere with the normal operations
     /// on the original. The job is immediately started.
-    pub(crate) fn new(orig: &LinkGraph, index: LinkGraphID, settings: LinkGraphSettings) -> Self {
+    pub(crate) fn new(orig: &LinkGraph, settings: LinkGraphSettings) -> Self {
         /* Copying the link graph here also copies its index member.
          * This is on purpose. */
         let join_date =
             economy_date() + i32::from(settings.recalc_time) / EconomyTime::SECONDS_PER_DAY;
-        Self::with(orig.clone(), index, settings, join_date)
+        Self::with(orig.clone(), settings, join_date)
     }
 
-    fn with(
-        link_graph: LinkGraph,
-        graph_index: LinkGraphID,
-        settings: LinkGraphSettings,
-        join_date: EconomyDate,
-    ) -> Self {
+    fn with(link_graph: LinkGraph, settings: LinkGraphSettings, join_date: EconomyDate) -> Self {
         Self {
             shell: std::ptr::null_mut(),
+            index: LinkGraphJobID::Invalid,
             graph: Box::into_raw(Box::new(link_graph)),
             settings,
-            graph_index,
             join_date: AtomicI32::new(join_date.base()),
             nodes: NativeVec::new(),
             edge_flows: NativeVec::new(),
@@ -192,11 +181,12 @@ impl LinkGraphJob {
         unsafe { (*(&raw const (*job).graph).read()).cargo() }
     }
 
-    /// `LinkGraphJob::LinkGraphIndex`: get the ID of the underlying link graph.
-    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    /// `LinkGraphJob::LinkGraphIndex`: get the ID of the underlying link graph, which its
+    /// snapshot copied.
+    #[allow(unsafe_code, reason = "reads the job's private graph snapshot")]
     pub(crate) fn link_graph_index(job: *const Self) -> LinkGraphID {
-        // SAFETY: The module's contract: one field-sized load of a member nothing writes.
-        unsafe { (&raw const (*job).graph_index).read() }
+        // SAFETY: The module's contract: the snapshot is live and nothing writes it.
+        unsafe { (*(&raw const (*job).graph).read()).index }
     }
 }
 
@@ -209,7 +199,6 @@ impl LinkGraphJob {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
     graph: *const LinkGraph,
-    graph_index: u16,
     settings: *const LinkGraphSettings,
 ) -> *mut LinkGraphJob {
     // SAFETY: This function's contract.
@@ -218,11 +207,7 @@ pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
         LinkGraphJob::new_empty(settings)
     } else {
         // SAFETY: This function's contract.
-        LinkGraphJob::new(
-            unsafe { &*graph },
-            LinkGraphID::from_base(graph_index),
-            settings,
-        )
+        LinkGraphJob::new(unsafe { &*graph }, settings)
     };
     Box::into_raw(Box::new(job))
 }
@@ -778,11 +763,7 @@ mod tests {
                 0,
                 EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
             );
-            let job = Box::into_raw(Box::new(LinkGraphJob::new(
-                &graph,
-                LinkGraphID::from_base(42),
-                settings,
-            )));
+            let job = Box::into_raw(Box::new(LinkGraphJob::new(&graph, settings)));
             unsafe {
                 (*job).join_date.store(59, Ordering::Relaxed);
                 (*job).aborted.store(abort, Ordering::Release);
@@ -831,5 +812,70 @@ mod tests {
                 drop(Box::from_raw(job));
             }
         }
+    }
+
+    /// The job's snapshot is a private copy of the live graph: it keeps the high bit of a
+    /// supply and the full 64-bit travel time sum, holds its own edge storage, has no shell
+    /// and the index of the graph it copied, and does not see a later live mutation, which
+    /// survives the job's destruction.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "builds and releases a job record as the shell does"
+    )]
+    fn snapshot_is_an_independent_copy_of_the_live_graph() {
+        let mut graph = LinkGraph::new_empty();
+        graph.index = LinkGraphID::from_base(42);
+        graph.init(1);
+        graph.nodes[0].supply = 0xFEDC_BA98;
+        graph.nodes[0].demand = 17;
+        graph.nodes[0].station = crate::station_type::StationID::from_base(42);
+        graph.nodes[0].xy = crate::tile_type::TileIndex::from_base(1234);
+        graph.nodes[0].last_update = EconomyDate::from_base(-1);
+        let mut edge = super::super::live::BaseEdge::new(NodeID::from_base(0));
+        edge.capacity = 65536;
+        edge.travel_time_sum = 0xFEDC_BA98_7654_3210;
+        graph.nodes[0].edges.push(edge);
+        graph.shell = std::ptr::without_provenance_mut(1);
+        let settings = LinkGraphSettings {
+            recalc_time: 60,
+            recalc_interval: 4,
+            distribution_pax: crate::linkgraph_type::DistributionType::DT_MANUAL,
+            distribution_mail: crate::linkgraph_type::DistributionType::DT_MANUAL,
+            distribution_armoured: crate::linkgraph_type::DistributionType::DT_MANUAL,
+            distribution_default: crate::linkgraph_type::DistributionType::DT_MANUAL,
+            accuracy: 2,
+            demand_size: 100,
+            demand_distance: 100,
+            short_path_saturation: 80,
+        };
+        let job = Box::into_raw(Box::new(LinkGraphJob::new(&graph, settings)));
+        unsafe {
+            let snapshot = &*(*job).graph;
+            assert_ne!(std::ptr::from_ref(snapshot), &raw const graph);
+            assert!(snapshot.shell.is_null());
+            assert_eq!(snapshot.index, LinkGraphID::from_base(42));
+            assert_eq!(
+                LinkGraphJob::link_graph_index(job),
+                LinkGraphID::from_base(42)
+            );
+            assert_eq!(snapshot.nodes[0].station.base(), 42);
+            assert_eq!(snapshot.nodes[0].supply, 0xFEDC_BA98);
+            assert_eq!(
+                snapshot.nodes[0].edges[0].travel_time_sum,
+                0xFEDC_BA98_7654_3210
+            );
+            assert_ne!(
+                snapshot.nodes[0].edges.as_mut_ptr(),
+                graph.nodes[0].edges.as_mut_ptr()
+            );
+        }
+        graph.nodes[0].update_supply(1);
+        unsafe {
+            assert_eq!((&(*(*job).graph).nodes)[0].supply, 0xFEDC_BA98);
+            drop(Box::from_raw(job));
+        }
+        assert_eq!(graph.nodes[0].supply, 0xFEDC_BA99);
+        assert_eq!(graph.nodes[0].station.base(), 42);
     }
 }

@@ -14,7 +14,6 @@ add_files(
     group_sl.cpp
     industry_sl.cpp
     league_sl.cpp
-    linkgraph_sl.cpp
     map_sl.cpp
     misc_sl.cpp
     object_sl.cpp

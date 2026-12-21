@@ -13,6 +13,7 @@
 #include "linkgraphschedule.h"
 #include "../rust/linkgraph_ffi.h"
 #include "../rust/linkgraph_schedule_table.h"
+#include "../rust/cargo_flow_table.h"
 #include "../timer/timer_game_tick.h"
 
 #include "../safeguards.h"
@@ -20,8 +21,8 @@
 /* Initialize the link-graph-job-pool */
 LinkGraphJobPool _link_graph_job_pool("LinkGraphJob");
 
-LinkGraphJob::LinkGraphJob() : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(nullptr, LinkGraphID::Invalid().base(), reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) {}
-LinkGraphJob::LinkGraphJob(const LinkGraph &orig) : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(orig.RustState(), orig.index.base(), reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) {}
+LinkGraphJob::LinkGraphJob() : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(nullptr, reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) { this->record->index = this->index.base(); }
+LinkGraphJob::LinkGraphJob(const LinkGraph &orig) : record(_link_graph_job_pool, this->index.base(), this, openttd_rust_linkgraph_job_new(orig.RustState(), reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph))) { this->record->index = this->index.base(); }
 
 /** Start the native worker; Rust executes the synchronous failure fallback. */
 bool LinkGraphJob::StartThread()
@@ -48,17 +49,15 @@ static bool GoodsEntryDataIsEmpty(const GoodsEntry *ge) noexcept { return ge->Ge
 /** &GoodsEntry::GetOrCreateData().flows, for the job's application. */
 static OpenTTDCargoFlowMap *GoodsEntryGetOrCreateDataFlows(GoodsEntry *ge) noexcept { return ge->GetOrCreateData().flows.RustState(); }
 
-static OpenTTDCargoFlowServices CargoFlowServices(LinkGraphJob *job)
-{
-	return {
-		.clear_data = GoodsEntryClearData,
-		.data_is_empty = GoodsEntryDataIsEmpty,
-		.get_or_create_data_flows = GoodsEntryGetOrCreateDataFlows,
-		.job = job == nullptr ? nullptr : &job->Record(),
-		.links = &GetRustStationLinks(),
-		.stations = &GetRustStationServices(),
-	};
-}
+/** The publication's table; Rust reads the job pool's cleaning state and the abort flag. */
+static const OpenTTDCargoFlowServices _cargo_flow_services = {
+	.clear_data = GoodsEntryClearData,
+	.data_is_empty = GoodsEntryDataIsEmpty,
+	.get_or_create_data_flows = GoodsEntryGetOrCreateDataFlows,
+	.job_pool = &_link_graph_job_pool.descriptor,
+	.links = &GetRustStationLinks(),
+	.stations = &GetRustStationServices(),
+};
 
 /**
  * Join the link graph job and destroy it.
@@ -66,12 +65,7 @@ static OpenTTDCargoFlowServices CargoFlowServices(LinkGraphJob *job)
 LinkGraphJob::~LinkGraphJob()
 {
 	this->JoinThread();
-
-	if (!CleaningPool()) {
-		assert(!this->IsJobAborted());
-		auto services = CargoFlowServices(this);
-		openttd_rust_flow_apply(&services);
-	}
+	openttd_rust_flow_apply(&_cargo_flow_services, &this->Record());
 }
 
 
@@ -81,4 +75,4 @@ static_assert(Ticks::DAY_TICKS == 74);
 
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCargoFlowServices.hpp"
-bool CheckAbi_linkgraphjob() { return AbiServicesComplete(CargoFlowServices(nullptr)); }
+bool CheckAbi_linkgraphjob() { return AbiServicesComplete(_cargo_flow_services); }

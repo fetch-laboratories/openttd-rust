@@ -78,6 +78,10 @@
 #include "../rust/tile_loop_cursor.h"
 
 #include "../rust/afterload_ffi.h"
+#include "../rust/company_adapter.h"
+#include "../linkgraph/linkgraphschedule.h"
+#include "../rust/linkgraph_schedule_ffi.h"
+#include "../rust/station_service_ffi.h"
 #include "../rust/animation_ffi.h"
 #include "../rust/type_registry_ffi.h"
 #include "../safeguards.h"
@@ -2706,7 +2710,7 @@ bool AfterLoadGame()
 	/* Restore the signals */
 	ResetSignalHandlers();
 
-	AfterLoadLinkGraphs();
+	openttd_rust_linkgraph_after_load(&LinkGraphSchedule::services, &GetRustCompanyServices(), &GetRustStationServices());
 
 	CheckGroundVehiclesAtCorrectZ();
 

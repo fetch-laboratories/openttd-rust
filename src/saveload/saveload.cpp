@@ -38,8 +38,7 @@
 #include "../timer/timer_game_tick.h"
 #include "../autoreplace_base.h"
 #include "../roadstop_base.h"
-#include "../linkgraph/linkgraph.h"
-#include "../linkgraph/linkgraphjob.h"
+#include "../linkgraph/linkgraphschedule.h"
 #include "../statusbar_gui.h"
 #include "../fileio_func.h"
 #include "../gamelog.h"
@@ -273,15 +272,12 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.cargo_packet_index = &RustSaveReferenceIndex<CargoPacket>,
 	.engine_renew_get = &RustSaveReferenceGet<EngineRenew>,
 	.engine_renew_index = &RustSaveReferenceIndex<EngineRenew>,
-	.link_graph_get = &RustSaveReferenceGet<LinkGraph>,
-	.link_graph_index = &RustSaveReferenceIndex<LinkGraph>,
-	.link_graph_job_get = &RustSaveReferenceGet<LinkGraphJob>,
-	.link_graph_job_index = &RustSaveReferenceIndex<LinkGraphJob>,
 	.orders = &GetRustOrdersLeaves(),
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.road_stop_get = &RustSaveReferenceGet<RoadStop>,
 	.road_stop_index = &RustSaveReferenceIndex<RoadStop>,
+	.schedule = &LinkGraphSchedule::services,
 	.station_get = &RustSaveReferenceGet<Station>,
 	.station_index = &RustSaveReferenceIndex<Station>,
 	.town_get = &RustSaveReferenceGet<Town>,
@@ -404,7 +400,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _group_chunk_handlers;
 	extern const ChunkHandlerTable _cargopacket_chunk_handlers;
 	extern const ChunkHandlerTable _autoreplace_chunk_handlers;
-	extern const ChunkHandlerTable _linkgraph_chunk_handlers;
 	extern const ChunkHandlerTable _object_chunk_handlers;
 	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
 
@@ -432,7 +427,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_group_chunk_handlers,
 		_cargopacket_chunk_handlers,
 		_autoreplace_chunk_handlers,
-		_linkgraph_chunk_handlers,
 		_object_chunk_handlers,
 		_persistent_storage_chunk_handlers,
 	};

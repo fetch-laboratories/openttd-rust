@@ -22,7 +22,7 @@ impl crate::pool::PoolId for LinkGraphID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphJobID(u16);
-crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16; #[cfg(test)] base, #[cfg(test)] from_base);
+crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16);
 impl crate::pool::PoolId for LinkGraphJobID {
     fn index(self) -> usize {
         usize::from(self.0)

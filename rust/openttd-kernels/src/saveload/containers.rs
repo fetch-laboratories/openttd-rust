@@ -8,17 +8,19 @@
 //! frame keeps for the walk and Rust holds only as an address. Nothing a member
 //! conversion calls changes the container it walks, as in the original's range loops.
 //! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
-//! native frames.
+//! native frames. A Rust table's lists and vectors are `VecDeque`s and `Vec`s the codec
+//! reaches through their addresses.
 
 #![deny(unsafe_code)]
 use super::{
-    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_OK, SaveLoadAction,
-    SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len,
-    gamma_length, mem_type, native, need_length, not_reached, read_simple_gamma, read_uint16,
-    read_uint32, save_load_conv, save_load_ref, set_length, status, std_string, version_before,
-    write_simple_gamma,
+    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_OK, SLRefType,
+    SaveLoadAction, SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action,
+    calc_conv_file_len, gamma_length, mem_type, native, need_length, not_reached,
+    read_simple_gamma, read_uint16, read_uint32, save_load_conv, save_load_ref, set_length, status,
+    std_string, version_before, write_simple_gamma,
 };
 use crate::services_assert::native_assert;
+use std::collections::VecDeque;
 use std::ffi::c_void;
 
 /// `std::list<void *>`'s operations.
@@ -149,6 +151,7 @@ enum Storage<'a> {
     List(&'a List),
     Vector(&'a Vector),
     RustVector(RustVector),
+    RustRefList(RustRefList),
 }
 
 impl Storage<'_> {
@@ -157,6 +160,7 @@ impl Storage<'_> {
             Self::List(list) => (list.size)(storage),
             Self::Vector(vector) => (vector.size)(storage),
             Self::RustVector(vector) => (vector.size)(storage),
+            Self::RustRefList(list) => (list.size)(storage),
         }
     }
 
@@ -165,6 +169,7 @@ impl Storage<'_> {
             Self::List(list) => (list.clear)(storage),
             Self::Vector(vector) => (vector.clear)(storage),
             Self::RustVector(vector) => (vector.clear)(storage),
+            Self::RustRefList(list) => (list.clear)(storage),
         }
     }
 
@@ -174,6 +179,7 @@ impl Storage<'_> {
             Self::List(list) => (list.emplace_back)(storage, &raw mut item),
             Self::Vector(vector) => (vector.emplace_back)(storage, &raw mut item),
             Self::RustVector(vector) => return Ok((vector.emplace_back)(storage)),
+            Self::RustRefList(list) => return Ok((list.emplace_back)(storage)),
         })?;
         Ok(item)
     }
@@ -200,6 +206,12 @@ impl Storage<'_> {
                 let data = (vector.data)(storage);
                 for i in 0..(vector.size)(storage) {
                     f(data.wrapping_byte_add(i * vector.element_size))?;
+                }
+                Ok(())
+            }
+            Self::RustRefList(list) => {
+                for i in 0..(list.size)(storage) {
+                    f((list.at)(storage, i))?;
                 }
                 Ok(())
             }
@@ -304,7 +316,8 @@ fn save_load(
                         ))?;
                     }
                 }
-                Storage::List(_) => {}
+                // A list reserves nothing, as `std::list` has no `reserve`.
+                Storage::List(_) | Storage::RustRefList(_) => {}
             }
 
             // Load each value and push to the end of the storage.
@@ -328,13 +341,24 @@ fn save_load(
     }
 }
 
+/// The list of references of type `conv`: a native `std::list` for a native table, a
+/// `VecDeque` of record pointers for a Rust one.
+fn table_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType, rust: bool) -> Storage<'_> {
+    if rust {
+        Storage::RustRefList(rust_ref_list(services, conv))
+    } else {
+        Storage::List(&containers(services).ref_list)
+    }
+}
+
 /// `SlCalcRefListLen`: return the size in bytes of a list.
 pub(super) fn calc_ref_list_len(
     services: &OpenTTDSaveLoadServices,
     list: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
-    let helper = Storage::List(&containers(services).ref_list);
+    let helper = table_ref_list(services, conv, rust);
     calc_len(services, helper, list, conv, SaveLoadType::SL_REF)
 }
 
@@ -343,10 +367,11 @@ pub(super) fn ref_list(
     services: &OpenTTDSaveLoadServices,
     list: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Status {
     // Automatically calculate the length?
     if need_length() != NeedLength::NL_NONE {
-        let length = calc_ref_list_len(services, list, conv)?;
+        let length = calc_ref_list_len(services, list, conv, rust)?;
         set_length(services, length);
         // Determine length only?
         if need_length() == NeedLength::NL_CALCLENGTH {
@@ -354,7 +379,7 @@ pub(super) fn ref_list(
         }
     }
 
-    let helper = Storage::List(&containers(services).ref_list);
+    let helper = table_ref_list(services, conv, rust);
     save_load(services, helper, list, conv, SaveLoadType::SL_REF)
 }
 
@@ -452,6 +477,77 @@ impl<T: Default> VecOps<T> {
             reserve: Self::reserve,
             size: Self::size,
         }
+    }
+}
+
+/// `std::list<T *>`'s operations over the `VecDeque<*mut T>` a Rust table addresses, for the
+/// record type `T` of one reference type. `list` addresses a live `VecDeque` that no other
+/// borrow reaches while the codec works on it; each operation's borrow ends before it
+/// returns, and an element's address lasts until the next operation on the list.
+#[derive(Clone, Copy)]
+pub(super) struct RustRefList {
+    /// `&*std::next(begin(), index)`.
+    at: fn(list: *mut c_void, index: usize) -> *mut c_void,
+    clear: fn(list: *mut c_void),
+    emplace_back: fn(list: *mut c_void) -> *mut c_void,
+    size: fn(list: *const c_void) -> usize,
+}
+
+/// The operations of a `VecDeque<*mut T>` a Rust table addresses.
+struct DequeOps<T>(std::marker::PhantomData<T>);
+
+#[expect(
+    unsafe_code,
+    reason = "the list a Rust table addresses, reached through its address"
+)]
+impl<T> DequeOps<T> {
+    fn at(list: *mut c_void, index: usize) -> *mut c_void {
+        // SAFETY: The contract of `RustRefList`.
+        let list = unsafe { &mut *list.cast::<VecDeque<*mut T>>() };
+        // The codec passes an index below the size.
+        let element: *mut *mut T = &mut list[index];
+        element.cast()
+    }
+
+    fn clear(list: *mut c_void) {
+        // SAFETY: The contract of `RustRefList`.
+        unsafe { (*list.cast::<VecDeque<*mut T>>()).clear() }
+    }
+
+    fn emplace_back(list: *mut c_void) -> *mut c_void {
+        // SAFETY: The contract of `RustRefList`.
+        let list = unsafe { &mut *list.cast::<VecDeque<*mut T>>() };
+        list.push_back(std::ptr::null_mut());
+        let element: *mut *mut T = list.back_mut().expect("element was just pushed");
+        element.cast()
+    }
+
+    fn size(list: *const c_void) -> usize {
+        // SAFETY: The contract of `RustRefList`.
+        unsafe { (*list.cast::<VecDeque<*mut T>>()).len() }
+    }
+}
+
+impl<T> DequeOps<T> {
+    /// The operations of `VecDeque<*mut T>`.
+    const fn of() -> RustRefList {
+        RustRefList {
+            at: Self::at,
+            clear: Self::clear,
+            emplace_back: Self::emplace_back,
+            size: Self::size,
+        }
+    }
+}
+
+/// The `VecDeque` of the records of reference type `conv` for a Rust table: a Rust table holds
+/// lists of link graphs and link graph jobs alone.
+fn rust_ref_list(services: &OpenTTDSaveLoadServices, conv: VarType) -> RustRefList {
+    // `(SLRefType)conv` narrows to the enum's byte.
+    match SLRefType(conv as u8) {
+        SLRefType::REF_LINK_GRAPH => DequeOps::<crate::linkgraph::live::LinkGraph>::of(),
+        SLRefType::REF_LINK_GRAPH_JOB => DequeOps::<crate::linkgraph::job::LinkGraphJob>::of(),
+        _ => not_reached(services),
     }
 }
 
