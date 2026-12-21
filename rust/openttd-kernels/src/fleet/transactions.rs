@@ -321,7 +321,7 @@ fn verify_autoreplace_refit_for_orders(w: &Services, v: VehicleRef, engine_type:
     } else {
         v
     };
-    let Some(orders) = crate::orders::orders(u, w.vehicles.orders()) else {
+    let Some(orders) = crate::orders::orders(u) else {
         return true;
     };
     for index in 0..orders.len() {
@@ -359,7 +359,7 @@ fn get_incompatible_refit_order_id_for_autoreplace(
         v
     };
 
-    let Some(orders) = crate::orders::order_list(u, w.vehicles.orders()) else {
+    let Some(orders) = crate::orders::order_list(u) else {
         return -1;
     };
     let mut i = VehicleOrderID::from_base(0);

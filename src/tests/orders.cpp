@@ -206,6 +206,7 @@ TEST_CASE("Order list owners retire and reconstruct at a reused pool index")
 	/* Save/load uses indexed construction before populating the new owner. */
 	list = new (index) OrderList();
 	CHECK(list->index == index);
+	CHECK(list->Record().shell == list);
 	CHECK(list->GetNumOrders() == 0);
 	CHECK(list->GetNumManualOrders() == 0);
 	CHECK(list->GetNumVehicles() == 0);

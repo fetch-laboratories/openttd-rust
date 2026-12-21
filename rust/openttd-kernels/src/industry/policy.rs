@@ -74,7 +74,6 @@ pub(super) fn servicing(
     let commands = unsafe { &*(shared.station_commands)() };
     let vehicles = unsafe { &*commands.vehicle };
     let grf = unsafe { &*(vehicles.newgrf)() };
-    let orders: &crate::orders::Leaves = unsafe { &*(vehicles.orders)() };
     // SAFETY: The station-command table binds `airport_runtime` to the process-lifetime
     // airport table (`station_command_services.hpp`).
     let airports = unsafe { &*commands.airport_runtime };
@@ -123,7 +122,7 @@ pub(super) fn servicing(
         // Check orders of the vehicle.
         // We cannot check the first of shared orders only, since the first vehicle in such a chain
         // may have a different cargo type.
-        let Some(list) = crate::orders::orders(v, orders) else {
+        let Some(list) = crate::orders::orders(v) else {
             continue;
         };
         for index in 0..list.len() {

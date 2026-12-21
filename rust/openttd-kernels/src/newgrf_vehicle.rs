@@ -1581,7 +1581,7 @@ unsafe fn vehicle_get_variable(
         0x0A => return u32::from(v.current_order().map_old_order()),
         0x0B => return u32::from(v.current_order().get_destination().base()),
         0x0C => {
-            return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).base());
+            return u32::from(crate::orders::get_num_orders(v).base());
         }
         0x0D => return u32::from(v.cur_real_order_index().base()),
         0x0E => {} // not implemented

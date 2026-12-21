@@ -286,12 +286,6 @@ static const OpenTTDStationServices _rust_station_services = {
 static const OpenTTDStationLinks _rust_station_links = {
 	.graphs = &GetRustLiveGraphServices(),
 	.automatic_distribution = OpenTTDAutomaticCargoDistribution,
-	.order_list = [](uint16_t id) noexcept -> OpenTTDOrderList * {
-		return OrderList::GetIfValid(OrderListID(id));
-	},
-	.order_pool_size = []() noexcept -> size_t {
-		return OrderList::GetPoolSize();
-	},
 	.goods_entry = RustStationGoodsEntry,
 	.get_or_create_data_cargo = RustStationCargoOwner,
 	.station_resolver = &GetStationResolverServices(),

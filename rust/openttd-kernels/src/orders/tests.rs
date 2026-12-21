@@ -3,16 +3,16 @@
 //! and the command bodies' native `CommandCost` constructions.
 //!
 //! The fixture holds a vehicle pool descriptor whose shells are the integers `index + 1`,
-//! each with a fresh record, `Consist` and `VehicleOrders`, and one `List` and `Vector`
-//! behind stubbed `list` and `vector` slots, all on the test's own thread.
+//! each with a fresh record, `Consist` and `VehicleOrders`, and one order list record, all on
+//! the test's own thread.
 
 use super::{
-    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, List, Order,
-    OrderView, Vector, VehicleOrders, change_timetable, check_orders, cmd_bulk_change_timetable,
+    CmdBulkChangeTimetable, CmdInsertOrder, CmdSetVehicleOnTime, Consist, Leaves, Order, OrderList,
+    OrderView, VehicleOrders, change_timetable, check_orders, cmd_bulk_change_timetable,
     cmd_insert_order, cmd_set_vehicle_on_time, current_order, free, is_waiting_for_unbunching,
-    make_dummy, openttd_rust_consist_new, openttd_rust_order_vector_insert,
-    openttd_rust_order_vector_new, openttd_rust_orderlist_new, openttd_rust_vehicle_orders_new,
-    order_condition_compare, process_conditional_order, remove_from_shared,
+    make_dummy, openttd_rust_consist_new, openttd_rust_order_list_new,
+    openttd_rust_order_vector_insert, openttd_rust_vehicle_orders_new, order_condition_compare,
+    process_conditional_order, remove_from_shared,
 };
 use crate::cargo_type::CargoType;
 use crate::command_type::DoCommandFlags;
@@ -53,8 +53,7 @@ thread_local! {
     static POOL_VIEW: Cell<*const PoolDescriptor> = const { Cell::new(ptr::null()) };
     static POOL_OWNER: RefCell<Option<TestPool<VehicleID, VehicleRecord, c_void>>> =
         const { RefCell::new(None) };
-    static LIST: Cell<*mut List> = const { Cell::new(null_mut()) };
-    static VECTOR: Cell<*mut Vector> = const { Cell::new(null_mut()) };
+    static LIST: Cell<*mut OrderList> = const { Cell::new(null_mut()) };
     static INVALIDATED: RefCell<Vec<(u32, i32)>> = const { RefCell::new(Vec::new()) };
     static TICK: Cell<u64> = const { Cell::new(0) };
 }
@@ -77,12 +76,6 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
     ptr::from_ref(&TABLE)
 }
-unsafe extern "C" fn list(_: *mut crate::orders::NativeOrderList) -> *mut List {
-    LIST.get()
-}
-unsafe extern "C" fn vector(_: *mut crate::orders::NativeOrderList) -> *mut Vector {
-    VECTOR.get()
-}
 unsafe extern "C" fn invalidate_vehicle_order(
     v: *mut crate::vehicle_base::OpenTTDVehicleShell,
     data: i32,
@@ -90,20 +83,12 @@ unsafe extern "C" fn invalidate_vehicle_order(
     let index = u32::try_from(v.addr() - 1).unwrap();
     INVALIDATED.with_borrow_mut(|i| i.push((index, data)));
 }
-unsafe extern "C" fn debug_check_sanity(_: *mut crate::orders::NativeOrderList) {}
 extern "C" fn tick_counter() -> u64 {
     TICK.get()
 }
 extern "C" fn local_company() -> u8 {
     0
 }
-unsafe extern "C" fn construct(data: *mut c_void, count: usize) {
-    for i in 0..count {
-        // SAFETY: The vector's storage for `count` orders.
-        unsafe { data.cast::<Order>().add(i).write(Order::default()) };
-    }
-}
-unsafe extern "C" fn destroy(_: *mut c_void, _: usize) {}
 
 use crate::test_kit::leak;
 
@@ -136,7 +121,7 @@ struct Fixture {
     _pool_owner: ScopedPool,
 }
 
-/// The thread's fixture: an empty pool of `SLOTS` slots, a fresh list and vector, and the
+/// The thread's fixture: an empty pool of `SLOTS` slots, a fresh order list, and the
 /// orders table over them. The pool is owned by the returned [`Fixture`]; table owners are leaked.
 fn leaves() -> Fixture {
     let pool = TestPool::<VehicleID, VehicleRecord, c_void>::new(SLOTS);
@@ -150,8 +135,7 @@ fn leaves() -> Fixture {
         pool: pool_slot,
         ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
-    LIST.set(openttd_rust_orderlist_new());
-    VECTOR.set(openttd_rust_order_vector_new(construct, destroy));
+    LIST.set(openttd_rust_order_list_new());
     INVALIDATED.with_borrow_mut(Vec::clear);
     let shared = leak(crate::services::Services {
         local_company,
@@ -173,11 +157,8 @@ fn leaves() -> Fixture {
         ..crate::test_tables::VEHICLE
     });
     let leaves = leak(Leaves {
-        list,
-        vector,
-        debug_check_sanity,
-        invalidate_vehicle_order,
         base,
+        invalidate_vehicle_order,
         scheduler,
         ..crate::test_tables::ORDERS
     });
@@ -226,7 +207,7 @@ fn share(vehicles: &[VehicleRef]) {
         (*list).first_shared = vehicles[0].shell();
         for (i, v) in vehicles.iter().enumerate() {
             let o = orders(*v);
-            (*o).orders = list.cast();
+            (*o).orders = list;
             (*o).previous_shared = if i == 0 {
                 null_mut()
             } else {
@@ -236,16 +217,17 @@ fn share(vehicles: &[VehicleRef]) {
         }
     }
 }
-/// Append `order` to the fixture list's orders.
+/// Append `order` to the fixture list's orders, counting a manual order as `InsertOrderAt`
+/// counts it; each test sets the durations it reads.
 fn push(order: Order) {
-    let vector = VECTOR.get();
-    // SAFETY: The fixture's live vector; the order is copied in.
+    let list = LIST.get();
+    // SAFETY: The fixture's live list; the order is copied in.
     unsafe {
-        openttd_rust_order_vector_insert(
-            vector,
-            super::openttd_rust_order_vector_size(vector),
-            &raw const order,
-        );
+        let vector = &raw mut (*list).orders;
+        openttd_rust_order_vector_insert(vector, (*vector).length, &raw const order);
+        if !view(&order).is_type(OrderType::OT_IMPLICIT) {
+            (*list).num_manual_orders += 1;
+        }
     }
 }
 fn order_with(edit: impl FnOnce(super::OrderRef)) -> Order {
@@ -375,14 +357,13 @@ fn assign_order_copies_every_member() {
 /// pair or an index at or past the order count.
 #[test]
 fn move_order_rotates_the_order_into_place_both_ways() {
-    let fixture = leaves();
-    let s = fixture.leaves;
+    let _fixture = leaves();
     for i in 0..6 {
         push(order_with(|o| {
             o.make_go_to_station(StationID::from_base(i));
         }));
     }
-    let list = super::OrderListRef::of(ptr::without_provenance_mut(1), s);
+    let list = super::OrderListRef::of(LIST.get());
     let destinations = || -> Vec<u16> {
         (0..list.len())
             .map(|i| list.order(i).view().get_destination().base())
@@ -879,7 +860,7 @@ fn change_timetable_updates_only_matching_current_orders() {
     assert_eq!(wait(matching), (50, true));
     assert_eq!(wait(other_order), (0, false));
     assert_eq!(wait(other_index), (20, true));
-    let list = super::order_list(matching, s).unwrap();
+    let list = super::order_list(matching).unwrap();
     assert_eq!(list.order(1).view().wait_time(), 50);
     // SAFETY: The fixture's list.
     let (total, timetable) = unsafe {

@@ -120,7 +120,7 @@ impl Services {
 }
 
 /// `v->orders`, the vehicle's order list or null, read in place.
-fn orders(v: VehicleRef) -> *mut crate::orders::NativeOrderList {
+fn orders(v: VehicleRef) -> *mut crate::orders::OrderList {
     crate::vehicle_base::orders(v.0.as_ptr())
 }
 
@@ -471,10 +471,9 @@ impl Refresher {
         seen_hops: &mut HopSet,
         s: &Services,
     ) -> VehicleOrderID {
-        let o = s.orders();
         native_assert!(!orders(self.vehicle).is_null());
         let orderlist = orders(self.vehicle);
-        let span = crate::orders::OrderListRef::of(orderlist, o);
+        let span = crate::orders::OrderListRef::of(orderlist);
 
         /* next is good if it's either nullptr (then the caller will stop the
          * evaluation) or if it's not conditional and the caller allows it to be
@@ -533,11 +532,10 @@ impl Refresher {
     /// `LinkRefresher::RefreshStats`: refresh link stats for the given pair of orders.
     #[allow(clippy::too_many_lines, reason = "one function per original body")]
     fn refresh_stats(&self, cur: VehicleOrderID, next: VehicleOrderID, s: &Services) {
-        let o = s.orders();
         let v = self.vehicle;
         native_assert!(!orders(v).is_null());
         let orderlist = orders(v);
-        let span = crate::orders::OrderListRef::of(orderlist, o);
+        let span = crate::orders::OrderListRef::of(orderlist);
 
         let next_station = span
             .order(usize::from(next.base()))
@@ -679,10 +677,9 @@ impl Refresher {
         seen_hops: &mut HopSet,
         s: &Services,
     ) {
-        let o = s.orders();
         native_assert!(!orders(self.vehicle).is_null());
         let orderlist = orders(self.vehicle);
-        let span = crate::orders::OrderListRef::of(orderlist, o);
+        let span = crate::orders::OrderListRef::of(orderlist);
         while next < span.get_num_orders() {
             let next_order = span.order(usize::from(next.base())).view();
 
@@ -779,14 +776,13 @@ impl Refresher {
 
 /// `LinkRefresher::Run`: refresh all links the given vehicle will visit.
 pub(crate) fn refresh_links(v: VehicleRef, allow_merge: bool, is_full_loading: bool, s: &Services) {
-    let o = s.orders();
     /* If there are no orders we can't predict anything.*/
     if orders(v).is_null() {
         return;
     }
 
     /* Make sure the first order is a useful order. */
-    let first = crate::orders::OrderListRef::of(orders(v), o)
+    let first = crate::orders::OrderListRef::of(orders(v))
         .get_next_decision_node(v.cur_implicit_order_index(), 0);
     if first == VehicleOrderID::INVALID_VEH_ORDER_ID {
         return;
@@ -1123,7 +1119,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
             leave_station(v, s);
 
             /* Only advance to next order if we just loaded at the current one */
-            let order = crate::orders::get_order(v, v.cur_implicit_order_index(), o)
+            let order = crate::orders::get_order(v, v.cur_implicit_order_index())
                 .map(crate::orders::OrderRef::view);
             if order.is_none_or(|order| {
                 (!order.is_type(OrderType::OT_IMPLICIT)
@@ -1248,7 +1244,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         set_window_dirty(WindowClass::WC_VEHICLE_VIEW, view);
 
         let o = s.orders();
-        let real_order = crate::orders::get_order(v, v.cur_real_order_index(), o)
+        let real_order = crate::orders::get_order(v, v.cur_real_order_index())
             .map(crate::orders::OrderRef::view);
 
         /* Test whether we are heading for this depot. If not, do nothing.
