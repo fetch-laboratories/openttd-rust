@@ -103,10 +103,14 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                         crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
                     );
                 }
+                let (road, first_road) = (v.road(), first.road());
                 // SAFETY: Both road vehicles' live owners.
                 unsafe {
-                    crate::road::set_roadtype(v.road(), first.roadtype());
-                    crate::road::set_compatible_roadtypes(v.road(), first.compatible_roadtypes());
+                    crate::road::set_roadtype(road, crate::road::roadtype(first_road));
+                    crate::road::set_compatible_roadtypes(
+                        road,
+                        crate::road::compatible_roadtypes(first_road),
+                    );
                 }
                 v.set_spritenum(e_artic.road_veh_info().image_index());
                 if crate::engine_capabilities::can_carry_cargo(e_artic) {

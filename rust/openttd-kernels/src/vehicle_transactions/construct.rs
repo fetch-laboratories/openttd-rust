@@ -104,10 +104,11 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     (r.common.vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
     v.set_random_bits(b.shared.random() as u16);
     v.set_subtype(crate::ground_vehicle::set_front_engine(v.subtype()));
+    let road = v.road();
     // SAFETY: The new road vehicle's live owner.
     unsafe {
-        crate::road::set_roadtype(v.road(), rt);
-        crate::road::set_compatible_roadtypes(v.road(), powered_roadtypes);
+        crate::road::set_roadtype(road, rt);
+        crate::road::set_compatible_roadtypes(road, powered_roadtypes);
     }
     v.gcache()
         .set_cached_veh_length(crate::vehicle_type::VEHICLE_LENGTH as u8);
@@ -284,7 +285,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::witness::hit(crate::witness::VT_ROTOR);
         let w_shell = (k.new_aircraft)();
         let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
-        w.set_random_bits(b.shared.random() as u16);
         w.set_engine_type(v.engine_type());
         w.set_direction(crate::direction_type::Direction::DIR_N);
         w.set_owner(company);
@@ -298,6 +298,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         w.set_spritenum(0xFF);
         w.set_subtype(AircraftSubType::AIR_ROTOR.to_underlying());
         (c.vehicles.write_sprite_seq)(w, crate::sprites::SPR_ROTOR_STOPPED);
+        w.set_random_bits(b.shared.random() as u16);
         let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);
