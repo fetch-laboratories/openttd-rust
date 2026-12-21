@@ -20,6 +20,10 @@ struct Context {
     grow_on_destroy: bool,
 }
 #[allow(clippy::cast_ptr_alignment)] // Layout explicitly requests Shell alignment.
+#[expect(
+    unsafe_code,
+    reason = "pool test allocator callback manipulating raw shell storage"
+)]
 unsafe extern "C" fn allocate(context: *mut c_void, size: usize) -> *mut c_void {
     unsafe {
         let c = context.cast::<Context>();
@@ -32,6 +36,10 @@ unsafe extern "C" fn allocate(context: *mut c_void, size: usize) -> *mut c_void 
         shell.cast()
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "pool test deallocator callback freeing raw shell storage"
+)]
 unsafe extern "C" fn deallocate(context: *mut c_void, shell: *mut c_void, size: usize) {
     unsafe {
         let c = context.cast::<Context>();
@@ -47,6 +55,10 @@ unsafe extern "C" fn deallocate(context: *mut c_void, shell: *mut c_void, size: 
         );
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "pool test set_index callback verifying slot and bitmap state"
+)]
 unsafe extern "C" fn set_index(context: *mut c_void, shell: *mut c_void, index: usize) {
     unsafe {
         let c = context.cast::<Context>();
@@ -62,6 +74,10 @@ unsafe extern "C" fn set_index(context: *mut c_void, shell: *mut c_void, index: 
         (*c).events.push(('I', index, (*view).items));
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "pool test destroy callback exercising PoolCore::free_item"
+)]
 unsafe extern "C" fn destroy(context: *mut c_void, shell: *mut c_void) {
     unsafe {
         let c = context.cast::<Context>();
@@ -92,6 +108,10 @@ unsafe extern "C" fn destroy(context: *mut c_void, shell: *mut c_void) {
         }
     }
 }
+#[expect(
+    unsafe_code,
+    reason = "pool test post_destructor callback exercising reentrant allocation"
+)]
 unsafe extern "C" fn post(context: *mut c_void, index: usize) {
     unsafe {
         let c = context.cast::<Context>();
@@ -140,6 +160,7 @@ impl Fixture {
     }
 }
 impl Drop for Fixture {
+    #[expect(unsafe_code, reason = "cleans the fixture PoolCore before dropping")]
     fn drop(&mut self) {
         unsafe {
             PoolCore::clean(self.raw());
@@ -155,6 +176,10 @@ impl PoolId for Id {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe PoolCore and TypedPool APIs in unit tests"
+)]
 fn indexed_growth_holes_and_live_typed_lookup() {
     unsafe {
         let mut f = Fixture::new(10, false, true);
@@ -210,6 +235,10 @@ fn indexed_growth_holes_and_live_typed_lookup() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe PoolCore capacity and credit paths in unit tests"
+)]
 fn maximum_tail_growth_capacity_and_credit() {
     unsafe {
         for maximum in [10, BITMAP_SIZE + 3] {
@@ -253,6 +282,10 @@ fn maximum_tail_growth_capacity_and_credit() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe PoolCore destroy and post callbacks in unit tests"
+)]
 fn destructor_publication_post_reentrant_reuse() {
     unsafe {
         let mut f = Fixture::new(10, false, false);
@@ -284,6 +317,10 @@ fn destructor_publication_post_reentrant_reuse() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe PoolCore clean and cache LIFO paths in unit tests"
+)]
 fn cleanup_live_extent_bitmap_suppression_and_cache_lifo() {
     unsafe {
         let mut f = Fixture::new(10, true, true);
@@ -334,6 +371,10 @@ fn cleanup_live_extent_bitmap_suppression_and_cache_lifo() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises serialized cross-thread PoolCore access in unit tests"
+)]
 fn two_threads_share_serialized_owner() {
     use crate::game_state::GameState;
     use std::sync::Mutex;
@@ -371,6 +412,10 @@ fn two_threads_share_serialized_owner() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe TypedPool::can_allocate and PoolCore::allocate"
+)]
 fn typed_pool_can_allocate_matches_assertions_and_feeds_allocate() {
     // SAFETY: Each fixture owns its live descriptor exclusively for this test.
     unsafe {
@@ -420,6 +465,10 @@ fn typed_pool_can_allocate_matches_assertions_and_feeds_allocate() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe TypedPool validity, count, and saveload APIs"
+)]
 fn typed_pool_validity_counts_cleaning_and_saveload_refs() {
     // SAFETY: The fixture owns its descriptor exclusively and stays live through every call.
     unsafe {
@@ -480,6 +529,10 @@ fn typed_pool_validity_counts_cleaning_and_saveload_refs() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "exercises unsafe TypedPool::iter and iter_from with live mutations"
+)]
 fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
     // SAFETY: Mutations happen strictly between `next()` calls on the single test thread.
     unsafe {
@@ -526,13 +579,29 @@ fn typed_pool_iter_and_iter_from_observe_mid_iteration_mutations() {
         assert_eq!(it.next(), Some((5, s5.cast(), r5)));
         assert_eq!(it.next(), None);
 
+        // Exhaustion is terminal (`PoolIterator::ValidateIndex` stores `MAX_SIZE`), so growing
+        // the pool after reaching the end never resumes the exhausted iterator.
+        let Ok(s6) = PoolCore::allocate_at(p, SIZE, 6) else {
+            panic!("allocate_at(6) must succeed");
+        };
+        let r6 = &raw mut (*s6.cast::<Shell>()).record;
+        PoolCore::bind_record(p, 6, r6.cast());
+        assert_eq!(it.next(), None);
+
         let tail: Vec<_> = typed.iter_from(4).collect();
-        assert_eq!(tail, vec![(4, s4.cast(), r4), (5, s5.cast(), r5)]);
-        assert_eq!(typed.iter_from(6).next(), None);
+        assert_eq!(
+            tail,
+            vec![(4, s4.cast(), r4), (5, s5.cast(), r5), (6, s6.cast(), r6)]
+        );
+        assert_eq!(typed.iter_from(7).next(), None);
     }
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "reads TestPool descriptor fields directly to verify move stability"
+)]
 fn test_pool_move_stability_and_queries() {
     use crate::test_kit::TestPool;
 
@@ -615,6 +684,10 @@ fn test_pool_move_stability_and_queries() {
 }
 
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "reads TestPool descriptor fields directly to verify mutation and drop"
+)]
 fn test_pool_mutations_saveload_and_drop() {
     use crate::test_kit::TestPool;
 

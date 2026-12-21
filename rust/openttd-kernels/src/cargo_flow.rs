@@ -1370,10 +1370,18 @@ mod tests {
         OWNER.get()
     }
 
-    /// A pool descriptor with 43 slots, holding `graph` at index 42.
+    /// A pool descriptor with 43 slots (`first_unused == 43`), holding `graph` at index 42
+    /// (or a freed in-range slot at index 42 when `graph` is null, modelling a merged graph).
     fn graph_pool(graph: *mut LinkGraph) -> TestPool<LinkGraphID, LinkGraph, std::ffi::c_void> {
         let mut pool = TestPool::new(43);
-        if !graph.is_null() {
+        if graph.is_null() {
+            pool.insert(
+                42,
+                std::ptr::without_provenance_mut(1),
+                std::ptr::null_mut(),
+            );
+            pool.remove(42);
+        } else {
             pool.insert(42, std::ptr::null_mut(), graph);
         }
         pool

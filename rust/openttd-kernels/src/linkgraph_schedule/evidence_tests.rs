@@ -707,24 +707,27 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         index: graph_index,
         ..crate::test_tables::LINK_GRAPHS
     }));
-    let job_pool_slot = with(|f| {
+    let job_pool_slot = Box::into_raw(Box::new(job_pool));
+    with(|f| {
         f.trace.clear();
         f.graphs = Some(graph_pool);
         f.job_pool = job_pool;
         f.jobs = jobs;
-        &raw const f.job_pool
     });
     let schedule: &'static Services = Box::leak(Box::new(Services {
         cargo: std::ptr::null(),
         destroy_job,
         graphs,
-        job_pool: job_pool_slot,
+        job_pool: job_pool_slot.cast_const(),
         new_job: new_job_record,
         shared,
         start_thread,
     }));
     with(|f| f.services = schedule);
-    let guard = InstallGuard { schedule };
+    let guard = InstallGuard {
+        schedule,
+        job_pool_slot,
+    };
     install_session(shared, schedule);
     guard
 }
@@ -913,11 +916,12 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
 #[must_use]
 struct InstallGuard {
     schedule: &'static Services,
+    job_pool_slot: *mut *mut PoolCore,
 }
 impl Drop for InstallGuard {
     #[expect(
         unsafe_code,
-        reason = "drops the fixture's owned job PoolCore after unpublishing all global tables"
+        reason = "reclaims the owned job_pool_slot and job PoolCore after unpublishing all global tables"
     )]
     fn drop(&mut self) {
         let (_graphs, job_pool) = with(|f| {
@@ -933,6 +937,12 @@ impl Drop for InstallGuard {
                 std::mem::replace(&mut f.job_pool, null_mut()),
             )
         });
+        if !self.job_pool_slot.is_null() {
+            // SAFETY: `install_with` allocated `job_pool_slot` via `Box::into_raw`, all global
+            // table references to it were cleared above, and `GLOBAL_LOCK` serializes access.
+            drop(unsafe { Box::from_raw(self.job_pool_slot) });
+            self.job_pool_slot = null_mut();
+        }
         if !job_pool.is_null() {
             // SAFETY: `install_with` allocated `job_pool` via `Box::into_raw`, all global table
             // references to it were cleared above, and `GLOBAL_LOCK` serializes access.

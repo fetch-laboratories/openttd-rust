@@ -395,6 +395,28 @@ impl Drop for ClearVehiclePool {
     }
 }
 
+/// Address-stable heap allocation that preserves raw-pointer provenance across moves.
+struct RawBox<T>(std::ptr::NonNull<T>);
+impl<T> RawBox<T> {
+    fn new(value: T) -> Self {
+        Self(Box::into_non_null(Box::new(value)))
+    }
+    fn as_ptr(&self) -> *const T {
+        self.0.as_ptr().cast_const()
+    }
+}
+impl<T> Drop for RawBox<T> {
+    #[expect(
+        unsafe_code,
+        reason = "reclaims the fixture table allocated via Box::into_raw after TLS unpublication"
+    )]
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was created by `Box::into_raw` and is dropped once after all TLS
+        // references to it are cleared.
+        unsafe { drop(Box::from_raw(self.0.as_ptr())) };
+    }
+}
+
 /// Capacity for the fixture's vehicle pool.
 const VEHICLE_POOL_MAX: usize = 16;
 
@@ -406,8 +428,8 @@ pub(super) struct World {
     _orders: crate::test_kit::ScopedTls<*const crate::orders::Leaves>,
     _vehicle_pool_view: crate::test_kit::ScopedTls<*const crate::pool::PoolDescriptor>,
     _vehicle_pool: crate::test_kit::ScopedTls<*mut crate::pool::PoolDescriptor>,
-    _orders_owner: Box<crate::orders::Leaves>,
-    _scheduler_owner: Box<crate::vehicle::scheduler::SchedulerServices>,
+    _orders_owner: RawBox<crate::orders::Leaves>,
+    _scheduler_owner: RawBox<crate::vehicle::scheduler::SchedulerServices>,
     _pool: ClearVehiclePool,
 }
 impl World {
@@ -429,16 +451,16 @@ impl World {
         let clear_pool = ClearVehiclePool;
         let vehicle_pool = crate::test_kit::ScopedTls::set(&VEHICLE_POOL, pool_mut);
         let vehicle_pool_view = crate::test_kit::ScopedTls::set(&VEHICLE_POOL_VIEW, pool_view);
-        let scheduler_owner = Box::new(crate::vehicle::scheduler::SchedulerServices {
+        let scheduler_owner = RawBox::new(crate::vehicle::scheduler::SchedulerServices {
             pool: pool_slot,
             ..SCHEDULER
         });
-        let orders_owner = Box::new(crate::orders::Leaves {
+        let orders_owner = RawBox::new(crate::orders::Leaves {
             next_backup: no_backup,
-            scheduler: &raw const *scheduler_owner,
+            scheduler: scheduler_owner.as_ptr(),
             ..ORDERS
         });
-        let orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, &raw const *orders_owner);
+        let orders = crate::test_kit::ScopedTls::set(&ORDERS_TABLE, orders_owner.as_ptr());
         add_group(
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,

@@ -185,8 +185,7 @@ struct MutableSpriteCache {
 	VehicleSpriteSeq sprite_seq{}; ///< Vehicle appearance.
 };
 
-/** A vehicle pool for a little over 1 million vehicles. */
-typedef RustPool<Vehicle, VehicleID, 512> VehiclePool;
+/** A vehicle pool for a little over 1 million vehicles (`VehiclePool` declared in `vehicle_type.h`). */
 extern VehiclePool _vehicle_pool;
 
 /* Some declarations of functions, so we can make them friendly */
