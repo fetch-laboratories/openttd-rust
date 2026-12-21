@@ -27,15 +27,4 @@ inline void RustSetCurrentCompanyID(uint8_t company) noexcept { OpenTTDSetCurren
 inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }
 inline bool RustIsLocalCompany() noexcept { return IsLocalCompany(); }
 inline uint8_t RustLocalCompanyID() noexcept { return _local_company.base(); }
-/** Shared pool traversal preserves the native ascending ID order. */
-inline Company *RustCompanyNext(uint32_t from) noexcept
-{
-	for (Company *c : Company::Iterate(from)) return c;
-	return nullptr;
-}
-inline uint32_t RustNextCompanyID(uint32_t from) noexcept
-{
-	Company *c = RustCompanyNext(from);
-	return c == nullptr ? UINT32_MAX : c->index.base();
-}
 #endif /* RUST_COMPANY_SERVICES_H */

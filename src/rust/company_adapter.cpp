@@ -71,8 +71,8 @@ const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 	static const OpenTTDCompanyFinanceServices services{
 		.set_current_company = RustSetCurrentCompanyID,
 		.networking = RustNetworking,
-		.pool = &_company_pool.descriptor,
 		.invalidate_company_windows = Fin_invalidate_company_windows,
+		.pool = &_company_pool.descriptor,
 	};
 	return services;
 }

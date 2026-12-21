@@ -58,6 +58,7 @@ pub struct SettingDesc {
 
 /// Native `VehicleDefaultSettings`: default settings for vehicles, read and written in place.
 #[repr(C)]
+#[derive(Debug)]
 #[expect(
     clippy::struct_field_names,
     reason = "matches original VehicleDefaultSettings servint_* field names"
@@ -91,6 +92,7 @@ impl Default for VehicleDefaults {
 /// Native `CompanySettings`: settings that can be set per company, a member of the company
 /// record and `_settings_client.company`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct CompanySettings {
     /// Is autorenew enabled.
     pub engine_renew: bool,

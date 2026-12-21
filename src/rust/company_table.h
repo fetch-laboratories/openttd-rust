@@ -10,8 +10,8 @@ struct RustPoolDescriptor;
 struct OpenTTDCompanyFinanceServices {
 	void (OPENTTD_RUST_CALL *set_current_company)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_current_company);
 	bool (OPENTTD_RUST_CALL *networking)() noexcept OPENTTD_SERVICE_DEFAULT(networking);
-	const RustPoolDescriptor *const *pool; ///< `&_company_pool.descriptor`.
 	void (OPENTTD_RUST_CALL *invalidate_company_windows)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_company_windows);
+	const RustPoolDescriptor *const *pool; ///< `&_company_pool.descriptor`.
 };
 
 /**

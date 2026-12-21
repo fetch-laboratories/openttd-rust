@@ -475,8 +475,8 @@ pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
 
 /// An empty company pool, never written, behind a `Sync` wrapper for its raw pointers.
 struct EmptyPool(crate::pool::PoolDescriptor);
-// SAFETY: The descriptor is empty and nothing writes it; readers only load its counts.
 #[expect(unsafe_code, reason = "shares the never-written empty descriptor")]
+// SAFETY: The descriptor is empty and nothing writes it; readers only load its counts.
 unsafe impl Sync for EmptyPool {}
 static EMPTY_POOL: EmptyPool = EmptyPool(crate::pool::PoolDescriptor {
     slots: crate::industrytype::NativeVec::new(),
@@ -492,11 +492,11 @@ static EMPTY_POOL: EmptyPool = EmptyPool(crate::pool::PoolDescriptor {
 });
 /// The binding the tables hold: the address of a descriptor pointer.
 struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
-// SAFETY: The pointer is to the immutable `EMPTY_POOL`.
 #[expect(
     unsafe_code,
     reason = "shares the address of the never-written empty descriptor"
 )]
+// SAFETY: The pointer is to the immutable `EMPTY_POOL`.
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
 /// The tables' default company pool: no companies.

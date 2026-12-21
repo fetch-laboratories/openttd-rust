@@ -755,6 +755,7 @@ impl TestCompanies {
     }
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// The identity table [`company_identity`] returns on this thread.
     static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
@@ -773,6 +774,7 @@ pub(crate) fn install_company_identity(
     ScopedTls::set(&IDENTITY, identity)
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// The identity table of this thread's empty company pool.
     static NO_COMPANIES: &'static crate::company_identity::Services =

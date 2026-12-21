@@ -154,7 +154,13 @@ static bool FixtureNetworking() noexcept { return fixture_networking; }
 static bool FixtureServer() noexcept { return fixture_server; }
 static uint8_t FixtureLocal() noexcept { return 0; }
 static void FixtureNoop(uint8_t) noexcept {}
-static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", c->index.base())); }
+/** The pooled company `c` is, found by address as the admin update receives it. */
+static uint32_t FixtureIndex(const Company *c) noexcept
+{
+	for (const Company *company : Company::Iterate()) if (company == c) return company->index.base();
+	NOT_REACHED();
+}
+static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(c))); }
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {

@@ -219,10 +219,10 @@ pub struct FinanceServices {
     pub set_current_company: extern "C" fn(u8),
     /// `_networking`.
     pub networking: extern "C" fn() -> bool,
-    /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
-    pub pool: *const *const crate::pool::PoolDescriptor,
     /// `InvalidateCompanyWindows(Company::Get(id))`, which reads only the company's index.
     pub invalidate_company_windows: extern "C" fn(u8),
+    /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
+    pub pool: *const *const crate::pool::PoolDescriptor,
 }
 
 /// The tables and the native callees the company bodies use. A slot that takes a company
@@ -4288,8 +4288,8 @@ crate::abi::layouts! {
     "OpenTTDCompanyFinanceServices" ["company_economy"] => FinanceServices {
         set_current_company,
         networking,
-        pool,
         invalidate_company_windows,
+        pool,
     };
     "OpenTTDCompanyServices" ["company_economy"] => Services {
         cost,
