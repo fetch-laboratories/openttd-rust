@@ -577,6 +577,9 @@ mod tests {
                 station_serve_neutral: &false,
                 ..crate::settings_type::SettingAddresses::NULL
             };
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
         let shared = crate::test_kit::leak(crate::services::Services {
