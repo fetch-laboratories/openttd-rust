@@ -193,29 +193,24 @@ impl ScriptConfig {
         config
     }
 
-    /// `to_load_data.reset(data)`: hold `data`, then free the data held before.
+    /// `SetToLoadData`: set the data to load after the script start, holding `data` and then
+    /// freeing the data held before.
     #[expect(unsafe_code, reason = "frees the list the record owned")]
-    fn reset_load_data(&mut self, data: Option<ScriptData>) {
+    pub(crate) fn set_to_load_data(&mut self, data: Option<ScriptData>) {
         let old = std::mem::replace(
             &mut self.to_load_data,
             data.map_or(std::ptr::null_mut(), |data| Box::into_raw(Box::new(data))),
         );
         if !old.is_null() {
-            // SAFETY: A non-null `to_load_data` is a list `reset_load_data` took from its
+            // SAFETY: A non-null `to_load_data` is a list `set_to_load_data` took from its
             // box, which only the record holds.
             drop(unsafe { Box::from_raw(old) });
         }
     }
 
-    /// `SetToLoadData`: set the data to load after the script start, and free the data held
-    /// before.
-    pub(crate) fn set_to_load_data(&mut self, data: Option<ScriptData>) {
-        self.reset_load_data(data);
-    }
-
     /// `SetToLoadData(nullptr)`: free the data held.
     pub(crate) fn clear_load_data(&mut self) {
-        self.reset_load_data(None);
+        self.set_to_load_data(None);
     }
 
     /// `ClearConfigList`: routine that clears the config list.
@@ -245,7 +240,7 @@ impl ScriptConfig {
         } else {
             self.info_version()
         };
-        self.reset_load_data(None);
+        self.set_to_load_data(None);
 
         self.clear_config_list();
     }
@@ -459,7 +454,7 @@ impl Drop for ScriptConfig {
     /// `~ScriptConfig`: delete an Script configuration.
     fn drop(&mut self) {
         self.reset_settings();
-        self.reset_load_data(None);
+        self.set_to_load_data(None);
     }
 }
 

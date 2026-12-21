@@ -247,6 +247,10 @@ pub(super) static NGRF: NgrfChunkHandler = NgrfChunkHandler;
 impl NgrfChunkHandler {
     /// `SaveParameters`: the filename and parameters of `config`, into the handler's local
     /// and statics.
+    #[expect(
+        unsafe_code,
+        reason = "a live config of a list, or one the handler owns"
+    )]
     fn save_parameters(config: *const GRFConfig, filename: &mut Vec<u8>) {
         // SAFETY: A live config of `_grfconfig`; the borrow ends with the copies.
         let config = unsafe { &*config };
@@ -263,6 +267,10 @@ impl NgrfChunkHandler {
     }
 
     /// `LoadParameters`: the handler's filename and parameters, into `config`.
+    #[expect(
+        unsafe_code,
+        reason = "a live config of a list, or one the handler owns"
+    )]
     fn load_parameters(config: *mut GRFConfig, filename: &mut Vec<u8>) {
         // SAFETY: The config the handler owns; the borrow ends with the stores.
         let config = unsafe { &mut *config };
@@ -275,6 +283,10 @@ impl NgrfChunkHandler {
     }
 
     /// `c->flags.Any({GRFConfigFlag::Static, GRFConfigFlag::InitOnly})`.
+    #[expect(
+        unsafe_code,
+        reason = "a live config of a list, or one the handler owns"
+    )]
     fn is_static_or_init_only(config: *const GRFConfig) -> bool {
         // SAFETY: A live config of `_grfconfig`; a field-sized read.
         let flags = unsafe { (*config).flags };
@@ -285,6 +297,10 @@ impl NgrfChunkHandler {
     }
 
     /// `SetSuitablePalette` of the config the handler owns.
+    #[expect(
+        unsafe_code,
+        reason = "a live config of a list, or one the handler owns"
+    )]
     fn set_suitable_palette(services: &OpenTTDSaveLoadServices, config: *mut GRFConfig) {
         // SAFETY: The config the handler owns; the borrow ends with the call, which reads
         // only the settings.
