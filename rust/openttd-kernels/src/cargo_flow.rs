@@ -964,8 +964,7 @@ unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job:
      * the only valid job operation is to clear the LinkGraphJob pool. */
     native_assert!(!crate::linkgraph::job::LinkGraphJob::is_job_aborted(job));
 
-    // SAFETY: The caller's joined job and its immutable snapshot, which the job owns.
-    let graph_index = unsafe { (*(*job).graph).index };
+    let graph_index = crate::linkgraph::job::LinkGraphJob::link_graph_index(job);
     // SAFETY: The caller's live tables.
     let links = unsafe { &*s.links };
 
@@ -996,7 +995,7 @@ unsafe fn apply_flows(
     let (job, stations, links) = unsafe { (&*job, &*s.stations, &*s.links) };
     // SAFETY: The job's immutable snapshot, which the job owns.
     let snapshot = unsafe { &*job.graph };
-    let graph_index = snapshot.index;
+    let graph_index = crate::linkgraph::job::LinkGraphJob::link_graph_index(job);
     let cargo = snapshot.cargo;
     let size = snapshot.size().base();
     let mut edge_begin = 0;
@@ -1007,8 +1006,8 @@ unsafe fn apply_flows(
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = (stations.get)(station.base());
-        if st.is_null() || !(stations.is_station)(st) {
+        let st = stations.station_if_valid(station);
+        if st.is_null() {
             erase_flows(job, size, station);
             continue;
         }
@@ -1035,11 +1034,10 @@ unsafe fn apply_flows(
             }
             let dest_id = edge.dest_node;
             let to = snapshot.nodes[usize::from(dest_id.base())].station;
-            let st2 = (stations.get)(to.base());
+            let st2 = stations.station_if_valid(to);
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
-                || !(stations.is_station)(st2)
                 || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
                     st2,
                     cargo.base(),

@@ -160,7 +160,7 @@ impl StructHandler for SlLinkgraphEdge {
         let (linkgraph, from) = current();
         if version_before(SaveLoadVersion::SLV_LINKGRAPH_EDGES) {
             // SAFETY: The module's contract: the graph being loaded, one field-sized read.
-            let max_size = unsafe { (*linkgraph).nodes.len() } as u16;
+            let max_size = unsafe { (*linkgraph).size() }.base();
             let mut edges = vec![BaseEdge::new(NodeID::INVALID_NODE); usize::from(max_size)];
 
             if version_before(SaveLoadVersion::SLV_191) {
@@ -521,8 +521,8 @@ pub(crate) fn after_load_link_graphs(
             for node_id in 0..unsafe { (*lg).size().base() } {
                 // SAFETY: As above.
                 let station: StationID = unsafe { (&(*lg).nodes)[usize::from(node_id)].station };
-                let st = (stations.get)(station.base());
-                if !st.is_null() && (stations.is_station)(st) {
+                let st = stations.station_if_valid(station);
+                if !st.is_null() {
                     let xy = crate::base_station_base::xy(st);
                     // SAFETY: As above; no call lies inside this borrow.
                     unsafe { (&mut (*lg).nodes)[usize::from(node_id)].update_location(xy) };

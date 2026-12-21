@@ -106,12 +106,7 @@ impl Services {
     }
     /// `Station::GetIfValid`.
     fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
-        let st = (self.station.get)(id.base());
-        if st.is_null() || !(self.station.is_station)(st) {
-            std::ptr::null_mut()
-        } else {
-            st
-        }
+        self.station.station_if_valid(id)
     }
     /// `Station::Get(id)`.
     fn station_base(&self, id: StationID) -> *mut BaseStation {
