@@ -83,9 +83,7 @@ const _: [(); EDGE_TILES] = [(); WaterRegionTraversabilityBits::BITS as usize];
 const _: [(); std::mem::size_of::<u8>()] = [(); std::mem::size_of::<WaterRegionPatchLabel>()];
 
 /// `WaterRegionPatchDesc`: describes a single interconnected patch of water
-/// within a particular water region. The C++ side declares it as
-/// `OpenTTDWaterPatch` with a `uint8_t` label.
-#[repr(C)]
+/// within a particular water region.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WaterRegionPatchDesc {
     /// The X coordinate of the water region, i.e. X=2 is the 3rd water region along the X-axis.
@@ -981,15 +979,6 @@ pub unsafe extern "C" fn openttd_rust_water_print_debug_info(
 ) {
     let (regions, s) = unsafe { (&mut *owner, &*shared) };
     print_water_region_debug_info(regions, s, TileIndex::from_base(tile));
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDWaterPatch" ["probe"] => WaterRegionPatchDesc {
-        x,
-        y,
-        label,
-    };
 }
 
 #[cfg(test)]

@@ -14,7 +14,6 @@
 extern "C" {
 #endif
 typedef struct OpenTTDWaterRegions OpenTTDWaterRegions;
-typedef struct { int32_t x, y; uint8_t label; } OpenTTDWaterPatch;
 /* One map-lifetime owner, replaced at Map::Allocate and destroyed once. Each call
  * holds the owner only until it returns. */
 OpenTTDWaterRegions *OPENTTD_RUST_CALL openttd_rust_water_new(const struct OpenTTDSharedServices *, uint32_t, uint32_t);
