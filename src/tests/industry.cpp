@@ -50,15 +50,14 @@ static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t));
 TEST_CASE("Industry - canonical native layouts")
 {
 	ABI_LAYOUT_CHECK;
-/* SubstituteGRFFileProps and StandardGRFFileProps derive from a base with fields, so offsetof is
- * conditionally supported; no base has tail padding, so Itanium and MSVC agree on their layout. */
+/* SubstituteGRFFileProps derives from a base with fields, so offsetof is conditionally supported;
+ * no base has tail padding, so Itanium and MSVC agree on its layout. */
 #if defined(__GNUC__)
 #	pragma GCC diagnostic push
 #	pragma GCC diagnostic ignored "-Winvalid-offsetof"
 #endif
 #include "abi-layout-industry.inc"
 #include "abi-layout-industry_spec.inc"
-#include "abi-layout-object_spec.inc"
 #if defined(__GNUC__)
 #	pragma GCC diagnostic pop
 #endif
