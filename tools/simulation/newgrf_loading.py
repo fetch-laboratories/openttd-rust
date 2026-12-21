@@ -2704,7 +2704,9 @@ def pool_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
             raise RuntimeError("sprite-group pool observation missing: " + phase)
         rows[phase] = lines[0].split()[3:]
     if "first" in rows and rows["first"] != rows["reload"]:
-        raise RuntimeError("the reloaded sprite-group pool differs from the first load's")
+        raise RuntimeError(
+            "the reloaded sprite-group pool differs from the first load's"
+        )
     return [f"LOADING pool {phase} {' '.join(row)}" for phase, row in rows.items()]
 
 
