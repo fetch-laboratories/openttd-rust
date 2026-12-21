@@ -758,6 +758,7 @@
   "tools/migration/windows-abi/house_definition.inc",
   "tools/migration/windows-abi/industry_spec.inc",
   "tools/migration/windows-abi/linkgraph.inc",
+  "tools/migration/windows-abi/object_spec.inc",
   "tools/migration/windows-abi/pool.inc",
   "tools/migration/windows-abi/road.inc",
   "tools/migration/windows-abi/ship.inc",
