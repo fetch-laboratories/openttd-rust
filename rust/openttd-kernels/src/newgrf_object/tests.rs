@@ -15,8 +15,9 @@ extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _
 
 /// The specs, as `(local_id, class_index, name, size, build, clear, height, climate,
 /// generate_amount, flags, views, end_of_life_date)`, after checking each has animation speed 2.
+type Row = (u16, u16, StringID, u8, u8, u8, u8, u8, u8, u16, u8, i32);
 #[expect(unsafe_code, reason = "a read of the specs between entries")]
-fn rows() -> Vec<(u16, u16, StringID, u8, u8, u8, u8, u8, u8, u16, u8, i32)> {
+fn rows() -> Vec<Row> {
     // SAFETY: The module's contract; no entry runs during the read.
     unsafe { (*ObjectSpec::storage()).specs.as_slice() }
         .iter()
@@ -203,7 +204,7 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     unsafe {
         (&mut (*ObjectSpec::storage()).specs)[5]
             .badges
-            .push(BadgeID::from_base(7))
+            .push(BadgeID::from_base(7));
     };
     let mut new = file_spec(4, &[8]);
     set_entity_spec(&mut new);

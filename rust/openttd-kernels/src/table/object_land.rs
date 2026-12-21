@@ -32,7 +32,7 @@ struct M {
 
 /// The macro `M`: an original object, with an invalid class, the default GRF properties and
 /// animation, available from the first date until after the last, and one view.
-const fn m(m: M) -> ObjectSpec {
+const fn m(m: &M) -> ObjectSpec {
     ObjectSpec {
         class_index: ObjectClassID::INVALID_OBJECT_CLASS,
         index: 0,
@@ -89,7 +89,7 @@ pub(crate) const fn original_objects() -> [ObjectSpec; ObjectType::NEW_OBJECT_OF
     const S: LandscapeType = LandscapeType::Tropic;
     const Y: LandscapeType = LandscapeType::Toyland;
     [
-        m(M {
+        m(&M {
             name: STR_LAI_OBJECT_DESCRIPTION_TRANSMITTER,
             size: 0x11,
             build_cost_multiplier: 0,
@@ -99,7 +99,7 @@ pub(crate) const fn original_objects() -> [ObjectSpec; ObjectType::NEW_OBJECT_OF
             gen_amount: 15,
             flags: flags(&[ObjectFlag::CannotRemove, ObjectFlag::OnlyInScenedit]),
         }),
-        m(M {
+        m(&M {
             name: STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE,
             size: 0x11,
             build_cost_multiplier: 0,
@@ -114,7 +114,7 @@ pub(crate) const fn original_objects() -> [ObjectSpec; ObjectType::NEW_OBJECT_OF
             ]),
         }),
         // Yes, we disallow building this everywhere. Happens in "special" case!
-        m(M {
+        m(&M {
             name: STR_TOWN_BUILDING_NAME_STATUE_1,
             size: 0x11,
             build_cost_multiplier: 0,
@@ -129,7 +129,7 @@ pub(crate) const fn original_objects() -> [ObjectSpec; ObjectType::NEW_OBJECT_OF
             ]),
         }),
         // Only non-silly use case is to use it when you cannot build a station, so disallow bridges
-        m(M {
+        m(&M {
             name: STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND,
             size: 0x11,
             build_cost_multiplier: 10,
@@ -144,7 +144,7 @@ pub(crate) const fn original_objects() -> [ObjectSpec; ObjectType::NEW_OBJECT_OF
                 ObjectFlag::HasNoFoundation,
             ]),
         }),
-        m(M {
+        m(&M {
             name: STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS,
             size: 0x22,
             build_cost_multiplier: 0,

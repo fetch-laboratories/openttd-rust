@@ -715,6 +715,7 @@ impl StandardProps {
             StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize],
     };
     /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
+    #[must_use]
     pub fn has_grf_file(&self) -> bool {
         !self.grffile.is_null()
     }
@@ -744,11 +745,13 @@ impl StandardProps {
         self.spritegroups[index.to_underlying() as usize] = spritegroup;
     }
     /// `StandardGRFFileProps::HasSpriteGroups`: check whether the entity has sprite groups.
+    #[must_use]
     pub fn has_sprite_groups(&self) -> bool {
         !self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
             .is_null()
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`: get the standard sprite group.
+    #[must_use]
     pub fn sprite_group(
         &self,
         entity_exists: bool,

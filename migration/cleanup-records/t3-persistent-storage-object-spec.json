@@ -1,0 +1,15 @@
+[
+  {
+    "added": {
+      "abi-record-newgrf_storage.h": 12,
+      "abi-record-object_spec.h": 25,
+      "abi-table-newgrf_storage.h": 8
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Hand-written C++ declarations of the storage record, the object spec record and the storage table would be a second field list beside Rust's, which generated ABI declarations replace.",
+    "kind": "growth",
+    "reason": "Generated declarations of records Rust now defines: the persistent storage record prefix C++ reads in place (Record()), ObjectSpec with _object_specs and Get's empty record, and the storage table moved from newgrf_storage_ffi.h. They replace the C++ BasePersistentStorageArray members, the C++ ObjectSpec member list and the hand-written OpenTTDStorageServices.",
+    "retirement_condition": "When the last C++ reader of the storage record (afterload, the debug window, the old-save loaders) and of ObjectSpec (GUI, script API, drawing) moves to Rust.",
+    "retiring_owner": "#634 and #635 (storage attachments and old-save statics); phase 5 (object GUI and drawing)"
+  }
+]

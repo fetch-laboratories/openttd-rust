@@ -168,9 +168,10 @@ crate::abi::layouts! {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// `ObjectSpec`: an object that isn't use for transport, industries or houses. The members of its
-    /// `NewGRFSpecBase` base come first. C++ declares `ObjectSpec` as a struct deriving from
-    /// this record, which adds the original's member functions and no data.
+    /// `ObjectSpec`: an object that isn't use for transport, industries or houses.
+    ///
+    /// The members of its `NewGRFSpecBase` base come first. C++ declares `ObjectSpec` as a
+    /// struct deriving from this record, which adds the original's member functions and no data.
     #[derive(Clone)]
     "OpenTTDObjectSpec" ["object_spec"] => pub struct ObjectSpec {
         /// Class index of this spec, invalid until class is allocated.
