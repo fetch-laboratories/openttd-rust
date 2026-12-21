@@ -1486,7 +1486,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let base = b.refit.common.base;
     let groups = base.groups;
     let pool = groups.vehicles.orders().scheduler().pool();
-    let Some(mut v) = crate::vehicle_base::get_if_valid(&pool, veh_id) else {
+    let Some(mut v) = crate::vehicle_base::get_if_valid(pool, veh_id) else {
         return cmd_error(cost);
     };
 

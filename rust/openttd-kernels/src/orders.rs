@@ -651,7 +651,7 @@ impl Leaves {
 
 /// `Vehicle::GetIfValid(index)`.
 pub(crate) fn vehicle_get_if_valid(index: VehicleID, s: &Leaves) -> Option<VehicleRef> {
-    crate::vehicle_base::get_if_valid(&s.scheduler().pool(), index)
+    crate::vehicle_base::get_if_valid(s.scheduler().pool(), index)
 }
 
 /// The record of a live non-null vehicle shell.

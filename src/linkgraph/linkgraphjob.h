@@ -39,7 +39,7 @@ public:
 	LinkGraphID LinkGraphIndex() const { return LinkGraphID(this->Record().graph_index); }
 	OpenTTDLiveGraph *Graph() const { return this->Record().graph; }
 private:
-	OpenTTDLinkGraphJobRecord *record;
+	RustPoolRecord<LinkGraphJobPool, LinkGraphJob, OpenTTDLinkGraphJobRecord, &openttd_rust_linkgraph_job_delete> record;
 	std::thread thread{};
 	void JoinThread();
 	bool StartThread();

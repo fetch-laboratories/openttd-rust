@@ -344,11 +344,11 @@ pub(crate) fn get_asserted(pool: &Pool, index: VehicleID) -> Option<crate::vehic
 }
 /// `Vehicle::GetIfValid(index)`: the vehicle at `index`, or `None` for an index at or past
 /// `GetPoolSize()` or a free slot.
-pub(crate) fn get_if_valid(pool: &Pool, index: VehicleID) -> Option<crate::vehicle::VehicleRef> {
+pub(crate) fn get_if_valid(pool: Pool, index: VehicleID) -> Option<crate::vehicle::VehicleRef> {
     // SAFETY: The scheduler's process-lifetime pool descriptor; nothing mutates the pool here.
     unsafe {
         if (index.base() as usize) < pool.pool_size() {
-            get(pool, index)
+            get(&pool, index)
         } else {
             None
         }

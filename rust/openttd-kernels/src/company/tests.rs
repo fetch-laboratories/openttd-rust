@@ -3168,9 +3168,22 @@ mod evidence_tests {
         // SAFETY: Leaked by `takeover_services` for the test process.
         unsafe { &*TAKEOVER_SETTINGS.get() }
     }
+    struct TakeoverFixture {
+        services: &'static Services,
+        // Drop TLS guards before `_pool` so no thread-local points at a dropped descriptor.
+        _orders: crate::test_kit::ScopedTls<*const crate::orders::Leaves>,
+        _settings: crate::test_kit::ScopedTls<*const crate::settings_table::Services>,
+        _takeover: crate::test_kit::ScopedTls<*const Services>,
+        _pool_view: crate::test_kit::ScopedTls<*const crate::pool::PoolDescriptor>,
+        _pool: crate::test_kit::TestPool<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            std::ffi::c_void,
+        >,
+    }
     /// The company table of a takeover whose vehicles run the nested `CmdChangeServiceInt`
     /// through the real `command::nested` and `vehicle_transactions::cmd_change_service_int`.
-    fn takeover_services() -> &'static Services {
+    fn takeover_services() -> TakeoverFixture {
         let base = services();
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf,
@@ -3201,36 +3214,29 @@ mod evidence_tests {
             ..*base.identity.groups
         });
         // The vehicle pool: each of `SHELLS` in the slot of its index.
-        let slots: Vec<_> = SHELLS.with_borrow(|shells| {
-            shells
-                .iter()
-                .enumerate()
-                .map(|(id, part)| crate::pool::PoolSlot {
-                    shell: std::ptr::without_provenance_mut(id + 1),
-                    record: part.0.cast(),
-                })
-                .collect()
+        let count = SHELLS.with_borrow(Vec::len);
+        let mut pool = crate::test_kit::TestPool::<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            std::ffi::c_void,
+        >::new(count);
+        SHELLS.with_borrow(|shells| {
+            for (id, part) in shells.iter().enumerate() {
+                pool.push(std::ptr::without_provenance_mut(id + 1), part.0);
+            }
         });
-        let first_unused = slots.len();
-        let pool = Box::into_raw(Box::new(crate::pool::PoolDescriptor {
-            slots: crate::industrytype::NativeVec::from_vec(slots),
-            used_bitmap: crate::industrytype::NativeVec::new(),
-            first_free: 0,
-            first_unused,
-            items: 0,
-            checked: 0,
-            cleaning: false,
-            alloc_cache: std::ptr::null_mut(),
-        }));
-        TAKEOVER_POOL_VIEW.set(pool);
-        TAKEOVER_ORDERS.set(leak(crate::orders::Leaves {
-            base: vehicles,
-            scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
-                pool: TAKEOVER_POOL_VIEW.with(|view| leak(view.get())),
-                ..crate::test_tables::SCHEDULER
+        let pool_view = crate::test_kit::ScopedTls::set(&TAKEOVER_POOL_VIEW, pool.descriptor());
+        let orders = crate::test_kit::ScopedTls::set(
+            &TAKEOVER_ORDERS,
+            leak(crate::orders::Leaves {
+                base: vehicles,
+                scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+                    pool: pool.descriptor_slot(),
+                    ..crate::test_tables::SCHEDULER
+                }),
+                ..crate::test_tables::ORDERS
             }),
-            ..crate::test_tables::ORDERS
-        }));
+        );
         let commands = leak(crate::services::CommandServices {
             shared,
             finance: base.finance,
@@ -3248,10 +3254,13 @@ mod evidence_tests {
             groups,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
-        TAKEOVER_SETTINGS.set(leak(crate::settings_table::Services {
-            transactions,
-            ..SETTINGS
-        }));
+        let settings = crate::test_kit::ScopedTls::set(
+            &TAKEOVER_SETTINGS,
+            leak(crate::settings_table::Services {
+                transactions,
+                ..SETTINGS
+            }),
+        );
         let s = leak(Services {
             shared,
             cost: &POST_COSTS,
@@ -3265,8 +3274,15 @@ mod evidence_tests {
             set_unitnumber,
             ..base
         });
-        TAKEOVER.set(s);
-        s
+        let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
+        TakeoverFixture {
+            services: s,
+            _orders: orders,
+            _settings: settings,
+            _takeover: takeover,
+            _pool_view: pool_view,
+            _pool: pool,
+        }
     }
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
@@ -3337,8 +3353,8 @@ mod evidence_tests {
             let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
             v.set_service_interval_is_percent(true);
         });
-        let _ = takeover_services();
-        // SAFETY: `takeover_services` set the process-lifetime table.
+        let takeover = takeover_services();
+        // SAFETY: `takeover_services` installed the table for the scope of `takeover`.
         let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
         CURRENT.set(1);
         crate::window_func::testing::take();
@@ -3373,6 +3389,7 @@ mod evidence_tests {
                 "details custom false percent false"
             ]
         );
+        drop(takeover);
         SHELLS.with_borrow_mut(Vec::clear);
         drop(world);
     }
@@ -3390,10 +3407,10 @@ mod evidence_tests {
         road_vehicle(CompanyID::from_base(1), true);
         road_vehicle(CompanyID::from_base(2), false);
         road_vehicle(CompanyID::from_base(1), false);
-        let s = takeover_services();
+        let takeover = takeover_services();
         crate::window_func::testing::take();
         change_ownership_of_company_items(
-            s,
+            takeover.services,
             &ownership(),
             CompanyID::from_base(1),
             CompanyID::from_base(0),
@@ -3462,6 +3479,7 @@ mod evidence_tests {
                 );
             }
         });
+        drop(takeover);
         SHELLS.with_borrow_mut(Vec::clear);
         drop(world);
     }

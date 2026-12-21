@@ -9,11 +9,13 @@
 //!
 //! Prefer these helpers over per-file `CommandCostServices` mocks and hand-rolled `Drop` guards
 //! when writing new unit tests. For in-memory tile maps, see [`crate::map_func::fixture::TestMap`].
+//! For address-stable, drop-safe in-memory pools, see [`TestPool`].
 
 #![forbid(unsafe_code)]
 
 use crate::company_type::Owner;
 use crate::economy_type::ExpensesType;
+pub(crate) use crate::pool::fixture::TestPool;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandCostStorage, Cost};
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
