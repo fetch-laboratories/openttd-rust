@@ -667,20 +667,16 @@ void TrimIndustryAcceptedProduced(Industry *ind)
 
 static Industry *RustIndustry(void *handle) noexcept { return static_cast<Industry *>(handle); }
 
-/** One typed noexcept slot per original operation, in industry_ffi.h order. */
+/** One typed noexcept slot per original operation, in sorted abi-table-industry.h order. */
 static const OpenTTDIndustryServices _industry_services = {
-	.shared = &GetRustSharedServices(),
-	.next_tick = [](uint32_t from) noexcept -> OpenTTDIndustryEntry {
-		Industry *i = OpenTTDNextIndustry(from);
-		if (i == nullptr) return {};
-		return {i, RustIndustryCanonicalOwner(i), RustIndustryID(i)};
+	.company_none = []() noexcept -> uint8_t {
+		CompanyID old = OpenTTDCurrentCompany();
+		OpenTTDSetCurrentCompany(OWNER_NONE);
+		return old.base();
 	},
-	.tick_trigger = [](void *handle) noexcept {
-		Industry *i = RustIndustry(handle);
-		TriggerIndustryRandomisation(i, IndustryRandomTrigger::IndustryTick);
-		TriggerIndustryAnimation(i, IndustryAnimationTrigger::IndustryTick);
-	},
-	.scale_cargo = OpenTTDScaleIndustryCargo,
+	.create = [](uint8_t type, uint8_t creation) noexcept -> Industry * { return CreateNewIndustry(RandomTile(), type, static_cast<IndustryAvailabilityCallType>(creation)); },
+	.destroy = [](Industry *i) noexcept { delete i; },
+	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
 	.environment = &GetRustEnvironmentServices(),
 	.farm_tile = [](uint32_t index) noexcept -> OpenTTDIndustryFarmTile {
 		TileIndex tile(index);
@@ -691,12 +687,6 @@ static const OpenTTDIndustryServices _industry_services = {
 			default: return {type, 0, 0, 0};
 		}
 	},
-	.make_field = [](uint32_t index, uint8_t field_type, uint8_t counter, uint16_t industry) noexcept {
-		TileIndex tile(index);
-		MakeField(tile, field_type, IndustryID(industry));
-		RustSetClearCounter(Tile{tile}, counter);
-		MarkTileDirtyByTile(tile);
-	},
 	.fence_wanted = [](uint32_t index, uint8_t side) noexcept -> bool {
 		TileIndex index_tile{index};
 		Tile tile{index_tile};
@@ -705,26 +695,35 @@ static const OpenTTDIndustryServices _industry_services = {
 		Tile neighbour{index_tile + TileOffsByDiagDir(dir)};
 		return !RustClearFieldTile(neighbour) || RustFieldFence(neighbour, ReverseDiagDir(dir)) == 0;
 	},
-	.tile_completed = [](void *i, uint32_t tile) noexcept -> bool { return !RustIndustryTileBelongs(i, tile) || IsIndustryCompleted(TileIndex(tile)); },
+	.get = [](uint16_t id) noexcept -> Industry * { return IndustryIfValid(id); },
 	.harvest = [](uint32_t tile) noexcept {
 		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
 	},
-	.set_dirty = [](void *i) noexcept { SetWindowDirty(WC_INDUSTRY_VIEW, RustIndustry(i)->index); },
-	.destroy = [](void *i) noexcept { delete RustIndustry(i); },
-	.create = [](uint8_t type, uint8_t creation) noexcept -> void * { return CreateNewIndustry(RandomTile(), type, static_cast<IndustryAvailabilityCallType>(creation)); },
-	.num_items = []() noexcept -> uint32_t { return static_cast<uint32_t>(Industry::GetNumItems()); },
-	.get = [](uint16_t id) noexcept -> void * { return IndustryIfValid(id); },
-	.resolver = &GetIndustryResolverServices(),
-	.transaction = &GetIndustryTransactionServices(),
-	.company_none = []() noexcept -> uint8_t {
-		CompanyID old = OpenTTDCurrentCompany();
-		OpenTTDSetCurrentCompany(OWNER_NONE);
-		return old.base();
+	.make_field = [](uint32_t index, uint8_t field_type, uint8_t counter, uint16_t industry) noexcept {
+		TileIndex tile(index);
+		MakeField(tile, field_type, IndustryID(industry));
+		RustSetClearCounter(Tile{tile}, counter);
+		MarkTileDirtyByTile(tile);
 	},
+	.next_tick = [](uint32_t from) noexcept -> OpenTTDIndustryEntry {
+		Industry *i = OpenTTDNextIndustry(from);
+		if (i == nullptr) return {};
+		return {i, RustIndustryCanonicalOwner(i), RustIndustryID(i)};
+	},
+	.num_items = []() noexcept -> uint32_t { return static_cast<uint32_t>(Industry::GetNumItems()); },
+	.resolver = &GetIndustryResolverServices(),
 	.restore_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
-	.directory_dirty = [](uint8_t reason) noexcept { InvalidateWindowData(WC_INDUSTRY_DIRECTORY, 0, reason); },
+	.scale_cargo = OpenTTDScaleIndustryCargo,
+	.set_dirty = [](Industry *i) noexcept { SetWindowDirty(WC_INDUSTRY_VIEW, i->index); },
+	.shared = &GetRustSharedServices(),
+	.tick_trigger = [](Industry *i) noexcept {
+		TriggerIndustryRandomisation(i, IndustryRandomTrigger::IndustryTick);
+		TriggerIndustryAnimation(i, IndustryAnimationTrigger::IndustryTick);
+	},
+	.tile_completed = [](Industry *i, uint32_t tile) noexcept -> bool { return !RustIndustryTileBelongs(i, tile) || IsIndustryCompleted(TileIndex(tile)); },
+	.transaction = &GetIndustryTransactionServices(),
 };
 const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_services; }
 

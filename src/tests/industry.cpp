@@ -284,7 +284,7 @@ struct IndustryGenerationFixture {
 	static OpenTTDIndustryServices World()
 	{
 		auto world = GetIndustryRustServices();
-		world.create = [](uint8_t, uint8_t creation) noexcept -> void * { CHECK(creation == 0); ++created; return &shell; };
+		world.create = [](uint8_t, uint8_t creation) noexcept -> Industry * { CHECK(creation == 0); ++created; return reinterpret_cast<Industry *>(&shell); };
 		static auto resolver = GetIndustryResolverServices();
 		world.resolver = &resolver;
 		static auto shared = GetRustSharedServices();

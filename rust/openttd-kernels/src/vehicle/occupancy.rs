@@ -722,7 +722,7 @@ mod index_tests {
         >::new(2);
         pool.push((&raw const shells[0]).cast_mut(), a.0.as_ptr());
         pool.push((&raw const shells[1]).cast_mut(), b.0.as_ptr());
-        let mut scheduler = crate::test_tables::SCHEDULER;
+        let mut scheduler = crate::vehicle::scheduler::SchedulerServices::TEST_TABLE;
         scheduler.pool = pool.descriptor_slot();
         // SAFETY: The test's live descriptor, read through the scheduler table.
         unsafe { openttd_rust_occupancy_reset(&scheduler) };

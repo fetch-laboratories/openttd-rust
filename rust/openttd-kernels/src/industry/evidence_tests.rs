@@ -24,7 +24,7 @@ use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
 use crate::test_tables::{
-    ANIMATION, CATCHMENT, INDUSTRIES, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
+    ANIMATION, CATCHMENT, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
     INDUSTRY_TILES, SHARED,
 };
 use std::fmt::Write as _;
@@ -373,7 +373,7 @@ fn tables() -> Tables {
         ptr::from_ref(resolver_services).cast_mut(),
         Ordering::SeqCst,
     );
-    let mut industries = INDUSTRIES;
+    let mut industries = crate::industry::Services::TEST_TABLE;
     industries.shared = shared;
     industries.resolver = resolver_services;
     let industries = leak(industries);

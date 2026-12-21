@@ -21,17 +21,7 @@ struct OpenTTDRoadCommandContext {
 	OpenTTDCommandCost *cost, *ret;
 };
 struct OpenTTDGroundPhysicsServices;
-struct OpenTTDRoadCommandServices {
-	const OpenTTDGroundPhysicsServices *physics;
-	const OpenTTDRailCommandServices *rail_commands;
-	const OpenTTDTownLeaves *town;
-	const OpenTTDTownAuthorityServices *authority;
-	bool (*town_valid)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(town_valid);
-	void (*set_town)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town);
-	bool (*extra_dynamite)() noexcept OPENTTD_SERVICE_DEFAULT(extra_dynamite);
-	void (*make_depot)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_depot);
-	void (*depot_exit)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_exit);
-};
+#include "abi-table-road_command.h"
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept;
 extern "C" {
 void openttd_rust_road_do_build(const OpenTTDRoadCommandServices *, OpenTTDCommandCost *, OpenTTDCommandCost *, uint16_t, uint32_t, uint8_t, uint8_t, uint8_t, uint16_t) noexcept;

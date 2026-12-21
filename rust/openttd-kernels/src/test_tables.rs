@@ -17,11 +17,10 @@
 //! - a nested table literal follows the same rules;
 //! - a scalar or pointer is zero, `false` or null. A test that reads one sets it.
 //!
-//! Ten modules define their own `TEST_TABLE`. Nine keep it beside their tables' private
-//! fields: `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
+//! Nine modules define their own manual `TEST_TABLE` beside their tables' private fields:
+//! `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
 //! `crate::newgrf_loading`, `crate::newgrf_vehicle`, `crate::newgrf`,
 //! `crate::linkgraph_schedule`, `crate::newgrf_spritegroup` and `crate::engine_loading`.
-//! The tenth is `crate::station_lifecycle::TEST_TABLE`.
 
 use std::ptr;
 
@@ -150,20 +149,6 @@ pub(crate) extern "C" fn const_default0<R: Default>() -> R {
 pub(crate) extern "C" fn const_default1<A, R: Default>(_: A) -> R {
     R::default()
 }
-
-/// `crate::road_cmd::RoadCommandServices` with every callback unreachable.
-pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
-    crate::road_cmd::RoadCommandServices {
-        physics: &GROUND_VEHICLE,
-        rail_commands: ptr::null(),
-        town: ptr::null(),
-        authority: ptr::null(),
-        town_valid: unreachable1,
-        set_town: unreachable2,
-        extra_dynamite: unreachable0,
-        make_depot: unreachable5,
-        depot_exit: unreachable2,
-    };
 
 /// `crate::ground_vehicle::Services` with every callback unreachable.
 pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
@@ -436,10 +421,7 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
 pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     shared: &SHARED,
     map_log_x: unreachable0,
-    environment: crate::services::EnvironmentServices {
-        editor: unreachable0,
-        freeform_edges: unreachable0,
-    },
+    environment: crate::services::EnvironmentServices::TEST_TABLE,
     climate: unreachable0,
     road_info: unreachable1,
     dirty_authority: unreachable1,
@@ -452,35 +434,6 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     build_bridge: unreachable5,
     build_tunnel: unreachable3,
     houses: ptr::null(),
-};
-
-/// `crate::town::house::HouseServices` with every callback unreachable.
-pub(crate) const HOUSES: crate::town::house::HouseServices = crate::town::house::HouseServices {
-    cost: ptr::null(),
-    commands: ptr::null(),
-    authority: ptr::null(),
-    entry: unreachable1,
-    loop_tile: unreachable1,
-    completed: unreachable1,
-    protected: unreachable1,
-    lift: unreachable1,
-    construction: unreachable1,
-    cache: unreachable1,
-    age: unreachable1,
-    processing: unreachable1,
-    town: unreachable1,
-    inc_construction: unreachable1,
-    reset_age: unreachable1,
-    set_age: unreachable2,
-    set_lift_destination: unreachable2,
-    halt_lift: unreachable1,
-    dec_processing: unreachable1,
-    set_processing: unreachable2,
-    set_random_bits: unreachable2,
-    set_random_triggers: unreachable2,
-    scale_cargo: unreachable1,
-    cargogen_mode: unreachable0,
-    place_houses: unreachable0,
 };
 
 /// `crate::pbs::PbsServices` with every callback unreachable.
@@ -578,16 +531,6 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
         trees: ptr::null(),
     };
 
-/// `crate::tile_owner::Services` with every callback unreachable.
-pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::Services {
-    industry: ptr::null(),
-    objects: ptr::null(),
-    rail: ptr::null(),
-    shared: ptr::null(),
-    station: ptr::null(),
-    tunnel_bridge: ptr::null(),
-    water: ptr::null(),
-};
 /// `crate::ground::ClearServices` with every callback unreachable.
 pub(crate) const CLEAR_GROUND: crate::ground::ClearServices = crate::ground::ClearServices {
     set_counter: unreachable2,
@@ -771,19 +714,6 @@ pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_til
     shared: ptr::null(),
     town: ptr::null(),
 };
-
-/// `crate::vehicle::scheduler::SchedulerServices` with every pointer null.
-pub(crate) const SCHEDULER: crate::vehicle::scheduler::SchedulerServices =
-    crate::vehicle::scheduler::SchedulerServices {
-        aircraft: ptr::null(),
-        disaster: ptr::null(),
-        pool: ptr::null(),
-        road: ptr::null(),
-        shared: ptr::null(),
-        ship: ptr::null(),
-        train: ptr::null(),
-        vehicle: ptr::null(),
-    };
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
@@ -1213,8 +1143,8 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
 /// `crate::objectives::Services` with every callback unreachable.
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
     company: &COMPANY,
-    road_commands: &ROAD_COMMANDS,
-    scheduler: &SCHEDULER,
+    road_commands: &crate::road_cmd::RoadCommandServices::TEST_TABLE,
+    scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
     element: unreachable1,
     element_allocate: unreachable3,
@@ -1610,30 +1540,6 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
     vehicles: ptr::null(),
 };
 
-/// `crate::industry::Services` with every callback unreachable.
-pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Services {
-    shared: ptr::null(),
-    next_tick: unreachable1,
-    tick_trigger: unreachable1,
-    scale_cargo: unreachable1,
-    environment: ptr::null(),
-    farm_tile: unreachable1,
-    make_field: unreachable4,
-    fence_wanted: unreachable2,
-    tile_completed: unreachable2,
-    harvest: unreachable1,
-    set_dirty: unreachable1,
-    destroy: unreachable1,
-    create: unreachable2,
-    num_items: unreachable0,
-    get: unreachable1,
-    resolver: ptr::null(),
-    transaction: ptr::null(),
-    company_none: unreachable0,
-    restore_company: unreachable1,
-    directory_dirty: unreachable1,
-};
-
 /// `crate::industry::resolver::ResolverServices` with every callback unreachable.
 pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     crate::industry::resolver::ResolverServices {
@@ -1742,10 +1648,7 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     get: unreachable1,
     owner: unreachable1,
     pool_size: unreachable0,
-    environment: crate::services::EnvironmentServices {
-        editor: unreachable0,
-        freeform_edges: unreachable0,
-    },
+    environment: crate::services::EnvironmentServices::TEST_TABLE,
     facilities: unreachable1,
     is_station: unreachable1,
     town_statue: unreachable1,
@@ -1835,20 +1738,6 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
     physics: &GROUND_VEHICLE,
 };
 
-/// `crate::vehicle_transactions::refit::Services` with every callback unreachable.
-pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
-    crate::vehicle_transactions::refit::Services {
-        common: &VEHICLE_COMMON,
-        selection: &VEHICLE_SELECTION,
-        cargo: &CARGO_STORAGE,
-        train: &TRAIN_LEAVES,
-        road: &ROAD_LEAVES,
-        aircraft: &AIRCRAFT_LEAVES,
-        ship: &SHIP_LEAVES,
-        road_ground: &ROAD_GROUND,
-        capabilities: &crate::engine_capabilities::TEST_TABLE,
-    };
-
 /// `crate::vehicle::visits::Services` with every callback unreachable.
 pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
     hide_filling_percent: unreachable1,
@@ -1856,7 +1745,7 @@ pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visi
     last_loading_tick: unreachable1,
     links: &STATION_LINKS,
     loading: &STATION_LOADING,
-    refit: &REFIT,
+    refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
     schedule: &crate::linkgraph_schedule::TEST_TABLE,
     set_last_loading_station: unreachable2,
     set_last_loading_tick: unreachable2,

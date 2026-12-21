@@ -36,24 +36,26 @@ use crate::{
 };
 use std::mem::MaybeUninit;
 
-#[repr(C)]
-pub struct SchedulerServices {
-    /// The aircraft controller's table, immutable for the process.
-    pub aircraft: *const aircraft::Leaves,
-    /// The disaster vehicle table, immutable for the process.
-    pub disaster: *const disaster::Services,
-    /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
-    pub pool: *const *const PoolDescriptor,
-    /// The road vehicle controller's table, immutable for the process.
-    pub road: *const road::Leaves,
-    /// The shared table, immutable for the process.
-    pub shared: *const services::Services,
-    /// The ship controller's table, immutable for the process.
-    pub ship: *const ship_control::Leaves,
-    /// The train controller's table, immutable for the process.
-    pub train: *const train::Leaves,
-    /// The base vehicle table, immutable for the process.
-    pub vehicle: *const VehicleServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDVehicleSchedulerServices" ["scheduler"] => pub struct SchedulerServices {
+        /// The aircraft controller's table, immutable for the process.
+        pub aircraft: *const aircraft::Leaves,
+        /// The disaster vehicle table, immutable for the process.
+        pub disaster: *const disaster::Services,
+        /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
+        pub pool: *const *const PoolDescriptor,
+        /// The road vehicle controller's table, immutable for the process.
+        pub road: *const road::Leaves,
+        /// The shared table, immutable for the process.
+        pub shared: *const services::Services,
+        /// The ship controller's table, immutable for the process.
+        pub ship: *const ship_control::Leaves,
+        /// The train controller's table, immutable for the process.
+        pub train: *const train::Leaves,
+        /// The base vehicle table, immutable for the process.
+        pub vehicle: *const VehicleServices,
+    }
 }
 #[repr(C)]
 pub struct Tables {
@@ -622,16 +624,6 @@ pub(crate) unsafe fn ticks(tables: *const Tables) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDVehicleSchedulerServices" ["scheduler"] => SchedulerServices {
-        aircraft,
-        disaster,
-        pool,
-        road,
-        shared,
-        ship,
-        train,
-        vehicle,
-    };
     "OpenTTDVehicleSchedulerTables" ["scheduler"] => Tables {
         cargo,
         group,
@@ -1043,7 +1035,7 @@ mod tests {
         use crate::framerate_type::testing::{self as framerate, Effect};
         use crate::oracle;
         use crate::pool::{NativeOps, PoolConfig, PoolCore};
-        use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, SCHEDULER, VEHICLE};
+        use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, VEHICLE};
         use crate::vehicle_base::VehicleRecord;
         use std::cell::{Cell, RefCell};
         use std::ffi::c_void;
@@ -1396,7 +1388,7 @@ mod tests {
             let mut shared = crate::services::fixture(null_mut(), draw);
             shared.for_each_station = mark_stations;
             let descriptor = view().cast_const();
-            let mut scheduler = SCHEDULER;
+            let mut scheduler = SchedulerServices::TEST_TABLE;
             scheduler.pool = &raw const descriptor;
             scheduler.road = road;
             scheduler.vehicle = vehicle;

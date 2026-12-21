@@ -521,31 +521,33 @@ pub struct FarmTile {
     pub ground: u8,
     pub grown: u8,
 }
-/// Typed `noexcept` C++ services in `industry_ffi.h` order. Each is a world leaf;
-/// construction and commands return values at the original call site.
-#[repr(C)]
-pub struct Services {
-    pub shared: *const crate::services::Services,
-    pub next_tick: unsafe extern "C" fn(u32) -> Entry,
-    pub tick_trigger: unsafe extern "C" fn(*mut ShellHandle),
-    pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
-    pub environment: *const crate::services::EnvironmentServices,
-    pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
-    pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
-    pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
-    pub tile_completed: unsafe extern "C" fn(*mut ShellHandle, u32) -> bool,
-    pub harvest: unsafe extern "C" fn(u32),
-    pub set_dirty: unsafe extern "C" fn(*mut ShellHandle),
-    pub destroy: unsafe extern "C" fn(*mut ShellHandle),
-    pub create: unsafe extern "C" fn(u8, u8) -> *mut ShellHandle,
-    pub num_items: unsafe extern "C" fn() -> u32,
-    pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
-    pub resolver: *const resolver::ResolverServices,
-    /// The transaction table, whose `industry` the disasters read.
-    pub transaction: *const TransactionServices,
-    pub company_none: unsafe extern "C" fn() -> u8,
-    pub restore_company: unsafe extern "C" fn(u8),
-    pub directory_dirty: unsafe extern "C" fn(u8),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Typed `noexcept` C++ services. Each is a world leaf;
+    /// construction and commands return values at the original call site.
+    "OpenTTDIndustryServices" ["industry"] => pub struct Services {
+        pub company_none: unsafe extern "C" fn() -> u8,
+        pub create: unsafe extern "C" fn(u8, u8) -> *mut ShellHandle,
+        pub destroy: unsafe extern "C" fn(*mut ShellHandle),
+        pub directory_dirty: unsafe extern "C" fn(u8),
+        pub environment: *const crate::services::EnvironmentServices,
+        pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
+        pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
+        pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
+        pub harvest: unsafe extern "C" fn(u32),
+        pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
+        pub next_tick: unsafe extern "C" fn(u32) -> Entry,
+        pub num_items: unsafe extern "C" fn() -> u32,
+        pub resolver: *const resolver::ResolverServices,
+        pub restore_company: unsafe extern "C" fn(u8),
+        pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
+        pub set_dirty: unsafe extern "C" fn(*mut ShellHandle),
+        pub shared: *const crate::services::Services,
+        pub tick_trigger: unsafe extern "C" fn(*mut ShellHandle),
+        pub tile_completed: unsafe extern "C" fn(*mut ShellHandle, u32) -> bool,
+        /// The transaction table, whose `industry` the disasters read.
+        pub transaction: *const TransactionServices,
+    }
 }
 impl Services {
     /// The immutable shared table outlives every synchronous industry entry.
@@ -2948,29 +2950,6 @@ crate::abi::layouts! {
         accumulated_waiting,
         last_accepted,
         history,
-    };
-    "OpenTTDIndustryServices" ["industry"] => Services {
-        shared,
-        next_tick,
-        tick_trigger,
-        scale_cargo,
-        environment,
-        farm_tile,
-
-        make_field,
-        fence_wanted,
-        tile_completed,
-        harvest,
-        set_dirty,
-        destroy,
-        create,
-        num_items,
-        get,
-        resolver,
-        transaction,
-        company_none,
-        restore_company,
-        directory_dirty,
     };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,

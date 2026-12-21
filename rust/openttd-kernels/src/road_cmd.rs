@@ -146,28 +146,30 @@ impl CommandContext {
     }
 }
 
-/// Immutable native service table: the native callees of the road commands that have no
-/// Rust port.
-#[repr(C)]
-pub struct RoadCommandServices {
-    /// The ground vehicle table, for `CargoChanged` and `delete v`.
-    pub physics: &'static crate::ground_vehicle::Services,
-    /// The rail command table, shared with the road commands.
-    pub rail_commands: *const RailCommandServices,
-    /// The town table.
-    pub town: *const crate::town::Leaves,
-    /// The local authority table.
-    pub authority: *const crate::town::AuthorityServices,
-    /// `Town::IsValidID`.
-    pub town_valid: extern "C" fn(u16) -> bool,
-    /// `SetTownIndex`.
-    pub set_town: extern "C" fn(u32, u16),
-    /// `_settings_game.construction.extra_dynamite`.
-    pub extra_dynamite: extern "C" fn() -> bool,
-    /// `MakeRoadDepot(tile, owner, depot, dir, rt)`.
-    pub make_depot: extern "C" fn(u32, u8, u16, u8, u8),
-    /// `SetRoadDepotExitDirection`.
-    pub depot_exit: extern "C" fn(u32, u8),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Immutable native service table: the native callees of the road commands that have no
+    /// Rust port.
+    "OpenTTDRoadCommandServices" ["road_command"] => pub struct RoadCommandServices {
+        /// The local authority table.
+        pub authority: *const crate::town::AuthorityServices,
+        /// `SetRoadDepotExitDirection`.
+        pub depot_exit: extern "C" fn(u32, u8),
+        /// `_settings_game.construction.extra_dynamite`.
+        pub extra_dynamite: extern "C" fn() -> bool,
+        /// `MakeRoadDepot(tile, owner, depot, dir, rt)`.
+        pub make_depot: extern "C" fn(u32, u8, u16, u8, u8),
+        /// The ground vehicle table, for `CargoChanged` and `delete v`.
+        pub physics: &'static crate::ground_vehicle::Services = &crate::test_tables::GROUND_VEHICLE,
+        /// The rail command table, shared with the road commands.
+        pub rail_commands: *const RailCommandServices,
+        /// `SetTownIndex`.
+        pub set_town: extern "C" fn(u32, u16),
+        /// The town table.
+        pub town: *const crate::town::Leaves,
+        /// `Town::IsValidID`.
+        pub town_valid: extern "C" fn(u16) -> bool,
+    }
 }
 
 /// `_invalid_tileh_slopes_road`: invalid `RoadBits` on slopes.
@@ -3274,17 +3276,6 @@ crate::abi::layouts! {
         services,
         cost,
         ret,
-    };
-    "OpenTTDRoadCommandServices" ["probe"] => RoadCommandServices {
-        physics,
-        rail_commands,
-        town,
-        authority,
-        town_valid,
-        set_town,
-        extra_dynamite,
-        make_depot,
-        depot_exit,
     };
 }
 

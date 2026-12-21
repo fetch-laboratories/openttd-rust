@@ -323,15 +323,8 @@ extern "C" fn record_dirty(cls: u16, number: i32) {
     DIRTY.fetch_add(1, Ordering::SeqCst);
 }
 static WINDOWS: crate::window_func::Services = crate::window_func::Services {
-    close_window_by_class: crate::test_tables::unreachable2,
-    close_window_by_id: crate::test_tables::unreachable4,
-    delete_newgrf_inspect_window: crate::test_tables::unreachable2,
-    invalidate_newgrf_inspect_window: crate::test_tables::unreachable2,
-    invalidate_window_classes_data: crate::test_tables::unreachable3,
-    invalidate_window_data: crate::test_tables::unreachable4,
-    set_window_classes_dirty: crate::test_tables::unreachable1,
     set_window_dirty: record_dirty,
-    set_window_widget_dirty: crate::test_tables::unreachable3,
+    ..crate::window_func::Services::TEST_TABLE
 };
 
 #[test]

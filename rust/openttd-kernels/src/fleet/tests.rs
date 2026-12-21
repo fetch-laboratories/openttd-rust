@@ -10,8 +10,8 @@
 use super::*;
 use crate::company::FinanceServices;
 use crate::test_tables::{
-    COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SCHEDULER, SHARED,
-    STATION_COMMANDS, VEHICLE,
+    COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS,
+    VEHICLE,
 };
 use crate::window_func::testing::{Effect, take};
 use std::cell::{Cell, RefCell};
@@ -416,7 +416,7 @@ impl World {
         let vehicle_pool_view = crate::test_kit::ScopedTls::set(&VEHICLE_POOL_VIEW, pool_view);
         let scheduler_owner = RawBox::new(crate::vehicle::scheduler::SchedulerServices {
             pool: pool_slot,
-            ..SCHEDULER
+            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         });
         let orders_owner = RawBox::new(crate::orders::Leaves {
             next_backup: no_backup,

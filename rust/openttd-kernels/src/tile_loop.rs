@@ -447,7 +447,7 @@ mod comparison_tests {
         shared.movement = Box::leak(Box::new(movement));
         // The station table holds `&'static` shared services, as the native facade does.
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
-        let mut station = crate::station_lifecycle::TEST_TABLE;
+        let mut station = crate::station_lifecycle::Services::TEST_TABLE;
         station.shared = shared;
         let mut objects = OBJECTS;
         objects.shared = shared;

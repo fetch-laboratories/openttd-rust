@@ -17,16 +17,7 @@ struct OpenTTDRoadCommandSlot;
 struct OpenTTDRoadLeaves;
 struct OpenTTDShipLeaves;
 struct OpenTTDTrainServices;
-struct OpenTTDVehicleSchedulerServices {
-	const OpenTTDAircraftLeaves *aircraft; ///< Aircraft controller table, immutable for the process.
-	const OpenTTDDisasterServices *disaster; ///< Disaster vehicle table, immutable for the process.
-	const RustPoolDescriptor *const *pool; ///< The vehicle pool's descriptor.
-	const OpenTTDRoadLeaves *road; ///< Road vehicle controller table, immutable for the process.
-	const OpenTTDSharedServices *shared; ///< Shared table, immutable for the process.
-	const OpenTTDShipLeaves *ship; ///< Ship controller table, immutable for the process.
-	const OpenTTDTrainServices *train; ///< Train controller table, immutable for the process.
-	const OpenTTDVehicleServices *vehicle; ///< Base vehicle table, immutable for the process.
-};
+#include "abi-table-scheduler.h"
 struct OpenTTDCommandCost;
 struct OpenTTDVehicleVisits;
 struct OpenTTDVehicleSchedulerTables {

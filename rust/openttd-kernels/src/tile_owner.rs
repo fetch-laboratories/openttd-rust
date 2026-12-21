@@ -12,15 +12,17 @@ use crate::company_type::{CompanyID, Owner};
 use crate::tile_type::{TileIndex, TileType};
 use crate::{industry, objects, rail_cmd, road_cmd, services, station_cmd, water_cmd};
 
-#[repr(C)]
-pub struct Services {
-    pub industry: *const industry::TileServices,
-    pub objects: *const objects::ObjectServices,
-    pub rail: *const rail_cmd::RailCommandServices,
-    pub shared: *const services::Services,
-    pub station: *const station_cmd::CommandServicesTable,
-    pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
-    pub water: *const water_cmd::WaterCommandServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDTileOwnerServices" ["tile_owner"] => pub struct Services {
+        pub industry: *const industry::TileServices,
+        pub objects: *const objects::ObjectServices,
+        pub rail: *const rail_cmd::RailCommandServices,
+        pub shared: *const services::Services,
+        pub station: *const station_cmd::CommandServicesTable,
+        pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
+        pub water: *const water_cmd::WaterCommandServices,
+    }
 }
 #[repr(C)]
 pub struct Context {
@@ -134,15 +136,6 @@ pub unsafe extern "C" fn openttd_rust_tile_change_owner(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTileOwnerServices" ["landscape"] => Services {
-        industry,
-        objects,
-        rail,
-        shared,
-        station,
-        tunnel_bridge,
-        water,
-    };
     "OpenTTDTileOwnerContext" ["landscape"] => Context {
         services,
         cost,

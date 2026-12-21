@@ -148,7 +148,7 @@ fn leaves() -> Fixture {
     let pool_view_guard = ScopedTls::set(&POOL_VIEW, pool_view);
     let scheduler = leak(crate::vehicle::scheduler::SchedulerServices {
         pool: pool_slot,
-        ..crate::test_tables::SCHEDULER
+        ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
     });
     LIST.set(openttd_rust_orderlist_new());
     VECTOR.set(openttd_rust_order_vector_new(construct, destroy));

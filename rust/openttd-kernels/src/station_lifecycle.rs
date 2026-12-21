@@ -41,16 +41,18 @@ use crate::window_type::{WindowClass, WindowNumber};
 
 use crate::industrytype::{self, IndustrySpec};
 use crate::services_assert::native_assert;
-#[repr(C)]
-pub struct Services {
-    pub shared: &'static Shared,
-    pub catchment: &'static crate::station::CatchmentServices,
-    pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
-    pub set_industry_type: extern "C" fn(*mut BaseStation, u8),
-    pub cleaning_pool: extern "C" fn() -> bool,
-    pub sign_valid: extern "C" fn(*mut BaseStation) -> bool,
-    pub remove_sign: extern "C" fn(StationID),
-    pub airport_maintenance: extern "C" fn(*const crate::station_cmd::AirportSpec) -> u16,
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
+        pub airport_maintenance: extern "C" fn(*const crate::station_cmd::AirportSpec) -> u16,
+        pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
+        pub cleaning_pool: extern "C" fn() -> bool,
+        pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
+        pub remove_sign: extern "C" fn(StationID),
+        pub set_industry_type: extern "C" fn(*mut BaseStation, u8),
+        pub shared: &'static Shared = &crate::test_tables::SHARED,
+        pub sign_valid: extern "C" fn(*mut BaseStation) -> bool,
+    }
 }
 impl Services {
     fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
@@ -703,22 +705,3 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
     /* 3 bits fraction for the maintenance cost factor. */
     total >> 3
 }
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDStationLifecycleServices" ["probe"] => Services { shared, catchment, industry_type, set_industry_type, cleaning_pool, sign_valid, remove_sign, airport_maintenance };
-}
-
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: crate::station_lifecycle::Services =
-    crate::station_lifecycle::Services {
-        shared: &crate::test_tables::SHARED,
-        catchment: &crate::test_tables::CATCHMENT,
-        industry_type: crate::test_tables::unreachable1,
-        set_industry_type: crate::test_tables::unreachable2,
-        cleaning_pool: crate::test_tables::unreachable0,
-        sign_valid: crate::test_tables::unreachable1,
-        remove_sign: crate::test_tables::unreachable1,
-        airport_maintenance: crate::test_tables::unreachable1,
-    };
