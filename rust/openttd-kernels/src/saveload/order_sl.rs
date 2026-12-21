@@ -39,8 +39,12 @@ pub(super) fn orders(services: &OpenTTDSaveLoadServices) -> &'static Leaves {
     unsafe { &*services.orders }
 }
 
+/// `std::vector<OldOrderSaveLoadItem>`: the original's process-wide old order pool, not a
+/// per-call scratch container.
+type OldOrderPool = Vec<OldOrderSaveLoadItem>;
+
 /// Temporary storage for conversion from old order pool.
-static OLD_ORDER_SAVELOAD_POOL: GameState<Vec<OldOrderSaveLoadItem>> = GameState::new(Vec::new());
+static OLD_ORDER_SAVELOAD_POOL: GameState<OldOrderPool> = GameState::new(Vec::new());
 
 /// `ClearOldOrders`: clear all old orders.
 #[expect(unsafe_code, reason = "replaces the process-wide old order pool")]

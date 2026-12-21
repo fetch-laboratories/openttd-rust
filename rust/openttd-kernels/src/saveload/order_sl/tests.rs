@@ -22,6 +22,7 @@ use std::ptr;
 
 type Pool = TestPool<OrderListID, OrderList, NativeOrderList>;
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
 }
