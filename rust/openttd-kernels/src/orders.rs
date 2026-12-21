@@ -224,9 +224,11 @@ pub struct Backup {
 pub(crate) mod native_storage {
     use std::ffi::c_void;
 
-    /// The layout of `count` values of `T`, past which no allocation is made.
+    /// The layout of `count` values of `T`. A count whose size the target cannot address
+    /// takes the allocator's failure path, as `std::vector`'s length check throws.
     fn layout<T>(count: usize) -> std::alloc::Layout {
-        std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| std::alloc::Layout::new::<T>())
+        std::alloc::Layout::array::<T>(count)
+            .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<T>()))
     }
 
     /// Storage for `count` values of `T`, uninitialised; null for no values. An allocation
