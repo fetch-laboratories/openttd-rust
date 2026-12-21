@@ -11,7 +11,7 @@ use super::super::test_codec::{
 };
 use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status};
 use super::{ORDL, ORDR, clear_old_orders, get_old_order};
-use crate::order_type::OrderListID;
+use crate::order_type::{OrderListID, OrderType};
 use crate::orders::{
     Leaves, NativeOrderList, OldOrderSaveLoadItem, Order, OrderList, OrderListRef,
     openttd_rust_order_list_delete, openttd_rust_order_list_new,
@@ -371,4 +371,18 @@ fn each_ordl_header_replaces_the_orders_load_description() {
                 .equals(Order::new(6, 0, dest + 1).view())
         );
     }
+}
+
+/// `UnpackOldOrder`: a TTD(Patch) order packed as `OT_NOTHING` with a nonzero flags or
+/// destination becomes `OT_DUMMY`, keeping the destination; the zero sentinel stays `OT_NOTHING`, and any other
+/// packed order unpacks as `UnpackVersion4Order` does.
+#[test]
+fn unpack_old_order_makes_invalid_nothing_orders_dummies() {
+    let fields = |o: Order| (o.r#type, o.flags, o.dest);
+    let dummy = OrderType::OT_DUMMY.to_underlying();
+    assert_eq!(fields(super::unpack_old_order(0x0000)), (0, 0, 0));
+    // `MakeDummy` writes the type and flags and keeps the destination.
+    assert_eq!(fields(super::unpack_old_order(0x0010)), (dummy, 0, 0));
+    assert_eq!(fields(super::unpack_old_order(0x0500)), (dummy, 0, 5));
+    assert_eq!(fields(super::unpack_old_order(0x0512)), (2, 1, 5));
 }
