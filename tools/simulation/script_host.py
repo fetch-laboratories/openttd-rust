@@ -52,9 +52,9 @@ RUN = (
     "gs restored",
     "gs break",
 )
-# The reloaded data holds an array, a string, a boolean, a null, a nested table and a list
+# The reloaded data holds an array, a string, an empty string, a boolean, a null, a nested table and a list
 # instance; each script prints what its Load received.
-LOADED_DATA = "load data items=1,two,3 flag=true none=true nested=2 list= 3=30 1=10"
+LOADED_DATA = "load data items=1,two,3,[] flag=true none=true nested=2 list= 3=30 1=10"
 RELOAD = (
     "ai load",
     f"ai {LOADED_DATA}",

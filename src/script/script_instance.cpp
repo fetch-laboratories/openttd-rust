@@ -687,7 +687,7 @@ bool ScriptInstance::IsPaused()
 
 	switch (value.kind) {
 		case SDK_INTEGER: sq_pushinteger(vm, value.value); return true;
-		case SDK_STRING: sq_pushstring(vm, std::string_view(reinterpret_cast<const char *>(value.string.begin()), value.string.size())); return true;
+		case SDK_STRING: sq_pushstring(vm, RustBytesView(value.string)); return true;
 		case SDK_BOOL: sq_pushbool(vm, static_cast<SQBool>(value.value)); return true;
 		case SDK_SAVE_LOAD_TYPE:
 			switch (static_cast<SQSaveLoadType>(value.value)) {
