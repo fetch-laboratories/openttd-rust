@@ -1832,15 +1832,10 @@ impl RandomizedSpriteGroup {
 
 impl TileLayoutSpriteGroup {
     /// `TileLayoutSpriteGroup()`.
-    pub(crate) const fn new(base: SpriteGroup) -> Self {
+    pub(crate) fn new(base: SpriteGroup) -> Self {
         Self {
             base,
-            dts: NewGRFSpriteLayout {
-                ground: crate::gfx_type::PalSpriteID { sprite: 0, pal: 0 },
-                seq: NativeVec::new(),
-                registers: NativeVec::new(),
-                consistent_max_offset: 0,
-            },
+            dts: NewGRFSpriteLayout::default(),
         }
     }
 }
@@ -2120,12 +2115,9 @@ struct Vector<T> {
 /// `vector` is a live group's member.
 #[expect(unsafe_code, reason = "a read of a live group's vector")]
 unsafe fn vector<T>(vector: *const NativeVec<T>) -> Vector<T> {
-    // SAFETY: The caller's contract; the borrow ends with the two loads.
-    let vector = unsafe { &*vector };
-    Vector {
-        data: vector.as_mut_ptr(),
-        len: vector.len(),
-    }
+    // SAFETY: The caller's contract.
+    let (data, len) = unsafe { NativeVec::raw_parts(vector) };
+    Vector { data, len }
 }
 
 /// A `RealSpriteGroup`'s list of groups (can be `SpriteID`s or Callback results), read in place.
