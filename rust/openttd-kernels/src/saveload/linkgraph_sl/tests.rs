@@ -38,6 +38,7 @@ const FILE_U64: u8 = 8;
 const FILE_REFLIST: u8 = FILE_U32 | 0x10;
 const INVALID: u16 = NodeID::INVALID_NODE.base();
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static GRAPHS: RefCell<Option<GraphPool>> = const { RefCell::new(None) };
     static JOBS: RefCell<Option<JobPool>> = const { RefCell::new(None) };

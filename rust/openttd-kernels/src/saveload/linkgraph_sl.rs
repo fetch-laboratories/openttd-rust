@@ -151,15 +151,15 @@ impl StructHandler for SlLinkgraphEdge {
         unsafe_code,
         reason = "appends to the loaded node's edges and reads the graph being loaded"
     )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the original's uint16_t max_size of the graph's Size()"
+    )]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let bn = object.cast::<BaseNode>();
         let (linkgraph, from) = current();
         if version_before(SaveLoadVersion::SLV_LINKGRAPH_EDGES) {
             // SAFETY: The module's contract: the graph being loaded, one field-sized read.
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "the original's uint16_t max_size of the graph's Size()"
-            )]
             let max_size = unsafe { (*linkgraph).nodes.len() } as u16;
             let mut edges = vec![BaseEdge::new(NodeID::INVALID_NODE); usize::from(max_size)];
 
@@ -319,10 +319,6 @@ impl StructHandler for SlLinkgraphNode {
         let lg = object.cast::<LinkGraph>();
         set_linkgraph(lg);
 
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the original's (uint16_t) of the struct list length"
-        )]
         let length = if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
             // SAFETY: The module's contract: the codec's serialized thread.
             unsafe { *NUM_NODES.get() }

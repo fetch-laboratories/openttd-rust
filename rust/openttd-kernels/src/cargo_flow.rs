@@ -1706,6 +1706,7 @@ mod tests {
             links: &raw const links,
             stations: &raw const stations,
         };
+        // SAFETY: The fixture's own records, which nothing else borrows.
         unsafe {
             (*job)
                 .aborted

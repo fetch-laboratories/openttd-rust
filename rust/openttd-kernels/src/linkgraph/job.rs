@@ -819,7 +819,7 @@ mod tests {
     /// and the index of the graph it copied, and does not see a later live mutation, which
     /// survives the job's destruction.
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "builds and releases a job record as the shell does"
     )]
@@ -850,6 +850,7 @@ mod tests {
             short_path_saturation: 80,
         };
         let job = Box::into_raw(Box::new(LinkGraphJob::new(&graph, settings)));
+        // SAFETY: The fresh job record and its snapshot, which nothing else borrows.
         unsafe {
             let snapshot = &*(*job).graph;
             assert_ne!(std::ptr::from_ref(snapshot), &raw const graph);
@@ -871,6 +872,7 @@ mod tests {
             );
         }
         graph.nodes[0].update_supply(1);
+        // SAFETY: As above; the job is released once, here.
         unsafe {
             assert_eq!((&(*(*job).graph).nodes)[0].supply, 0xFEDC_BA98);
             drop(Box::from_raw(job));
