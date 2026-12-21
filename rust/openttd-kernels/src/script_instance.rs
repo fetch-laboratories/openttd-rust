@@ -806,19 +806,21 @@ pub(crate) mod tests {
     }
 
     /// The recording table.
-    pub(crate) static RECORDING: Services = Services {
-        scanner,
-        ai_initialize,
-        ai_new,
-        collect_garbage,
-        company_pool_size,
-        decrease_ops,
-        game_initialize,
-        game_loop,
-        game_new,
-        instance_delete,
-        load_on_stack,
-        save,
+    pub(crate) static RECORDING: Services = {
+        let mut table = Services::TEST_TABLE;
+        table.ai_initialize = ai_initialize;
+        table.ai_new = ai_new;
+        table.collect_garbage = collect_garbage;
+        table.company_pool_size = company_pool_size;
+        table.decrease_ops = decrease_ops;
+        table.game_initialize = game_initialize;
+        table.game_loop = game_loop;
+        table.game_new = game_new;
+        table.instance_delete = instance_delete;
+        table.load_on_stack = load_on_stack;
+        table.save = save;
+        table.scanner = scanner;
+        table
     };
 
     thread_local! {
