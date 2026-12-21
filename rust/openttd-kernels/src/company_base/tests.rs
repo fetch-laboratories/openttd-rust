@@ -29,7 +29,7 @@ fn record_default_is_the_member_initialisers() {
     assert_eq!((c.name_2, c.president_name_2), (0, 0));
     assert!(c.name.is_empty() && c.president_name.is_empty());
     assert_eq!(c.colour, Colours::COLOUR_BEGIN);
-    assert_eq!(c.location_of_HQ, TileIndex::INVALID_TILE);
+    assert_eq!(c.location_of_hq, TileIndex::INVALID_TILE);
     assert_eq!(c.finances.money, 0);
     assert_eq!(c.finances.current_loan, 0);
     assert_eq!(c.finances.max_loan, COMPANY_MAX_LOAN_DEFAULT);

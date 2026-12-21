@@ -1958,12 +1958,12 @@ struct CompanyWindow : Window
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_BUTTONS)->SetDisplayedPlane(local ? 0 : SZSP_NONE);
 
 			/* Build HQ button handling. */
-			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_VIEW_BUILD_HQ)->SetDisplayedPlane((local && c->Record().location_of_HQ == INVALID_TILE) ? CWP_VB_BUILD : CWP_VB_VIEW);
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_VIEW_BUILD_HQ)->SetDisplayedPlane((local && c->Record().location_of_hq == INVALID_TILE) ? CWP_VB_BUILD : CWP_VB_VIEW);
 
-			this->SetWidgetDisabledState(WID_C_VIEW_HQ, c->Record().location_of_HQ == INVALID_TILE);
+			this->SetWidgetDisabledState(WID_C_VIEW_HQ, c->Record().location_of_hq == INVALID_TILE);
 
 			/* Enable/disable 'Relocate HQ' button. */
-			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_RELOCATE)->SetDisplayedPlane((!local || c->Record().location_of_HQ == INVALID_TILE) ? CWP_RELOCATE_HIDE : CWP_RELOCATE_SHOW);
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_RELOCATE)->SetDisplayedPlane((!local || c->Record().location_of_hq == INVALID_TILE) ? CWP_RELOCATE_HIDE : CWP_RELOCATE_SHOW);
 			/* Enable/disable 'Give money' button. */
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_GIVE_MONEY)->SetDisplayedPlane((local || _local_company == COMPANY_SPECTATOR || !_settings_game.economy.give_money) ? SZSP_NONE : 0);
 			/* Enable/disable 'Hostile Takeover' button. */
@@ -2179,7 +2179,7 @@ struct CompanyWindow : Window
 				break;
 
 			case WID_C_VIEW_HQ: {
-				TileIndex tile = Company::Get(this->window_number)->Record().location_of_HQ;
+				TileIndex tile = Company::Get(this->window_number)->Record().location_of_hq;
 				if (_ctrl_pressed) {
 					ShowExtraViewportWindow(tile);
 				} else {

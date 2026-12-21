@@ -411,7 +411,7 @@ impl CompanyRef {
     /// `&c->location_of_HQ`.
     pub(crate) fn location_of_hq(self) -> *mut TileIndex {
         // SAFETY: As `finances`.
-        unsafe { &raw mut (*self.0).location_of_HQ }
+        unsafe { &raw mut (*self.0).location_of_hq }
     }
     /// `c->colour`.
     pub(crate) fn colour(self) -> crate::gfx_type::Colours {

@@ -45,7 +45,6 @@ crate::abi::shared_records! {
     fn abi_record;
     /// The members of `CompanyProperties` and `Company` that Rust reads or writes, beside the
     /// native shell; see the module's contract.
-    #[expect(non_snake_case, reason = "the original member `location_of_HQ`")]
     "OpenTTDCompanyRecord" ["company_record"] => pub struct Company {
         /// The native shell, which binds this record; null for a load-check record.
         pub shell: *mut OpenTTDCompany => "Company *",
@@ -68,8 +67,8 @@ crate::abi::shared_records! {
         pub president_name: NativeVec<u8> => "RustVector<uint8_t>",
         /// Company colour.
         pub colour: Colours => "Colours",
-        /// Northern tile of HQ; `INVALID_TILE` when there is none.
-        pub location_of_HQ: TileIndex => "TileIndex",
+        /// `location_of_HQ`: northern tile of HQ; `INVALID_TILE` when there is none.
+        pub location_of_hq: TileIndex => "TileIndex",
         /// Coordinate of the last build thing by this company.
         pub last_build_coordinate: TileIndex => "TileIndex",
         /// Economy year of starting the company.
@@ -109,7 +108,7 @@ impl Default for Company {
             president_name_2: 0,
             president_name: NativeVec::new(),
             colour: Colours::COLOUR_BEGIN,
-            location_of_HQ: TileIndex::INVALID_TILE,
+            location_of_hq: TileIndex::INVALID_TILE,
             last_build_coordinate: TileIndex::from_base(0),
             inaugurated_year: EconomyYear::from_base(0),
             inaugurated_year_calendar: CalendarYear::from_base(0),

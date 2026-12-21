@@ -746,7 +746,7 @@ static const OldChunks _company_chunk[] = {
 	OCL_SVAR(  OC_UINT8, Company, Finances().block_preview ),
 	OCL_CNULL( OC_TTD, 1 ),           // Old AI
 	OCL_CNULL( OC_TTD, 1 ), // avail_railtypes
-	OCL_SVAR(   OC_TILE, Company, Record().location_of_HQ ),
+	OCL_SVAR(   OC_TILE, Company, Record().location_of_hq ),
 
 	OCL_CNULL( OC_TTD, 4 ), // Shares
 

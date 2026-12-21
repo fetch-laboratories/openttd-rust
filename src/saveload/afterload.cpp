@@ -584,8 +584,8 @@ bool AfterLoadGame()
 
 		/* the same applies to Company::location_of_HQ */
 		for (Company *c : Company::Iterate()) {
-			if (c->Record().location_of_HQ == 0 || (IsSavegameVersionBefore(SLV_4) && c->Record().location_of_HQ == 0xFFFF)) {
-				c->Record().location_of_HQ = INVALID_TILE;
+			if (c->Record().location_of_hq == 0 || (IsSavegameVersionBefore(SLV_4) && c->Record().location_of_hq == 0xFFFF)) {
+				c->Record().location_of_hq = INVALID_TILE;
 			}
 		}
 	}

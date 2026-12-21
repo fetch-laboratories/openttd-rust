@@ -543,8 +543,8 @@ static const SaveLoad _company_desc[] = {
 	    SLE_VARNAME(CompanyProperties, Finances().money_fraction, "money_fraction",        SLE_UINT8),
 	    SLE_VARNAME(CompanyProperties, Finances().block_preview, "block_preview",         SLE_UINT8),
 
-	SLE_CONDVARNAME(CompanyProperties, Record().location_of_HQ, "location_of_HQ",        SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
-	SLE_CONDVARNAME(CompanyProperties, Record().location_of_HQ, "location_of_HQ",        SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().location_of_hq, "location_of_HQ",        SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
+	SLE_CONDVARNAME(CompanyProperties, Record().location_of_hq, "location_of_HQ",        SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
 	SLE_CONDVARNAME(CompanyProperties, Record().last_build_coordinate, "last_build_coordinate", SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
 	SLE_CONDVARNAME(CompanyProperties, Record().last_build_coordinate, "last_build_coordinate", SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
 	SLE_CONDVARNAME(CompanyProperties, Record().inaugurated_year, "inaugurated_year",      SLE_FILE_U8  | SLE_VAR_I32,  SL_MIN_VERSION, SLV_31),

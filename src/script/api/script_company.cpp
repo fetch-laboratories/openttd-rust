@@ -309,7 +309,7 @@
 	company = ResolveCompanyID(company);
 	if (company == ScriptCompany::COMPANY_INVALID) return INVALID_TILE;
 
-	TileIndex loc = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().location_of_HQ;
+	TileIndex loc = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().location_of_hq;
 	return (loc == 0) ? INVALID_TILE : loc;
 }
 
