@@ -1056,33 +1056,43 @@ mod tests {
     }
 
     /// The label of `GetWaterRegionPatchInfo(tile)`.
-    fn label(regions: &mut Regions, s: &crate::services::Services, tile: u32) -> u8 {
+    fn label(regions: &mut Regions, s: &crate::services::Services, tile: TileIndex) -> u8 {
         let world = World::new(s);
-        get_water_region_patch_info(regions, &world, s, TileIndex::from_base(tile))
+        get_water_region_patch_info(regions, &world, s, tile)
             .label
             .0
     }
-    /// The next neighbour of a visit from `patch`, as a region and label.
+    /// The patch descriptor of region (`x`, `y`) and `label`.
+    fn patch(x: i32, y: i32, label: u8) -> super::WaterRegionPatchDesc {
+        super::WaterRegionPatchDesc {
+            x,
+            y,
+            label: WaterRegionPatchLabel::from_base(label),
+        }
+    }
+    /// The next neighbour of a visit from `water_region_patch`.
     fn visit_next(
         regions: &mut Regions,
         s: &crate::services::Services,
         visit: &mut super::WaterVisit,
-        patch: (i32, i32, u8),
-    ) -> Option<(i32, i32, u8)> {
+        water_region_patch: super::WaterRegionPatchDesc,
+    ) -> Option<super::WaterRegionPatchDesc> {
         let world = World::new(s);
-        let patch = super::WaterRegionPatchDesc {
-            x: patch.0,
-            y: patch.1,
-            label: WaterRegionPatchLabel::from_base(patch.2),
-        };
-        super::visit_water_region_patch_neighbours(regions, &world, s, visit, patch)
-            .map(|next| (next.x, next.y, next.label.0))
+        super::visit_water_region_patch_neighbours(regions, &world, s, visit, water_region_patch)
+    }
+    /// Whether `next` lies in region (`x`, `y`), whatever its label.
+    fn in_region(next: Option<super::WaterRegionPatchDesc>, x: i32, y: i32) -> bool {
+        next.is_some_and(|next| (next.x, next.y) == (x, y))
     }
     /// Each tile of the north-west region, in its local index order.
     fn region_labels(regions: &mut Regions, s: &crate::services::Services) -> [u8; 256] {
         std::array::from_fn(|local| {
             let local = u32::try_from(local).unwrap();
-            label(regions, s, local % 16 + local / 16 * SIZE_X)
+            label(
+                regions,
+                s,
+                TileIndex::from_base(local % 16 + local / 16 * SIZE_X),
+            )
         })
     }
 
@@ -1093,50 +1103,47 @@ mod tests {
     #[test]
     fn owner_labels_and_reentrant_visitor_observe_the_live_cache() {
         let s = services();
+        let origin = TileIndex::from_base(0);
         install(|_| false);
         let mut regions = Regions::allocate(&World::new(s), SIZE_X, SIZE_X);
-        assert_eq!(label(&mut regions, s, 0), 0);
+        assert_eq!(label(&mut regions, s, origin), 0);
         install(|_| true);
-        super::invalidate_water_region(&mut regions, s, TileIndex::from_base(0));
-        assert_eq!(label(&mut regions, s, 0), 1);
+        super::invalidate_water_region(&mut regions, s, origin);
+        assert_eq!(label(&mut regions, s, origin), 1);
         // A warm region keeps its label without reading the map again until invalidated.
         install(|_| false);
-        assert_eq!(label(&mut regions, s, 0), 1);
+        assert_eq!(label(&mut regions, s, origin), 1);
         install(|_| true);
         // One patch: every tile has the first label.
         assert!(region_labels(&mut regions, s).iter().all(|&l| l == 1));
         // Both southern edges are traversable: a whole visit reaches the SE and then
         // the SW neighbour.
         let mut whole = super::WaterVisit::new();
-        assert_eq!(
-            visit_next(&mut regions, s, &mut whole, (0, 0, 1)),
-            Some((0, 1, 1))
-        );
-        assert_eq!(
-            visit_next(&mut regions, s, &mut whole, (0, 0, 1)),
-            Some((1, 0, 1))
-        );
-        assert_eq!(visit_next(&mut regions, s, &mut whole, (0, 0, 1)), None);
+        assert!(visit_next(&mut regions, s, &mut whole, patch(0, 0, 1)) == Some(patch(0, 1, 1)));
+        assert!(visit_next(&mut regions, s, &mut whole, patch(0, 0, 1)) == Some(patch(1, 0, 1)));
+        assert!(visit_next(&mut regions, s, &mut whole, patch(0, 0, 1)).is_none());
         let mut visit = super::WaterVisit::new();
-        assert!(matches!(
-            visit_next(&mut regions, s, &mut visit, (0, 0, 1)),
-            Some((0, 1, _))
+        assert!(in_region(
+            visit_next(&mut regions, s, &mut visit, patch(0, 0, 1)),
+            0,
+            1
         ));
         // Const-reference arguments may be mutated through a caller-owned alias.
         let mut aliased = super::WaterVisit::new();
-        assert!(matches!(
-            visit_next(&mut regions, s, &mut aliased, (0, 0, 1)),
-            Some((0, 1, _))
+        assert!(in_region(
+            visit_next(&mut regions, s, &mut aliased, patch(0, 0, 1)),
+            0,
+            1
         ));
-        assert_eq!(visit_next(&mut regions, s, &mut aliased, (0, 0, 0)), None);
+        assert!(visit_next(&mut regions, s, &mut aliased, patch(0, 0, 0)).is_none());
         // A reentrant visitor removes the east connection. The next side must refresh.
         install(|t| t % SIZE_X != 16 || t / SIZE_X >= 16);
         for y in 0..16 {
             super::invalidate_water_region(&mut regions, s, TileIndex::from_base(16 + y * SIZE_X));
         }
-        assert_eq!(visit_next(&mut regions, s, &mut visit, (0, 0, 1)), None);
+        assert!(visit_next(&mut regions, s, &mut visit, patch(0, 0, 1)).is_none());
         install(|t| t == 0 || t == 2);
-        super::invalidate_water_region(&mut regions, s, TileIndex::from_base(0));
+        super::invalidate_water_region(&mut regions, s, origin);
         // Two patches: the two water tiles take labels 1 and 2, every land tile none.
         let pair = region_labels(&mut regions, s);
         assert_eq!((pair[0], pair[1], pair[2]), (1, 0, 2));
@@ -1144,7 +1151,7 @@ mod tests {
         // A replacement map gets fresh private validity and labels.
         let mut regions = Regions::allocate(&World::new(s), SIZE_X, SIZE_X);
         install(|_| false);
-        assert_eq!(label(&mut regions, s, 0), 0);
+        assert_eq!(label(&mut regions, s, origin), 0);
     }
 
     /// `CalculateWaterRegionPatchHash` on a map 64 tiles wide and 256 tall: the

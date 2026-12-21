@@ -3560,10 +3560,8 @@ mod tests {
     /// The probe's 128 by 128 map; the train starts on (32, 32).
     const PROBE_LOG: u32 = 7;
     const PROBE_START: u32 = 32 + 32 * 128;
-    const TRACK_BIT_ALL: u8 = 0x3f;
 
     thread_local! {
-        static PROBE_TILES: Cell<*mut BaseTileLayout> = const { Cell::new(ptr::null_mut()) };
         static PROBE_ROLLBACK: Cell<bool> = const { Cell::new(false) };
         /// The probe's observation points: `r` for a reservation read and `s`
         /// for a rail type speed limit read.
@@ -3597,26 +3595,17 @@ mod tests {
     extern "C" fn probe_not_blocking(_: u32, _: u8) -> bool {
         false
     }
-    /// `HasPbsSignalOnTrackdir` over the probe's tile fields.
+    /// `HasPbsSignalOnTrackdir` over the probe's map.
+    #[expect(unsafe_code, reason = "reads the probing test's live PBS table")]
     extern "C" fn probe_has_pbs(tile: u32, td: u8) -> bool {
-        // SAFETY: The probing test keeps its map live for the search.
-        let t = unsafe { &*PROBE_TILES.get().add(tile as usize) };
-        if t.kind >> 4 != TileType::MP_RAILWAY.to_underlying() || t.m5 >> 6 != 1 {
-            return false;
-        }
-        let td = Trackdir::from_underlying(td);
-        if (t.m3 >> 4) & crate::signal_func::signal_along_trackdir(td) == 0 {
-            return false;
-        }
-        let track = crate::track_func::trackdir_to_track(td);
-        let shift = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
-            4
-        } else {
-            0
-        };
-        crate::rail_map::is_pbs_signal(SignalType::from_underlying(
-            u8::try_from((t.m2 >> shift) & 7).unwrap(),
-        ))
+        // SAFETY: The probing test keeps its tables live for the search.
+        let w = crate::map_func::World::new(unsafe { &*(*PBS.get()).shared });
+        let (tile, td) = (TileIndex::from_base(tile), Trackdir::from_underlying(td));
+        w.is_tile_type(tile, TileType::MP_RAILWAY)
+            && w.has_signal_on_trackdir(tile, td)
+            && crate::rail_map::is_pbs_signal(
+                w.get_signal_type(tile, crate::track_func::trackdir_to_track(td)),
+            )
     }
     extern "C" fn probe_handle(_: *const crate::services::Train) -> crate::train::Handle {
         unreachable!("the probe's searches name their train")
@@ -3624,10 +3613,6 @@ mod tests {
     extern "C" fn probe_rail90(_: u8, _: u8, def: bool) -> bool {
         def
     }
-    extern "C" fn no_show() -> bool {
-        false
-    }
-    extern "C" fn no_mark(_: u32) {}
     /// The rail type is the stand-in record's address; each is compatible with itself.
     extern "C" fn probe_rail_type_info(
         rail_type: crate::rail_type::RailType,
@@ -3646,7 +3631,7 @@ mod tests {
             for x in 1..127 {
                 let t = TileIndex::from_base(x + y * 128);
                 map.set_tile_type(t, TileType::MP_RAILWAY);
-                map.set_m5(t, TRACK_BIT_ALL);
+                map.set_m5(t, TrackBits::TRACK_BIT_ALL.to_underlying());
             }
         }
         if p.layout == Layout::FollowFail {
@@ -3664,13 +3649,16 @@ mod tests {
             let along = crate::signal_func::signal_along_trackdir(Trackdir::TRACKDIR_X_SW);
             for t in [PROBE_START - 1, PROBE_START - 2, PROBE_START - 3] {
                 let t = TileIndex::from_base(t);
-                map.set_m5(t, (1 << 6) | TRACK_BIT_ALL);
+                map.set_m5(
+                    t,
+                    (crate::rail_map::RailTileType::Signals.to_underlying() << 6)
+                        | TrackBits::TRACK_BIT_ALL.to_underlying(),
+                );
                 map.set_m3(t, along << 4);
                 map.set_m4(t, along << 4);
                 map.set_m2(t, u16::from(SignalType::SIGTYPE_PBS.to_underlying()));
             }
         }
-        PROBE_TILES.set(map.base_mut_ptr());
         map
     }
     /// The probe's settings catalog and recording service tables, leaked.
@@ -3725,7 +3713,7 @@ mod tests {
             movement,
             settings: Box::leak(Box::new(settings)),
             pbs_services,
-            mark_dirty: no_mark,
+            mark_dirty: crate::test_tables::noop1,
             rail_type_info: probe_rail_type_info,
             rail_type_compatible_railtypes: probe_compatible,
             rail_type_max_speed: probe_speed,
@@ -3738,7 +3726,7 @@ mod tests {
             train: &crate::test_tables::TRAIN_LEAVES,
             try_track: probe_try_track,
             unreserve_track: probe_unreserve,
-            show_reservation: no_show,
+            show_reservation: crate::test_tables::const_false0,
             handle: probe_handle,
             rail90: probe_rail90,
             blocking: probe_not_blocking,
@@ -3932,19 +3920,9 @@ mod tests {
             cache: true,
             ..Probe::new(3, 0)
         };
-        // Other modules' tests notify layout changes through the same counter
-        // without this lock; repeat the warm pair until none falls between it.
-        let warm = (0..8)
-            .find_map(|_| {
-                invalidate();
-                assert!(probe(cached).found);
-                // SAFETY: STATICS serializes this module's readers of the counter.
-                let counter = unsafe { *S_RAIL_CHANGE_COUNTER.get() };
-                let warm = probe(cached);
-                // SAFETY: As above.
-                (counter == unsafe { *S_RAIL_CHANGE_COUNTER.get() }).then_some(warm)
-            })
-            .expect("a warm pair without another test's notification");
+        invalidate();
+        assert!(probe(cached).found);
+        let warm = probe(cached);
         assert!(warm.found);
         assert!(warm.cache_hits > 0);
         assert_eq!(warm.cost_calcs, 0);

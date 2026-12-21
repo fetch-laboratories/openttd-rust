@@ -1324,7 +1324,10 @@ mod tests {
     }
 
     /// The native road fixture's tables over a map the test binds: the road kind,
-    /// every road type compatible, and `road_type_speed` as given.
+    /// every road type compatible, and `road_type_speed` as given. The tests'
+    /// searches take a fresh `NodeList` where the retired exports took the
+    /// retained scratch (`CYapfRoad::reused`); `nodelist`'s tests cover that
+    /// storage's reset.
     fn road_services(
         road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
         configure: impl FnOnce(&mut Services),
@@ -1344,11 +1347,9 @@ mod tests {
         movement.shared = Box::leak(Box::new(s));
         s
     }
-    extern "C" fn no_road_limit(_: crate::road_type::RoadType) -> u16 {
-        0
-    }
     /// A road vehicle record of company 0 that lives for the test process, with no
     /// order and the native fixture's order speed limit of 40.
+    #[expect(unsafe_code, reason = "fills the fresh record the test leaks")]
     fn road_vehicle(cached_max_speed: u16) -> VehicleRef {
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
@@ -1400,7 +1401,7 @@ mod tests {
         let mut state = Box::<crate::road::State>::default();
         for entry in 0..4_u8 {
             for td in (0..14_u8).filter(|td| *td != 6 && *td != 7) {
-                let s = road_services(no_road_limit, |_| {});
+                let s = road_services(crate::test_tables::const_default1, |_| {});
                 let mut map = TestMap::new(6, 6);
                 road_tile(
                     &mut map,
@@ -1495,7 +1496,7 @@ mod tests {
             (7, 10, 71, false, Some(2079), 71, 4, 0, 3, 9),
             (7, 10, 100, false, Some(2079), 100, 5, 0, 4, 12),
         ];
-        let s = road_services(no_road_limit, |_| {});
+        let s = road_services(crate::test_tables::const_default1, |_| {});
         let mut map = TestMap::new(6, 6);
         for t in 0..64 * 64 {
             road_tile(&mut map, t, 15);

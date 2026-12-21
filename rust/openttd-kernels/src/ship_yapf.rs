@@ -1664,7 +1664,7 @@ mod tests {
             dest_tile: u32,
             direction: Direction,
             trackdir: Trackdir,
-        ) -> Vehicle<'static> {
+        ) -> Vehicle<'_> {
             let record = crate::vehicle_base::VehicleRecord::new(
                 ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_SHIP,
@@ -1820,6 +1820,13 @@ mod tests {
                 TileIndex::from_base(t),
             );
         }
+        // Each native probe call built its ship afresh over the edited map.
+        let v = p.vehicle(
+            tile,
+            tile - 4 * 32,
+            Direction::DIR_SE,
+            Trackdir::TRACKDIR_Y_SE,
+        );
         let mut trackdir = Trackdir::INVALID_TRACKDIR;
         assert!(super::check_ship_reverse(&v, Some(&mut trackdir)));
         assert_eq!(trackdir, Trackdir::TRACKDIR_Y_NW);
