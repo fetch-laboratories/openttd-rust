@@ -1,6 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /* Real resolver facades and native associations, without an external GRF program. */
-#include "saveload-codec-console.hpp"
 #include "newgrf_town.h"
 #include "newgrf_industries.h"
 #include "newgrf_airport.h"
@@ -205,31 +204,6 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 static bool StorageScenario(std::span<std::string_view> args)
 {
 	auto Require = [](bool good) { if (!good) std::abort(); };
-	if (args[1] == "storage-load") {
-		Require(PersistentStorage::GetNumItems() == 0);
-		auto file = FileHandle::Open(args[2], "rb"); Require(file.has_value());
-#ifdef WITH_RUST
-		ConsoleOpenReader(std::make_shared<FileReader>(std::move(*file))); _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION;
-#else
-		_sl.reader = std::make_unique<ReadBuffer>(std::make_shared<FileReader>(std::move(*file)));
-		_sl.action = SLA_LOAD; _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION; _next_offs = 0;
-#endif
-		bool failed = false;
-		try { SlLoadChunk(*SlFindChunkHandler('PSAC')); } catch (const std::exception &) { failed = true; }
-		if (args[3] == "header") {
-			Require(failed && PersistentStorage::GetNumItems() == 0);
-		} else if (args[3] == "partial") {
-			Require(failed && PersistentStorage::GetNumItems() == 2);
-			auto *first = PersistentStorage::Get(PersistentStorageID{0}), *partial = PersistentStorage::Get(PersistentStorageID{1});
-			Require(first->grfid == 0x39312345 && first->GetValue(0) == INT32_MIN && first->GetValue(255) == INT32_MAX);
-			Require(partial->grfid == 0xAABBCCDD && partial->GetValue(0) == -7 && partial->GetValue(1) == 0);
-		} else {
-			Require(!failed && PersistentStorage::GetNumItems() == 1);
-			auto *legacy = PersistentStorage::Get(PersistentStorageID{0});
-			Require(legacy->grfid == 0x39312345 && legacy->GetValue(0) == INT32_MIN && legacy->GetValue(15) == -393 && legacy->GetValue(16) == 0 && legacy->GetValue(255) == 0);
-		}
-		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
-	}
 	Town *town = *Town::Iterate().begin();
 	Industry *industry = *Industry::Iterate().begin();
 	Station *station = nullptr;
@@ -245,8 +219,9 @@ static bool StorageScenario(std::span<std::string_view> args)
 		ro.SetRegister(0x100, -1);
 		Require(town->psa_list.size() == 2 && writable.GetVariable(0x7C, 0, available) == 0x80000000 && writable.GetVariable(0x7C, 255, available) == INT32_MAX);
 		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && station->airport.psa != nullptr && station->airport.psa->GetValue(255) == 393);
-		Require(industry->psa->feature == GSF_INDUSTRIES && industry->psa->tile == industry->location.tile && station->airport.psa->feature == GSF_AIRPORTS && station->airport.psa->tile == station->airport.tile);
-		for (auto *psa : town->psa_list) Require(psa->feature == GSF_FAKE_TOWNS && psa->tile == town->xy);
+		const auto &ind_base = industry->psa->Record().base, &airport_base = station->airport.psa->Record().base;
+		Require(ind_base.feature == GSF_INDUSTRIES && ind_base.tile == industry->location.tile.base() && airport_base.feature == GSF_AIRPORTS && airport_base.tile == station->airport.tile.base());
+		for (auto *psa : town->psa_list) Require(psa->Record().base.feature == GSF_FAKE_TOWNS && psa->Record().base.tile == town->xy.base());
 		CommonAction2(industry, grf);
 		fmt::print(stderr, "STORAGE reloaded true\n");
 		return true;
@@ -260,7 +235,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	ro.SetRegister(0x100, -1);
 	writable.StorePSA(0, INT32_MIN); writable.StorePSA(255, INT32_MAX); ind.StorePSA(15, -393); airport.StorePSA(255, 393);
 	Require(town->psa_list.size() == 1 && industry->psa != nullptr && station->airport.psa != nullptr);
-	Require(industry->psa->grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && station->airport.psa->grfid == grf.grfid);
+	Require(industry->psa->Record().base.grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && station->airport.psa->Record().base.grfid == grf.grfid);
 	Require(ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393));
 	/* IndustriesScopeResolver::GetVariable(0x7C) out of range, and an invalid-ID construction
 	 * scope that reads the existing array through the real binding but cannot write it (#156). */

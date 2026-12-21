@@ -15,7 +15,7 @@ struct OpenTTDResolverObject; enum TTDPAirportType : uint8_t;
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
-	OpenTTDStorage256 *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
+	OpenTTDPersistentStorage *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
 	uint8_t (*animation_special_flags)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_special_flags);
 	uint8_t (*animation_triggers)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);
 	const AirportSpec *(*base_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_spec);
@@ -37,7 +37,7 @@ struct OpenTTDAirportResolverServices {
 	int32_t (*max_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(max_year);
 	int32_t (*min_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(min_year);
 	uint32_t (*rotated_offset)(const BaseStation *, TileIndexDiffC, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rotated_offset);
-	void (*set_airport_psa)(BaseStation *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
+	void (*set_airport_psa)(BaseStation *, PersistentStorage *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
 	const AirportTileSpec *(*tile_spec)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_spec);

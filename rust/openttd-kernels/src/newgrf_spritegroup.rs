@@ -2753,6 +2753,19 @@ pub(crate) const TEST_TABLE: Services = {
 
 #[cfg(test)]
 impl Services {
+    /// The persistent storage table.
+    #[expect(unsafe_code, reason = "the process-lifetime storage table")]
+    pub(crate) fn storage(&self) -> &crate::newgrf_storage::Services {
+        // SAFETY: The table binds the process-lifetime storage table.
+        unsafe { &*self.storage }
+    }
+
+    /// This table with the storage table `storage`, for tests outside this module.
+    #[cfg(test)]
+    pub(crate) const fn with_storage(self, storage: *const crate::newgrf_storage::Services) -> Self {
+        Self { storage, ..self }
+    }
+
     /// This table with the division slots `divide` and `remainder`, for tests outside this
     /// module, which cannot name its private fields.
     pub(crate) const fn with_divisions(

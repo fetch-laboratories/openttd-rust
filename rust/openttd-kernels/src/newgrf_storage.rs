@@ -12,9 +12,13 @@
 
 use crate::debug::debug;
 use crate::game_state::GameState;
+use crate::newgrf::GrfSpecFeature;
+use crate::pool::{PoolDescriptor, PoolId, TypedPool};
 use crate::services_assert;
 use crate::services_assert::native_assert;
+use crate::tile_type::TileIndex;
 use std::collections::BTreeMap;
+use std::ffi::c_void;
 use std::ptr::NonNull;
 
 /// Mode switches to the behaviour of persistent storage array.
@@ -36,40 +40,52 @@ impl PersistentStorageMode {
     pub const PSM_LEAVE_TESTMODE: Self = Self(5);
 }
 
-/// The C++ storage leaves: the pool, and the members of the
-/// `BasePersistentStorageArray` shell that holds an array.
-#[repr(C)]
-pub struct Services {
-    /// `PersistentStorage::CanAllocateItem()`, 0 or 1.
-    can_allocate_item: extern "C" fn() -> u8,
-    /// `new PersistentStorage(grfid, feature, tile)`: the new storage's array.
-    new: extern "C" fn(u32, u8, u32) -> *mut PersistentStorageArray<256>,
-    /// `BasePersistentStorageArray::grfid`.
-    grfid: extern "C" fn(*const BasePersistentStorageArray) -> u32,
-    /// `BasePersistentStorageArray::feature`.
-    feature: extern "C" fn(*const BasePersistentStorageArray) -> u8,
-    /// `BasePersistentStorageArray::tile`.
-    tile: extern "C" fn(*const BasePersistentStorageArray) -> u32,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The C++ storage pool's operations.
+    "OpenTTDStorageServices" ["newgrf_storage"] => pub struct Services {
+        /// `PersistentStorage::CanAllocateItem()`, 0 or 1.
+        pub can_allocate_item: extern "C" fn() -> u8,
+        /// `new PersistentStorage(grfid, feature, tile)`: the new storage's record.
+        pub new_storage: extern "C" fn(u32, u8, u32) -> *mut PersistentStorageArray<256>,
+        /// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
+        /// the new storage's record. The index is in range and its slot free.
+        pub new_storage_at: extern "C" fn(u32) -> *mut PersistentStorageArray<256>,
+        /// `&_persistent_storage_pool.descriptor`: the pool's descriptor, Rust's own record.
+        pub pool: *const *const PoolDescriptor,
+    }
 }
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDStorageServices" ["storage"] => Services { can_allocate_item, new => new_storage, grfid, feature, tile };
-}
-/// The C++ `BasePersistentStorageArray`, the shell that owns an array.
+
+/// The C++ `PersistentStorage`, the pool item that owns a 256-entry array.
 #[repr(C)]
-pub struct BasePersistentStorageArray {
+pub struct PersistentStorage {
     _opaque: [u8; 0],
 }
 
-/// What every array holds whatever its size, which [`PersistentStorageArray`] starts
-/// with: the part of the original's `BasePersistentStorageArray` that is not the shell.
-#[repr(C)]
-struct ArrayBase {
-    /// The C++ `BasePersistentStorageArray` that owns this array. It has no original:
-    /// the original's array is that object.
-    shell: *mut BasePersistentStorageArray,
-    /// The storage table, which reads the shell's members.
-    services: *const Services,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// Base class for all persistent `NewGRF` storage arrays: what every array holds whatever
+    /// its size, which [`PersistentStorageArray`] starts with.
+    "OpenTTDPersistentStorageBase" ["newgrf_storage"] => pub struct ArrayBase {
+        /// The C++ object that owns this array: a pooled `PersistentStorage`, or an old
+        /// 16-entry `PersistentStorageArray`. It has no original: the original's array is
+        /// that object.
+        pub shell: *mut c_void,
+        /// GRFID associated to this persistent storage. A value of zero means "default".
+        pub grfid: u32,
+        /// NOSAVE: Used to identify in the owner of the array in debug output.
+        pub feature: GrfSpecFeature => "uint8_t",
+        /// NOSAVE: Used to identify in the owner of the array in debug output.
+        pub tile: TileIndex => "uint32_t",
+    }
+    /// The part of a `PersistentStorage`'s array C++ reads in place: its base and `storage`.
+    /// `prev_storage` follows it and is Rust's alone.
+    "OpenTTDPersistentStorage" ["newgrf_storage"] => pub struct PersistentStorageRecord {
+        /// The base members.
+        pub base: ArrayBase,
+        /// Memory for the storage array.
+        pub storage: [i32; 256],
+    }
 }
 
 /// Class for persistent storage of data.
@@ -82,6 +98,15 @@ pub struct PersistentStorageArray<const SIZE: usize> {
     /// Temporary memory to store previous state so it can be reverted, e.g. for command tests.
     prev_storage: Option<Box<[i32; SIZE]>>,
 }
+// C++ reads a 256-entry array through its declared prefix.
+const _: () = assert!(
+    std::mem::offset_of!(PersistentStorageArray<256>, base)
+        == std::mem::offset_of!(PersistentStorageRecord, base)
+        && std::mem::offset_of!(PersistentStorageArray<256>, storage)
+            == std::mem::offset_of!(PersistentStorageRecord, storage)
+        && std::mem::size_of::<PersistentStorageRecord>()
+            <= std::mem::size_of::<PersistentStorageArray<256>>()
+);
 
 /// A changed array in `_changed_storage_arrays`, with its `ClearChanges`.
 #[derive(Clone, Copy)]
@@ -132,10 +157,15 @@ fn add_changed_persistent_storage(storage: ChangedArray) {
     reason = "field-sized loads and stores of arrays the C++ shell aliases"
 )]
 impl<const SIZE: usize> PersistentStorageArray<SIZE> {
-    /// The array a shell constructs.
-    fn new(shell: *mut BasePersistentStorageArray, services: *const Services) -> Self {
+    /// The array a shell constructs, with its base members.
+    fn new(shell: *mut c_void, grfid: u32, feature: GrfSpecFeature, tile: TileIndex) -> Self {
         Self {
-            base: ArrayBase { shell, services },
+            base: ArrayBase {
+                shell,
+                grfid,
+                feature,
+                tile,
+            },
             storage: [0; SIZE],
             prev_storage: None,
         }
@@ -286,17 +316,17 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
     // nor `Debug` touches the set.
     // SAFETY: game state, under the mutex; each borrow ends with its removal.
     while let Some((_, it)) = unsafe { (*CHANGED_STORAGE_ARRAYS.get()).pop_first() } {
-        // SAFETY: each entry names a live array, which its destructor erases.
-        let base = unsafe { &*it.array };
-        // SAFETY: the array's storage table lives for the process.
-        let services = unsafe { &*base.services };
+        // SAFETY: each entry names a live array, which its destructor erases; the
+        // loads end before the debug line.
+        let (feature, grfid, tile) =
+            unsafe { ((*it.array).feature, (*it.array).grfid, (*it.array).tile) };
         debug!(
             desync,
             2,
             "warning: discarding persistent storage changes: Feature {}, GrfID {:08X}, Tile {}",
-            (services.feature)(base.shell),
-            (services.grfid)(base.shell).swap_bytes(),
-            (services.tile)(base.shell)
+            feature.to_underlying(),
+            grfid.swap_bytes(),
+            tile.base()
         );
         // SAFETY: as above.
         unsafe { (it.clear_changes)(it.array) };
@@ -307,7 +337,7 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
 /// array; one that stores a storage takes the shell, which the handle reads from it.
 #[derive(Clone, Copy)]
 pub(crate) struct PersistentStorageRef(NonNull<PersistentStorageArray<256>>);
-#[allow(unsafe_code, reason = "field loads and leaf calls of a live storage")]
+#[expect(unsafe_code, reason = "field loads and leaf calls of a live storage")]
 impl PersistentStorageRef {
     /// The storage of an array a leaf returns, or `None` for a null member.
     ///
@@ -332,11 +362,17 @@ impl PersistentStorageRef {
     pub(crate) fn new(
         services: &Services,
         grfid: u32,
-        feature: crate::newgrf::GrfSpecFeature,
-        tile: crate::tile_type::TileIndex,
+        feature: GrfSpecFeature,
+        tile: TileIndex,
     ) -> Self {
         // SAFETY: `new PersistentStorage` returns its live array.
-        unsafe { Self::of_live((services.new)(grfid, feature.to_underlying(), tile.base())) }
+        unsafe {
+            Self::of_live((services.new_storage)(
+                grfid,
+                feature.to_underlying(),
+                tile.base(),
+            ))
+        }
     }
 
     /// `PersistentStorage::CanAllocateItem()`.
@@ -344,19 +380,16 @@ impl PersistentStorageRef {
         (services.can_allocate_item)() != 0
     }
 
-    /// The C++ `PersistentStorage`, as a `BasePersistentStorageArray`.
-    pub(crate) fn shell(self) -> *mut BasePersistentStorageArray {
+    /// The C++ `PersistentStorage`.
+    pub(crate) fn shell(self) -> *mut PersistentStorage {
         // SAFETY: the handle's contract.
-        unsafe { (*self.0.as_ptr()).base.shell }
+        unsafe { (*self.0.as_ptr()).base.shell.cast() }
     }
 
     /// `grfid`.
     pub(crate) fn grfid(self) -> u32 {
-        // SAFETY: the handle's contract; the storage table lives for the process.
-        unsafe {
-            let base = &raw const (*self.0.as_ptr()).base;
-            ((*(*base).services).grfid)((*base).shell)
-        }
+        // SAFETY: the handle's contract.
+        unsafe { (*self.0.as_ptr()).base.grfid }
     }
 
     /// `StoreValue(pos, value)`.
@@ -369,6 +402,29 @@ impl PersistentStorageRef {
     pub(crate) fn get_value(self, pos: u32) -> i32 {
         // SAFETY: the handle's contract.
         unsafe { PersistentStorageArray::get_value(self.0.as_ptr(), pos) }
+    }
+
+    /// `ClearChanges()`.
+    pub(crate) fn clear_changes(self) {
+        // SAFETY: the handle's contract.
+        unsafe { PersistentStorageArray::clear_changes(self.0.as_ptr()) }
+    }
+
+    /// `&storage`, which the saver reads and writes in place.
+    pub(crate) fn record(self) -> *mut PersistentStorageArray<256> {
+        self.0.as_ptr()
+    }
+}
+
+/// The persistent storage pool, read in place.
+pub(crate) type Pool = TypedPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
+impl Services {
+    /// The live storage pool.
+    #[expect(unsafe_code, reason = "the binding's stable native descriptor member")]
+    pub(crate) fn pool(&self) -> Pool {
+        // SAFETY: The binding points at the actual stable native descriptor member, which
+        // lives from before the first entry to after the last.
+        unsafe { Pool::from_descriptor(*self.pool) }
     }
 }
 
@@ -431,14 +487,17 @@ impl<const SIZE: usize> TemporaryStorageArray<SIZE> {
     }
 }
 
-/// The array of a constructed `PersistentStorageArray<int32_t, 16>` shell.
-#[allow(unsafe_code, reason = "export; the shell's constructor")]
+/// The array of a constructed `PersistentStorageArray<int32_t, 16>` shell, whose base
+/// members keep their defaults.
+#[expect(unsafe_code, reason = "export; the shell's constructor")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_storage16_new(
-    shell: *mut BasePersistentStorageArray,
-    services: *const Services,
-) -> *mut PersistentStorageArray<16> {
-    Box::into_raw(Box::new(PersistentStorageArray::new(shell, services)))
+pub extern "C" fn openttd_rust_storage16_new(shell: *mut c_void) -> *mut PersistentStorageArray<16> {
+    Box::into_raw(Box::new(PersistentStorageArray::new(
+        shell,
+        0,
+        GrfSpecFeature::GSF_INVALID,
+        TileIndex::INVALID_TILE,
+    )))
 }
 /// `~PersistentStorageArray`.
 ///
@@ -489,25 +548,21 @@ pub unsafe extern "C" fn openttd_rust_storage16_get(
     // SAFETY: the caller's contract.
     unsafe { PersistentStorageArray::get_value(array, pos) }
 }
-/// `ClearChanges`.
-///
-/// # Safety
-/// A live array.
-#[allow(unsafe_code, reason = "export; the shell's ClearChanges")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_storage16_clear(array: *mut PersistentStorageArray<16>) {
-    // SAFETY: the caller's contract.
-    unsafe { PersistentStorageArray::clear_changes(array) }
-}
-
-/// The array of a constructed `PersistentStorageArray<int32_t, 256>` shell.
-#[allow(unsafe_code, reason = "export; the shell's constructor")]
+/// The record of a `PersistentStorage(grfid, feature, tile)` under construction.
+#[expect(unsafe_code, reason = "export; the shell's constructor")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_storage256_new(
-    shell: *mut BasePersistentStorageArray,
-    services: *const Services,
+    shell: *mut PersistentStorage,
+    grfid: u32,
+    feature: u8,
+    tile: u32,
 ) -> *mut PersistentStorageArray<256> {
-    Box::into_raw(Box::new(PersistentStorageArray::new(shell, services)))
+    Box::into_raw(Box::new(PersistentStorageArray::new(
+        shell.cast(),
+        grfid,
+        GrfSpecFeature::from_underlying(feature),
+        TileIndex::from_base(tile),
+    )))
 }
 /// `~PersistentStorageArray`.
 ///
@@ -518,18 +573,6 @@ pub extern "C" fn openttd_rust_storage256_new(
 pub unsafe extern "C" fn openttd_rust_storage256_delete(array: *mut PersistentStorageArray<256>) {
     // SAFETY: the caller's contract.
     unsafe { PersistentStorageArray::delete(array) }
-}
-/// The shell's `storage` reference.
-///
-/// # Safety
-/// A live array.
-#[allow(unsafe_code, reason = "export; the address of a live array's storage")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_storage256_data(
-    array: *mut PersistentStorageArray<256>,
-) -> *mut i32 {
-    // SAFETY: the caller's contract.
-    unsafe { (&raw mut (*array).storage).cast() }
 }
 /// `StoreValue`.
 ///
@@ -558,17 +601,6 @@ pub unsafe extern "C" fn openttd_rust_storage256_get(
     // SAFETY: the caller's contract.
     unsafe { PersistentStorageArray::get_value(array, pos) }
 }
-/// `ClearChanges`.
-///
-/// # Safety
-/// A live array.
-#[allow(unsafe_code, reason = "export; the shell's ClearChanges")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_storage256_clear(array: *mut PersistentStorageArray<256>) {
-    // SAFETY: the caller's contract.
-    unsafe { PersistentStorageArray::clear_changes(array) }
-}
-
 /// `BasePersistentStorageArray::SwitchMode`.
 #[allow(unsafe_code, reason = "export; the C++ SwitchMode")]
 #[unsafe(no_mangle)]
@@ -589,10 +621,24 @@ pub struct PersistentStorageID(u32);
     reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_storage.h)"
 )]
 impl PersistentStorageID {
+    /// The ID of a pool index.
+    pub(crate) const fn from_base(index: u32) -> Self {
+        Self(index)
+    }
+    /// The pool index.
+    pub(crate) const fn base(self) -> u32 {
+        self.0
+    }
     /// Native `PoolID::Begin()`.
     pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
     pub const End: Self = Self(0xFF000);
     /// Native `PoolID::Invalid()`.
     pub const Invalid: Self = Self(0xFFFFF);
+}
+
+impl PoolId for PersistentStorageID {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
 }

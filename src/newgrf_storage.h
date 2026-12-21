@@ -11,6 +11,7 @@
 #define NEWGRF_STORAGE_H
 
 #include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "newgrf.h"
 #include "tile_type.h"
 #include "rust/newgrf_storage_ffi.h"
@@ -29,17 +30,10 @@ enum PersistentStorageMode : uint8_t {
 
 /**
  * Base class for all persistent NewGRF storage arrays. Nothing fancy, only here
- * so we have a generalised access to the virtual methods.
+ * so we have a generalised access to the mode switch. The members live in the Rust record.
  */
 struct BasePersistentStorageArray {
-	uint32_t grfid = 0; ///< GRFID associated to this persistent storage. A value of zero means "default".
-	GrfSpecFeature feature = GSF_INVALID; ///< NOSAVE: Used to identify in the owner of the array in debug output.
-	TileIndex tile = INVALID_TILE; ///< NOSAVE: Used to identify in the owner of the array in debug output.
-
-	virtual ~BasePersistentStorageArray();
-
 	static void SwitchMode(PersistentStorageMode mode, bool ignore_prev_mode = false);
-
 };
 
 /**
@@ -52,18 +46,16 @@ template <typename TYPE, uint SIZE>
 struct PersistentStorageArray : BasePersistentStorageArray {
 	using StorageType = std::array<TYPE, SIZE>;
 
-	static_assert(std::is_same_v<TYPE, int32_t> && (SIZE == 16 || SIZE == 256));
-	using RustStorage = std::conditional_t<SIZE == 16, OpenTTDStorage16, OpenTTDStorage256>;
-	RustStorage *rust_storage = RustStorageNew(std::integral_constant<uint, SIZE>{}, this, &GetRustStorageServices());
-	StorageType &storage = *reinterpret_cast<StorageType *>(RustStorageData(this->rust_storage)); ///< Canonical save/debug alias.
+	static_assert(std::is_same_v<TYPE, int32_t> && SIZE == 16);
+	OpenTTDStorage16 *rust_storage = openttd_rust_storage16_new(this);
+	StorageType &storage = *reinterpret_cast<StorageType *>(openttd_rust_storage16_data(this->rust_storage)); ///< Canonical save alias.
 
 	PersistentStorageArray() = default;
 	PersistentStorageArray(const PersistentStorageArray &) = delete;
 	PersistentStorageArray &operator=(const PersistentStorageArray &) = delete;
-	~PersistentStorageArray() override { RustStorageDelete(this->rust_storage); }
-	void StoreValue(uint pos, int32_t value) { RustStorageStore(this->rust_storage, pos, value); }
-	TYPE GetValue(uint pos) const { return RustStorageGet(this->rust_storage, pos); }
-	void ClearChanges() { RustStorageClear(this->rust_storage); }
+	~PersistentStorageArray() { openttd_rust_storage16_delete(this->rust_storage); }
+	void StoreValue(uint pos, int32_t value) { openttd_rust_storage16_store(this->rust_storage, pos, value); }
+	TYPE GetValue(uint pos) const { return openttd_rust_storage16_get(this->rust_storage, pos); }
 };
 
 
@@ -72,23 +64,36 @@ typedef PersistentStorageArray<int32_t, 16> OldPersistentStorage;
 using PersistentStorageID = PoolID<uint32_t, struct PersistentStorageIDTag, 0xFF000, 0xFFFFF>;
 
 struct PersistentStorage;
-using PersistentStoragePool = Pool<PersistentStorage, PersistentStorageID, 1>;
+using PersistentStoragePool = RustPool<PersistentStorage, PersistentStorageID, 1>;
 
 extern PersistentStoragePool _persistent_storage_pool;
 
 /**
- * Class for pooled persistent storage of data.
+ * Class for pooled persistent storage of data. Its record, with the members and the values,
+ * is Rust's; the pool binds it to the slot.
  */
-struct PersistentStorage : PersistentStorageArray<int32_t, 256>, PersistentStoragePool::PoolItem<&_persistent_storage_pool> {
+struct PersistentStorage : PersistentStoragePool::PoolItem<&_persistent_storage_pool> {
+	OpenTTDPersistentStorage *const record; ///< The Rust record, which this item owns.
+
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	PersistentStorage(const uint32_t new_grfid, GrfSpecFeature feature, TileIndex tile)
+	PersistentStorage(const uint32_t new_grfid, GrfSpecFeature feature, TileIndex tile) : record(openttd_rust_storage256_new(this, new_grfid, feature, tile.base()))
 	{
-		this->grfid = new_grfid;
-		this->feature = feature;
-		this->tile = tile;
+		_persistent_storage_pool.BindRecord(this->index.base(), this, this->record);
 	}
+	PersistentStorage(const PersistentStorage &) = delete;
+	PersistentStorage &operator=(const PersistentStorage &) = delete;
+	~PersistentStorage()
+	{
+		_persistent_storage_pool.RetireRecord(this->index.base(), this, this->record);
+		openttd_rust_storage256_delete(this->record);
+	}
+
+	/** The record, whose members and values C++ reads in place. */
+	OpenTTDPersistentStorage &Record() const { return *this->record; }
+	void StoreValue(uint pos, int32_t value) { openttd_rust_storage256_store(this->record, pos, value); }
+	int32_t GetValue(uint pos) const { return openttd_rust_storage256_get(this->record, pos); }
 };
 
-static_assert(std::tuple_size_v<std::remove_reference_t<decltype(OldPersistentStorage::storage)>> <= std::tuple_size_v<std::remove_reference_t<decltype(PersistentStorage::storage)>>);
+static_assert(std::tuple_size_v<OldPersistentStorage::StorageType> <= std::size(decltype(OpenTTDPersistentStorage::storage){}));
 
 #endif /* NEWGRF_STORAGE_H */

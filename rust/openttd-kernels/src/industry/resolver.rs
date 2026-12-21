@@ -118,7 +118,7 @@ pub struct ResolverServices {
     /// `Industry::psa = psa`.
     pub set_psa: unsafe extern "C" fn(
         *mut ShellHandle,
-        *mut crate::newgrf_storage::BasePersistentStorageArray,
+        *mut crate::newgrf_storage::PersistentStorage,
     ),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
@@ -2014,7 +2014,7 @@ mod tests {
     }
     extern "C" fn set_psa(
         _: *mut ShellHandle,
-        shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        shell: *mut crate::newgrf_storage::PersistentStorage,
     ) {
         PSA.set(fixture::array_of(shell));
     }
@@ -2227,17 +2227,17 @@ mod tests {
         let four = IndustryID::from_base(4);
         INDEX.set(IndustryID::Invalid);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 7);
         }
         assert_eq!(PSA_READS.get(), 0);
         INDEX.set(four);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 0);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 0);
         }
         assert_eq!((PSA_READS.get(), PSA.get()), (1, ptr::null_mut()));
         assert_eq!(fixture::created(), []);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 256, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 256, 7);
         }
         assert_eq!(fixture::created(), [(0x4142_4344, 10, 0x0102)]);
         assert!(!PSA.get().is_null());
@@ -2246,10 +2246,10 @@ mod tests {
             |pos| unsafe { crate::newgrf_storage::openttd_rust_storage256_get(PSA.get(), pos) };
         assert_eq!(get(256), 0);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 7);
         }
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 16, -1);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 16, -1);
         }
         assert_eq!(fixture::created(), []);
         assert_eq!((get(15), get(16), PSA_READS.get()), (7, -1, 4));

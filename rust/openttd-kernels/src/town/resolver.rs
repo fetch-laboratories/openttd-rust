@@ -1591,7 +1591,7 @@ mod tests {
     #[allow(unsafe_code, reason = "a load of a live stand-in storage")]
     extern "C" fn psa_list_push(
         _: *mut crate::town_type::TownHandle,
-        shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        shell: *mut crate::newgrf_storage::PersistentStorage,
     ) {
         let array = fixture::array_of(shell);
         PUSHED_VALUES.with(|v| {
@@ -1633,7 +1633,7 @@ mod tests {
         }));
         let s = ResolverServices {
             shared,
-            storage: &raw const fixture::STORAGE,
+            storage: &raw const fixture::STORAGE.0,
             commands,
             ..TEST_TABLE
         };

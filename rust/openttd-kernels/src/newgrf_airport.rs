@@ -151,7 +151,7 @@ pub struct Services {
     ) -> u32,
     /// `st->airport.psa = psa`.
     set_airport_psa:
-        extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::BasePersistentStorageArray),
+        extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::PersistentStorage),
     /// The shared table.
     shared: *const crate::services::Services,
     /// The persistent storage table.
@@ -1748,7 +1748,7 @@ mod tests {
     }
     extern "C" fn set_airport_psa(
         _: *mut BaseStation,
-        shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        shell: *mut crate::newgrf_storage::PersistentStorage,
     ) {
         PSA.set(fixture::array_of(shell));
     }
@@ -1798,7 +1798,7 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         Services {
-            storage: &raw const fixture::STORAGE,
+            storage: &raw const fixture::STORAGE.0,
             airport_psa,
             set_airport_psa,
             ..Services::with_shared(shared)
