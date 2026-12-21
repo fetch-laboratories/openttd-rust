@@ -13,9 +13,9 @@
       "abi-table-window.h": 11
     },
     "counter": "generated_records",
-    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/{house_table,industry_table,depot_ffi,window_ffi,road_command_ffi,vehicle_refit_ffi,vehicle_scheduler_table,station_lifecycle_ffi,tile_owner_ffi,environment_table}.h duplicates 107 callback signatures across Rust, handwritten C++ headers, and handwritten Rust test tables in test_tables.rs and station_lifecycle.rs.",
+    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/{house_table,industry_table,depot_ffi,window_ffi,road_command_ffi,vehicle_refit_ffi,vehicle_scheduler_table,station_lifecycle_ffi,tile_owner_ffi,environment_table}.h duplicates 105 fields across Rust, handwritten C++ headers, and handwritten Rust test tables in test_tables.rs and station_lifecycle.rs.",
     "kind": "growth",
-    "reason": "Replaces 10 handwritten non-core C++ service table structs with Rust-generated abi-table-*.h headers via crate::abi::service_table! (0 callback_slots, 0 exports, and 0 tests_cpp growth; retires 6 shared test_tables.rs tables, station_lifecycle::TEST_TABLE, and ~127 handwritten C++ header code lines).",
+    "reason": "Replaces 10 handwritten non-core C++ service table structs with Rust-generated abi-table-*.h headers via crate::abi::service_table! while retiring 4 callback slots and 1 export (-4 callback_slots, -1 exports, 6 shared test_tables.rs tables, station_lifecycle::TEST_TABLE, CreateNewIndustry, RustIndustryTileBelongs, and handwritten C++ header structs).",
     "retirement_condition": "As each table's remaining C++ storage/command/GUI leaves move to Rust and the service table retires.",
     "retiring_owner": "Phase 2 storage ports (#635 towns/industries, #638 depots, #634 stations, #656 vehicles, #565 map/tiles) and Phase 4/5 GUI & environment leaves"
   },
@@ -33,10 +33,21 @@
       "generated/abi-visit-OpenTTDVehicleSchedulerServices.hpp": 12
     },
     "counter": "outside_cpp",
-    "existing_alternatives": "Keeping OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, and OpenTTDVehicleSchedulerServices as handwritten structs without generated visitors or layout assertions leaves field-order and slot-completeness checks ungenerated for those tables.",
+    "existing_alternatives": "Keeping OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, and OpenTTDVehicleSchedulerServices as handwritten structs leaves slot-completeness visitor headers ungenerated for those three tables.",
     "kind": "growth",
-    "reason": "Rust ABI codegen emits per-group layout assertion fragments (abi-layout-*.inc) and generated slot-completeness visitor headers for the three tables that lacked them (OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, OpenTTDVehicleSchedulerServices) when converted to crate::abi::service_table!.",
+    "reason": "Rust ABI codegen emits per-group layout assertion fragments (abi-layout-*.inc) and generated slot-completeness visitor headers for OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, and OpenTTDVehicleSchedulerServices (which already had generated layout assertions through layouts! and now also gain generated visitor lists) when converted to crate::abi::service_table!.",
     "retirement_condition": "As OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, OpenTTDVehicleSchedulerServices, and the other 7 converted tables retire when their Phase 2 storage and Phase 4/5 leaves move to Rust.",
     "retiring_owner": "Phase 2 storage ports (#565 map/tiles, #656 vehicles, #635 towns/industries, #638 depots, #634 stations) and Phase 4/5 GUI & environment leaves"
+  },
+  {
+    "added": {
+      "src/tests/industry.cpp": 27
+    },
+    "counter": "tests_cpp",
+    "existing_alternatives": "Retaining OpenTTDIndustryServices.create solely as a test-stub hook for IndustryGenerationFixture would keep the Rust->C++->Rust CreateNewIndustry bounce and openttd_rust_industry_create export in production code.",
+    "kind": "growth",
+    "reason": "Retiring OpenTTDIndustryServices.create, CreateNewIndustry, and openttd_rust_industry_create routes place_industry directly through Rust create_new_industry_with_services, so the existing IndustryGenerationFixture Catch2 cancellation test supplies minimal environment/construction/transaction/town stubs and a stack Industry shell instead of overriding the retired world.create callback.",
+    "retirement_condition": "When industry pool storage (#635) moves to Rust and retires the native Catch2 industry generation fixture under #736.",
+    "retiring_owner": "#635 (towns/industries storage port) and #736 (test-evidence retirement)"
   }
 ]

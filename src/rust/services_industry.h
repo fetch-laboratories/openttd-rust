@@ -14,6 +14,5 @@ inline const OpenTTDTownHandle *OpenTTDIndustryTownHandle(Industry *industry) no
 inline Town *OpenTTDIndustryTownByTile(uint32_t tile) noexcept { return OpenTTDIndustryTown(RustIndustryByTile(tile)); }
 template <class Handle> inline uint16_t RustIndustryID(Handle industry) noexcept { return static_cast<Industry *>(industry)->index.base(); }
 inline uint16_t RustIndustryTileIndex(uint32_t tile) noexcept { return GetIndustryIndex(TileIndex{tile}).base(); }
-inline bool RustIndustryTileBelongs(void *industry, uint32_t tile) noexcept { return static_cast<Industry *>(industry)->TileBelongsToIndustry(TileIndex{tile}); }
 inline void RustResetIndustryConstruction(uint32_t tile) noexcept { ResetIndustryConstructionStage(TileIndex{tile}); }
 #endif /* RUST_SERVICES_INDUSTRY_H */

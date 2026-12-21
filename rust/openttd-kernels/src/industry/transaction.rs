@@ -101,14 +101,17 @@ struct IndustryCandidate {
     founder: Owner,
     creation_type: IndustryAvailabilityCallType,
 }
+enum CostOps<'a> {
+    Industry(&'a IndustryCostServices),
+    Shared(&'a crate::services::CommandCostServices),
+}
 struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
-    g: &'a GenerationServices,
     c: &'a ConstructionServices,
     m: &'a IndustryCommandServices,
-    cost: &'a IndustryCostServices,
+    cost: CostOps<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
@@ -116,15 +119,34 @@ struct Engine<'a> {
 }
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
-        unsafe { (self.cost.error)(self.out, message.base()) };
+        match self.cost {
+            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
+            CostOps::Industry(c) => unsafe { (c.error)(self.out, message.base()) },
+            CostOps::Shared(c) => (c.error)(self.out.cast(), message.base()),
+        }
         false
     }
     fn success(&self) -> bool {
-        unsafe { (self.cost.zero)(self.out) };
+        match self.cost {
+            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
+            CostOps::Industry(c) => unsafe { (c.zero)(self.out) },
+            CostOps::Shared(c) => (c.zero)(self.out.cast()),
+        }
         true
     }
     fn succeeded(&self) -> bool {
-        unsafe { (self.cost.success)(self.out) }
+        match self.cost {
+            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
+            CostOps::Industry(c) => unsafe { (c.success)(self.out) },
+            CostOps::Shared(c) => (c.success)(self.out.cast()),
+        }
+    }
+    fn expense_money(&self, out: *mut IndustryCost, expense: u8, money: i64) {
+        match self.cost {
+            // SAFETY: `out` is a live native `CommandCost` for this transaction.
+            CostOps::Industry(c) => unsafe { (c.expense_money)(out, expense, money) },
+            CostOps::Shared(c) => (c.expense_money)(out.cast(), expense, money),
+        }
     }
     fn company(&self) -> Owner {
         CompanyID::from_base((self.s.shared().current_company)())
@@ -144,7 +166,7 @@ impl Engine<'_> {
             x,
             y,
             map.size_y,
-            (self.g.environment.freeform_edges)(),
+            (self.s.environment().freeform_edges)(),
         )
     }
     fn distance_max(&self, a: TileIndex, b: TileIndex) -> u32 {
@@ -173,7 +195,7 @@ impl Engine<'_> {
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
-        (self.g.environment.editor)()
+        (self.s.environment().editor)()
     }
     fn arctic(&self) -> bool {
         LandscapeType::from_underlying(self.map().landscape) == LandscapeType::Arctic
@@ -973,10 +995,9 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             context,
             coordinates: OnceCell::new(),
             s,
-            g: &*context.generation,
             c: &*context.construction,
             m: &*context.commands,
-            cost: &*context.costs,
+            cost: CostOps::Industry(&*context.costs),
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
             out,
@@ -1195,13 +1216,11 @@ pub(crate) unsafe fn cmd_build_industry(
             e.s.raw_industry_construction(),
         )
     };
-    unsafe {
-        (e.cost.expense_money)(
-            out,
-            ExpensesType::EXPENSES_OTHER.to_underlying(),
-            construction,
-        );
-    }
+    e.expense_money(
+        out,
+        ExpensesType::EXPENSES_OTHER.to_underlying(),
+        construction,
+    );
 }
 /// # Safety
 /// As `cmd_build_industry`; the transaction tables are live.
@@ -1232,26 +1251,60 @@ pub unsafe extern "C" fn openttd_rust_industry_build(
         );
     }
 }
+/// `CreateNewIndustry` called directly from Rust (`place_industry`), allocating the native
+/// stack `CommandCost` through the shared `CommandCostStorage` boundary.
+///
 /// # Safety
-/// Live stack result/output; source preconditions require a nonempty layout list.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_create(
-    out: *mut IndustryCost,
-    industry: *mut *mut ShellHandle,
-    tile: u32,
-    kind: u8,
-    creation_type: u8,
-    context: *const TransactionContext,
-) {
-    let e = unsafe { engine(context, out) };
+/// Live `builder` and `s`; source preconditions require a nonempty layout list.
+pub(super) unsafe fn create_new_industry_with_services(
+    builder: *mut Builder,
+    tile: TileIndex,
+    kind: IndustryType,
+    creation_type: IndustryAvailabilityCallType,
+    s: &Services,
+) -> *mut ShellHandle {
+    let shared = s.shared();
+    let world = crate::map_func::World::new(shared);
+    let cmd = ((shared.command_post)().command)();
+    let context = TransactionContext {
+        map: super::Map {
+            size_x: world.dimensions.size_x(),
+            size_y: world.size_y(),
+            landscape: shared.settings().landscape().to_underlying(),
+        },
+        builder,
+        production: s,
+        generation: ptr::null(),
+        construction: s.construction,
+        tiles: s.resolver().tile,
+        commands: s.commands,
+        command_checks: cmd,
+        costs: ptr::null(),
+        transaction: s.transaction,
+    };
+    // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
+    // native stack `CommandCost` alive for the closure.
     unsafe {
-        create_new_industry(
-            &e,
-            industry,
-            TileIndex::from_base(tile),
-            IndustryType::from_base(kind),
-            IndustryAvailabilityCallType::from_underlying(creation_type),
-        );
+        crate::command::with_cost(cmd.cost, |cost| {
+            let mut industry = ptr::null_mut();
+            let e = Engine {
+                context: &context,
+                coordinates: OnceCell::new(),
+                s,
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                c: &*s.construction,
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                m: &*s.commands,
+                cost: CostOps::Shared(cmd.cost),
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                x: &*s.transaction,
+                world: crate::map_func::World::new(shared),
+                out: cost.0.cast(),
+            };
+            // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
+            create_new_industry(&e, &raw mut industry, tile, kind, creation_type);
+            industry
+        })
     }
 }
 /// `CreateNewIndustry`: create a new industry of random layout at `tile`. `industry`

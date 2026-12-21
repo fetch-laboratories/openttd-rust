@@ -165,6 +165,7 @@ fn place_initial_industry(
     r#type: IndustryType,
     water: bool,
     try_hard: bool,
+    builder: *mut Builder,
     context: *mut GenerationContext,
     s: &Services,
     g: &GenerationServices,
@@ -179,6 +180,7 @@ fn place_initial_industry(
         r#type,
         IndustryAvailabilityCallType::IACT_MAPGENERATION,
         try_hard,
+        builder,
         s,
     );
     unsafe { (s.restore_company)(cur_company) };
@@ -248,8 +250,15 @@ pub(crate) unsafe fn generate_industries(
             if p.force_one[usize::from(it)] {
                 native_assert!(s.assertions() => total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
-                if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
-                {
+                if !place_initial_industry(
+                    IndustryType::from_base(it),
+                    water,
+                    true,
+                    builder,
+                    context,
+                    s,
+                    g,
+                ) {
                     return false;
                 }
             }
@@ -264,7 +273,7 @@ pub(crate) unsafe fn generate_industries(
                 native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
             native_assert!(s.assertions() => p.probs[usize::from(it.base())] > 0);
-            if !place_initial_industry(it, water, false, context, s, g) {
+            if !place_initial_industry(it, water, false, builder, context, s, g) {
                 return false;
             }
         }

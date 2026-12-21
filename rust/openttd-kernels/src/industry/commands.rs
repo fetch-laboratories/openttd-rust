@@ -21,6 +21,7 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct IndustryCommandServices {
     pub shared: *const crate::services::Services,
     pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
