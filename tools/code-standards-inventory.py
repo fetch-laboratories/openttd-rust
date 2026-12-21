@@ -51,6 +51,7 @@ need it.
 
 import argparse
 import importlib
+import importlib.util
 import io
 import json
 import posixpath
@@ -62,6 +63,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import Protocol
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1187,6 +1189,49 @@ class Services:
     )
 
 
+_ABI_GENERATOR: ModuleType | None = None
+
+
+def _abi_generator() -> ModuleType:
+    """Load `tools/generate-abi.py` once so `service_table!` field parsing stays single-source."""
+    global _ABI_GENERATOR
+    if _ABI_GENERATOR is None:
+        spec = importlib.util.spec_from_file_location(
+            "generate_abi", Path(__file__).with_name("generate-abi.py")
+        )
+        if spec is None or spec.loader is None:
+            raise RuntimeError("failed to load tools/generate-abi.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _ABI_GENERATOR = module
+    return _ABI_GENERATOR
+
+
+def service_table_fields(
+    root: Node, data: bytes
+) -> Iterator[tuple[str, str, int, Node]]:
+    """Yield `(field_name, field_type, line, macro_node)` for fields in `service_table!`."""
+    abi = _abi_generator()
+    for node in walk(root):
+        if node.type != "macro_invocation":
+            continue
+        macro = text(node.child_by_field_name("macro"), data)
+        if macro != "service_table" and not macro.endswith("::service_table"):
+            continue
+        tree = next((c for c in node.children if c.type == "token_tree"), None)
+        if tree is None:
+            continue
+        raw = text(tree, data)
+        if len(raw) < 2:
+            continue
+        inner = raw[1:-1]
+        uncommented, code = abi.mask_source(inner)
+        base_line = tree.start_point[0] + 1
+        for name, kind, offset in abi.service_table_fields_in_block(uncommented, code):
+            line = base_line + inner.count("\n", 0, offset)
+            yield name, kind, line, node
+
+
 def services(rust: dict[str, str], tests: set[str]) -> Services:
     found = Services()
     for path, source in sorted(rust.items()):
@@ -1196,6 +1241,10 @@ def services(rust: dict[str, str], tests: set[str]) -> Services:
             kind = text(node.child_by_field_name("type"), data)
             if SERVICE.search(kind):
                 name = text(node.child_by_field_name("name"), data)
+                found.signatures[name].add(" ".join(kind.split()))
+                found.tables[name] += 1
+        for name, kind, _, _ in service_table_fields(root, data):
+            if SERVICE.search(kind):
                 found.signatures[name].add(" ".join(kind.split()))
                 found.tables[name] += 1
         if path in tests:
@@ -1343,11 +1392,22 @@ def hand_built_bit(node: Node, data: bytes) -> bool:
     )
 
 
+def _macro_flag_rows(path: str, root: Node, data: bytes) -> list[Site]:
+    return [
+        Site(path, line, "integer flag set", name)
+        for name, kind, line, macro_node in service_table_fields(root, data)
+        if "flags" in name
+        and PRIMITIVE.fullmatch(kind)
+        and not in_test(macro_node, data, path)
+    ]
+
+
 def flag_rows(path: str, source: str) -> list[Site]:
     """Unsuffixed adapters, hand-built flag bits and integer flag sets of one file."""
     data = source.encode()
+    root = PARSERS["rust"].parse(data).root_node
     rows = []
-    for node in walk(PARSERS["rust"].parse(data).root_node):
+    for node in walk(root):
         line = node.start_point[0] + 1
         if node.type == "function_item":
             if not in_test(node, data, path):
@@ -1361,6 +1421,7 @@ def flag_rows(path: str, source: str) -> list[Site]:
         elif node.type == "binary_expression" and hand_built_bit(node, data):
             if not in_test(node, data, path):
                 rows.append(Site(path, line, "hand-built flag bit", text(node, data)))
+    rows += _macro_flag_rows(path, root, data)
     return rows
 
 

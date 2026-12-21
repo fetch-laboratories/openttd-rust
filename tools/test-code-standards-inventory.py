@@ -705,6 +705,44 @@ class CandidateTests(unittest.TestCase):
             },
         )
 
+    def test_service_table_macro_preserves_one_call_services_and_integer_flags(
+        self,
+    ) -> None:
+        macro_source = """
+            crate::abi::service_table! {
+                fn abi_service_table;
+                /// Table doc.
+                "OpenTTDOneServices" ["one"] => pub struct First {
+                    pub capacity: usize = 1 << 20,
+                    pub check: bool = 1 < 2 && 3 > 2,
+                    pub flags: u32 = 0,
+                    pub once: extern "C" fn(x: u32) -> u8 = default_once,
+                    pub optional_cb: Option<unsafe extern "C" fn(*mut Opaque)> => class = None,
+                    pub shared: extern "C" fn(),
+                    pub twice: extern "C" fn(),
+                }
+                "OpenTTDTwoServices" ["two"] => pub struct Second {
+                    pub shared: extern "C" fn(),
+                }
+            }
+            fn caller(s: &First) {
+                (s.once)(1);
+                (s.shared)();
+                (s.twice)();
+                (s.twice)();
+                if let Some(cb) = s.optional_cb { let _ = cb; }
+            }
+        """
+        rows = self.rows(macro_source)
+        self.assertEqual(
+            rows,
+            {
+                ("integer flag set", "flags"),
+                ("one-call service", 'once (extern "C" fn(x: u32) -> u8)'),
+                ("one-call service", 'shared (extern "C" fn(); declared in 2 tables)'),
+            },
+        )
+
     def test_candidates_enter_no_residue_total_or_gate(self) -> None:
         kinds = {"one-call service", "unsuffixed adapter", "hand-built flag bit"}
         kinds.add("integer flag set")

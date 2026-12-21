@@ -10,20 +10,11 @@
 #define RUST_FRAMERATE_FFI_H
 #include <cstddef>
 #include <cstdint>
-#include "service_defaults.hpp"
 
 /* A native measurer or accumulator is placement-constructed here, on its Rust caller's stack; Rust never interprets the bytes. */
 struct alignas(8) OpenTTDPerformanceMeasurer { std::byte storage[16]; };
 struct alignas(8) OpenTTDPerformanceAccumulator { std::byte storage[16]; };
-struct OpenTTDFramerateServices {
-	void (*accumulator_begin)(OpenTTDPerformanceAccumulator *storage, uint8_t elem) noexcept OPENTTD_SERVICE_DEFAULT(accumulator_begin);
-	void (*accumulator_end)(OpenTTDPerformanceAccumulator *storage) noexcept OPENTTD_SERVICE_DEFAULT(accumulator_end);
-	void (*accumulator_reset)(uint8_t elem) noexcept OPENTTD_SERVICE_DEFAULT(accumulator_reset);
-	void (*measurer_begin)(OpenTTDPerformanceMeasurer *storage, uint8_t elem) noexcept OPENTTD_SERVICE_DEFAULT(measurer_begin);
-	void (*measurer_end)(OpenTTDPerformanceMeasurer *storage) noexcept OPENTTD_SERVICE_DEFAULT(measurer_end);
-	void (*measurer_paused)(uint8_t elem) noexcept OPENTTD_SERVICE_DEFAULT(measurer_paused);
-	void (*measurer_set_inactive)(uint8_t elem) noexcept OPENTTD_SERVICE_DEFAULT(measurer_set_inactive);
-};
+#include "abi-table-framerate.h"
 const OpenTTDFramerateServices &GetRustFramerateServices() noexcept;
 extern "C" const OpenTTDFramerateServices *openttd_rust_framerate_bind(const OpenTTDFramerateServices *services);
 #endif /* RUST_FRAMERATE_FFI_H */

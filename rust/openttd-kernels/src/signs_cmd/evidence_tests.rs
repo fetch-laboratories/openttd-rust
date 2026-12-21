@@ -500,7 +500,7 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
     // The native scenario retains this branch with real sign records and commands.
     let services = Services {
         owner,
-        ..crate::test_tables::SIGN_COMMANDS
+        ..Services::TEST_TABLE
     };
     RECORD.set(Record {
         owner: CompanyID::from_base(0),
@@ -565,7 +565,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         sign: sign_or_other,
         owner,
         can_allocate,
-        ..crate::test_tables::SIGN_COMMANDS
+        ..Services::TEST_TABLE
     };
     RECORD.set(Record {
         owner: CompanyID::from_base(0),
@@ -621,7 +621,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         shared: &crate::test_tables::SHARED,
         costs: &COSTS,
         can_allocate: full,
-        ..crate::test_tables::SIGN_COMMANDS
+        ..Services::TEST_TABLE
     };
     let placed = cmd_place_sign(
         &full_services,

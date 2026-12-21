@@ -756,11 +756,11 @@ def generated_fragments(rev: str) -> dict[str, str]:
 
 
 def generated_records(rev: str) -> dict[str, str]:
-    """Record declarations belong only to the historical src/area series."""
+    """Record and service-table declarations belong only to the historical src/area series."""
     return {
         name: text
         for name, text in generated_fragments(rev).items()
-        if name.startswith("abi-record-")
+        if name.startswith(("abi-record-", "abi-table-"))
     }
 
 
@@ -797,7 +797,7 @@ def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
         )
     tracked = sum(row["lines"] for row in rows)
     for name, text in generated_fragments(head).items():
-        if name.startswith("abi-record-") or not name.endswith(SOURCES):
+        if name.startswith(("abi-record-", "abi-table-")) or not name.endswith(SOURCES):
             continue
         rows.append(
             EvidenceRow(

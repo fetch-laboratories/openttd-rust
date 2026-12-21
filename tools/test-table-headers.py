@@ -100,6 +100,51 @@ class TableHeaderTests(unittest.TestCase):
             ["src/settings_type.h -> generated-abi/abi-record-setting_addresses.h"],
         )
 
+    def test_generated_service_table_is_refused_from_core_headers(self) -> None:
+        for name, extra, expected in (
+            (
+                "direct quoted",
+                {"src/signs_base.h": '#include "abi-table-signs.h"\n'},
+                ["src/signs_base.h -> generated-abi/abi-table-signs.h"],
+            ),
+            (
+                "direct angled",
+                {"src/framerate_type.h": "#include <abi-table-framerate.h>\n"},
+                ["src/framerate_type.h -> generated-abi/abi-table-framerate.h"],
+            ),
+            (
+                "relative generated path",
+                {
+                    "src/sub/header.h": '#include "../../generated-abi/abi-table-signs.h"\n'
+                },
+                ["src/sub/header.h -> generated-abi/abi-table-signs.h"],
+            ),
+            (
+                "transitive via boundary header",
+                {
+                    "src/signs_base.h": '#include "rust/signs_ffi.h"\n',
+                    "src/rust/signs_ffi.h": '#include "abi-table-signs.h"\n',
+                },
+                [
+                    "src/signs_base.h -> src/rust/signs_ffi.h -> generated-abi/abi-table-signs.h"
+                ],
+            ),
+        ):
+            with self.subTest(case=name):
+                self.assertEqual(self.hits(tree(extra)), expected)
+
+    def test_generated_service_table_allowed_from_non_core_includers(self) -> None:
+        files = tree(
+            {
+                "src/signs_base.h": "struct OpenTTDSignServices;\n",
+                "src/rust/signs_ffi.h": '#include "abi-table-signs.h"\n',
+                "src/signs_cmd.cpp": '#include "rust/signs_ffi.h"\n',
+                "src/rust/services_process.cpp": '#include "abi-table-framerate.h"\n',
+                "src/tests/session.cpp": '#include "../rust/signs_ffi.h"\n',
+            }
+        )
+        self.assertEqual(self.hits(files), [])
+
     def test_fillers_tests_and_wide_headers_pass(self) -> None:
         files = tree(
             {

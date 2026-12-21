@@ -63,7 +63,7 @@ Length/nesting/complexity are unmeasured. Use `--write` on failing ratchets or `
 
 ### Generated ABI probes and fixture defaults
 
-- Declare ABI in `layouts!` in the owning Rust module (`rust_field => cpp_field`, `width field: RustType`); no second C++ field list or numeric type ID.
+- Declare ABI in `layouts!` (`rust_field => cpp_field`, `width field: RustType`), `shared_records!` (C++ records/unions), or `service_table!` (sorted C++ service tables generating `abi-table-<group>.h` with `OPENTTD_SERVICE_DEFAULT` callbacks, `abi-visit-<Name>.hpp`, and paired `(offsetof, sizeof)` entries) in the owning Rust module; no second C++ field list or numeric type ID.
 - Fixtures specify used callbacks; other defaults abort.
 
 ## Original simulation coverage
