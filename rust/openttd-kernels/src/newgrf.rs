@@ -23,10 +23,10 @@ use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
 use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
+use crate::newgrf_object::ObjectSpec;
 use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
 use crate::newgrf_text_type::LanguageMap;
-use crate::objects::ObjectSpec;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road_type::{RoadType, RoadTypeLabel};
@@ -1203,7 +1203,7 @@ impl<'a> GRFFileRef<'a> {
 /// The six spec vectors of a file, each owning its specs as the original's
 /// `std::vector<std::unique_ptr<Spec>>` does: through the shared table's `new` and `delete`
 /// leaves for the specs C++ defines, and as Rust boxes for the specs Rust defines
-/// (`rust_box`): `HouseSpec`, `StationSpec` and `RoadStopSpec`.
+/// (`rust_box`): `HouseSpec`, `ObjectSpec`, `StationSpec` and `RoadStopSpec`.
 /// `delete spec` of one spec vector: a Rust box, or a C++ spec through the shared table.
 macro_rules! spec_delete {
     ($file:expr, rust_box, $spec:expr) => {
@@ -1324,7 +1324,7 @@ impl GRFFileRef<'_> {
         objectspec_clear,
         objectspec_shrink_to_fit,
         objectspec_replace,
-        object_spec_delete
+        rust_box
     );
     spec_vector!(
         roadstops,
@@ -1389,7 +1389,7 @@ impl GRFFileRef<'_> {
 
     /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()`: the new spec.
     pub(crate) fn objectspec_make_unique(self, id: usize) -> *mut ObjectSpec {
-        self.objectspec_replace(id, (self.shared.object_spec_new)())
+        self.objectspec_replace(id, Box::into_raw(Box::new(ObjectSpec::DEFAULT)))
     }
 
     /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the `RoadStopSpec`

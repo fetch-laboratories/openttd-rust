@@ -33,10 +33,10 @@ use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;
 use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
+use crate::newgrf_object::ObjectSpec;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopSpec};
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::newgrf_station::{StationClass, StationSpec};
-use crate::objects::ObjectSpec;
 use crate::rail::RailTypeSpriteGroup;
 use crate::rail_type::RailType;
 use crate::road::RoadTypeSpriteGroup;
@@ -344,7 +344,7 @@ impl StandardGrfProps for HouseSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -368,7 +368,7 @@ impl StandardGrfProps for AirportSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -392,30 +392,31 @@ impl StandardGrfProps for AirportTileSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "a Rust-owned spec of the loader's file, borrowed for one store"
+)]
 impl StandardGrfProps for ObjectSpec {
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
-    )]
     fn set_sprite_group(
-        s: &Services,
+        _: &Services,
         spec: *mut Self,
         index: StandardSpriteGroup,
         group: *const SpriteGroup,
     ) {
-        let table = s.shared().specs().object();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
+        // SAFETY: The module's contract: `spec` is a live record of the file's specs.
+        unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
     }
-    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
-        (s.shared().specs().object().set_grf_file)(spec, grffile.as_ptr());
+    fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
     }
-    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
-        (s.shared().specs().object().set_local_id)(spec, local_id);
+    fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.local_id = local_id };
     }
 }
 
@@ -439,7 +440,7 @@ impl StandardGrfProps for IndustrySpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -463,7 +464,7 @@ impl StandardGrfProps for IndustryTileSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 

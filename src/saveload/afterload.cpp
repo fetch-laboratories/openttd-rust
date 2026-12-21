@@ -78,6 +78,10 @@
 #include "../rust/tile_loop_cursor.h"
 
 #include "../rust/afterload_ffi.h"
+#include "../rust/company_adapter.h"
+#include "../linkgraph/linkgraphschedule.h"
+#include "../rust/linkgraph_schedule_ffi.h"
+#include "../rust/station_service_ffi.h"
 #include "../rust/animation_ffi.h"
 #include "../rust/type_registry_ffi.h"
 #include "../rust/owned_bytes.h"
@@ -178,20 +182,20 @@ static void InitializeWindowsAndCaches()
 	/* Identify owners of persistent storage arrays */
 	for (Industry *i : Industry::Iterate()) {
 		if (i->psa != nullptr) {
-			i->psa->feature = GSF_INDUSTRIES;
-			i->psa->tile = i->location.tile;
+			i->psa->Record().base.feature = GSF_INDUSTRIES;
+			i->psa->Record().base.tile = i->location.tile.base();
 		}
 	}
 	for (Station *s : Station::Iterate()) {
 		if (s->airport.psa != nullptr) {
-			s->airport.psa->feature = GSF_AIRPORTS;
-			s->airport.psa->tile = s->airport.tile;
+			s->airport.psa->Record().base.feature = GSF_AIRPORTS;
+			s->airport.psa->Record().base.tile = s->airport.tile.base();
 		}
 	}
 	for (Town *t : Town::Iterate()) {
 		for (auto &it : t->psa_list) {
-			it->feature = GSF_FAKE_TOWNS;
-			it->tile = t->xy;
+			it->Record().base.feature = GSF_FAKE_TOWNS;
+			it->Record().base.tile = t->xy.base();
 		}
 	}
 	for (RoadVehicle *rv : RoadVehicle::Iterate()) {
@@ -2180,7 +2184,7 @@ bool AfterLoadGame()
 
 				/* Check if the old storage was empty. */
 				bool is_empty = true;
-				for (uint i = 0; i < sizeof(ind->psa->storage); i++) {
+				for (uint i = 0; i < sizeof(ind->psa->Record().storage); i++) {
 					if (ind->psa->GetValue(i) != 0) {
 						is_empty = false;
 						break;
@@ -2188,7 +2192,7 @@ bool AfterLoadGame()
 				}
 
 				if (!is_empty) {
-					ind->psa->grfid = _industry_mngr.GetGRFID(ind->type);
+					ind->psa->Record().base.grfid = _industry_mngr.GetGRFID(ind->type);
 				} else {
 					delete ind->psa;
 					ind->psa = nullptr;
@@ -2203,7 +2207,7 @@ bool AfterLoadGame()
 
 				/* Check if the old storage was empty. */
 				bool is_empty = true;
-				for (uint i = 0; i < sizeof(st->airport.psa->storage); i++) {
+				for (uint i = 0; i < sizeof(st->airport.psa->Record().storage); i++) {
 					if (st->airport.psa->GetValue(i) != 0) {
 						is_empty = false;
 						break;
@@ -2211,7 +2215,7 @@ bool AfterLoadGame()
 				}
 
 				if (!is_empty) {
-					st->airport.psa->grfid = _airport_mngr.GetGRFID(st->airport.type);
+					st->airport.psa->Record().base.grfid = _airport_mngr.GetGRFID(st->airport.type);
 				} else {
 					delete st->airport.psa;
 					st->airport.psa = nullptr;
@@ -2707,7 +2711,7 @@ bool AfterLoadGame()
 	/* Restore the signals */
 	ResetSignalHandlers();
 
-	AfterLoadLinkGraphs();
+	openttd_rust_linkgraph_after_load(&LinkGraphSchedule::services, &GetRustCompanyServices(), &GetRustStationServices());
 
 	CheckGroundVehiclesAtCorrectZ();
 

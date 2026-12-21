@@ -14,7 +14,6 @@ add_files(
     group_sl.cpp
     industry_sl.cpp
     league_sl.cpp
-    linkgraph_sl.cpp
     map_sl.cpp
     misc_sl.cpp
     object_sl.cpp
@@ -29,7 +28,6 @@ add_files(
     settings_sl.cpp
     signs_sl.cpp
     station_sl.cpp
-    storage_sl.cpp
     story_sl.cpp
     subsidy_sl.cpp
     town_sl.cpp

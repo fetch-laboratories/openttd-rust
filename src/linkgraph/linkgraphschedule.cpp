@@ -17,6 +17,10 @@
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/services_linkgraph.h"
+#include "../rust/saveload_ffi.h"
+#include "../saveload/saveload.h"
+#include "../settings_internal.h"
+#include "../settings_table.h"
 
 #include "../safeguards.h"
 
@@ -32,17 +36,22 @@ const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.cargo = &GetRustCargoRegistryServices(),
 	.destroy_job = +[](OpenTTDLinkGraphJobRecord *j) noexcept { delete j->shell; },
 	.graphs = &GetRustLiveGraphServices(),
-	.job_pool = &_link_graph_job_pool.owner,
+	.job_pool = &_link_graph_job_pool.descriptor,
+	.linkgraph_settings = +[](OpenTTDSaveLoadTable *table) noexcept {
+		/* GetLinkGraphJobDesc's settings rows, built on the first call and kept. */
+		static std::vector<SaveLoad> saveloads;
+		if (saveloads.empty()) GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads);
+		*table = {saveloads.data(), saveloads.size()};
+	},
 	.new_job = +[](const OpenTTDLiveGraph *g) noexcept { return &(new LinkGraphJob(*g->shell))->Record(); },
+	.new_job_at = +[](uint16_t index) noexcept { return &(new (LinkGraphJobID(index)) LinkGraphJob())->Record(); },
 	.shared = &_rust_shared_services,
 	.start_thread = +[](OpenTTDLinkGraphJobRecord *j) noexcept { return j->shell->StartThread(); },
 };
 void LinkGraphSchedule::Queue(LinkGraph *g) { openttd_rust_schedule_queue(&services, g->RustState()); }
-void LinkGraphSchedule::SpawnAll() { openttd_rust_schedule_spawn_all(&services); }
 void LinkGraphSchedule::Clear() { openttd_rust_schedule_clear(); }
 void LinkGraphSchedule::ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_schedule_shift(&services, interval.base()); }
 
-void AfterLoad_LinkGraphPauseControl() { openttd_rust_schedule_after_load(); }
 
 LinkGraphSchedule::LinkGraphSchedule() = default;
 LinkGraphSchedule::~LinkGraphSchedule() { this->Clear(); }

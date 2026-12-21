@@ -1,0 +1,24 @@
+[
+  {
+    "retires": [
+      "ctest:NewGRF storage canonical aliases and complete transaction lifetime"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It observed a stack 256-entry PersistentStorageArray shell and the 16-entry old-save shell: the storage alias, stores outside and inside the game loop, command and test mode, the saver's ClearChanges and deletion. #638 PR 1 removes the 256-entry shell (the pooled storage owns a Rust record and no longer derives from the array), so the case keeps its 16-entry half, renamed \"NewGRF storage canonical aliases\": the alias's address, a direct write through storage read back by GetValue, and the rollback of a store at a mode switch. The 256-entry transaction observations are Rust tests of the record (ADR 0023).",
+    "observations": {
+      "Stores outside the game loop and in test mode roll back at the next switch; stores in the game loop or a command stay; ClearChanges rolls back and keeps the array registered; deletion unregisters it": [
+        "rust:lib:newgrf_storage::evidence_tests::store_rollback_and_ownership_policy"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:NewGRF - industry tile manager retains virtual allocation"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It called the native OverrideManagerBase::AddEntityID facade through test subclasses overriding CheckValidNewID and GetID, and an industry tile manager refusing the water tile. #638 PR 1 deletes that facade with its last production caller, ObjectOverrideManager::SetEntitySpec, which moves to Rust; the Rust add_entity_id the managers call carries the observations (ADR 0023).",
+    "observations": {
+      "AddEntityID returns the GetID result, otherwise the first free ID from the offset that CheckValidNewID accepts, storing the mapping; out of IDs it returns the invalid ID; the industry tile manager skips 0xFF": [
+        "rust:lib:override_manager::tests::add_entity_id_reuses_skips_refused_ids_and_stores_the_mapping"
+      ]
+    }
+  }
+]

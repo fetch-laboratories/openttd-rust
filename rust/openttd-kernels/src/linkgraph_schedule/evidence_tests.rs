@@ -24,9 +24,9 @@ use crate::linkgraph::{
     job::NativeJob,
     live::{LinkGraph, NativeGraph},
 };
-use crate::linkgraph_type::DistributionType;
+use crate::linkgraph_type::{DistributionType, LinkGraphID};
 use crate::openttd::PauseModes;
-use crate::pool::{NativeOps, PoolConfig, PoolDescriptor, PoolSlot};
+use crate::pool::{NativeOps, PoolConfig, PoolCore, PoolSlot};
 use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
 use crate::test_kit::TestPool;
@@ -212,6 +212,7 @@ fn new_graph(index: LinkGraphID, count: u16, tag: u16) -> *mut GraphShell {
     // SAFETY: `owner` is the fresh, uniquely owned record.
     unsafe {
         (*owner).shell = shell.cast::<NativeGraph>();
+        (*owner).index = index;
         (*owner).last_compression = EconomyDate::from_base(100);
         (*owner).init(count.into());
         for node in &mut *(*owner).nodes {
@@ -274,7 +275,6 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: `owner` is the graph's live record.
     let record = Box::into_raw(Box::new(crate::linkgraph::job::LinkGraphJob::new(
         unsafe { &*owner },
-        graph_index,
         settings,
     )));
     let shell = Box::into_raw(Box::new(JobShell {
@@ -285,6 +285,7 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: The fresh, uniquely owned record.
     unsafe {
         (*record).shell = shell.cast::<NativeJob>();
+        (*record).index = crate::linkgraph_type::LinkGraphJobID::from_base(index);
         (*record).join_date.store(i32::MAX, Ordering::Relaxed);
     }
     set_slot(
@@ -357,15 +358,6 @@ fn set_completed(job: *mut JobShell, completed: bool) {
     }
 }
 
-/// `lg->index`, the fixture graph shell's pool index.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-extern "C" fn graph_index(graph: *const Graph) -> u16 {
-    // SAFETY: Production passes a live record whose shell is a fixture graph.
-    unsafe { (*(*graph).shell.cast::<GraphShell>()).index.base() }
-}
 /// `PerformanceMeasurer::SetInactive` (0) or the construction (1) and destruction (2) of the
 /// client's `PerformanceMeasurer` around the join.
 fn linkgraph_framerate(effect: Effect) {
@@ -510,14 +502,11 @@ fn import(schedule: &[*mut GraphShell], running: &[*mut JobShell]) {
     let graphs: Vec<*mut Graph> = schedule.iter().map(|&g| unsafe { (*g).owner }).collect();
     // SAFETY: As above.
     let jobs: Vec<*mut Job> = running.iter().map(|&j| unsafe { (*j).record }).collect();
-    let queues = Queues {
-        schedule: graphs.as_ptr(),
-        schedule_len: graphs.len(),
-        running: jobs.as_ptr(),
-        running_len: jobs.len(),
-    };
-    // SAFETY: The arrays outlive the call; import copies them.
-    unsafe { openttd_rust_schedule_import(&queues) };
+    // As the LGRS chunk loads them in place.
+    access(|q| {
+        q.schedule = graphs.into();
+        q.running = jobs.into();
+    });
 }
 /// The fixture's `Capture`: both queue lengths, then each queued graph's tag and each
 /// running job with its graph.
@@ -526,19 +515,12 @@ fn import(schedule: &[*mut GraphShell], running: &[*mut JobShell]) {
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
 fn capture() {
-    let mut queues = std::mem::MaybeUninit::<Queues>::uninit();
-    // SAFETY: Writable output, copied below before any scheduler call.
-    let queues = unsafe {
-        openttd_rust_schedule_export(queues.as_mut_ptr());
-        queues.assume_init()
-    };
-    // SAFETY: The exported spans are live until the next scheduler call.
-    let (schedule, running) = unsafe {
+    let (schedule, running): (Vec<_>, Vec<_>) = access(|q| {
         (
-            std::slice::from_raw_parts(queues.schedule, queues.schedule_len).to_vec(),
-            std::slice::from_raw_parts(queues.running, queues.running_len).to_vec(),
+            q.schedule.iter().copied().collect(),
+            q.running.iter().copied().collect(),
         )
-    };
+    });
     let length = |len: usize| i32::try_from(len).expect("fixture queue length");
     observe([20, length(schedule.len()), length(running.len())]);
     for graph in schedule {
@@ -646,10 +628,9 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
     let jobs = unsafe { PoolCore::descriptor(job_pool) };
     let graphs: &'static _ = Box::leak(Box::new(crate::linkgraph::live::Services {
         pool: graph_pool.descriptor_slot(),
-        index: graph_index,
         ..crate::test_tables::LINK_GRAPHS
     }));
-    let job_pool_slot = Box::into_raw(Box::new(job_pool));
+    let job_pool_slot = Box::into_raw(Box::new(jobs.cast_const()));
     with(|f| {
         f.trace.clear();
         f.graphs = Some(graph_pool);
@@ -661,7 +642,9 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
         destroy_job,
         graphs,
         job_pool: job_pool_slot.cast_const(),
+        linkgraph_settings: crate::test_tables::unreachable1,
         new_job: new_job_record,
+        new_job_at: crate::test_tables::unreachable1,
         shared,
         start_thread,
     }));
@@ -848,7 +831,7 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
 #[must_use]
 struct InstallGuard {
     schedule: &'static Services,
-    job_pool_slot: *mut *mut PoolCore,
+    job_pool_slot: *mut *const PoolDescriptor,
 }
 impl Drop for InstallGuard {
     #[expect(
@@ -968,19 +951,9 @@ fn schedule_trace_matches_original() {
 const ENDED_MARKER: &str = "openttd-rust test: scheduler fatal path reached";
 const ENDED: i32 = 86;
 
-/// Both queue lengths, as the LGRS export reads them.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
+/// Both queue lengths.
 fn queue_lengths() -> (usize, usize) {
-    let mut queues = std::mem::MaybeUninit::<Queues>::uninit();
-    // SAFETY: Writable output; only the lengths are read.
-    let queues = unsafe {
-        openttd_rust_schedule_export(queues.as_mut_ptr());
-        queues.assume_init()
-    };
-    (queues.schedule_len, queues.running_len)
+    access(|q| (q.schedule.len(), q.running.len()))
 }
 /// End the child where the fatal path is reached, when the queues hold `expected`.
 fn end_with_queues(expected: (usize, usize)) -> ! {

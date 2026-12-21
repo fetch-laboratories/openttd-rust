@@ -9,15 +9,12 @@
 
 #include "stdafx.h"
 #include "newgrf_storage.h"
-#include "core/pool_func.hpp"
 #include "debug.h"
 
 #include "safeguards.h"
 
 PersistentStoragePool _persistent_storage_pool("PersistentStorage");
-INSTANTIATE_POOL_METHODS(PersistentStorage)
 
-BasePersistentStorageArray::~BasePersistentStorageArray() = default;
 void BasePersistentStorageArray::SwitchMode(PersistentStorageMode mode, bool ignore_prev_mode)
 {
 	openttd_rust_storage_switch_mode(mode, ignore_prev_mode);

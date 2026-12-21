@@ -7,19 +7,9 @@ struct StationSpec;
 struct RoadStopSpec;
 struct AirportSpec;
 struct ObjectSpec;
-struct OpenTTDObjectServices;
-struct OpenTTDSharedServices;
-/** The class table of an instantiation whose specs C++ stores: the objects. */
-template <typename T> struct OpenTTDGRFClassServices {
-	uint16_t (*class_index)(const T *) noexcept OPENTTD_SERVICE_DEFAULT(class_index);
-	void (*set_index)(T *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_index);
-	const OpenTTDObjectServices *object;
-	const OpenTTDSharedServices *shared;
-};
 extern "C" uint16_t openttd_rust_station_layout_key(uint8_t, uint8_t);
 extern "C" uint8_t openttd_rust_is_waypoint_class_abi(uint32_t);
 extern "C++" inline bool openttd_rust_is_waypoint_class(uint32_t a0) { return openttd_rust_is_waypoint_class_abi(a0) != 0; }
-using OpenTTDObjectClassServices = OpenTTDGRFClassServices<ObjectSpec>;
 template <typename T> struct RustGRFClassOps;
 extern "C" {
 void openttd_rust_station_class_reset();
@@ -94,9 +84,8 @@ template <> struct RustGRFClassOps<AirportSpec> {
 	static constexpr auto spec = openttd_rust_airport_class_spec;
 };
 extern "C" {
-void openttd_rust_object_class_reset(const OpenTTDGRFClassServices<ObjectSpec> *);
+void openttd_rust_object_class_reset();
 uint16_t openttd_rust_object_class_allocate(uint32_t, uint16_t);
-void openttd_rust_object_class_assign(ObjectSpec *);
 void * openttd_rust_object_class_classes();
 uint32_t openttd_rust_object_class_count();
 uint32_t openttd_rust_object_class_ui_count();
@@ -109,7 +98,6 @@ const ObjectSpec * openttd_rust_object_class_by_grf(uint32_t, uint16_t);
 template <> struct RustGRFClassOps<ObjectSpec> {
 	static constexpr auto reset = openttd_rust_object_class_reset;
 	static constexpr auto allocate = openttd_rust_object_class_allocate;
-	static constexpr auto assign = openttd_rust_object_class_assign;
 	static constexpr auto classes = openttd_rust_object_class_classes;
 	static constexpr auto count = openttd_rust_object_class_count;
 	static constexpr auto ui_count = openttd_rust_object_class_ui_count;

@@ -402,7 +402,7 @@ mod tests {
     unsafe extern "C" fn set_town(_: *mut ShellHandle, _: *const TownHandle) {}
     unsafe extern "C" fn set_psa(
         _: *mut ShellHandle,
-        _: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        _: *mut crate::newgrf_storage::PersistentStorage,
     ) {
     }
     unsafe extern "C" fn resolver_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {

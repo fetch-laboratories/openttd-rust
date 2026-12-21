@@ -428,8 +428,7 @@ pub struct Services {
     /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `st->airport.psa = psa`.
-    set_airport_psa:
-        extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::BasePersistentStorageArray),
+    set_airport_psa: extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::PersistentStorage),
     /// The shared table.
     shared: *const crate::services::Services,
     /// The persistent storage table.
@@ -1095,7 +1094,7 @@ pub(crate) unsafe fn airport_get_debug_id(airport_scope: *const AirportScopeReso
     // SAFETY: The caller's contract.
     let spec = unsafe { (*airport_scope).spec };
     // SAFETY: The caller's contract: the scope's spec is live.
-    u32::from(unsafe { (*spec).grf_prop.local_id })
+    u32::from(unsafe { (*spec).grf_prop.props.local_id })
 }
 
 /// `GetNearbyAirportTileInformation`: based on newhouses/newindustries equivalent, but adapted
@@ -1165,8 +1164,12 @@ fn get_airport_tile_id_at_offset(
         let tile_ovr = AirportTileSpec::get(StationGfx::from_base(override_id as u8));
 
         // SAFETY: As above.
-        let (grfid, local_id) =
-            unsafe { ((*tile_ovr).grf_prop.grfid, (*tile_ovr).grf_prop.local_id) };
+        let (grfid, local_id) = unsafe {
+            (
+                (*tile_ovr).grf_prop.props.grfid,
+                (*tile_ovr).grf_prop.props.local_id,
+            )
+        };
         return if grfid == cur_grfid {
             u32::from(local_id) // same grf file
         } else {
@@ -1497,7 +1500,7 @@ impl AirportTileResolverObject {
         let s = runtime();
         let base = ResolverObject::new(
             // SAFETY: The caller's spec is live; a field-sized load.
-            unsafe { (*ats).grf_prop.grffile }.cast(),
+            unsafe { (*ats).grf_prop.props.grffile }.cast(),
             callback,
             callback_param1,
             callback_param2,
@@ -1588,7 +1591,7 @@ pub(crate) unsafe fn airport_tile_get_debug_id(
     // SAFETY: The caller's contract.
     let ats = unsafe { (*tiles_scope).ats };
     // SAFETY: The caller's contract: the scope's spec is live.
-    u32::from(unsafe { (*ats).grf_prop.local_id })
+    u32::from(unsafe { (*ats).grf_prop.props.local_id })
 }
 
 /// `GetAirportTileCallback`: perform the airport tile callback `callback` with `param1` and
@@ -1722,7 +1725,7 @@ pub(crate) fn trigger_airport_animation(
 
         let ats = airport_tile_spec_get_translated(airport_tile.station_gfx());
         // SAFETY: The module's contract: a slot of the static array; a field-sized load.
-        let grffile = unsafe { (*ats).grf_prop.grffile };
+        let grffile = unsafe { (*ats).grf_prop.props.grffile };
         if grffile.is_null() {
             continue;
         }
@@ -1821,12 +1824,12 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
     #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn grffile(spec: *const AirportTileSpec) -> *const crate::newgrf::GRFFile {
         // SAFETY: The module's contract: the spec is live.
-        unsafe { (*spec).grf_prop.grffile }.cast()
+        unsafe { (*spec).grf_prop.props.grffile }.cast()
     }
     #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn grfid(spec: *const AirportTileSpec) -> u32 {
         // SAFETY: The module's contract: the spec is live.
-        unsafe { (*spec).grf_prop.grfid }
+        unsafe { (*spec).grf_prop.props.grfid }
     }
 }
 
@@ -1924,12 +1927,12 @@ impl ClassSpec for AirportSpec {
     #[expect(unsafe_code, reason = "a field access of a live spec")]
     fn local_id(spec: *const Self) -> u16 {
         // SAFETY: The caller's contract.
-        unsafe { (*spec).grf_prop.local_id }
+        unsafe { (*spec).grf_prop.props.local_id }
     }
     #[expect(unsafe_code, reason = "a field access of a live spec")]
     fn grfid(spec: *const Self) -> u32 {
         // SAFETY: The caller's contract.
-        unsafe { (*spec).grf_prop.grfid }
+        unsafe { (*spec).grf_prop.props.grfid }
     }
     /// `AirportClass::IsUIAvailable`.
     fn is_ui_available(_class: crate::newgrf_class::ClassRef<Self>, _index: u32) -> bool {
@@ -2047,7 +2050,7 @@ mod tests {
     }
     extern "C" fn set_airport_psa(
         _: *mut BaseStation,
-        shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        shell: *mut crate::newgrf_storage::PersistentStorage,
     ) {
         PSA.set(fixture::array_of(shell));
     }
@@ -2087,7 +2090,7 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         Services {
-            storage: &raw const fixture::STORAGE,
+            storage: &raw const fixture::STORAGE.0,
             airport_psa,
             set_airport_psa,
             ..Services::with_shared(shared)

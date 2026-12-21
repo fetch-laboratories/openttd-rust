@@ -15,26 +15,10 @@
 #include "rust/services_newgrf.h"
 
 template <typename Tspec, typename Tindex, Tindex Tmax>
-const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServices() requires (!requires { Ops::reset(); })
-{
-	static const OpenTTDGRFClassServices<Tspec> services{
-		.class_index = [](const Tspec *spec) noexcept { return static_cast<uint16_t>(spec->class_index); },
-		.set_index = [](Tspec *spec, uint16_t index) noexcept { spec->index = index; },
-		.object = []() noexcept -> const OpenTTDObjectServices * { if constexpr (std::is_same_v<Tspec, ObjectSpec>) return &GetRustObjectServices(); else return nullptr; }(),
-		.shared = &GetRustSharedServices(),
-	};
-	return services;
-}
-
-template <typename Tspec, typename Tindex, Tindex Tmax>
 void NewGRFClass<Tspec, Tindex, Tmax>::Reset()
 {
-	/* The station, road-stop and airport classes read their Rust specs' fields and take no table. */
-	if constexpr (requires { Ops::reset(); }) {
-		Ops::reset();
-	} else {
-		Ops::reset(&NewGRFClass::GetServices());
-	}
+	/* Every class reads its Rust specs' fields and takes no table. */
+	Ops::reset();
 }
 
 template <typename Tspec, typename Tindex, Tindex Tmax>

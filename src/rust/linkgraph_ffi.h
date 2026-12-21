@@ -29,7 +29,7 @@ struct RustPoolDescriptor;
 #ifdef __cplusplus
 extern "C" {
 #endif
-OpenTTDLinkGraphJobRecord *openttd_rust_linkgraph_job_new(const OpenTTDLiveGraph *, uint16_t, const OpenTTDLinkGraphJobSettings *);
+OpenTTDLinkGraphJobRecord *openttd_rust_linkgraph_job_new(const OpenTTDLiveGraph *, const OpenTTDLinkGraphJobSettings *);
 void openttd_rust_linkgraph_job_delete(OpenTTDLinkGraphJobRecord *);
 /* Contents owner. Canonical edge scalars have the BaseEdge layout; a borrowed
  * pointer expires on edge/vector mutation. Node handles never copy records.
@@ -45,7 +45,6 @@ void openttd_rust_live_graph_shift(OpenTTDLiveGraph *, int32_t);
 void openttd_rust_live_graph_compress(OpenTTDLiveGraph *);
 uint32_t openttd_rust_live_graph_scale(uint32_t, int32_t, int32_t);
 uint32_t openttd_rust_live_graph_monthly(const OpenTTDLiveGraph *, uint32_t);
-void openttd_rust_live_node_location(OpenTTDLiveGraph *, uint16_t, uint32_t);
 void openttd_rust_live_node_update_supply(OpenTTDLiveGraph *, uint16_t, uint32_t);
 void openttd_rust_live_node_update_edge(OpenTTDLiveGraph *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint8_t);
 OpenTTDLiveEdge *openttd_rust_live_node_append_edge(OpenTTDLiveGraph *, uint16_t);

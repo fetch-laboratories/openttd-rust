@@ -291,7 +291,7 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const crate::newgrf_spritegr
     gfx.map(|gfx| {
         let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // SAFETY: Serialized by the lock; restored by `restore_roots`.
-        unsafe { std::mem::replace(&mut (*spec).grf_prop.spritegroups[default], root(gfx)) }
+        unsafe { std::mem::replace(&mut (*spec).grf_prop.props.spritegroups[default], root(gfx)) }
     })
     .collect()
 }
@@ -307,6 +307,7 @@ fn restore_roots(first: u16, saved: Vec<*const crate::newgrf_spritegroup::Sprite
         unsafe {
             (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .grf_prop
+                .props
                 .spritegroups[default] = group;
         }
     }
@@ -905,7 +906,7 @@ fn acceptance_case(
             };
             (*spec).acceptance[usize::from(n)] = amount;
         }
-        (*spec).grf_prop.grffile = file.cast();
+        (*spec).grf_prop.props.grffile = file.cast();
     }
     let initial = u32::MAX - 4;
     let mut acceptance: CargoArray = [initial; 64];
@@ -986,7 +987,7 @@ fn tile_acceptance_matches_original() {
             (*spec).acceptance,
             (*spec).special_flags,
             (*spec).callback_mask,
-            (*spec).grf_prop.grffile,
+            (*spec).grf_prop.props.grffile,
         )
     };
     let mut cases = Vec::new();
@@ -1024,7 +1025,7 @@ fn tile_acceptance_matches_original() {
             (*spec).acceptance,
             (*spec).special_flags,
             (*spec).callback_mask,
-            (*spec).grf_prop.grffile,
+            (*spec).grf_prop.props.grffile,
         ) = saved;
         openttd_rust_industry_destroy(owner);
     }

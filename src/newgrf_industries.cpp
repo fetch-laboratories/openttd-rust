@@ -177,8 +177,8 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.clean_gfx = [](uint32_t tile) noexcept { return GetCleanIndustryGfx(TileIndex(tile)); },
 		.water_distance = RustClosestWaterDistance,
 		.town_id = RustTownAuthorityIndex,
-		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->rust_storage; },
-		.set_psa = [](Industry *industry, BasePersistentStorageArray *psa) noexcept { industry->psa = static_cast<PersistentStorage *>(psa); },
+		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->record; },
+		.set_psa = [](Industry *industry, PersistentStorage *psa) noexcept { industry->psa = psa; },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {
 			if (missing) Debug(grf, 1, "Unhandled variable 0x{:X} (no available industry) in callback 0x{:x}", variable, callback);
 			else if (tile) Debug(grf, 1, "Unhandled industry tile variable 0x{:X}", variable);

@@ -195,7 +195,6 @@ protected:
 	uint16_t max_entities; ///< what is the amount of entities, old and new summed
 
 	uint16_t invalid_id;   ///< ID used to detected invalid entities
-	virtual bool CheckValidNewID([[maybe_unused]] uint16_t testid) { return true; }
 
 public:
 	std::span<EntityIDMapping> mappings;
@@ -209,7 +208,6 @@ public:
 	void ResetMapping();
 
 	void Add(uint16_t local_id, uint32_t grfid, uint entity_type);
-	virtual uint16_t AddEntityID(uint16_t grf_local_id, uint32_t grfid, uint16_t substitute_id);
 
 	uint32_t GetGRFID(uint16_t entity_id) const;
 	uint16_t GetSubstituteID(uint16_t entity_id) const;
@@ -240,8 +238,6 @@ public:
 
 struct IndustryTileSpec;
 class IndustryTileOverrideManager : public OverrideManagerBase {
-protected:
-	bool CheckValidNewID(uint16_t testid) override { return testid != 0xFF; }
 public:
 	IndustryTileOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
 
@@ -256,8 +252,6 @@ public:
 
 struct AirportTileSpec;
 class AirportTileOverrideManager : public OverrideManagerBase {
-protected:
-	bool CheckValidNewID(uint16_t testid) override { return testid != 0xFF; }
 public:
 	AirportTileOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
 
@@ -265,12 +259,8 @@ public:
 
 struct ObjectSpec;
 class ObjectOverrideManager : public OverrideManagerBase {
-protected:
-	bool CheckValidNewID(uint16_t testid) override { return testid != 0xFF; }
 public:
 	ObjectOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-	void SetEntitySpec(ObjectSpec &&spec);
 };
 
 extern HouseOverrideManager _house_mngr;

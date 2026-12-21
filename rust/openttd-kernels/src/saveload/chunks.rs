@@ -206,9 +206,9 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::labelmaps_sl::RAIL),
     Entry::Rust(&super::labelmaps_sl::ROTT),
     // _linkgraph_chunk_handlers
-    native_entry(*b"LGRP"),
-    native_entry(*b"LGRJ"),
-    native_entry(*b"LGRS"),
+    Entry::Rust(&super::linkgraph_sl::LGRP),
+    Entry::Rust(&super::linkgraph_sl::LGRJ),
+    Entry::Rust(&super::linkgraph_sl::LGRS),
     // _airport_chunk_handlers
     Entry::Rust(&super::airport_sl::ATID),
     Entry::Rust(&super::airport_sl::APID),
@@ -216,7 +216,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::object_sl::OBID),
     native_entry(*b"OBJS"),
     // _persistent_storage_chunk_handlers
-    native_entry(*b"PSAC"),
+    Entry::Rust(&super::storage_sl::PSAC),
     // _water_region_chunk_handlers
     Entry::Rust(&super::water_regions_sl::WRGN),
     // _randomizer_chunk_handlers

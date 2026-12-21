@@ -14,6 +14,7 @@
 #include "../rust/station_service_table.h"
 #include "../rust/station_loading_table.h"
 #include "../rust/linkgraph_table.h"
+#include "../rust/linkgraph_schedule_table.h"
 #include "../rust/base_station_ffi.h"
 #include "../engine_type.h"
 #include "../rust/vehicle_visits_ffi.h"
@@ -179,7 +180,6 @@ static void CheckClassDefaults(Reset reset, std::initializer_list<std::pair<uint
 
 TEST_CASE("NewGRF classes - direct loader resets preserve original defaults")
 {
-	const auto &loading = GetRustGrfLoadingServices();
 	StationClass::Reset();
 	RoadStopClass::Reset();
 	AirportClass::Reset();
@@ -190,7 +190,7 @@ TEST_CASE("NewGRF classes - direct loader resets preserve original defaults")
 		{{ROADSTOP_CLASS_LABEL_DEFAULT, STR_STATION_CLASS_DFLT}, {ROADSTOP_CLASS_LABEL_WAYPOINT, STR_STATION_CLASS_WAYP}}, true);
 	CheckClassDefaults<AirportClass>(openttd_rust_airport_class_reset,
 		{{'SMAL', STR_AIRPORT_CLASS_SMALL}, {'LARG', STR_AIRPORT_CLASS_LARGE}, {'HUB_', STR_AIRPORT_CLASS_HUB}, {'HELI', STR_AIRPORT_CLASS_HELIPORTS}}, false);
-	CheckClassDefaults<ObjectClass>([&] { openttd_rust_object_class_reset(loading.object_classes); },
+	CheckClassDefaults<ObjectClass>(openttd_rust_object_class_reset,
 		{{'LTHS', STR_OBJECT_CLASS_LTHS}, {'TRNS', STR_OBJECT_CLASS_TRNS}}, false);
 }
 
@@ -198,7 +198,7 @@ TEST_CASE("Station service - scalar ABI layouts")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-station_service.inc"
-
+#include "abi-layout-linkgraph_schedule.inc"
 }
 TEST_CASE("Station service - goods state conversion reads canonical status")
 {
@@ -444,33 +444,6 @@ TEST_CASE("Station service - indexed shells, retirement and pool reuse")
 
 #include "../linkgraph/linkgraphjob.h"
 #include "../linkgraph/linkgraphschedule.h"
-TEST_CASE("Link graph - canonical scalars and independent job snapshot lifetime")
-{
-	auto *graph = openttd_rust_live_graph_new(0);
-	openttd_rust_live_graph_init(graph, 1);
-	{
-		auto *fields = &graph->nodes[0];
-		fields->supply = 0xFEDCBA98; fields->demand = 17; fields->station = 42; fields->xy = 1234; fields->last_update = -1;
-		auto &edge = *openttd_rust_live_node_append_edge(graph, 0); edge.dest_node = 0; edge.capacity = 65536; edge.travel_time_sum = UINT64_C(0xFEDCBA9876543210);
-	}
-	{
-		const auto *settings = reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph);
-		auto *job = openttd_rust_linkgraph_job_new(graph, 0, settings);
-		CHECK(job->graph->nodes[0].station == 42);
-		CHECK(job->graph != graph);
-		CHECK(job->graph->shell == nullptr); // Private snapshots never bind to a live pool.
-		CHECK(job->graph->nodes[0].supply == 0xFEDCBA98);
-		CHECK(job->graph->nodes[0].edges[0].travel_time_sum == UINT64_C(0xFEDCBA9876543210));
-		CHECK(job->graph->nodes[0].edges.items != graph->nodes[0].edges.items);
-		openttd_rust_live_node_update_supply(graph, 0, 1);
-		CHECK(job->graph->nodes[0].supply == 0xFEDCBA98);
-		openttd_rust_linkgraph_job_delete(job);
-	}
-	CHECK(graph->nodes[0].supply == 0xFEDCBA99);
-	CHECK(graph->nodes[0].station == 42);
-	openttd_rust_live_graph_delete(graph);
-}
-
 TEST_CASE("Link graph pools - canonical slots retire before free")
 {
 	MockEnvironment::Instance();

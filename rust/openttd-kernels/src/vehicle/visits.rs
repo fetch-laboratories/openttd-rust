@@ -106,12 +106,7 @@ impl Services {
     }
     /// `Station::GetIfValid`.
     fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
-        let st = (self.station.get)(id.base());
-        if st.is_null() || !(self.station.is_station)(st) {
-            std::ptr::null_mut()
-        } else {
-            st
-        }
+        self.station.station_if_valid(id)
     }
     /// `Station::Get(id)`.
     fn station_base(&self, id: StationID) -> *mut BaseStation {
@@ -165,7 +160,8 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let mut lg = std::ptr::null_mut();
     if LinkGraphID::from_base(first_id) == LinkGraphID::Invalid {
         if LinkGraphID::from_base(second_id) == LinkGraphID::Invalid {
-            if (l.graphs.available)() {
+            // SAFETY: The binding's live pool descriptor.
+            if unsafe { l.graphs.pool().can_allocate(1) } {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
                 linkgraph_schedule::queue(s.schedule, lg);

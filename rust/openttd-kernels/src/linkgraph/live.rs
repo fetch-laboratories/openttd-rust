@@ -71,6 +71,9 @@ crate::abi::shared_records! {
     "OpenTTDLiveGraph" ["station_service"] => pub struct LinkGraph {
         /// The native shell, which holds the pool identity; a job's copy has none.
         pub shell: *mut NativeGraph => "LinkGraph *",
+        /// `index`: the graph's pool index, which the shell writes where it binds the record;
+        /// a job's copy keeps the index of the graph it copied.
+        pub index: LinkGraphID,
         /// Cargo of this component's link graph.
         pub cargo: CargoType,
         /// Last time the capacities and supplies were compressed.
@@ -323,10 +326,12 @@ impl BaseNode {
 }
 
 impl Clone for LinkGraph {
-    /// The job's copy of the graph; its pool identity stays with the original.
+    /// The job's copy of the graph; its shell stays with the original. Copying the link graph
+    /// also copies its index member, on purpose.
     fn clone(&self) -> Self {
         Self {
             shell: std::ptr::null_mut(),
+            index: self.index,
             cargo: self.cargo,
             last_compression: self.last_compression,
             nodes: self.nodes.clone(),
@@ -366,6 +371,7 @@ impl LinkGraph {
     pub(crate) fn new_empty() -> Self {
         Self {
             shell: std::ptr::null_mut(),
+            index: LinkGraphID::Invalid,
             cargo: CargoType::INVALID_CARGO,
             last_compression: EconomyDate::from_base(0),
             nodes: NativeVec::new(),
@@ -376,6 +382,7 @@ impl LinkGraph {
     pub(crate) fn new(cargo: CargoType) -> Self {
         Self {
             shell: std::ptr::null_mut(),
+            index: LinkGraphID::Invalid,
             cargo,
             last_compression: economy_date(),
             nodes: NativeVec::new(),
@@ -442,7 +449,7 @@ impl LinkGraph {
     ///
     /// # Safety
     /// `graph` and `other` are distinct live graphs of the pool.
-    #[allow(unsafe_code, reason = "the module's contract over two live graphs")]
+    #[expect(unsafe_code, reason = "the module's contract over two live graphs")]
     pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self, services: &Services) {
         witness::hit(witness::LINKGRAPH_MERGE);
         // SAFETY: The module's contract; each borrow ends before the next station call.
@@ -454,7 +461,8 @@ impl LinkGraph {
                 (*graph).cargo,
             )
         };
-        let index = LinkGraphID::from_base((services.index)(graph));
+        // SAFETY: As above.
+        let index = unsafe { (*graph).index };
         // SAFETY: As above.
         for node1 in 0..unsafe { (*other).size().base() } {
             // SAFETY: As above.
@@ -688,16 +696,6 @@ pub unsafe extern "C" fn openttd_rust_live_graph_monthly(
     // SAFETY: This function's contract.
     unsafe { &*graph }.monthly(base)
 }
-/// `BaseNode::UpdateLocation`.
-///
-/// # Safety
-/// The module's contract; `id` names a node of `graph`.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_location(graph: *mut LinkGraph, id: u16, xy: u32) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *graph }.nodes[usize::from(id)].update_location(TileIndex::from_base(xy));
-}
 /// `BaseNode::UpdateSupply`, for the `stations` scenario's graph probe.
 ///
 /// # Safety
@@ -839,8 +837,6 @@ pub struct Services {
     pub pool: *const *const crate::pool::PoolDescriptor,
     /// `st->index`.
     pub station_id: extern "C" fn(*const BaseStation) -> u16,
-    /// `lg->index`.
-    pub index: extern "C" fn(*const LinkGraph) -> u16,
     /// `delete lg`.
     pub delete_graph: extern "C" fn(*mut LinkGraph),
     /// `st->goods[cargo].link_graph`.
@@ -851,10 +847,11 @@ pub struct Services {
     pub set_link_graph: extern "C" fn(*mut BaseStation, u8, u16),
     /// `st->goods[cargo].node = node`.
     pub set_node: extern "C" fn(*mut BaseStation, u8, u16),
-    /// `LinkGraph::CanAllocateItem()`.
-    pub available: extern "C" fn() -> bool,
     /// `new LinkGraph(cargo)`.
     pub allocate: extern "C" fn(u8) -> *mut LinkGraph,
+    /// `new (LinkGraphID(index)) LinkGraph()`, for the loader, which has checked the index
+    /// against the pool's end and its slot first.
+    pub allocate_at: extern "C" fn(u16) -> *mut LinkGraph,
     /// The shared table, for `Station::Get` and the station tables.
     pub shared: *const crate::services::Services,
 }
@@ -904,11 +901,11 @@ pub(crate) fn station_graph(
 ///
 /// # Safety
 /// `graph` is a live graph and `st` a live station.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[expect(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services: &Services) {
-    // SAFETY: The module's contract; one field-sized read.
-    let cargo = unsafe { (*graph).cargo };
-    (services.set_link_graph)(st, cargo.base(), (services.index)(graph));
+    // SAFETY: The module's contract; field-sized reads.
+    let (cargo, index) = unsafe { ((*graph).cargo, (*graph).index) };
+    (services.set_link_graph)(st, cargo.base(), index.base());
     // SAFETY: This function's contract.
     let node = unsafe { LinkGraph::add_node(graph, st, services) };
     (services.set_node)(st, cargo.base(), node.base());
@@ -939,7 +936,7 @@ pub(crate) unsafe fn station_demand(
 ///
 /// # Safety
 /// `st` is a live station.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[expect(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn station_supply(
     st: *mut BaseStation,
     cargo: CargoType,
@@ -950,7 +947,8 @@ pub(crate) unsafe fn station_supply(
     let mut lg = std::ptr::null_mut();
     let id = LinkGraphID::from_base((services.graph_id)(st, cargo.base()));
     if id == LinkGraphID::Invalid {
-        if (services.available)() {
+        // SAFETY: The binding's live pool descriptor.
+        if unsafe { services.pool().can_allocate(1) } {
             lg = (services.allocate)(cargo.base());
             crate::linkgraph_schedule::queue(schedule, lg);
             // SAFETY: The newly allocated live graph and the live station.
@@ -971,8 +969,8 @@ pub(crate) unsafe fn station_supply(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDLiveGraphServices" ["station_service"] => Services {
-        pool, station_id, index, delete_graph, graph_id, node, set_link_graph, set_node,
-        available, allocate, shared,
+        pool, station_id, delete_graph, graph_id, node, set_link_graph, set_node, allocate,
+        allocate_at, shared,
     };
 }
 

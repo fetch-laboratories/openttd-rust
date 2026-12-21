@@ -34,29 +34,20 @@ struct OpenTTDBuildObjectCosts;
 struct OpenTTDBuildObjectAreaCosts;
 /** Each member leaf returns the address of the member it names. */
 struct OpenTTDObjectServices {
-	const uint16_t *(*animation_triggers)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);
 	const OpenTTDTownAuthorityServices *authority;
-	const uint8_t *(*build_cost_multiplier)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(build_cost_multiplier);
 	int32_t *(*build_date)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
 	bool (*can_allocate_item)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_item);
 	const OpenTTDCargoStorageServices *cargo;
-	const uint8_t *(*clear_cost_multiplier)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(clear_cost_multiplier);
-	const uint8_t *(*climate)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(climate);
 	uint8_t *(*colour)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(colour);
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;
 	void (*delete_object)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(delete_object);
-	const int32_t *(*end_of_life_date)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(end_of_life_date);
-	const uint16_t *(*flags)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
-	const uint8_t *(*generate_amount)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(generate_amount);
 	Object *(*get_by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_by_tile);
 	uint32_t (*get_object_index)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_index);
 	uint8_t (*get_object_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_random_bits);
 	uint16_t (*get_object_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_type);
-	const uint8_t *(*height)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(height);
 	const uint32_t *(*index)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(index);
-	const int32_t *(*introduction_date)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(introduction_date);
 	OrthogonalTileArea *(*location)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(location);
 	void (*make_object)(uint32_t, uint8_t, uint32_t, WaterClass, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_object);
 	Object *(*new_object)(uint16_t, Town *, const OrthogonalTileArea *, int32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(new_object);
@@ -64,15 +55,10 @@ struct OpenTTDObjectServices {
 	const OpenTTDObjectResolverServices *resolver;
 	const OpenTTDWaterRestorationServices *restoration;
 	const OpenTTDSharedServices *shared;
-	const uint8_t *(*size)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(size);
-	const ObjectSpec *(*spec_get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(spec_get);
-	const ObjectSpec *(*spec_get_by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(spec_get_by_tile);
-	size_t (*specs_count)() noexcept OPENTTD_SERVICE_DEFAULT(specs_count);
 	Town **(*town)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(town);
 	const OpenTTDTownLeaves *towns;
 	uint16_t *(*type)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(type);
 	uint8_t *(*view)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(view);
-	const uint8_t *(*views)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(views);
 };
 /* All calls are serialized by the game-state mutex, including across the GUI and
  * game threads. Indices survive append. No element pointer or allocation escapes;

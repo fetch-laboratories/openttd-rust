@@ -35,10 +35,14 @@ template<uint8_t Kind> static void Visit(uint32_t tile_index) noexcept
 	calls++;
 	expected_tile = (expected_tile >> 1) ^ ((0U - (expected_tile & 1U)) & 0xD8FU);
 }
-/* The Rust object loop's first native call is ObjectSpec::GetByTile; its spec has no animation. */
-static const ObjectSpec *ProbeObjectSpec(uint32_t tile) noexcept { Visit<10>(tile); return reinterpret_cast<const ObjectSpec *>(&calls); }
-static const uint16_t *ProbeObjectFlags(const ObjectSpec *) noexcept { static const uint16_t none = 0; return &none; }
-static uint16_t ProbeObjectType(uint32_t) noexcept { return 0; } // Not OBJECT_HQ.
+/* The Rust object loop calls GetObjectType twice per tile: for ObjectSpec::GetByTile, then for its
+ * OBJECT_HQ test. The second call is the visit. Type 0 is not OBJECT_HQ, and its spec does not animate. */
+static bool probe_object_type_asked = false;
+static uint16_t ProbeObjectType(uint32_t tile) noexcept
+{
+	if (std::exchange(probe_object_type_asked, !probe_object_type_asked)) Visit<10>(tile);
+	return 0;
+}
 template<typename Check> void Run(Check check)
 {
 	calls = seen = 0;
@@ -63,9 +67,8 @@ template<typename Check> void Run(Check check)
 	station.shared = &shared;
 	auto objects = OpenTTDObjectServices{};
 	objects.shared = &shared;
-	objects.spec_get_by_tile = ProbeObjectSpec;
-	objects.flags = ProbeObjectFlags;
 	objects.get_object_type = ProbeObjectType;
+	probe_object_type_asked = false;
 	const OpenTTDLandscapeLoopServices services{
 		.shared = &shared,
 		.trees = nullptr,

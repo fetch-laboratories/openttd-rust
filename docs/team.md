@@ -8,12 +8,12 @@ Specify model and effort from the table on every spawn; effort follows the role,
 | --- | --- | --- |
 | Implementation and fixes | `claude-opus-5-5`, medium; high for difficult analysis | `gpt-6.1-sol`, high |
 | Planning | `claude-fable-5-2`, medium | `gpt-6-astra`, high |
-| Plan review | `gpt-6.3-astra`, xhigh; high for routine plans | `gpt-6.3-astra`, xhigh; high for routine plans |
+| Plan review | `gpt-6.3-astra`, high | `gpt-6.3-astra`, high |
 | Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
 | Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |
 | [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-5`, high | `claude-opus-5-5`, high |
 
-Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work. Pre-code plan reviews use the `Plan review` row (`xhigh` for complex or architectural plans, `high` for small or routine plans) with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
+Under Claude Code, Opus handles code-touching work and Sonnet non-code work; under Codex, Sol handles substantive work and Terra bounded mechanical work. Pre-code plan reviews use the `Plan review` row (`high` for every plan, by the user's instruction) with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
 
 ## Slots
 

@@ -508,6 +508,16 @@ pub struct World {
     pub(crate) shared: *const crate::services::Services,
 }
 impl World {
+    /// `Station::GetIfValid`: the station with ID `id`, or null where there is none or the
+    /// base station is a waypoint.
+    pub(crate) fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
+        let st = (self.get)(id.base());
+        if st.is_null() || !(self.is_station)(st) {
+            std::ptr::null_mut()
+        } else {
+            st
+        }
+    }
     fn random(&self) -> u32 {
         // SAFETY: the immutable shared table outlives this synchronous entry.
         let shared = unsafe { &*self.shared };

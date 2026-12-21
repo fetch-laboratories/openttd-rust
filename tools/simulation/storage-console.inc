@@ -29,6 +29,17 @@ static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile 
 	return GetGlobalVariable(param, value, grffile);
 #endif
 }
+/** A pooled storage's grfid, feature and tile: members of the reference's array, of the candidate's Rust record. */
+struct StorageMembers { uint32_t grfid; uint8_t feature; uint32_t tile; };
+static StorageMembers Members(const PersistentStorage *psa)
+{
+#ifdef WITH_RUST
+	const auto &base = psa->Record().base;
+	return {base.grfid, base.feature, base.tile};
+#else
+	return {psa->grfid, static_cast<uint8_t>(psa->feature), psa->tile.base()};
+#endif
+}
 static void CommonAction2(Industry *industry, GRFFile &grf)
 {
 	auto Require = [](bool good, const std::source_location line = std::source_location::current()) { if (!good) { fmt::print(stderr, "STORAGE assertion {}\n", line.line()); std::abort(); } };
@@ -221,12 +232,12 @@ static bool StorageScenario(std::span<std::string_view> args)
 		} else if (args[3] == "partial") {
 			Require(failed && PersistentStorage::GetNumItems() == 2);
 			auto *first = PersistentStorage::Get(PersistentStorageID{0}), *partial = PersistentStorage::Get(PersistentStorageID{1});
-			Require(first->grfid == 0x39312345 && first->GetValue(0) == INT32_MIN && first->GetValue(255) == INT32_MAX);
-			Require(partial->grfid == 0xAABBCCDD && partial->GetValue(0) == -7 && partial->GetValue(1) == 0);
+			Require(Members(first).grfid == 0x39312345 && first->GetValue(0) == INT32_MIN && first->GetValue(255) == INT32_MAX);
+			Require(Members(partial).grfid == 0xAABBCCDD && partial->GetValue(0) == -7 && partial->GetValue(1) == 0);
 		} else {
 			Require(!failed && PersistentStorage::GetNumItems() == 1);
 			auto *legacy = PersistentStorage::Get(PersistentStorageID{0});
-			Require(legacy->grfid == 0x39312345 && legacy->GetValue(0) == INT32_MIN && legacy->GetValue(15) == -393 && legacy->GetValue(16) == 0 && legacy->GetValue(255) == 0);
+			Require(Members(legacy).grfid == 0x39312345 && legacy->GetValue(0) == INT32_MIN && legacy->GetValue(15) == -393 && legacy->GetValue(16) == 0 && legacy->GetValue(255) == 0);
 		}
 		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
 	}
@@ -245,8 +256,9 @@ static bool StorageScenario(std::span<std::string_view> args)
 		ro.SetRegister(0x100, -1);
 		Require(town->psa_list.size() == 2 && writable.GetVariable(0x7C, 0, available) == 0x80000000 && writable.GetVariable(0x7C, 255, available) == INT32_MAX);
 		Require(industry->psa != nullptr && ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393) && station->airport.psa != nullptr && station->airport.psa->GetValue(255) == 393);
-		Require(industry->psa->feature == GSF_INDUSTRIES && industry->psa->tile == industry->location.tile && station->airport.psa->feature == GSF_AIRPORTS && station->airport.psa->tile == station->airport.tile);
-		for (auto *psa : town->psa_list) Require(psa->feature == GSF_FAKE_TOWNS && psa->tile == town->xy);
+		const StorageMembers ind_base = Members(industry->psa), airport_base = Members(station->airport.psa);
+		Require(ind_base.feature == GSF_INDUSTRIES && ind_base.tile == industry->location.tile.base() && airport_base.feature == GSF_AIRPORTS && airport_base.tile == station->airport.tile.base());
+		for (auto *psa : town->psa_list) Require(Members(psa).feature == GSF_FAKE_TOWNS && Members(psa).tile == town->xy.base());
 		CommonAction2(industry, grf);
 		fmt::print(stderr, "STORAGE reloaded true\n");
 		return true;
@@ -260,7 +272,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	ro.SetRegister(0x100, -1);
 	writable.StorePSA(0, INT32_MIN); writable.StorePSA(255, INT32_MAX); ind.StorePSA(15, -393); airport.StorePSA(255, 393);
 	Require(town->psa_list.size() == 1 && industry->psa != nullptr && station->airport.psa != nullptr);
-	Require(industry->psa->grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && station->airport.psa->grfid == grf.grfid);
+	Require(Members(industry->psa).grfid == GetIndustrySpec(industry->type)->grf_prop.grfid && Members(station->airport.psa).grfid == grf.grfid);
 	Require(ind.GetVariable(0x7C, 15, available) == static_cast<uint32_t>(-393));
 	/* IndustriesScopeResolver::GetVariable(0x7C) out of range, and an invalid-ID construction
 	 * scope that reads the existing array through the real binding but cannot write it (#156). */

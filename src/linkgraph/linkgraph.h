@@ -60,7 +60,6 @@ public:
 		uint Supply() const { return this->Record().supply; }
 		StationID Station() const { return StationID(this->Record().station); }
 		void UpdateSupply(uint supply) { openttd_rust_live_node_update_supply(this->owner, this->id, supply); }
-		void UpdateLocation(TileIndex xy) { openttd_rust_live_node_location(this->owner, this->id, xy.base()); }
 		void UpdateEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_update_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
 		void AddEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_add_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
 		bool HasEdgeTo(NodeID to) const { const auto &edges = this->Record().edges; auto it = std::ranges::lower_bound(edges, to, {}, &OpenTTDLiveEdge::dest_node); return it != edges.end() && it->dest_node == to; }
@@ -92,8 +91,8 @@ public:
 		return openttd_rust_live_graph_scale(val, target_age.base(), orig_age.base());
 	}
 
-	LinkGraph() : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new_empty()) {}
-	LinkGraph(CargoType cargo) : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new(cargo)) {}
+	LinkGraph() : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new_empty()) { this->owner->index = this->index.base(); }
+	LinkGraph(CargoType cargo) : owner(_link_graph_pool, this->index.base(), this, openttd_rust_live_graph_new(cargo)) { this->owner->index = this->index.base(); }
 	LinkGraph(const LinkGraph &) = delete;
 	~LinkGraph() = default;
 	LinkGraph &operator=(const LinkGraph &) = delete;
@@ -152,10 +151,6 @@ public:
 	void RemoveNode(NodeID id) { openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }
 
 protected:
-	friend SaveLoadTable GetLinkGraphDesc();
-	friend SaveLoadTable GetLinkGraphJobDesc();
-	friend class SlLinkgraphNode;
-	friend class SlLinkgraphEdge;
 	friend class LinkGraphJob;
 
 	RustPoolRecord<LinkGraphPool, LinkGraph, OpenTTDLiveGraph, &openttd_rust_live_graph_delete> owner; ///< Sole owner, including for immutable job snapshots.

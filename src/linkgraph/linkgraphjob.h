@@ -26,7 +26,6 @@ extern LinkGraphJobPool _link_graph_job_pool;
  */
 class LinkGraphJob : public LinkGraphJobPool::PoolItem<&_link_graph_job_pool>{
 public:
-	friend SaveLoadTable GetLinkGraphJobDesc();
 	friend class LinkGraphSchedule;
 
 	LinkGraphJob();
@@ -34,10 +33,6 @@ public:
 	~LinkGraphJob();
 	OpenTTDLinkGraphJobRecord &Record() { return *this->record; }
 	const OpenTTDLinkGraphJobRecord &Record() const { return *this->record; }
-	bool IsJobAborted() const { return this->Record().aborted.load(std::memory_order_acquire); }
-	CargoType Cargo() const { return this->Record().graph->cargo; }
-	LinkGraphID LinkGraphIndex() const { return LinkGraphID(this->Record().graph_index); }
-	OpenTTDLiveGraph *Graph() const { return this->Record().graph; }
 private:
 	RustPoolRecord<LinkGraphJobPool, LinkGraphJob, OpenTTDLinkGraphJobRecord, &openttd_rust_linkgraph_job_delete> record;
 	std::thread thread{};

@@ -136,7 +136,7 @@ pub(crate) unsafe fn airport_change_info(
                     // SAFETY: The file's new box, which no other reference reaches.
                     unsafe {
                         (*r#as).enabled = true;
-                        (*r#as).grf_prop.local_id = id as u16;
+                        (*r#as).grf_prop.props.local_id = id as u16;
                         (*r#as).grf_prop.subst_id = u16::from(subs_id);
                         (*r#as).grf_prop.set_grf_file(Some(grffile));
                     }
@@ -319,7 +319,7 @@ fn define_airport_tile(grffile: GRFFileRef<'_>, id: u16, subs_id: u8) {
 
         (*tsp).animation = AirportAnimationInfo::DEFAULT;
 
-        (*tsp).grf_prop.local_id = id;
+        (*tsp).grf_prop.props.local_id = id;
         (*tsp).grf_prop.subst_id = u16::from(subs_id);
         (*tsp).grf_prop.set_grf_file(Some(grffile));
     }
@@ -574,8 +574,8 @@ unsafe fn airport_set_entity_spec(manager: *mut OverrideManagerBase, r#as: *mut 
 
         // SAFETY: Slots of the static array and the live manager; field-sized accesses.
         unsafe {
-            if (*manager).entity_overrides(i) != (*slot).grf_prop.local_id
-                || (*manager).grfid_overrides(i) != (*slot).grf_prop.grfid
+            if (*manager).entity_overrides(i) != (*slot).grf_prop.props.local_id
+                || (*manager).grfid_overrides(i) != (*slot).grf_prop.props.grfid
             {
                 continue;
             }
@@ -633,8 +633,8 @@ unsafe fn airport_tile_set_entity_spec(
 
         // SAFETY: As in `airport_set_entity_spec`.
         unsafe {
-            if (*manager).entity_overrides(i) != (*slot).grf_prop.local_id
-                || (*manager).grfid_overrides(i) != (*slot).grf_prop.grfid
+            if (*manager).entity_overrides(i) != (*slot).grf_prop.props.local_id
+                || (*manager).grfid_overrides(i) != (*slot).grf_prop.props.grfid
             {
                 continue;
             }

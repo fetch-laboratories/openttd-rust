@@ -34,6 +34,7 @@ struct OpenTTDSaveLoadVector {
 
 struct OpenTTDDateAddresses;
 struct OpenTTDOrdersLeaves;
+struct OpenTTDScheduleServices;
 
 /** Rust fills a sub-table: build(context, &vector) with a std::vector<SaveLoad>. */
 typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadSubTableBuild(void *context, void *saveloads);
@@ -64,15 +65,12 @@ struct OpenTTDSaveLoadServices {
 	uint32_t (*cargo_packet_index)(const void *obj);
 	void *(*engine_renew_get)(size_t index);
 	uint32_t (*engine_renew_index)(const void *obj);
-	void *(*link_graph_get)(size_t index);
-	uint32_t (*link_graph_index)(const void *obj);
-	void *(*link_graph_job_get)(size_t index);
-	uint32_t (*link_graph_job_index)(const void *obj);
 	const struct OpenTTDOrdersLeaves *orders; ///< The orders table, whose pool resolves REF_ORDERLIST and whose leaf saves it.
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);
 	void *(*road_stop_get)(size_t index);
 	uint32_t (*road_stop_index)(const void *obj);
+	const struct OpenTTDScheduleServices *schedule; ///< The link graph schedule table, whose pools resolve REF_LINK_GRAPH and REF_LINK_GRAPH_JOB and whose leaves the link graph chunks call.
 	void *(*station_get)(size_t index);
 	uint32_t (*station_index)(const void *obj);
 	void *(*town_get)(size_t index);

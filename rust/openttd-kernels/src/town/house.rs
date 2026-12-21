@@ -233,7 +233,7 @@ impl<'a> House<'a> {
         // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized
         // load. A spec's file is live until the loader's next reset, and a house whose
         // callback answered has one.
-        unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.grffile.cast()) }
+        unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.props.grffile.cast()) }
     }
 }
 fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
@@ -625,7 +625,9 @@ impl<'a> House<'a> {
             if callback_res != CALLBACK_FAILED
                 && crate::newgrf_commons::convert_8bit_boolean_callback(
                     // SAFETY: A house whose callback answered has a live file.
-                    unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.grffile.cast()) },
+                    unsafe {
+                        crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.props.grffile.cast())
+                    },
                     callback,
                     callback_res,
                 )

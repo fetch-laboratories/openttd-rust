@@ -110,10 +110,8 @@ pub struct ResolverServices {
         *mut ShellHandle,
     ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
     /// `Industry::psa = psa`.
-    pub set_psa: unsafe extern "C" fn(
-        *mut ShellHandle,
-        *mut crate::newgrf_storage::BasePersistentStorageArray,
-    ),
+    pub set_psa:
+        unsafe extern "C" fn(*mut ShellHandle, *mut crate::newgrf_storage::PersistentStorage),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -386,6 +384,7 @@ fn get_count_and_distance_of_closest_instance(
             grf_id = unsafe {
                 (*get_industry_spec(IndustryType::from_base((*current.owner).metadata.kind)))
                     .grf_prop
+                    .props
                     .grfid
             };
         }
@@ -663,7 +662,7 @@ pub(crate) fn industries_get_variable(
         0x64 if c.tile() != TileIndex::INVALID_TILE => {
             let kind =
                 map_new_grf_industry_type(IndustryType::from_base(parameter as u8), unsafe {
-                    (*indspec).grf_prop.grfid
+                    (*indspec).grf_prop.props.grfid
                 });
             if kind >= IndustryType::NUM_INDUSTRYTYPES {
                 u32::MAX
@@ -823,7 +822,7 @@ pub(crate) fn industries_get_variable(
             (*super::get_produced(i, usize::from(variable - 0x9C))).history[usize::from(LAST_MONTH)]
                 .pct_transported()
         }),
-        0xA6 => u32::from(unsafe { (*indspec).grf_prop.local_id }),
+        0xA6 => u32::from(unsafe { (*indspec).grf_prop.props.local_id }),
         0xA7 => u32::from(unsafe { (*i).metadata.founder }),
         0xA8 => u32::from(unsafe { (*i).metadata.random_colour }),
         0xA9 => {
@@ -1219,7 +1218,7 @@ fn get_grffile(kind: IndustryType) -> *const GRFFile {
         ptr::null()
     } else {
         // SAFETY: A spec lives for the process.
-        unsafe { (*indspec).grf_prop.grffile.cast() }
+        unsafe { (*indspec).grf_prop.props.grffile.cast() }
     }
 }
 /// `GetGrffile`, for the C++ `IndustriesResolverObject`'s base initialiser.
@@ -1234,7 +1233,7 @@ fn get_ind_tile_grffile(gfx: IndustryGfx) -> *const GRFFile {
         ptr::null()
     } else {
         // SAFETY: A spec lives for the process.
-        unsafe { (*its).grf_prop.grffile.cast() }
+        unsafe { (*its).grf_prop.props.grffile.cast() }
     }
 }
 /// `GetIndTileGrffile`, for the C++ `IndustryTileResolverObject`'s base initialiser.
@@ -1582,6 +1581,7 @@ pub(crate) unsafe fn industries_get_debug_id(industries_scope: *const ResolverCo
         u32::from(
             (*get_industry_spec((*industries_scope).r#type()))
                 .grf_prop
+                .props
                 .local_id,
         )
     }
@@ -1682,7 +1682,7 @@ pub(crate) unsafe fn industry_tile_get_debug_id(state: *const c_void) -> u32 {
     // SAFETY: The caller's contract; a spec lives for the process.
     unsafe {
         let gfx = (*state.cast::<IndustryTileResolverObject<'_>>()).gfx;
-        u32::from((*get_industry_tile_spec(gfx)).grf_prop.local_id)
+        u32::from((*get_industry_tile_spec(gfx)).grf_prop.props.local_id)
     }
 }
 /// `GetIndustryCallback`: perform an industry callback. `args` carries the callback, its two
@@ -1838,11 +1838,11 @@ impl crate::newgrf_animation_base::AnimationBase for IndustryAnimationBase {
     }
     fn grffile(spec: *const crate::industrytype::IndustryTileSpec) -> *const GRFFile {
         // SAFETY: The animation module's contract: a live spec.
-        unsafe { (*spec).grf_prop.grffile.cast() }
+        unsafe { (*spec).grf_prop.props.grffile.cast() }
     }
     fn grfid(spec: *const crate::industrytype::IndustryTileSpec) -> u32 {
         // SAFETY: The animation module's contract: a live spec.
-        unsafe { (*spec).grf_prop.grfid }
+        unsafe { (*spec).grf_prop.props.grfid }
     }
 }
 /// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether
@@ -1868,7 +1868,7 @@ pub(crate) fn get_industry_probability_callback(
         );
         if res != CALLBACK_FAILED {
             // SAFETY: A spec's file is live until the loader's next reset.
-            if unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.grffile.cast()) }
+            if unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.props.grffile.cast()) }
                 .grf_version()
                 < 8
             {
@@ -1882,7 +1882,7 @@ pub(crate) fn get_industry_probability_callback(
             } else if res > 0x100 {
                 unsafe {
                     crate::newgrf_commons::error_unknown_callback_result(
-                        (*indspec).grf_prop.grfid,
+                        (*indspec).grf_prop.props.grfid,
                         CallbackID::CBID_INDUSTRY_PROBABILITY,
                         res,
                     );
@@ -1938,7 +1938,8 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
     let indspec = get_industry_spec(kind);
     if callback_mask(indspec).test(IndustryCallbackMask::RefuseCargo) {
         // SAFETY: A spec's file is live until the loader's next reset.
-        let grffile = unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.grffile.cast()) };
+        let grffile =
+            unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.props.grffile.cast()) };
         let parameter = grffile.cargo_map(cargo_type);
         let tile = unsafe { super::location_tile(owner) };
         let res = get_industry_callback(
@@ -2017,7 +2018,7 @@ mod tests {
     }
     extern "C" fn set_psa(
         _: *mut ShellHandle,
-        shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
+        shell: *mut crate::newgrf_storage::PersistentStorage,
     ) {
         PSA.set(fixture::array_of(shell));
     }
@@ -2094,6 +2095,7 @@ mod tests {
             .unwrap();
             (*get_industry_spec(IndustryType::from_base(3)))
                 .grf_prop
+                .props
                 .spritegroups[default] = &raw const root.base;
         }
         CATCHMENT.store(
@@ -2186,6 +2188,7 @@ mod tests {
             (*owner).metadata.tile = 0x0102;
             (*get_industry_spec(IndustryType::from_base(3)))
                 .grf_prop
+                .props
                 .grfid = 0x4142_4344;
         }
         CATCHMENT.store(
@@ -2229,17 +2232,17 @@ mod tests {
         let four = IndustryID::from_base(4);
         INDEX.set(IndustryID::Invalid);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 7);
         }
         assert_eq!(PSA_READS.get(), 0);
         INDEX.set(four);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 0);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 0);
         }
         assert_eq!((PSA_READS.get(), PSA.get()), (1, ptr::null_mut()));
         assert_eq!(fixture::created(), []);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 256, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 256, 7);
         }
         assert_eq!(fixture::created(), [(0x4142_4344, 10, 0x0102)]);
         assert!(!PSA.get().is_null());
@@ -2248,10 +2251,10 @@ mod tests {
             |pos| unsafe { crate::newgrf_storage::openttd_rust_storage256_get(PSA.get(), pos) };
         assert_eq!(get(256), 0);
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 15, 7);
         }
         unsafe {
-            store_psa(&s, &fixture::STORAGE, context(four), 16, -1);
+            store_psa(&s, &fixture::STORAGE.0, context(four), 16, -1);
         }
         assert_eq!(fixture::created(), []);
         assert_eq!((get(15), get(16), PSA_READS.get()), (7, -1, 4));

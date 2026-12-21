@@ -146,6 +146,7 @@ pub struct TileLayoutRegisters {
 crate::abi::layouts! {
     fn abi_layout;
     "TileLayoutRegisters" ["act2"] => TileLayoutRegisters { flags, dodraw, sprite, palette, max_sprite_offset, max_palette_offset, delta, sprite_var10, palette_var10 };
+    "StandardGRFFileProps" ["object_spec"] => StandardProps { local_id, grfid, grffile, spritegroups };
 }
 
 /// Maximum value for var 10.
@@ -696,6 +697,88 @@ impl StandardSpriteGroup {
     pub const Purchase: Self = Self(1);
     /// `End`.
     pub const End: Self = Self(2);
+}
+
+/// `StandardGRFFileProps`, viewed in place: the GRF identity of an entity and its default
+/// and purchase sprite groups.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct StandardProps {
+    /// id defined by the grf file for this entity
+    pub local_id: u16,
+    /// grfid that introduced this entity.
+    pub grfid: u32,
+    /// grf file that introduced this entity
+    pub grffile: *const std::ffi::c_void,
+    /// The sprite groups, by `StandardSpriteGroup`.
+    pub spritegroups: [*const crate::newgrf_spritegroup::SpriteGroup;
+        StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize],
+}
+impl StandardProps {
+    /// `StandardGRFFileProps{}`.
+    pub const DEFAULT: Self = Self {
+        local_id: 0,
+        grfid: 0,
+        grffile: std::ptr::null(),
+        spritegroups: [std::ptr::null();
+            StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize],
+    };
+    /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
+    #[must_use]
+    pub fn has_grf_file(&self) -> bool {
+        !self.grffile.is_null()
+    }
+    /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
+    /// grf props.
+    #[expect(unsafe_code, reason = "the props' own members and the live file")]
+    pub(crate) fn set_grf_file(&mut self, grffile: Option<crate::newgrf::GRFFileRef<'_>>) {
+        // SAFETY: The members are this record's, and a file handle names a live file.
+        unsafe {
+            set_grf_file(
+                (&raw mut self.grffile).cast(),
+                &raw mut self.grfid,
+                grffile.map_or(std::ptr::null(), crate::newgrf::GRFFileRef::as_ptr),
+            );
+        }
+    }
+    /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
+    )]
+    pub(crate) fn set_sprite_group(
+        &mut self,
+        index: StandardSpriteGroup,
+        spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
+    ) {
+        self.spritegroups[index.to_underlying() as usize] = spritegroup;
+    }
+    /// `StandardGRFFileProps::HasSpriteGroups`: check whether the entity has sprite groups.
+    #[must_use]
+    pub fn has_sprite_groups(&self) -> bool {
+        !self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
+            .is_null()
+    }
+    /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`: get the standard sprite group,
+    /// the purchase group before the entity exists when there is one, otherwise the default.
+    #[must_use]
+    pub fn sprite_group(
+        &self,
+        entity_exists: bool,
+    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
+        let purchase = if entity_exists {
+            std::ptr::null()
+        } else {
+            self.spritegroups[StandardSpriteGroup::Purchase
+                .to_underlying()
+                .cast_unsigned() as usize]
+        };
+        if purchase.is_null() {
+            self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
+        } else {
+            purchase
+        }
+    }
 }
 
 /// `CargoGRFFileProps`, which here only holds its sprite-group keys.

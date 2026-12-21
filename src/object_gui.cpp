@@ -55,7 +55,7 @@ public:
 	{
 		for (const auto &cls : ObjectClass::Classes()) {
 			for (const auto *spec : cls.Specs()) {
-				if (spec != nullptr && spec->IsEverAvailable()) return true;
+				if (spec != nullptr && IsObjectSpecEverAvailable(spec)) return true;
 			}
 		}
 		return false;
@@ -77,20 +77,20 @@ public:
 	StringID GetTypeName(int cls_id, int id) const override
 	{
 		const auto *spec = this->GetSpec(cls_id, id);
-		return (spec == nullptr || !spec->IsEverAvailable()) ? INVALID_STRING_ID : spec->name;
+		return (spec == nullptr || !IsObjectSpecEverAvailable(spec)) ? INVALID_STRING_ID : spec->name;
 	}
 
 	std::span<const BadgeID> GetTypeBadges(int cls_id, int id) const override
 	{
 		const auto *spec = this->GetSpec(cls_id, id);
-		if (spec == nullptr || !spec->IsEverAvailable()) return {};
+		if (spec == nullptr || !IsObjectSpecEverAvailable(spec)) return {};
 		return spec->badges;
 	}
 
 	bool IsTypeAvailable(int cls_id, int id) const override
 	{
 		const auto *spec = this->GetSpec(cls_id, id);
-		return spec->IsAvailable();
+		return IsObjectSpecAvailable(spec);
 	}
 
 	void DrawType(int x, int y, int cls_id, int id) const override
@@ -109,8 +109,8 @@ public:
 	{
 		for (const Object *o : Object::Iterate()) {
 			if (GetTileOwner(o->location.tile) != _current_company) continue;
-			const ObjectSpec *spec = ObjectSpec::Get(o->type);
-			if (spec == nullptr || spec->class_index == INVALID_OBJECT_CLASS || !spec->IsEverAvailable()) continue;
+			const ObjectSpec *spec = GetObjectSpec(o->type);
+			if (spec == nullptr || spec->class_index == INVALID_OBJECT_CLASS || !IsObjectSpecEverAvailable(spec)) continue;
 			items.insert(GetPickerItem(spec));
 		}
 	}
@@ -336,7 +336,7 @@ public:
 		if (spec->size == OBJECT_SIZE_1X1) {
 			VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_BUILD_OBJECT);
 		} else {
-			Command<CMD_BUILD_OBJECT>::Post(STR_ERROR_CAN_T_BUILD_OBJECT, CcPlaySound_CONSTRUCTION_OTHER, tile, spec->Index(), _object_gui.sel_view);
+			Command<CMD_BUILD_OBJECT>::Post(STR_ERROR_CAN_T_BUILD_OBJECT, CcPlaySound_CONSTRUCTION_OTHER, tile, GetObjectSpecIndex(spec), _object_gui.sel_view);
 		}
 	}
 
@@ -359,7 +359,7 @@ public:
 		}
 		const ObjectSpec *spec = ObjectClass::Get(_object_gui.sel_class)->GetSpec(_object_gui.sel_type);
 		Command<CMD_BUILD_OBJECT_AREA>::Post(STR_ERROR_CAN_T_BUILD_OBJECT, CcPlaySound_CONSTRUCTION_OTHER,
-			end_tile, start_tile, spec->Index(), _object_gui.sel_view, (_ctrl_pressed ? true : false));
+			end_tile, start_tile, GetObjectSpecIndex(spec), _object_gui.sel_view, (_ctrl_pressed ? true : false));
 	}
 
 	void OnPlaceObjectAbort() override
