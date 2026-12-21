@@ -18,9 +18,8 @@
 //! two slots swap.
 //!
 //! Every entry runs under the game-state mutex or at startup, and no Rust borrow of a
-//! record outlives the entry that takes it. The one callback, a record's
-//! `delete_to_load_data`, destroys a native `ScriptInstance::ScriptData` list and reaches
-//! no configuration, scanner or script record.
+//! record outlives the entry that takes it. A record owns its loaded `ScriptData` list,
+//! whose drop reaches no configuration, scanner or script record.
 
 use std::ffi::c_void;
 use std::io::Write as _;
@@ -28,6 +27,7 @@ use std::io::Write as _;
 use crate::debug::{Bytes, debug};
 use crate::industrytype::NativeVec;
 use crate::script_info::{Info, ScriptInfoKind};
+use crate::script_instance::ScriptData;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 
@@ -119,11 +119,8 @@ crate::abi::shared_records! {
         pub info: *mut Info,
         /// List with all setting=>value pairs that are configure for this Script.
         pub settings: NativeVec<SettingValue> => "RustVector<OpenTTDScriptSettingValue>",
-        /// Data to load after the Script start: a native `ScriptInstance::ScriptData`, or
-        /// null.
-        pub to_load_data: *mut OpenTTDScriptData,
-        /// `delete` of `to_load_data`, handed over with it.
-        pub delete_to_load_data: extern "C" fn(*mut OpenTTDScriptData),
+        /// Data to load after the Script start: a list the record owns, or null.
+        pub to_load_data: *mut ScriptData,
     }
 }
 
@@ -148,18 +145,6 @@ impl ScriptConfigItem {
         }
     }
 }
-
-/// A native `ScriptInstance::ScriptData` (`script_instance.hpp`), the list of a script's saved
-/// data, which Rust holds and hands back without reading; opaque.
-#[repr(C)]
-#[derive(Debug)]
-pub struct OpenTTDScriptData {
-    _private: [u8; 0],
-}
-
-/// The delete function of a record that has never held load data. The record calls its
-/// delete function only for data it holds, so this one is never called.
-extern "C" fn no_load_data(_: *mut OpenTTDScriptData) {}
 
 /// How [`reset_slot`] left a slot: the original's branches, which its native caller
 /// continues from.
@@ -186,7 +171,6 @@ impl ScriptConfig {
             info: std::ptr::null_mut(),
             settings: NativeVec::new(),
             to_load_data: std::ptr::null_mut(),
-            delete_to_load_data: no_load_data,
         }
     }
 
@@ -209,24 +193,24 @@ impl ScriptConfig {
         config
     }
 
-    /// `to_load_data.reset(data)`: hold `data`, freed by `delete`, then free the data held
-    /// before.
-    fn reset_load_data(
-        &mut self,
-        data: *mut OpenTTDScriptData,
-        delete: extern "C" fn(*mut OpenTTDScriptData),
-    ) {
-        let old = std::mem::replace(&mut self.to_load_data, data);
-        let old_delete = std::mem::replace(&mut self.delete_to_load_data, delete);
+    /// `SetToLoadData`: set the data to load after the script start, holding `data` and then
+    /// freeing the data held before.
+    #[expect(unsafe_code, reason = "frees the list the record owned")]
+    pub(crate) fn set_to_load_data(&mut self, data: Option<ScriptData>) {
+        let old = std::mem::replace(
+            &mut self.to_load_data,
+            data.map_or(std::ptr::null_mut(), |data| Box::into_raw(Box::new(data))),
+        );
         if !old.is_null() {
-            old_delete(old);
+            // SAFETY: A non-null `to_load_data` is a list `set_to_load_data` took from its
+            // box, which only the record holds.
+            drop(unsafe { Box::from_raw(old) });
         }
     }
 
     /// `SetToLoadData(nullptr)`: free the data held.
     pub(crate) fn clear_load_data(&mut self) {
-        let delete = self.delete_to_load_data;
-        self.reset_load_data(std::ptr::null_mut(), delete);
+        self.set_to_load_data(None);
     }
 
     /// `ClearConfigList`: routine that clears the config list.
@@ -256,7 +240,7 @@ impl ScriptConfig {
         } else {
             self.info_version()
         };
-        self.reset_load_data(std::ptr::null_mut(), no_load_data);
+        self.set_to_load_data(None);
 
         self.clear_config_list();
     }
@@ -470,7 +454,7 @@ impl Drop for ScriptConfig {
     /// `~ScriptConfig`: delete an Script configuration.
     fn drop(&mut self) {
         self.reset_settings();
-        self.reset_load_data(std::ptr::null_mut(), no_load_data);
+        self.set_to_load_data(None);
     }
 }
 
@@ -700,22 +684,6 @@ pub unsafe extern "C" fn openttd_rust_script_config_settings_to_string(
     });
 }
 
-/// `SetToLoadData`: hold `data`, which `delete` frees, and free the data held before.
-///
-/// # Safety
-/// `config` is a live record a slot holds, and `data` a native `ScriptData` that only
-/// `delete` frees, or null.
-#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_config_set_to_load_data(
-    config: *mut ScriptConfig,
-    data: *mut OpenTTDScriptData,
-    delete: extern "C" fn(*mut OpenTTDScriptData),
-) {
-    // SAFETY: The caller's contract; the callback reaches no configuration.
-    unsafe { (*config).reset_load_data(data, delete) };
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -725,7 +693,6 @@ pub(crate) mod tests {
     use crate::script_scanner::{
         ListEntry, Registry, openttd_rust_script_scanner_free, openttd_rust_script_scanner_new,
     };
-    use std::cell::RefCell;
     use std::sync::MutexGuard;
 
     /// Hold the process-wide registries, slots and session state for one test: the lock
@@ -875,12 +842,9 @@ pub(crate) mod tests {
         result
     }
 
-    thread_local! {
-        /// The load data the recording delete function freed, in order.
-        static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_delete(data: *mut OpenTTDScriptData) {
-        FREED.with(|f| f.borrow_mut().push(data.addr()));
+    /// The versions of the lists `ScriptData`'s drop freed on this thread, in order.
+    pub(crate) fn freed() -> Vec<i64> {
+        crate::script_instance::tests::FREED.with(|f| f.borrow().clone())
     }
 
     /// `StringToSettings` and `SettingsToString` over the `Settings` script: the last pair of
@@ -1134,33 +1098,25 @@ pub(crate) mod tests {
         free(game, &[story]);
     }
 
-    /// Test 3: load data is freed once, by the function handed over with it: by `Change`, by
-    /// a replacing set and by the record's release; a copy takes none.
+    /// Test 3: load data is freed once: by `Change`, by a replacing set and by the record's
+    /// release; a copy takes none.
     #[test]
     fn load_data_is_freed_exactly_once() {
-        FREED.with(|f| f.borrow_mut().clear());
-        let data = |n: usize| std::ptr::without_provenance_mut::<OpenTTDScriptData>(n * 8);
+        crate::script_instance::tests::FREED.with(|f| f.borrow_mut().clear());
+        let data = |version: i64| Some(crate::script_instance::tests::script_data(version));
         let mut config = ScriptConfig::new(ScriptInfoKind::AI_INFO);
-        config.reset_load_data(data(1), record_delete);
-        config.reset_load_data(data(2), record_delete);
-        assert_eq!(FREED.with(|f| f.borrow().clone()), [8], "a replacing set");
+        config.set_to_load_data(data(1));
+        config.set_to_load_data(data(2));
+        assert_eq!(freed(), [1], "a replacing set");
         let copy = config.copy();
         assert!(copy.to_load_data.is_null());
         drop(copy);
         config.change(None, -1, false);
-        assert_eq!(
-            FREED.with(|f| f.borrow().clone()),
-            [8, 16],
-            "the copy freed nothing; change did"
-        );
-        config.reset_load_data(data(3), record_delete);
-        config.reset_load_data(std::ptr::null_mut(), no_load_data);
-        config.reset_load_data(data(4), record_delete);
+        assert_eq!(freed(), [1, 2], "the copy freed nothing; change did");
+        config.set_to_load_data(data(3));
+        config.clear_load_data();
+        config.set_to_load_data(data(4));
         drop(config);
-        assert_eq!(
-            FREED.with(|f| f.borrow().clone()),
-            [8, 16, 24, 32],
-            "set to null, then the release"
-        );
+        assert_eq!(freed(), [1, 2, 3, 4], "cleared, then the release");
     }
 }

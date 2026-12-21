@@ -188,14 +188,14 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _company_chunk_handlers
     native_entry(*b"PLYR"),
     // _ai_chunk_handlers
-    native_entry(*b"AIPL"),
+    Entry::Rust(&super::ai_sl::AIPL),
     // _game_chunk_handlers
     native_entry(*b"GSTR"),
-    native_entry(*b"GSDT"),
+    Entry::Rust(&super::game_sl::GSDT),
     // _animated_tile_chunk_handlers
     Entry::Rust(&super::animated_tile_sl::ANIT),
     // _newgrf_chunk_handlers
-    native_entry(*b"NGRF"),
+    Entry::Rust(&super::newgrf_sl::NGRF),
     // _group_chunk_handlers
     native_entry(*b"GRPS"),
     // _cargopacket_chunk_handlers

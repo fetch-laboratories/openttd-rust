@@ -346,7 +346,7 @@ pub(super) fn object(
 
 /// `SlObject` over a Rust table: `object` is the address the table's members are relative to,
 /// null for a table of globals.
-pub(super) fn sl_object(
+pub(crate) fn sl_object(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
     slt: &[descriptor::SaveLoad],

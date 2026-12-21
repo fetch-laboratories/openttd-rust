@@ -1,5 +1,4 @@
 add_files(
-    ai_sl_compat.h
     autoreplace_sl_compat.h
     cargopacket_sl_compat.h
     company_sl_compat.h
@@ -11,7 +10,6 @@ add_files(
     group_sl_compat.h
     industry_sl_compat.h
     map_sl_compat.h
-    newgrf_sl_compat.h
     object_sl_compat.h
     order_sl_compat.h
     settings_sl_compat.h

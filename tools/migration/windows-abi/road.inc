@@ -174,7 +174,7 @@ static void RoadBoundary()
 	for (auto [name, grfid] : {std::pair<std::string_view, uint32_t>{"road-abi", 0x52414231}, {"road-abi-new", 0x52414232}}) {
 		GRFConfig *config = openttd_rust_grf_config_new({reinterpret_cast<const uint8_t *>(name.data()), name.size()});
 		config->ident.grfid = grfid;
-		openttd_rust_grf_config_list_append(openttd_rust_grfconfig(), config);
+		openttd_rust_grf_config_list_insert(openttd_rust_grfconfig(), openttd_rust_grfconfig()->size(), config);
 	}
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and

@@ -58,11 +58,6 @@
 	openttd_rust_ai_new_event(company.base(), event);
 }
 
-/* static */ void AI::Save(CompanyID company)
-{
-	RustScriptFrame([=](ScriptUnwind *unwind) { openttd_rust_ai_save(unwind, company.base()); });
-}
-
 /* static */ AIInstance *AI::GetInstance(CompanyID company)
 {
 	OpenTTDScriptHost *host = RustAICore().companies[company.base()].instance;

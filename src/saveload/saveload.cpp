@@ -129,6 +129,7 @@ static SaveLoadParams _sl; ///< Parameters used for/at saveload.
 static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
 	static_assert(sizeof(SaveLoadVersion) == sizeof(uint16_t) && SL_MAX_VERSION == 363 && SLV_4 == 4 && SLV_69 == 69 && SLV_169 == 169 && SLV_SAVELOAD_LIST_LENGTH == 293 && SLV_ENCODED_STRING_FORMAT == 350 && SLV_FIX_SCC_ENCODED_NEGATIVE == 353);
 	static_assert(SLV_6 == 6 && SLV_37 == 37 && SLV_55 == 55 && SLV_65 == 65 && SLV_70 == 70 && SLV_80 == 80 && SLV_102 == 102 && SLV_126 == 126 && SLV_144 == 144);
+	static_assert(SLV_101 == 101 && SLV_108 == 108 && SLV_136 == 136 && SLV_151 == 151 && SLV_SCRIPT_INT64 == 296 && SLV_AI_LOCAL_CONFIG == 332);
 	static_assert(SLV_EXTEND_CARGOTYPES == 199 && SLV_FIX_CARGO_MONITOR == 207 && SLV_RIFF_TO_ARRAY == 294 && SLV_EXTEND_ENTITY_MAPPING == 311);
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
 	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
@@ -296,7 +297,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			*data = reinterpret_cast<uint8_t *>(str.data());
 		});
 	},
-	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 	.replay_encoded = [](const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics) noexcept {
 		return SlNativeFrame([&] {
 			std::string_view str(reinterpret_cast<const char *>(input), length);
@@ -329,6 +329,8 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.date_addresses = &_sl_date_addresses,
 	.descriptor_name = SL_DESCRIPTOR_NAME,
 	.descriptor_stride = sizeof(SaveLoad),
+	.load_check_grfconfig = &_load_check_data.grfconfig,
+	.native_exception = reinterpret_cast<ScriptUnwind *>(&_sl_native_exception),
 
 	.handler_compat_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table) noexcept {
 		return SlNativeFrame([&] {
@@ -399,9 +401,7 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _goal_chunk_handlers;
 	extern const ChunkHandlerTable _story_page_chunk_handlers;
 	extern const ChunkHandlerTable _league_chunk_handlers;
-	extern const ChunkHandlerTable _ai_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
-	extern const ChunkHandlerTable _newgrf_chunk_handlers;
 	extern const ChunkHandlerTable _group_chunk_handlers;
 	extern const ChunkHandlerTable _cargopacket_chunk_handlers;
 	extern const ChunkHandlerTable _autoreplace_chunk_handlers;
@@ -429,9 +429,7 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_sign_chunk_handlers,
 		_station_chunk_handlers,
 		_company_chunk_handlers,
-		_ai_chunk_handlers,
 		_game_chunk_handlers,
-		_newgrf_chunk_handlers,
 		_group_chunk_handlers,
 		_cargopacket_chunk_handlers,
 		_autoreplace_chunk_handlers,
@@ -711,14 +709,10 @@ void SlGlobList(const SaveLoadTable &slt)
 	SlObject(nullptr, slt);
 }
 
-/**
- * Do something of which I have no idea what it is :P
- * @param proc The callback procedure that is called
- * @param arg The variable that will be used for the callback procedure
- */
-void SlAutolength(AutolengthProc *proc, int arg)
+/** ScriptInstance::SaveEmpty: store a value as an empty savegame. */
+void SlScriptSaveEmpty()
 {
-	SlRaise(openttd_rust_saveload_autolength(&_sl_services, reinterpret_cast<const void *>(proc), arg));
+	SlRaise(openttd_rust_script_instance_save_empty(&_sl_services));
 }
 
 

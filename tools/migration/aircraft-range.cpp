@@ -135,8 +135,8 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	static const OpenTTDSharedServices scripts_shared{.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return post; }};
 	static const OpenTTDScriptScannerServices scanner{.shared = &scripts_shared};
 	static const OpenTTDScriptInstanceServices instances{
-		.scanner = []() noexcept -> const OpenTTDScriptScannerServices & { return scanner; },
 		.company_pool_size = []() noexcept { return size_t{1}; },
+		.scanner = []() noexcept { return &scanner; },
 	};
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);

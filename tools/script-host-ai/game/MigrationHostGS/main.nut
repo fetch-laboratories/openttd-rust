@@ -8,11 +8,18 @@ class MigrationHostGS extends GSController {
 	}
 	function Save() {
 		this.Log("save " + this.phase);
-		return { phase = this.phase, tick = GSController.GetTick() };
+		/* One value of each kind the save stream stores, nested and as a list instance. */
+		local list = GSList();
+		list.AddItem(3, 30);
+		list.AddItem(1, 10);
+		return { phase = this.phase, tick = GSController.GetTick(), items = [1, "two", [3], ""], flag = true, none = null, nested = { depth = 2 }, list = list };
 	}
 	function Load(version, data) {
 		this.loaded = data.phase + "@" + data.tick;
 		print("HOST gs load " + version + " " + this.loaded);
+		local list = "";
+		foreach (item, value in data.list) list += " " + item + "=" + value;
+		print("HOST gs load data items=" + data.items[0] + "," + data.items[1] + "," + data.items[2][0] + ",[" + data.items[3] + "]" + " flag=" + data.flag + " none=" + (("none" in data) && data.none == null) + " nested=" + data.nested.depth + " list=" + list);
 	}
 	function Events() {
 		local text = "";

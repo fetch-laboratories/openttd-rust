@@ -81,11 +81,6 @@ uint16_t ReadUint16(LoadgameState &ls)
 	return ReadValue(ls, openttd_rust_oldloader_read_uint16);
 }
 
-uint32_t ReadUint32(LoadgameState &ls)
-{
-	return ReadValue(ls, openttd_rust_oldloader_read_uint32);
-}
-
 /**
  *
  * Loads a chunk from the old savegame

@@ -1,8 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
-//! them, and converting the TTD and TTO map arrays.
+//! them, and converting the TTD and TTO map arrays; with `LoadOldCustomString` and
+//! `LoadTTDPatchExtraChunks`.
 //!
-//! The map procedures stand in the native `main_chunk` as their own exports; the native
+//! The map, custom string and extra chunk procedures stand in the native `main_chunk` as their
+//! own exports; the native
 //! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
 //! their exports where the original calls them. Each body reads and writes the map through
 //! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
@@ -14,8 +16,9 @@
 use super::SavegameType;
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
+    read_uint16, read_uint32,
 };
-use crate::bitmath_func::{gb_u8, has_bit, sb_u16};
+use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
 use crate::company_type::Owner;
 use crate::debug::debug;
 use crate::map_func::{Map, World};
@@ -447,6 +450,118 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `LoadOldCustomString`: read a single string from the savegame, the custom string `index`.
+/// The cell is resized before the read and each byte stored as it is read, so a read that
+/// fails leaves the cell resized with the bytes read before it.
+fn load_old_custom_string(ls: State, index: usize) -> Result<(), Threw> {
+    /*
+     * Data is stored in fixed size "cells"; read these completely.
+     * Validation and conversion to UTF-8 are happening at a later stage.
+     */
+    let length = if ls.savegame_type() == SavegameType::SGT_TTO {
+        24
+    } else {
+        32
+    };
+    super::strings_sl::with_old_names(|names| names[index].resize(length, 0));
+    for i in 0..length {
+        let c = ls.read_byte()?;
+        super::strings_sl::with_old_names(|names| names[index][i] = c);
+    }
+
+    Ok(())
+}
+
+/// `LoadTTDPatchExtraChunks`.
+fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
+    read_ttdpatch_flags(ls);
+
+    debug!(
+        oldloader,
+        2,
+        "Found {} extra chunk(s)",
+        ls.old_extra_chunk_nums()
+    );
+
+    let mut i = 0;
+    while i != i32::from(ls.old_extra_chunk_nums()) {
+        let id = read_uint16(ls)?;
+        let mut len = read_uint32(ls)?;
+
+        match id {
+            /* List of GRFIDs, used in the savegame. 0x8004 is the new ID
+             * They are saved in a 'GRFID:4 active:1' format, 5 bytes for each entry */
+            0x2 | 0x8004 => {
+                /* Skip the first element: TTDP hack for the Action D special variables (FFFF0000 01) */
+                read_uint32(ls)?;
+                ls.read_byte()?;
+                len = len.wrapping_sub(5);
+
+                let grfconfig = crate::newgrf_config::grfconfig();
+                crate::newgrf_config::clear_grf_config_list(grfconfig);
+                while len != 0 {
+                    let grfid = read_uint32(ls)?;
+
+                    if ls.read_byte()? == 1 {
+                        let mut c = crate::newgrf_config::GRFConfig::new(
+                            crate::industrytype::NativeVec::from_vec(
+                                b"TTDP game, no information".to_vec(),
+                            ),
+                        );
+                        c.ident.grfid = grfid;
+
+                        debug!(
+                            oldloader,
+                            3,
+                            "TTDPatch game using GRF file with GRFID {:08X}",
+                            c.ident.grfid.swap_bytes()
+                        );
+                        crate::newgrf_config::append_to_grf_config_list(
+                            grfconfig,
+                            crate::newgrf_config::new_config(c),
+                        );
+                    }
+                    len = len.wrapping_sub(5);
+                }
+
+                /* Append static NewGRF configuration */
+                crate::newgrf_config::append_static_grf_configs(grfconfig);
+            }
+
+            /* TTDPatch version and configuration */
+            0x3 => {
+                let ttdp_version = read_uint32(ls)?;
+                ls.set_ttdp_version(ttdp_version);
+                debug!(
+                    oldloader,
+                    3,
+                    "Game saved with TTDPatch version {}.{}.{} r{}",
+                    gb(ttdp_version, 24, 8),
+                    gb(ttdp_version, 20, 4),
+                    gb(ttdp_version, 16, 4),
+                    gb(ttdp_version, 0, 16)
+                );
+                len = len.wrapping_sub(4);
+                while len != 0 {
+                    len -= 1;
+                    ls.read_byte()?; // skip the configuration
+                }
+            }
+
+            _ => {
+                debug!(oldloader, 4, "Skipping unknown extra chunk {}", id);
+                while len != 0 {
+                    len -= 1;
+                    ls.read_byte()?;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    Ok(())
+}
+
 /// `ReadTTDPatchFlags`, which `LoadOldVehicle` and `LoadTTDPatchExtraChunks` call.
 ///
 /// # Safety
@@ -495,6 +610,30 @@ pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
     _num: i32,
 ) -> OldChunkStatus {
     load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldCustomString`, the `main_chunk` procedure; `index` is the custom string's.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "LoadChunk passes the uint index as an int"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_custom_string(
+    ls: *mut LoadgameState,
+    index: i32,
+) -> OldChunkStatus {
+    load_old_custom_string(State(ls), index as usize).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadTTDPatchExtraChunks`, the `main_chunk` procedure.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_ttdpatch_extra_chunks(
+    ls: *mut LoadgameState,
+    _num: i32,
+) -> OldChunkStatus {
+    load_ttdpatch_extra_chunks(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
 #[cfg(test)]
@@ -594,5 +733,62 @@ mod tests {
                 (4, 8, 15, 16, 3, 0x34, 24),
             ]
         );
+    }
+    /// `LoadOldCustomString`: a TTO cell is 24 bytes and any other 32, each read whole into
+    /// the old name of its index, which is resized to the cell, and nothing past the cell is
+    /// read.
+    #[test]
+    fn custom_strings_read_whole_cells_by_savegame_type() {
+        // The codec's lock serializes `_old_name_array`.
+        let _codec = super::super::test_codec::TestCodec::new(
+            super::super::SaveLoadVersion::SAVEGAME_VERSION,
+        );
+        super::super::strings_sl::initialize_old_names();
+        for (mut savegame_type, length, index) in [
+            (SavegameType::SGT_TTO, 24u8, 3usize),
+            (SavegameType::SGT_TTD, 32, 499),
+        ] {
+            let mut ttdp_version = 0;
+            let services = OldLoaderServices {
+                load_ttd_main: unused_main,
+                load_tto_main: unused_main,
+                map_allocate: unused_allocate,
+                savegame_type: &raw mut savegame_type,
+                shared: std::ptr::null(),
+                ttdp_version: &raw mut ttdp_version,
+            };
+            let data: Vec<u8> = (1..=length).collect();
+            super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
+            let mut buffer = [0; BUFFER_SIZE];
+            // One literal run of the cell and one byte past it.
+            buffer[0] = length;
+            buffer[1..=usize::from(length)].copy_from_slice(&data);
+            buffer[usize::from(length) + 1] = 0xEE;
+            let mut state = LoadgameState {
+                services: &raw const services,
+                file: std::ptr::null_mut(),
+                chunk_size: 0,
+                decoding: false,
+                decode_char: 0,
+                buffer_count: u32::from(length) + 2,
+                buffer_cur: 0,
+                buffer,
+                total_read: 0,
+                vehicle_multiplier: 1,
+                read_ttdpatch_flags: false,
+                old_extra_chunk_nums: 0,
+                bump_assert_value: 0,
+                vehicle_names: std::ptr::null_mut(),
+                vehicle_names_count: 0,
+            };
+            assert_eq!(
+                openttd_rust_oldloader_load_old_custom_string(&raw mut state, index as i32),
+                OLD_CHUNK_DONE
+            );
+            assert_eq!(state.total_read, u32::from(length));
+            let name = super::super::strings_sl::with_old_names(|names| names[index].clone());
+            assert_eq!(name, data);
+        }
+        super::super::strings_sl::reset_old_names();
     }
 }

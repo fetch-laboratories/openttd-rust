@@ -132,7 +132,6 @@ void openttd_rust_grf_config_list_erase(GRFConfigList *list, size_t first, size_
 void openttd_rust_grf_config_list_clear(GRFConfigList *list);
 void openttd_rust_grf_config_list_move(GRFConfigList *dst, GRFConfigList *src);
 void openttd_rust_grf_config_list_free(GRFConfigList *list);
-void openttd_rust_grf_config_list_append(GRFConfigList *dst, GRFConfig *el);
 void openttd_rust_grf_config_list_copy(GRFConfigList *dst, const GRFConfigList *src, bool init_only);
 void openttd_rust_grf_config_list_append_static(GRFConfigList *dst);
 void openttd_rust_reset_grf_config(bool defaults);
@@ -205,7 +204,6 @@ inline void SetParameterDefaults(GRFConfig &config) { openttd_rust_grf_config_se
 inline void AddGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_push_zero(&config); }
 /** GRFConfig::param.pop_back(). */
 inline void RemoveLastGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_pop(&config); }
-void SetSuitablePalette(GRFConfig &config);
 std::optional<std::string> GetTextfile(const GRFConfig &config, TextfileType type);
 
 /** A GRFConfigList C++ owns, which frees its configs when it is destroyed. */
@@ -243,8 +241,6 @@ inline void EraseGRFConfigs(GRFConfigList &list, size_t first, size_t last) { op
 inline void ClearGRFConfigList(GRFConfigList &config) { openttd_rust_grf_config_list_clear(&config); }
 /** dst = std::move(src). */
 inline void MoveGRFConfigList(GRFConfigList &dst, GRFConfigList &src) { openttd_rust_grf_config_list_move(&dst, &src); }
-/** Appends an element to a list of GRFs. */
-inline void AppendToGRFConfigList(GRFConfigList &dst, GRFConfigPtr &&el) { openttd_rust_grf_config_list_append(&dst, el.release()); }
 /** Copy a GRF Config list. */
 inline void CopyGRFConfigList(GRFConfigList &dst, const GRFConfigList &src, bool init_only) { openttd_rust_grf_config_list_copy(&dst, &src, init_only); }
 /** Appends the static GRFs to a list of GRFs. */

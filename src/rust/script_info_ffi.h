@@ -11,7 +11,6 @@
 struct OpenTTDContentInfo;
 struct OpenTTDScriptScannerServices;
 struct OpenTTDSharedServices;
-struct OpenTTDScriptData;
 class ScriptConfig;
 class AIConfig;
 class GameConfig;
@@ -45,10 +44,8 @@ void OPENTTD_RUST_CALL openttd_rust_script_config_set_setting(ScriptConfig *conf
 void OPENTTD_RUST_CALL openttd_rust_script_config_reset_editable_settings(ScriptConfig *config, const OpenTTDSharedServices &s, bool yet_to_start);
 void OPENTTD_RUST_CALL openttd_rust_script_config_string_to_settings(ScriptConfig *config, OpenTTDByteSpan value);
 void OPENTTD_RUST_CALL openttd_rust_script_config_settings_to_string(const ScriptConfig *config, void *output);
-void OPENTTD_RUST_CALL openttd_rust_script_config_set_to_load_data(ScriptConfig *config, OpenTTDScriptData *data, void (OPENTTD_RUST_CALL *delete_data)(OpenTTDScriptData *) noexcept);
 
 OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_get(uint8_t company, uint8_t source);
-OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_ai_config_load_running(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_config_swap(uint8_t a, uint8_t b);
 
 OpenTTDScriptConfig *OPENTTD_RUST_CALL openttd_rust_game_config_get(uint8_t source);
