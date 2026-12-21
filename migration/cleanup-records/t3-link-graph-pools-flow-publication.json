@@ -7,7 +7,18 @@
     "existing_alternatives": "Keeping the graph's pool index only on the C++ shell leaves Rust reading it through the RustLinkGraphIndex leaf (a moved field behind a service, docs/porting.md#design-faults) for the scheduler's assertions, Merge, station membership, the LGRP rows and REF_LINK_GRAPH numbering.",
     "kind": "growth",
     "reason": "#717 moves the graph's index into its shared record (OpenTTDLiveGraph::index), which the shell constructor writes in place and Rust reads, deleting the index leaf, RustLinkGraphIndex/RustLinkGraphGet and the four link graph reference slots of the codec table (-3 callback_slots, -4 exports net). The job record's index replaces its graph_index, so only the graph record grows by one line.",
-    "retirement_condition": "When the LinkGraph shell retires and the record is the pool's only item.",
+    "retirement_condition": "The generated C++ declaration of OpenTTDLiveGraph::index retires with the last native reader of the record (the LinkGraph shell). The Rust index stays, as part of the snapshot's and the save references' identity.",
     "retiring_owner": "Phase 5 platform threading and the link graph GUI owner (the shells' remaining readers, docs/design/world-state.md#link-graphs-717)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | linkgraph_schedule::Services.linkgraph_settings": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "The settings tables and GetSaveLoadFromSettingTable have no Rust form (searched rust/ for recalc_interval, linkgraph_settings and setting_table); ten hand-written rows in Rust would be a second definition of linkgraph_settings.ini's save entries.",
+    "kind": "growth",
+    "reason": "#717's LGRJ builds GetLinkGraphJobDesc in Rust. The original's GetSaveLoadFromSettingTable(_linkgraph_settings, saveloads) runs over the unported C++ settings table, so one leaf on OpenTTDScheduleServices executes it once and returns the rows, which Rust copies and relocates into the job's settings (docs/porting.md#design-faults, ownership-port exception). The PR's callback slots fall overall (the index, available and four link graph reference slots go).",
+    "retirement_condition": "When the settings tables and GetSaveLoadFromSettingTable move to Rust.",
+    "retiring_owner": "#1321 (phase 4 settings owner)"
   }
 ]
