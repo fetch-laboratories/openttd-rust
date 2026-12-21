@@ -207,9 +207,11 @@ def check(
     result[f"{mode}_{role}_script_host"] = records
     if role == "candidate" and records != result[f"{mode}_reference_script_host"]:
         result["problems"].append(f"{mode}: script host observations differ")
-    log = Path(run["dir"]) / "save/autosave/commands-out.log"
-    if scenario["script_host"] != "run" or not log.exists():
+    if scenario["script_host"] != "run" or mode != "snapshots":
         return
+    log = Path(run["dir"]) / "save/autosave/commands-out.log"
+    if not log.exists():
+        raise ValueError(f"{role} script host command log missing: {log}")
     commands = command_rows(log)
     counts = {
         name: sum(row.endswith(f"({name})") for row in commands) for name in COMMANDS
