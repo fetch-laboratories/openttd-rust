@@ -204,13 +204,17 @@ pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> *m
     unsafe { s.company_pool().get(index) }
 }
 
-/// `Company::GetIfValid(index)`: the record of a valid company, or `None`.
+/// `Company::GetIfValid(index)`: the record of a valid company, or `None`. One extent test and
+/// one slot load, as the original's `index < first_unused ? data[index] : nullptr`; a company
+/// binds its record from the first statement of its constructor to the last of its destructor.
+#[expect(unsafe_code, reason = "reads the live pool descriptor slot")]
 pub(crate) fn get_if_valid(
     s: &(impl CompanyPoolSource + ?Sized),
     index: CompanyID,
 ) -> Option<*mut Company> {
-    let pool = s.company_pool();
-    is_valid_id(&pool, index).then(|| get(&pool, index))
+    // SAFETY: The process-lifetime descriptor, under the module's contract.
+    let record = unsafe { s.company_pool().record(index) };
+    (!record.is_null()).then_some(record)
 }
 
 /// `Company::IsValidID(index)`.
@@ -278,19 +282,19 @@ pub(crate) fn iterate(
 
 /// `Company::GetCompanyRecolourOffset(livery_scheme, use_secondary)`: the offset of the
 /// recolour palette of the company's livery for `livery_scheme`.
-#[expect(unsafe_code, reason = "a field-sized load of the live record")]
+#[expect(unsafe_code, reason = "byte-sized loads of the live record's livery colours")]
 pub(crate) fn get_company_recolour_offset(
-    c: *const Company,
+    c: crate::company::CompanyRef,
     livery_scheme: LiveryScheme,
     use_secondary: bool,
 ) -> u8 {
-    let l = read_field!(c, livery[usize::from(livery_scheme.to_underlying())]);
+    let l = c.livery(livery_scheme);
     if use_secondary {
-        l.colour1
+        read_field!(l, colour1)
             .to_underlying()
-            .wrapping_add(l.colour2.to_underlying().wrapping_mul(16))
+            .wrapping_add(read_field!(l, colour2).to_underlying().wrapping_mul(16))
     } else {
-        l.colour1.to_underlying()
+        read_field!(l, colour1).to_underlying()
     }
 }
 

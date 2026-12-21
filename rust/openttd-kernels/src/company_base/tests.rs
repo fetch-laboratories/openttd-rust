@@ -102,7 +102,7 @@ fn recolour_offset_reads_the_schemes_livery() {
     let c = companies.add(CompanyID::from_base(0), |c| {
         c.livery[usize::from(LiveryScheme::LS_STEAM.to_underlying())] = livery(3, 15);
     });
-    let offset = |scheme, secondary| get_company_recolour_offset(c.record(), scheme, secondary);
+    let offset = |scheme, secondary| get_company_recolour_offset(c, scheme, secondary);
     assert_eq!(offset(LiveryScheme::LS_STEAM, false), 3);
     assert_eq!(offset(LiveryScheme::LS_STEAM, true), 3 + 15 * 16);
     assert_eq!(offset(LiveryScheme::LS_DEFAULT, true), 0);

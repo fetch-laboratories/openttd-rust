@@ -663,7 +663,7 @@ pub(crate) fn build_object(
         let company = c.company_get(owner);
         store(
             (s.colour)(o),
-            get_company_recolour_offset(company.record(), LiveryScheme::LS_DEFAULT, true),
+            get_company_recolour_offset(company, LiveryScheme::LS_DEFAULT, true),
         );
     }
 
@@ -851,7 +851,7 @@ pub(crate) fn update_object_colours(
         let use_secondary = read_field!(spec, flags).test(ObjectFlag::Uses2CC);
         store(
             (s.colour)(obj),
-            get_company_recolour_offset(c.record(), LiveryScheme::LS_DEFAULT, use_secondary),
+            get_company_recolour_offset(c, LiveryScheme::LS_DEFAULT, use_secondary),
         );
     });
     crate::witness::hit(crate::witness::OBJECT_COLOURS);

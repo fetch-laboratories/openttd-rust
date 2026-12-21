@@ -594,7 +594,7 @@ pub(crate) fn industries_get_variable(
             if let Some(c) = crate::company::CompanyRef::get_if_valid(s.shared(), founder) {
                 is_ai = c.is_ai();
                 colours = crate::company_base::get_company_recolour_offset(
-                    c.record(),
+                    c,
                     crate::livery::LiveryScheme::LS_DEFAULT,
                     true,
                 );
