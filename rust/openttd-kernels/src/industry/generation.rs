@@ -349,7 +349,7 @@ mod tests {
     use std::ptr;
 
     const TEST_TYPE: IndustryType = IndustryType::from_base(204);
-    static ROOT: u8 = 0;
+    static ROOT: SpriteGroup = newgrf_spritegroup::NATIVE_GROUP;
 
     thread_local! {
         static TEMP_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
@@ -473,7 +473,7 @@ mod tests {
         ResolverResult::Monostate.into()
     }
     const SPRITE_GROUPS: newgrf_spritegroup::Services =
-        newgrf_spritegroup::production_table(observe_location_callback);
+        newgrf_spritegroup::native_table(observe_location_callback);
     extern "C" fn sprite_groups() -> *const newgrf_spritegroup::Services {
         &SPRITE_GROUPS
     }

@@ -1534,7 +1534,6 @@ impl StationResolverObject {
         reason = "static_cast<uint>(group.loading.size()) and static_cast<uint>(group.loaded.size()) keep the original's conversions"
     )]
     pub(crate) unsafe fn resolve_real(
-        common: &crate::newgrf_spritegroup::Services,
         station_scope: *const StationScopeResolver,
         group: *const SpriteGroup,
     ) -> *const SpriteGroup {
@@ -1550,7 +1549,7 @@ impl StationResolverObject {
             )
         };
         if st.is_null() || !(stations(shared).is_station)(st) {
-            let loading = loading(common, group);
+            let loading = loading(group);
             if loading.len != 0 {
                 // SAFETY: The group's vector holds `len` groups.
                 return unsafe { *loading.data };
@@ -1584,7 +1583,7 @@ impl StationResolverObject {
 
         let cargo_threshold = u32::from(read_field!(statspec, cargo_threshold));
         if cargo > cargo_threshold {
-            let loading = loading(common, group);
+            let loading = loading(group);
             if loading.len != 0 {
                 let set = (cargo.wrapping_sub(cargo_threshold)).wrapping_mul(loading.len as u32)
                     / 4096_u32.wrapping_sub(cargo_threshold);
@@ -1592,7 +1591,7 @@ impl StationResolverObject {
                 return unsafe { *loading.data.add(set as usize) };
             }
         } else {
-            let loaded = loaded(common, group);
+            let loaded = loaded(group);
             if loaded.len != 0 {
                 let set = cargo.wrapping_mul(loaded.len as u32) / cargo_threshold.wrapping_add(1);
                 // SAFETY: `set` is below the vector's length.
@@ -1600,7 +1599,7 @@ impl StationResolverObject {
             }
         }
 
-        let loading = loading(common, group);
+        let loading = loading(group);
         if loading.len != 0 {
             // SAFETY: The group's vector holds `len` groups.
             return unsafe { *loading.data };

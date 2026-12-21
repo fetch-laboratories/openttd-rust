@@ -39,5 +39,6 @@ OpenTTDResolverResult openttd_rust_resolver_resolve(const OpenTTDSpriteGroupServ
 uint16_t openttd_rust_resolver_callback(const OpenTTDSpriteGroupServices *, OpenTTDResolverObject *, int32_t *, size_t);
 uint8_t openttd_rust_resolver_feature(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
 uint32_t openttd_rust_resolver_debug_id(const OpenTTDSpriteGroupServices *, const OpenTTDResolverObject *);
+void openttd_rust_spritegroup_pool_clean();
 }
 #endif

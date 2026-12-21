@@ -101,7 +101,7 @@ crate::abi::layouts! {
     };
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
+        airport_classes, airports, cargo, clocks, engine, engines, finance,
         generic, global, houses, industry, object_classes, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
@@ -109,7 +109,7 @@ crate::abi::layouts! {
         calc_grf_md5sum, close_temporary, exists, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
-        add_badge_classes_to_configuration, bind_objects_to_classes, clean_spritegroups,
+        add_badge_classes_to_configuration, bind_objects_to_classes,
         industry_legend, initialize_sounds, linkstats_legend, reset_bridges, reset_currencies,
         reset_faces, reset_objects, set_object_entity_spec, sort_industries
     };
@@ -331,8 +331,6 @@ static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<
 /// C++ record the loader reads or writes, and one for each C++ body it calls.
 #[repr(C)]
 pub struct Services {
-    /// Action 2's table.
-    pub(crate) action2: *const crate::newgrf_act2::Services,
     /// `AirportClass`'s table.
     airport_classes: *const crate::newgrf_class::Services<crate::station_cmd::AirportSpec>,
     /// The airport definitions' table.
@@ -432,8 +430,6 @@ pub struct Services {
     add_badge_classes_to_configuration: extern "C" fn(),
     /// `ObjectSpec::BindToClasses()` (`newgrf_object.cpp`), over `_object_specs`.
     bind_objects_to_classes: extern "C" fn(),
-    /// `_spritegroup_pool.CleanPool()`.
-    clean_spritegroups: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
     /// `InitializeSoundPool` (`newgrf_sound.cpp`).
@@ -509,14 +505,6 @@ impl Services {
     }
 
     /// Action 2's table.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime table the loader table names"
-    )]
-    pub(crate) fn action2(&self) -> &crate::newgrf_act2::Services {
-        // SAFETY: The module's contract: the table is process-lifetime.
-        unsafe { &*self.action2 }
-    }
 
     /// The object table, which `ObjectClass`'s table names.
     #[expect(
@@ -900,7 +888,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
 
     (s.initialize_sounds)();
-    (s.clean_spritegroups)();
+    crate::newgrf_spritegroup::clean_pool();
     crate::newgrf_act2::reset_callbacks(false);
 }
 
@@ -3426,7 +3414,6 @@ pub extern "C" fn openttd_rust_grf_load(s: &Services, load_index: SpriteID, num_
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    action2: std::ptr::null(),
     airport_classes: std::ptr::null(),
     airports: std::ptr::null(),
     cargo: std::ptr::null(),
@@ -3473,7 +3460,6 @@ pub(crate) const TEST_TABLE: Services = Services {
 
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     bind_objects_to_classes: crate::test_tables::unreachable0,
-    clean_spritegroups: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     initialize_sounds: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,

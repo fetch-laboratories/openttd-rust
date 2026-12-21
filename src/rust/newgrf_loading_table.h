@@ -15,7 +15,6 @@ struct OpenTTDTypeRegistryServices;
 struct OpenTTDGenericServices;
 struct OpenTTDCargoRegistryServices;
 struct OpenTTDEngineServices;
-struct OpenTTDAction2Services;
 struct OpenTTDClockServices;
 struct OpenTTDCompanyFinanceServices;
 /** Storage for LoadNewGRFFile's local std::optional<SpriteFile>, which only the leaves open_temporary and close_temporary touch. */
@@ -23,7 +22,6 @@ struct alignas(16) TemporarySpriteFile {
 	std::byte storage[1024];
 };
 struct OpenTTDGrfLoadingServices {
-	const OpenTTDAction2Services *action2;
 	const OpenTTDAirportClassServices *airport_classes;
 	const OpenTTDAirportDefinitionServices *airports;
 	const OpenTTDCargoRegistryServices *cargo;
@@ -70,7 +68,6 @@ struct OpenTTDGrfLoadingServices {
 
 	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
 	void (*bind_objects_to_classes)() noexcept OPENTTD_SERVICE_DEFAULT(bind_objects_to_classes);
-	void (*clean_spritegroups)() noexcept OPENTTD_SERVICE_DEFAULT(clean_spritegroups);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*initialize_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(initialize_sounds);
 	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);
