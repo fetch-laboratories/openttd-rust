@@ -71,7 +71,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	 * into a fresh sentinel. */
 	{
 		Backup<uint8_t> layout(st->airport.layout, 1);
-		std::vector parent_program(parent->adjusts.begin(), parent->adjusts.end()), tile_program(det->adjusts.begin(), det->adjusts.end());
+		auto parent_program = FixtureCopy(parent->adjusts), tile_program = FixtureCopy(det->adjusts);
 		std::array<int32_t, 5> saved_psa{};
 		for (uint i = 0; i < saved_psa.size(); i++) { saved_psa[i] = st->airport.psa->GetValue(11 + i); st->airport.psa->StoreValue(11 + i, 0x0B0B0B0B + static_cast<int32_t>(i)); }
 		FixtureAssign(parent->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x40, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 11}, {.operation = DSGA_OP_RST, .variable = 0x7A, .parameter = 0, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 12}});
@@ -86,7 +86,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		layout.Restore();
 	}
 	/* A real parent-scope zero write must not allocate airport storage. */
-	auto *persistent = st->airport.psa; st->airport.psa = nullptr; std::vector program(det->adjusts.begin(), det->adjusts.end());
+	auto *persistent = st->airport.psa; st->airport.psa = nullptr; auto program = FixtureCopy(det->adjusts);
 	det->var_scope = VSG_SCOPE_PARENT;
 	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 17}, {.operation = DSGA_OP_RST, .variable = 0x7C, .parameter = 17, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 	StationNeed(callback.ResolveCallback(registers) == 3 && registers[0] == 0 && st->airport.psa == nullptr, __LINE__);

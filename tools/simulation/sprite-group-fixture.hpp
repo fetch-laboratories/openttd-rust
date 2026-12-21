@@ -7,6 +7,7 @@
  * FixtureNew is `new T(...)`, FixtureDelete `delete`, FixtureGroupPtr a std::unique_ptr,
  * FixtureStack a group on the stack, FixtureBase the conversion to `const SpriteGroup *`,
  * FixtureAssign, FixturePush and FixtureClear the vector members' assign, push_back and clear,
+ * FixtureCopy a copy of a vector member,
  * FixtureAs a dynamic_cast, FixtureNativeSpriteGroup the base of a fixture's own group with its
  * Resolve, FixtureResolve SpriteGroup::Resolve, FixtureNfoLine the header's nfo_line, and FixtureGroupIndex, FixtureGroupCount,
  * FixtureGroupPoolSize, FixtureGetGroup and FixtureCanAllocateGroups the pool's reads.
@@ -87,11 +88,14 @@ inline void FixtureAssign(RustVector<T> &member, const R &values)
 }
 template <typename T>
 inline void FixtureAssign(RustVector<T> &member, std::initializer_list<std::type_identity_t<T>> values) { FixtureAssign(member, std::vector<T>(values)); }
+/** A copy of a vector member's elements; an empty member's items are no array to iterate. */
+template <typename T>
+inline std::vector<T> FixtureCopy(const RustVector<T> &member) { return member.empty() ? std::vector<T>{} : std::vector<T>(member.begin(), member.end()); }
 /** `member.push_back(value)`. */
 template <typename T>
 inline void FixturePush(RustVector<T> &member, const std::type_identity_t<T> &value)
 {
-	std::vector<T> copy(member.begin(), member.end());
+	std::vector<T> copy = FixtureCopy(member);
 	copy.push_back(value);
 	FixtureAssign(member, copy);
 }
@@ -135,6 +139,8 @@ template <typename V, typename R>
 inline void FixtureAssign(V &member, const R &values) { member.assign(std::begin(values), std::end(values)); }
 template <typename V>
 inline void FixtureAssign(V &member, std::initializer_list<typename V::value_type> values) { member.assign(values.begin(), values.end()); }
+template <typename V>
+inline V FixtureCopy(const V &member) { return member; }
 template <typename V>
 inline void FixturePush(V &member, const typename V::value_type &value) { member.push_back(value); }
 template <typename V>

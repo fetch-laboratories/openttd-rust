@@ -166,7 +166,8 @@ static bool ParentTownCases(Industry *i, IndustrySpec *spec, TileIndex tile)
 	parent->error_group = FixtureBase(error);
 	/* The sentinel goes first, so a group that ends in its error group leaves it in place. */
 	std::vector<DeterministicSpriteGroupAdjust> sentinel{Read(0x1A, 0, SENTINEL), Read(0x1A, 0, 0x102, DSGA_OP_STO)};
-	sentinel.insert(sentinel.end(), parent->adjusts.begin(), parent->adjusts.end());
+	auto old = FixtureCopy(parent->adjusts);
+	sentinel.insert(sentinel.end(), old.begin(), old.end());
 	FixtureAssign(parent->adjusts, sentinel);
 	const SpriteGroup *saved_default = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Default), *saved_purchase = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Purchase);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(parent));

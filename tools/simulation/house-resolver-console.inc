@@ -105,7 +105,8 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 				{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = static_cast<uint32_t>(offset)},
 				{.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100},
 			};
-			adjusts.insert(adjusts.end(), program.adjusts.begin(), program.adjusts.end());
+			auto old = FixtureCopy(program.adjusts);
+			adjusts.insert(adjusts.end(), old.begin(), old.end());
 			FixtureAssign(program.adjusts, adjusts);
 		}
 		GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(&program));

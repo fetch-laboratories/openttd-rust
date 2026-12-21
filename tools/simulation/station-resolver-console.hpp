@@ -121,7 +121,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	 * station's town, the town closest to the tile without a station, or none, where the
 	 * default scope's town variable is unavailable and the callback fails. */
 	{
-		std::vector own_adjusts(det->adjusts.begin(), det->adjusts.end());
+		auto own_adjusts = FixtureCopy(det->adjusts);
 		FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x80, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_PURCHASE, det);
 		struct TownCase { const char *label; BaseStation *base; TileIndex tile; };
