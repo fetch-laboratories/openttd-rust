@@ -18,8 +18,11 @@
 
 #include "script_types.hpp"
 #include "script_log_types.hpp"
+#include "../script_fatalerror.hpp"
 #include "../script_suspend.hpp"
 #include "../squirrel.hpp"
+#include "../../rust/owned_bytes.h"
+#include "../../rust/rust_vector.h"
 #include "../../rust/script_host_ffi.h"
 #include "abi-record-script_object.h"
 
@@ -193,7 +196,10 @@ public:
 
 	/**
 	 * Run a wrapper's Rust body over its inputs, and the command it planned only when it
-	 * returned 1. On a refusal the body has set the error, and Do is not entered.
+	 * returned 1. On a refusal (0) the body has set the error, and Do is not entered; on a
+	 * fatal error (2) the message is in the plan's spill vector. Arguments that did not fit
+	 * in place are in the spill vector too; it is emptied before Do runs or the error is
+	 * thrown, so no Rust allocation is live across either.
 	 * @tparam Tcmd The command the wrapper names.
 	 * @param callback The wrapper's callback, or nullptr.
 	 * @param body The wrapper's Rust body.
@@ -204,7 +210,18 @@ public:
 	static bool DoPlanned(Script_SuspendCallbackProc *callback, uint8_t (OPENTTD_RUST_CALL *body)(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, Tinputs...), std::type_identity_t<Tinputs>... inputs)
 	{
 		OpenTTDScriptCommandPlan plan{};
-		return body(&plan, &GetRustScriptHostServices(), inputs...) != 0 && DoPlanned<Tcmd>(callback, plan);
+		uint8_t status = body(&plan, &GetRustScriptHostServices(), inputs...);
+		if (status == 0) return false;
+		if (plan.spill.empty()) return DoPlanned<Tcmd>(callback, plan);
+
+		if (status != 1) {
+			std::string message{RustBytesView(plan.spill)};
+			RustBytesAssign(plan.spill, {});
+			throw Script_FatalError(message);
+		}
+		auto args = EndianBufferReader::ToValue<typename ::CommandTraits<Tcmd>::Args>(std::span<const uint8_t>(plan.spill));
+		RustBytesAssign(plan.spill, {});
+		return std::apply([&](const auto &... values) { return Command<Tcmd>::Do(plan.use_callback ? callback : nullptr, values...); }, args);
 	}
 
 protected:

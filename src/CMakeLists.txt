@@ -254,7 +254,6 @@ add_files(
     rust/services_process.cpp
     rust/services.cpp
     rust/services_settings.cpp
-    rust/airport_definitions.cpp
     rust/witness.cpp
     rust/vehicle_services.cpp
     rust/vehicle_services.h

@@ -12,9 +12,7 @@
 
 #include "script_object.hpp"
 #include "../../strings_func.h"
-#include "../../core/string_builder.hpp"
-
-#include <variant>
+#include "../../rust/script_text_ffi.h"
 
 /**
  * Internal parent object of all Text-like objects.
@@ -28,6 +26,13 @@ public:
 	 * @api -all
 	 */
 	virtual EncodedString GetEncodedText() = 0;
+
+	/**
+	 * The text as a wrapper's Rust body takes it.
+	 * @return The raw text or the text's Rust owner.
+	 * @api -all
+	 */
+	virtual OpenTTDScriptTextInput GetTextInput() = 0;
 
 	/**
 	 * Convert a #ScriptText into a decoded normal string.
@@ -46,6 +51,7 @@ public:
 	RawText(const std::string &text) : text(text) {}
 
 	EncodedString GetEncodedText() override;
+	OpenTTDScriptTextInput GetTextInput() override;
 private:
 	const std::string text;
 };
@@ -129,51 +135,20 @@ public:
 	/**
 	 * @api -all
 	 */
+	OpenTTDScriptTextInput GetTextInput() override;
+
+	/**
+	 * @api -all
+	 */
 	static void SetPadParameterCount(HSQUIRRELVM vm);
 
+	/**
+	 * @api -all
+	 */
+	~ScriptText();
+
 private:
-	using ScriptTextRef = ScriptObjectRef<ScriptText>;
-	using ScriptTextList = std::vector<ScriptText *>;
-	using Param = std::variant<std::monostate, SQInteger, std::string, ScriptTextRef>;
-
-	struct ParamCheck {
-		StringIndexInTab owner;
-		int idx;
-		Param *param;
-		bool used = false;
-		std::string_view cmd;
-
-		ParamCheck(StringIndexInTab owner, int idx, Param *param) : owner(owner), idx(idx), param(param) {}
-
-		void Encode(StringBuilder &output, std::string_view cmd);
-	};
-
-	using ParamList = std::vector<ParamCheck>;
-	using ParamSpan = std::span<ParamCheck>;
-
-	StringIndexInTab string;
-	std::vector<Param> param{};
-
-	static inline int pad_parameter_count = 0; ///< Pad parameters for relaxed string validation.
-
-	/**
-	 * Internal function to recursively fill a list of parameters.
-	 * The parameters are added as _GetEncodedText used to encode them
-	 *  before the addition of parameter validation.
-	 * @param params The list of parameters to fill.
-	 * @param seen_texts The list of seen ScriptText.
-	 */
-	void _FillParamList(ParamList &params, ScriptTextList &seen_texts);
-
-	/**
-	 * Internal function for recursive calling this function over multiple
-	 *  instances, while writing in the same buffer.
-	 * @param output The output to write the encoded text to.
-	 * @param param_count The number of parameters that are consumed by the string.
-	 * @param args The parameters to be consumed.
-	 * @param first Whether it's the first call in the recursion.
-	 */
-	void _GetEncodedText(StringBuilder &output, int &param_count, ParamSpan args, bool first);
+	ScriptTextOwner *owner = nullptr; ///< The string and its parameters, which Rust owns (script_text.rs).
 
 	/**
 	 * Set a parameter, where the value is the first item on the stack.

@@ -247,11 +247,11 @@ static std::shared_ptr<GameStrings> LoadTranslations()
 	}
 }
 
-static StringParam::ParamType GetParamType(const CmdStruct *cs)
+static StringParamType GetParamType(const CmdStruct *cs)
 {
-	if (cs->value == SCC_RAW_STRING_POINTER) return StringParam::RAW_STRING;
-	if (cs->value == SCC_STRING || cs != TranslateCmdForCompare(cs)) return StringParam::STRING;
-	return StringParam::OTHER;
+	if (cs->value == SCC_RAW_STRING_POINTER) return StringParamType::RAW_STRING;
+	if (cs->value == SCC_STRING || cs != TranslateCmdForCompare(cs)) return StringParamType::STRING;
+	return StringParamType::OTHER;
 }
 
 static void ExtractStringParams(const StringData &data, StringParamsList &params)
@@ -267,11 +267,11 @@ static void ExtractStringParams(const StringData &data, StringParamsList &params
 				if (*it == nullptr) {
 					/* Skip empty param unless a non empty param exist after it. */
 					if (std::all_of(it, pcs.consuming_commands.end(), [](auto cs) { return cs == nullptr; })) break;
-					param.emplace_back(StringParam::UNUSED, 1);
+					param.push_back({.type = to_underlying(StringParamType::UNUSED), .consumes = 1, .cmd = {}});
 					continue;
 				}
 				const CmdStruct *cs = *it;
-				param.emplace_back(GetParamType(cs), cs->consumes, cs->cmd);
+				param.push_back({.type = to_underlying(GetParamType(cs)), .consumes = cs->consumes, .cmd = {reinterpret_cast<const uint8_t *>(cs->cmd.data()), cs->cmd.size()}});
 			}
 		}
 	}

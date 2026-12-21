@@ -25,12 +25,6 @@ static void VehicleConstructRoadFront(void *shell, RoadType rt, uint64_t powered
 	v->compatible_roadtypes = RoadTypes(powered);
 	v->gcache.cached_veh_length = VEHICLE_LENGTH;
 }
-static uint32_t VehicleConstructHangar(const OpenTTDStation *station, uint32_t tile, const AirportSpec *spec) noexcept
-{
-	const Station *st = StationOf(station);
-	uint hangar = st->airport.GetHangarNum(TileIndex(tile), spec);
-	return RustStationHangarTile(st, hangar, spec).base();
-}
 static void *VehicleConstructNewAircraft() noexcept { return new Aircraft(); }
 static void VehicleConstructAircraftPlace(void *aircraft, void *shadow, uint32_t tile) noexcept
 {
@@ -97,7 +91,7 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 	static const OpenTTDVehicleConstructServices services{
 		.articulated = &GetRustVehicleArticulatedServices(),
 		.new_road = VehicleConstructNewRoad, .road_front = VehicleConstructRoadFront,
-		.station = OpenTTDStationByTile, .hangar_tile = VehicleConstructHangar,
+		.station = OpenTTDStationByTile,
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
 		.aircraft_properties = VehicleConstructAircraftProperties, .rotor = VehicleConstructRotor,

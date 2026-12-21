@@ -56,26 +56,32 @@ struct AirportTileResolverObject : public ResolverObject {
 	uint32_t GetDebugID() const override;
 };
 
+extern "C" AirportTileSpec *openttd_rust_airport_tile_specs();
+/** Specs of the airport tiles. */
+inline const std::span<AirportTileSpec, NUM_AIRPORTTILES> _airport_tile_specs{openttd_rust_airport_tile_specs(), NUM_AIRPORTTILES};
+
 /**
- * Defines the data structure of each individual tile of an airport.
+ * Retrieve airport tile spec for the given airport tile
+ * @param gfx index of airport tile
+ * @return A pointer to the corresponding AirportTileSpec
  */
-struct AirportTileSpec {
-	AnimationInfo<AirportAnimationTriggers> animation; ///< Information about the animation.
-	StringID name;                        ///< Tile Subname string, land information on this tile will give you "AirportName (TileSubname)"
-	AirportTileCallbackMasks callback_mask;                  ///< Bitmask telling which grf callback is set
-	uint8_t animation_special_flags;        ///< Extra flags to influence the animation
-	bool enabled;                         ///< entity still available (by default true). newgrf can disable it, though
-	SubstituteGRFFileProps grf_prop; ///< properties related the the grf file
-	std::vector<BadgeID> badges;
+inline const AirportTileSpec *GetAirportTileSpec(StationGfx gfx)
+{
+	/* should be assert(gfx < lengthof(tiles)), but that gives compiler warnings
+	 * since it's always true if the following holds: */
+	static_assert(std::numeric_limits<StationGfx>::max() + 1 == NUM_AIRPORTTILES);
+	return &_airport_tile_specs[gfx];
+}
 
-	static const AirportTileSpec *Get(StationGfx gfx);
-	static const AirportTileSpec *GetByTile(TileIndex tile);
-
-
-private:
-	static AirportTileSpec tiles[NUM_AIRPORTTILES];
-
-};
+/**
+ * Retrieve airport tile spec for the given airport tile.
+ * @param tile The airport tile.
+ * @return A pointer to the corresponding AirportTileSpec.
+ */
+inline const AirportTileSpec *GetAirportTileSpecByTile(TileIndex tile)
+{
+	return GetAirportTileSpec(GetAirportGfx(tile));
+}
 
 void AnimateAirportTile(TileIndex tile);
 bool TriggerAirportTileAnimation(Station *st, TileIndex tile, AirportAnimationTrigger trigger);

@@ -223,15 +223,13 @@ fn activation(
             F::GSF_SOUNDFX => {
                 crate::newgrf_act0_sounds::sound_effect_change_info(file(), first, last, prop, buf)
             }
-            F::GSF_AIRPORTS => {
-                airports::airport_change_info(&*s.airports, file(), first, last, prop, buf)
-            }
+            F::GSF_AIRPORTS => airports::airport_change_info(file(), first, last, prop, buf),
             F::GSF_OBJECTS => {
                 crate::newgrf_act0_objects::object_change_info(file(), first, last, prop, buf)
             }
             F::GSF_RAILTYPES => types::rail_type_change_info(file(), first, last, prop, buf),
             F::GSF_AIRPORTTILES => {
-                airports::airport_tiles_change_info(&*s.airports, file(), first, last, prop, buf)
+                airports::airport_tiles_change_info(file(), first, last, prop, buf)
             }
             F::GSF_ROADTYPES => {
                 types::road_type_change_info(file(), first, last, prop, buf, RoadTramType::RTT_ROAD)

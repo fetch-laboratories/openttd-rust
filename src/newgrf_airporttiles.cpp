@@ -25,39 +25,23 @@
 #include "table/strings.h"
 #include "table/airporttiles.h"
 
-#include "rust/airport_definitions_ffi.h"
+#include "rust/airport_definition_table.h"
 
 #include "safeguards.h"
 
 
-AirportTileSpec AirportTileSpec::tiles[NUM_AIRPORTTILES];
-void RustAirportTileDefault(uint16_t id) noexcept { *const_cast<AirportTileSpec *>(AirportTileSpec::Get(id)) = _origin_airporttile_specs[id]; }
+extern const AirportSpec _origin_airport_specs[NEW_AIRPORT_OFFSET];
+
+const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
+{
+	static const OpenTTDAirportDefinitionServices services{
+		.origin = _origin_airport_specs,
+		.origin_tiles = _origin_airporttile_specs,
+	};
+	return services;
+}
 
 AirportTileOverrideManager _airporttile_mngr(NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES, INVALID_AIRPORTTILE);
-
-/**
- * Retrieve airport tile spec for the given airport tile
- * @param gfx index of airport tile
- * @return A pointer to the corresponding AirportTileSpec
- */
-/* static */ const AirportTileSpec *AirportTileSpec::Get(StationGfx gfx)
-{
-	/* should be assert(gfx < lengthof(tiles)), but that gives compiler warnings
-	 * since it's always true if the following holds: */
-	static_assert(std::numeric_limits<StationGfx>::max() + 1 == lengthof(tiles));
-	return &AirportTileSpec::tiles[gfx];
-}
-
-/**
- * Retrieve airport tile spec for the given airport tile.
- * @param tile The airport tile.
- * @return A pointer to the corresponding AirportTileSpec.
- */
-/* static */ const AirportTileSpec *AirportTileSpec::GetByTile(TileIndex tile)
-{
-	return AirportTileSpec::Get(GetAirportGfx(tile));
-}
-
 
 /**
  * Do airporttile gfx ID translation for NewGRFs.
@@ -66,7 +50,7 @@ AirportTileOverrideManager _airporttile_mngr(NEW_AIRPORTTILE_OFFSET, NUM_AIRPORT
  */
 StationGfx GetTranslatedAirportTileID(StationGfx gfx)
 {
-	return openttd_rust_airport_translate_tile(gfx, &GetAirportResolverServices());
+	return openttd_rust_airport_translate_tile(gfx);
 }
 
 

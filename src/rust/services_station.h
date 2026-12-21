@@ -93,9 +93,6 @@ inline OpenTTDCargoList *RustStationCargoOwner(OpenTTDStation *st, uint8_t cargo
 inline uint8_t RustAirportLayoutHeading(const AirportFTAClass *airport, uint32_t index) noexcept { return airport->layout[index].heading; }
 inline uint8_t RustAirportFlags(const AirportFTAClass *airport) noexcept { return airport->flags.base(); }
 inline uint8_t OpenTTDAirportFlags(const void *airport) noexcept { return RustAirportFlags(static_cast<const AirportFTAClass *>(airport)); }
-inline bool RustSelectedAirportHasHangar(const BaseStation *st, const AirportSpec *spec) noexcept { return Station::From(st)->airport.HasHangar(spec); }
-inline TileIndex RustStationHangarTile(const BaseStation *st, uint32_t index, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetHangarTile(index, spec); }
-inline uint32_t RustSelectedHangarTile(const BaseStation *st, uint32_t index, const AirportSpec *spec) noexcept { return RustStationHangarTile(st, index, spec).base(); }
 inline void RustStationCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_STATIONS, tile); }
 inline void RustRoadStopCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_ROADSTOPS, tile); }
 inline void RustStationMarkTilesDirty(BaseStation *st, bool cargo) noexcept { Station::From(st)->MarkTilesDirty(cargo); }
@@ -109,12 +106,6 @@ inline bool RustWaypointSingleTile(uint16_t id) noexcept { return Waypoint::Get(
 inline OrthogonalTileArea *RustWaypointRoadArea(BaseStation *st) noexcept { return &Waypoint::From(st)->road_waypoint_area; }
 inline const OpenTTDStation *OpenTTDStationByTile(uint32_t tile) noexcept { return RustStation(RustStationByTile(tile)); }
 inline const Station *StationOf(const OpenTTDStation *s) noexcept { return reinterpret_cast<const Station *>(s); }
-/* GetSpec preserves the native dummy-airport fallback. Resolver-specific tile
- * gates remain with their callers; all handles are borrowed synchronously. */
-template <typename Pointer> inline Pointer RustAirportSpec(uint16_t type) noexcept { return AirportSpec::RustRawSpec(type); }
-template <typename Pointer> inline Pointer RustAirportTileSpec(uint8_t gfx) noexcept { return const_cast<AirportTileSpec *>(AirportTileSpec::Get(gfx)); }
-inline const AirportFTAClass *RustAirportSpecFTA(const AirportSpec *spec) noexcept { return spec->fsm; }
-inline TTDPAirportType RustAirportTTDType(const AirportSpec *spec) noexcept { return spec->ttd_airport_type; }
 inline uint32_t RustStationTrainTile(const BaseStation *s) noexcept { return s->train_station.tile.base(); }
 inline uint32_t RustStationShipTile(const BaseStation *s) noexcept { return Station::From(s)->ship_station.tile.base(); }
 inline uint32_t RustStationAirportTile(const BaseStation *s) noexcept { return Station::From(s)->airport.tile.base(); }
@@ -214,6 +205,5 @@ inline bool RustStationSignValid(BaseStation *st) noexcept { return st->sign.kdt
 inline void RustStationListClassesInvalidate() noexcept { InvalidateWindowClassesData(WC_STATION_LIST, 0); }
 inline uint8_t RustStationIndustryType(BaseStation *st) noexcept { return Station::From(st)->indtype; }
 inline void RustStationSetIndustryType(BaseStation *st, uint8_t type) noexcept { Station::From(st)->indtype = type; }
-inline uint16_t RustAirportSpecMaintenance(const AirportSpec *spec) noexcept { return spec->maintenance_cost; }
 inline const GoodsEntry *RustStationGoodsEntry(BaseStation *st, uint8_t cargo) noexcept { return &Station::From(st)->goods[cargo]; }
 #endif /* RUST_SERVICES_STATION_H */

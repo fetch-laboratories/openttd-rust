@@ -553,9 +553,8 @@ fn tile_catchment_radius(
 fn airport_catchment(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
     // SAFETY: Live immutable airport table.
     let airport = unsafe { &*c.c.airport };
-    u32::from((airport.catchment)(
-        crate::station_base::station_airport_get_spec(st, airport),
-    ))
+    // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
+    u32::from(unsafe { (*crate::station_base::station_airport_get_spec(st, airport)).catchment })
 }
 /// `Station::GetCatchmentRadius`: determines the catchment radius of the
 /// station.

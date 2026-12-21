@@ -1,0 +1,22 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Types related to viewports (`viewport_type.h`).
+
+/// `ViewportScrollTarget`: target of the viewport scrolling GS method.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportScrollTarget(u8);
+crate::enum_type::impl_underlying!(ViewportScrollTarget, u8; to_underlying);
+impl ViewportScrollTarget {
+    /// All players.
+    pub const VST_EVERYONE: Self = Self(0);
+    /// All players in specific company.
+    pub const VST_COMPANY: Self = Self(1);
+    /// Single player.
+    pub const VST_CLIENT: Self = Self(2);
+}

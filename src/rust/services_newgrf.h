@@ -10,7 +10,7 @@
 #define RUST_SERVICES_NEWGRF_H
 #include "../command_type.h"
 #include "newgrf_class_ffi.h"
-#include "spec_services_ffi.h"
+#include "abi-record-probe.h"
 #include "../newgrf.h"
 #include "../newgrf_commons.h"
 #include "../newgrf_debug.h"
@@ -32,39 +32,9 @@ inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t t
 inline int32_t RustHouseAge(uint32_t tile) noexcept { return GetHouseAge(TileIndex{tile}).base(); }
 inline uint8_t RustHouseRandomBits(uint32_t tile) noexcept { return GetHouseRandomBits(TileIndex{tile}); }
 inline uint8_t RustHouseRandomTriggers(uint32_t tile) noexcept { return GetHouseRandomTriggers(TileIndex{tile}).base(); }
-/** `spec->callback_mask`, its storage widened to `uint16_t`. */
-template <typename Spec> inline uint16_t RustSpecCallbackMask(const Spec *spec) noexcept { return spec->callback_mask.base(); }
-
 
 /* These synchronous field reads borrow live native objects. Callers retain
  * the original non-null resolver/file preconditions; nothing is cached. */
-template <typename Spec>
-inline const GRFFile *RustSpecGRFFile(const Spec *spec) noexcept { return spec->grf_prop.grffile; }
-template <typename Spec>
-inline void RustSpecSetGRFFile(Spec *spec, const GRFFile *file) noexcept { spec->grf_prop.SetGRFFile(file); }
-template <typename Spec>
-inline void RustSpecSetStandardSpriteGroup(Spec *spec, uint8_t which, const SpriteGroup *group) noexcept { spec->grf_prop.SetSpriteGroup(static_cast<StandardSpriteGroup>(which), group); }
-template <typename Spec>
-inline uint32_t *RustSpecName(Spec *spec) noexcept
-{
-	if constexpr (requires { spec->name; }) return &spec->name;
-	else if constexpr (requires { spec->building_name; }) return &spec->building_name;
-	else return nullptr;
-}
-template <typename Spec> inline bool RustSpecEnabled(const Spec *spec) noexcept { return spec->enabled; }
-template <typename Spec> inline void RustSpecSetEnabled(Spec *spec, bool value) noexcept { spec->enabled = value; }
-template <typename Spec> inline void RustSpecSetOverride(Spec *spec, uint16_t value) noexcept { spec->grf_prop.override_id = value; }
-template <typename Spec> inline void RustSpecSetSubstitute(Spec *spec, uint16_t value) noexcept { spec->grf_prop.subst_id = value; }
-template <typename Spec> inline void RustSpecAnimationFrames(Spec *spec, uint8_t value) noexcept { spec->animation.frames = static_cast<decltype(spec->animation.frames)>(value); }
-template <typename Spec> inline void RustSpecAnimationStatus(Spec *spec, uint8_t value) noexcept { spec->animation.status = static_cast<decltype(spec->animation.status)>(value); }
-template <typename Spec> inline void RustSpecAnimationSpeed(Spec *spec, uint8_t value) noexcept { spec->animation.speed = static_cast<decltype(spec->animation.speed)>(value); }
-template <typename Spec, typename Value = uint8_t> inline void RustSpecAnimationTriggers(Spec *spec, Value value) noexcept { spec->animation.triggers = static_cast<decltype(spec->animation.triggers)>(value); }
-template <typename Spec> inline void RustSpecClearAnimation(Spec *spec) noexcept { spec->animation = {}; }
-template <typename Spec> inline std::vector<BadgeID> *RustSpecBadgeList(Spec *spec) noexcept { return &spec->badges; }
-template <typename Spec>
-inline void RustSpecSetLocalID(Spec *spec, uint16_t id) noexcept { spec->grf_prop.local_id = id; }
-template <typename Spec>
-inline bool RustSpecHasGRFFile(const Spec *spec) noexcept { return spec->grf_prop.HasGrfFile(); }
 template <typename Spec>
 inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
 
@@ -80,11 +50,7 @@ inline uint32_t RustCompanyInfo(uint8_t owner, const Livery *livery) noexcept { 
 /* Native frame address only; Rust retains common/feature scope selection. */
 inline ScopeResolver *RustResolverBaseScope(ResolverObject *resolver, uint8_t, uint8_t) noexcept { return &resolver->default_scope; }
 
-template <typename Spec> inline uint16_t RustSpecOverride(const Spec *spec) noexcept { return spec->grf_prop.override_id; }
-template <typename Spec> inline uint16_t RustSpecSubstitute(const Spec *spec) noexcept { return spec->grf_prop.subst_id; }
-template <typename Spec> inline uint32_t RustSpecGRFID(const Spec *spec) noexcept { return spec->grf_prop.grfid; }
 template <typename Spec> inline uint16_t RustSpecLocalID(const Spec *spec) noexcept { return spec->grf_prop.local_id; }
-template <typename Spec> inline const SpriteGroup *RustSpecSpriteGroup(const Spec *spec, bool live) noexcept { return spec->grf_prop.GetSpriteGroup(live); }
 
 
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }

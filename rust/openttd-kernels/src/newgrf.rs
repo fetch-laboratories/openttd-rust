@@ -18,7 +18,7 @@ use crate::house::HouseSpec;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::math::clamp;
-use crate::newgrf_airport::AirportTileSpec;
+use crate::newgrf_airport::{AirportSpec, AirportTileSpec};
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
@@ -33,7 +33,6 @@ use crate::road_type::{RoadType, RoadTypeLabel};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
-use crate::station_cmd::AirportSpec;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -1289,7 +1288,7 @@ impl GRFFileRef<'_> {
         airportspec_clear,
         airportspec_shrink_to_fit,
         airportspec_replace,
-        airport_spec_delete
+        rust_box
     );
     spec_vector!(
         airtspec,
@@ -1301,7 +1300,7 @@ impl GRFFileRef<'_> {
         airtspec_clear,
         airtspec_shrink_to_fit,
         airtspec_replace,
-        airport_tile_spec_delete
+        rust_box
     );
     spec_vector!(
         housespec,
@@ -1357,9 +1356,9 @@ impl GRFFileRef<'_> {
     pub(crate) fn airportspec_make_unique(
         self,
         id: usize,
-        source: *const AirportSpec,
+        source: &AirportSpec,
     ) -> *mut AirportSpec {
-        self.airportspec_replace(id, (self.shared.airport_spec_new)(source))
+        self.airportspec_replace(id, Box::into_raw(Box::new(source.clone())))
     }
 
     /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)`: define the
@@ -1367,9 +1366,9 @@ impl GRFFileRef<'_> {
     pub(crate) fn airtspec_make_unique(
         self,
         id: usize,
-        source: *const AirportTileSpec,
+        source: &AirportTileSpec,
     ) -> *mut AirportTileSpec {
-        self.airtspec_replace(id, (self.shared.airport_tile_spec_new)(source))
+        self.airtspec_replace(id, Box::into_raw(Box::new(source.clone())))
     }
 
     /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec`

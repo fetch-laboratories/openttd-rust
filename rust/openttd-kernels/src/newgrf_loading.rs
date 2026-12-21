@@ -101,7 +101,7 @@ crate::abi::layouts! {
     };
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
+        action2, airports, cargo, clocks, engine, engines, finance,
         generic, global, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
@@ -333,8 +333,6 @@ static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<
 pub struct Services {
     /// Action 2's table.
     pub(crate) action2: *const crate::newgrf_act2::Services,
-    /// `AirportClass`'s table.
-    airport_classes: *const crate::newgrf_class::Services<crate::station_cmd::AirportSpec>,
     /// The airport definitions' table.
     pub(crate) airports: *const crate::airport_definitions::Services,
     /// The cargo registry's table.
@@ -857,7 +855,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 
     // Reset airport-related structures
     unsafe {
-        crate::newgrf_airport::AirportClass::reset_native(s.airport_classes);
+        crate::newgrf_airport::AirportClass::reset();
         crate::airport_definitions::reset_airports(s.airports);
         crate::airport_definitions::reset_airport_tiles(s.airports);
     }
@@ -2884,28 +2882,6 @@ fn activate_old_tram_depot(s: &Services) {
     }
 }
 
-/// `AddBadgeToSpecs`: add the badge `badge`, of global ID `index`, to each spec of
-/// `count` slots that `get` returns, through the spec type's native badge list `badge_list`,
-/// and mark the badge as used by `feature` for each spec it is added to.
-fn add_badge_to_specs<S>(
-    shared: &crate::services::Services,
-    count: usize,
-    get: impl Fn(usize) -> *mut S,
-    badge_list: extern "C" fn(*mut S) -> *mut crate::newgrf_specs::BadgeList,
-    feature: GrfSpecFeature,
-    badge: *mut crate::newgrf_badge::Badge,
-    index: crate::newgrf_badge_type::BadgeID,
-) {
-    for id in 0..count {
-        let spec = get(id);
-        if spec.is_null() {
-            continue;
-        }
-        (shared.badge_list_push_back)(badge_list(spec), index.base());
-        add_badge_features(badge, GrfSpecFeatures::from_elements(&[feature]));
-    }
-}
-
 /// `badge.features.Set(features)` of the live badge `badge`, one field-sized load and store.
 #[expect(unsafe_code, reason = "field-sized accesses of the live badge")]
 fn add_badge_features(badge: *mut crate::newgrf_badge::Badge, features: GrfSpecFeatures) {
@@ -2926,7 +2902,6 @@ fn add_badge_features(badge: *mut crate::newgrf_badge::Badge, features: GrfSpecF
 fn finalise_badges(s: &Services) {
     use crate::newgrf_badge::{apply_badge_features_to_class_badges, get_badge_by_label};
     let shared = s.shared();
-    let specs = shared.specs();
     for index in 0..crate::newgrf::grf_files_size() {
         let file = crate::newgrf::grf_file_at(index);
         // SAFETY: The module's contract: the file is live, and only the handle reaches it.
@@ -2983,24 +2958,18 @@ fn finalise_badges(s: &Services) {
                 GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_OBJECTS]),
             );
         }
-        add_badge_to_specs(
-            shared,
-            grffile.airportspec_size(),
-            |id| grffile.airportspec_get(id),
-            specs.airport().badge_list,
-            GrfSpecFeature::GSF_AIRPORTS,
-            badge,
-            badge_index,
-        );
-        add_badge_to_specs(
-            shared,
-            grffile.airtspec_size(),
-            |id| grffile.airtspec_get(id),
-            specs.airport_tile().badge_list,
-            GrfSpecFeature::GSF_AIRPORTTILES,
-            badge,
-            badge_index,
-        );
+        if crate::newgrf_airport::add_badge_to_airport_specs(grffile, badge_index) {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_AIRPORTS]),
+            );
+        }
+        if crate::newgrf_airport::add_badge_to_airport_tile_specs(grffile, badge_index) {
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_AIRPORTTILES]),
+            );
+        }
         // SAFETY: The module's contract.
         if unsafe { crate::station_definitions::add_badge_to_specs(file, true, badge_index) } {
             add_badge_features(
@@ -3069,8 +3038,8 @@ fn after_load_grfs(s: &Services) {
 
     // Add all new airports to the airports array.
     unsafe {
-        crate::airport_definitions::finalise_airports_array(&*s.airports);
-        crate::airport_definitions::bind_airport_specs(s.airports);
+        crate::airport_definitions::finalise_airports_array(s.shared());
+        crate::airport_definitions::bind_airport_specs();
     }
 
     // Update the townname generators list
@@ -3424,7 +3393,6 @@ pub extern "C" fn openttd_rust_grf_load(s: &Services, load_index: SpriteID, num_
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
     action2: std::ptr::null(),
-    airport_classes: std::ptr::null(),
     airports: std::ptr::null(),
     cargo: std::ptr::null(),
     clocks: &crate::test_tables::CLOCK,
