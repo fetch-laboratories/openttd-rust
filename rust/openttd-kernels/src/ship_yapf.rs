@@ -1741,7 +1741,7 @@ mod tests {
     /// and load: push, size and get, and save/load's staging write of one
     /// element by index, which changes only that element.
     #[test]
-    #[allow(unsafe_code, reason = "calls the path exports on a live ship owner")]
+    #[expect(unsafe_code, reason = "calls the path exports on a live ship owner")]
     fn the_ship_owner_holds_its_path_through_the_save_load_exports() {
         use super::{
             openttd_rust_ship_path_get, openttd_rust_ship_path_push, openttd_rust_ship_path_set,

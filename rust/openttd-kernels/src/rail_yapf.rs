@@ -3638,38 +3638,9 @@ mod tests {
         1 << info.addr()
     }
 
-    /// The native `RailYapfProbe::Run`: a 128 by 128 map whose inner tiles are
-    /// plain rail with every track, a train on the start tile facing north-east
-    /// on `TRACK_X` bound for `goal` tiles south-west, and the settings
-    /// catalog's four values with every other penalty zero. The test holds
-    /// [`STATICS`]; the witness counts are the differences around the search.
-    #[allow(clippy::too_many_lines, reason = "one fixture field per line")]
-    fn probe(p: Probe) -> Search {
-        fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
-            Search {
-                found,
-                td,
-                num_steps: pf.base.num_steps,
-                open: pf.base.nodes.open_count(),
-                closed: pf.base.nodes.closed_count(),
-                cache_hits: pf.base.stats_cache_hits,
-                cost_calcs: pf.base.stats_cost_calcs,
-                cost: pf.base.best_dest_node.map(|n| pf.base.nodes.items[n].cost),
-                flushes: 0,
-                limits: 0,
-                red: 0,
-                restored: 0,
-            }
-        }
-        const COUNTED: [usize; 4] = [
-            witness::RAIL_CACHE_FLUSHES,
-            witness::RAIL_LIMIT_STOPS,
-            witness::RAIL_SIGNALS_RED,
-            witness::RAIL_SIGNALS_RESTORED,
-        ];
-        PROBE_READS.with_borrow_mut(String::clear);
-        PROBE_WRITES.with_borrow_mut(Vec::clear);
-        PROBE_ROLLBACK.set(p.layout == Layout::Rollback);
+    /// The probe's map, bound to this thread until dropped: inner tiles plain
+    /// rail with every track, then the layout's change.
+    fn probe_map(p: Probe) -> crate::map_func::fixture::TestMap {
         let mut map = crate::map_func::fixture::TestMap::new(PROBE_LOG, PROBE_LOG);
         for y in 1..127 {
             for x in 1..127 {
@@ -3700,7 +3671,10 @@ mod tests {
             }
         }
         PROBE_TILES.set(map.base_mut_ptr());
-
+        map
+    }
+    /// The probe's settings catalog and recording service tables, leaked.
+    fn probe_services(p: Probe) -> &'static Services {
         let values: &'static (u32, u32, u32, u32, u32, i32, bool) = Box::leak(Box::new((
             p.limit,
             p.curve,
@@ -3771,7 +3745,11 @@ mod tests {
             has_pbs: probe_has_pbs,
             ..crate::test_tables::PBS
         })));
-
+        s
+    }
+    /// The probe's train on the start tile, leaked.
+    #[expect(unsafe_code, reason = "fills the fresh record the test leaks")]
+    fn probe_train(p: Probe) -> crate::train::Handle {
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
@@ -3807,7 +3785,43 @@ mod tests {
             // TRACK_X runs as TRACKDIR_X_NE.
             (*record).direction = crate::direction_type::Direction::DIR_NE;
         }
-        let v = crate::train::Handle::from_record(record);
+        crate::train::Handle::from_record(record)
+    }
+
+    /// The native `RailYapfProbe::Run`: a 128 by 128 map whose inner tiles are
+    /// plain rail with every track, a train on the start tile facing north-east
+    /// on `TRACK_X` bound for `goal` tiles south-west, and the settings
+    /// catalog's four values with every other penalty zero. The test holds
+    /// [`STATICS`]; the witness counts are the differences around the search.
+    fn probe(p: Probe) -> Search {
+        fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
+            Search {
+                found,
+                td,
+                num_steps: pf.base.num_steps,
+                open: pf.base.nodes.open_count(),
+                closed: pf.base.nodes.closed_count(),
+                cache_hits: pf.base.stats_cache_hits,
+                cost_calcs: pf.base.stats_cost_calcs,
+                cost: pf.base.best_dest_node.map(|n| pf.base.nodes.items[n].cost),
+                flushes: 0,
+                limits: 0,
+                red: 0,
+                restored: 0,
+            }
+        }
+        const COUNTED: [usize; 4] = [
+            witness::RAIL_CACHE_FLUSHES,
+            witness::RAIL_LIMIT_STOPS,
+            witness::RAIL_SIGNALS_RED,
+            witness::RAIL_SIGNALS_RESTORED,
+        ];
+        PROBE_READS.with_borrow_mut(String::clear);
+        PROBE_WRITES.with_borrow_mut(Vec::clear);
+        PROBE_ROLLBACK.set(p.layout == Layout::Rollback);
+        let map = probe_map(p);
+        let s = probe_services(p);
+        let v = probe_train(p);
 
         witness::openttd_rust_witness_enable();
         let before = COUNTED.map(|i| witness::openttd_rust_witness_count(i));

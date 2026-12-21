@@ -1384,7 +1384,7 @@ mod tests {
     /// one-way state leave it; its exit neighbour is a full junction and the
     /// destination tile, so a reachable origin finds the destination one step on.
     #[test]
-    #[allow(unsafe_code, reason = "runs the search over the test's own road owner")]
+    #[expect(unsafe_code, reason = "runs the search over the test's own road owner")]
     fn origin_masks_match_the_shared_track_constants() {
         const START: u32 = 32 + 32 * 64;
         const BITS: [u8; 6] = [10, 5, 9, 6, 3, 12];
