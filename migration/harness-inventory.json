@@ -730,6 +730,7 @@
   "tools/integer_probe.cpp",
   "tools/migration/admin-conversion-comparison.cpp",
   "tools/migration/aircraft-boundary.hpp",
+  "tools/migration/aircraft-range-company.cpp",
   "tools/migration/aircraft-range.cpp",
   "tools/migration/auth-comparison.cpp",
   "tools/migration/byte-strings-comparison.cpp",
