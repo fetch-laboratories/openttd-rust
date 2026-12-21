@@ -79,6 +79,9 @@ RUN = (
     "gs text order conditions",
     "gs break",
 )
+# The game script's news and scroll commands, as the snapshots run's command log records
+# their packed arguments: four referenced texts, a raw text, and the two scrolls.
+COMMANDS = {"CmdCustomNewsItem": 5, "CmdScrollViewport": 2}
 RELOAD = ("ai load", "ai start loaded=", "ai idle", "gs load", "gs start loaded=")
 ABSENT = (
     "ai unreachable",
@@ -204,3 +207,28 @@ def check(
     result[f"{mode}_{role}_script_host"] = records
     if role == "candidate" and records != result[f"{mode}_reference_script_host"]:
         result["problems"].append(f"{mode}: script host observations differ")
+    log = Path(run["dir"]) / "save/autosave/commands-out.log"
+    if scenario["script_host"] != "run" or not log.exists():
+        return
+    commands = command_rows(log)
+    counts = {
+        name: sum(row.endswith(f"({name})") for row in commands) for name in COMMANDS
+    }
+    if counts != COMMANDS:
+        raise ValueError(f"{role} script host commands incomplete: {counts}")
+    result[f"{mode}_{role}_script_host_commands"] = commands
+    if (
+        role == "candidate"
+        and commands != result[f"{mode}_reference_script_host_commands"]
+    ):
+        result["problems"].append(f"{mode}: script host command arguments differ")
+
+
+def command_rows(log: Path) -> list[str]:
+    """The logged news and scroll commands with their packed arguments, without timestamps."""
+    rows = []
+    for line in log.read_text().splitlines():
+        row = line.split("] ", 1)[-1]
+        if any(row.endswith(f"({name})") for name in COMMANDS):
+            rows.append(row)
+    return rows
