@@ -8,9 +8,9 @@
 //! Shared typed `NewGRF` specification leaves (`spec_services_ffi.h`), one native
 //! table per spec type, reached through `Services::newgrf_specs`. Specs stay
 //! native and live for each synchronous call; every table is process-lifetime.
+use crate::newgrf_airport::AirportTileSpec;
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::station_cmd::AirportSpec;
-use crate::newgrf_airport::AirportTileSpec;
 
 /// C++ `std::vector<BadgeID>`, a spec's `badges`.
 #[repr(C)]

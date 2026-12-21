@@ -5,12 +5,12 @@
 //! and read or written only between codec calls.
 
 use super::chunks::RustChunkHandler;
-use super::descriptor::{SaveLoad, SaveLoadCompat, sle_condarr, sle_condvar, slc_var};
+use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condarr, sle_condvar};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
-    iterate_array, set_array_index, shared_services,
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt, iterate_array,
+    set_array_index, shared_services,
 };
 use crate::newgrf_storage::{
     PersistentStorageID, PersistentStorageRecord, PersistentStorageRef, Services,

@@ -2764,7 +2764,10 @@ impl Services {
 impl Services {
     /// This table with the storage table `storage`, for tests outside this module.
     #[cfg(test)]
-    pub(crate) const fn with_storage(self, storage: *const crate::newgrf_storage::Services) -> Self {
+    pub(crate) const fn with_storage(
+        self,
+        storage: *const crate::newgrf_storage::Services,
+    ) -> Self {
         Self { storage, ..self }
     }
 

@@ -642,7 +642,10 @@ pub(crate) fn build_object(
         store((s.colour)(o), load((s.colour)(o)) & 0xF);
     }
 
-    if spec_ref(spec).callback_mask.test(ObjectCallbackMask::Colour) {
+    if spec_ref(spec)
+        .callback_mask
+        .test(ObjectCallbackMask::Colour)
+    {
         let res = get_object_callback(
             &ObjectResolverArgs {
                 callback: CallbackID::CBID_OBJECT_COLOUR,
@@ -810,7 +813,10 @@ pub(crate) fn update_object_colours(
 
         let spec = spec_get_by_tile(s, location);
         // Using the object colour callback, so not using company colour.
-        if spec_ref(spec).callback_mask.test(ObjectCallbackMask::Colour) {
+        if spec_ref(spec)
+            .callback_mask
+            .test(ObjectCallbackMask::Colour)
+        {
             return;
         }
 
@@ -1025,7 +1031,8 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         // Check the surface to build on. At this time we can't actually execute the
         // the CLEAR_TILE commands since the newgrf callback later on can check
         // some information about the tiles.
-        let allow_water = spec_ref(spec).flags
+        let allow_water = spec_ref(spec)
+            .flags
             .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand));
         let allow_ground = !spec_ref(spec).flags.test(ObjectFlag::NotOnLand);
         for t in ta.tiles(map.dimensions) {
@@ -1095,7 +1102,10 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         for t in ta.tiles(map.dimensions) {
             let mut callback = CALLBACK_FAILED;
             let mut regs100 = [0_i32; 16];
-            if spec_ref(spec).callback_mask.test(ObjectCallbackMask::SlopeCheck) {
+            if spec_ref(spec)
+                .callback_mask
+                .test(ObjectCallbackMask::SlopeCheck)
+            {
                 let diff = t - tile;
                 callback = get_object_callback(
                     &ObjectResolverArgs {
@@ -1543,7 +1553,8 @@ fn clear_tile_object(
                 cost.set(cost.get_cost().saturating_mul(25));
             }
         }
-    } else if spec_ref(spec).flags
+    } else if spec_ref(spec)
+        .flags
         .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand))
     {
         // Water can't remove objects that are buildable on water.
@@ -2206,7 +2217,10 @@ fn terraform_tile_object(
             let spec = ObjectSpec::get(r#type);
 
             // Call callback 'disable autosloping for objects'.
-            if spec_ref(spec).callback_mask.test(ObjectCallbackMask::Autoslope) {
+            if spec_ref(spec)
+                .callback_mask
+                .test(ObjectCallbackMask::Autoslope)
+            {
                 // If the callback fails, allow autoslope.
                 let res = get_object_callback(
                     &ObjectResolverArgs {

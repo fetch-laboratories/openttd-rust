@@ -3,8 +3,7 @@
 use super::PSAC;
 use crate::newgrf_storage::{
     PersistentStorage, PersistentStorageArray, PersistentStorageID, PersistentStorageRecord,
-    PersistentStorageRef, Services,
-    openttd_rust_storage256_new,
+    PersistentStorageRef, Services, openttd_rust_storage256_new,
 };
 use crate::pool::fixture::TestPool;
 use crate::saveload::test_codec::{
@@ -36,7 +35,9 @@ extern "C" fn new_storage_at(index: u32) -> *mut PersistentStorageRecord {
 
 /// `GetRustSpriteGroupServices()` with the storage table of `table`.
 fn sprite_groups(table: *const Services) -> *const crate::newgrf_spritegroup::Services {
-    Box::into_raw(Box::new(crate::newgrf_spritegroup::TEST_TABLE.with_storage(table)))
+    Box::into_raw(Box::new(
+        crate::newgrf_spritegroup::TEST_TABLE.with_storage(table),
+    ))
 }
 
 /// The sprite group table of the running test.
@@ -66,7 +67,10 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
         pool: pool.descriptor_slot(),
         ..Services::TEST_TABLE
     });
-    SPRITE_GROUPS.store(sprite_groups(&raw const *table).cast_mut(), Ordering::SeqCst);
+    SPRITE_GROUPS.store(
+        sprite_groups(&raw const *table).cast_mut(),
+        Ordering::SeqCst,
+    );
     let shared = Box::new(crate::services::Services {
         sprite_groups: test_sprite_groups,
         ..crate::services::fixture(std::ptr::null_mut(), unused_random)
@@ -81,7 +85,11 @@ fn load(version: SaveLoadVersion, chunk: &[u8]) -> (crate::saveload::test_codec:
         .map(|(index, _, record)| {
             // SAFETY: a live slot's record is a live storage.
             let ps = unsafe { PersistentStorageRef::of_live(record) };
-            (index, ps.grfid(), (0..256).map(|pos| ps.get_value(pos)).collect())
+            (
+                index,
+                ps.grfid(),
+                (0..256).map(|pos| ps.get_value(pos)).collect(),
+            )
         })
         .collect();
     POOL.store(std::ptr::null_mut(), Ordering::SeqCst);
@@ -125,10 +133,16 @@ fn psac_rejects_out_of_range_and_repeated_indices() {
     let full = values(i32::MIN, i32::MAX);
     let full_row = |index, grfid| row(Some(index), grfid, 256, &full);
     for (rows, error, kept) in [
-        (vec![full_row(2, 0x0A0B_0C0D), full_row(5, 7)], None, vec![(2, 0x0A0B_0C0D), (5, 7)]),
+        (
+            vec![full_row(2, 0x0A0B_0C0D), full_row(5, 7)],
+            None,
+            vec![(2, 0x0A0B_0C0D), (5, 7)],
+        ),
         (
             vec![full_row(1, 3), full_row(end, 4)],
-            Some(format!("PersistentStorage index {end} out of range ({end})")),
+            Some(format!(
+                "PersistentStorage index {end} out of range ({end})"
+            )),
             vec![(1, 3)],
         ),
         (

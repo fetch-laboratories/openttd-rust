@@ -18,8 +18,8 @@ use crate::newgrf_commons::StandardProps;
 use crate::object_type::{ObjectAnimationTriggers, ObjectType};
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
-use crate::timer_game_calendar::CalendarDate;
 use crate::table::strings::{STR_OBJECT_CLASS_LTHS, STR_OBJECT_CLASS_TRNS};
+use crate::timer_game_calendar::CalendarDate;
 
 /// Native `ObjectFlag`: various object behaviours, retaining every underlying `u8`
 /// value.
@@ -108,8 +108,7 @@ impl ObjectClassID {
 /// `ObjectClass`: the class registry of the object specs.
 pub(crate) type ObjectClass = crate::newgrf_class::NewGRFClass<ObjectSpec>;
 
-static OBJECT_REGISTRY: GameState<Registry<ObjectSpec>> =
-    GameState::new(Registry::new());
+static OBJECT_REGISTRY: GameState<Registry<ObjectSpec>> = GameState::new(Registry::new());
 impl ClassSpec for ObjectSpec {
     type Index = ObjectClassID;
     fn registry() -> *mut Registry<Self> {
@@ -329,14 +328,19 @@ pub(crate) fn reset_objects() {
     }
 
     /* Set class for originals. */
-    let lighthouse = ObjectClass::allocate(u32::from_be_bytes(*b"LTHS"), ObjectClassID::OBJECT_CLASS_MAX);
+    let lighthouse = ObjectClass::allocate(
+        u32::from_be_bytes(*b"LTHS"),
+        ObjectClassID::OBJECT_CLASS_MAX,
+    );
     // SAFETY: As above; the originals are in the specs.
     unsafe {
         let specs = &mut (*ObjectSpec::storage()).specs;
         specs[usize::from(ObjectType::OBJECT_LIGHTHOUSE.base())].class_index = lighthouse;
     }
-    let transmitter =
-        ObjectClass::allocate(u32::from_be_bytes(*b"TRNS"), ObjectClassID::OBJECT_CLASS_MAX);
+    let transmitter = ObjectClass::allocate(
+        u32::from_be_bytes(*b"TRNS"),
+        ObjectClassID::OBJECT_CLASS_MAX,
+    );
     // SAFETY: As above.
     unsafe {
         let specs = &mut (*ObjectSpec::storage()).specs;
@@ -375,7 +379,10 @@ pub(crate) fn set_entity_spec(spec: &mut ObjectSpec) {
     }
 
     if r#type == invalid_id {
-        crate::debug::grf_msg!(1, "Object.SetEntitySpec: Too many objects allocated. Ignoring.");
+        crate::debug::grf_msg!(
+            1,
+            "Object.SetEntitySpec: Too many objects allocated. Ignoring."
+        );
         return;
     }
 

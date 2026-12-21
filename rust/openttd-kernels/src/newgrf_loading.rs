@@ -512,7 +512,10 @@ impl Services {
     }
 
     /// The object table.
-    #[expect(unsafe_code, reason = "the process-lifetime table the loader table names")]
+    #[expect(
+        unsafe_code,
+        reason = "the process-lifetime table the loader table names"
+    )]
     pub(crate) fn objects(&self) -> &crate::objects::ObjectServices {
         // SAFETY: The module's contract: the object table is process-lifetime.
         unsafe { &*self.objects }

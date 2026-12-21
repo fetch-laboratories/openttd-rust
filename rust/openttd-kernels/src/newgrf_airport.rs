@@ -150,8 +150,7 @@ pub struct Services {
         *const AirportSpec,
     ) -> u32,
     /// `st->airport.psa = psa`.
-    set_airport_psa:
-        extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::PersistentStorage),
+    set_airport_psa: extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::PersistentStorage),
     /// The shared table.
     shared: *const crate::services::Services,
     /// The persistent storage table.

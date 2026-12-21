@@ -116,10 +116,8 @@ pub struct ResolverServices {
         *mut ShellHandle,
     ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
     /// `Industry::psa = psa`.
-    pub set_psa: unsafe extern "C" fn(
-        *mut ShellHandle,
-        *mut crate::newgrf_storage::PersistentStorage,
-    ),
+    pub set_psa:
+        unsafe extern "C" fn(*mut ShellHandle, *mut crate::newgrf_storage::PersistentStorage),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.

@@ -367,12 +367,9 @@ impl PersistentStorageRef {
     ) -> Self {
         // SAFETY: `new PersistentStorage` returns its live array.
         unsafe {
-            Self::of_live((services.new_storage)(
-                grfid,
-                feature.to_underlying(),
-                tile.base(),
+            Self::of_live(
+                (services.new_storage)(grfid, feature.to_underlying(), tile.base()).cast(),
             )
-            .cast())
         }
     }
 
@@ -418,7 +415,8 @@ impl PersistentStorageRef {
 }
 
 /// The persistent storage pool, read in place.
-pub(crate) type Pool = TypedPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
+pub(crate) type Pool =
+    TypedPool<PersistentStorageID, PersistentStorageArray<256>, PersistentStorage>;
 impl Services {
     /// The live storage pool.
     #[expect(unsafe_code, reason = "the binding's stable native descriptor member")]
@@ -492,7 +490,9 @@ impl<const SIZE: usize> TemporaryStorageArray<SIZE> {
 /// members keep their defaults.
 #[expect(unsafe_code, reason = "export; the shell's constructor")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_storage16_new(shell: *mut c_void) -> *mut PersistentStorageArray<16> {
+pub extern "C" fn openttd_rust_storage16_new(
+    shell: *mut c_void,
+) -> *mut PersistentStorageArray<16> {
     Box::into_raw(Box::new(PersistentStorageArray::new(
         shell,
         0,

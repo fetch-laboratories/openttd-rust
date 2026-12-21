@@ -10,7 +10,6 @@
 //! every other entry ends its references before it returns.
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
-use std::ffi::c_void;
 
 /// Maps an entity id stored on the map to a GRF file.
 /// Entities are objects used ingame (houses, industries, industry tiles) for which we need to
@@ -751,36 +750,6 @@ pub unsafe extern "C" fn openttd_rust_override_substitute(
     // SAFETY: The caller's contract.
     unsafe { (*manager).get_substitute_id(entity_id) }
 }
-/// `OverrideManagerBase::AddEntityID` for a native manager: `existing` is its `GetID`
-/// result and `valid` calls its `CheckValidNewID` on `native`.
-/// # Safety
-/// `manager` is the live owner of the live native manager `native`.
-#[expect(
-    unsafe_code,
-    reason = "export operating on the native-owned manager pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_override_allocate(
-    manager: *mut OverrideManagerBase,
-    grf_local_id: u16,
-    grfid: u32,
-    substitute_id: u16,
-    native: *mut c_void,
-    existing: u16,
-    valid: unsafe extern "C" fn(*mut c_void, u16) -> u8,
-) -> u16 {
-    // SAFETY: The caller's contract; no reference to the manager is live across `valid`.
-    unsafe {
-        add_entity_id(
-            manager,
-            grf_local_id,
-            grfid,
-            substitute_id,
-            existing,
-            |id| valid(native, id) != 0,
-        )
-    }
-}
 
 crate::abi::layouts! {
     fn abi_layout;
@@ -836,5 +805,48 @@ mod tests {
             );
         }
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
+    }
+
+    /// `OverrideManagerBase::AddEntityID` returns the ID `GetID` found, and otherwise takes the
+    /// first ID from the offset whose mapping is free and that `CheckValidNewID` accepts,
+    /// storing the local ID, GRF ID and substitute there; with none left it returns the invalid
+    /// ID. The industry tile manager's `CheckValidNewID` refuses the water tile, 0xFF.
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own managers")]
+    fn add_entity_id_reuses_skips_refused_ids_and_stores_the_mapping() {
+        let mut manager = OverrideManagerBase::new(2, 6, 99);
+        let m = &raw mut manager;
+        let add = |local: u16, substitute: u16| {
+            // SAFETY: `m` is the live manager and no reference to it is live during the call.
+            unsafe {
+                let id = (*m).get_id(local, 17);
+                add_entity_id(
+                    m,
+                    local,
+                    17,
+                    substitute,
+                    if local == 42 { 1 } else { id },
+                    |id| id != 3,
+                )
+            }
+        };
+        assert_eq!(add(5, 1), 2);
+        assert_eq!(add(6, 0), 4);
+        assert_eq!(add(5, 0), 2);
+        assert_eq!(add(42, 0), 1);
+        assert_eq!(add(7, 0), 5);
+        assert_eq!(add(8, 0), 99);
+        // SAFETY: The live manager; ID 2 is below its maximum.
+        let map = unsafe { &*manager.mappings(2) };
+        assert_eq!((map.grfid, map.entity_id, map.substitute_id), (17, 5, 1));
+        let mut water = OverrideManagerBase::new(254, 257, 512);
+        // SAFETY: The live manager, no reference to which is live during the calls.
+        let ids = unsafe {
+            [
+                industry_tile_add_entity_id(&raw mut water, 1, 17, 0),
+                industry_tile_add_entity_id(&raw mut water, 2, 17, 0),
+            ]
+        };
+        assert_eq!(ids, [254, 256]);
     }
 }

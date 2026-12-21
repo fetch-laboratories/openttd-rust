@@ -151,20 +151,6 @@ uint16_t OverrideManagerBase::GetID(uint16_t grf_local_id, uint32_t grfid) const
 }
 
 /**
- * Reserves a place in the mapping array for an entity to be installed
- * @param grf_local_id is an arbitrary id given by the grf's author.  Also known as setid
- * @param grfid is the id of the grf file itself
- * @param substitute_id is the original entity from which data is copied for the new one
- * @return the proper usable slot id, or invalid marker if none is found
- */
-uint16_t OverrideManagerBase::AddEntityID(uint16_t grf_local_id, uint32_t grfid, uint16_t substitute_id)
-{
-	return openttd_rust_override_allocate(this->rust_owner, grf_local_id, grfid, substitute_id, this,
-		this->GetID(grf_local_id, grfid),
-		[](void *self, uint16_t id) noexcept -> uint8_t { return static_cast<OverrideManagerBase *>(self)->CheckValidNewID(id); });
-}
-
-/**
  * Gives the GRFID of the file the entity belongs to.
  * @param entity_id ID of the entity being queried.
  * @return GRFID.

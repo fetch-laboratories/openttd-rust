@@ -7,9 +7,9 @@
 //! body writes it.
 use crate::bitmath_func::gb;
 use crate::debug::grf_msg;
+use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
-use crate::industrytype::NativeVec;
 use crate::newgrf_act0::{read_badge_list, skip_badge_list};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
@@ -196,7 +196,8 @@ pub(crate) fn object_change_info(
             // Animation info
             0x11 => {
                 spec_mut(spec).animation.frames = buf.read_byte()?;
-                spec_mut(spec).animation.status = AnimationStatus::from_underlying(buf.read_byte()?);
+                spec_mut(spec).animation.status =
+                    AnimationStatus::from_underlying(buf.read_byte()?);
             }
 
             // Animation speed
@@ -214,7 +215,8 @@ pub(crate) fn object_change_info(
             // Callback mask
             0x15 => {
                 // `static_cast<ObjectCallbackMasks>`, which truncates to the set's byte.
-                spec_mut(spec).callback_mask = ObjectCallbackMasks::from_base(buf.read_word()? as u8);
+                spec_mut(spec).callback_mask =
+                    ObjectCallbackMasks::from_base(buf.read_word()? as u8);
             }
 
             // Building height

@@ -65,11 +65,76 @@ fn reset_objects_yields_the_originals_and_their_classes() {
     assert_eq!(
         rows(),
         [
-            (0, 1, STR_LAI_OBJECT_DESCRIPTION_TRANSMITTER, 0x11, 0, 0, 10, 0b0111, 15, 0b11, 1, eol),
-            (1, 0, STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE, 0x11, 0, 0, 8, 0b0011, 8, 0x2003, 1, eol),
-            (2, u16::MAX, STR_TOWN_BUILDING_NAME_STATUE_1, 0x11, 0, 0, 5, 0b1111, 0, 0x83, 1, eol),
-            (3, u16::MAX, STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND, 0x11, 10, 10, 0, 0b1111, 0, 0xB4, 1, eol),
-            (4, u16::MAX, STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS, 0x22, 0, 0, 7, 0b1111, 0, 0x82, 1, eol),
+            (
+                0,
+                1,
+                STR_LAI_OBJECT_DESCRIPTION_TRANSMITTER,
+                0x11,
+                0,
+                0,
+                10,
+                0b0111,
+                15,
+                0b11,
+                1,
+                eol
+            ),
+            (
+                1,
+                0,
+                STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE,
+                0x11,
+                0,
+                0,
+                8,
+                0b0011,
+                8,
+                0x2003,
+                1,
+                eol
+            ),
+            (
+                2,
+                u16::MAX,
+                STR_TOWN_BUILDING_NAME_STATUE_1,
+                0x11,
+                0,
+                0,
+                5,
+                0b1111,
+                0,
+                0x83,
+                1,
+                eol
+            ),
+            (
+                3,
+                u16::MAX,
+                STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND,
+                0x11,
+                10,
+                10,
+                0,
+                0b1111,
+                0,
+                0xB4,
+                1,
+                eol
+            ),
+            (
+                4,
+                u16::MAX,
+                STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS,
+                0x22,
+                0,
+                0,
+                7,
+                0b1111,
+                0,
+                0x82,
+                1,
+                eol
+            ),
         ]
     );
 }
@@ -92,7 +157,13 @@ fn slots() -> Vec<(u16, u8, Vec<u32>)> {
     // SAFETY: The module's contract; no entry runs during the read.
     unsafe { (*ObjectSpec::storage()).specs.as_slice() }
         .iter()
-        .map(|s| (s.grf_prop.local_id, s.views, s.badges.iter().map(|b| b.base()).collect()))
+        .map(|s| {
+            (
+                s.grf_prop.local_id,
+                s.views,
+                s.badges.iter().map(|b| b.base()).collect(),
+            )
+        })
         .collect()
 }
 
@@ -123,10 +194,17 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     set_entity_spec(&mut saved);
     let mut slots_now = slots();
     assert_eq!(slots_now.len(), 8);
-    assert_eq!(slots_now[5..], [(0, 0, vec![]), (0, 0, vec![]), (3, 1, vec![])]);
+    assert_eq!(
+        slots_now[5..],
+        [(0, 0, vec![]), (0, 0, vec![]), (3, 1, vec![])]
+    );
     // A new local ID takes the first free ID from the offset: 5, whose badges go.
     // SAFETY: As above; the specs are read between entries.
-    unsafe { (&mut (*ObjectSpec::storage()).specs)[5].badges.push(BadgeID::from_base(7)) };
+    unsafe {
+        (&mut (*ObjectSpec::storage()).specs)[5]
+            .badges
+            .push(BadgeID::from_base(7))
+    };
     let mut new = file_spec(4, &[8]);
     set_entity_spec(&mut new);
     slots_now = slots();
@@ -141,5 +219,8 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     let mut kept = file_spec(9, &[3]);
     set_entity_spec(&mut kept);
     assert_eq!(slots(), before);
-    assert_eq!((kept.grf_prop.local_id, kept.views, kept.badges.len()), (9, 1, 1));
+    assert_eq!(
+        (kept.grf_prop.local_id, kept.views, kept.badges.len()),
+        (9, 1, 1)
+    );
 }

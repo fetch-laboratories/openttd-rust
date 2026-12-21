@@ -842,15 +842,17 @@ pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) 
     reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::newgrf_object::ObjectSpec) {
+pub unsafe extern "C" fn openttd_rust_object_class_assign(
+    spec: *mut crate::newgrf_object::ObjectSpec,
+) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::newgrf_object::ObjectSpec>
-{
+pub extern "C" fn openttd_rust_object_class_classes()
+-> *mut NewGRFClass<crate::newgrf_object::ObjectSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
@@ -1044,12 +1046,8 @@ mod tests {
         // AirportClass::InsertDefaults allocates four classes and inserts no spec.
         assert_eq!(AirportClass::get_class_count(), 4);
         assert_eq!(AirportClass::get_ui_class_count(), 0);
-        let mut first = StandIn {
-            class_index: 1,
-        };
-        let mut second = StandIn {
-            class_index: 1,
-        };
+        let mut first = StandIn { class_index: 1 };
+        let mut second = StandIn { class_index: 1 };
         // SAFETY: Both specs are live through the test.
         unsafe {
             AirportClass::assign((&raw mut first).cast());
