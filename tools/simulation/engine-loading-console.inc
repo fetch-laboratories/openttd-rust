@@ -99,15 +99,15 @@ static void LoadingInspect()
 	LoadingRequire(GetNewEngineID(names, VEH_TRAIN, 1) == (dynamic ? EngineID::Invalid() : EngineID{1}), "static-lookup");
 	fmt::print(stderr, "ENGINE loading-liveries {}\n", _loaded_newgrf_features.used_liveries);
 }
-struct RuntimeObserver : SpriteGroup {
-	RuntimeObserver() : SpriteGroup() {}
+struct RuntimeObserver : FixtureNativeSpriteGroup {
+	RuntimeObserver() : FixtureNativeSpriteGroup() {}
 	mutable uint32_t calls = 0, property = 0;
 	const SpriteGroup *result = nullptr;
 	ResolverResult Resolve(ResolverObject &object) const override
 	{
 		if (object.callback != CBID_VEHICLE_MODIFY_PROPERTY) return {};
 		++calls; property = object.callback_param1;
-		return SpriteGroup::Resolve(result, object, false);
+		return FixtureResolve(result, object, false);
 	}
 };
 static void RuntimeInspect()
@@ -126,8 +126,8 @@ static void RuntimeInspect()
 		EngineFields(e).info.climates.Set(); EngineFields(e).info.string_id = STR_NEWGRF_INVALID_ENGINE;
 		LoadingRequire(!e->IsEnabled(), "runtime-invalid-engine");
 		EngineFields(e).info.string_id = STR_EMPTY; LoadingRequire(e->IsEnabled(), "runtime-enabled");
-		if (!SpriteGroup::CanAllocateItem(2)) FixtureAbort(__LINE__);
-		auto value = std::make_unique<CallbackResultSpriteGroup>(32767);
+		if (!FixtureCanAllocateGroups(2)) FixtureAbort(__LINE__);
+		auto value = FixtureMakeUnique<CallbackResultSpriteGroup>(32767);
 		auto observer = std::make_unique<RuntimeObserver>(); observer->result = value.get();
 		FixtureClearEngineSprites(e); FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, observer.get());
 		auto inspect = [&](auto &spec, Price build, Price running, PropertyID cost_prop, PropertyID run_prop) {

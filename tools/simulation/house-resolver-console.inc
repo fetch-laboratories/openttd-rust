@@ -89,17 +89,17 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	}
 	RebuildTownCaches();
 	fmt::print(stderr, "HOUSE_RESOLVER class-reset true\n");
-	CallbackResultSpriteGroup result(7), error(0x7FFE);
-	DeterministicSpriteGroup program;
+	FixtureStack<CallbackResultSpriteGroup> result(7), error(0x7FFE);
+	FixtureStack<DeterministicSpriteGroup> program;
 	program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
-	program.default_result.group = &result; program.error_group = &error;
+	program.default_result.group = FixtureBase(&result); program.error_group = FixtureBase(&error);
 	int32_t offset = 0;
 	auto run = [&](const char *label, CallbackID callback, uint8_t variable, uint8_t parameter, bool prospective, TileIndex where, int view = 0, VarSpriteGroupScope scope = VSG_SCOPE_SELF) {
 		program.var_scope = scope;
-		program.adjusts = {
+		FixtureAssign(program.adjusts, {
 			{.operation = DSGA_OP_RST, .variable = variable, .parameter = parameter, .and_mask = UINT32_MAX},
 			{.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101},
-		};
+		});
 		if (variable == 0x64) program.adjusts.insert(program.adjusts.begin(), {
 			{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = static_cast<uint32_t>(offset)},
 			{.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100},
@@ -126,9 +126,9 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	GetHouseSpec(first + 1)->grf_prop.grffile = &grf;
 	/* Construction checks run over unrelated houses; random bits/triggers must
 	 * use the supplied prospective state rather than the existing map fields. */
-	RandomizedSpriteGroup random;
+	FixtureStack<RandomizedSpriteGroup> random;
 	random.var_scope = VSG_SCOPE_SELF; random.lowest_randbit = 0; random.triggers = 1;
-	CallbackResultSpriteGroup zero(10), one(11); random.groups = {&zero, &one};
+	FixtureStack<CallbackResultSpriteGroup> zero(10), one(11); FixtureAssign(random.groups, {FixtureBase(&zero), FixtureBase(&one)});
 	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &random);
 	require(GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, first, town, tile, {}, true, 0xA5) == 11);
 	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &random);
@@ -237,7 +237,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	const size_t psa_count = town->psa_list.size(); future.GetScope(VSG_SCOPE_PARENT)->StorePSA(0, 409);
 	require(psa_count == town->psa_list.size());
 	program.var_scope = VSG_SCOPE_PARENT;
-	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 409}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}};
+	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 409}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}});
 	GetHouseSpec(first)->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, &program);
 	require(GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, 0, 0, first, town, tile, {}, true) == 7 && psa_count == town->psa_list.size());
 	TownResolverObject null_town(&grf, nullptr, true); bool available = true;
@@ -271,15 +271,15 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 		const uint8_t old_processing = spec->processing_time;
 		spec->callback_mask.Set(HouseCallbackMask::Destruction);
 		spec->processing_time = 5;
-		CallbackResultSpriteGroup unanswered(CALLBACK_FAILED);
+		FixtureStack<CallbackResultSpriteGroup> unanswered(CALLBACK_FAILED);
 		for (uint16_t answer : {0, 1}) {
 			/* Only callback 21 answers; every other callback fails. */
-			CallbackResultSpriteGroup destroy(answer);
-			DeterministicSpriteGroup select;
+			FixtureStack<CallbackResultSpriteGroup> destroy(answer);
+			FixtureStack<DeterministicSpriteGroup> select;
 			select.size = DSG_SIZE_DWORD; select.var_scope = VSG_SCOPE_SELF;
-			select.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = 0xFFFF}};
-			select.ranges = {{{.group = &destroy}, CBID_HOUSE_DESTRUCTION, CBID_HOUSE_DESTRUCTION}};
-			select.default_result.group = &unanswered;
+			FixtureAssign(select.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = 0xFFFF}});
+			FixtureAssign(select.ranges, {{{.group = FixtureBase(&destroy)}, CBID_HOUSE_DESTRUCTION, CBID_HOUSE_DESTRUCTION}});
+			select.default_result.group = FixtureBase(&unanswered);
 			spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &select);
 			SetHouseProcessingTime(tile, 0);
 			bool standing = false;

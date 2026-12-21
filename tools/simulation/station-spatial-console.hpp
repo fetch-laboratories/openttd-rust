@@ -110,13 +110,13 @@ static void Station602Triggers(Station *st, Axis axis)
 {
 	FixtureGRFFile file; file.grfid = 0x602; file.grf_version = 8;
 	FixtureStationSpec spec{}; spec.grf_prop.grffile = &file; spec.cargo_triggers = 1;
-	StationNeed(SpriteGroup::CanAllocateItem(3), __LINE__);
-	auto *result = new CallbackResultSpriteGroup(0);
-	auto *animation = new DeterministicSpriteGroup(); animation->var_scope = VSG_SCOPE_SELF; animation->size = DSG_SIZE_DWORD;
+	StationNeed(FixtureCanAllocateGroups(3), __LINE__);
+	auto *result = FixtureNew<CallbackResultSpriteGroup>(0);
+	auto *animation = FixtureNew<DeterministicSpriteGroup>(); animation->var_scope = VSG_SCOPE_SELF; animation->size = DSG_SIZE_DWORD;
 	animation->default_result = {true, nullptr};
 	/* TriggerStationAnimation passes random bits in var10; var18 is the trigger. */
-	animation->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}};
-	auto *random = new RandomizedSpriteGroup(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; random->groups = {result, result};
+	FixtureAssign(animation->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}});
+	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
 	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 0};
 	TileIndex start = st->train_station.tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
 	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 1);
@@ -168,7 +168,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	SetStationTileBlocked(end, false);
 	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 0);
 	st->speclist.clear(); StationUpdateCachedTriggers(st);
-	delete random; delete animation; delete result;
+	FixtureDelete(random); FixtureDelete(animation); FixtureDelete(result);
 }
 static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 {

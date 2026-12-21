@@ -21,7 +21,7 @@ fn handle(index: usize) -> *const SpriteGroup {
     newgrf_spritegroup::get(SpriteGroupID::from_base(u32::try_from(index).unwrap()))
 }
 /// The record of kind `T` that `group` starts, after checking its kind.
-#[allow(unsafe_code, reason = "a borrow of a live pooled group between parses")]
+#[expect(unsafe_code, reason = "a borrow of a live pooled group between parses")]
 fn record<'a, T: SpriteGroupRecord>(group: *const SpriteGroup) -> &'a T {
     assert!(!group.is_null());
     // SAFETY: The test holds GLOBAL_LOCK and no parse runs while the borrow lives; the group
@@ -158,7 +158,7 @@ fn clear_skip_sprites() {
     // SAFETY: As `slot`.
     unsafe { (*cur_gps()).skip_sprites = 0 };
 }
-#[allow(unsafe_code, reason = "reads the live pool between parses")]
+#[expect(unsafe_code, reason = "reads the live pool between parses")]
 fn count() -> usize {
     // SAFETY: As `slot`.
     unsafe { newgrf_spritegroup::sprite_groups().num_items() }

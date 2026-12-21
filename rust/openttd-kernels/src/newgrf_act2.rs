@@ -1,20 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf/newgrf_act2.cpp`: `NewGRF` Action 0x02 handler.
 //!
-//! The sprite groups stay C++ pool items with virtual tables, so Rust builds them through
-//! [`Services`]: one leaf per constructor, member or container operation of the original,
-//! until their storage moves (#1192). The members the sprite-group table already reads are
-//! written through [`newgrf_spritegroup`]'s typed accessors. A group's `NewGRFSpriteLayout` is
-//! the Rust record of `newgrf_commons.rs`, which the readers here fill in place.
+//! Action 2 allocates the sprite groups in the sprite-group pool and builds them in place
+//! (`newgrf_spritegroup.rs`); a group's `NewGRFSpriteLayout` is the Rust record of
+//! `newgrf_commons.rs`, which the readers here fill in place.
 //!
 //! # Contract
 //!
 //! The loader runs Action 2 under the game-state mutex, with `_cur_gps` naming a live file.
-//! A group or layout a leaf returns is live for the rest of the action. The address of a
-//! vector element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's
-//! next growth, and every member is written by a field-sized store through its address; a
-//! layout is borrowed only for one `Allocate` or `AllocateRegisters`, so no Rust reference
-//! outlives a store or aliases C++ storage. `_cached_callback_groups` is borrowed only between
+//! A group the pool allocates is live until the pool is cleaned. The address of a vector
+//! element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's next
+//! growth, and every member is written by a field-sized store through its address; a vector or
+//! layout is borrowed only for one push, `reserve`, `Allocate` or `AllocateRegisters`, so no
+//! Rust reference outlives a store. `_cached_callback_groups` is borrowed only between
 //! leaf calls that do not reach it.
 use crate::bitmath_func::{clr_bit, gb, has_bit, has_exactly_one_bit, sb, set_bit};
 use crate::cargo_registry::get_cargo_translation;
@@ -59,7 +57,7 @@ use std::ptr;
 ///
 /// # Safety
 /// The module's contract.
-#[allow(unsafe_code, reason = "the sprite-group pool's allocation")]
+#[expect(unsafe_code, reason = "the sprite-group pool's allocation")]
 unsafe fn new_group<T: SpriteGroupRecord>(
     s: &LoadingServices,
     init: impl FnOnce(SpriteGroup) -> T,
@@ -73,7 +71,7 @@ unsafe fn new_group<T: SpriteGroupRecord>(
 ///
 /// # Safety
 /// `vector` is a live group's member, of which no reference is live.
-#[allow(unsafe_code, reason = "a push to a live group's vector")]
+#[expect(unsafe_code, reason = "a push to a live group's vector")]
 unsafe fn emplace_back<T>(vector: *mut NativeVec<T>, value: T) -> *mut T {
     // SAFETY: The caller's contract; the borrow ends with the push.
     unsafe {

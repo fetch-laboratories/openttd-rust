@@ -243,7 +243,7 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 	const HouseID override = static_cast<HouseID>(GetHouseSpecs().size());
 	assert(override >= NEW_HOUSE_OFFSET);
 	ResizeHouseSpecs(override + parts.size());
-	CallbackResultSpriteGroup frame(7);
+	FixtureStack<CallbackResultSpriteGroup> frame(7);
 	for (uint mask : {0U, 5U, 15U}) {
 		CommandCost clear = Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile);
 		Cost("house-override-clear", clear);

@@ -23,6 +23,7 @@
 #include "../rust/movement_ffi.h"
 #include "../newgrf.h"
 #include "../newgrf_spritegroup.h"
+#include "../../tools/simulation/sprite-group-fixture.hpp"
 #include "../rust/newgrf_spritegroup_table.h"
 #include "../rust/newgrf_global_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -410,7 +411,7 @@ static uint32_t RelativePosition()
  * double holds, with the checks on it; the inputs the chain stored, on every path; and the
  * case's result.
  */
-struct ObserveGroup final : SpriteGroup {
+struct ObserveGroup final : FixtureNativeSpriteGroup {
 	ResolverResult Resolve(ResolverObject &object) const override
 	{
 		/* The self scope is the industries scope of the location check and the tile scope of the shape check. */
@@ -449,15 +450,15 @@ static DeterministicSpriteGroupAdjust Read(uint8_t variable, uint32_t mask = UIN
 /** A group of `scope` that stores each variable of `stores` into its register, then resolves `next`. */
 static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initializer_list<std::pair<uint8_t, uint16_t>> stores, const SpriteGroup *next)
 {
-	SpriteGroup::CanAllocateItem();
-	auto *group = new DeterministicSpriteGroup();
+	FixtureCanAllocateGroups();
+	auto *group = FixtureNew<DeterministicSpriteGroup>();
 	group->var_scope = scope;
 	group->size = DSG_SIZE_DWORD;
 	for (auto [variable, reg] : stores) {
-		group->adjusts.push_back(Read(variable));
-		group->adjusts.push_back(Read(0x1A, reg, DSGA_OP_STO));
+		FixturePush(group->adjusts, Read(variable));
+		FixturePush(group->adjusts, Read(0x1A, reg, DSGA_OP_STO));
 	}
-	group->default_result.group = next;
+	group->default_result.group = FixtureBase(next);
 	return group;
 }
 }
@@ -484,7 +485,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	 * resolver doubles checked: the location's tile (80), seed (8F), layout (86), founder (A7)
 	 * and creation type (18); the shape's parameter (18), the offset of tile 456 from the
 	 * shell's tile 123 (43) and, through the parent scope, the founder (A7). */
-	SpriteGroup::CanAllocateItem();
+	FixtureCanAllocateGroups();
 	auto *observe = new ObserveGroup();
 	auto *location = Stores(VSG_SCOPE_SELF, {{0x80, 0x100}, {0x8F, 0x101}, {0x86, 0x102}, {0xA7, 0x104}, {0x18, 0x105}}, observe);
 	auto *parent = Stores(VSG_SCOPE_PARENT, {{0xA7, 0x104}}, observe);
@@ -566,7 +567,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	}
 	CHECK(Industry::GetNumItems() == pool_count);
 	tile_backup.Restore(); spec_backup.Restore();
-	delete shape; delete parent; delete location; delete observe;
+	FixtureDelete(shape); FixtureDelete(parent); FixtureDelete(location); delete observe;
 }
 
 #include "../newgrf_storage.h"

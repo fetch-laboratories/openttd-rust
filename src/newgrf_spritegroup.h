@@ -36,9 +36,6 @@ using CallbackResult = uint16_t;
  */
 using ResolverResult = std::variant<std::monostate, CallbackResult, const ResultSpriteGroup *, const TileLayoutSpriteGroup *, const IndustryProductionSpriteGroup *>;
 
-/** The kind of a sprite group: the fork's replacement for the original's virtual table (Rust `SpriteGroupKind`). */
-enum class SpriteGroupKind : uint8_t { Real, Deterministic, Randomized, Callback, Result, Layout, Production, Native };
-
 /* Shared by deterministic and random groups. */
 enum VarSpriteGroupScope : uint8_t {
 	VSG_BEGIN,

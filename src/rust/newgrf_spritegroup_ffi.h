@@ -6,7 +6,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-struct SpriteGroup;
+/** The kind of a sprite group: the fork's replacement for the original's virtual table (Rust `SpriteGroupKind`). */
+enum class SpriteGroupKind : uint8_t { Real, Deterministic, Randomized, Callback, Result, Layout, Production, Native };
+/* The common header of every sprite group, defined once in Rust (`newgrf_spritegroup.rs`). */
+#include "abi-record-sprite_group_header.h"
 struct ResolverObject;
 struct ScopeResolver;
 struct GRFFile;

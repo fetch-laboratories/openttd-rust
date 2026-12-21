@@ -1,6 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_spritegroup.h` and `newgrf_spritegroup.cpp`: handling of primarily `NewGRF` Action 2,
-//! without `TileLayoutSpriteGroup::ProcessRegisters` and the sprite-group pool, which stay C++.
+//! without `TileLayoutSpriteGroup::ProcessRegisters`, which stays C++ with the drawing builders.
+//!
+//! # The sprite groups and their pool
+//!
+//! Each group kind is a record that starts with the [`SpriteGroup`] header, defined here once
+//! with generated C++ declarations; the header's `kind` stands for the original's virtual
+//! table, and a pointer to a kind is the address of its header. The sprite-group pool is a
+//! process-wide [`PoolCore`] owner whose items are these records: [`allocate_group`] is the
+//! original's `new T(...)`, [`destroy_group`] its `delete`, and [`clean_pool`] its `CleanPool`,
+//! which C++'s `PoolBase` facade reaches for `PoolBase::Clean`. Action 2 builds the groups in
+//! place, and the resolver and the C++ drawing builders read their fields in place.
 //!
 //! # The resolver record
 //!
@@ -25,16 +35,17 @@
 //!   virtuals. They leave with those classes (#669's `NewGRF` line).
 //!
 //! The `native` slot, the nested export `openttd_rust_spritegroup_resolve` and the C++ view
-//! of a Rust-built record serve the native fixture groups (`SpriteGroup::Kind::Native`) and
-//! the profiler, which take a C++ `ResolverObject`; `resolver_binding` and `scope_binding`
-//! serve the C++-built objects; the group-member leaves read the C++ `SpriteGroup` classes,
-//! which have virtual tables and vectors, until the sprite-group pool moves (#669).
+//! of a Rust-built record serve the fixtures' own C++ groups (`NativeSpriteGroup`, of kind
+//! `NATIVE`, unpooled, which retire with the last fixture that derives from it, #736) and the
+//! profiler, which take a C++ `ResolverObject`; `resolver_binding` and `scope_binding` serve
+//! the C++-built objects.
 //!
 //! # Contract
 //!
 //! Every entry holds the game-state mutex. A record, its scopes' state and its groups are
-//! live for the evaluation; groups are built by Action 2 during loading, so no call inside
-//! an evaluation grows a group's vectors. A scope, procedure, storage or profiler call may
+//! live for the evaluation; groups are built by Action 2 during loading and live until the
+//! pool is cleaned, so no call inside an evaluation grows a group's vectors or frees a group,
+//! and each group member is read by a field-sized load through the group's pointer. A scope, procedure, storage or profiler call may
 //! reenter the evaluator with the same record, so every access to the record is a
 //! field-sized load or store through its pointer and no Rust reference to it lives across
 //! such a call.
@@ -143,7 +154,7 @@ impl crate::pool::PoolId for SpriteGroupID {
 /// `CallbackResult`.
 pub type CallbackResult = u16;
 
-/// `SpriteGroup::Kind`.
+/// `SpriteGroup::Kind`: the kind of a group's record.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpriteGroupKind(pub u8);
@@ -163,7 +174,7 @@ impl SpriteGroupKind {
     pub const LAYOUT: Self = Self(5);
     /// `IndustryProductionSpriteGroup`.
     pub const PRODUCTION: Self = Self(6);
-    /// A group of another class, which resolves through its own virtual `Resolve`.
+    /// A fixture's `NativeSpriteGroup`, which resolves through its own virtual `Resolve`.
     pub const NATIVE: Self = Self(7);
 }
 
@@ -539,7 +550,7 @@ crate::abi::shared_records! {
     /// record, so that a pointer to a kind and a pointer to its header are the same address.
     /// `kind` stands for the original's virtual table.
     #[derive(Clone, Copy)]
-    "SpriteGroup" ["sprite_group"] => pub struct SpriteGroup {
+    "SpriteGroup" ["sprite_group_header"] => pub struct SpriteGroup {
         /// `PoolItem::index`: the group's index in the sprite-group pool.
         pub index: SpriteGroupID => "uint32_t",
         /// The kind of the record this header starts.
@@ -551,7 +562,7 @@ crate::abi::shared_records! {
     /// sprite groups.
     "RealSpriteGroup" ["sprite_group"] => pub struct RealSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// List of loaded groups (can be `SpriteID`s or Callback results). Loaded = in motion.
         /// For stations the meaning is different - loaded is for stations with small amount
         /// of cargo.
@@ -604,7 +615,7 @@ crate::abi::shared_records! {
     /// `DeterministicSpriteGroup`.
     "DeterministicSpriteGroup" ["sprite_group"] => pub struct DeterministicSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// The scope of the variables.
         pub var_scope: VarSpriteGroupScope => "VarSpriteGroupScope",
         /// The width of the evaluation.
@@ -621,7 +632,7 @@ crate::abi::shared_records! {
     /// `RandomizedSpriteGroup`.
     "RandomizedSpriteGroup" ["sprite_group"] => pub struct RandomizedSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// Take this object:
         pub var_scope: VarSpriteGroupScope => "VarSpriteGroupScope",
         /// Check for these triggers:
@@ -639,7 +650,7 @@ crate::abi::shared_records! {
     /// value of `CALLBACK_FAILED`.
     "CallbackResultSpriteGroup" ["sprite_group"] => pub struct CallbackResultSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// The value that was used to represent this callback result.
         pub result: CallbackResult => "CallbackResult",
     }
@@ -647,7 +658,7 @@ crate::abi::shared_records! {
     /// of sprites in the set.
     "ResultSpriteGroup" ["sprite_group"] => pub struct ResultSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// The number of sprites per set.
         pub num_sprites: u8,
         /// The sprite number.
@@ -657,14 +668,14 @@ crate::abi::shared_records! {
     /// airport tiles.
     "TileLayoutSpriteGroup" ["sprite_group"] => pub struct TileLayoutSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// The layout.
         pub dts: NewGRFSpriteLayout => "NewGRFSpriteLayout",
     }
     /// `IndustryProductionSpriteGroup`.
     "IndustryProductionSpriteGroup" ["sprite_group"] => pub struct IndustryProductionSpriteGroup {
         /// The common header.
-        pub base: SpriteGroup,
+        pub base: SpriteGroup => "SpriteGroup",
         /// Production callback version used, or 0xFF if marked invalid
         pub version: u8,
         /// How many `subtract_input` values are valid
@@ -1906,7 +1917,7 @@ unsafe extern "C" fn deallocate_group_bytes(_: *mut c_void, group: *mut c_void, 
 #[expect(unsafe_code, reason = "a field-sized store to the new group's header")]
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "the pool's index is below SpriteGroupID::End"
+    reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
 )]
 unsafe extern "C" fn set_group_index(_: *mut c_void, group: *mut c_void, index: usize) {
     // SAFETY: `group` is the pool's new allocation, large enough for the header.
@@ -1956,6 +1967,14 @@ fn sprite_group_pool() -> *mut PoolCore {
 pub(crate) fn sprite_groups() -> TypedPool<SpriteGroupID, SpriteGroup, SpriteGroup> {
     // SAFETY: The pool is never freed.
     unsafe { TypedPool::from_descriptor(PoolCore::descriptor(sprite_group_pool())) }
+}
+
+/// The sprite-group pool's descriptor, which the fixtures' inline pool readers view.
+#[cfg(feature = "native-test-support")]
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn pool_descriptor() -> *const crate::pool::PoolDescriptor {
+    // SAFETY: The pool is never freed.
+    unsafe { PoolCore::descriptor(sprite_group_pool()) }
 }
 
 /// `SpriteGroup::CanAllocateItem(n)`: whether `n` more groups fit, which the next `n`
@@ -2008,6 +2027,28 @@ unsafe fn drop_group<T: SpriteGroupRecord>(group: *mut SpriteGroup) -> usize {
     size_of::<T>()
 }
 
+/// The destructor of the record `group` starts (its vectors, or its layout), by its kind; the
+/// record's size.
+///
+/// # Safety
+/// `group` is a live group, not read after.
+#[expect(unsafe_code, reason = "drops a record in place")]
+pub(crate) unsafe fn drop_group_in_place(group: *mut SpriteGroup) -> usize {
+    // SAFETY: The caller's contract; the header's kind is its record's.
+    unsafe {
+        match (*group).kind {
+            SpriteGroupKind::REAL => drop_group::<RealSpriteGroup>(group),
+            SpriteGroupKind::DETERMINISTIC => drop_group::<DeterministicSpriteGroup>(group),
+            SpriteGroupKind::RANDOMIZED => drop_group::<RandomizedSpriteGroup>(group),
+            SpriteGroupKind::CALLBACK => drop_group::<CallbackResultSpriteGroup>(group),
+            SpriteGroupKind::RESULT => drop_group::<ResultSpriteGroup>(group),
+            SpriteGroupKind::LAYOUT => drop_group::<TileLayoutSpriteGroup>(group),
+            SpriteGroupKind::PRODUCTION => drop_group::<IndustryProductionSpriteGroup>(group),
+            _ => services_assert::not_reached(),
+        }
+    }
+}
+
 /// `delete group`: the kind's destructor (its vectors, or its layout), then `FreeItem`.
 ///
 /// # Safety
@@ -2019,18 +2060,8 @@ pub(crate) unsafe fn destroy_group(group: *mut SpriteGroup) {
     // with its kind's size.
     unsafe {
         let index = (*group).index.0 as usize;
-        let kind = (*group).kind;
         PoolCore::retire_record(pool, index);
-        let size = match kind {
-            SpriteGroupKind::REAL => drop_group::<RealSpriteGroup>(group),
-            SpriteGroupKind::DETERMINISTIC => drop_group::<DeterministicSpriteGroup>(group),
-            SpriteGroupKind::RANDOMIZED => drop_group::<RandomizedSpriteGroup>(group),
-            SpriteGroupKind::CALLBACK => drop_group::<CallbackResultSpriteGroup>(group),
-            SpriteGroupKind::RESULT => drop_group::<ResultSpriteGroup>(group),
-            SpriteGroupKind::LAYOUT => drop_group::<TileLayoutSpriteGroup>(group),
-            SpriteGroupKind::PRODUCTION => drop_group::<IndustryProductionSpriteGroup>(group),
-            _ => services_assert::not_reached(),
-        };
+        let size = drop_group_in_place(group);
         PoolCore::free_item(pool, size, index);
     }
 }

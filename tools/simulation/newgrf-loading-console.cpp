@@ -4,7 +4,9 @@
 #include "vehicle-record-fixture.hpp"
 #include "engine-record-fixture.hpp"
 #include "console_internal.h"
+#ifndef WITH_RUST
 #include "newgrf/newgrf_act2.cpp"
+#endif
 #include "newgrf_text.cpp"
 #ifdef WITH_RUST
 #include "rust/byte_span_ffi.h"
@@ -135,8 +137,8 @@ static void GrfStrings(const char *phase)
 static int BindingResult(const SpriteGroup *group)
 {
 	if (group == nullptr) return -1;
-	if (const auto *callback = dynamic_cast<const CallbackResultSpriteGroup *>(group)) return callback->result;
-	const auto *deterministic = dynamic_cast<const DeterministicSpriteGroup *>(group);
+	if (const auto *callback = FixtureAs<CallbackResultSpriteGroup>(group)) return callback->result;
+	const auto *deterministic = FixtureAs<DeterministicSpriteGroup>(group);
 	Require(deterministic != nullptr && !deterministic->default_result.calculated_result, "binding-group-kind");
 	return BindingResult(deterministic->default_result.group);
 }
@@ -213,6 +215,17 @@ static void GrfBindings(const char *phase)
 }
 
 /** Native style lookup, display and loader state; parsing and name bytes moved to newgrf_townname::evidence_tests. */
+/**
+ * The sprite-group pool after a load, while no fixture group lives: its item count and extent,
+ * and the indices of the main file's engine root group and of the group its first range names.
+ */
+static void GrfPool(const char *phase)
+{
+	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);
+	const auto *root = FixtureAs<DeterministicSpriteGroup>(FixtureEngineSprite(Engine::Get(id), CargoGRFFileProps::SG_DEFAULT));
+	Require(root != nullptr && !root->ranges.empty() && root->ranges[0].result.group != nullptr, "pool-graph");
+	fmt::print(stderr, "LOADING pool {} {} {} {} {}\n", phase, FixtureGroupCount(), FixtureGroupPoolSize(), FixtureGroupIndex(FixtureBase(root)), FixtureGroupIndex(root->ranges[0].result.group));
+}
 static void GrfTownStyles(const char *phase, bool loaded)
 {
 	auto names = GetGRFTownNameList();
@@ -278,20 +291,21 @@ static void Inspect(bool reload)
 	/* B485's truncated deterministic node keeps its one adjust and no ranges, and the callback
 	 * result its range read allocated stays pooled right after it (#156). */
 	bool partial_pooled = false;
-	for (const SpriteGroup *group : SpriteGroup::Iterate()) {
-		const auto *partial = dynamic_cast<const DeterministicSpriteGroup *>(group);
+	for (size_t index = 0; index < FixtureGroupPoolSize(); index++) {
+		const SpriteGroup *group = FixtureGetGroup(index);
+		const auto *partial = FixtureAs<DeterministicSpriteGroup>(group);
 		if (partial == nullptr || !partial->ranges.empty() || partial->adjusts.size() != 1 || partial->adjusts[0].variable != 0x0C || partial->adjusts[0].and_mask != 255) continue;
-		const auto *cached = dynamic_cast<const CallbackResultSpriteGroup *>(SpriteGroup::GetIfValid(group->index.base() + 1));
+		const auto *cached = FixtureAs<CallbackResultSpriteGroup>(FixtureGetGroup(FixtureGroupIndex(group) + 1));
 		partial_pooled |= cached != nullptr && cached->result == 4;
 	}
 	Require(partial_pooled, "action2-partial-pooled");
-	const auto *graph = dynamic_cast<const DeterministicSpriteGroup *>(FixtureEngineSprite(Engine::Get(id), CargoGRFFileProps::SG_DEFAULT));
-	Require(graph != nullptr && std::ranges::any_of(graph->ranges, [](const auto &r) { return r.low == 21 && r.high == 32 && dynamic_cast<const DeterministicSpriteGroup *>(r.result.group) != nullptr; }), "action2-file-graph");
+	const auto *graph = FixtureAs<DeterministicSpriteGroup>(FixtureEngineSprite(Engine::Get(id), CargoGRFFileProps::SG_DEFAULT));
+	Require(graph != nullptr && std::ranges::any_of(graph->ranges, [](const auto &r) { return r.low == 21 && r.high == 32 && FixtureAs<DeterministicSpriteGroup>(r.result.group) != nullptr; }), "action2-file-graph");
 	const auto &range = *std::ranges::find_if(graph->ranges, [](const auto &r) { return r.low == 21; });
-	const auto *subroutine = dynamic_cast<const DeterministicSpriteGroup *>(range.result.group);
-	const auto *calculated = dynamic_cast<const DeterministicSpriteGroup *>(subroutine->adjusts[0].subroutine);
-	const auto *real = dynamic_cast<const RealSpriteGroup *>(subroutine->ranges[0].result.group);
-	const auto *random = dynamic_cast<const RandomizedSpriteGroup *>(graph->ranges[1].result.group);
+	const auto *subroutine = FixtureAs<DeterministicSpriteGroup>(range.result.group);
+	const auto *calculated = FixtureAs<DeterministicSpriteGroup>(subroutine->adjusts[0].subroutine);
+	const auto *real = FixtureAs<RealSpriteGroup>(subroutine->ranges[0].result.group);
+	const auto *random = FixtureAs<RandomizedSpriteGroup>(graph->ranges[1].result.group);
 	Require(graph->size == DSG_SIZE_DWORD && subroutine->adjusts[0].divmod_val == 1 && calculated->size == DSG_SIZE_WORD && calculated->ranges.empty() && calculated->default_result.calculated_result && real != nullptr && real->loaded.size() == 2 && real->loading.size() == 1 && calculated->error_group == real->loading[0] && subroutine->default_result.group == real->loading[0] && graph->default_result.group == nullptr && random != nullptr && random->groups.size() == 3 && random->triggers == 2, "action2-normalized-graph");
 	Require(Engine::Get(id)->DetermineCapacity(nullptr) == 55, "action2-file-capacity");
 	IndustryGfx gfx = _industile_mngr.GetID(0, file->grfid);
@@ -304,8 +318,8 @@ static void Inspect(bool reload)
 	Require(stage == 0 && processed.GetLayout().GetSequence().size() == 1 && processed.GetLayout().ground.sprite == 1, "action2-layout-consumer");
 	for (uint8_t variant = 0; variant < 3; variant++) {
 		const auto *spec = GetIndustrySpec(_industry_mngr.GetID(variant, file->grfid));
-		const auto *wrapper = dynamic_cast<const DeterministicSpriteGroup *>(spec->grf_prop.GetSpriteGroup(true));
-		const auto *production = dynamic_cast<const IndustryProductionSpriteGroup *>(wrapper->ranges[0].result.group);
+		const auto *wrapper = FixtureAs<DeterministicSpriteGroup>(spec->grf_prop.GetSpriteGroup(true));
+		const auto *production = FixtureAs<IndustryProductionSpriteGroup>(wrapper->ranges[0].result.group);
 		Require(production != nullptr && production->version == variant && (variant != 0 || (production->subtract_input[0] == -2 && production->add_output[0] == 7)), "action2-production-parsed");
 		if (reload) {
 			bool found = false;
@@ -337,7 +351,7 @@ static void GrfSpriteActions(const char *phase)
 		if (file != nullptr && file->GetSimplifiedFilename().starts_with("sprites-")) sprite(id);
 	}
 	for (uint8_t feature : {5, 6}) {
-		const auto *result = dynamic_cast<const ResultSpriteGroup *>(_water_feature[feature].group);
+		const auto *result = FixtureAs<ResultSpriteGroup>(_water_feature[feature].group);
 		Require(result != nullptr && _water_feature[feature].grffile == GetFileByGRFID(ID("SP52")), "sprite-set-binding");
 		fmt::print(stderr, "LOADING sprite-set {} {} {} {}\n", phase, feature, result->sprite, result->num_sprites);
 	}
@@ -737,7 +751,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
 		_interactive_random.SetSeed(0x61700001);
 		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
-		ConfigLists("inspect"); Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
+		ConfigLists("inspect"); Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfPool("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
 	}
 	if (args.size() < 3) return false;
 	ConfigLists("start");
@@ -781,6 +795,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfTownStyles("first", true);
 	GrfStrings("first");
 	GrfBindings("first");
+	GrfPool("first");
 	GrfSpriteActions("first");
 	Action0Records("first");
 	PriceRecords("first");
@@ -791,6 +806,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfTownStyles("reload", true);
 	GrfStrings("reload");
 	GrfBindings("reload");
+	GrfPool("reload");
 	GrfSpriteActions("reload");
 	Action0Records("reload");
 	PriceRecords("reload");

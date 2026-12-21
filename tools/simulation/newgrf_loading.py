@@ -1926,6 +1926,7 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         compat_checks(configs)
     names = (
         townname_observations(run["log"], phases)
+        + pool_observations(run["log"], phases)
         + snow
         + text
         + bindings
@@ -2692,6 +2693,19 @@ def binding_fixtures(folder: Path) -> None:
         ),
     ]:
         (folder / f"{name}.grf").write_bytes(grf(actions, 2))
+
+
+def pool_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+    """Require the sprite-group pool's line in each phase; a reload rebuilds the same pool."""
+    rows = {}
+    for phase in phases:
+        lines = [line for line in log if line.startswith(f"LOADING pool {phase} ")]
+        if len(lines) != 1 or len(lines[0].split()) != 7:
+            raise RuntimeError("sprite-group pool observation missing: " + phase)
+        rows[phase] = lines[0].split()[3:]
+    if "first" in rows and rows["first"] != rows["reload"]:
+        raise RuntimeError("the reloaded sprite-group pool differs from the first load's")
+    return [f"LOADING pool {phase} {' '.join(row)}" for phase, row in rows.items()]
 
 
 def binding_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:

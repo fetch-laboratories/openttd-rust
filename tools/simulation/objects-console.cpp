@@ -64,7 +64,7 @@ template<typename Tile> static void Loop(Tile tile) {
 	if constexpr (std::is_invocable_v<decltype(&TileLoop_Object), Tile>) TileLoop_Object(tile); else TileLoop_Object(tile.base());
 }
 /** Exercise native resolver entry points and callbacks identically in both games. */
-struct ObjectPolicyGroup : SpriteGroup {
+struct ObjectPolicyGroup : FixtureNativeSpriteGroup {
 	ObjectPolicyGroup() {} // Preserve the pool-assigned index during construction.
 	mutable uint32_t calls = 0, word = 0, trigger = 0;
 	mutable Randomizer expected{};
@@ -87,7 +87,7 @@ struct ObjectPolicyGroup : SpriteGroup {
 		return CallbackResult(0xFD);
 	}
 };
-struct ObjectClearOrderGroup : SpriteGroup {
+struct ObjectClearOrderGroup : FixtureNativeSpriteGroup {
 	ObjectClearOrderGroup() {} // Preserve the pool-assigned index.
 	ResolverResult Resolve(ResolverObject &ro) const override {
 		if (ro.callback != CBID_OBJECT_LAND_SLOPE_CHECK) return CallbackResult(0xA5);
@@ -135,7 +135,7 @@ static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 	}
 	for (uint8_t version : {7, 8}) { file.grf_version = version; bool a = true; fmt::print(stderr, "OBJECT query-version {} {}\n", version, live.object_scope.GetVariable(0x62, 1, a)); }
 	spec->grf_prop.grffile = &file;
-	SpriteGroup::CanAllocateItem();
+	FixtureCanAllocateGroups();
 	auto *group = new ObjectPolicyGroup(); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, group);
 	Randomizer expected = _random; expected.Next(); spec->animation.triggers = {};
 	same &= !TriggerObjectTileAnimation(o, o->location.tile, ObjectAnimationTrigger::Built, spec);
@@ -186,17 +186,17 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	spec->introduction_date = TimerGameCalendar::date - 400; spec->end_of_life_date = TimerGameCalendar::date + 400;
 	spec->callback_mask = {ObjectCallbackMask::SlopeCheck, ObjectCallbackMask::Colour, ObjectCallbackMask::Autoslope};
 	std::vector<SpriteGroup *> groups;
-	auto result = [&](uint16_t value) { ObjectNeed(SpriteGroup::CanAllocateItem(), __LINE__); auto *g = new CallbackResultSpriteGroup(value); groups.push_back(g); return g; };
-	auto program = [&](VarSpriteGroupScope scope, const SpriteGroup *end) { ObjectNeed(SpriteGroup::CanAllocateItem(), __LINE__); auto *g = new DeterministicSpriteGroup(); groups.push_back(g); g->size = DSG_SIZE_DWORD; g->var_scope = scope; g->default_result = {false, end}; return g; };
+	auto result = [&](uint16_t value) { ObjectNeed(FixtureCanAllocateGroups(), __LINE__); auto *g = FixtureNew<CallbackResultSpriteGroup>(value); groups.push_back(g); return g; };
+	auto program = [&](VarSpriteGroupScope scope, const SpriteGroup *end) { ObjectNeed(FixtureCanAllocateGroups(), __LINE__); auto *g = FixtureNew<DeterministicSpriteGroup>(); groups.push_back(g); g->size = DSG_SIZE_DWORD; g->var_scope = scope; g->default_result = {false, end}; return g; };
 	auto *slope = result(0x400), *frame = result(1), *next_frame = result(2), *autoslope = result(0), *procedure_result = result(0x77);
 	auto *procedure = program(VSG_SCOPE_SELF, procedure_result);
-	procedure->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x48, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}, {.operation = DSGA_OP_RST, .variable = 0x18, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x102}};
-	ObjectNeed(SpriteGroup::CanAllocateItem(), __LINE__); auto *random = new RandomizedSpriteGroup(); groups.push_back(random);
-	random->var_scope = VSG_SCOPE_SELF; random->groups = {result(0xA4), result(0xA5)};
+	FixtureAssign(procedure->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x48, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}, {.operation = DSGA_OP_RST, .variable = 0x18, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x102}});
+	ObjectNeed(FixtureCanAllocateGroups(), __LINE__); auto *random = FixtureNew<RandomizedSpriteGroup>(); groups.push_back(random);
+	random->var_scope = VSG_SCOPE_SELF; FixtureAssign(random->groups, {FixtureBase(result(0xA4)), FixtureBase(result(0xA5))});
 	auto *live_root = program(VSG_SCOPE_SELF, frame), *purchase_root = program(VSG_SCOPE_SELF, frame);
 	for (auto *root : {live_root, purchase_root}) {
-		root->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = procedure}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x103}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = root == live_root ? 111U : 222U}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x104}, {.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = UINT32_MAX}};
-		root->ranges = {{{false, slope}, CBID_OBJECT_LAND_SLOPE_CHECK, CBID_OBJECT_LAND_SLOPE_CHECK}, {{false, next_frame}, CBID_OBJECT_ANIMATION_NEXT_FRAME, CBID_OBJECT_ANIMATION_NEXT_FRAME}, {{false, random}, CBID_OBJECT_COLOUR, CBID_OBJECT_COLOUR}, {{false, autoslope}, CBID_OBJECT_AUTOSLOPE, CBID_OBJECT_AUTOSLOPE}};
+		FixtureAssign(root->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = FixtureBase(procedure)}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x103}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = root == live_root ? 111U : 222U}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x104}, {.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = UINT32_MAX}});
+		FixtureAssign(root->ranges, {{{false, slope}, CBID_OBJECT_LAND_SLOPE_CHECK, CBID_OBJECT_LAND_SLOPE_CHECK}, {{false, next_frame}, CBID_OBJECT_ANIMATION_NEXT_FRAME, CBID_OBJECT_ANIMATION_NEXT_FRAME}, {{false, random}, CBID_OBJECT_COLOUR, CBID_OBJECT_COLOUR}, {{false, autoslope}, CBID_OBJECT_AUTOSLOPE, CBID_OBJECT_AUTOSLOPE}});
 	}
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, live_root); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, purchase_root);
 	slope->result = 0x401;
@@ -226,7 +226,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	/* The procedure reenters self queries; the parent program enters the Rust
 	 * town persistent storage and preserves readonly construction semantics. */
 	auto *parent = program(VSG_SCOPE_PARENT, slope);
-	parent->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0x430}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}, {.operation = DSGA_OP_RST, .variable = 0x7C, .parameter = 3, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}};
+	FixtureAssign(parent->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0x430}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 3}, {.operation = DSGA_OP_RST, .variable = 0x7C, .parameter = 3, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}});
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, parent); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, parent);
 	ObjectResolverObject writable(spec, object, tile), readonly(spec, nullptr, tile);
 	ObjectNeed(writable.ResolveCallback(regs) == 0x400 && regs[1] == 0x430, __LINE__);
@@ -282,7 +282,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	_object_specs.resize(saved_count);
 	ObjectNeed(Object::CanAllocateItem(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
 	corner = 0; for (TileIndex t : TileArea(tile, 2, 2)) SetTileHeight(t, heights[corner++]);
-	for (auto *group : groups) delete group;
+	for (auto *group : groups) FixtureDelete(group);
 	ObjectNeed(std::ranges::equal(_interactive_random.state, interactive_before.state), __LINE__);
 	fmt::print(stderr, "OBJECT invocation-rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	interactive.Restore(); bulldozer.Restore(); ticks.Restore(); autosloping.Restore();
@@ -345,7 +345,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		ObjectSpec *spec = const_cast<ObjectSpec *>(ObjectSpec::Get(OBJECT_TRANSMITTER));
 		Backup<ObjectSpec> backup(*spec);
 		spec->flags = {}; spec->callback_mask = {ObjectCallbackMask::SlopeCheck, ObjectCallbackMask::Colour}; spec->grf_prop.grffile = &file;
-		ObjectNeed(SpriteGroup::CanAllocateItem(), __LINE__); auto *clear_group = new ObjectClearOrderGroup();
+		ObjectNeed(FixtureCanAllocateGroups(), __LINE__); auto *clear_group = new ObjectClearOrderGroup();
 		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, clear_group); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, nullptr);
 		for (uint8_t version : {7, 8}) {
 			file.grf_version = version; Result("owned", build(OBJECT_OWNED_LAND, tile));
