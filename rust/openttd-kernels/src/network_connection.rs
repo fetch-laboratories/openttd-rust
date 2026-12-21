@@ -1,6 +1,33 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Connection admission and map pacing. Socket and client-info pools and save filters stay
-//! native. Fields are accessed at their original observation points; no borrow survives a leaf.
+//! Server connection admission, handshake, map-transfer pacing, and teardown
+//! (`src/network/network_server.cpp`, with coordinator hooks in
+//! `src/network/network_coordinator.cpp`).
+//!
+//! Process-wide `NETWORK_CLIENT_ID: GameState<ClientID>` owns `_network_client_id`, wrapping on
+//! increment without resetting across server restarts. Rust owns `ClientInfo` (non-owning handle
+//! over native `NetworkClientInfo *`), `get_client_ip`, `reset_lag`, `check_min_active_clients`,
+//! `check_pause_on_join`, `send_welcome`, `send_wait`, `check_next_client_to_send_map`,
+//! `update_waiters`, `send_map`, `map_transfer`, `receive_getmap`, `receive_map_ok`,
+//! `send_newgrf_check`, `receive_newgrfs_checked`, `receive_game_info`, `next_client_id`,
+//! `receive_join`, `receive_identify`, `send_error`, `send_error_quit`, `send_quit`, `send_join`,
+//! `send_shutdown`, `send_new_game`, `receive_error`, `receive_quit`, `close_connection`,
+//! `close_tail`, and `server_close`. Deferred save and network continuations pass through
+//! `network_action::{Actions, Resume}`.
+//!
+//! `Services` (`OpenTTDNetworkConnectionServices`, ABI-pinned via `crate::abi::layouts!`) wraps
+//! admin callbacks, client-info lookup/allocation/field readers, native socket encryption
+//! installation (`enable_encryption`), opaque `PacketWriter` map-streaming hooks,
+//! `clients_connected`/`clients_on` counters, and packet senders; exports are
+//! `openttd_rust_network_next_client_id`, `openttd_rust_network_send_error`, and
+//! `openttd_rust_network_server_close`. Authentication handler state and encryption stream
+//! creation live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++ retains
+//! socket and `NetworkClientInfo` pools, `PacketWriter` map-save pipelines, native socket
+//! encryption installation hooks, and save filters.
+//!
+//! Calls are serialized by the game-state mutex. `ClientInfo` readers require a non-null live
+//! record; borrowed `ByteSpan` views (`client_name`, `client_public_key`, `get_client_ip`) are
+//! valid only until the record or socket address changes or is deleted, and no borrow survives a
+//! leaf call.
 #![allow(unsafe_code, missing_docs)]
 use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;

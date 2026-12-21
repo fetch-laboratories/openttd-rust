@@ -9,7 +9,6 @@
 
 use super::*;
 use crate::company::FinanceServices;
-use crate::services::CommandCostStorage;
 use crate::test_tables::{
     COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SCHEDULER, SHARED,
     STATION_COMMANDS, VEHICLE,
@@ -201,43 +200,7 @@ extern "C" fn company_table() -> *const crate::company::Services {
     &TABLE
 }
 
-// The recording `CommandCost`: an error message, or none for success.
-struct Recorded(Option<u32>);
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-fn recorded<'a>(p: *const CommandCost) -> &'a mut Recorded {
-    // SAFETY: Each fixture cost points to a live `Recorded`.
-    unsafe { &mut *p.cast_mut().cast::<Recorded>() }
-}
-#[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-unsafe extern "C" fn cost_construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
-    let p = storage.cast::<Recorded>();
-    // SAFETY: The storage's aligned capacity holds a `Recorded`.
-    unsafe { p.write(Recorded(None)) };
-    p.cast()
-}
-extern "C" fn cost_destroy(_: *mut CommandCost) {}
-extern "C" fn cost_zero(p: *mut CommandCost) {
-    recorded(p).0 = None;
-}
-extern "C" fn cost_error(p: *mut CommandCost, message: u32) {
-    recorded(p).0 = Some(message);
-}
-extern "C" fn cost_success(p: *const CommandCost) -> bool {
-    recorded(p).0.is_none()
-}
-extern "C" fn cost_money(_: *const CommandCost) -> i64 {
-    0
-}
-pub(super) static COSTS: crate::services::CommandCostServices =
-    crate::services::CommandCostServices {
-        construct: cost_construct,
-        destroy: cost_destroy,
-        zero: cost_zero,
-        error: cost_error,
-        success: cost_success,
-        money: cost_money,
-        ..crate::test_tables::COMMAND_COSTS
-    };
+pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
 
 // The shared and command tables.
 extern "C" fn current_company() -> u8 {
@@ -573,9 +536,10 @@ fn snapshot() -> Vec<String> {
 
 /// Run `command` on a fresh recording cost; its error message, or `None` for success.
 pub(super) fn run(command: impl FnOnce(Cost<'_>)) -> Option<u32> {
-    let mut cost = Recorded(None);
-    command(Cost(ptr::from_mut(&mut cost).cast(), &COSTS));
-    cost.0
+    let cost = crate::test_kit::FakeCost::new();
+    command(cost.cost());
+    let state = cost.state();
+    (!state.succeeded()).then_some(state.error.base())
 }
 
 pub(super) fn execute() -> DoCommandFlags {

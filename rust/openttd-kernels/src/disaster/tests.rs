@@ -10,7 +10,7 @@ use super::{DisasterVehicle, Services, Tables};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
-use crate::services::{CommandCost, CommandCostStorage, Services as Shared};
+use crate::services::{CommandCost, Services as Shared};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
@@ -57,9 +57,7 @@ extern "C" fn vehicle_id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
     0
 }
 
-fn leak<T>(table: T) -> &'static T {
-    Box::leak(Box::new(table))
-}
+use crate::test_kit::leak;
 
 /// The vehicle table whose resolver reads `age` and `v->index` (0), and whose maintenance
 /// table stores `age`.
@@ -294,7 +292,7 @@ fn observe_execution() {
 /// tile is then marked as one an object already cleared through another tile, so the command
 /// passes it without its tile procedure; a command on any other tile reaches the real map's
 /// house or rail procedure, which the fixture does not supply.
-extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
+extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
     observe_execution();
     let tile = clearing();
     event(Event::Clear {
@@ -304,7 +302,7 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     });
     crate::objects::clear_areas();
     crate::objects::emplace_cleared_object(tile + 1, crate::tilearea::TileArea::new(tile, 1, 1));
-    set_cost_flag(cost, true);
+    (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
 }
 /// `Company::GetIfValid(_current_company)`: the one finance record of every company the
 /// clears run as. The command's money subtraction after an executed body reads it again,
@@ -323,50 +321,13 @@ extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     }
 }
 
-/// The fixture's command cost: one success flag, read from a live fixture cost.
-#[allow(unsafe_code)]
-fn cost_flag(cost: *const CommandCost) -> bool {
-    // SAFETY: A live fixture cost, or storage `construct` has written.
-    unsafe { *cost.cast::<bool>() }
-}
-/// Store the fixture cost's success flag. The storage is the command's own aligned stack
-/// capacity or a live fixture cost.
-#[allow(unsafe_code)]
-fn set_cost_flag(cost: *mut CommandCost, value: bool) {
-    // SAFETY: As above; a `bool` store needs no initialized old value.
-    unsafe { cost.cast::<bool>().write(value) };
-}
-extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
-    let cost = storage.cast::<CommandCost>();
-    set_cost_flag(cost, true);
-    cost
-}
-extern "C" fn destroy(_: *mut CommandCost) {}
-extern "C" fn expense_money(cost: *mut CommandCost, _: u8, _: i64) {
-    set_cost_flag(cost, true);
-}
-extern "C" fn add(cost: *mut CommandCost, other: *mut CommandCost) {
-    set_cost_flag(cost, cost_flag(cost) & cost_flag(other));
-}
-extern "C" fn money(_: *const CommandCost) -> i64 {
-    0
-}
-extern "C" fn success(cost: *const CommandCost) -> bool {
-    cost_flag(cost)
-}
-
 /// The service table `disaster_clear_square_clears_house_and_human_rail_as_its_owner` runs
 /// under: the real landscape command, whose cost records each clear, the fixture's costs
 /// and companies, and the signal buffer.
 fn clear_fixture() -> (&'static Services, &'static Shared) {
     let costs = leak(crate::services::CommandCostServices {
-        add,
-        construct,
-        destroy,
-        expense_money,
-        money,
-        success,
-        ..crate::test_tables::COMMAND_COSTS
+        money: crate::test_tables::const_default1,
+        ..crate::test_kit::FAKE_COMMAND_COSTS
     });
     let finance = leak(crate::company::FinanceServices {
         set_current_company,

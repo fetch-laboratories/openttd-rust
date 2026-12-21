@@ -5,8 +5,32 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Station construction, joining and removal policy on the station service owner
-//! (`station_service.rs`). Shells, map, pools, specs and command result slots stay native.
+//! Station and waypoint construction, joining, naming, and removal policy (`src/station_cmd.cpp`).
+//!
+//! Covers station command execution plus docking-tile and oil-rig hooks called from `src/water_cmd.cpp`.
+//!
+//! Rust owns command validation, joining and spread rules, naming search (`SignSearch`), airport
+//! open/close and noise calculation, rail/road/airport/dock/oil-rig build and removal flows
+//! (`CmdBuildRailStation`, `CmdBuildRoadStop`, `CmdRemoveRoadStop`, `CmdBuildDock`,
+//! `CmdRemoveFromRailWaypoint`, `CmdRemoveFromRailStation`), docking-tile updates
+//! (`update_docking`, `remove_docking_tile`, `check_possible_docking`, `check_for_docking_tile`),
+//! and tile callbacks (`clear_tile_station`, `terraform_tile_station`,
+//! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy.
+//!
+//! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
+//! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
+//! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
+//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `AirportSpec`, `TileIterator`,
+//! `AirportSize`, `AirportLayout`, and `AirportTile`. `StationSpec` (`crate::newgrf_station`),
+//! `RoadStopSpec` (`crate::newgrf_roadstop`), and `GRFFile` (`crate::newgrf`) records live in
+//! Rust and are viewed in place by C++; native C++ retains `BaseStation`/`Station` shells and
+//! pools, canonical tile map storage (read via `Map` and `read_field`), native `AirportSpec`
+//! tables, and command result slots.
+//!
+//! The `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
+//! Calls execute synchronously under the game-state mutex with live shells, specs, and immutable
+//! process-lifetime service tables; no Rust borrow may survive a callback, nested command, or
+//! station lifecycle change.
 #![allow(
     unsafe_code,
     clippy::cast_possible_truncation,

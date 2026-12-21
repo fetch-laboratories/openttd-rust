@@ -335,9 +335,7 @@ struct Tables {
     tiles: &'static TileServices,
     animation: &'static crate::animated_tile::Services,
 }
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
+use crate::test_kit::leak;
 fn tables() -> Tables {
     let mut settings = crate::settings_type::SettingAddresses::NULL;
     settings.ambient = AMBIENT.as_ptr();

@@ -1,5 +1,5 @@
 [workspace]
-members = ["rust/openttd-core", "rust/openttd-kernels", "rust/openttd-strgen"]
+members = ["rust/openttd-core", "rust/openttd-crypto", "rust/openttd-kernels", "rust/openttd-strgen"]
 resolver = "3"
 
 [workspace.package]
@@ -12,6 +12,7 @@ blake2 = { version = "=0.11.0", default-features = false }
 chacha20 = { version = "=0.10.2", default-features = false }
 curve25519-dalek = { version = "=5.1.0", default-features = false }
 openttd-core = { path = "rust/openttd-core", version = "0.1.0" }
+openttd-crypto = { path = "rust/openttd-crypto", version = "0.1.0" }
 openttd-strgen = { path = "rust/openttd-strgen", version = "0.1.0" }
 poly1305 = { version = "=0.9.1", default-features = false }
 sha2 = { version = "=0.11.1", default-features = false }

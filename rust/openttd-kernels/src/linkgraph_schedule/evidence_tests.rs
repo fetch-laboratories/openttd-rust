@@ -27,7 +27,7 @@ use crate::linkgraph::{
 use crate::linkgraph_type::DistributionType;
 use crate::openttd::PauseModes;
 use crate::pool::{NativeOps, PoolConfig, PoolDescriptor, PoolSlot};
-use crate::services::{CommandCost, CommandCostStorage, CommandServices};
+use crate::services::CommandServices;
 use crate::settings_type::LinkGraphSettings;
 use crate::test_kit::TestPool;
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
@@ -407,61 +407,6 @@ extern "C" fn start_thread(job: *mut Job) -> bool {
     true
 }
 
-/// The fixture's `CommandCost`: success and money.
-#[derive(Clone, Copy)]
-struct Cost {
-    ok: bool,
-    money: i64,
-}
-const SUCCESS: Cost = Cost { ok: true, money: 0 };
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn cost(cost: *const CommandCost) -> Cost {
-    // SAFETY: Every cost the chain passes was made by `construct`.
-    unsafe { cost.cast::<Cost>().read() }
-}
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn set_cost(target: *mut CommandCost, value: Cost) {
-    // SAFETY: As in `cost`.
-    unsafe { target.cast::<Cost>().write(value) };
-}
-extern "C" fn construct(_: *mut CommandCostStorage) -> *mut CommandCost {
-    Box::into_raw(Box::new(SUCCESS)).cast()
-}
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-unsafe extern "C" fn destroy(target: *mut CommandCost) {
-    // SAFETY: Made by `construct` and destroyed once.
-    drop(unsafe { Box::from_raw(target.cast::<Cost>()) });
-}
-extern "C" fn zero(target: *mut CommandCost) {
-    set_cost(target, SUCCESS);
-}
-extern "C" fn error(target: *mut CommandCost, _: u32) {
-    set_cost(
-        target,
-        Cost {
-            ok: false,
-            ..cost(target)
-        },
-    );
-}
-extern "C" fn move_cost(target: *mut CommandCost, source: *mut CommandCost) {
-    set_cost(target, cost(source));
-}
-extern "C" fn success(target: *const CommandCost) -> bool {
-    cost(target).ok
-}
-extern "C" fn money(target: *const CommandCost) -> i64 {
-    cost(target).money
-}
 extern "C" fn current_company() -> u8 {
     with(|f| f.current_company).base()
 }
@@ -741,16 +686,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         company_finances: no_finances,
         ..crate::test_tables::FINANCE
     }));
-    let costs: &'static _ = Box::leak(Box::new(crate::services::CommandCostServices {
-        construct,
-        destroy,
-        error,
-        money,
-        move_cost,
-        success,
-        zero,
-        ..crate::test_tables::COMMAND_COSTS
-    }));
     let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {
         ..crate::test_tables::SIGNALS
     }));
@@ -760,7 +695,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         command_valid,
         finance,
         shared,
-        cost: costs,
+        cost: &crate::test_kit::FAKE_COMMAND_COSTS,
         signals,
         shift_pressed: no,
         ..crate::test_tables::COMMANDS

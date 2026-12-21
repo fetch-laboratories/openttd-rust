@@ -156,18 +156,25 @@ name = "openttd-core"
 version = "0.1.0"
 
 [[package]]
-name = "openttd-kernels"
+name = "openttd-crypto"
 version = "0.1.0"
 dependencies = [
  "blake2",
  "chacha20",
  "curve25519-dalek",
- "openttd-core",
- "openttd-strgen",
  "poly1305",
  "sha2",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "openttd-kernels"
+version = "0.1.0"
+dependencies = [
+ "openttd-core",
+ "openttd-crypto",
+ "openttd-strgen",
 ]
 
 [[package]]

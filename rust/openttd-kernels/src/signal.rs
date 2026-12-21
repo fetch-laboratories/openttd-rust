@@ -5,9 +5,28 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Functions related to rail signals updating (`signal.cpp`): signal-block traversal and its
-//! process-wide fixed work sets. Occupancy and dirtying callbacks can reenter, so every work-set
-//! borrow ends before a callback.
+//! Rail signal-block traversal and process-wide fixed work sets (`src/signal.cpp`).
+//!
+//! Process-wide `STATE: GameState<State>` owns the three fixed-capacity `SmallSet` work sets
+//! mirroring `signal.cpp` file statics — `tbuset` (`_tbuset`, `SIG_TBU_SIZE = 64`, `Trackdir`),
+//! `tbdset` (`_tbdset`, `SIG_TBD_SIZE = 256`, `DiagDirection`), and `globset` (`_globset`,
+//! `SIG_GLOB_SIZE = 128`, `DiagDirection`, flushed at `SIG_GLOB_UPDATE = 64`) — plus
+//! `last_owner: Owner` (`_last_owner`). Core types include `SetDir`, `SSdata`, `SigFlag` and
+//! `SigFlags`, `SignalServices`, `Context`, `Snapshot`, `SignalItem`, and `SetTrace`, backing
+//! `update_signals_in_buffer`, `add_track_to_signal_buffer`, `add_side_to_signal_buffer`,
+//! `update_signals_on_segment`, and `set_signals_on_both_dir`.
+//!
+//! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
+//! `Services`, `RailMapServices`, `SignalServices`, and an entry-local
+//! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
+//! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
+//! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
+//! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via `World` and
+//! `RailMapServices`), train occupancy/command callbacks, and tile dirtying stay native.
+//!
+//! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
+//! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
+//! any callback, debug log, or `witness::SIGNAL_*_OVERFLOW` hit.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::collapsible_if)]
 use crate::bitmath_func::{find_first_bit, has_at_most_one_bit};
 use crate::company_type::{CompanyID, Owner};

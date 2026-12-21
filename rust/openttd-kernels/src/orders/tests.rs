@@ -105,9 +105,7 @@ unsafe extern "C" fn construct(data: *mut c_void, count: usize) {
 }
 unsafe extern "C" fn destroy(_: *mut c_void, _: usize) {}
 
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
+use crate::test_kit::leak;
 
 /// `OrderReviewSystem` 2: check every vehicle's orders.
 static ORDER_REVIEW_SYSTEM: u8 = 2;

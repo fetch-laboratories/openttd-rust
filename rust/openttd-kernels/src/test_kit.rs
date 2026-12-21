@@ -49,11 +49,13 @@ impl<T: Copy + 'static> Drop for ScopedTls<T> {
 /// Snapshot of an in-memory fake `CommandCost` manipulated through [`FAKE_COMMAND_COSTS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RecordedCost {
+    /// Whether the command failed (distinguishes `CMD_ERROR` with `INVALID_STRING_ID` from success).
+    pub(crate) failed: bool,
     /// Accumulated cost amount.
     pub(crate) cost: i64,
     /// Expense category (`ExpensesType::INVALID_EXPENSES` when unset).
     pub(crate) expense: ExpensesType,
-    /// Primary error string (`INVALID_STRING_ID` when succeeded).
+    /// Primary error string (`INVALID_STRING_ID` when unset or `CMD_ERROR`).
     pub(crate) error: StringID,
     /// Extra error string (`INVALID_STRING_ID` when unset).
     pub(crate) extra_error: StringID,
@@ -70,6 +72,7 @@ pub(crate) struct RecordedCost {
 impl Default for RecordedCost {
     fn default() -> Self {
         Self {
+            failed: false,
             cost: 0,
             expense: ExpensesType::INVALID_EXPENSES,
             error: StringID::INVALID_STRING_ID,
@@ -83,10 +86,10 @@ impl Default for RecordedCost {
 }
 
 impl RecordedCost {
-    /// Whether no error message is recorded.
+    /// Whether the command succeeded.
     #[must_use]
     pub(crate) const fn succeeded(self) -> bool {
-        self.error.base() == StringID::INVALID_STRING_ID.base()
+        !self.failed
     }
 }
 
@@ -144,6 +147,12 @@ fn with_slot_mut<R>(ptr: *mut CommandCost, body: impl FnOnce(&mut RecordedCost) 
     })
 }
 
+/// Leak `value` into `'static` storage for test fixtures that install borrowed service tables.
+#[must_use]
+pub(crate) fn leak<T>(value: T) -> &'static T {
+    Box::leak(Box::new(value))
+}
+
 extern "C" fn fake_construct(_: *mut CommandCostStorage) -> *mut CommandCost {
     alloc_slot(RecordedCost::default())
 }
@@ -153,12 +162,18 @@ extern "C" fn fake_destroy(ptr: *mut CommandCost) {
 }
 
 extern "C" fn fake_zero(ptr: *mut CommandCost) {
-    with_slot_mut(ptr, |s| *s = RecordedCost::default());
+    with_slot_mut(ptr, |s| {
+        *s = RecordedCost {
+            failed: false,
+            ..RecordedCost::default()
+        };
+    });
 }
 
 extern "C" fn fake_error(ptr: *mut CommandCost, msg: u32) {
     with_slot_mut(ptr, |s| {
         *s = RecordedCost {
+            failed: true,
             error: StringID::from_base(msg),
             ..RecordedCost::default()
         };
@@ -168,6 +183,7 @@ extern "C" fn fake_error(ptr: *mut CommandCost, msg: u32) {
 extern "C" fn fake_error_extra(ptr: *mut CommandCost, msg: u32, extra: u32) {
     with_slot_mut(ptr, |s| {
         *s = RecordedCost {
+            failed: true,
             error: StringID::from_base(msg),
             extra_error: StringID::from_base(extra),
             ..RecordedCost::default()
@@ -178,6 +194,7 @@ extern "C" fn fake_error_extra(ptr: *mut CommandCost, msg: u32, extra: u32) {
 extern "C" fn fake_error_param(ptr: *mut CommandCost, msg: u32, param: u64) {
     with_slot_mut(ptr, |s| {
         *s = RecordedCost {
+            failed: true,
             error: StringID::from_base(msg),
             error_param: Some(param),
             ..RecordedCost::default()
@@ -197,12 +214,23 @@ extern "C" fn fake_encode_owned_by(ptr: *mut CommandCost, owner: Owner, tile: Ti
 }
 
 extern "C" fn fake_make_error(ptr: *mut CommandCost, msg: u32) {
-    with_slot_mut(ptr, |s| s.error = StringID::from_base(msg));
+    let message = StringID::from_base(msg);
+    assert_ne!(
+        message,
+        StringID::INVALID_STRING_ID,
+        "MakeError requires a valid StringID (src/command_type.h:138)"
+    );
+    with_slot_mut(ptr, |s| {
+        s.failed = true;
+        s.error = message;
+        s.extra_error = StringID::INVALID_STRING_ID;
+    });
 }
 
 extern "C" fn fake_expense_money(ptr: *mut CommandCost, expense: u8, cost: i64) {
     with_slot_mut(ptr, |s| {
         *s = RecordedCost {
+            failed: false,
             cost,
             expense: ExpensesType::from_underlying(expense),
             ..RecordedCost::default()
@@ -216,18 +244,19 @@ extern "C" fn fake_amount(ptr: *mut CommandCost, amount: i64) {
 
 extern "C" fn fake_add(dst: *mut CommandCost, src: *mut CommandCost) {
     let incoming = with_slot(src.cast_const(), |s| *s);
+    let mut moved_encoded = false;
     with_slot_mut(dst, |s| {
-        if !incoming.succeeded() {
-            if s.succeeded() {
-                *s = incoming;
-            }
-            return;
-        }
         s.cost = s.cost.saturating_add(incoming.cost);
-        if s.expense == ExpensesType::INVALID_EXPENSES {
-            s.expense = incoming.expense;
+        if !s.failed && incoming.failed {
+            s.failed = true;
+            s.error = incoming.error;
+            s.encoded_message_len = incoming.encoded_message_len;
+            moved_encoded = true;
         }
     });
+    if moved_encoded {
+        with_slot_mut(src, |s| s.encoded_message_len = None);
+    }
 }
 
 extern "C" fn fake_move_cost(dst: *mut CommandCost, src: *mut CommandCost) {
@@ -372,7 +401,7 @@ mod tests {
         assert_eq!(b.cost().get_error_message(), StringID::from_base(11));
         assert_eq!(b.state().extra_error, StringID::from_base(22));
 
-        // Adding a failing cost replaces a succeeding cost; adding another error keeps the first.
+        // Adding a failing cost propagates the first error while keeping cost and expense.
         a.cost().add_cost_from(b.cost());
         assert_eq!(a.cost().get_error_message(), StringID::from_base(11));
         b.cost().make_error(StringID::from_base(33));
@@ -450,5 +479,101 @@ mod tests {
             outer.world().types.m8(TileIndex::from_base(0)),
             Some(0x1234)
         );
+    }
+
+    #[test]
+    fn leak_returns_static_reference() {
+        let value: &'static String = super::leak(String::from("fixture"));
+        assert_eq!(value.as_str(), "fixture");
+    }
+
+    #[test]
+    fn fake_cost_distinguishes_zero_from_cmd_error() {
+        let zero = FakeCost::new();
+        zero.cost().zero();
+        assert!(zero.cost().succeeded());
+        assert!(zero.state().succeeded());
+        assert_eq!(zero.state().error, StringID::INVALID_STRING_ID);
+
+        let failed = FakeCost::new();
+        (FAKE_COMMAND_COSTS.error)(failed.as_ptr(), StringID::INVALID_STRING_ID.base());
+        assert!(failed.cost().failed());
+        assert!(!failed.state().succeeded());
+        assert_eq!(failed.state().error, StringID::INVALID_STRING_ID);
+
+        let marked = FakeCost::new();
+        marked
+            .cost()
+            .error_extra(StringID::from_base(11), StringID::from_base(22));
+        assert_eq!(marked.state().extra_error, StringID::from_base(22));
+        marked.cost().make_error(StringID::from_base(33));
+        assert!(marked.cost().failed());
+        assert!(!marked.state().succeeded());
+        assert_eq!(marked.state().error, StringID::from_base(33));
+        assert_eq!(marked.state().extra_error, StringID::INVALID_STRING_ID);
+    }
+
+    #[test]
+    fn fake_add_matches_native_field_propagation() {
+        // An initially unset destination expense stays unset even when incoming carries one.
+        let unset_dst = FakeCost::new();
+        let with_expense = FakeCost::new();
+        with_expense
+            .cost()
+            .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 40);
+        unset_dst.cost().add_cost_from(with_expense.cost());
+        assert_eq!(unset_dst.state().cost, 40);
+        assert_eq!(unset_dst.state().expense, ExpensesType::INVALID_EXPENSES);
+        assert!(unset_dst.state().succeeded());
+
+        // Adding a failing annotated cost adds money and transfers only failed, error, and moved
+        // encoded_message_len — leaving expense, extra_error, error_owner, and error_tile in place.
+        let dst = FakeCost::new();
+        dst.cost()
+            .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 150);
+
+        let cmd_err = FakeCost::new();
+        (FAKE_COMMAND_COSTS.error_extra)(
+            cmd_err.as_ptr(),
+            StringID::INVALID_STRING_ID.base(),
+            StringID::from_base(55).base(),
+        );
+        (FAKE_COMMAND_COSTS.encode_owned_by)(
+            cmd_err.as_ptr(),
+            Owner::from_base(2),
+            TileIndex::from_base(7),
+        );
+        (FAKE_COMMAND_COSTS.set_encoded_message)(cmd_err.as_ptr(), ByteSpan::of(b"owned"));
+        cmd_err.cost().add_cost(25);
+
+        dst.cost().add_cost_from(cmd_err.cost());
+        let after_first = dst.state();
+        assert_eq!(after_first.cost, 175);
+        assert_eq!(after_first.expense, ExpensesType::EXPENSES_CONSTRUCTION);
+        assert!(after_first.failed);
+        assert!(!after_first.succeeded());
+        assert_eq!(after_first.error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_first.extra_error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_first.error_owner, None);
+        assert_eq!(after_first.error_tile, None);
+        assert_eq!(after_first.encoded_message_len, Some(5));
+        assert_eq!(cmd_err.state().encoded_message_len, None);
+        assert_eq!(cmd_err.state().extra_error, StringID::from_base(55));
+        assert_eq!(cmd_err.state().error_owner, Some(Owner::from_base(2)));
+
+        // A second failing addition adds its amount but preserves the first failure and encoded
+        // message without moving the second failure's encoded message.
+        let second_err = FakeCost::new();
+        second_err.cost().error(StringID::from_base(77));
+        (FAKE_COMMAND_COSTS.set_encoded_message)(second_err.as_ptr(), ByteSpan::of(b"later"));
+        second_err.cost().add_cost(50);
+        dst.cost().add_cost_from(second_err.cost());
+        let after_second = dst.state();
+        assert_eq!(after_second.cost, 225);
+        assert_eq!(after_second.expense, ExpensesType::EXPENSES_CONSTRUCTION);
+        assert!(after_second.failed);
+        assert_eq!(after_second.error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_second.encoded_message_len, Some(5));
+        assert_eq!(second_err.state().encoded_message_len, Some(5));
     }
 }

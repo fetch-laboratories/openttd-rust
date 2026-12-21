@@ -12,9 +12,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Serialized synchronous calls on initialized byte spans, null only if empty.
- * Fixed inputs are 32-byte keys/random bytes, 64-byte signatures and 16-byte UID
- * or 32-byte file digests. Outputs exclude input storage. Callbacks cannot throw. */
+/* Serialized synchronous calls. Read and wipe byte spans are initialized (null
+ * only if empty); fixed inputs are 32-byte keys/random bytes and 64-byte
+ * signatures. Fixed outputs (32-byte public keys, 16-byte UID digests, 32-byte
+ * file digests) are writable (potentially uninitialized) storage disjoint from
+ * inputs. Callbacks are synchronous, nonthrowing, and retain no pointers. */
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_crypto_public_key(uint8_t *, const uint8_t *);
 void OPENTTD_RUST_CALL openttd_rust_crypto_wipe(uint8_t *, size_t);

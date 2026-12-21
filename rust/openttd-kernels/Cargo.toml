@@ -20,14 +20,8 @@ crate-type = ["staticlib"]
 workspace = true
 
 [dependencies]
-blake2 = { workspace = true, features = ["zeroize"] }
-chacha20 = { workspace = true, features = ["legacy", "xchacha", "zeroize"] }
-curve25519-dalek = { workspace = true, features = ["zeroize"] }
 openttd-core = { workspace = true }
-poly1305 = { workspace = true, features = ["zeroize"] }
-sha2 = { workspace = true, features = ["zeroize"] }
-subtle = { workspace = true }
-zeroize = { workspace = true }
+openttd-crypto = { workspace = true }
 
 [build-dependencies]
 openttd-strgen = { workspace = true }

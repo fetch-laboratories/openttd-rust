@@ -25,8 +25,8 @@ use crate::{
     crypto::{self, Aead},
     packet,
 };
+use openttd_crypto::{Zeroize, Zeroizing};
 use std::ptr;
-use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) struct NetworkAuthenticationPasswordProvider {
     _private: [u8; 0],

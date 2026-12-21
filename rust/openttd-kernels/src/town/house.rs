@@ -5,9 +5,33 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! House lifecycle and tile simulation: construction stages, builtin lifts, cargo, clearing,
-//! rebuilding, placement, cache rebuild and house `NewGRF` trigger traversal. Packed map
-//! fields, pools, specs, sprite resolvers and `AnimationBase` stay native.
+//! House lifecycle, tile simulation, cargo, clearing, placement, and cache rebuilds
+//! (`src/town_cmd.cpp` and `src/newgrf_house.cpp` triggers).
+//!
+//! Cache rebuilds are also called from `src/saveload/town_sl.cpp`.
+//!
+//! Rust owns `tile_loop`, `animate`, construction-stage progression, builtin lifts, house cargo
+//! acceptance and production (`add_accepted_cargo_of_house`, `add_produced_cargo_town`,
+//! `add_accepted_cargo_town`), `clear_tile_town`, `get_foundation_town`, `terraform_tile_town`,
+//! rebuilding and placement (`CmdPlaceHouse` / `openttd_rust_house_place`),
+//! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
+//! (`openttd_rust_house_rebuild_caches`), and full update (`openttd_rust_house_update_all`).
+//! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
+//! `crate::newgrf_animation_base::AnimationBase` in Rust; branch coverage reports through
+//! `crate::witness::HOUSE*`.
+//!
+//! Narrow `#[repr(C)]` observation structs (`HouseLoopTile`, `HouseLift`, `HouseConstruction`,
+//! `HouseCache`, `HouseAge`, `HouseEntry`) snapshot map fields at their original read points.
+//! `HouseServices` supplies typed native accessors for house tile fields, `TownRef` lookup,
+//! settings (`cargogen_mode`, `place_houses`), and shared cost/command/authority tables.
+//! Call-local `StationFinder<'a>` lazily caches `crate::station::StationFinder` and
+//! `crate::station::Ctx<'a>` in `RefCell`/`OnceCell` for a single tile-loop call. `HouseSpec`
+//! records live in Rust (`crate::house` and `crate::house_definition`, viewed in place by C++),
+//! while packed house map fields and town/house C++ pool shells stay native.
+//!
+//! There are no module-level mutable statics. Every entry runs synchronously under the game-state
+//! mutex with immutable `Leaves`, `Services`, and `HouseServices` tables, and no owner or map
+//! reference survives a service call or callback.
 use super::resolver::HouseAnimationBase;
 use super::{
     AuthorityServices, Leaves, State, TownCouncilAttitudes, TownFlag, TownFlags, TownRef,

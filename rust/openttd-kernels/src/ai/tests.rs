@@ -92,10 +92,7 @@ fn info(company: CompanyID) -> *mut Info {
     unsafe { (*slot(company)).info }
 }
 
-/// A leaked value for the fixture's tables.
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
+use crate::test_kit::leak;
 
 /// The fixture: the lock, the recording tables bound, and this thread's company and world
 /// tables installed, with no companies, offline, at competitor speed 4.

@@ -1,7 +1,35 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Industry and industry-tile resolvers (`newgrf_industries.cpp`, `newgrf_industrytiles.cpp`).
-//! Contexts are stack values; industry state and the ordered registries are read directly,
-//! and Action2, town and storage calls can reenter.
+//! Industry and industry-tile `NewGRF` resolvers (`src/newgrf_industries.cpp`,
+//! `src/newgrf_industrytiles.cpp`).
+//!
+//! Implements `Action2` variable resolution, scope construction, persistent-storage writes,
+//! callbacks, probability evaluation, temporary cargo refusal, and animation metadata.
+//!
+//! Rust owns `ResolverContext` (shared fields for `IndustriesScopeResolver` and
+//! `IndustryTileScopeResolver`), `IndustriesResolverObject<'a>`,
+//! `IndustryTileResolverObject<'a>`, `map_new_grf_industry_type`, `get_relative_position`,
+//! `industries_get_variable`, `industry_tile_get_variable`, `store_psa`, `get_town` (generic
+//! over `TownHolder` from `town::resolver`), scope selectors (`industries_get_scope`,
+//! `industry_tile_get_scope`), debug ID lookup, `get_industry_callback`,
+//! `get_industry_tile_callback`, `get_industry_probability_callback`,
+//! `industry_temporarily_refuses_cargo`, and `IndustryAnimationBase` (implementing
+//! `crate::newgrf_animation_base::AnimationBase`).
+//!
+//! `ResolverServices` bundles shared `Services`, `LifecycleServices`, `TileServices`,
+//! industry/town/founder lookups, `PersistentStorageArray<256>` accessors (`psa`/`set_psa`),
+//! unhandled-callback reporting, and hooks (`existing_town`, `make_town`) for C++-built objects
+//! holding an optional town scope, backing the `extern "C"` exports
+//! (`openttd_rust_storage_industry`, `openttd_rust_industry_*`,
+//! `openttd_rust_industries_scope_new`, `openttd_rust_industry_tile_*`). `IndustrySpec` and
+//! `IndustryTileSpec` (`crate::industrytype`) and `GRFFile` (`crate::newgrf`) records live in
+//! Rust and are viewed in place by C++; industry and town pool shells, persistent-storage backing
+//! objects, and C++-constructed resolver objects (bridged via `NativeTownHolder`) stay native.
+//!
+//! There are no module-level mutable statics; contexts are stack values and `ResolverServices`
+//! tables are immutable for each synchronous entry. Under the game-state mutex, industry state,
+//! `World`, and ordered registries are read directly, and `grffile` pointers must stay live for
+//! the active resolution; `Action2`, town, and storage calls may reenter, so no mutable borrow
+//! survives across them.
 use super::{Builder, Industry, LifecycleServices, ShellHandle, TileServices, TownHandle};
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_registry::get_cargo_translation;
