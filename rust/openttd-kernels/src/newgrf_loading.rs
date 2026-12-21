@@ -504,8 +504,6 @@ impl Services {
         unsafe { &*(*self.engine).shared }
     }
 
-    /// Action 2's table.
-
     /// The object table, which `ObjectClass`'s table names.
     #[expect(
         unsafe_code,

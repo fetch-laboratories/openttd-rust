@@ -1742,6 +1742,12 @@ impl SpriteGroupRecord for IndustryProductionSpriteGroup {
 }
 
 impl SpriteGroup {
+    /// The record of kind `T` that the header `group` starts: the same address. The caller has
+    /// read the header's `kind`.
+    pub(crate) const fn record<T: SpriteGroupRecord>(group: *const Self) -> *const T {
+        group.cast()
+    }
+
     /// The header of a new group of kind `T` at pool index `index`, whose `nfo_line` is the
     /// original's default.
     pub(crate) const fn of<T: SpriteGroupRecord>(index: SpriteGroupID) -> Self {
@@ -2087,7 +2093,7 @@ pub extern "C" fn openttd_rust_spritegroup_pool_clean() {
 #[expect(unsafe_code, reason = "a read of the live group's vector")]
 pub(crate) fn loaded(group: *const SpriteGroup) -> RealGroups {
     // SAFETY: The module's contract: the group is live; field-sized loads.
-    unsafe { RealGroups::of(&raw const (*group.cast::<RealSpriteGroup>()).loaded) }
+    unsafe { RealGroups::of(&raw const (*SpriteGroup::record::<RealSpriteGroup>(group)).loaded) }
 }
 
 /// `RealSpriteGroup::loading`: loading = not moving. For stations the meaning is different -
@@ -2096,7 +2102,7 @@ pub(crate) fn loaded(group: *const SpriteGroup) -> RealGroups {
 #[expect(unsafe_code, reason = "a read of the live group's vector")]
 pub(crate) fn loading(group: *const SpriteGroup) -> RealGroups {
     // SAFETY: The module's contract: the group is live; field-sized loads.
-    unsafe { RealGroups::of(&raw const (*group.cast::<RealSpriteGroup>()).loading) }
+    unsafe { RealGroups::of(&raw const (*SpriteGroup::record::<RealSpriteGroup>(group)).loading) }
 }
 
 /// A group vector's `data()` and `size()`, read in place.
@@ -2505,7 +2511,7 @@ unsafe fn resolve_deterministic(
     let mut last_value: u32 = 0;
     let mut value: u32 = 0;
 
-    let group = group.cast::<DeterministicSpriteGroup>();
+    let group = SpriteGroup::record::<DeterministicSpriteGroup>(group);
     // SAFETY: The module's contract.
     unsafe {
         let scope = ResolverObject::get_scope(s, ro, (*group).var_scope, 0);
@@ -2630,7 +2636,7 @@ unsafe fn resolve_randomized(
     group: *const SpriteGroup,
     ro: *mut ResolverObject,
 ) -> ResolverResult {
-    let group = group.cast::<RandomizedSpriteGroup>();
+    let group = SpriteGroup::record::<RandomizedSpriteGroup>(group);
     // SAFETY: The module's contract.
     unsafe {
         let var_scope = (*group).var_scope;
@@ -2853,7 +2859,7 @@ impl ProductionGroup {
             (&raw mut (*self.group).subtract_input)
                 .cast::<i16>()
                 .add(i)
-                .write(value)
+                .write(value);
         };
     }
 
@@ -2864,7 +2870,7 @@ impl ProductionGroup {
             (&raw mut (*self.group).cargo_input)
                 .cast::<CargoType>()
                 .add(i)
-                .write(cargo)
+                .write(cargo);
         };
     }
 
@@ -2881,7 +2887,7 @@ impl ProductionGroup {
             (&raw mut (*self.group).add_output)
                 .cast::<u16>()
                 .add(i)
-                .write(value)
+                .write(value);
         };
     }
 
@@ -2892,7 +2898,7 @@ impl ProductionGroup {
             (&raw mut (*self.group).cargo_output)
                 .cast::<CargoType>()
                 .add(i)
-                .write(cargo)
+                .write(cargo);
         };
     }
 
