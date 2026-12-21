@@ -711,7 +711,9 @@ fn old_saves_take_station_locations_before_jobs_spawn() {
     set_nodes(&raw mut snapshot, [12, 10, 13]);
     let record = Box::into_raw(Box::new(LinkGraphJob::new(&snapshot, SETTINGS)));
     insert_job(0, record);
-    set_queues(&[], &[record.addr()]);
+    set_queues(&[], &[]);
+    // SAFETY: As `queues`; the queue holds the job record itself.
+    unsafe { (*linkgraph_schedule::instance()).running.push_back(record) };
 
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
         networking,

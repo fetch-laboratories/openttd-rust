@@ -151,10 +151,6 @@ impl StructHandler for SlLinkgraphEdge {
         unsafe_code,
         reason = "appends to the loaded node's edges and reads the graph being loaded"
     )]
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the original's uint16_t max_size of the graph's Size()"
-    )]
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let bn = object.cast::<BaseNode>();
         let (linkgraph, from) = current();

@@ -1679,6 +1679,10 @@ mod tests {
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
     fn apply_without_reading_stations(live: bool, cleaning: bool, aborted: bool) {
+        // The job's constructor reads the economy date other tests set.
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (graph, job) = job_fixture([
             map([(1, 102, 10)]),
             FlowStatMap::default(),

@@ -824,6 +824,10 @@ mod tests {
         reason = "builds and releases a job record as the shell does"
     )]
     fn snapshot_is_an_independent_copy_of_the_live_graph() {
+        // The constructor and `update_supply` read the economy date other tests set.
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut graph = LinkGraph::new_empty();
         graph.index = LinkGraphID::from_base(42);
         graph.init(1);
