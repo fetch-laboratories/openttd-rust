@@ -183,7 +183,7 @@ pub(crate) fn is_rail_waypoint_tile(w: &World<'_>, tile: TileIndex) -> bool {
 }
 
 /// `ScriptRail::IsRailTypeAvailable`: check if a given `RailType` is available.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::IsRailTypeAvailable's (::RailType)rail_type"
@@ -233,7 +233,7 @@ pub(crate) fn rail_type_index(rail_type: RailType) -> i32 {
 }
 
 /// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::SetCurrentRailType's (::RailType)rail_type"
@@ -248,7 +248,7 @@ pub(crate) fn set_current_rail_type(shared: &crate::services::Services, rail_typ
 
 /// `ScriptRail::TrainCanRunOnRail`: check if a train build for a rail type can run on another
 /// rail type.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::TrainCanRunOnRail's (::RailType) casts"
@@ -274,7 +274,7 @@ pub(crate) fn train_can_run_on_rail(
 
 /// `ScriptRail::TrainHasPowerOnRail`: check if a train build for a rail type has power on
 /// another rail type.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::TrainHasPowerOnRail's (::RailType) casts"
@@ -774,7 +774,7 @@ pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
 }
 
 /// `ScriptRail::BuildRailTrack`: build rail on the given tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ScriptRail::BuildRailTrack's (::TrackBits)rail_track"
 )]
@@ -817,7 +817,7 @@ pub(crate) fn build_rail_track(
 }
 
 /// `ScriptRail::RemoveRailTrack`: remove rail on the given tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ScriptRail::RemoveRailTrack's (::TrackBits)rail_track"
 )]
@@ -854,7 +854,7 @@ pub(crate) fn remove_rail_track(
 /// `ScriptRail::AreTilesConnected`: check if a tile connects two adjacent tiles. The tile
 /// differences are unsigned `TileIndex` arithmetic, and `(int)ScriptMap::GetMapSizeX()`
 /// converts back to it for each comparison.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::AreTilesConnected's (int)ScriptMap::GetMapSizeX(), compared as TileIndex"
@@ -905,7 +905,7 @@ pub(crate) fn are_tiles_connected(
 }
 
 /// `(int)::TileX(t)`.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "script_rail.cpp's (int)::TileX and (int)::TileY casts"
 )]
@@ -914,7 +914,7 @@ fn tile_x(w: &World<'_>, t: TileIndex) -> i32 {
 }
 
 /// `(int)::TileY(t)`.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "script_rail.cpp's (int)::TileX and (int)::TileY casts"
 )]
@@ -924,7 +924,7 @@ fn tile_y(w: &World<'_>, t: TileIndex) -> i32 {
 
 /// `*to -= Clamp((int)::TileX(*to) - (int)::TileX(tile), -1, 1)`, in unsigned `TileIndex`
 /// arithmetic.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "SimulateDrag's int subtracted from the unsigned TileIndex"
 )]
@@ -935,7 +935,7 @@ fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
 
 /// `*to -= ScriptMap::GetMapSizeX() * Clamp((int)::TileY(*to) - (int)::TileY(tile), -1, 1)`:
 /// the `SQInteger` product, subtracted from the unsigned `TileIndex`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "SimulateDrag's SQInteger subtracted from the unsigned TileIndex"
@@ -1176,7 +1176,7 @@ const POSSIBLE_TRACKDIRS: [[ScriptRailSignalData; NUM_TRACK_DIRECTIONS]; 5] = [
 
 /// `ScriptRail::GetSignalType`: get the `SignalType` of the signal on a tile facing to a
 /// given tile.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "GetSignalType's int data_index, used as an array index"
 )]
@@ -1234,7 +1234,7 @@ fn is_valid_signal_type(signal_type: i32) -> bool {
 }
 
 /// `ScriptRail::BuildSignal`: build a signal on a tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::BuildSignal's (::SignalType) cast, its int data_index, used as an array index, and its uint signal_cycles passed to the command's uint8_t"
@@ -1315,7 +1315,7 @@ pub(crate) fn build_signal(
 }
 
 /// `ScriptRail::RemoveSignal`: remove a signal.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "RemoveSignal's int data_index, used as an array index"
 )]
@@ -1361,7 +1361,7 @@ pub(crate) fn remove_signal(
 }
 
 /// `ScriptRail::GetBuildCost`: get the base cost of building/clearing several things.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::GetBuildCost's (::RailType)railtype"
@@ -1390,7 +1390,7 @@ pub(crate) fn get_build_cost(
 }
 
 /// `ScriptRail::GetMaxSpeed`: get the maximum speed of trains running on this railtype.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "ScriptRail::GetMaxSpeed's (::RailType)railtype"
@@ -1426,14 +1426,14 @@ pub(crate) fn get_maintenance_cost_factor(
 // crosses as its `int32_t`.
 
 /// `ScriptRail::IsRailTile`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_rail_tile(s: &Services, tile: TileIndex) -> u8 {
     u8::from(is_rail_tile(&script_host::world(s), tile))
 }
 
 /// `ScriptRail::IsLevelCrossingTile`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_level_crossing_tile(
     s: &Services,
@@ -1443,28 +1443,28 @@ pub extern "C" fn openttd_rust_script_rail_is_level_crossing_tile(
 }
 
 /// `ScriptRail::IsRailDepotTile`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_depot_tile(s: &Services, tile: TileIndex) -> u8 {
     u8::from(is_rail_depot_tile(&script_host::world(s), tile))
 }
 
 /// `ScriptRail::IsRailStationTile`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_station_tile(s: &Services, tile: TileIndex) -> u8 {
     u8::from(is_rail_station_tile(&script_host::world(s), tile))
 }
 
 /// `ScriptRail::IsRailWaypointTile`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_waypoint_tile(s: &Services, tile: TileIndex) -> u8 {
     u8::from(is_rail_waypoint_tile(&script_host::world(s), tile))
 }
 
 /// `ScriptRail::IsRailTypeAvailable`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_is_type_available(
     s: &Services,
@@ -1474,21 +1474,21 @@ pub extern "C" fn openttd_rust_script_rail_is_type_available(
 }
 
 /// `ScriptRail::GetCurrentRailType`, as the bits of its `int`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_current_type() -> u32 {
     get_current_rail_type().0.cast_unsigned()
 }
 
 /// `ScriptRail::SetCurrentRailType`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_type: RailType) {
     set_current_rail_type(s.command.shared, rail_type);
 }
 
 /// `ScriptRail::TrainCanRunOnRail`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_train_can_run(
     s: &Services,
@@ -1503,7 +1503,7 @@ pub extern "C" fn openttd_rust_script_rail_train_can_run(
 }
 
 /// `ScriptRail::TrainHasPowerOnRail`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_train_has_power(
     s: &Services,
@@ -1518,7 +1518,7 @@ pub extern "C" fn openttd_rust_script_rail_train_has_power(
 }
 
 /// `ScriptRail::GetRailType`, as the bits of its `int`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_type(s: &Services, tile: TileIndex) -> u32 {
     get_rail_type(&script_host::world(s), tile)
@@ -1527,7 +1527,7 @@ pub extern "C" fn openttd_rust_script_rail_type(s: &Services, tile: TileIndex) -
 }
 
 /// `ScriptRail::ConvertRailType`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_convert_rail_type(
     plan: &mut CommandPlan,
@@ -1546,21 +1546,21 @@ pub extern "C" fn openttd_rust_script_rail_convert_rail_type(
 }
 
 /// `ScriptRail::GetRailDepotFrontTile`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_depot_front_tile(s: &Services, depot: TileIndex) -> u32 {
     get_rail_depot_front_tile(&script_host::world(s), depot).base()
 }
 
 /// `ScriptRail::GetRailStationDirection`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_station_direction(s: &Services, tile: TileIndex) -> u32 {
     get_rail_station_direction(&script_host::world(s), tile).0
 }
 
 /// `ScriptRail::BuildRailDepot`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail_depot(
     plan: &mut CommandPlan,
@@ -1572,7 +1572,7 @@ pub extern "C" fn openttd_rust_script_rail_build_rail_depot(
 }
 
 /// `ScriptRail::BuildRailStation`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail_station(
     plan: &mut CommandPlan,
@@ -1596,7 +1596,7 @@ pub extern "C" fn openttd_rust_script_rail_build_rail_station(
 
 /// `ScriptRail::BuildNewGRFRailStation`, with its parameters in its order as their base
 /// integers; the number of plans written.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_new_grf_rail_station(
     spec_plan: &mut CommandPlan,
@@ -1663,7 +1663,7 @@ pub extern "C" fn openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle(
 }
 
 /// `ScriptRail::RemoveRailStationTileRectangle`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_rail_station_tile_rectangle(
     plan: &mut CommandPlan,
@@ -1682,14 +1682,14 @@ pub extern "C" fn openttd_rust_script_rail_remove_rail_station_tile_rectangle(
 }
 
 /// `ScriptRail::GetRailTracks`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_tracks(s: &Services, tile: TileIndex) -> u32 {
     get_rail_tracks(&script_host::world(s), tile)
 }
 
 /// `ScriptRail::BuildRailTrack`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail_track(
     plan: &mut CommandPlan,
@@ -1706,7 +1706,7 @@ pub extern "C" fn openttd_rust_script_rail_build_rail_track(
 }
 
 /// `ScriptRail::RemoveRailTrack`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_rail_track(
     plan: &mut CommandPlan,
@@ -1723,7 +1723,7 @@ pub extern "C" fn openttd_rust_script_rail_remove_rail_track(
 }
 
 /// `ScriptRail::AreTilesConnected`, as a C byte.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_tiles_connected(
     s: &Services,
@@ -1735,7 +1735,7 @@ pub extern "C" fn openttd_rust_script_rail_tiles_connected(
 }
 
 /// `ScriptRail::BuildRail`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail(
     plan: &mut CommandPlan,
@@ -1748,7 +1748,7 @@ pub extern "C" fn openttd_rust_script_rail_build_rail(
 }
 
 /// `ScriptRail::RemoveRail`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_rail(
     plan: &mut CommandPlan,
@@ -1761,7 +1761,7 @@ pub extern "C" fn openttd_rust_script_rail_remove_rail(
 }
 
 /// `ScriptRail::GetSignalType`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_signal_type(
     s: &Services,
@@ -1772,7 +1772,7 @@ pub extern "C" fn openttd_rust_script_rail_signal_type(
 }
 
 /// `ScriptRail::BuildSignal`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_signal(
     plan: &mut CommandPlan,
@@ -1791,7 +1791,7 @@ pub extern "C" fn openttd_rust_script_rail_build_signal(
 }
 
 /// `ScriptRail::RemoveSignal`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_signal(
     plan: &mut CommandPlan,
@@ -1803,7 +1803,7 @@ pub extern "C" fn openttd_rust_script_rail_remove_signal(
 }
 
 /// `ScriptRail::GetBuildCost`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_cost(
     s: &Services,
@@ -1814,7 +1814,7 @@ pub extern "C" fn openttd_rust_script_rail_build_cost(
 }
 
 /// `ScriptRail::GetMaxSpeed`.
-#[allow(unsafe_code, reason = "the native facade's export")]
+#[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: RailType) -> i64 {
     get_max_speed(s.command.shared, railtype)

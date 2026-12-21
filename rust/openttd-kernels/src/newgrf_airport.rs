@@ -57,7 +57,7 @@ use std::{ffi::c_void, ptr};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirportClassID(u8);
 crate::enum_type::impl_underlying!(AirportClassID, u8);
-#[allow(
+#[expect(
     dead_code,
     reason = "newgrf_airport.h's whole enum; Rust reads APC_MAX only"
 )]
@@ -81,7 +81,7 @@ impl AirportClassID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TTDPAirportType(u8);
 crate::enum_type::impl_underlying!(TTDPAirportType, u8; to_underlying);
-#[allow(
+#[expect(
     dead_code,
     reason = "newgrf_airport.h's whole enum; Rust reads ATP_TTDP_LARGE only"
 )]
@@ -212,7 +212,7 @@ impl Services {
 ///
 /// # Safety
 /// `services` is null or a table that lives until it is exchanged again.
-#[allow(unsafe_code, reason = "installs the caller's process-lifetime table")]
+#[expect(unsafe_code, reason = "installs the caller's process-lifetime table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_exchange(
     services: *const Services,
@@ -226,7 +226,7 @@ pub(crate) fn exchange(services: *const Services) -> *const Services {
     REGISTRY.exchange(services)
 }
 /// The airport table.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the installed table, under the module's contract"
 )]
@@ -240,7 +240,7 @@ impl Services {
         AirportAnimationTriggers::from_base((self.animation_triggers)(ats))
     }
     /// The shared table.
-    #[allow(unsafe_code, reason = "the process-lifetime shared table")]
+    #[expect(unsafe_code, reason = "the process-lifetime shared table")]
     pub(crate) fn shared(&self) -> &crate::services::Services {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
@@ -249,25 +249,25 @@ impl Services {
     ///
     /// # Safety
     /// `st` is a live station, whose storage stays live while the handle is used.
-    #[allow(unsafe_code, reason = "the caller's live station storage")]
+    #[expect(unsafe_code, reason = "the caller's live station storage")]
     unsafe fn airport_psa(&self, st: *const BaseStation) -> Option<PersistentStorageRef> {
         // SAFETY: The caller's contract.
         unsafe { PersistentStorageRef::of((self.airport_psa)(st)) }
     }
     /// The station command table.
-    #[allow(unsafe_code, reason = "the process-lifetime station command table")]
+    #[expect(unsafe_code, reason = "the process-lifetime station command table")]
     pub(crate) fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
         // SAFETY: The shared table returns the process-lifetime command table.
         unsafe { &*(self.shared().station_commands)() }
     }
     /// The aircraft leaves, which the station command table names.
-    #[allow(unsafe_code, reason = "the process-lifetime aircraft leaves")]
+    #[expect(unsafe_code, reason = "the process-lifetime aircraft leaves")]
     pub(crate) fn aircraft(&self) -> &crate::aircraft::Leaves {
         // SAFETY: The command table points at the process-lifetime aircraft leaves.
         unsafe { &*self.commands().aircraft }
     }
     /// The engine capabilities, which the vehicle table's resolver table names.
-    #[allow(unsafe_code, reason = "the process-lifetime vehicle table")]
+    #[expect(unsafe_code, reason = "the process-lifetime vehicle table")]
     pub(crate) fn capabilities(&self) -> &'static crate::engine_capabilities::Services {
         // SAFETY: C++ points it at the process-lifetime vehicle table.
         unsafe { &*self.vehicles }.newgrf().capabilities
@@ -278,8 +278,8 @@ impl Services {
 /// available it is returned.
 /// @param type index of airport
 /// @return A pointer to the corresponding `AirportSpec`
-#[allow(unsafe_code, reason = "the live registered override manager")]
-#[allow(
+#[expect(unsafe_code, reason = "the live registered override manager")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "uint8_t subst_id = _airport_mngr.GetSubstituteID(type) keeps the original's implicit conversion"
 )]
@@ -308,7 +308,7 @@ pub(crate) fn airport_spec_get(r#type: u8, s: &Services) -> *const AirportSpec {
 }
 
 /// `AirportSpec::IsAvailable`: check whether this airport is available to build.
-#[allow(unsafe_code, reason = "the process-lifetime game settings")]
+#[expect(unsafe_code, reason = "the process-lifetime game settings")]
 pub(crate) fn airport_spec_is_available(spec: *const AirportSpec, s: &Services) -> bool {
     if !(s.shared().specs().airport().substitute().enabled)(spec) {
         return false;
@@ -360,7 +360,7 @@ pub(crate) fn airport_spec_is_within_map_bounds(
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_spec(
     r#type: u8,
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn openttd_rust_airport_spec(
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_available_abi(
     spec: *const AirportSpec,
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn openttd_rust_airport_available_abi(
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
     spec: *const AirportSpec,
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_get_spec(
     tile: u32,
@@ -446,7 +446,7 @@ pub(crate) fn get_translated_airport_tile_id(gfx: StationGfx, s: &Services) -> S
 }
 /// `GetTranslatedAirportTileID` after its `AirportTileSpec::Get(gfx)`, which found `it`:
 /// the spec's `override_id`, or `gfx` where it has none.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
 )]
@@ -484,7 +484,7 @@ fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const Air
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_translate_tile(gfx: u8, s: *const Services) -> u8 {
     // SAFETY: The caller's contract.
@@ -547,12 +547,12 @@ impl AirportScopeResolver {
     ///
     /// # Safety
     /// `scope` and `ro` are the evaluating object's live records and `available` is writable.
-    #[allow(unsafe_code, reason = "the module's contract")]
-    #[allow(
+    #[expect(unsafe_code, reason = "the module's contract")]
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "GetNewGRFVariable(this->ro, variable, parameter, ...) keeps the original's implicit uint32_t to uint8_t conversion"
     )]
-    #[allow(
+    #[expect(
         clippy::cast_sign_loss,
         reason = "returning the int32_t PSA value as uint32_t keeps the original's implicit conversion"
     )]
@@ -623,7 +623,7 @@ impl AirportScopeResolver {
     ///
     /// # Safety
     /// `scope` is a live record.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn get_random_bits(scope: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         let st = unsafe { (*scope).st };
@@ -640,7 +640,7 @@ impl AirportScopeResolver {
     ///
     /// # Safety
     /// `scope` and `ro` are the evaluating object's live records.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn store_psa(
         s: &Services,
         scope: *const Self,
@@ -687,7 +687,7 @@ impl AirportScopeResolver {
 ///
 /// # Safety
 /// `scope` is the C++ scope's writable record.
-#[allow(unsafe_code, reason = "writes the C++ scope's record")]
+#[expect(unsafe_code, reason = "writes the C++ scope's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_scope_new(
     scope: *mut AirportScopeResolver,
@@ -711,7 +711,7 @@ pub unsafe extern "C" fn openttd_rust_airport_scope_new(
 ///
 /// # Safety
 /// As [`AirportScopeResolver::get_variable`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_variable(
     scope: *const AirportScopeResolver,
@@ -730,7 +730,7 @@ pub unsafe extern "C" fn openttd_rust_airport_variable(
 ///
 /// # Safety
 /// As [`AirportScopeResolver::get_random_bits`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_random_bits(
     scope: *const AirportScopeResolver,
@@ -743,7 +743,7 @@ pub unsafe extern "C" fn openttd_rust_airport_random_bits(
 ///
 /// # Safety
 /// As [`AirportScopeResolver::store_psa`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_storage_airport(
     scope: *const AirportScopeResolver,
@@ -761,7 +761,7 @@ pub unsafe extern "C" fn openttd_rust_storage_airport(
 ///
 /// # Safety
 /// `ro` and `airport_scope` are the object's live records.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn airport_resolver_object_body(
     s: &Services,
     ro: *mut ResolverObject,
@@ -778,7 +778,7 @@ unsafe fn airport_resolver_object_body(
 ///
 /// # Safety
 /// As [`airport_resolver_object_body`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_resolver_object(
     ro: *mut ResolverObject,
@@ -795,7 +795,7 @@ pub unsafe extern "C" fn openttd_rust_airport_resolver_object(
 ///
 /// # Safety
 /// `airport_scope` is the object's live scope, whose station is null or live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_town(
     s: &Services,
     airport_scope: *const AirportScopeResolver,
@@ -827,7 +827,7 @@ pub(crate) fn native_town_holder(s: &Services, ro: *mut c_void) -> NativeTownHol
 ///
 /// # Safety
 /// Live C++ airport resolver `ro` whose scope's record is `airport_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_town(
     airport_scope: *const AirportScopeResolver,
@@ -858,7 +858,7 @@ pub(crate) fn airport_get_scope<T>(
 ///
 /// # Safety
 /// Live C++ airport resolver `ro`, whose scope is `own` with the record `airport_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_scope(
     airport_scope: *const AirportScopeResolver,
@@ -881,7 +881,7 @@ pub unsafe extern "C" fn openttd_rust_airport_scope(
 ///
 /// # Safety
 /// `airport_scope` is a live scope.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn airport_get_debug_id(airport_scope: *const AirportScopeResolver) -> u32 {
     // SAFETY: The caller's contract.
     let spec = unsafe { (*airport_scope).spec };
@@ -919,7 +919,7 @@ fn get_nearby_airport_tile_information(
 /// @param st Station to which to compare the tile to
 /// @param `cur_grfid` GRFID of the current callback
 /// @return value encoded as per NFO specs
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "AirportTileSpec::Get(ats->grf_prop.override_id) keeps the original's implicit uint16_t to StationGfx conversion"
 )]
@@ -998,8 +998,8 @@ impl AirportTileScopeResolver {
     ///
     /// # Safety
     /// `scope` and `ro` are the evaluating object's live records and `available` is writable.
-    #[allow(unsafe_code, reason = "the module's contract")]
-    #[allow(
+    #[expect(unsafe_code, reason = "the module's contract")]
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "GetNearbyTile(parameter, ...) and GetNearbyAirportTileInformation(parameter, ...) keep the original's implicit uint32_t to uint8_t conversion"
     )]
@@ -1115,7 +1115,7 @@ impl AirportTileScopeResolver {
     ///
     /// # Safety
     /// `scope` is a live record.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn get_random_bits(scope: *const Self) -> u32 {
         let station = crate::newgrf_station::services();
         // SAFETY: The caller's contract.
@@ -1136,7 +1136,7 @@ impl AirportTileScopeResolver {
 ///
 /// # Safety
 /// `scope` is the C++ scope's writable record.
-#[allow(unsafe_code, reason = "writes the C++ scope's record")]
+#[expect(unsafe_code, reason = "writes the C++ scope's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_tile_scope_new(
     scope: *mut AirportTileScopeResolver,
@@ -1153,7 +1153,7 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_scope_new(
 ///
 /// # Safety
 /// As [`AirportTileScopeResolver::get_variable`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
     scope: *const AirportTileScopeResolver,
@@ -1172,7 +1172,7 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
 ///
 /// # Safety
 /// As [`AirportTileScopeResolver::get_random_bits`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_tile_random_bits(
     scope: *const AirportTileScopeResolver,
@@ -1204,7 +1204,7 @@ fn airport_scope_of_tile(tile: TileIndex, st: *mut Station, s: &Services) -> Air
 ///
 /// # Safety
 /// `ro` and `tiles_scope` are the object's live records.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn airport_tile_resolver_object_body(
     s: &Services,
     ro: *mut ResolverObject,
@@ -1228,7 +1228,7 @@ unsafe fn airport_tile_resolver_object_body(
 ///
 /// # Safety
 /// `ro`, `tiles_scope` and `airport_scope` are the C++ object's live records.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_tile_resolver_object(
     ro: *mut ResolverObject,
@@ -1261,7 +1261,7 @@ impl AirportTileResolverObject {
     /// which the callback is run, `callback` the callback ID, and `callback_param1` and
     /// `callback_param2` the first (var 10) and second (var 18) parameters of the callback. The
     /// caller writes the original's defaults, `CBID_NO_CALLBACK`, `0` and `0`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn new(
         ats: *const AirportTileSpec,
         tile: TileIndex,
@@ -1340,7 +1340,7 @@ pub(crate) fn airport_tile_get_scope<T>(
 }
 
 /// `AirportTileResolverObject::GetScope`, for the C++ object's override.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_tile_scope(
     tiles_scope: *mut c_void,
@@ -1360,7 +1360,7 @@ pub extern "C" fn openttd_rust_airport_tile_scope(
 ///
 /// # Safety
 /// `tiles_scope` is a live scope.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn airport_tile_get_debug_id(
     tiles_scope: *const AirportTileScopeResolver,
 ) -> u32 {
@@ -1403,7 +1403,7 @@ pub(crate) fn animate_airport_tile(tile: TileIndex) {
 }
 
 /// [`animate_airport_tile`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
     animate_airport_tile(TileIndex::from_base(tile));
@@ -1446,7 +1446,7 @@ pub(crate) fn trigger_airport_tile_animation(
 }
 
 /// [`trigger_airport_tile_animation`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_trigger_airport_tile_abi(
     st: *mut Station,
@@ -1462,8 +1462,8 @@ pub extern "C" fn openttd_rust_trigger_airport_tile_abi(
 
 /// `TriggerAirportAnimation`: trigger the animation of every airport tile of `st` with
 /// `cargo_type`; whether every tile's spec listened.
-#[allow(unsafe_code, reason = "the spec's live file")]
-#[allow(
+#[expect(unsafe_code, reason = "the spec's live file")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "var18_extra |= cargo_map[cargo_type] << 8 keeps the original's uint8_t narrowing"
 )]
@@ -1518,7 +1518,7 @@ pub(crate) fn trigger_airport_animation(
 }
 
 /// [`trigger_airport_animation`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_trigger_airport_abi(
     st: *mut Station,
@@ -1581,7 +1581,7 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
     ) -> crate::newgrf_animation_type::AnimationStatus {
         (runtime().shared().specs().airport_tile().animated().status)(spec)
     }
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the capability widens the set's uint8_t storage to uint16_t"
     )]
@@ -1639,7 +1639,7 @@ crate::abi::layouts! {
 ///
 /// # Safety
 /// `s` is the installed airport table and `station` a live station.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
     engine: u16,
@@ -1657,7 +1657,7 @@ pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
 ///
 /// # Safety
 /// `s` is the installed airport table, and `vehicle` and `station` are live.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
     vehicle: *const crate::vehicle_base::VehicleRecord,
@@ -1675,7 +1675,7 @@ pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
 ///
 /// # Safety
 /// `s` is the installed airport table.
-#[allow(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_is_hangar_abi(tile: u32, s: *const Services) -> u8 {
     // SAFETY: The caller's contract.
@@ -1865,7 +1865,7 @@ mod tests {
     /// publishes it in `airport.psa`, even at a position past the array, which stores
     /// nothing; a later value goes to that storage.
     #[test]
-    #[allow(unsafe_code, reason = "stand-in station and file in an isolated child")]
+    #[expect(unsafe_code, reason = "stand-in station and file in an isolated child")]
     fn store_psa_creates_the_storage_on_the_first_nonzero_value() {
         const NAME: &str =
             "newgrf_airport::tests::store_psa_creates_the_storage_on_the_first_nonzero_value";
@@ -1939,7 +1939,7 @@ mod tests {
     /// whose fourth badge the tile's empty list lacks; a null station ends at the native
     /// assertion.
     #[test]
-    #[allow(unsafe_code, reason = "stand-in station and file in an isolated child")]
+    #[expect(unsafe_code, reason = "stand-in station and file in an isolated child")]
     fn tile_variable_asserts_its_station() {
         const NAME: &str = "newgrf_airport::tests::tile_variable_asserts_its_station";
         if crate::services_assert::isolate_test_exit(NAME) {

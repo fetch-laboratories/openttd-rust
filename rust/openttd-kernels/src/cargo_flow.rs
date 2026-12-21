@@ -95,7 +95,7 @@ impl FlowStat {
 
     /// `FlowStat::ChangeShare`: change share for specified station. By specifying `INT_MIN` as
     /// parameter you can erase a share. Newly added flows will be unrestricted.
-    #[allow(
+    #[expect(
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
         reason = "the original's `(uint)(-flow)`, `(uint)flow` and `flow += share`"
@@ -187,7 +187,7 @@ impl FlowStat {
 
     /// `FlowStat::ReleaseShare`: release ("unrestrict") a flow by moving it to the begin of the
     /// map and increasing the amount of unrestricted flow.
-    #[allow(clippy::if_not_else, reason = "the original's branch order")]
+    #[expect(clippy::if_not_else, reason = "the original's branch order")]
     pub(crate) fn release_share(&mut self, st: StationID) {
         native_assert!(!self.shares.is_empty());
         let mut flow = 0_u32;
@@ -391,7 +391,7 @@ pub struct FlowStatMap {
 }
 
 impl Drop for FlowStatMap {
-    #[allow(unsafe_code, reason = "frees the nodes the map owns")]
+    #[expect(unsafe_code, reason = "frees the nodes the map owns")]
     fn drop(&mut self) {
         for &node in self.entries.values() {
             // SAFETY: Each stored pointer is a live allocation the map owns.
@@ -424,7 +424,7 @@ impl FlowStatMap {
     }
 
     /// `find(origin)`: the flow from `origin`, or `None` at `end()`.
-    #[allow(unsafe_code, reason = "borrows a node the map owns")]
+    #[expect(unsafe_code, reason = "borrows a node the map owns")]
     pub(crate) fn find(&self, origin: StationID) -> Option<&FlowStat> {
         // SAFETY: Each stored pointer is a live allocation the map owns; the borrow is the
         // map's.
@@ -432,7 +432,7 @@ impl FlowStatMap {
     }
 
     /// `find(origin)`, for a flow the caller changes.
-    #[allow(unsafe_code, reason = "borrows a node the map owns")]
+    #[expect(unsafe_code, reason = "borrows a node the map owns")]
     pub(crate) fn find_mut(&mut self, origin: StationID) -> Option<&mut FlowStat> {
         // SAFETY: As for `find`; the borrow is the map's, and unique.
         self.find_node(origin)
@@ -440,7 +440,7 @@ impl FlowStatMap {
     }
 
     /// The flows in origin order, as the map's iterators walk them.
-    #[allow(unsafe_code, reason = "borrows the nodes the map owns")]
+    #[expect(unsafe_code, reason = "borrows the nodes the map owns")]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (StationID, &FlowStat)> {
         // SAFETY: As for `find`.
         self.entries
@@ -449,7 +449,7 @@ impl FlowStatMap {
     }
 
     /// The flows in origin order, for flows the caller changes.
-    #[allow(unsafe_code, reason = "borrows the nodes the map owns")]
+    #[expect(unsafe_code, reason = "borrows the nodes the map owns")]
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (StationID, &mut FlowStat)> {
         // SAFETY: As for `find_mut`; each node is a distinct allocation.
         self.entries
@@ -480,7 +480,7 @@ impl FlowStatMap {
 
     /// `insert(other.begin(), other.end())`: copy each of `other`'s flows whose origin has no
     /// entry here.
-    #[allow(unsafe_code, reason = "reads the nodes the other map owns")]
+    #[expect(unsafe_code, reason = "reads the nodes the other map owns")]
     pub(crate) fn insert(&mut self, other: &Self) {
         for (&origin, &node) in &other.entries {
             if let Entry::Vacant(entry) = self.entries.entry(origin) {
@@ -491,7 +491,7 @@ impl FlowStatMap {
     }
 
     /// `erase(origin)`.
-    #[allow(unsafe_code, reason = "frees a node the map owned")]
+    #[expect(unsafe_code, reason = "frees a node the map owned")]
     pub(crate) fn erase(&mut self, origin: StationID) {
         if let Some(node) = self.entries.remove(&origin) {
             // SAFETY: The removed pointer was a live allocation the map owned.
@@ -573,7 +573,7 @@ impl FlowStatMap {
 
     /// `FlowStatMap::FinalizeLocalConsumption`: subtract invalid flows from locally consumed
     /// flow.
-    #[allow(
+    #[expect(
         clippy::cast_possible_wrap,
         reason = "the original's `-(int)local` of a value at most `INT_MAX`"
     )]
@@ -625,7 +625,7 @@ impl FlowStatMap {
 
     /// `FlowStatMap::ReleaseFlows`: release all flows at a station for specific cargo and
     /// destination. The original has no caller either.
-    #[allow(
+    #[expect(
         dead_code,
         reason = "the original's `FlowStatMap::ReleaseFlows`, which has no caller"
     )]
@@ -659,7 +659,7 @@ impl Share {
 /// `std::pair<const StationID, FlowStat>`, an entry the map iterators return (`found` is 0 at
 /// `end()`).
 #[repr(C)]
-#[allow(
+#[expect(
     clippy::struct_field_names,
     reason = "the facade's `OpenTTDCargoOrigin` members"
 )]
@@ -688,7 +688,7 @@ impl Origin {
 
 /// `FlowStat(st, flow, restricted)`, owned by the caller until `openttd_rust_flow_destroy`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_flow_new(st: u16, flow: u32, restricted: u8) -> *mut FlowStat {
     Box::into_raw(Box::new(FlowStat::new(
         StationID::from_base(st),
@@ -701,7 +701,7 @@ pub extern "C" fn openttd_rust_flow_new(st: u16, flow: u32, restricted: u8) -> *
 /// # Safety
 /// `flow` came from `openttd_rust_flow_new` and is destroyed once.
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's allocation"
 )]
@@ -714,7 +714,7 @@ pub unsafe extern "C" fn openttd_rust_flow_destroy(flow: *mut FlowStat) {
 /// # Safety
 /// `flow` is a live flow no other borrow covers.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_append_share(
     flow: *mut FlowStat,
     st: u16,
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn openttd_rust_flow_append_share(
 /// # Safety
 /// `flow` is a live flow.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_get_unrestricted(flow: *const FlowStat) -> u32 {
     // SAFETY: The caller's live flow.
     unsafe { &*flow }.get_unrestricted()
@@ -739,7 +739,7 @@ pub unsafe extern "C" fn openttd_rust_flow_get_unrestricted(flow: *const FlowSta
 /// # Safety
 /// `flow` is a live flow.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_shares_begin(flow: *const FlowStat) -> Share {
     // SAFETY: The caller's live flow.
     Share::of(
@@ -754,7 +754,7 @@ pub unsafe extern "C" fn openttd_rust_flow_shares_begin(flow: *const FlowStat) -
 /// # Safety
 /// `flow` is a live flow.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, key: u32) -> Share {
     // SAFETY: The caller's live flow.
     Share::of(unsafe { &*flow }.upper_bound(key))
@@ -764,7 +764,7 @@ pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, ke
 /// # Safety
 /// `flow` is a live flow; `random_range` changes only the random state.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_get_via(
     flow: *const FlowStat,
     random_range: extern "C" fn(u32) -> u32,
@@ -777,7 +777,7 @@ pub unsafe extern "C" fn openttd_rust_flow_get_via(
 
 /// `FlowStatMap()`, owned by the caller until `openttd_rust_flow_map_destroy`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_flow_map_new() -> *mut FlowStatMap {
     Box::into_raw(Box::default())
 }
@@ -786,7 +786,7 @@ pub extern "C" fn openttd_rust_flow_map_new() -> *mut FlowStatMap {
 /// # Safety
 /// `map` came from `openttd_rust_flow_map_new` and is destroyed once.
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's allocation"
 )]
@@ -799,7 +799,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_destroy(map: *mut FlowStatMap) {
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_begin(map: *const FlowStatMap) -> Origin {
     // SAFETY: The caller's live map.
     Origin::of(unsafe { &*map }.begin_node())
@@ -809,7 +809,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_begin(map: *const FlowStatMap) ->
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_find(
     map: *const FlowStatMap,
     origin: u16,
@@ -822,7 +822,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_find(
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_next(
     map: *const FlowStatMap,
     origin: u16,
@@ -836,7 +836,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_next(
 /// # Safety
 /// `map` is a live map no other borrow covers, and `flow` a live flow outside it.
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's map and flow"
 )]
@@ -854,7 +854,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_insert(
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_get_flow(map: *const FlowStatMap) -> u32 {
     // SAFETY: The caller's live map.
     unsafe { &*map }.get_flow()
@@ -864,7 +864,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow(map: *const FlowStatMap)
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
     map: *const FlowStatMap,
     via: u16,
@@ -877,7 +877,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from(
     map: *const FlowStatMap,
     from: u16,
@@ -890,7 +890,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from(
 /// # Safety
 /// `map` is a live map.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's map")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
 pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
     map: *const FlowStatMap,
     from: u16,
@@ -917,7 +917,7 @@ pub struct Services {
 }
 
 /// `LinkGraphJob::EraseFlows`: erase all flows originating at a specific station.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the job's node maps, private to the game thread after the join"
 )]
@@ -935,7 +935,7 @@ fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: Stati
 /// # Safety
 /// `s` holds the joined job, private to the game thread, and the live station tables; the call
 /// runs under the game-state mutex.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the joined job, the live graph and each station's flows, borrowed between calls"
 )]
@@ -1076,7 +1076,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
 /// # Safety
 /// As for [`link_graph_job_destruct`].
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's tables")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's tables")]
 pub unsafe extern "C" fn openttd_rust_flow_apply(services: *const Services) {
     // SAFETY: The caller's tables.
     unsafe { link_graph_job_destruct(&*services) }
@@ -1296,7 +1296,7 @@ mod tests {
     extern "C" fn clear_data(ge: *mut GoodsEntry) {
         record(Event::ClearData(station_of(ge)));
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the fixture's live map behind the goods entry"
     )]
@@ -1308,7 +1308,7 @@ mod tests {
         record(Event::GetOrCreateDataFlows(station_of(ge)));
         ge.cast()
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the fixture's live map and cargo list at the call"
     )]
@@ -1399,7 +1399,7 @@ mod tests {
 
     /// A job of graph 42 over stations 100 to 103, at nodes 0 to 3; node 0 has one
     /// annotated edge, to node 2, carrying 10. The snapshot is also the live graph.
-    #[allow(unsafe_code, reason = "builds the raw snapshot graph and job record")]
+    #[expect(unsafe_code, reason = "builds the raw snapshot graph and job record")]
     fn job_fixture(flows: [FlowStatMap; STATIONS]) -> (*mut LinkGraph, *mut LinkGraphJob) {
         let graph = Box::into_raw(Box::new(LinkGraph::new(CargoType::from_base(0))));
         let settings = LinkGraphSettings {
@@ -1459,7 +1459,7 @@ mod tests {
 
     /// Station 100's cargo list: one packet from origin 7 for each of the next hops 106, 107
     /// and 108, of 1, 2 and 3 units.
-    #[allow(unsafe_code, reason = "fills the raw cargo list")]
+    #[expect(unsafe_code, reason = "fills the raw cargo list")]
     fn station_list() -> *mut crate::cargo_storage::CargoList {
         let list = crate::cargo_storage::tests::list(false);
         for (count, via) in [(1, 106), (2, 107), (3, 108)] {
@@ -1507,7 +1507,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
@@ -1609,7 +1609,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "calls the export and reads and frees the fixture's raw records"
     )]

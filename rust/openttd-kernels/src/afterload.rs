@@ -155,7 +155,7 @@ fn set_water_class_depending_on_surroundings(
 /// `SetWaterClassDependingOnSurroundings(t, include_invalid_water_class)`, which
 /// `AfterLoadGame`'s `SLV_99` conversion still calls in C++. Returns the `SlErrorCorrupt`
 /// message it reached, or null.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_set_water_class_depending_on_surroundings(
     s: &Services,
@@ -201,7 +201,7 @@ fn move_height_level(s: &Services) {
 }
 
 /// [`move_height_level`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
     move_height_level(s);
@@ -230,7 +230,7 @@ fn convert_town_owner(s: &Services) {
 }
 
 /// [`convert_town_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
     convert_town_owner(s);
@@ -249,7 +249,7 @@ fn water_owner(s: &Services) {
 }
 
 /// [`water_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
     water_owner(s);
@@ -273,7 +273,7 @@ fn update_void_tiles(s: &Services) {
 }
 
 /// [`update_void_tiles`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
     update_void_tiles(s);
@@ -311,7 +311,7 @@ fn water_tile_type(s: &Services) {
 }
 
 /// [`water_tile_type`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
     water_tile_type(s);
@@ -320,11 +320,11 @@ pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
 /// `SLV_72`: locks in very old savegames had `OWNER_WATER` as owner, and the station types
 /// move into `m6`. Returns 0 at a station graphic no range covers, where the original
 /// restores the signal handlers and fails the load, and 1 otherwise.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
 )]
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
 )]
@@ -405,7 +405,7 @@ fn station_types(s: &Services) -> bool {
 }
 
 /// [`station_types`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
     u8::from(station_types(s))
@@ -425,14 +425,14 @@ fn station_type_field_size(s: &Services) {
 }
 
 /// [`station_type_field_size`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
     station_type_field_size(s);
 }
 
 /// `SLV_48`: swap the rail ground and signal type bits, and road `m3` and `m4`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SB<uint8_t> stores GB(t.m2(), 0, 4) into m4"
 )]
@@ -478,7 +478,7 @@ fn rail_ground_bits(s: &Services) {
 }
 
 /// [`rail_ground_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
     rail_ground_bits(s);
@@ -552,7 +552,7 @@ fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
 }
 
 /// [`road_type_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge: bool) -> Corrupt {
     road_type_bits(s, old_bridge).map_or_else(CStr::as_ptr, |()| std::ptr::null())
@@ -592,7 +592,7 @@ fn rail_type_to_m8(s: &Services) {
 }
 
 /// [`rail_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
     rail_type_to_m8(s);
@@ -634,7 +634,7 @@ fn road_subtypes(s: &Services) {
 }
 
 /// [`road_subtypes`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
     road_subtypes(s);
@@ -704,7 +704,7 @@ fn semaphore_bit(s: &Services) {
 }
 
 /// [`semaphore_bit`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
     semaphore_bit(s);
@@ -761,7 +761,7 @@ fn house_construction_bits(s: &Services) {
 }
 
 /// [`house_construction_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
     house_construction_bits(s);
@@ -788,7 +788,7 @@ fn house_type_to_m8(s: &Services) {
 }
 
 /// [`house_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
     house_type_to_m8(s);
@@ -813,7 +813,7 @@ fn house_protection(s: &Services) {
 }
 
 /// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_protection(s: &Services) {
     house_protection(s);
@@ -850,7 +850,7 @@ fn industry_animation_state(s: &Services) {
 }
 
 /// [`industry_animation_state`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) {
     industry_animation_state(s);
@@ -878,7 +878,7 @@ fn signal_states(s: &Services) {
 }
 
 /// [`signal_states`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
     signal_states(s);
@@ -900,7 +900,7 @@ fn canal_owner(s: &Services) {
 }
 
 /// [`canal_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
     canal_owner(s);
@@ -924,7 +924,7 @@ fn ship_depot_owner(s: &Services) {
 }
 
 /// [`ship_depot_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
     ship_depot_owner(s);
@@ -948,7 +948,7 @@ fn tree_density(s: &Services) {
 }
 
 /// [`tree_density`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
     tree_density(s);
@@ -984,7 +984,7 @@ fn water_class(s: &Services) {
 }
 
 /// [`water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
     water_class(s);
@@ -993,7 +993,7 @@ pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
 /// `SLV_86`: move the river flag and update canals to use the water class, then give locks,
 /// docks and buoys a water class from their neighbours. Returns the `SlErrorCorrupt` message
 /// a lock, dock or buoy reached as the error.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "MakeCanal takes Random() as uint8_t random_bits"
 )]
@@ -1043,7 +1043,7 @@ fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
 }
 
 /// [`canal_water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corrupt {
     canal_water_class(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
@@ -1067,7 +1067,7 @@ fn house_animation_frame(s: &Services) {
 }
 
 /// [`house_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
     house_animation_frame(s);
@@ -1136,7 +1136,7 @@ fn pbs_signal_variant(s: &Services) {
 }
 
 /// [`pbs_signal_variant`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
     pbs_signal_variant(s);
@@ -1144,7 +1144,7 @@ pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
 
 /// `SLV_112`: move size and part identification of HQ out of the `m5` attribute, on new
 /// locations.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "t.m5() = OBJECT_HQ stores the ObjectType in the uint8_t m5"
 )]
@@ -1164,7 +1164,7 @@ fn hq_bits(s: &Services) {
 }
 
 /// [`hq_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
     hq_bits(s);
@@ -1211,7 +1211,7 @@ fn object_bits(s: &Services) {
 }
 
 /// [`object_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
     object_bits(s);
@@ -1229,7 +1229,7 @@ fn non_flooding_water(s: &Services) {
 }
 
 /// [`non_flooding_water`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
     non_flooding_water(s);
@@ -1237,7 +1237,7 @@ pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
 
 /// `SLV_135`: the bits for the tree ground and tree density have been swapped (`m2` bits
 /// 7..6 and 5..4), and `CLEAR_SNOW` becomes `CLEAR_GRASS` with `IsSnowTile()` set.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "t.m2() = ground << 6 | density << 4 stores the uint into the uint16_t m2"
 )]
@@ -1273,18 +1273,18 @@ fn snow_and_tree_bits(s: &Services) {
 }
 
 /// [`snow_and_tree_bits`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
     snow_and_tree_bits(s);
 }
 
 /// `SLV_137`: airport tile animation uses animation frame instead of other graphics id.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx and SetAnimationFrame narrow the int differences to uint8_t"
 )]
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "SetStationGfx and SetAnimationFrame narrow the int differences to uint8_t"
 )]
@@ -1361,17 +1361,13 @@ fn airport_animation_frame(s: &Services) {
 }
 
 /// [`airport_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
     airport_animation_frame(s);
 }
 
 /// `SLV_147`: move the animation frame to the same location (`m7`) for all objects.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "SB stores std::min(per_proc, 63U) into the uint8_t m6"
-)]
 fn animation_frame_to_m7(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
@@ -1411,7 +1407,7 @@ fn animation_frame_to_m7(s: &Services) {
 }
 
 /// [`animation_frame_to_m7`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
     animation_frame_to_m7(s);
@@ -1452,7 +1448,7 @@ fn field_fences(s: &Services) {
 }
 
 /// [`field_fences`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
     field_fences(s);
@@ -1472,7 +1468,7 @@ fn road_stop_owner(s: &Services) {
 }
 
 /// [`road_stop_owner`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
     road_stop_owner(s);
@@ -1498,7 +1494,7 @@ fn tree_water_class(s: &Services) {
 }
 
 /// [`tree_water_class`]'s export, behind its version gate in `AfterLoadGame`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
     tree_water_class(s);

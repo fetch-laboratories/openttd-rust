@@ -30,7 +30,10 @@ pub const GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET: u8 = 4;
 
 /// `GetStationType`: get the station type of this tile, including its native
 /// tile-type assertion policy.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot tile-type check and m6 bitfield accessor mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn get_station_type(m: &TileTypeAccess, tile: TileIndex) -> Option<StationType> {
     let fields = m.require_type(tile, TileType::MP_STATION)?;
@@ -38,7 +41,7 @@ pub(crate) fn get_station_type(m: &TileTypeAccess, tile: TileIndex) -> Option<St
 }
 /// `GetStationType`'s bit extraction after the caller's tile-type check.
 #[inline]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GetStationType's (StationType)GB(t.m6(), 3, 4) keeps the original four-bit value"
 )]
@@ -57,21 +60,30 @@ pub(crate) fn is_buoy(m: &TileTypeAccess, tile: TileIndex) -> Option<bool> {
 }
 
 /// `IsTruckStop`: is the station at `t` a truck stop?
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot station-type predicate mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_truck_stop(m: &TileTypeAccess, tile: TileIndex) -> Option<bool> {
     Some(get_station_type(m, tile)? == StationType::Truck)
 }
 
 /// `IsBusStop`: is the station at `t` a bus stop?
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot station-type predicate mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_bus_stop(m: &TileTypeAccess, tile: TileIndex) -> Option<bool> {
     Some(get_station_type(m, tile)? == StationType::Bus)
 }
 
 /// `IsRoadWaypoint`: is the station at `t` a road waypoint?
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot station-type predicate mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_road_waypoint(m: &TileTypeAccess, tile: TileIndex) -> Option<bool> {
     Some(get_station_type(m, tile)? == StationType::RoadWaypoint)
@@ -79,7 +91,10 @@ pub(crate) fn is_road_waypoint(m: &TileTypeAccess, tile: TileIndex) -> Option<bo
 
 /// `IsAnyRoadStop`: is the station at `t` a road station? Preserves the
 /// source predicate order.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot road-stop predicate mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_any_road_stop(m: &TileTypeAccess, tile: TileIndex) -> Option<bool> {
     m.require_type(tile, TileType::MP_STATION)?;
@@ -94,13 +109,19 @@ pub(crate) fn is_station_road_stop(m: &TileTypeAccess, tile: TileIndex) -> Optio
 }
 
 /// `IsRailWaypointTile`: is this tile a station tile and a rail waypoint?
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin wrapper forwarding to World::is_rail_waypoint_tile mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_rail_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
     crate::map_func::World::new(s).is_rail_waypoint_tile(tile)
 }
 /// `IsRoadWaypointTile`: is this tile a station tile and a road waypoint?
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin wrapper forwarding to World::is_road_waypoint_tile mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
     crate::map_func::World::new(s).is_road_waypoint_tile(tile)
@@ -108,7 +129,7 @@ pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
 
 /// `GetCustomStationSpecIndex`: the index of the custom station spec of a rail station or
 /// rail waypoint tile, through the station command table `s` (#565).
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the binding returns the uint8_t m4 field widened to uint32_t"
 )]
@@ -130,7 +151,10 @@ pub(crate) fn get_custom_road_stop_spec_index(
 /// `GetAirportGfx`: get the station graphics of this airport tile.
 /// `GetStationGfx` retains its native station assertion; translation calls
 /// the Rust owner directly.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin wrapper reading and translating airport m5 mirroring inline station_map.h helper"
+)]
 #[inline(always)]
 pub(crate) fn get_airport_gfx(
     tile: TileIndex,
@@ -190,7 +214,10 @@ impl AirportTile<'_> {
 /// `Station::GetByTile`: get the station belonging to a specific tile,
 /// retaining its valid-station-or-null lookup. Callers that need the
 /// `BaseStation` convert the returned `Station *` themselves.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin single-call table dispatch mirroring Station::GetByTile"
+)]
 #[inline(always)]
 pub(crate) fn station_get_by_tile(
     tile: TileIndex,
@@ -200,7 +227,10 @@ pub(crate) fn station_get_by_tile(
 }
 /// Original `IsHangar` (`station_cmd.cpp`): check whether the given tile is a
 /// hangar, retaining its assertion and airport gate before lookup.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin wrapper forwarding to is_hangar_in mirroring IsHangar"
+)]
 #[inline(always)]
 pub(crate) fn is_hangar(tile: TileIndex, s: &crate::newgrf_airport::Services) -> bool {
     is_hangar_in(&crate::map_func::World::new(s.shared()), tile, s)
@@ -230,7 +260,10 @@ pub(crate) fn is_hangar_in(
 }
 /// Original `IsHangarTile`: is tile `t` a hangar tile? Includes its
 /// non-station early return.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "thin wrapper forwarding to is_hangar_tile_in mirroring IsHangarTile"
+)]
 #[inline(always)]
 pub(crate) fn is_hangar_tile(t: TileIndex, s: &crate::newgrf_airport::Services) -> bool {
     is_hangar_tile_in(&crate::map_func::World::new(s.shared()), t, s)
@@ -265,7 +298,7 @@ pub(crate) fn is_road_waypoint_on_snow_or_desert(
 }
 /// `ToggleRoadWaypointOnSnowOrDesert`: toggle the snow/desert state of a road
 /// waypoint tile.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "ToggleBit stores back into the original uint16_t m8"
 )]
@@ -279,7 +312,7 @@ pub(crate) fn toggle_road_waypoint_on_snow_or_desert(
     m.set_m8(tile, value as u16)
 }
 /// `GetRoadWaypointRoadside`: get the decorations of a road waypoint.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GB returns the original two-bit Roadside value"
 )]
@@ -293,7 +326,7 @@ pub(crate) fn get_road_waypoint_roadside(
     ))
 }
 /// `SetRoadWaypointRoadside`: set the decorations of a road waypoint.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SB stores back into the original uint8_t m3"
 )]
@@ -315,7 +348,10 @@ impl crate::map_func::World<'_> {
         self.asserted(move |m| get_station_type(m, t))
     }
     /// `IsRailStationTile`: is this tile a station tile and a rail station?
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot station-tile predicate mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn is_rail_station_tile(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION
@@ -453,7 +489,10 @@ impl crate::map_func::World<'_> {
     }
     /// `HasStationTileRail`: is this a station tile with rail, a rail station
     /// or rail waypoint?
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot station-tile predicate mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn has_station_tile_rail(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION
@@ -463,7 +502,10 @@ impl crate::map_func::World<'_> {
             )
     }
     /// `IsStationRoadStopTile`: is tile `t` a road stop station?
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot station-tile predicate mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn is_station_road_stop_tile(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION
@@ -474,7 +516,10 @@ impl crate::map_func::World<'_> {
     }
     /// `IsBayRoadStopTile`: is tile `t` a bay (non-drive through) road stop
     /// station?
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot road-stop tile predicate mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn is_bay_road_stop_tile(&self, t: TileIndex) -> bool {
         self.is_station_road_stop_tile(t)
@@ -482,14 +527,20 @@ impl crate::map_func::World<'_> {
     }
     /// `GetBayRoadStopDir`: gets the direction the bay road stop entrance
     /// points towards.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m5 direction accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn get_bay_road_stop_dir(&self, t: TileIndex) -> DiagDirection {
         native_assert!(self.assertions() => self.is_bay_road_stop_tile(t));
         DiagDirection::from_underlying(self.get_station_gfx(t).0)
     }
     /// `GetStationGfx`: get the station graphics of this tile.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m5 graphics accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn get_station_gfx(&self, t: TileIndex) -> StationGfx {
         native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
@@ -502,21 +553,30 @@ impl crate::map_func::World<'_> {
         let _ = self.types.set_m5(t, gfx.0);
     }
     /// `GetStationIndex`: get `StationID` from a tile.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m2 station-ID accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn get_station_index(&self, t: TileIndex) -> StationID {
         native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
         StationID::from_base(Self::word(self.types.m2(t)))
     }
     /// `IsStationTileBlocked`: is tile `t` a blocked tile?
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m3 bit accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn is_station_tile_blocked(&self, t: TileIndex) -> bool {
         native_assert!(self.assertions() => self.has_station_rail(t));
         has_bit(Self::byte(self.types.m3(t)), 0)
     }
     /// `GetRailStationAxis`: get the rail direction of a rail station.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m5 bit accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn get_rail_station_axis(&self, t: TileIndex) -> Axis {
         native_assert!(self.assertions() => self.has_station_rail(t));
@@ -531,7 +591,10 @@ impl crate::map_func::World<'_> {
         crate::track_func::axis_to_track_bits(self.get_rail_station_axis(t))
     }
     /// `HasStationReservation`: get the reservation state of the rail station.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot m6 bit accessor mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn has_station_reservation(&self, t: TileIndex) -> bool {
         native_assert!(self.assertions() => self.has_station_rail(t));
@@ -558,7 +621,10 @@ impl crate::map_func::World<'_> {
     /// continuation to the rail station tile `station_tile`: it is a rail
     /// station tile with a compatible railtype, tracks in the same direction,
     /// the same station, and not blocked.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot rail-station continuation check mirroring inline station_map.h helper"
+    )]
     #[inline(always)]
     pub(crate) fn is_compatible_train_station_tile(
         &self,

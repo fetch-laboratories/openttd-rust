@@ -166,8 +166,11 @@ pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
 /// the live vehicle field that the callbacks between the two stores may read.
 ///
 /// A `mail_capacity` is writable for the call.
-#[allow(clippy::too_many_lines)] // The complete `Engine::DetermineCapacity` body.
-#[allow(unsafe_code)] // The caller's writable output place.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the complete `Engine::DetermineCapacity` body"
+)]
+#[expect(unsafe_code, reason = "the caller's writable output place")]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`GetEngineProperty`'s `int` result stored in `uint16_t *mail_capacity`"
@@ -489,7 +492,10 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
 }
 
 /// `Engine::GetLifeLengthInDays`: returns the vehicle's (not model's!) life length in days.
-#[allow(unsafe_code)] // One load of the process-lifetime settings catalog's field.
+#[expect(
+    unsafe_code,
+    reason = "one load of the process-lifetime settings catalog's field"
+)]
 pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDate {
     // SAFETY: The shared table names the process-wide settings catalog.
     let extend_vehicle_life = unsafe { s.shared.settings().extend_vehicle_life.read() };
@@ -556,7 +562,10 @@ pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
 /// `index` in the chain of the front engine type `front_type` and the front engine `front`.
 /// `mirrored` returns whether the part shall be flipped. Returns the engine to add or
 /// `EngineID::Invalid()`.
-#[allow(unsafe_code)] // One borrow of the process-lifetime loading table.
+#[expect(
+    unsafe_code,
+    reason = "one borrow of the process-lifetime loading table"
+)]
 pub(crate) fn get_next_articulated_part(
     s: &Services,
     index: u32,
@@ -615,7 +624,7 @@ pub(crate) fn get_next_articulated_part(
 
 /// `front_engine->GetGRF()`, which `GetNextArticulatedPart` dereferences untested: an engine
 /// with the articulated callback has the `NewGRF` that answered it.
-#[allow(unsafe_code)] // The file's liveness contract.
+#[expect(unsafe_code, reason = "the file's liveness contract")]
 fn grf_of(s: &Services, e: EngineRef) -> crate::newgrf::GRFFileRef<'static> {
     // SAFETY: The engine's file is live: the loader rebuilds the engines before it frees
     // their files.
@@ -944,14 +953,14 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
 }
 
 /// [`get_grfid`] for `Engine::GetGRFID`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const Lifecycle) -> u32 {
     get_grfid(s, EngineRef::of(e))
 }
 
 /// [`can_carry_cargo`] for `Engine::CanCarryCargo`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lifecycle) -> u8 {
     u8::from(can_carry_cargo(EngineRef::of(e)))
@@ -962,7 +971,10 @@ pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lif
 ///
 /// # Safety
 /// A non-null `mail_capacity` is writable.
-#[allow(unsafe_code)] // Export attribute and the caller's optional output.
+#[expect(
+    unsafe_code,
+    reason = "export attribute and the caller's optional output"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_capacity(
     s: &Services,
@@ -979,49 +991,49 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
 }
 
 /// [`is_engine_refittable`] for `IsEngineRefittable`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_refittable_abi(s: &Services, engine: u16) -> u8 {
     u8::from(is_engine_refittable(s, EngineID::from_base(engine)))
 }
 
 /// [`get_running_cost`] for `Engine::GetRunningCost`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_running_cost(s: &Services, e: *const Lifecycle) -> i64 {
     get_running_cost(s, EngineRef::of(e))
 }
 
 /// [`get_cost`] for `Engine::GetCost`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) -> i64 {
     get_cost(s, EngineRef::of(e))
 }
 
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const Lifecycle) -> i32 {
     get_life_length_in_days(s, EngineRef::of(e)).base()
 }
 
 /// [`get_range`] for `Engine::GetRange`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
     get_range(s, EngineRef::of(e))
 }
 
 /// [`is_articulated_engine`] for `IsArticulatedEngine`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_is_abi(s: &Services, engine_type: u16) -> u8 {
     u8::from(is_articulated_engine(s, EngineID::from_base(engine_type)))
 }
 
 /// [`count_articulated_parts`] for `CountArticulatedParts`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_count(
     s: &Services,
@@ -1036,7 +1048,7 @@ pub extern "C" fn openttd_rust_articulated_count(
 ///
 /// # Safety
 /// `capacity` is writable for `NUM_CARGO` elements.
-#[allow(unsafe_code)] // Export attribute and the caller's output array.
+#[expect(unsafe_code, reason = "export attribute and the caller's output array")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_articulated_capacity(
     s: &Services,
@@ -1049,14 +1061,14 @@ pub unsafe extern "C" fn openttd_rust_articulated_capacity(
 }
 
 /// [`get_cargo_types_of_articulated_parts`] for `GetCargoTypesOfArticulatedParts`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_cargoes(s: &Services, engine: u16) -> u64 {
     get_cargo_types_of_articulated_parts(s, EngineID::from_base(engine)).base()
 }
 
 /// [`is_articulated_vehicle_refittable`] for `IsArticulatedVehicleRefittable`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_refittable_abi(s: &Services, engine: u16) -> u8 {
     u8::from(is_articulated_vehicle_refittable(
@@ -1069,7 +1081,7 @@ pub extern "C" fn openttd_rust_articulated_refittable_abi(s: &Services, engine: 
 ///
 /// # Safety
 /// `union_mask` and `intersection_mask` are writable.
-#[allow(unsafe_code)] // Export attribute and the caller's outputs.
+#[expect(unsafe_code, reason = "export attribute and the caller's outputs")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_articulated_refit_masks(
     s: &Services,
@@ -1088,7 +1100,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_refit_masks(
 }
 
 /// [`get_union_of_articulated_refit_masks`] for `GetUnionOfArticulatedRefitMasks`.
-#[allow(unsafe_code)] // Export attribute only.
+#[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_refit_union(
     s: &Services,
@@ -1104,7 +1116,10 @@ pub extern "C" fn openttd_rust_articulated_refit_union(
 ///
 /// # Safety
 /// `v` is a live vehicle; a non-null `cargo_type` is writable.
-#[allow(unsafe_code)] // Export attribute and the caller's optional output.
+#[expect(
+    unsafe_code,
+    reason = "export attribute and the caller's optional output"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
     s: &Services,
