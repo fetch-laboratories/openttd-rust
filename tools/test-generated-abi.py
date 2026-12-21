@@ -118,9 +118,12 @@ class GeneratedAbiTests(unittest.TestCase):
         generated = layouts(fragments)
         records = list(GENERATOR["declarations"]())
         shared = GENERATOR["shared_records"]()
+        tables = GENERATOR["service_tables"]()
         self.assertEqual(
             set(generated),
-            {name for name, *_ in records} | {record.cpp for record in shared},
+            {name for name, *_ in records}
+            | {record.cpp for record in shared}
+            | {table.cpp for table in tables},
         )
         for name, group, _, fields, _ in shared:
             with self.subTest(record=name):
@@ -139,6 +142,28 @@ class GeneratedAbiTests(unittest.TestCase):
                         ],
                     ),
                 )
+        for table in tables:
+            with self.subTest(service_table=table.cpp):
+                self.assertEqual(
+                    generated[table.cpp],
+                    (
+                        f"abi-layout-{table.group}.inc",
+                        [f"sizeof({table.cpp})", f"alignof({table.cpp})"]
+                        + [
+                            item
+                            for field in table.fields
+                            for item in (
+                                f"offsetof({table.cpp}, {field.name})",
+                                f"sizeof({table.cpp}::{field.name})",
+                            )
+                        ],
+                    ),
+                )
+                visitor = fragments.get(f"abi-visit-{table.cpp}.hpp", "")
+                visits = re.findall(r'visit\("(\w+)", table\.(\w+)\);', visitor)
+                names = [field.name for field in table.fields]
+                self.assertEqual(visits, [(field, field) for field in names])
+                self.assertNotIn("reinterpret_cast", visitor)
         for name, group, _, fields, width, _ in records:
             with self.subTest(name=name):
                 path, items = generated[name]
@@ -911,6 +936,452 @@ class GeneratedAbiTests(unittest.TestCase):
         self.assertEqual(
             sorted(rs_reads),
             sorted((root / "rust/openttd-kernels/src").glob("*.rs")),
+        )
+
+    def _write_tree(self, files: dict[str, str]) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return root
+
+    def _compile_cxx(
+        self,
+        source: str,
+        include_dirs: list[Path],
+        extra_flags: tuple[str, ...] = (),
+    ) -> None:
+        args = [
+            os.environ.get("CXX", "c++"),
+            "-std=c++20",
+            *extra_flags,
+            "-x",
+            "c++",
+            "-fsyntax-only",
+        ]
+        for inc in include_dirs:
+            args += ["-I", str(inc)]
+        args.append("-")
+        subprocess.run(args, input=source, text=True, check=True)
+
+    def test_service_table_emits_bare_includes_and_service_defaults(self) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/byte_span_ffi.h": (
+                    "#pragma once\n#include <cstddef>\n#include <cstdint>\n"
+                    "struct OpenTTDByteSpan { const uint8_t *data; size_t size; };\n"
+                ),
+                "rust/openttd-kernels/src/services.rs": (
+                    "pub struct ByteSpan { pub data: *const u8, pub size: usize }\n"
+                    'layouts! { fn abi_layout; "OpenTTDByteSpan" ["span"] => ByteSpan { data, size }; }\n'
+                ),
+                "rust/openttd-kernels/src/company.rs": (
+                    "shared_records! { fn abi_record;\n"
+                    '    "OpenTTDCompanyPoolCursor" ["company"] => pub struct PoolCursor {\n'
+                    "        pub item: *mut c_void,\n        pub index: u32,\n    }\n}\n"
+                ),
+                "rust/openttd-kernels/src/pilot.rs": (
+                    "use crate::services::ByteSpan;\n"
+                    "use crate::company::PoolCursor;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    /// Pilot table.\n    "OpenTTDPilotServices" ["pilot"] => pub struct Services {\n'
+                    '        pub can_allocate: extern "C" fn() -> bool = crate::test_tables::yes,\n'
+                    '        pub r#move: Option<unsafe extern "C" fn(i32) -> ()> = None,\n'
+                    '        pub new_item: extern "C" fn(ByteSpan) -> PoolCursor = { default_item() },\n'
+                    "    }\n}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-pilot.h"]
+        self.assertIn('#include "service_defaults.hpp"\n', header)
+        self.assertIn('#include "abi-record-company.h"\n', header)
+        self.assertIn('#include "byte_span_ffi.h"\n', header)
+        self.assertNotIn('#include "rust/byte_span_ffi.h"', header)
+        self.assertIn(
+            "\tbool (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);\n",
+            header,
+        )
+        self.assertIn(
+            "\tvoid (*move)(int32_t) noexcept OPENTTD_SERVICE_DEFAULT(move);\n",
+            header,
+        )
+        self.assertIn(
+            "\tOpenTTDCompanyPoolCursor (*new_item)(OpenTTDByteSpan) noexcept "
+            "OPENTTD_SERVICE_DEFAULT(new_item);\n",
+            header,
+        )
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-pilot.h"\nOpenTTDPilotServices defaults{};\n',
+            [out, root / "src/rust", ROOT / "src/rust"],
+        )
+
+    def test_service_table_resolves_qualified_imports_and_aliases(self) -> None:
+        root = self._write_tree(
+            {
+                "rust/openttd-kernels/src/game.rs": (
+                    "#[repr(transparent)]\npub struct Id(u8);\n"
+                ),
+                "rust/openttd-kernels/src/other.rs": (
+                    "pub struct Services {}\n"
+                    'layouts! { fn abi_layout; "OpenTTDOtherServices" ["other"] => Services {}; }\n'
+                ),
+                "rust/openttd-kernels/src/services.rs": (
+                    "pub struct ByteSpan {}\n"
+                    "pub struct Services {}\n"
+                    "pub struct Id {}\n"
+                    "layouts! { fn abi_layout;\n"
+                    '    "OpenTTDByteSpan" ["span"] => ByteSpan {};\n'
+                    '    "OpenTTDSharedServices" ["shared"] => crate::services::Services {};\n'
+                    '    "OpenTTDServiceId" ["shared"] => Id {};\n}\n'
+                ),
+                "rust/openttd-kernels/src/user.rs": (
+                    "use crate::services::Services as Shared;\n"
+                    "pub struct LocalStorage {}\n"
+                    'layouts! { fn abi_layout; "OpenTTDLocalStorage" ["user"] => LocalStorage {}; }\n'
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDUserServices" ["user"] => pub struct Services {\n'
+                    '        pub id: extern "C" fn(crate::game::Id) -> *mut crate::services::Id,\n'
+                    '        pub local: extern "C" fn(*mut LocalStorage),\n'
+                    "        pub shared: &'static Shared = &crate::test_tables::SHARED,\n"
+                    '        pub span: extern "C" fn(crate::services::ByteSpan),\n'
+                    "    }\n}\n"
+                ),
+            }
+        )
+        header = GENERATOR["generate"](root)["abi-table-user.h"]
+        self.assertIn(
+            "\tOpenTTDServiceId *(*id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(id);\n",
+            header,
+        )
+        self.assertIn(
+            "\tvoid (*local)(OpenTTDLocalStorage *) noexcept OPENTTD_SERVICE_DEFAULT(local);\n",
+            header,
+        )
+        self.assertIn("\tconst OpenTTDSharedServices *shared;\n", header)
+        self.assertIn(
+            "\tvoid (*span)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(span);\n",
+            header,
+        )
+        self.assertNotIn("OpenTTDOtherServices", header)
+
+    def test_service_table_static_subtable_references_forward_declare(self) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/command_cost_ffi.h": (
+                    "#pragma once\nstruct OpenTTDCommandCostServices {};\n"
+                ),
+                "rust/openttd-kernels/src/services.rs": (
+                    "pub struct CommandCostServices {}\n"
+                    'layouts! { fn abi_layout; "OpenTTDCommandCostServices" ["cost"] => CommandCostServices {}; }\n'
+                ),
+                "rust/openttd-kernels/src/other.rs": (
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDOtherServices" ["other"] => pub struct Other {\n'
+                    '        pub ping: extern "C" fn(),\n    }\n}\n'
+                ),
+                "rust/openttd-kernels/src/owner.rs": (
+                    "use crate::services::CommandCostServices;\n"
+                    "use crate::other::Other;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDOwnerServices" ["owner"] => pub struct Services {\n'
+                    "        pub costs: &'static CommandCostServices = &crate::test_tables::COSTS,\n"
+                    "        pub other: &'static mut Other = &mut crate::test_tables::OTHER,\n"
+                    "    }\n}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-owner.h"]
+        self.assertIn("struct OpenTTDCommandCostServices;\n", header)
+        self.assertIn("struct OpenTTDOtherServices;\n", header)
+        self.assertNotIn('#include "command_cost_ffi.h"', header)
+        self.assertNotIn('#include "abi-table-other.h"', header)
+        self.assertIn("\tconst OpenTTDCommandCostServices *costs;\n", header)
+        self.assertIn("\tOpenTTDOtherServices *other;\n", header)
+        self.assertNotIn("OPENTTD_SERVICE_DEFAULT(costs)", header)
+        self.assertNotIn("OPENTTD_SERVICE_DEFAULT(other)", header)
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-owner.h"\n'
+            "static_assert(sizeof(OpenTTDOwnerServices) == 2 * sizeof(void *));\n",
+            [out, ROOT / "src/rust"],
+        )
+
+    def test_service_table_opaque_pointer_tags_and_conflicts(self) -> None:
+        files = {
+            "rust/openttd-kernels/src/types.rs": (
+                "pub struct NativeClass { _private: [u8; 0] }\n"
+                "pub struct NativeStruct { _private: [u8; 0] }\n"
+            ),
+            "rust/openttd-kernels/src/probe.rs": (
+                "use crate::types::{NativeClass as AliasClass, NativeStruct};\n"
+                "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                '    "OpenTTDTagServices" ["tags"] => pub struct Services {\n'
+                "        pub a_class: *mut AliasClass => class,\n"
+                "        pub b_struct: *const NativeStruct => struct,\n"
+                "        pub c_default: *mut NativeStruct,\n"
+                "    }\n}\n"
+            ),
+        }
+        root = self._write_tree(files)
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-tags.h"]
+        self.assertIn("class NativeClass;\n", header)
+        self.assertIn("struct NativeStruct;\n", header)
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-tags.h"\n'
+            "class NativeClass {};\nstruct NativeStruct {};\n"
+            "static_assert(sizeof(OpenTTDTagServices) == 3 * sizeof(void *));\n",
+            [out, ROOT / "src/rust"],
+            ("-Werror=mismatched-tags",),
+        )
+        for fields, error in (
+            (
+                "pub a: *mut AliasClass => class,\npub b: *const AliasClass,",
+                "conflicting pointee tags",
+            ),
+            ("pub a: *mut AliasClass => union,", "unsupported pointee tag"),
+            ("pub a: u8 => class,", "pointee tag requires an opaque pointer"),
+        ):
+            with self.subTest(error=error):
+                bad = self._write_tree(
+                    {
+                        **files,
+                        "rust/openttd-kernels/src/probe.rs": (
+                            "use crate::types::NativeClass as AliasClass;\n"
+                            "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                            '    "OpenTTDTagServices" ["tags"] => pub struct Services {\n'
+                            f"        {fields}\n    }}\n}}\n"
+                        ),
+                    }
+                )
+                with self.assertRaisesRegex(ValueError, error):
+                    GENERATOR["generate"](bad)
+
+    def test_service_table_rejects_unsorted_and_duplicate_fields_and_ignores_masked(
+        self,
+    ) -> None:
+        base = {
+            "rust/openttd-kernels/src/a.rs": 'layouts! { fn abi_layout; "Base" ["base"] => Base {}; }\n'
+        }
+        for body, error in (
+            (
+                'pub zeta: extern "C" fn(),\npub alpha: extern "C" fn(),',
+                "unsorted service_table! fields in OpenTTDBadServices: alpha sorts before zeta",
+            ),
+            (
+                'pub dup: extern "C" fn(),\npub dup: extern "C" fn(),',
+                "duplicate service_table! field in OpenTTDBadServices: dup",
+            ),
+        ):
+            with self.subTest(error=error):
+                root = self._write_tree(
+                    {
+                        **base,
+                        "rust/openttd-kernels/src/bad.rs": (
+                            "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                            '    "OpenTTDBadServices" ["bad"] => pub struct Services {\n'
+                            f"        {body}\n    }}\n}}\n"
+                        ),
+                    }
+                )
+                with self.assertRaisesRegex(ValueError, error):
+                    GENERATOR["generate"](root)
+        masked = self._write_tree(
+            {
+                **base,
+                "rust/openttd-kernels/src/masked.rs": (
+                    '/* service_table! { fn abi_service_table; "Commented" ["c"] => pub struct C { pub b: u8, pub a: u8, } } */\n'
+                    'const S: &str = r#"service_table! { fn abi_service_table; "Quoted" ["q"] => pub struct Q { pub b: u8, pub a: u8, } }"#;\n'
+                    "macro_rules! drop_it { ($($t:tt)*) => {}; }\n"
+                    'drop_it!(service_table! { fn abi_service_table; "Macro" ["m"] => pub struct M { pub b: u8, pub a: u8, } });\n'
+                ),
+            }
+        )
+        self.assertEqual(GENERATOR["service_tables"](masked), [])
+
+    def test_service_table_layout_pairs_and_ordered_visitor_compile(self) -> None:
+        root = self._write_tree(
+            {
+                "rust/openttd-kernels/src/v.rs": (
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDVisitServices" ["visit"] => pub struct Services {\n'
+                    '        pub alpha: extern "C" fn() -> bool,\n'
+                    '        pub beta: extern "C" fn(u32),\n'
+                    "        pub data: *const u8,\n"
+                    "    }\n}\n"
+                )
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        self.assertEqual(
+            layouts(fragments)["OpenTTDVisitServices"],
+            (
+                "abi-layout-visit.inc",
+                [
+                    "sizeof(OpenTTDVisitServices)",
+                    "alignof(OpenTTDVisitServices)",
+                    "offsetof(OpenTTDVisitServices, alpha)",
+                    "sizeof(OpenTTDVisitServices::alpha)",
+                    "offsetof(OpenTTDVisitServices, beta)",
+                    "sizeof(OpenTTDVisitServices::beta)",
+                    "offsetof(OpenTTDVisitServices, data)",
+                    "sizeof(OpenTTDVisitServices::data)",
+                ],
+            ),
+        )
+        visitor = fragments["abi-visit-OpenTTDVisitServices.hpp"]
+        self.assertEqual(
+            re.findall(r'visit\("(\w+)", table\.(\w+)\);', visitor),
+            [("alpha", "alpha"), ("beta", "beta"), ("data", "data")],
+        )
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-visit.h"\n'
+            '#include "abi-visit-OpenTTDVisitServices.hpp"\n'
+            '#include "service_table_check.hpp"\n'
+            "bool Check(const OpenTTDVisitServices &s) { return AbiServicesComplete(s); }\n",
+            [out, ROOT / "src/rust"],
+        )
+
+    def test_service_table_merges_shared_group_with_layouts(self) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/framerate_ffi.h": (
+                    "#pragma once\n#include <cstddef>\n"
+                    "struct alignas(8) OpenTTDPerformanceMeasurer { std::byte storage[16]; };\n"
+                    "struct alignas(8) OpenTTDPerformanceAccumulator { std::byte storage[16]; };\n"
+                ),
+                "rust/openttd-kernels/src/framerate_type.rs": (
+                    "pub struct PerformanceAccumulatorStorage { pub storage: [u8; 16] }\n"
+                    "pub struct PerformanceMeasurerStorage { pub storage: [u8; 16] }\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDFramerateServices" ["framerate"] => pub struct Services {\n'
+                    '        pub accumulator_end: extern "C" fn(*mut PerformanceAccumulatorStorage),\n'
+                    '        pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),\n'
+                    "    }\n}\n"
+                    "crate::abi::layouts! {\n    fn abi_layout;\n"
+                    '    "OpenTTDPerformanceAccumulator" ["framerate"] => PerformanceAccumulatorStorage { storage, };\n'
+                    '    "OpenTTDPerformanceMeasurer" ["framerate"] => PerformanceMeasurerStorage { storage, };\n'
+                    "}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        generated = layouts(fragments)
+        for name in (
+            "OpenTTDPerformanceAccumulator",
+            "OpenTTDPerformanceMeasurer",
+            "OpenTTDFramerateServices",
+        ):
+            self.assertEqual(generated[name][0], "abi-layout-framerate.inc")
+        includes = fragments["abi-includes.inc"].splitlines()
+        self.assertEqual(
+            includes,
+            ['#include "abi-table-framerate.h"', '#include "rust/framerate_ffi.h"'],
+        )
+        self.assertNotIn(
+            '#include "framerate_ffi.h"', fragments["abi-table-framerate.h"]
+        )
+        self.assertIn(
+            "struct OpenTTDPerformanceAccumulator;\n",
+            fragments["abi-table-framerate.h"],
+        )
+
+    def test_alignas_struct_discovery_keeps_header_in_abi_includes(self) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/framerate_ffi.h": (
+                    "#pragma once\n#include <cstddef>\n"
+                    "struct alignas(8) OpenTTDPerformanceMeasurer { std::byte storage[16]; };\n"
+                    "struct alignas(8) OpenTTDPerformanceAccumulator { std::byte storage[16]; };\n"
+                ),
+                "rust/openttd-kernels/src/framerate_type.rs": (
+                    "crate::abi::layouts! {\n    fn abi_layout;\n"
+                    '    "OpenTTDPerformanceAccumulator" ["framerate"] => Acc { storage, };\n'
+                    '    "OpenTTDPerformanceMeasurer" ["framerate"] => Meas { storage, };\n'
+                    "}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        self.assertEqual(
+            fragments["abi-includes.inc"], '#include "rust/framerate_ffi.h"\n'
+        )
+
+    def test_duplicate_cpp_name_rejected_across_macro_kinds(self) -> None:
+        cases = (
+            (
+                "layouts and service_table",
+                'layouts! { fn abi_layout; "Dup" ["a"] => A {}; }\n'
+                'crate::abi::service_table! { fn abi_service_table; "Dup" ["b"] => pub struct B {} }\n',
+            ),
+            (
+                "shared_records and service_table",
+                'shared_records! { fn abi_record; "Dup" ["a"] => pub struct A { pub x: u8, }\n}\n'
+                'crate::abi::service_table! { fn abi_service_table; "Dup" ["b"] => pub struct B {} }\n',
+            ),
+            (
+                "layouts and shared_records",
+                'layouts! { fn abi_layout; "Dup" ["a"] => A {}; }\n'
+                'shared_records! { fn abi_record; "Dup" ["b"] => pub struct B { pub x: u8, }\n}\n',
+            ),
+        )
+        for label, source in cases:
+            with self.subTest(case=label):
+                root = self._write_tree({"rust/openttd-kernels/src/dup.rs": source})
+                with self.assertRaisesRegex(ValueError, "duplicate ABI type"):
+                    GENERATOR["generate"](root)
+
+    def test_service_table_mutual_same_group_pointers_and_value_deps_compile(
+        self,
+    ) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/span_ffi.h": (
+                    "#pragma once\n#include <cstdint>\nstruct OpenTTDSpan { uint32_t n; };\n"
+                ),
+                "rust/openttd-kernels/src/types.rs": (
+                    "pub struct Span { pub n: u32 }\n"
+                    'layouts! { fn abi_layout; "OpenTTDSpan" ["span"] => Span { n }; }\n'
+                    "shared_records! { fn abi_record;\n"
+                    '    "OpenTTDValue" ["vals"] => pub struct Value { pub v: u16, }\n}\n'
+                ),
+                "rust/openttd-kernels/src/mutual.rs": (
+                    "use crate::types::{Span, Value};\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDAlphaServices" ["pair"] => pub struct Alpha {\n'
+                    "        pub beta: &'static Beta,\n"
+                    '        pub take: extern "C" fn(Span) -> Value,\n'
+                    "    }\n"
+                    '    "OpenTTDBetaServices" ["pair"] => pub struct Beta {\n'
+                    "        pub alpha: &'static Alpha,\n"
+                    "    }\n}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-pair.h"]
+        self.assertIn('#include "abi-record-vals.h"\n', header)
+        self.assertIn('#include "span_ffi.h"\n', header)
+        self.assertIn("struct OpenTTDAlphaServices;\n", header)
+        self.assertIn("struct OpenTTDBetaServices;\n", header)
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-pair.h"\n'
+            "OpenTTDAlphaServices alpha{};\nOpenTTDBetaServices beta{};\n",
+            [out, root / "src/rust", ROOT / "src/rust"],
         )
 
 

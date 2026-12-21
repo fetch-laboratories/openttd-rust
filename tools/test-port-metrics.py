@@ -191,6 +191,34 @@ class PortMetricsTests(unittest.TestCase):
         self.assertEqual(len({r["path"] for r in evidence["files"]}), 5)
         self.assertFalse(any("abi-record" in r["path"] for r in evidence["files"]))
 
+    def test_generated_service_tables_count_as_records_and_not_outside_cpp(
+        self,
+    ) -> None:
+        for name in ("rust/openttd-kernels/src", "src/rust", "tools"):
+            (self.root / name).mkdir(parents=True, exist_ok=True)
+        self.write("rust/openttd-kernels/src/table.rs", "// table input\n")
+        self.write(
+            "tools/generate-abi.py",
+            "def generate(root):\n"
+            "    return {\n"
+            "        'abi-record-probe.h': 'struct Probe { uint8_t a; };\\n',\n"
+            "        'abi-table-signs.h': 'struct OpenTTDSignServices {\\n"
+            "            bool (*can_allocate)() noexcept;\\n};\\n',\n"
+            "        'abi-visit-OpenTTDSignServices.hpp': 'void v() {}\\n',\n"
+            "    }\n",
+        )
+        head = self.commit()
+        records = METRICS.generated_records(head)
+        self.assertEqual(set(records), {"abi-record-probe.h", "abi-table-signs.h"})
+        measured = METRICS.metrics(METRICS.BASELINE, head, whole_fork=True)
+        evidence = measured["evidence_cpp"]
+        self.assertEqual(evidence["generated"], 1)
+        self.assertFalse(any("abi-table-" in r["path"] for r in evidence["files"]))
+        self.assertFalse(any("abi-record-" in r["path"] for r in evidence["files"]))
+        # Four original + 1 record line + 3 service table lines.
+        self.assertEqual(measured["areas"]["Boundary layer"]["glue"], 4)
+        self.assertEqual(measured["compiled_cpp"], 8)
+
     def test_original_restoration_and_fork_glue_transitions(self) -> None:
         baseline = METRICS.BASELINE
         original, glue = self.root / "src/town_gui.cpp", self.root / "src/rust_glue.cpp"

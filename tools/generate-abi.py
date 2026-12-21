@@ -8,6 +8,7 @@ import argparse
 import re
 from collections import defaultdict
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,6 +21,18 @@ RECORDS = re.compile(r"shared_records!\s*\{\s*fn\s+\w+\s*;(.*?)\n\}", re.S)
 RECORD = re.compile(
     r'"([^"]+)"\s*\["([^"]+)"\]\s*=>\s*pub\s+(struct|union)\s+(\w+)\s*\{([^{}]*)\}'
 )
+SERVICE_TABLE_HEADER = re.compile(
+    r'"([^"]+)"\s*\[\s*"([^"]+)"\s*\]\s*=>\s*pub\s+struct\s+(\w+)\s*\{'
+)
+HEADER_STRUCT = re.compile(
+    r"(?:typedef\s+)?struct\s*(?:alignas\s*\([^)]*\)\s*)*(\w+)?\s*\{([^{}]*)\}\s*(\w+)?\s*;",
+    re.S,
+)
+CALLBACK = re.compile(
+    r'(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*?)\)(?:\s*->\s*(.+))?', re.S
+)
+OPTION = re.compile(r"Option\s*<\s*(.+)\s*>", re.S)
+STATIC_REF = re.compile(r"&'static\s+(mut\s+)?(.+)", re.S)
 PRIMITIVES = {
     "bool": "bool",
     "c_void": "void",
@@ -68,6 +81,41 @@ def split_fields(body: str) -> list[str]:
             fields.append(body[start:index])
             start = index + 1
     return [field for field in fields + [body[start:]] if field.strip()]
+
+
+class TypeInfo(NamedTuple):
+    cpp: str
+    kind: str
+    header: str
+    tag: str = "struct"
+
+
+class TableField(NamedTuple):
+    name: str
+    cpp_type: str
+    is_callback: bool
+    callback_sig: tuple[str, str] | None = None
+
+
+class ServiceTable(NamedTuple):
+    cpp: str
+    group: str
+    rust: str
+    fields: list[TableField]
+    includes: tuple[str, ...] = ()
+    forward_decls: tuple[tuple[str, str], ...] = ()
+
+
+class _AbiIndex(NamedTuple):
+    scalars: "Scalars"
+    headers: dict[str, tuple[str, str]]
+    declared: list["Declaration"]
+    shared_raw: list[tuple[str, str, str, str, str, str]]
+    table_raw: list[tuple[str, str, str, str, str, str]]
+    type_map: dict[tuple[str, str], TypeInfo]
+    ambiguous: set[tuple[str, str]]
+    opaque_names: set[str]
+    opaque_defs: dict[tuple[str, str], str]
 
 
 class SharedRecord(NamedTuple):
@@ -306,24 +354,24 @@ def module_level(code: str, pattern: re.Pattern[str]) -> Iterator[str]:
             yield match[1]
 
 
-# A `layouts!` invocation in braces: the form `rust/openttd-kernels/build.rs` registers.
-LAYOUTS = re.compile(r"\blayouts!\s*\{")
+# Macro invocations in braces: the forms `rust/openttd-kernels/build.rs` registers.
 DELIMITER = re.compile(r"\blayouts!\s*\{|[{}()\[\]]")
+TABLE_DELIMITER = re.compile(r"\bservice_table!\s*\{|[{}()\[\]]")
 
 
-def layout_bodies(
-    source: str, code: str | None = None, uncommented: str | None = None
+def _macro_bodies(
+    delimiter: re.Pattern[str],
+    source: str,
+    code: str | None = None,
+    uncommented: str | None = None,
 ) -> Iterator[str]:
-    """Each item-level `layouts!` invocation's body, with its comments blanked and its
-    strings kept: found in masked code, so none in a comment or literal counts, and
-    outside any delimiter but an inline module's, so none in another macro's input
-    or a function body counts (#1221)."""
+    """Each item-level braced macro invocation's body, comments blanked, strings kept."""
     if code is None or uncommented is None:
         uncommented, code = mask_source(source)
     modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
     opaque: list[bool] = []
     skip_until = 0
-    for match in DELIMITER.finditer(code):
+    for match in delimiter.finditer(code):
         if match.start() < skip_until:
             continue
         token = match[0]
@@ -336,6 +384,37 @@ def layout_bodies(
             close = closing_brace(code, match.end() - 1)
             if not any(opaque):
                 yield uncommented[match.end() : close]
+            skip_until = close + 1
+
+
+def layout_bodies(
+    source: str, code: str | None = None, uncommented: str | None = None
+) -> Iterator[str]:
+    """Each item-level `layouts!` invocation's body, with its comments blanked and its
+    strings kept: found in masked code, so none in a comment or literal counts, and
+    outside any delimiter but an inline module's, so none in another macro's input
+    or a function body counts (#1221)."""
+    yield from _macro_bodies(DELIMITER, source, code, uncommented)
+
+
+def _service_table_spans(text: str, code: str) -> Iterator[tuple[str, str]]:
+    """Each item-level `service_table!` invocation's `(text, code)` body pair."""
+    modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
+    opaque: list[bool] = []
+    skip_until = 0
+    for match in TABLE_DELIMITER.finditer(code):
+        if match.start() < skip_until:
+            continue
+        token = match[0]
+        if token in "{([":
+            opaque.append(match.start() not in modules)
+        elif token in "})]":
+            if opaque:
+                opaque.pop()
+        else:
+            close = closing_brace(code, match.end() - 1)
+            if not any(opaque):
+                yield text[match.end() : close], code[match.end() : close]
             skip_until = close + 1
 
 
@@ -495,7 +574,7 @@ def _shared_record_defaults(
     sources: list[tuple[Path, str]] | None,
     declared: list[Declaration] | None,
     module_entries: list[tuple[str, str, str]] | None,
-) -> tuple[list[tuple[Path, str]], list[tuple[str, str, str]], dict[str, str]]:
+) -> tuple[list[tuple[Path, str]], list[tuple[str, str, str]], list[Declaration]]:
     if sources is None:
         sources = rust_sources(root)
     if module_entries is None:
@@ -506,27 +585,159 @@ def _shared_record_defaults(
         ]
     if declared is None:
         declared = list(declarations(root))
-    return (
-        sources,
-        module_entries,
-        {declaration.rust: declaration.cpp for declaration in declared},
-    )
+    return sources, module_entries, list(declared)
 
 
-def shared_records(
-    root: Path = ROOT,
-    sources: list[tuple[Path, str]] | None = None,
-    declared: list[Declaration] | None = None,
-    module_entries: list[tuple[str, str, str]] | None = None,
-) -> list[SharedRecord]:
-    """C++ name, group, Rust name and (field, C++ type) pairs of each shared record."""
-    sources, module_entries, pointer_names = _shared_record_defaults(
-        root, sources, declared, module_entries
-    )
-    scalars = Scalars(sources, root, module_entries=module_entries)
-    opaque: set[str] = set()
-    for _, source in sources:
-        opaque.update(OPAQUE.findall(source))
+def _read_native_headers(
+    root: Path,
+) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    """Map native struct/typedef names in `src/rust/` to `(header_name, body)` and aliases."""
+    headers: dict[str, tuple[str, str]] = {}
+    aliases: dict[str, str] = {}
+    rust_dir = root / "src/rust"
+    if not rust_dir.is_dir():
+        return headers, aliases
+    for header in sorted(rust_dir.glob("*.h*")):
+        source = header.read_text(encoding="utf-8")
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
+        aliases.update(re.findall(r"using\s+(\w+)\s*=\s*([^;]+);", text))
+        for tag, body, alias in HEADER_STRUCT.findall(text):
+            headers[alias or tag] = (header.name, body)
+    return headers, aliases
+
+
+def _opaque_types(
+    module_entries: list[tuple[str, str, str]],
+) -> tuple[set[str], dict[tuple[str, str], str]]:
+    names: set[str] = set()
+    defs: dict[tuple[str, str], str] = {}
+    for module, _, code in module_entries:
+        for name in OPAQUE.findall(code):
+            names.add(name)
+            defs[(module, name)] = name
+    return names, defs
+
+
+def _skip_attrs(text: str, code: str, pos: int) -> int:
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if text.startswith("#[", pos):
+            pos = closing_brace(code, pos + 1) + 1
+            continue
+        return pos
+
+
+def _is_default_eq(code: str, index: int) -> bool:
+    prev = code[index - 1] if index > 0 else ""
+    nxt = code[index + 1] if index + 1 < len(code) else ""
+    return prev not in "=!<>" and nxt not in "=>"
+
+
+def _advance_default_state(
+    body_code: str, index: int, angle: int, in_default: bool
+) -> tuple[int, bool, bool]:
+    """Update generic angle depth and default mode at top level; return `(angle, in_default, split)`."""
+    char = body_code[index]
+    result = (angle, in_default, False)
+    if not in_default:
+        if char == "<":
+            result = (angle + 1, False, False)
+        elif char == ">" and (
+            index == 0 or body_code[index - 1 : index + 1] not in ("=>", "->")
+        ):
+            result = (angle - 1, False, False)
+        elif angle == 0 and char == ",":
+            result = (0, False, True)
+        elif angle == 0 and char == "=" and _is_default_eq(body_code, index):
+            result = (0, True, False)
+    elif char == "<" and index >= 2 and body_code[index - 2 : index] == "::":
+        result = (angle + 1, True, False)
+    elif char == ">" and angle > 0:
+        result = (angle - 1, True, False)
+    elif char == "," and angle == 0:
+        result = (0, False, True)
+    return result
+
+
+def _split_service_fields(body_text: str, body_code: str) -> list[tuple[str, str]]:
+    """Split a `service_table!` struct body at top-level commas, ignoring defaults."""
+    fields: list[tuple[str, str]] = []
+    delim = angle = start = 0
+    in_default = False
+    for i, char in enumerate(body_code):
+        if char in "{[(":
+            delim += 1
+        elif char in "}])":
+            delim -= 1
+        elif delim == 0:
+            angle, in_default, split = _advance_default_state(
+                body_code, i, angle, in_default
+            )
+            if split:
+                fields.append((body_text[start:i], body_code[start:i]))
+                start = i + 1
+    fields.append((body_text[start:], body_code[start:]))
+    return [(text, code) for text, code in fields if text.strip()]
+
+
+def _service_field_bounds(code: str, start: int) -> tuple[int | None, int | None]:
+    arrow = eq = None
+    delim = angle = 0
+    for i in range(start, len(code)):
+        ch = code[i]
+        if ch in "{[(":
+            delim += 1
+        elif ch in "}])":
+            delim -= 1
+        elif delim != 0:
+            continue
+        elif ch == "<":
+            angle += 1
+        elif ch == ">" and (i == 0 or code[i - 1 : i + 1] not in ("=>", "->")):
+            angle -= 1
+        elif angle == 0 and arrow is None and code[i : i + 2] == "=>":
+            arrow = i
+        elif angle == 0 and ch == "=" and _is_default_eq(code, i):
+            eq = i
+            break
+    return arrow, eq
+
+
+def _parse_service_field(
+    field_text: str, field_code: str, cpp: str
+) -> tuple[str, str, str | None, str | None]:
+    pos = _skip_attrs(field_text, field_code, 0)
+    match = re.match(r"pub\s+(?:r#)?(\w+)\s*:", field_code[pos:])
+    if not match:
+        raise ValueError(f"invalid service table field: {cpp}: {field_text.strip()}")
+    name = match[1]
+    rest = pos + match.end()
+    arrow, eq = _service_field_bounds(field_code, rest)
+    end = eq if eq is not None else len(field_code)
+    native_override = pointee_tag = None
+    if arrow is not None:
+        rust_type = field_text[rest:arrow].strip()
+        tag_raw = field_text[arrow + 2 : end].strip()
+        quoted = re.fullmatch(r'"([^"]+)"', tag_raw)
+        if quoted:
+            native_override = quoted[1]
+        elif re.fullmatch(r"\w+", tag_raw):
+            pointee_tag = tag_raw
+        else:
+            raise ValueError(
+                f"invalid service table field annotation: {cpp}.{name}: {tag_raw}"
+            )
+    else:
+        rust_type = field_text[rest:end].strip()
+    if not rust_type:
+        raise ValueError(f"invalid service table field: {cpp}.{name}")
+    return name, rust_type, pointee_tag, native_override
+
+
+def _raw_shared_records(
+    module_entries: list[tuple[str, str, str]],
+) -> list[tuple[str, str, str, str, str, str]]:
     found: list[tuple[str, str, str, str, str, str]] = []
     for module, text, code in module_entries:
         for block in record_blocks(text, code):
@@ -535,8 +746,504 @@ def shared_records(
                 (cpp, group, rust, body, kind, module)
                 for cpp, group, kind, rust, body in RECORD.findall(block)
             ]
+    return found
+
+
+def _raw_service_tables(
+    module_entries: list[tuple[str, str, str]],
+) -> list[tuple[str, str, str, str, str, str]]:
+    found: list[tuple[str, str, str, str, str, str]] = []
+    for module, text, code in module_entries:
+        for block_text, block_code in _service_table_spans(text, code):
+            pos = _skip_attrs(block_text, block_code, 0)
+            fn_match = re.match(r"fn\s+\w+\s*;", block_code[pos:])
+            if not fn_match:
+                raise ValueError(f"invalid service_table! header in {module}")
+            pos += fn_match.end()
+            while True:
+                pos = _skip_attrs(block_text, block_code, pos)
+                if pos >= len(block_text):
+                    break
+                header = SERVICE_TABLE_HEADER.match(block_text, pos)
+                if not header:
+                    raise ValueError(
+                        f"invalid service_table! entry in {module}: "
+                        f"{block_text[pos : pos + 60]!r}"
+                    )
+                brace = header.end() - 1
+                close = closing_brace(block_code, brace)
+                found.append(
+                    (
+                        header[1],
+                        header[2],
+                        header[3],
+                        block_text[brace + 1 : close],
+                        block_code[brace + 1 : close],
+                        module,
+                    )
+                )
+                pos = close + 1
+    return found
+
+
+def _resolve_decl_key(
+    scalars: Scalars, module: str, rust: str
+) -> tuple[str, str] | None:
+    if not re.fullmatch(r"[\w:]+", rust):
+        return None
+    if "::" in rust:
+        mod, name = scalars.absolute(module, rust)
+    elif rust in scalars.imports[module]:
+        mod, name = scalars.absolute(*scalars.imports[module][rust])
+    else:
+        return module, rust
+    seen: set[tuple[str, str]] = set()
+    while (mod, name) not in seen:
+        seen.add((mod, name))
+        if name in scalars.imports[mod]:
+            mod, name = scalars.absolute(*scalars.imports[mod][name])
+            continue
+        return mod, name
+    return None
+
+
+def _layout_modules(
+    module_entries: list[tuple[str, str, str]],
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for module, text, code in module_entries:
+        for body in layout_bodies(text, code, text):
+            for name, *_ in DECLARATION.findall(body):
+                result[name] = module
+    return result
+
+
+def _register_type(
+    type_map: dict[tuple[str, str], TypeInfo],
+    ambiguous: set[tuple[str, str]],
+    key: tuple[str, str] | None,
+    info: TypeInfo,
+) -> None:
+    if key is None:
+        return
+    existing = type_map.get(key)
+    if existing is not None and existing.cpp != info.cpp:
+        ambiguous.add(key)
+    else:
+        type_map[key] = info
+
+
+def _build_abi_index(
+    sources: list[tuple[Path, str]],
+    root: Path,
+    module_entries: list[tuple[str, str, str]],
+    declared: list[Declaration],
+    headers: dict[str, tuple[str, str]] | None = None,
+) -> _AbiIndex:
+    """Validate unique C++ names across all three macros and build `(module, rust)` index."""
+    scalars = Scalars(sources, root, module_entries=module_entries)
+    if headers is None:
+        headers, _ = _read_native_headers(root)
+    shared_raw = _raw_shared_records(module_entries)
+    table_raw = _raw_service_tables(module_entries)
+    decl_modules = _layout_modules(module_entries)
+    owners: dict[str, str] = {}
+    for cpp, kind in (
+        *((decl.cpp, "layouts!") for decl in declared),
+        *((cpp, "shared_records!") for cpp, *_ in shared_raw),
+        *((cpp, "service_table!") for cpp, *_ in table_raw),
+    ):
+        if cpp in owners:
+            raise ValueError(
+                f"duplicate ABI type across {owners[cpp]} and {kind}: {cpp}"
+            )
+        owners[cpp] = kind
+    type_map: dict[tuple[str, str], TypeInfo] = {}
+    ambiguous: set[tuple[str, str]] = set()
+    # Register Rust-owned definitions (`shared_records!`, `service_table!`) before
+    # `layouts!` so a native mirror layout (e.g. `LinkGraphSettings`) does not make
+    # the Rust-defined record ambiguous.
+    for cpp, group, rust, _, kind, module in shared_raw:
+        _register_type(
+            type_map,
+            ambiguous,
+            (module, rust),
+            TypeInfo(cpp, "record", f"abi-record-{group}.h", kind),
+        )
+    for cpp, group, rust, _, _, module in table_raw:
+        _register_type(
+            type_map,
+            ambiguous,
+            (module, rust),
+            TypeInfo(cpp, "table", f"abi-table-{group}.h"),
+        )
+    primary = set(type_map)
+    for decl in declared:
+        header = headers[decl.cpp][0] if decl.cpp in headers else ""
+        key = _resolve_decl_key(scalars, decl_modules.get(decl.cpp, ""), decl.rust)
+        if key in primary:
+            continue
+        _register_type(type_map, ambiguous, key, TypeInfo(decl.cpp, "layout", header))
+    opaque_names, opaque_defs = _opaque_types(module_entries)
+    return _AbiIndex(
+        scalars,
+        headers,
+        declared,
+        shared_raw,
+        table_raw,
+        type_map,
+        ambiguous,
+        opaque_names,
+        opaque_defs,
+    )
+
+
+class _TypeLowerer:
+    """Resolve and lower Rust types using module-qualified ABI and scalar tables."""
+
+    def __init__(self, index: _AbiIndex, opaque_tags: dict[str, str]) -> None:
+        self.scalars = index.scalars
+        self.type_map = index.type_map
+        self.ambiguous = index.ambiguous
+        self.opaque_names = index.opaque_names
+        self.opaque_defs = index.opaque_defs
+        self.opaque_tags = opaque_tags
+        self._name_candidates: defaultdict[str, list[TypeInfo]] = defaultdict(list)
+        for (_, rust), info in index.type_map.items():
+            self._name_candidates[rust].append(info)
+        self.includes: set[str] = set()
+        self.forward_decls: dict[str, str] = {}
+
+    def _lookup_chain(self, module: str, name: str) -> TypeInfo | None:
+        seen: set[tuple[str, str]] = set()
+        while (module, name) not in seen:
+            seen.add((module, name))
+            if (module, name) in self.type_map:
+                if (module, name) in self.ambiguous:
+                    raise ValueError(f"ambiguous ABI type: {module}::{name}")
+                return self.type_map[(module, name)]
+            if name in self.scalars.types[module]:
+                return None
+            if name not in self.scalars.imports[module]:
+                return None
+            module, name = self.scalars.absolute(*self.scalars.imports[module][name])
+        return None
+
+    def resolve_type(self, module: str, rust: str) -> TypeInfo | None:
+        rust = rust.strip()
+        if "::" in rust:
+            return self._lookup_chain(*self.scalars.absolute(module, rust))
+        if (module, rust) in self.type_map:
+            if (module, rust) in self.ambiguous:
+                raise ValueError(f"ambiguous ABI type: {module}::{rust}")
+            return self.type_map[(module, rust)]
+        if rust in self.scalars.types[module]:
+            return None
+        if rust in self.scalars.imports[module]:
+            return self._lookup_chain(
+                *self.scalars.absolute(*self.scalars.imports[module][rust])
+            )
+        if rust in self.scalars.modules:
+            return None
+        candidates = self._name_candidates.get(rust, [])
+        if len(candidates) > 1:
+            raise ValueError(f"ambiguous ABI type: {rust}")
+        return candidates[0] if candidates else None
+
+    def _follow_opaque_import(self, module: str, rust: str) -> str | None:
+        seen: set[tuple[str, str]] = set()
+        cur = self.scalars.absolute(*self.scalars.imports[module][rust])
+        while cur not in seen:
+            seen.add(cur)
+            if cur in self.opaque_defs:
+                return self.opaque_defs[cur]
+            if cur[1] in self.scalars.types[cur[0]]:
+                return None
+            if cur[1] not in self.scalars.imports[cur[0]]:
+                break
+            cur = self.scalars.absolute(*self.scalars.imports[cur[0]][cur[1]])
+        return None
+
+    def resolve_opaque(self, module: str, rust: str) -> str | None:
+        rust = rust.strip()
+        if self.scalars.qualified_scalar(module, rust):
+            return None
+        if "::" in rust:
+            return self.opaque_defs.get(self.scalars.absolute(module, rust))
+        if (module, rust) in self.opaque_defs:
+            return self.opaque_defs[(module, rust)]
+        if rust in self.scalars.imports[module]:
+            return self._follow_opaque_import(module, rust)
+        name = rust.split("::")[-1]
+        return name if name in self.opaque_names else None
+
+    def _record_opaque_tag(self, target: str, explicit_tag: str | None) -> str:
+        tag = explicit_tag or "struct"
+        if tag not in ("class", "struct"):
+            raise ValueError(f"unsupported pointee tag: {tag}")
+        if self.opaque_tags.setdefault(target, tag) != tag:
+            raise ValueError(f"conflicting pointee tags: {target}")
+        self.forward_decls[target] = tag
+        return tag
+
+    def callback_parts(self, rust: str, module: str) -> tuple[str, str] | None:
+        rust = rust.strip()
+        option = OPTION.fullmatch(rust)
+        if option:
+            rust = option[1].strip()
+        match = CALLBACK.fullmatch(rust)
+        if not match:
+            return None
+        args = ", ".join(self.native(arg, module) for arg in split_fields(match[1]))
+        ret = match[2].strip() if match[2] else ""
+        result = self.native(ret, module) if ret and ret != "()" else "void"
+        return result, args
+
+    def pointer_target(
+        self, written: str, module: str, is_const: bool, explicit_tag: str | None = None
+    ) -> tuple[str, str | None]:
+        prefix = "const " if is_const else ""
+        info = self.resolve_type(module, written)
+        if info is not None:
+            if explicit_tag is not None:
+                raise ValueError(f"pointee tag requires an opaque pointer: {written}")
+            self.forward_decls[info.cpp] = info.tag
+            return f"{prefix}{info.cpp} *", info.tag
+        opaque = self.resolve_opaque(module, written)
+        if opaque is not None:
+            tag = self._record_opaque_tag(opaque, explicit_tag)
+            return f"{prefix}{opaque} *", tag
+        if explicit_tag is not None:
+            raise ValueError(f"pointee tag requires an opaque pointer: {written}")
+        return f"{prefix}{self.native(written, module)} *", None
+
+    def native(self, rust: str, module: str) -> str:
+        rust = rust.strip()
+        callback = self.callback_parts(rust, module)
+        if callback is not None:
+            sep = "" if callback[0].endswith("*") else " "
+            return f"{callback[0]}{sep}(*)({callback[1]}) noexcept"
+        ref = STATIC_REF.fullmatch(rust)
+        if ref:
+            return self.pointer_target(ref[2], module, ref[1] is None)[0]
+        pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust, re.S)
+        if pointer:
+            return self.pointer_target(pointer[2], module, pointer[1] == "const")[0]
+        info = self.resolve_type(module, rust)
+        if info is not None:
+            if info.header:
+                self.includes.add(info.header)
+            return info.cpp
+        scalar = self.scalars.resolve(module, rust).split("::")[-1]
+        if scalar not in PRIMITIVES:
+            raise ValueError(f"unsupported service table type: {scalar}")
+        return PRIMITIVES[scalar]
+
+
+def _check_sorted_fields(cpp: str, fields: list[TableField]) -> None:
+    names = [field.name for field in fields]
+    for first, second in pairwise(names):
+        if second == first:
+            raise ValueError(f"duplicate service_table! field in {cpp}: {second}")
+        if second < first:
+            raise ValueError(
+                f"unsorted service_table! fields in {cpp}: {second} sorts before {first}"
+            )
+
+
+def _lower_service_table(
+    entry: tuple[str, str, str, str, str, str],
+    index: _AbiIndex,
+    opaque_tags: dict[str, str],
+) -> ServiceTable:
+    cpp, group, rust, body_text, body_code, module = entry
+    lowerer = _TypeLowerer(index, opaque_tags)
+    fields: list[TableField] = []
+    for field_text, field_code in _split_service_fields(body_text, body_code):
+        name, rust_type, pointee_tag, native_override = _parse_service_field(
+            field_text, field_code, cpp
+        )
+        if native_override is not None:
+            fields.append(TableField(name, native_override, False))
+            continue
+        callback = lowerer.callback_parts(rust_type, module)
+        if callback is not None:
+            if pointee_tag is not None:
+                raise ValueError(
+                    f"pointee tag requires an opaque pointer: {cpp}.{name}"
+                )
+            sep = "" if callback[0].endswith("*") else " "
+            fields.append(
+                TableField(
+                    name,
+                    f"{callback[0]}{sep}(*)({callback[1]}) noexcept",
+                    True,
+                    callback,
+                )
+            )
+            continue
+        ref = STATIC_REF.fullmatch(rust_type)
+        pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust_type, re.S)
+        if ref or pointer:
+            target = ref[2] if ref else pointer[2]
+            is_const = (ref[1] is None) if ref else (pointer[1] == "const")
+            cpp_type, _ = lowerer.pointer_target(target, module, is_const, pointee_tag)
+            fields.append(TableField(name, cpp_type, False))
+            continue
+        if pointee_tag is not None:
+            raise ValueError(f"pointee tag requires an opaque pointer: {cpp}.{name}")
+        fields.append(TableField(name, lowerer.native(rust_type, module), False))
+    _check_sorted_fields(cpp, fields)
+    return ServiceTable(
+        cpp,
+        group,
+        rust,
+        fields,
+        tuple(sorted(lowerer.includes)),
+        tuple(sorted(lowerer.forward_decls.items())),
+    )
+
+
+def _service_table_defaults(
+    root: Path,
+    sources: list[tuple[Path, str]] | None,
+    declared: list[Declaration] | None,
+    module_entries: list[tuple[str, str, str]] | None,
+) -> tuple[
+    list[tuple[Path, str]],
+    list[Declaration],
+    list[tuple[str, str, str]],
+]:
+    if module_entries is None:
+        masked = masked_rust_sources(root)
+        sources = [(path, uncommented) for path, uncommented, _ in masked]
+        module_entries = [
+            pair
+            for path, uncommented, code in masked
+            for pair in module_texts(uncommented, module_path(path, root), code)
+        ]
+        if declared is None:
+            declared = list(declarations(root, masked))
+    elif sources is None:
+        sources = rust_sources(root)
+    if declared is None:
+        declared = list(declarations(root))
+    return sources, declared, module_entries
+
+
+def service_tables(
+    root: Path = ROOT,
+    *,
+    sources: list[tuple[Path, str]] | None = None,
+    declared: list[Declaration] | None = None,
+    module_entries: list[tuple[str, str, str]] | None = None,
+    index: _AbiIndex | None = None,
+) -> list[ServiceTable]:
+    """Parsed, sorted and lowered `service_table!` declarations across workspace crates."""
+    if index is None:
+        sources, declared, module_entries = _service_table_defaults(
+            root, sources, declared, module_entries
+        )
+        index = _build_abi_index(sources, root, module_entries, declared)
+    opaque_tags: dict[str, str] = {}
+    return [
+        _lower_service_table(entry, index, opaque_tags)
+        for entry in sorted(index.table_raw)
+    ]
+
+
+def table_header(group: str, entries: list[ServiceTable]) -> list[str]:
+    """One self-contained C++ header declaring a group's service tables."""
+    own_header = f"abi-table-{group}.h"
+    includes = sorted(
+        {inc for entry in entries for inc in entry.includes if inc != own_header}
+    )
+    defined = {entry.cpp for entry in entries}
+    referenced_defined = {
+        name for entry in entries for name, _ in entry.forward_decls if name in defined
+    }
+    forward_decls = sorted(
+        {
+            (name, tag)
+            for entry in entries
+            for name, tag in entry.forward_decls
+            if name not in defined
+        }
+    )
+    lines = [
+        f"/* Generated by tools/generate-abi.py from Rust service_table! ({group}). */",
+        "#pragma once",
+        "#include <cstddef>",
+        "#include <cstdint>",
+        '#include "service_defaults.hpp"',
+    ]
+    lines += [f'#include "{inc}"' for inc in includes]
+    lines += [f"{tag} {name};" for name, tag in forward_decls]
+    lines += [f"struct {name};" for name in sorted(referenced_defined)]
+    for entry in entries:
+        lines.append(f"struct {entry.cpp} {{")
+        for field in entry.fields:
+            if field.is_callback and field.callback_sig is not None:
+                ret, args = field.callback_sig
+                sep = "" if ret.endswith("*") else " "
+                lines.append(
+                    f"\t{ret}{sep}(*{field.name})({args}) noexcept "
+                    f"OPENTTD_SERVICE_DEFAULT({field.name});"
+                )
+            else:
+                sep = "" if field.cpp_type.endswith("*") else " "
+                lines.append(f"\t{field.cpp_type}{sep}{field.name};")
+        lines.append("};")
+    return lines
+
+
+def _emit_table_fragments(
+    output: defaultdict[str, list[str]], tables: list[ServiceTable]
+) -> dict[str, list[ServiceTable]]:
+    tables_by_group: defaultdict[str, list[ServiceTable]] = defaultdict(list)
+    for table in tables:
+        tables_by_group[table.group].append(table)
+        values = [f"sizeof({table.cpp})", f"alignof({table.cpp})"]
+        for field in table.fields:
+            values += [
+                f"offsetof({table.cpp}, {field.name})",
+                f"sizeof({table.cpp}::{field.name})",
+            ]
+        output[f"abi-layout-{table.group}.inc"].append(
+            f'Layout("{table.cpp}", {{{", ".join(values)}}});'
+        )
+        visitor = [
+            "template <typename Visitor>",
+            f"void AbiVisitMembers(const {table.cpp} &table, Visitor visit)",
+            "{",
+        ]
+        visitor += [
+            f'\tvisit("{field.name}", table.{field.name});' for field in table.fields
+        ]
+        visitor.append("}")
+        output[f"abi-visit-{table.cpp}.hpp"].extend(visitor)
+    for group, entries in sorted(tables_by_group.items()):
+        output[f"abi-table-{group}.h"] = table_header(group, entries)
+    return tables_by_group
+
+
+def shared_records(
+    root: Path = ROOT,
+    sources: list[tuple[Path, str]] | None = None,
+    declared: list[Declaration] | None = None,
+    module_entries: list[tuple[str, str, str]] | None = None,
+    *,
+    index: _AbiIndex | None = None,
+) -> list[SharedRecord]:
+    """C++ name, group, Rust name and (field, C++ type) pairs of each shared record."""
+    if index is None:
+        sources, module_entries, declared = _shared_record_defaults(
+            root, sources, declared, module_entries
+        )
+        index = _build_abi_index(sources, root, module_entries, declared)
+    scalars, opaque, found = index.scalars, index.opaque_names, index.shared_raw
     names = {rust: cpp for cpp, _, rust, _, _, _ in found}
-    pointer_names.update(names)
+    lowerer = _TypeLowerer(index, {})
 
     def native(rust: str, module: str) -> str:
         rust = rust.strip()
@@ -559,23 +1266,25 @@ def shared_records(
         pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust)
         if pointer:
             written = pointer[2].strip()
-            # A record by its C++ name, an opaque type by its name, a scalar by its integer.
-            name = written.split("::")[-1]
-            opaque_name = name in opaque and not scalars.qualified_scalar(
-                module, written
-            )
-            target = scalars.record(module, written, pointer_names) or (
-                name if opaque_name else native(written, module)
+            info = lowerer.resolve_type(module, written)
+            opaque_name = lowerer.resolve_opaque(module, written)
+            target = (
+                info.cpp
+                if info is not None
+                else (
+                    opaque_name if opaque_name is not None else native(written, module)
+                )
             )
             return f"{'const ' if pointer[1] == 'const' else ''}{target} *"
-        record = scalars.record(module, rust, names)
-        if record is not None:
-            return record
+        info = lowerer.resolve_type(module, rust)
+        if info is not None and info.kind == "record":
+            return info.cpp
         rust = scalars.resolve(module, rust).split("::")[-1]
         if rust not in PRIMITIVES:
             raise ValueError(f"unsupported record field type: {rust}")
         return PRIMITIVES[rust]
 
+    type_tags = {info.cpp: info.tag for info in index.type_map.values()}
     result = []
     opaque_tags: dict[str, str] = {}
     for cpp, group, rust, body, kind, module in sorted(found):
@@ -612,8 +1321,8 @@ def shared_records(
                     raise ValueError(f"unsupported pointee tag: {tag}")
                 if opaque_tags.setdefault(target, tag) != tag:
                     raise ValueError(f"conflicting pointee tags: {target}")
-            if cpp_type.endswith(" *") and target in pointer_names.values():
-                tag = "struct"
+            if cpp_type.endswith(" *") and target in type_tags:
+                tag = type_tags[target]
             fields.append(Field(match[1], cpp_type, tag, dimensions))
         result.append(SharedRecord(cpp, group, rust, fields, kind))
     if len(names) != len(found):
@@ -712,22 +1421,12 @@ def declarations(
         raise ValueError("no ABI declarations")
 
 
-def generate(root: Path = ROOT) -> dict[str, str]:
-    """Fragments live only in the build directory; no generated inventory is checked in."""
-    output: defaultdict[str, list[str]] = defaultdict(list)
-    headers: dict[str, tuple[str, str]] = {}
-    aliases: dict[str, str] = {}
-    for header in sorted((root / "src/rust").glob("*.h*")):
-        source = header.read_text(encoding="utf-8")
-        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
-        aliases.update(re.findall(r"using\s+(\w+)\s*=\s*([^;]+);", text))
-        for tag, body, alias in re.findall(
-            r"(?:typedef\s+)?struct\s*(\w+)?\s*\{([^{}]*)\}\s*(\w+)?\s*;", text, re.S
-        ):
-            headers[alias or tag] = (header.name, body)
-    masked = masked_rust_sources(root)
-    # Sorted by C++ name, so the output does not depend on the hosting module.
-    records = sorted(declarations(root, masked))
+def _emit_layout_fragments(
+    output: defaultdict[str, list[str]],
+    records: list[Declaration],
+    headers: dict[str, tuple[str, str]],
+    aliases: dict[str, str],
+) -> None:
     for name, (_, body) in headers.items():
         if re.search(r"\(\s*(?:\w+\s+)?\*\w+\)\s*\(", body):
             if name not in {aliases.get(r[0], r[0]).split("<")[0] for r in records}:
@@ -741,7 +1440,7 @@ def generate(root: Path = ROOT) -> dict[str, str]:
             f'Layout("{name}", {{{", ".join(values)}}});'
         )
         # Data pointers and scalar carriers never acquire callback defaults or checks.
-        header, body = headers.get(aliases.get(name, name).split("<")[0], ("", ""))
+        _, body = headers.get(aliases.get(name, name).split("<")[0], ("", ""))
         callbacks = re.findall(r"\(\s*(?:\w+\s+)?\*(\w+)\)\s*\(", body)
         if not callbacks:
             continue
@@ -756,6 +1455,21 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         visitor += [f'\tvisit("{cpp}", table.{cpp});' for _, cpp in fields]
         visitor.append("}")
         output[f"abi-visit-{name}.hpp"].extend(visitor)
+
+
+def generate(root: Path = ROOT) -> dict[str, str]:
+    """Fragments live only in the build directory; no generated inventory is checked in."""
+    output: defaultdict[str, list[str]] = defaultdict(list)
+    headers, aliases = _read_native_headers(root)
+    masked = masked_rust_sources(root)
+    # Sorted by C++ name, so the output does not depend on the hosting module.
+    try:
+        records = sorted(declarations(root, masked))
+    except ValueError as error:
+        if str(error) != "no ABI declarations":
+            raise
+        records = []
+    _emit_layout_fragments(output, records, headers, aliases)
     shared: defaultdict[str, list[SharedRecord]] = defaultdict(list)
     sources = [(path, uncommented) for path, uncommented, _ in masked]
     texts = [
@@ -763,8 +1477,11 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         for path, uncommented, code in masked
         for pair in module_texts(uncommented, module_path(path, root), code)
     ]
+    index = _build_abi_index(sources, root, texts, records, headers)
+    if not records and not index.shared_raw and not index.table_raw:
+        raise ValueError("no ABI declarations")
     for record in shared_records(
-        root, sources=sources, declared=records, module_entries=texts
+        root, sources=sources, declared=records, module_entries=texts, index=index
     ):
         name, group, _, fields, _ = record
         shared[group].append(record)
@@ -779,14 +1496,21 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         )
     for group, entries in sorted(shared.items()):
         output[f"abi-record-{group}.h"] = record_header(group, entries)
+    tables_by_group = _emit_table_fragments(
+        output,
+        service_tables(
+            root, sources=sources, declared=records, module_entries=texts, index=index
+        ),
+    )
     # Layout types need their declaring headers; component fragments add their own.
     output["abi-includes.inc"] = sorted(
-        [
+        {
             f'#include "rust/{headers[name][0]}"'
             for name, *_ in records
             if name in headers
-        ]
-        + [f'#include "abi-record-{group}.h"' for group in shared]
+        }
+        | {f'#include "abi-record-{group}.h"' for group in shared}
+        | {f'#include "abi-table-{group}.h"' for group in tables_by_group}
     )
     # Component probe fragments, in file-name order; each registers itself.
     probes = sorted((root / "tools/migration/windows-abi").glob("*.inc"))
