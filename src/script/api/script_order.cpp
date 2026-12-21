@@ -20,6 +20,7 @@
 #include "../../station_base.h"
 #include "../../waypoint_base.h"
 #include "../../order_cmd.h"
+#include "../../rust/script_order_ffi.h"
 
 #include "../../safeguards.h"
 
@@ -30,23 +31,7 @@
  */
 static OrderType GetOrderTypeByTile(TileIndex t)
 {
-	if (!::IsValidTile(t)) return OT_END;
-
-	switch (::GetTileType(t)) {
-		default: break;
-		case MP_STATION:
-			if (IsBuoy(t) || IsRailWaypoint(t) || IsRoadWaypoint(t)) return OT_GOTO_WAYPOINT;
-			if (IsHangar(t)) return OT_GOTO_DEPOT;
-			return OT_GOTO_STATION;
-
-		case MP_WATER:   if (::IsShipDepot(t)) return OT_GOTO_DEPOT; break;
-		case MP_ROAD:    if (::GetRoadTileType(t) == RoadTileType::Depot) return OT_GOTO_DEPOT; break;
-		case MP_RAILWAY:
-			if (IsRailDepot(t)) return OT_GOTO_DEPOT;
-			break;
-	}
-
-	return OT_END;
+	return static_cast<OrderType>(openttd_rust_script_order_get_order_type_by_tile(&GetRustScriptHostServices(), t.base()));
 }
 
 /* static */ bool ScriptOrder::IsValidVehicleOrder(VehicleID vehicle_id, OrderPosition order_position)
@@ -192,45 +177,12 @@ static ScriptOrder::OrderPosition RealOrderPositionToScriptOrderPosition(Vehicle
 
 /* static */ bool ScriptOrder::AreOrderFlagsValid(TileIndex destination, ScriptOrderFlags order_flags)
 {
-	OrderType ot = (order_flags & OF_GOTO_NEAREST_DEPOT) ? OT_GOTO_DEPOT : ::GetOrderTypeByTile(destination);
-	switch (ot) {
-		case OT_GOTO_STATION:
-			return (order_flags & ~(OF_NON_STOP_FLAGS | OF_UNLOAD_FLAGS | OF_LOAD_FLAGS)) == 0 &&
-					/* Test the different mutual exclusive flags. */
-					HasAtMostOneBit(order_flags & (OF_TRANSFER | OF_UNLOAD | OF_NO_UNLOAD)) &&
-					HasAtMostOneBit(order_flags & (OF_NO_UNLOAD | OF_NO_LOAD)) &&
-					HasAtMostOneBit(order_flags & (OF_FULL_LOAD | OF_NO_LOAD)) &&
-					/* "Full load any" is "Full load" plus a bit. On its own that bit is invalid. */
-					((order_flags & OF_FULL_LOAD_ANY) != (OF_FULL_LOAD_ANY & ~OF_FULL_LOAD));
-
-		case OT_GOTO_DEPOT:
-			return (order_flags & ~(OF_NON_STOP_FLAGS | OF_DEPOT_FLAGS)) == 0 &&
-					((order_flags & OF_SERVICE_IF_NEEDED) == 0 || (order_flags & OF_STOP_IN_DEPOT) == 0);
-
-		case OT_GOTO_WAYPOINT: return (order_flags & ~(OF_NON_STOP_FLAGS)) == 0;
-		default:               return false;
-	}
+	return openttd_rust_script_order_are_order_flags_valid(&GetRustScriptHostServices(), destination.base(), order_flags) != 0;
 }
 
 /* static */ bool ScriptOrder::IsValidConditionalOrder(OrderCondition condition, CompareFunction compare)
 {
-	switch (condition) {
-		case OC_LOAD_PERCENTAGE:
-		case OC_RELIABILITY:
-		case OC_MAX_RELIABILITY:
-		case OC_MAX_SPEED:
-		case OC_AGE:
-		case OC_REMAINING_LIFETIME:
-			return compare >= CF_EQUALS && compare <= CF_MORE_EQUALS;
-
-		case OC_REQUIRES_SERVICE:
-			return compare == CF_IS_TRUE || compare == CF_IS_FALSE;
-
-		case OC_UNCONDITIONALLY:
-			return true;
-
-		default: return false;
-	}
+	return openttd_rust_script_order_is_valid_conditional_order(condition, compare) != 0;
 }
 
 /* static */ SQInteger ScriptOrder::GetOrderCount(VehicleID vehicle_id)

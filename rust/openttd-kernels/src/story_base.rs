@@ -2,8 +2,9 @@
 //! Story page element types and button data from `story_base.h`, with the four
 //! `StoryPageButtonData::Validate*` bodies of `story.cpp`. The native members forward to the
 //! exports below; the setters and their assertions stay native.
-use crate::bitmath_func::gb;
+use crate::bitmath_func::{gb, sb};
 use crate::gfx_type::Colours;
+use crate::services_assert::native_assert;
 use crate::vehicle_type::VehicleType;
 
 /// Each story page element is one of these types.
@@ -30,6 +31,7 @@ impl StoryPageElementType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageButtonFlags(u8);
+crate::enum_type::impl_underlying!(StoryPageButtonFlags, u8);
 impl StoryPageButtonFlags {
     /// `SPBF_FLOAT_LEFT`.
     pub const SPBF_FLOAT_LEFT: Self = Self(1 << 0);
@@ -41,9 +43,15 @@ impl StoryPageButtonFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageButtonCursor(u8);
+crate::enum_type::impl_underlying!(StoryPageButtonCursor, u8);
 impl StoryPageButtonCursor {
     /// `SPBC_END`.
     pub const SPBC_END: Self = Self(55);
+}
+
+/// `IsValidStoryPageButtonCursor`: checks if a `StoryPageButtonCursor` value is valid.
+pub(crate) fn is_valid_story_page_button_cursor(cursor: StoryPageButtonCursor) -> bool {
+    cursor < StoryPageButtonCursor::SPBC_END
 }
 
 /// Helper to construct packed "id" values for button-type `StoryPageElement`
@@ -53,6 +61,38 @@ pub struct StoryPageButtonData {
     pub referenced_id: u32,
 }
 impl StoryPageButtonData {
+    /// `StoryPageButtonData::SetColour`: set the button background colour.
+    pub(crate) fn set_colour(&mut self, button_colour: Colours) {
+        native_assert!(button_colour < Colours::COLOUR_END);
+        sb(
+            &mut self.referenced_id,
+            0,
+            8,
+            u32::from(button_colour.to_underlying()),
+        );
+    }
+
+    /// `StoryPageButtonData::SetFlags`.
+    pub(crate) fn set_flags(&mut self, flags: StoryPageButtonFlags) {
+        sb(&mut self.referenced_id, 24, 8, u32::from(flags.to_underlying()));
+    }
+
+    /// `StoryPageButtonData::SetCursor`: set the mouse cursor used while waiting for input
+    /// for the button.
+    pub(crate) fn set_cursor(&mut self, cursor: StoryPageButtonCursor) {
+        native_assert!(cursor < StoryPageButtonCursor::SPBC_END);
+        sb(&mut self.referenced_id, 8, 8, u32::from(cursor.to_underlying()));
+    }
+
+    /// `StoryPageButtonData::SetVehicleType`: set the type of vehicles that are accepted by
+    /// the button.
+    pub(crate) fn set_vehicle_type(&mut self, vehtype: VehicleType) {
+        native_assert!(
+            vehtype == VehicleType::VEH_INVALID || vehtype < VehicleType::VEH_COMPANY_END
+        );
+        sb(&mut self.referenced_id, 16, 8, u32::from(vehtype.to_underlying()));
+    }
+
     /// Verify that the data stored a valid Colour value
     #[must_use]
     pub fn validate_colour(self) -> bool {

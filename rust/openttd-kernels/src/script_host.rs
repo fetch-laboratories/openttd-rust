@@ -270,6 +270,13 @@ pub(crate) fn world(s: &Services) -> World<'_> {
     World::new(s.command.shared)
 }
 
+/// The company table: `_networking`, `_network_server` and the company pool.
+#[expect(unsafe_code, reason = "the company table the command table returns")]
+pub(crate) fn company_services(s: &Services) -> &'static crate::company::Services {
+    // SAFETY: The command table names the process-lifetime company table.
+    unsafe { &*(s.command.company)() }
+}
+
 /// Process-wide active-instance context, read in place natively.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]

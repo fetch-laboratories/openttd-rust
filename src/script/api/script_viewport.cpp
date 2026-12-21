@@ -8,13 +8,12 @@
 /** @file script_viewport.cpp Implementation of ScriptViewport. */
 
 #include "../../stdafx.h"
-#include "script_error.hpp"
 #include "script_viewport.hpp"
 #include "script_game.hpp"
 #include "script_map.hpp"
-#include "../script_instance.hpp"
 #include "../../viewport_func.h"
 #include "../../viewport_cmd.h"
+#include "../../rust/script_viewport_ffi.h"
 
 #include "../../safeguards.h"
 
@@ -28,31 +27,15 @@
 
 /* static */ bool ScriptViewport::ScrollEveryoneTo(TileIndex tile)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, ScriptMap::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_SCROLL_VIEWPORT>::Do(tile, VST_EVERYONE, 0);
+	return ScriptObject::DoPlanned<CMD_SCROLL_VIEWPORT>(nullptr, &openttd_rust_script_viewport_scroll_everyone_to, tile.base());
 }
 
 /* static */ bool ScriptViewport::ScrollCompanyClientsTo(ScriptCompany::CompanyID company, TileIndex tile)
 {
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, ScriptMap::IsValidTile(tile));
-
-	company = ScriptCompany::ResolveCompanyID(company);
-	EnforcePrecondition(false, company != ScriptCompany::COMPANY_INVALID);
-
-	return ScriptObject::Command<CMD_SCROLL_VIEWPORT>::Do(tile, VST_COMPANY, ScriptCompany::FromScriptCompanyID(company).base());
+	return ScriptObject::DoPlanned<CMD_SCROLL_VIEWPORT>(nullptr, &openttd_rust_script_viewport_scroll_company_clients_to, company, tile.base());
 }
 
 /* static */ bool ScriptViewport::ScrollClientTo(ScriptClient::ClientID client, TileIndex tile)
 {
-	EnforcePrecondition(false, ScriptGame::IsMultiplayer());
-	EnforceDeityMode(false);
-	EnforcePrecondition(false, ScriptMap::IsValidTile(tile));
-
-	client = ScriptClient::ResolveClientID(client);
-	EnforcePrecondition(false, client != ScriptClient::CLIENT_INVALID);
-
-	return ScriptObject::Command<CMD_SCROLL_VIEWPORT>::Do(tile, VST_CLIENT, client);
+	return ScriptObject::DoPlanned<CMD_SCROLL_VIEWPORT>(nullptr, &openttd_rust_script_viewport_scroll_client_to, client, tile.base());
 }
