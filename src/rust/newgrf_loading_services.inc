@@ -42,7 +42,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.global = &GetRustGlobalVariableServices(),
 		.houses = &GetHouseDefinitionServices(),
 		.industry = &GetIndustryDefinitionServices(),
-		.object_classes = &ObjectClass::GetServices(),
+		.objects = &GetRustObjectServices(),
 		.stations = &GetStationDefinitionServices(),
 		.text = &GetRustGrfTextServices(),
 		.types = &GetRustTypeRegistryServices(),
@@ -76,7 +76,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.set_tick_counter = RustSetTickCounter,
 
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
-		.bind_objects_to_classes = []() noexcept { ObjectSpec::BindToClasses(); },
 		.clean_spritegroups = []() noexcept { _spritegroup_pool.CleanPool(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.initialize_sounds = []() noexcept { InitializeSoundPool(); },
@@ -84,8 +83,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.reset_bridges = []() noexcept { ResetBridges(); },
 		.reset_currencies = []() noexcept { ResetCurrencies(); },
 		.reset_faces = []() noexcept { ResetFaces(); },
-		.reset_objects = []() noexcept { ResetObjects(); },
-		.set_object_entity_spec = [](ObjectSpec *spec) noexcept { _object_mngr.SetEntitySpec(std::move(*spec)); },
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 	};
 	return services;
@@ -95,9 +92,8 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
 #include "abi-visit-OpenTTDAction2Services.hpp"
 #include "abi-visit-OpenTTDAirportClassServices.hpp"
-#include "abi-visit-OpenTTDObjectClassServices.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
+	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.airport_classes);
 }

@@ -10,7 +10,7 @@
 //! native and live for each synchronous call; every table is process-lifetime.
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::station_cmd::AirportSpec;
-use crate::{newgrf_airport::AirportTileSpec, objects::ObjectSpec};
+use crate::newgrf_airport::AirportTileSpec;
 
 /// C++ `std::vector<BadgeID>`, a spec's `badges`.
 #[repr(C)]
@@ -188,7 +188,6 @@ impl<S, T> SpecServices<S, T> {
 pub struct Specs {
     airport: *const SpecServices<AirportSpec, u8>,
     airport_tile: *const SpecServices<AirportTileSpec, u8>,
-    object: *const SpecServices<ObjectSpec, u16>,
 }
 
 macro_rules! spec_tables {
@@ -208,7 +207,6 @@ macro_rules! spec_tables {
 spec_tables! {
     airport: AirportSpec, u8;
     airport_tile: AirportTileSpec, u8;
-    object: ObjectSpec, u16;
 }
 
 /// Spec tables whose only reachable airport-tile leaves are `badges` and
@@ -245,23 +243,18 @@ pub(crate) fn airport_tile_test_specs(
     Box::leak(Box::new(Specs {
         airport: std::ptr::null(),
         airport_tile,
-        object: std::ptr::null(),
     }))
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, object };
+    "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile };
     "OpenTTDAirportSpecServices" ["probe"] => SpecServices<AirportSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
     "OpenTTDAirportTileSpecServices" ["probe"] => SpecServices<AirportTileSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
     "OpenTTDAirportTileSpecAnimated" ["probe"] => AnimatedServices<AirportTileSpec> { callback_mask, frames, speed, status };
-    "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
     "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
-    "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDAirportSpecStandard" ["probe"] => StandardServices<AirportSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDAirportTileSpecStandard" ["probe"] => StandardServices<AirportTileSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
-    "OpenTTDObjectSpecStandard" ["probe"] => StandardServices<ObjectSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
     "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
 }

@@ -201,9 +201,9 @@ pub(crate) mod fixture {
         grfid: u32,
         feature: u8,
         tile: u32,
-    ) -> *mut PersistentStorageArray<256> {
+    ) -> *mut super::PersistentStorageRecord {
         CREATED.lock().unwrap().push((grfid, feature, tile));
-        storage(grfid, feature, TileIndex::from_base(tile))
+        storage(grfid, feature, TileIndex::from_base(tile)).cast()
     }
     /// The storage table over the stand-in shells, which has no pool.
     pub(crate) struct Table(pub(crate) Services);

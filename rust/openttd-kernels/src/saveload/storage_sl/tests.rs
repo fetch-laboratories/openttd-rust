@@ -2,7 +2,8 @@
 //! `PSAC` over a stand-in storage pool: the rows' indices and the pool's two refusals.
 use super::PSAC;
 use crate::newgrf_storage::{
-    PersistentStorage, PersistentStorageArray, PersistentStorageID, PersistentStorageRef, Services,
+    PersistentStorage, PersistentStorageArray, PersistentStorageID, PersistentStorageRecord,
+    PersistentStorageRef, Services,
     openttd_rust_storage256_new,
 };
 use crate::pool::fixture::TestPool;
@@ -25,12 +26,12 @@ extern "C" fn can_allocate_item() -> u8 {
 /// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})` over the
 /// test's pool, with a leaked byte as the shell.
 #[expect(unsafe_code, reason = "the running test's pool")]
-extern "C" fn new_storage_at(index: u32) -> *mut PersistentStorageArray<256> {
+extern "C" fn new_storage_at(index: u32) -> *mut PersistentStorageRecord {
     let shell = Box::into_raw(Box::new(0_u8)).cast::<PersistentStorage>();
     let record = openttd_rust_storage256_new(shell, 0, 0xFF, 0);
     // SAFETY: the test owns the pool for the call.
     unsafe { (*POOL.load(Ordering::SeqCst)).insert(index as usize, shell, record) };
-    record
+    record.cast()
 }
 
 /// `GetRustSpriteGroupServices()` with the storage table of `table`.

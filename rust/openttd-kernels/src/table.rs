@@ -7,5 +7,6 @@
 
 //! Tables of `src/table` and the build's generated `table` headers.
 
+pub(crate) mod object_land;
 pub(crate) mod pricebase;
 pub mod strings;

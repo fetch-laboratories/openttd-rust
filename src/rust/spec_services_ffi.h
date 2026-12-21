@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 struct AirportSpec; struct AirportTileSpec; struct GRFFile;
-struct ObjectSpec; struct ResolverObject; struct SpriteGroup;
+struct ResolverObject; struct SpriteGroup;
 /* Specs carrying `StandardGRFFileProps`. */
 template <typename Spec> struct OpenTTDStandardSpecServices {
 	bool (*has_sprite_groups)(const Spec *) noexcept OPENTTD_SERVICE_DEFAULT(has_sprite_groups);
@@ -57,19 +57,14 @@ template <typename Spec, typename Triggers> struct OpenTTDSpecServices {
 };
 using OpenTTDAirportSpecServices = OpenTTDSpecServices<AirportSpec, uint8_t>;
 using OpenTTDAirportTileSpecServices = OpenTTDSpecServices<AirportTileSpec, uint8_t>;
-using OpenTTDObjectSpecServices = OpenTTDSpecServices<ObjectSpec, uint16_t>;
 using OpenTTDAirportTileSpecAnimated = OpenTTDSpecAnimatedServices<AirportTileSpec>;
-using OpenTTDObjectSpecAnimated = OpenTTDSpecAnimatedServices<ObjectSpec>;
 using OpenTTDAirportTileSpecAnimation = OpenTTDSpecAnimationServices<AirportTileSpec, uint8_t>;
-using OpenTTDObjectSpecAnimation = OpenTTDSpecAnimationServices<ObjectSpec, uint16_t>;
 using OpenTTDAirportSpecStandard = OpenTTDStandardSpecServices<AirportSpec>;
 using OpenTTDAirportTileSpecStandard = OpenTTDStandardSpecServices<AirportTileSpec>;
-using OpenTTDObjectSpecStandard = OpenTTDStandardSpecServices<ObjectSpec>;
 using OpenTTDAirportSpecSubstitute = OpenTTDSubstituteSpecServices<AirportSpec>;
 using OpenTTDAirportTileSpecSubstitute = OpenTTDSubstituteSpecServices<AirportTileSpec>;
 struct OpenTTDNewGRFSpecs {
 	const OpenTTDAirportSpecServices *airport;
 	const OpenTTDAirportTileSpecServices *airport_tile;
-	const OpenTTDObjectSpecServices *object;
 };
 #endif /* RUST_SPEC_SERVICES_FFI_H */

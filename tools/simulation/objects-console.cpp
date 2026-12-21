@@ -174,10 +174,9 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 {
 	Backup<Randomizer> interactive(_interactive_random); _interactive_random.SetSeed(0x430);
 	const Randomizer interactive_before = _interactive_random;
-	extern std::vector<ObjectSpec> _object_specs;
-	const auto saved_count = _object_specs.size(); const ObjectType kind = saved_count;
-	ObjectSpec fixture = *ObjectSpec::Get(OBJECT_TRANSMITTER); _object_specs.push_back(fixture);
-	ObjectSpec *spec = &_object_specs.back();
+	/* The probe dresses the transmitter's published spec through ObjectSpec::Get and restores it after. */
+	const ObjectType kind = OBJECT_TRANSMITTER;
+	ObjectSpec *spec = const_cast<ObjectSpec *>(ObjectSpec::Get(kind)); const ObjectSpec saved_spec = *spec;
 	std::array<uint8_t, 4> heights{}; uint corner = 0;
 	for (TileIndex t : TileArea(tile, 2, 2)) { heights[corner++] = TileHeight(t); SetTileHeight(t, 4); }
 	FixtureGRFFile file; file.grfid = 0x43004300; file.grf_version = 8;
@@ -279,7 +278,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	}
 	/* Leave a real object in the save with transient groups/specs detached. The
 	 * inspect path repeats this installation after native load, never serializes it. */
-	_object_specs.resize(saved_count);
+	*spec = saved_spec;
 	ObjectNeed(Object::CanAllocateItem(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
 	corner = 0; for (TileIndex t : TileArea(tile, 2, 2)) SetTileHeight(t, heights[corner++]);
 	for (auto *group : groups) delete group;

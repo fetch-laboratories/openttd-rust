@@ -102,16 +102,16 @@ crate::abi::layouts! {
     "TemporarySpriteFile" ["grf_loading"] => TemporarySpriteFile { storage };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
-        generic, global, houses, industry, object_classes, stations, text, types,
+        generic, global, houses, industry, objects, stations, text, types,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
         calc_grf_md5sum, close_temporary, exists, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
-        add_badge_classes_to_configuration, bind_objects_to_classes, clean_spritegroups,
+        add_badge_classes_to_configuration, clean_spritegroups,
         industry_legend, initialize_sounds, linkstats_legend, reset_bridges, reset_currencies,
-        reset_faces, reset_objects, set_object_entity_spec, sort_industries
+        reset_faces, sort_industries
     };
 }
 
@@ -355,8 +355,8 @@ pub struct Services {
     pub(crate) houses: *const crate::house_definition::Services,
     /// The industry definitions' table.
     pub(crate) industry: *const crate::industry::definitions::Services,
-    /// `ObjectClass`'s table.
-    object_classes: *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
+    /// The object table.
+    objects: *const crate::objects::ObjectServices,
     /// The station definitions' table.
     pub(crate) stations: *const crate::station_definitions::Services,
     /// The `NewGRF` text table.
@@ -430,8 +430,6 @@ pub struct Services {
     /// `AddBadgeClassesToConfiguration` (`newgrf_badge_config.cpp`): the configuration of the
     /// badge windows, which retires with them (#3, phase 5).
     add_badge_classes_to_configuration: extern "C" fn(),
-    /// `ObjectSpec::BindToClasses()` (`newgrf_object.cpp`), over `_object_specs`.
-    bind_objects_to_classes: extern "C" fn(),
     /// `_spritegroup_pool.CleanPool()`.
     clean_spritegroups: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
@@ -446,11 +444,6 @@ pub struct Services {
     reset_currencies: extern "C" fn(),
     /// `ResetFaces` (`newgrf_badge.cpp`'s neighbour `company_manager_face.h`).
     reset_faces: extern "C" fn(),
-    /// `ResetObjects` (`newgrf_object.cpp`).
-    reset_objects: extern "C" fn(),
-    /// `_object_mngr.SetEntitySpec(std::move(*spec))` (`newgrf_object.cpp`), which moves the
-    /// spec into `_object_specs` or, finding no free slot, leaves it unmoved.
-    set_object_entity_spec: extern "C" fn(*mut crate::objects::ObjectSpec),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
 }
@@ -518,15 +511,11 @@ impl Services {
         unsafe { &*self.action2 }
     }
 
-    /// The object table, which `ObjectClass`'s table names.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime tables the loader table names"
-    )]
+    /// The object table.
+    #[expect(unsafe_code, reason = "the process-lifetime table the loader table names")]
     pub(crate) fn objects(&self) -> &crate::objects::ObjectServices {
-        // SAFETY: The module's contract: the class table and the object table it names are
-        // process-lifetime.
-        unsafe { &*(*self.object_classes).object }
+        // SAFETY: The module's contract: the object table is process-lifetime.
+        unsafe { &*self.objects }
     }
 
     /// The engine loading table.
@@ -744,11 +733,12 @@ fn finalise_objects_array(s: &Services) {
         let file = unsafe { GRFFileRef::of(s.shared(), crate::newgrf::grf_file_at(index)) };
         for id in 0..file.objectspec_size() {
             let objectspec = file.objectspec_get(id);
-            if !objectspec.is_null()
-                && (s.shared().specs().object().has_grf_file)(objectspec)
-                && crate::objects::is_enabled(s.objects(), objectspec)
+            // SAFETY: A non-null slot holds the file's live spec, which only this loop reaches.
+            if let Some(objectspec) = unsafe { objectspec.as_mut() }
+                && objectspec.grf_prop.has_grf_file()
+                && objectspec.is_enabled()
             {
-                (s.set_object_entity_spec)(objectspec);
+                crate::newgrf_object::set_entity_spec(objectspec);
             }
         }
 
@@ -757,7 +747,7 @@ fn finalise_objects_array(s: &Services) {
         file.objectspec_shrink_to_fit();
     }
 
-    (s.bind_objects_to_classes)();
+    crate::newgrf_object::bind_to_classes();
 }
 
 /// `ResetNewGRF`: reset and clear all `NewGRFs`.
@@ -855,8 +845,9 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     }
 
     // Reset the objects.
-    unsafe { crate::newgrf_object::ObjectClass::reset_native(s.object_classes) };
-    (s.reset_objects)();
+    crate::newgrf_object::ObjectClass::reset();
+    crate::objects::install(s.objects());
+    crate::newgrf_object::reset_objects();
 
     // Reset station classes
     crate::newgrf_station::StationClass::reset();
@@ -2977,15 +2968,18 @@ fn finalise_badges(s: &Services) {
                 GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_INDUSTRYTILES]),
             );
         }
-        add_badge_to_specs(
-            shared,
-            grffile.objectspec_size(),
-            |id| grffile.objectspec_get(id),
-            specs.object().badge_list,
-            GrfSpecFeature::GSF_OBJECTS,
-            badge,
-            badge_index,
-        );
+        // `AddBadgeToSpecs(file->objectspec, GSF_OBJECTS, *badge)`.
+        for id in 0..grffile.objectspec_size() {
+            // SAFETY: A non-null slot holds the file's live spec, which only this loop reaches.
+            let Some(spec) = (unsafe { grffile.objectspec_get(id).as_mut() }) else {
+                continue;
+            };
+            spec.badges.push(badge_index);
+            add_badge_features(
+                badge,
+                GrfSpecFeatures::from_elements(&[GrfSpecFeature::GSF_OBJECTS]),
+            );
+        }
         add_badge_to_specs(
             shared,
             grffile.airportspec_size(),
@@ -3438,7 +3432,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     global: std::ptr::null(),
     houses: std::ptr::null(),
     industry: std::ptr::null(),
-    object_classes: std::ptr::null(),
+    objects: std::ptr::null(),
     stations: std::ptr::null(),
     text: std::ptr::null(),
     types: std::ptr::null(),
@@ -3472,7 +3466,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_tick_counter: crate::test_tables::unreachable1,
 
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
-    bind_objects_to_classes: crate::test_tables::unreachable0,
     clean_spritegroups: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
     initialize_sounds: crate::test_tables::unreachable0,
@@ -3480,8 +3473,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     reset_bridges: crate::test_tables::unreachable0,
     reset_currencies: crate::test_tables::unreachable0,
     reset_faces: crate::test_tables::unreachable0,
-    reset_objects: crate::test_tables::unreachable0,
-    set_object_entity_spec: crate::test_tables::unreachable1,
     sort_industries: crate::test_tables::unreachable0,
 };
 

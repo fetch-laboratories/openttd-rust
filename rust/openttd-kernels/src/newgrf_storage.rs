@@ -47,10 +47,10 @@ crate::abi::service_table! {
         /// `PersistentStorage::CanAllocateItem()`, 0 or 1.
         pub can_allocate_item: extern "C" fn() -> u8,
         /// `new PersistentStorage(grfid, feature, tile)`: the new storage's record.
-        pub new_storage: extern "C" fn(u32, u8, u32) -> *mut PersistentStorageArray<256>,
+        pub new_storage: extern "C" fn(u32, u8, u32) -> *mut PersistentStorageRecord,
         /// `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
         /// the new storage's record. The index is in range and its slot free.
-        pub new_storage_at: extern "C" fn(u32) -> *mut PersistentStorageArray<256>,
+        pub new_storage_at: extern "C" fn(u32) -> *mut PersistentStorageRecord,
         /// `&_persistent_storage_pool.descriptor`: the pool's descriptor, Rust's own record.
         pub pool: *const *const PoolDescriptor,
     }
@@ -371,7 +371,8 @@ impl PersistentStorageRef {
                 grfid,
                 feature.to_underlying(),
                 tile.base(),
-            ))
+            )
+            .cast())
         }
     }
 

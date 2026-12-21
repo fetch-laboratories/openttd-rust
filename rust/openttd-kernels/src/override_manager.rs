@@ -337,6 +337,29 @@ pub(crate) unsafe fn house_add_entity_id(
     }
 }
 
+/// `AddEntityID` of `_object_mngr`: `ObjectOverrideManager` inherits
+/// `OverrideManagerBase::AddEntityID` and `GetID`, and its `CheckValidNewID` refuses ID 0xFF.
+/// # Safety
+/// `manager` is a live manager; no reference to it is live.
+#[expect(
+    unsafe_code,
+    reason = "raw manager pointer access under the caller's no-live-reference contract"
+)]
+pub(crate) unsafe fn object_add_entity_id(
+    manager: *mut OverrideManagerBase,
+    grf_local_id: u16,
+    grfid: u32,
+    substitute_id: u16,
+) -> u16 {
+    // SAFETY: The caller's contract.
+    unsafe {
+        let id = (*manager).get_id(grf_local_id, grfid);
+        add_entity_id(manager, grf_local_id, grfid, substitute_id, id, |testid| {
+            testid != 0xFF
+        })
+    }
+}
+
 /// `AddEntityID` of `_airport_mngr`: `AirportOverrideManager` inherits
 /// `OverrideManagerBase::AddEntityID`, `GetID` and `CheckValidNewID`.
 /// # Safety

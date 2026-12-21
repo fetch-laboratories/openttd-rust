@@ -227,7 +227,7 @@ fn activation(
                 airports::airport_change_info(&*s.airports, file(), first, last, prop, buf)
             }
             F::GSF_OBJECTS => {
-                crate::newgrf_act0_objects::object_change_info(s, file(), first, last, prop, buf)
+                crate::newgrf_act0_objects::object_change_info(file(), first, last, prop, buf)
             }
             F::GSF_RAILTYPES => types::rail_type_change_info(file(), first, last, prop, buf),
             F::GSF_AIRPORTTILES => {

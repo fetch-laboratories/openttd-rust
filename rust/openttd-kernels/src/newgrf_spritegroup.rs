@@ -2751,7 +2751,6 @@ pub(crate) const TEST_TABLE: Services = {
     }
 };
 
-#[cfg(test)]
 impl Services {
     /// The persistent storage table.
     #[expect(unsafe_code, reason = "the process-lifetime storage table")]
@@ -2759,7 +2758,10 @@ impl Services {
         // SAFETY: The table binds the process-lifetime storage table.
         unsafe { &*self.storage }
     }
+}
 
+#[cfg(test)]
+impl Services {
     /// This table with the storage table `storage`, for tests outside this module.
     #[cfg(test)]
     pub(crate) const fn with_storage(self, storage: *const crate::newgrf_storage::Services) -> Self {

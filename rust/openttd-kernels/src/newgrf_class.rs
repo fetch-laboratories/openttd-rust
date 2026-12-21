@@ -132,7 +132,7 @@ pub(crate) trait ClassSpec: Sized + 'static {
 }
 
 /// A spec type whose `class_index`, `index` and GRF identity C++ still stores, with the table
-/// C++ installs at each `Reset` to reach them: the airports and the objects.
+/// C++ installs at each `Reset` to reach them: the airports.
 pub(crate) trait NativeClassSpec: ClassSpec {
     /// The animation trigger type of the spec's leaves in `Specs`.
     type Triggers;
@@ -175,17 +175,13 @@ macro_rules! native_class_spec_reads {
 pub(crate) use native_class_spec_reads;
 
 /// The native leaves of a spec's `class_index` and `index` members, and the tables the
-/// instantiation's specialisations read. C++ fills one for the airport and one for the object
-/// instantiation.
+/// instantiation's specialisations read. C++ fills one for the airport instantiation.
 #[repr(C)]
 pub struct Services<T> {
     /// `static_cast<uint16_t>(spec->class_index)`.
     pub class_index: extern "C" fn(*const T) -> u16,
     /// `spec->index = index`.
     pub set_index: extern "C" fn(*mut T, u16),
-    /// The object table, which only the object instantiation's `IsUIAvailable` reads; null
-    /// for the others.
-    pub object: *const crate::objects::ObjectServices,
     pub(crate) shared: *const crate::services::Services,
 }
 
@@ -823,24 +819,16 @@ pub extern "C" fn openttd_rust_airport_class_spec(
 }
 
 /// `NewGRFClass::Reset`.
-/// # Safety
-/// `s` is the process-lifetime class table.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
-)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_reset(
-    s: *const Services<crate::objects::ObjectSpec>,
-) {
-    // SAFETY: The caller's table contract.
-    unsafe { NewGRFClass::reset_native(s) };
+pub extern "C" fn openttd_rust_object_class_reset() {
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::reset();
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) -> u16 {
-    NewGRFClass::<crate::objects::ObjectSpec>::allocate(
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::allocate(
         global_id,
         crate::newgrf_object::ObjectClassID::from_index(tmax),
     )
@@ -854,14 +842,14 @@ pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) 
     reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::objects::ObjectSpec) {
+pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::newgrf_object::ObjectSpec) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::objects::ObjectSpec>
+pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::newgrf_object::ObjectSpec>
 {
     NewGRFClass::classes()
 }
@@ -869,33 +857,33 @@ pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate:
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_count() -> u32 {
-    NewGRFClass::<crate::objects::ObjectSpec>::get_class_count()
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_count() -> u32 {
-    NewGRFClass::<crate::objects::ObjectSpec>::get_ui_class_count()
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_specs(
     class: u16,
-) -> *const *mut crate::objects::ObjectSpec {
+) -> *const *mut crate::newgrf_object::ObjectSpec {
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_spec_count()
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_ui_spec_count()
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -903,7 +891,7 @@ pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
 pub extern "C" fn openttd_rust_object_class_spec(
     class: u16,
     index: u32,
-) -> *const crate::objects::ObjectSpec {
+) -> *const crate::newgrf_object::ObjectSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
@@ -912,7 +900,7 @@ pub extern "C" fn openttd_rust_object_class_spec(
 pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
     local_id: u16,
-) -> *const crate::objects::ObjectSpec {
+) -> *const crate::newgrf_object::ObjectSpec {
     NewGRFClass::get_by_grf(grfid, local_id)
 }
 
@@ -921,9 +909,8 @@ crate::abi::layouts! {
     "StationClass" ["station_service"] => NewGRFClass<crate::newgrf_station::StationSpec> { global_id, name, index };
     "RoadStopClass" ["station_service"] => NewGRFClass<crate::newgrf_roadstop::RoadStopSpec> { global_id, name, index };
     "AirportClass" ["station_service"] => NewGRFClass<crate::station_cmd::AirportSpec> { global_id, name, index };
-    "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::ObjectSpec> { global_id, name, index };
-    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, object, shared };
-    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, set_index, object, shared };
+    "ObjectClass" ["station_service"] => NewGRFClass<crate::newgrf_object::ObjectSpec> { global_id, name, index };
+    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, shared };
 }
 
 #[cfg(test)]
@@ -942,11 +929,9 @@ mod tests {
 
     /// The indices `set_index` stores, in order.
     static SET_INDEX: Mutex<Vec<u16>> = Mutex::new(Vec::new());
-    /// A stand-in spec: the `class_index` member the class leaves read, and the views the
-    /// object eligibility leaf reports.
+    /// A stand-in spec: the `class_index` member the class leaves read.
     struct StandIn {
         class_index: u16,
-        views: u8,
     }
     #[expect(unsafe_code, reason = "reads a live stand-in spec in tests")]
     extern "C" fn class_index<T>(spec: *const T) -> u16 {
@@ -956,11 +941,10 @@ mod tests {
     extern "C" fn set_index<T>(_: *mut T, index: u16) {
         SET_INDEX.lock().unwrap().push(index);
     }
-    fn services<T>(object: *const crate::objects::ObjectServices) -> &'static Services<T> {
+    fn services<T>() -> &'static Services<T> {
         Box::leak(Box::new(Services {
             class_index: class_index::<T>,
             set_index: set_index::<T>,
-            object,
             shared: ptr::null(),
         }))
     }
@@ -969,10 +953,6 @@ mod tests {
     /// for any other lookup, and an assertion-free build goes on to index past the end. The
     /// kept C++ class test sees only lookups that pass.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "the object registry's reset, with a table of only its leaves"
-    )]
     fn get_makes_the_original_bound_assertion() {
         if crate::services_assert::isolate_test_check(
             "newgrf_class::tests::get_makes_the_original_bound_assertion",
@@ -980,9 +960,7 @@ mod tests {
         ) {
             return;
         }
-        // SAFETY: The table lives for the process; `ObjectClass::InsertDefaults` reads none
-        // of its leaves.
-        unsafe { ObjectClass::reset_native(services(ptr::null())) };
+        ObjectClass::reset();
         // ObjectClass::InsertDefaults looks up both default classes.
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
         let count = u16::try_from(ObjectClass::get_class_count()).unwrap();
@@ -1027,7 +1005,7 @@ mod tests {
         crate::services_assert::bind_test_check(two_failures);
         // SAFETY: The table lives for the process; `AirportClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { AirportClass::reset_native(services(ptr::null())) };
+        unsafe { AirportClass::reset_native(services()) };
         let count = AirportClass::get_class_count() as usize;
         // A fifth class, which the registry then stops counting without dropping it.
         AirportClass::allocate(u32::from_be_bytes(*b"PAST"), AirportClassID::APC_MAX);
@@ -1039,7 +1017,6 @@ mod tests {
         }
         let mut spec = StandIn {
             class_index: u16::try_from(count).unwrap(),
-            views: 0,
         };
         // SAFETY: `spec` is live; the second failed assertion ends the process.
         unsafe { AirportClass::assign((&raw mut spec).cast::<AirportSpec>()) };
@@ -1063,17 +1040,15 @@ mod tests {
         }
         // SAFETY: The table lives for the process; `AirportClass::InsertDefaults` reads none
         // of its leaves.
-        unsafe { AirportClass::reset_native(services(ptr::null())) };
+        unsafe { AirportClass::reset_native(services()) };
         // AirportClass::InsertDefaults allocates four classes and inserts no spec.
         assert_eq!(AirportClass::get_class_count(), 4);
         assert_eq!(AirportClass::get_ui_class_count(), 0);
         let mut first = StandIn {
             class_index: 1,
-            views: 0,
         };
         let mut second = StandIn {
             class_index: 1,
-            views: 0,
         };
         // SAFETY: Both specs are live through the test.
         unsafe {
@@ -1088,29 +1063,6 @@ mod tests {
         assert_eq!(class.get_spec(2), ptr::null());
         assert_eq!(AirportClass::get_ui_class_count(), 1);
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
-    }
-
-    /// `&spec->views` of a stand-in.
-    #[expect(unsafe_code, reason = "addresses a live stand-in spec field in tests")]
-    extern "C" fn views(spec: *const crate::objects::ObjectSpec) -> *const u8 {
-        // SAFETY: Every spec the test passes is a live `StandIn`.
-        unsafe { ptr::addr_of!((*spec.cast::<StandIn>()).views) }
-    }
-    /// `&spec->climate` of a stand-in: every climate.
-    extern "C" fn climate(
-        _: *const crate::objects::ObjectSpec,
-    ) -> *const crate::landscape_type::LandscapeTypes {
-        static CLIMATE: crate::landscape_type::LandscapeTypes =
-            crate::landscape_type::LandscapeTypes::from_base(u8::MAX);
-        &raw const CLIMATE
-    }
-    /// `&spec->flags` of a stand-in: no flags.
-    extern "C" fn flags(
-        _: *const crate::objects::ObjectSpec,
-    ) -> *const crate::newgrf_object::ObjectFlags {
-        static FLAGS: crate::newgrf_object::ObjectFlags =
-            crate::newgrf_object::ObjectFlags::from_base(0);
-        &raw const FLAGS
     }
 
     /// `ObjectClass::IsUIAvailable` is `GetSpec(index)->IsEverAvailable()`: `Assign` inserts
@@ -1139,27 +1091,24 @@ mod tests {
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
         let mut objects = crate::test_tables::OBJECTS;
         objects.shared = shared;
-        objects.views = views;
-        objects.climate = climate;
-        objects.flags = flags;
         let objects: &'static crate::objects::ObjectServices = Box::leak(Box::new(objects));
-        // SAFETY: The table lives for the process; `ObjectClass::InsertDefaults` reads none
-        // of its leaves.
-        unsafe { ObjectClass::reset_native(services(objects)) };
-        let mut shown = StandIn {
-            class_index: 1,
-            views: 1,
+        crate::objects::install(objects);
+        ObjectClass::reset();
+        // Every climate and no flags; only the views differ.
+        let spec = |views| crate::newgrf_object::ObjectSpec {
+            class_index: ObjectClassID::from_underlying(1),
+            climate: crate::landscape_type::LandscapeTypes::from_base(u8::MAX),
+            views,
+            ..crate::newgrf_object::ObjectSpec::DEFAULT
         };
-        let mut hidden = StandIn {
-            class_index: 1,
-            views: 0,
-        };
+        let mut shown = spec(1);
+        let mut hidden = spec(0);
         // SAFETY: Both specs are live through the test.
         unsafe {
-            ObjectClass::assign((&raw mut hidden).cast());
-            ObjectClass::assign((&raw mut shown).cast());
+            ObjectClass::assign(&raw mut hidden);
+            ObjectClass::assign(&raw mut shown);
         }
-        assert_eq!(*SET_INDEX.lock().unwrap(), [0, 1]);
+        assert_eq!((hidden.index, shown.index), (0, 1));
         let class = ObjectClass::get(ObjectClassID::from_underlying(1));
         assert_eq!(class.get_spec_count(), 2);
         assert_eq!(class.get_ui_spec_count(), 1);

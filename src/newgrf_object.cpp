@@ -41,35 +41,6 @@
 /** The override manager for our objects. */
 ObjectOverrideManager _object_mngr(NEW_OBJECT_OFFSET, NUM_OBJECTS, INVALID_OBJECT_TYPE);
 
-extern const ObjectSpec _original_objects[NEW_OBJECT_OFFSET];
-/** All the object specifications. */
-std::vector<ObjectSpec> _object_specs;
-
-const std::vector<ObjectSpec> &ObjectSpec::Specs()
-{
-	return _object_specs;
-}
-
-size_t ObjectSpec::Count()
-{
-	return _object_specs.size();
-}
-
-/**
- * Get the specification associated with a specific ObjectType.
- * @param index The object type to fetch.
- * @return The specification.
- */
-/* static */ const ObjectSpec *ObjectSpec::Get(ObjectType index)
-{
-	/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
-	static ObjectSpec empty = {};
-
-	assert(index < NUM_OBJECTS);
-	if (index >= _object_specs.size()) return &empty;
-	return &_object_specs[index];
-}
-
 /**
  * Get the specification associated with a tile.
  * @param tile The tile to fetch the data for.
@@ -106,48 +77,6 @@ bool ObjectSpec::IsAvailable() const
 {
 	return openttd_rust_object_available(&GetRustObjectServices(), this);
 }
-
-/**
- * Gets the index of this spec.
- * @return The index.
- */
-uint ObjectSpec::Index() const
-{
-	return this - _object_specs.data();
-}
-
-/**
- * Tie all ObjectSpecs to their class.
- */
-/* static */ void ObjectSpec::BindToClasses()
-{
-	for (auto &spec : _object_specs) {
-		if (spec.IsEnabled() && spec.class_index != INVALID_OBJECT_CLASS) {
-			ObjectClass::Assign(&spec);
-		}
-	}
-}
-
-/** This function initialize the spec arrays of objects. */
-void ResetObjects()
-{
-	InstallRustObjectServices();
-	/* Clean the pool. */
-	_object_specs.clear();
-
-	/* And add our originals. */
-	_object_specs.reserve(lengthof(_original_objects));
-
-	for (uint16_t i = 0; i < lengthof(_original_objects); i++) {
-		ObjectSpec &spec = _object_specs.emplace_back(_original_objects[i]);
-		spec.grf_prop.local_id = i;
-	}
-
-	/* Set class for originals. */
-	_object_specs[OBJECT_LIGHTHOUSE].class_index = ObjectClass::Allocate('LTHS');
-	_object_specs[OBJECT_TRANSMITTER].class_index = ObjectClass::Allocate('TRNS');
-}
-
 
 /* Instantiate ObjectClass. */
 template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;

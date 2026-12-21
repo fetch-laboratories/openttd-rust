@@ -94,6 +94,5 @@ inline constexpr OpenTTDSpecServices<Spec, Triggers> _rust_spec_services{
 static constexpr OpenTTDNewGRFSpecs _rust_newgrf_specs{
 	.airport = &_rust_spec_services<AirportSpec, uint8_t>,
 	.airport_tile = &_rust_spec_services<AirportTileSpec, uint8_t>,
-	.object = &_rust_spec_services<ObjectSpec, uint16_t>,
 };
 #endif /* RUST_SPEC_SERVICES_HPP */

@@ -35,7 +35,7 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDGlobalVariableServices *global;
 	const OpenTTDHouseDefinitionServices *houses;
 	const OpenTTDIndustryDefinitionServices *industry;
-	const OpenTTDObjectClassServices *object_classes;
+	const OpenTTDObjectServices *objects;
 	const OpenTTDStationDefinitionServices *stations;
 	const OpenTTDGrfTextServices *text;
 	const OpenTTDTypeRegistryServices *types;
@@ -69,7 +69,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*set_tick_counter)(uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tick_counter);
 
 	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
-	void (*bind_objects_to_classes)() noexcept OPENTTD_SERVICE_DEFAULT(bind_objects_to_classes);
 	void (*clean_spritegroups)() noexcept OPENTTD_SERVICE_DEFAULT(clean_spritegroups);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*initialize_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(initialize_sounds);
@@ -77,8 +76,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*reset_bridges)() noexcept OPENTTD_SERVICE_DEFAULT(reset_bridges);
 	void (*reset_currencies)() noexcept OPENTTD_SERVICE_DEFAULT(reset_currencies);
 	void (*reset_faces)() noexcept OPENTTD_SERVICE_DEFAULT(reset_faces);
-	void (*reset_objects)() noexcept OPENTTD_SERVICE_DEFAULT(reset_objects);
-	void (*set_object_entity_spec)(ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(set_object_entity_spec);
 	void (*sort_industries)() noexcept OPENTTD_SERVICE_DEFAULT(sort_industries);
 };
 

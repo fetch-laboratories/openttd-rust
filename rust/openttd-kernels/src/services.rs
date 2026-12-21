@@ -491,14 +491,6 @@ pub struct Services {
     /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
     pub language_metadata_get_gender_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
-    /// `delete spec` of a `ObjectSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub object_spec_delete: extern "C" fn(*mut crate::objects::ObjectSpec),
-    /// `new ObjectSpec()` for a `GRFFile` (`std::make_unique`).
-    pub object_spec_new: extern "C" fn() -> *mut crate::objects::ObjectSpec,
-    /// `spec->callback_mask = static_cast<ObjectCallbackMasks>(callback_mask)` of a live spec.
-    pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u8),
-    /// Store `ObjectSpec::class_index` of a live spec.
-    pub object_spec_set_class_index: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
     /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
     pub sound_entry_assign: extern "C" fn(
         *mut crate::sound_type::SoundEntry,
@@ -875,10 +867,6 @@ crate::abi::layouts! {
         get_sound,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
-        object_spec_delete,
-        object_spec_new,
-        object_spec_set_callback_mask,
-        object_spec_set_class_index,
         sound_entry_assign,
         sound_entry_set_file,
         sound_entry_set_file_offset,
@@ -1121,10 +1109,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_sound: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
-        object_spec_delete: crate::test_tables::unreachable1,
-        object_spec_new: crate::test_tables::unreachable0,
-        object_spec_set_callback_mask: crate::test_tables::unreachable2,
-        object_spec_set_class_index: crate::test_tables::unreachable2,
         sound_entry_assign: crate::test_tables::unreachable3,
         sound_entry_set_file: crate::test_tables::unreachable3,
         sound_entry_set_file_offset: crate::test_tables::unreachable3,

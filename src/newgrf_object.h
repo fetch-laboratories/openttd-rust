@@ -43,8 +43,6 @@ using ObjectFlags = EnumBitSet<ObjectFlag, uint16_t>;
 
 static const uint8_t OBJECT_SIZE_1X1 = 0x11; ///< The value of a NewGRF's size property when the object is 1x1 tiles: low nibble for X, high nibble for Y.
 
-void ResetObjects();
-
 /** Class IDs for objects. */
 enum ObjectClassID : uint16_t {
 	OBJECT_CLASS_BEGIN = 0, ///< The lowest valid value
@@ -54,37 +52,20 @@ enum ObjectClassID : uint16_t {
 /** Allow incrementing of ObjectClassID variables */
 DECLARE_INCREMENT_DECREMENT_OPERATORS(ObjectClassID)
 
+#include "rust/rust_vector.h"
+#include "abi-record-object_spec.h"
+/** Every object spec and ObjectSpec::Get's empty one, Rust's, read in place. */
+extern "C" const OpenTTDObjectSpecs *openttd_rust_object_specs();
+
 /** An object that isn't use for transport, industries or houses.
- * @note If you change this struct, adopt the initialization of
- * default objects in table/object_land.h
+ * The record is defined in Rust (newgrf_object.rs); this adds the original's members and no data.
  */
-struct ObjectSpec : NewGRFSpecBase<ObjectClassID> {
-	StandardGRFFileProps grf_prop; ///< Properties related the the grf file
-	/* Animation speed default differs from other features */
-	AnimationInfo<ObjectAnimationTriggers> animation{0, AnimationStatus::NoAnimation, 0, {}};  ///< Information about the animation.
-	StringID name;                ///< The name for this object.
-
-	LandscapeTypes climate; ///< In which climates is this object available?
-	uint8_t size;                   ///< The size of this objects; low nibble for X, high nibble for Y.
-	uint8_t build_cost_multiplier;  ///< Build cost multiplier per tile.
-	uint8_t clear_cost_multiplier;  ///< Clear cost multiplier per tile.
-	TimerGameCalendar::Date introduction_date; ///< From when can this object be built.
-	TimerGameCalendar::Date end_of_life_date;  ///< When can't this object be built anymore.
-	ObjectFlags flags;            ///< Flags/settings related to the object.
-	ObjectCallbackMasks callback_mask;         ///< Bitmask of requested/allowed callbacks.
-	uint8_t height;                 ///< The height of this structure, in heightlevels; max MAX_TILE_HEIGHT.
-	uint8_t views;                  ///< The number of views.
-	uint8_t generate_amount;        ///< Number of objects which are attempted to be generated per 256^2 map during world generation.
-	std::vector<BadgeID> badges;
-
+struct ObjectSpec : OpenTTDObjectSpec {
 	/**
 	 * Test if this object is enabled.
 	 * @return True iff this object is enabled.
 	 */
-	bool IsEnabled() const
-	{
-		return openttd_rust_object_enabled(&GetRustObjectServices(), this);
-	}
+	bool IsEnabled() const { return this->views > 0; }
 
 	/**
 	 * Get the cost for building a structure of this type.
@@ -101,15 +82,37 @@ struct ObjectSpec : NewGRFSpecBase<ObjectClassID> {
 	bool IsEverAvailable() const;
 	bool WasEverAvailable() const;
 	bool IsAvailable() const;
-	uint Index() const;
 
-	static const std::vector<ObjectSpec> &Specs();
-	static size_t Count();
-	static const ObjectSpec *Get(ObjectType index);
+	/** All the object specifications. */
+	static std::span<const ObjectSpec> Specs()
+	{
+		const auto &specs = openttd_rust_object_specs()->specs;
+		return {static_cast<const ObjectSpec *>(specs.begin()), specs.size()};
+	}
+	static size_t Count() { return openttd_rust_object_specs()->specs.size(); }
+
+	/**
+	 * Get the specification associated with a specific ObjectType.
+	 * @param index The object type to fetch.
+	 * @return The specification.
+	 */
+	static const ObjectSpec *Get(ObjectType index)
+	{
+		/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
+		const OpenTTDObjectSpecs *storage = openttd_rust_object_specs();
+		assert(index < NUM_OBJECTS);
+		if (index >= storage->specs.size()) return static_cast<const ObjectSpec *>(&storage->empty);
+		return static_cast<const ObjectSpec *>(&storage->specs.begin()[index]);
+	}
 	static const ObjectSpec *GetByTile(TileIndex tile);
 
-	static void BindToClasses();
+	/**
+	 * Gets the index of this spec.
+	 * @return The index.
+	 */
+	uint Index() const { return this - Specs().data(); }
 };
+static_assert(sizeof(ObjectSpec) == sizeof(OpenTTDObjectSpec));
 
 /** Object scope resolver. */
 struct ObjectScopeResolver : public ScopeResolver {
