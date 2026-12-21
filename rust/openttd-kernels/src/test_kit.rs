@@ -466,29 +466,30 @@ mod tests {
         outer.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
         outer.set_m8(tile, 0x1234);
         assert_eq!(
-            outer.world().kind(tile),
+            outer.with_world(|w| w.kind(tile)),
             crate::tile_type::TileType::MP_WATER
         );
         let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
         inner.set_tile_type(tile, crate::tile_type::TileType::MP_ROAD);
-        // `outer.world()` stays bound to `outer`'s storage even while `inner` is installed,
+        // `outer.with_world` stays bound to `outer`'s storage even while `inner` is installed,
         // whereas the thread-local fixture switches to `inner`.
-        let outer_world = outer.world();
-        assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
-        assert_eq!(
-            inner.world().kind(tile),
-            crate::tile_type::TileType::MP_ROAD
-        );
-        assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
-        drop(inner);
-        // `outer_world` remains valid across `drop(inner)`, and the thread-local fixture
-        // restores `outer`.
-        assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
-        assert_eq!(outer_world.types.m8(tile), Some(0x1234));
-        assert_eq!(
-            fixture_tile_kind(tile),
-            crate::tile_type::TileType::MP_WATER
-        );
+        outer.with_world(|outer_world| {
+            assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
+            assert_eq!(
+                inner.with_world(|w| w.kind(tile)),
+                crate::tile_type::TileType::MP_ROAD
+            );
+            assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
+            drop(inner);
+            // `outer_world` remains valid across `drop(inner)`, and the thread-local fixture
+            // restores `outer`.
+            assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
+            assert_eq!(outer_world.types.m8(tile), Some(0x1234));
+            assert_eq!(
+                fixture_tile_kind(tile),
+                crate::tile_type::TileType::MP_WATER
+            );
+        });
     }
 
     #[test]
@@ -505,7 +506,7 @@ mod tests {
         drop(outer);
         assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
         assert_eq!(
-            inner.world().kind(tile),
+            inner.with_world(|w| w.kind(tile)),
             crate::tile_type::TileType::MP_ROAD
         );
         drop(inner);
@@ -514,9 +515,37 @@ mod tests {
             crate::tile_type::TileType::MP_WATER
         );
         assert_eq!(
-            root.world().kind(tile),
+            root.with_world(|w| w.kind(tile)),
             crate::tile_type::TileType::MP_WATER
         );
+    }
+
+    #[test]
+    fn test_map_copied_services_and_dimensions_stay_valid_after_drop() {
+        let tile = TileIndex::from_base(0);
+        let prior = crate::map_func::fixture::TestMap::new(1, 1);
+        let mut captured_shared = crate::test_tables::SHARED;
+        let mut map = crate::map_func::fixture::TestMap::new(2, 3).with_shared(|s| {
+            captured_shared = *s;
+        });
+        map.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
+        let shared_copy = *map.shared();
+        let dims = map.with_world(|w| {
+            assert_eq!(w.size_y(), 8);
+            w.dimensions
+        });
+        drop(map);
+        // Both copied `Services` tables stay bound to thread-lifetime `fixture::statics()`
+        // (restored to `prior`), and `dims` references static dimension metadata.
+        assert_eq!(captured_shared.map().log_x, 1);
+        assert_eq!(shared_copy.map().log_x, 1);
+        assert_eq!(dims.log_x, 2);
+        assert_eq!(dims.tile_y(TileIndex::from_base(12)), 3);
+        assert_eq!(
+            crate::map_func::World::new(&shared_copy).kind(tile),
+            crate::tile_type::TileType::MP_CLEAR
+        );
+        drop(prior);
     }
 
     #[test]

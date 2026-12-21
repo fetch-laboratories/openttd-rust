@@ -576,14 +576,15 @@ mod tests {
         load_old_map_part1(State(&raw mut state)).expect("part 1 reads its bytes");
         load_old_map_part2(State(&raw mut state)).expect("part 2 reads its bytes");
 
-        let world = map.world();
-        let fields: Vec<_> = (0..4)
-            .map(|index| {
-                let tile = TileIndex::from_base(index);
-                let t = world.types.fields(tile).expect("tile in range");
-                (t.m1(), t.m2(), t.m3(), t.m4(), t.m6(), t.kind(), t.m5())
-            })
-            .collect();
+        let fields: Vec<_> = map.with_world(|world| {
+            (0..4)
+                .map(|index| {
+                    let tile = TileIndex::from_base(index);
+                    let t = world.types.fields(tile).expect("tile in range");
+                    (t.m1(), t.m2(), t.m3(), t.m4(), t.m6(), t.kind(), t.m5())
+                })
+                .collect()
+        });
         assert_eq!(
             fields,
             [

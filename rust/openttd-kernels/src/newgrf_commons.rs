@@ -969,33 +969,34 @@ mod terrain_tests {
 
     /// `GetTerrainType` of each test tile, in a context.
     fn terrain(map: &TestMap, context: TileContext) -> Vec<(u32, u32)> {
-        let world = map.world();
-        [
-            0,
-            CLEAR_SNOW,
-            CLEAR_THIN_SNOW,
-            RAIL_SNOW,
-            RAIL_HALF_SNOW,
-            RAIL_BARE,
-            ROAD_SNOW,
-            TREES_SNOW,
-            TREES_THIN_SNOW,
-            TREES_ROUGH_SNOW,
-            TREES_SHORE,
-            BRIDGE_SNOW,
-            BRIDGE_BARE,
-            HOUSE,
-            WATER,
-            1,
-        ]
-        .into_iter()
-        .map(|tile| {
-            (
-                tile,
-                get_terrain_type(&world, TileIndex::from_base(tile), context),
-            )
+        map.with_world(|world| {
+            [
+                0,
+                CLEAR_SNOW,
+                CLEAR_THIN_SNOW,
+                RAIL_SNOW,
+                RAIL_HALF_SNOW,
+                RAIL_BARE,
+                ROAD_SNOW,
+                TREES_SNOW,
+                TREES_THIN_SNOW,
+                TREES_ROUGH_SNOW,
+                TREES_SHORE,
+                BRIDGE_SNOW,
+                BRIDGE_BARE,
+                HOUSE,
+                WATER,
+                1,
+            ]
+            .into_iter()
+            .map(|tile| {
+                (
+                    tile,
+                    get_terrain_type(world, TileIndex::from_base(tile), context),
+                )
+            })
+            .collect()
         })
-        .collect()
     }
 
     /// The landscapes and the snow line of the tests.
@@ -1136,8 +1137,8 @@ mod terrain_tests {
         let mut tropic = map(3, &TROPIC, &SNOW_LINE);
         let tile_one = TileIndex::from_base(1);
         let tile_house = TileIndex::from_base(HOUSE);
-        let kind_one = tropic.world().types.kind(tile_one).expect("tile 1");
-        let kind_house = tropic.world().types.kind(tile_house).expect("house tile");
+        let kind_one = tropic.with_world(|w| w.types.kind(tile_one).expect("tile 1"));
+        let kind_house = tropic.with_world(|w| w.types.kind(tile_house).expect("house tile"));
         tropic.set_kind(tile_one, kind_one | 1);
         tropic.set_kind(tile_house, kind_house | 2);
         let zones: Vec<(u32, u32)> = terrain(&tropic, TileContext::TCX_NORMAL)

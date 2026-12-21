@@ -99,48 +99,50 @@ mod tests {
     #[test]
     fn is_depot_type_tile_takes_each_transport_to_its_own_depot() {
         let map = map();
-        let w = map.world();
         let arms = [
             TransportType::TRANSPORT_RAIL,
             TransportType::TRANSPORT_ROAD,
             TransportType::TRANSPORT_WATER,
         ];
-        for (depot, &arm) in arms.iter().enumerate() {
-            for tile in 0..4 {
-                assert_eq!(
-                    w.is_depot_type_tile(TileIndex::from_base(tile), arm),
-                    tile as usize == depot,
-                    "tile {tile}, transport {arm:?}"
-                );
+        map.with_world(|w| {
+            for (depot, &arm) in arms.iter().enumerate() {
+                for tile in 0..4 {
+                    assert_eq!(
+                        w.is_depot_type_tile(TileIndex::from_base(tile), arm),
+                        tile as usize == depot,
+                        "tile {tile}, transport {arm:?}"
+                    );
+                }
             }
-        }
+        });
     }
 
     /// `GetDepotVehicleType` gives the vehicle type by the depot tile's type.
     #[test]
     fn get_depot_vehicle_type_follows_the_tile_type() {
         let map = map();
-        let w = map.world();
-        assert_eq!(
-            w.get_depot_vehicle_type(TileIndex::from_base(0)),
-            VehicleType::VEH_TRAIN
-        );
-        assert_eq!(
-            w.get_depot_vehicle_type(TileIndex::from_base(1)),
-            VehicleType::VEH_ROAD
-        );
-        assert_eq!(
-            w.get_depot_vehicle_type(TileIndex::from_base(2)),
-            VehicleType::VEH_SHIP
-        );
-        let kind = w.types.kind(TileIndex::from_base(3)).expect("fixture tile");
-        let _ = w.types.set_kind(
-            TileIndex::from_base(3),
-            (TileType::MP_STATION.to_underlying() << 4) | (kind & 0xF),
-        );
-        assert_eq!(
-            w.get_depot_vehicle_type(TileIndex::from_base(3)),
-            VehicleType::VEH_AIRCRAFT
-        );
+        map.with_world(|w| {
+            assert_eq!(
+                w.get_depot_vehicle_type(TileIndex::from_base(0)),
+                VehicleType::VEH_TRAIN
+            );
+            assert_eq!(
+                w.get_depot_vehicle_type(TileIndex::from_base(1)),
+                VehicleType::VEH_ROAD
+            );
+            assert_eq!(
+                w.get_depot_vehicle_type(TileIndex::from_base(2)),
+                VehicleType::VEH_SHIP
+            );
+            let kind = w.types.kind(TileIndex::from_base(3)).expect("fixture tile");
+            let _ = w.types.set_kind(
+                TileIndex::from_base(3),
+                (TileType::MP_STATION.to_underlying() << 4) | (kind & 0xF),
+            );
+            assert_eq!(
+                w.get_depot_vehicle_type(TileIndex::from_base(3)),
+                VehicleType::VEH_AIRCRAFT
+            );
+        });
     }
 }
