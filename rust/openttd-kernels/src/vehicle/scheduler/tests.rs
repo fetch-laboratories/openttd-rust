@@ -589,13 +589,29 @@ mod pool {
             PoolCore::free_item(pool(), SIZE, index);
         }
     }
-    /// The test's pool owner, kept at the address `POOL` records.
+    /// The test's pool owner, kept in raw-pointer ownership at the address `POOL` records
+    /// until `Drop` restores the previous `POOL` pointer and reclaims it.
     struct TestPool {
-        _core: Box<PoolCore>,
+        core: *mut PoolCore,
+        previous: *mut PoolCore,
+    }
+    impl Drop for TestPool {
+        #[expect(
+            unsafe_code,
+            reason = "reclaims the Box::into_raw PoolCore allocation after restoring POOL"
+        )]
+        fn drop(&mut self) {
+            POOL.set(self.previous);
+            // SAFETY: `POOL` no longer references `self.core`; it came from `Box::into_raw`
+            // in `new_pool` and is reclaimed once here.
+            unsafe {
+                drop(Box::from_raw(self.core));
+            }
+        }
     }
     /// The vehicle pool's parameters: `Pool<Vehicle, VehicleID, 512>`.
     fn new_pool() -> TestPool {
-        let mut core = PoolCore::new(
+        let core = Box::into_raw(PoolCore::new(
             PoolConfig {
                 max_size: 0xFF000,
                 growth_step: 512,
@@ -611,9 +627,9 @@ mod pool {
                 destroy,
                 post_destructor: crate::test_tables::noop2,
             },
-        );
-        POOL.set(&raw mut *core);
-        TestPool { _core: core }
+        ));
+        let previous = POOL.replace(core);
+        TestPool { core, previous }
     }
     /// `new (VehicleID(index)) EffectVehicle()` of type `EV_BREAKDOWN_SMOKE`: shell, then its
     /// fresh canonical record and its owner, with a `progress` whose next tick reads the

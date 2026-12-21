@@ -949,6 +949,10 @@ pub(crate) mod fixture {
     /// Keeps the tile arrays in raw-pointer ownership from publication into the thread-local
     /// fixture until `Drop` restores the previous allocation and reclaims them, so moving
     /// `TestMap` or reading tiles through the fixture does not violate `Box` aliasing.
+    ///
+    /// Fixture contract: all access is single-threaded, and callers must finish every mutable
+    /// tile reborrow (`tile_mut`, `extended_mut`, `fill_tile_type`) before invoking any code
+    /// that reads or writes through the installed thread-local fixture map pointers.
     pub(crate) struct TestMap {
         base: *mut [BaseTileLayout],
         extended: *mut [ExtendedTileLayout],
@@ -956,6 +960,7 @@ pub(crate) mod fixture {
         previous: Snapshot,
     }
 
+    #[deny(unsafe_code)]
     impl TestMap {
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with map assertions
         /// enabled and bind this thread's map fixture to it until dropped.
@@ -1028,20 +1033,38 @@ pub(crate) mod fixture {
         }
 
         /// Mutable access to a tile's base layout.
+        ///
+        /// The returned mutable borrow must end before calling any code that accesses the
+        /// installed thread-local map fixture pointers.
+        #[expect(
+            unsafe_code,
+            reason = "mutably indexes the TestMap-owned raw base tile slice between fixture accesses"
+        )]
         pub(crate) fn tile_mut(
             &mut self,
             tile: crate::tile_type::TileIndex,
         ) -> &mut BaseTileLayout {
-            // SAFETY: `self.base` is live until `Drop`; `&mut self` serializes caller access.
+            // SAFETY: `self.base` is live until `Drop`, `&mut self` serializes caller mutation,
+            // and the fixture contract keeps this borrow clear of accesses through the installed
+            // thread-local map pointers.
             unsafe { &mut (*self.base)[tile.base() as usize] }
         }
 
         /// Mutable access to a tile's extended layout (`m6`, `m7`, `m8`).
+        ///
+        /// The returned mutable borrow must end before calling any code that accesses the
+        /// installed thread-local map fixture pointers.
+        #[expect(
+            unsafe_code,
+            reason = "mutably indexes the TestMap-owned raw extended tile slice between fixture accesses"
+        )]
         pub(crate) fn extended_mut(
             &mut self,
             tile: crate::tile_type::TileIndex,
         ) -> &mut ExtendedTileLayout {
-            // SAFETY: `self.extended` is live until `Drop`; `&mut self` serializes caller access.
+            // SAFETY: `self.extended` is live until `Drop`, `&mut self` serializes caller
+            // mutation, and the fixture contract keeps this borrow clear of accesses through
+            // the installed thread-local map pointers.
             unsafe { &mut (*self.extended)[tile.base() as usize] }
         }
 
@@ -1055,9 +1078,14 @@ pub(crate) mod fixture {
         }
 
         /// Set every tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
+        #[expect(
+            unsafe_code,
+            reason = "writes every tile kind in the TestMap-owned raw base slice between fixture accesses"
+        )]
         pub(crate) fn fill_tile_type(&mut self, kind: crate::tile_type::TileType) {
             let packed = kind.to_underlying() << 4;
-            // SAFETY: `self.base` is live until `Drop`; `&mut self` serializes caller access.
+            // SAFETY: `self.base` is live until `Drop`, `&mut self` serializes caller mutation,
+            // and this loop runs synchronously without touching the installed fixture pointers.
             for tile in unsafe { &mut *self.base } {
                 tile.kind = packed;
             }
@@ -1075,7 +1103,12 @@ pub(crate) mod fixture {
         }
     }
 
+    #[deny(unsafe_code)]
     impl Drop for TestMap {
+        #[expect(
+            unsafe_code,
+            reason = "reclaims the Box::into_raw tile slices after restoring the previous fixture"
+        )]
         fn drop(&mut self) {
             set(self.previous.allocation, self.previous.log_x);
             set_dimensions(self.previous.log_x, self.previous.log_y);
