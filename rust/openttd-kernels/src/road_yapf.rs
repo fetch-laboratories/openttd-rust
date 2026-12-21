@@ -955,7 +955,8 @@ mod tests {
         }));
         let road = Box::leak(Box::<crate::road::State>::default());
         road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
-        road.fields.compatible_roadtypes = crate::road_type::RoadTypes::from_base(1);
+        road.fields.compatible_roadtypes =
+            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
         // SAFETY: The record is live and owned by the search.
         unsafe {
             (*record).orders = orders;
@@ -1368,7 +1369,8 @@ mod tests {
         }
         let road = Box::leak(Box::<crate::road::State>::default());
         road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
-        road.fields.compatible_roadtypes = crate::road_type::RoadTypes::from_base(1);
+        road.fields.compatible_roadtypes =
+            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
         // SAFETY: As above.
         unsafe { (*record).road = &raw mut road.fields };
         VehicleRef(NonNull::new(record).unwrap())

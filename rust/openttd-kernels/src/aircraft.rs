@@ -2475,15 +2475,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             {
                 let b = v.base();
                 /* an excerpt of ServiceAircraft, without the invisibility stuff */
-                Self::call(|| {
-                    b.set_date_of_last_service(crate::timer_game_common::economy_date());
-                });
-                Self::call(|| {
-                    b.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
-                });
-                Self::call(|| b.set_breakdowns_since_last_service(0));
+                b.set_date_of_last_service(crate::timer_game_common::economy_date());
+                b.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
+                b.set_breakdowns_since_last_service(0);
                 let reliability = Self::call(|| (self.vs.engine)(b)).reliability();
-                Self::call(|| b.set_reliability(reliability));
+                b.set_reliability(reliability);
                 Self::call(|| {
                     set_window_dirty(
                         WindowClass::WC_VEHICLE_DETAILS,

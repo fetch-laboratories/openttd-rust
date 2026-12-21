@@ -85,7 +85,8 @@ struct TrainCache {
  */
 struct Train final : public GroundVehicle<Train, VEH_TRAIN> {
 	/* Canonical allocation destructs after PreDestructor, also on pool cleanup
-	 * and indexed-load destruction. C++ retains only the sprite pointer cache. */
+	 * and indexed-load destruction. The train state, the sprite override cache
+	 * included, is the Rust owner's. */
 	std::unique_ptr<OpenTTDTrainState, decltype(&openttd_rust_train_state_destroy)> rust_state{openttd_rust_train_state_new(), openttd_rust_train_state_destroy};
 
 	/** Cached wagon override spritegroup. */
