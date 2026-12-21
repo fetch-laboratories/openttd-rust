@@ -677,7 +677,7 @@ impl<'a> Ctx<'a> {
 
         /* check track/slope combination */
         if f_new == Foundation::FOUNDATION_INVALID
-            || (f_new != Foundation::FOUNDATION_NONE && !(self.shared.build_on_slopes)())
+            || (f_new != Foundation::FOUNDATION_NONE && !self.shared.settings().build_on_slopes())
         {
             return out.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
@@ -1510,7 +1510,7 @@ impl<'a> Ctx<'a> {
          */
 
         if tileh != Slope::SLOPE_FLAT {
-            if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
+            if !self.shared.settings().build_on_slopes() || !can_build_depot_by_tileh(dir, tileh) {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -1895,7 +1895,7 @@ impl<'a> Ctx<'a> {
                     v.vehicle().tile(),
                     crate::train::get_vehicle_trackdir(self.train, self.shared, v),
                     true,
-                    (self.shared.forbid_90_deg)(),
+                    self.shared.settings().forbid_90_deg(),
                 )
             {
                 w::hit(w::RAIL_CMD_SIGNAL_RESERVE);
@@ -2979,7 +2979,9 @@ impl<'a> Ctx<'a> {
             mut tileh_new,
             rail_bits,
         } = args;
-        if !(self.shared.build_on_slopes)() || !(self.shared.autoslope)() {
+        if !self.shared.settings().build_on_slopes()
+            || !crate::autoslope::autoslope_enabled(self.shared)
+        {
             return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
 
@@ -3119,8 +3121,8 @@ impl<'a> Ctx<'a> {
             } else {
                 0
             });
-        } else if (self.shared.build_on_slopes)()
-            && (self.shared.autoslope)()
+        } else if self.shared.settings().build_on_slopes()
+            && crate::autoslope::autoslope_enabled(self.shared)
             && autoslope_check_for_entrance_edge(
                 &self.world,
                 tile,

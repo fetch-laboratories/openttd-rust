@@ -686,9 +686,7 @@ mod bodies {
             v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
             4
         }
-        extern "C" fn yes() -> bool {
-            true
-        }
+        static TRUE: bool = true;
         extern "C" fn map_max_y() -> u32 {
             15
         }
@@ -716,11 +714,16 @@ mod bodies {
         /// The fixture's train and the tables of the collision bodies.
         #[allow(unsafe_code, reason = "stores to the fixture's map")]
         fn fixture() -> Fixture {
+            const COLLISION_SETTINGS: crate::settings_type::SettingAddresses =
+                crate::settings_type::SettingAddresses {
+                    disaster_sound: &raw const TRUE,
+                    ..crate::settings_type::SettingAddresses::NULL
+                };
             let mut f = Fixture::new(
                 LOCAL,
                 0,
                 &Services {
-                    disaster_sound: yes,
+                    settings: std::ptr::from_ref(&COLLISION_SETTINGS),
                     map_max_y,
                     pbs_services,
                     station_commands,

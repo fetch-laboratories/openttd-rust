@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Functions related to autoslope (`autoslope.h`). `AutoslopeEnabled` stays the shared
-//! `autoslope` service.
+//! Functions related to autoslope (`autoslope.h`), including `AutoslopeEnabled`
+//! (`autoslope_enabled`).
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_type::DiagDirection;
 use crate::map_func::World;
@@ -32,13 +32,30 @@ pub(crate) fn autoslope_check_for_entrance_edge(
     tileh_new == Slope::SLOPE_FLAT || can_build_depot_by_tileh(entrance, tileh_new)
 }
 
+/// `AutoslopeEnabled` (`autoslope.h`): tests if autoslope is enabled for `_current_company`.
+///
+/// Autoslope is disabled for town/industry construction.
+pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
+    if !shared.settings().autoslope() {
+        return false;
+    }
+    let current = crate::company_type::CompanyID::from_base((shared.current_company)());
+    current < crate::company_type::MAX_COMPANIES
+        || (current == crate::company_type::Owner::OWNER_NONE
+            && crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::autoslope_check_for_entrance_edge;
+    use super::{autoslope_check_for_entrance_edge, autoslope_enabled};
+    use crate::company_type::{MAX_COMPANIES, Owner};
     use crate::direction_type::DiagDirection;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::openttd::GameMode;
+    use crate::settings_type::SettingAddresses;
     use crate::slope_type::Slope;
     use crate::tile_type::TileIndex;
+    use std::sync::atomic::{AtomicU8, Ordering};
 
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
@@ -124,5 +141,65 @@ mod tests {
             },
             6,
         );
+    }
+
+    #[test]
+    fn autoslope_enabled_matches_setting_company_and_game_mode() {
+        struct RestoreMode(GameMode);
+        impl Drop for RestoreMode {
+            fn drop(&mut self) {
+                crate::session::set_game_mode(self.0);
+            }
+        }
+
+        static CURRENT_COMPANY: AtomicU8 = AtomicU8::new(0);
+        extern "C" fn read_company() -> u8 {
+            CURRENT_COMPANY.load(Ordering::Relaxed)
+        }
+
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _restore = RestoreMode(crate::session::game_mode());
+
+        // Setting false short-circuits before reading `_current_company`.
+        let autoslope_off = false;
+        let off_settings = SettingAddresses {
+            autoslope: &raw const autoslope_off,
+            ..SettingAddresses::NULL
+        };
+        let mut shared = crate::services::fixture(std::ptr::null_mut(), no_random);
+        shared.settings = &raw const off_settings;
+        shared.current_company = crate::test_tables::unreachable0;
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
+        assert!(!autoslope_enabled(&shared));
+
+        let autoslope_on = true;
+        let on_settings = SettingAddresses {
+            autoslope: &raw const autoslope_on,
+            ..SettingAddresses::NULL
+        };
+        shared.settings = &raw const on_settings;
+        shared.current_company = read_company;
+
+        for company in [0, MAX_COMPANIES - 1] {
+            CURRENT_COMPANY.store(company, Ordering::Relaxed);
+            crate::session::set_game_mode(GameMode::GM_NORMAL);
+            assert!(autoslope_enabled(&shared));
+            crate::session::set_game_mode(GameMode::GM_EDITOR);
+            assert!(autoslope_enabled(&shared));
+        }
+
+        CURRENT_COMPANY.store(Owner::OWNER_NONE.base(), Ordering::Relaxed);
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
+        assert!(autoslope_enabled(&shared));
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
+        assert!(!autoslope_enabled(&shared));
+
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
+        for owner in [Owner::OWNER_TOWN, Owner::OWNER_DEITY] {
+            CURRENT_COMPANY.store(owner.base(), Ordering::Relaxed);
+            assert!(!autoslope_enabled(&shared));
+        }
     }
 }

@@ -45,7 +45,9 @@ struct FollowerFixture {
 		record.orders = &order_state;
 		vehicle.record_from_shell = [](void *) noexcept { return &active->record; };
 		shared.map = &tiles.statics;
-		shared.forbid_90_deg = []() noexcept { return false; };
+		static constexpr bool forbid_90_deg = false;
+		static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.forbid_90_deg = &forbid_90_deg; return s; }();
+		shared.settings = &settings;
 		shared.mark_dirty = [](uint32_t) noexcept {};
 		shared.movement = &movement;
 		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };

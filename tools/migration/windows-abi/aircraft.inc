@@ -216,7 +216,9 @@ static void AircraftPhaseBoundary()
 	AircraftTestAirportServices().fta = [](const AirportSpec *) noexcept -> const AirportFTAClass * { return reinterpret_cast<const AirportFTAClass *>(&aircraft_probe); };
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{16, 0, 16, 0}; };
 	s.map_max_x = s.map_max_y = []() noexcept { return uint32_t{63}; };
-	s.plane_speed = []() noexcept { return uint8_t{1}; };
+	static constexpr uint8_t plane_speed = 1;
+	static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses a{}; a.plane_speed = &plane_speed; return a; }();
+	s.settings = &settings;
 	p.record.acceleration = 8; p.record.cached_max_speed = 100;
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept { CHECK(number == 17); aircraft_probe.record.direction = DIR_SW; aircraft_probe.record.progress = 255; };
 	/* Both callbacks mutate canonical inputs. Subtype must be loaded after

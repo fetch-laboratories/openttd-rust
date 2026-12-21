@@ -118,6 +118,7 @@ struct OpenTTDSessionServices {
 };
 const OpenTTDSessionServices &GetRustSessionServices() noexcept;
 EncodedString RustEncodedString(std::string_view bytes);
+EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
 void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
 void RustSaveDesyncGame();

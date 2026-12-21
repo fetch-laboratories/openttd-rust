@@ -725,7 +725,7 @@ impl<'a> Ctx<'a> {
          *   2) The tile is non-flat and the build_on_slopes switch is disabled.
          */
         if (!allow_steep && is_steep_slope(tileh))
-            || (!(self.shared.build_on_slopes)() && tileh != Slope::SLOPE_FLAT)
+            || (!self.shared.settings().build_on_slopes() && tileh != Slope::SLOPE_FLAT)
         {
             return out.error(STR_ERROR_FLAT_LAND_REQUIRED);
         }
@@ -5458,7 +5458,7 @@ impl Ctx<'_> {
         /* An industry tile has now been replaced with a station tile, this may change the overlap between station catchments and industry tiles.
          * Recalculate the station catchment for all stations currently in the industry's nearby list.
          * Clear the industry's station nearby list first because Station::RecomputeCatchment cannot remove nearby industries in this case. */
-        if (self.shared.station_serve_neutral)() {
+        if self.shared.settings().station_serve_neutral() {
             let c = self.catchment();
             let industry = (c.c.associated_industry)(st);
             let list = crate::industry::stations_near((c.c.industry_owner)(industry));
@@ -5836,8 +5836,8 @@ impl Ctx<'_> {
     ) {
         crate::witness::hit(crate::witness::STATION_CMD_TERRAFORM);
         let world = crate::map_func::World::new(self.shared);
-        if (self.shared.build_on_slopes)()
-            && (self.shared.autoslope)()
+        if self.shared.settings().build_on_slopes()
+            && crate::autoslope::autoslope_enabled(self.shared)
             /* TODO: If you implement newgrf callback 149 'land slope check', you have to decide what to do with it here.
              *       TTDP does not call it.
              */

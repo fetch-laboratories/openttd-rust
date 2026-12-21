@@ -530,7 +530,7 @@ impl<'a> Pbs<'a> {
             ftoti.res.tile,
             ftoti.res.trackdir,
             true,
-            (s.forbid_90_deg)(),
+            s.settings().forbid_90_deg(),
         );
         if let Some(train_on_res) = train_on_res {
             let res_tile = ftoti.res.tile;

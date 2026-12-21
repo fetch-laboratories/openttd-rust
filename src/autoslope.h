@@ -55,18 +55,4 @@ inline bool AutoslopeCheckForAxis(TileIndex tile, int z_new, Slope tileh_new, Ax
 		AutoslopeCheckForEntranceEdge(tile, z_new, tileh_new, ReverseDiagDir(direction));
 }
 
-/**
- * Tests if autoslope is enabled for _current_company.
- *
- * Autoslope is disabled for town/industry construction.
- *
- * @return true iff autoslope is enabled.
- */
-inline bool AutoslopeEnabled()
-{
-	return (_settings_game.construction.autoslope &&
-	        (_current_company < MAX_COMPANIES ||
-	         (_current_company == OWNER_NONE && _game_mode == GM_EDITOR)));
-}
-
 #endif /* AUTOSLOPE_H */

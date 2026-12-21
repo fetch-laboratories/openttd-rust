@@ -11,6 +11,7 @@
 #include "../gfx_type.h"
 
 struct OpenTTDSettingAddresses;
+extern const OpenTTDSettingAddresses _rust_setting_addresses;
 struct Livery;
 enum class LandscapeType : uint8_t;
 enum RailType : uint8_t;
@@ -99,16 +100,8 @@ struct OpenTTDSharedServices {
 	uint8_t (*next_company)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(next_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
-	bool (*autoslope)() noexcept OPENTTD_SERVICE_DEFAULT(autoslope);
-	bool (*build_on_slopes)() noexcept OPENTTD_SERVICE_DEFAULT(build_on_slopes);
 	uint32_t (*cargo_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_name);
-	bool (*disaster_sound)() noexcept OPENTTD_SERVICE_DEFAULT(disaster_sound);
-	bool (*forbid_90_deg)() noexcept OPENTTD_SERVICE_DEFAULT(forbid_90_deg);
-	uint8_t (*plane_crashes)() noexcept OPENTTD_SERVICE_DEFAULT(plane_crashes);
-	uint8_t (*plane_speed)() noexcept OPENTTD_SERVICE_DEFAULT(plane_speed);
 	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
-	bool (*service_at_helipad)() noexcept OPENTTD_SERVICE_DEFAULT(service_at_helipad);
-	bool (*station_serve_neutral)() noexcept OPENTTD_SERVICE_DEFAULT(station_serve_neutral);
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
 	OpenTTDFoundationSlope (*apply_foundation)(Foundation, Slope) noexcept OPENTTD_SERVICE_DEFAULT(apply_foundation);
@@ -275,11 +268,11 @@ Result OpenTTDFixtureMapService(Args...) noexcept
 }
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_t (*random)(void *) noexcept) noexcept
 {
-	/* The snow line's fallback height, zero as the support table's was. */
-	static const uint8_t snow_line_height = 0;
+	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
+	static const uint8_t zero_byte = 0;
 	static const OpenTTDSettingAddresses settings = [] {
 		OpenTTDSettingAddresses catalog{};
-		catalog.snow_line_height = &snow_line_height;
+		catalog.snow_line_height = &zero_byte;
 		return catalog;
 	}();
 	return {

@@ -1632,7 +1632,7 @@ impl Engine<'_> {
                 return false;
             }
         }
-        let cur_slope = if (self.services.build_on_slopes)() {
+        let cur_slope = if self.services.settings().build_on_slopes() {
             crate::movement::get_foundation_slope(self.services, tile).0
         } else {
             self.get_tile_slope(tile)
@@ -2192,7 +2192,7 @@ impl Engine<'_> {
                 return TownGrowthResult::SearchStopped;
             }
             /* Remove hills etc */
-            if !(self.services.build_on_slopes)() || chance16(self.services, 1, 6) {
+            if !self.services.settings().build_on_slopes() || chance16(self.services, 1, 6) {
                 self.level_town_land(tile);
             }
             /* Is a road allowed here? */
@@ -5285,6 +5285,7 @@ mod protocol_tests {
         // Town roads and level crossings are disabled; growth uses the normal rate.
         services.settings = leak(crate::settings_type::SettingAddresses {
             allow_town_roads: leak(false),
+            build_on_slopes: leak(false),
             town_growth_rate: leak(2),
             allow_town_level_crossings: leak(false),
             population_in_label: LABEL.with(Cell::as_ptr),

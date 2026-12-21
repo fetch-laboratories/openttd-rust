@@ -93,7 +93,7 @@ fn populate(
 ) {
     let cc = crate::station::Ctx::from_shared(s.shared());
     let neutral = (cc.c.industry_neutral)(industry);
-    if !neutral.is_null() && !(s.shared().station_serve_neutral)() {
+    if !neutral.is_null() && !s.shared().settings().station_serve_neutral() {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
         // SAFETY: Live owners; immediate mutations.
         unsafe {

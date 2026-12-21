@@ -277,27 +277,11 @@ pub struct Services {
     pub next_company: extern "C" fn(u8) -> u8,
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
-    // Game state and settings, read as values.
-    /// `AutoslopeEnabled()`.
-    pub autoslope: extern "C" fn() -> bool,
-    /// `_settings_game.construction.build_on_slopes`.
-    pub build_on_slopes: extern "C" fn() -> bool,
+    // Game state, read as values.
     /// `CargoSpec::Get(cargo)->name`.
     pub cargo_name: extern "C" fn(u8) -> u32,
-    /// `_settings_client.sound.disaster`.
-    pub disaster_sound: extern "C" fn() -> bool,
-    /// `_settings_game.pf.forbid_90_deg`.
-    pub forbid_90_deg: extern "C" fn() -> bool,
-    /// `_settings_game.vehicle.plane_crashes`.
-    pub plane_crashes: extern "C" fn() -> u8,
-    /// `_settings_game.vehicle.plane_speed`.
-    pub plane_speed: extern "C" fn() -> u8,
     /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
-    /// `_settings_game.order.serviceathelipad`.
-    pub service_at_helipad: extern "C" fn() -> bool,
-    /// `_settings_game.station.serve_neutral_industries`.
-    pub station_serve_neutral: extern "C" fn() -> bool,
     /// `TimerGameTick::counter`.
     pub tick_counter: extern "C" fn() -> u64,
     // Map reads and writes.
@@ -800,17 +784,9 @@ crate::abi::layouts! {
         local_company,
         next_company,
         set_local_company_id,
-        // Game state and settings, read as values.
-        autoslope,
-        build_on_slopes,
+        // Game state, read as values.
         cargo_name,
-        disaster_sound,
-        forbid_90_deg,
-        plane_crashes,
-        plane_speed,
         recession,
-        service_at_helipad,
-        station_serve_neutral,
         tick_counter,
         // Map reads and writes.
         apply_foundation,
@@ -939,11 +915,20 @@ crate::abi::layouts! {
     };
 }
 
-/// The catalog of a standalone fixture: only the snow line's fallback height, zero.
+/// The catalog of a standalone fixture: the snow line's fallback height and the eight
+/// zeroed/`false` settings that `fixture()` previously returned from callbacks.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
     crate::settings_type::SettingAddresses {
+        autoslope: &false,
+        build_on_slopes: &false,
+        disaster_sound: &false,
+        forbid_90_deg: &false,
+        plane_crashes: &0,
+        plane_speed: &0,
+        service_at_helipad: &false,
         snow_line_height: &0,
+        station_serve_neutral: &false,
         ..crate::settings_type::SettingAddresses::NULL
     };
 /// Standalone test table: map predicates return zero and writes do nothing.
@@ -951,9 +936,6 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
-    extern "C" fn zero_byte() -> u8 {
-        0
-    }
     extern "C" fn byte(_: u32) -> u8 {
         0
     }
@@ -1031,7 +1013,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         pbs_services: crate::test_tables::unreachable1,
         road_commands: crate::test_tables::unreachable0,
         road_stops: crate::test_tables::unreachable0,
-        // Only the snow line's fallback height, zero as the support table's was.
+        // Zeroed/false defaults for the standalone fixture.
         settings: &FIXTURE_SETTINGS,
         snow_line_support: crate::snow_line::Support {
             create: crate::test_tables::unreachable0,
@@ -1048,17 +1030,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         local_company: current_company,
         next_company,
         set_local_company_id: crate::test_tables::unreachable1,
-        // Game state and settings, read as values.
-        autoslope: flag0,
-        build_on_slopes: flag0,
+        // Game state, read as values.
         cargo_name,
-        disaster_sound: flag0,
-        forbid_90_deg: flag0,
-        plane_crashes: zero_byte,
-        plane_speed: zero_byte,
         recession: flag0,
-        service_at_helipad: flag0,
-        station_serve_neutral: flag0,
         tick_counter: tick0,
         // Map reads and writes.
         apply_foundation,

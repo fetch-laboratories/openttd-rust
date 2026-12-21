@@ -2237,7 +2237,7 @@ fn terraform_tile_object(
         if out.succeeded() {
             return out.zero();
         }
-    } else if (c.shared.autoslope)()
+    } else if crate::autoslope::autoslope_enabled(c.shared)
         && r#type != ObjectType::OBJECT_TRANSMITTER
         && r#type != ObjectType::OBJECT_LIGHTHOUSE
     {

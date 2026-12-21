@@ -639,7 +639,7 @@ impl<'a> Game<'a> {
         (self.pbs().0.rail90)(
             rt1.to_underlying(),
             rt2.to_underlying(),
-            (self.services.forbid_90_deg)(),
+            self.services.settings().forbid_90_deg(),
         )
     }
     /// `GetTileRailType(tile)`.
@@ -2714,7 +2714,7 @@ impl Game<'_> {
             -160,
             30,
         );
-        if (self.services.disaster_sound)() {
+        if self.services.settings().disaster_sound() {
             (self.vs.play_sound)(
                 v.vehicle(),
                 SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).base(),
