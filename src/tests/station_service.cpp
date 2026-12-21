@@ -179,7 +179,6 @@ static void CheckClassDefaults(Reset reset, std::initializer_list<std::pair<uint
 
 TEST_CASE("NewGRF classes - direct loader resets preserve original defaults")
 {
-	const auto &loading = GetRustGrfLoadingServices();
 	StationClass::Reset();
 	RoadStopClass::Reset();
 	AirportClass::Reset();
