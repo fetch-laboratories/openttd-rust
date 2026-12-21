@@ -748,56 +748,24 @@ pub unsafe extern "C" fn openttd_test_engine_overrides_clear(
 ) {
     *destination = crate::industrytype::NativeVec::new();
 }
-/// The layout of a `RustVector` whose element type the export does not name.
-#[repr(C)]
-struct RawVector {
-    items: *mut u8,
-    count: usize,
-    capacity: usize,
-}
 /// Replaces a vector of plain elements of `size` bytes aligned to `align`, such as an engine's
 /// badges, a fixture file's labels or a sprite group's groups, adjusts or ranges, with `count`
-/// elements from `items`, allocated as the `NativeVec` of that element type frees them.
+/// elements from `items`.
 /// # Safety
 /// `destination` is a `RustVector` of such elements, which have no destructor, and `items` is
 /// readable for `count` of them and may alias `destination`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_vector_assign(
-    destination: *mut std::ffi::c_void,
+    destination: *mut crate::industrytype::NativeVec<u8>,
     items: *const u8,
     count: usize,
     size: usize,
     align: usize,
 ) {
-    let destination = destination.cast::<RawVector>();
-    let layout = |capacity: usize| {
-        std::alloc::Layout::from_size_align(size * capacity, align).expect("an element layout")
-    };
-    let bytes = if count == 0 || size == 0 {
-        std::ptr::without_provenance_mut(align)
-    } else {
-        // SAFETY: A nonzero layout; `items` is readable for the copy, which ends before the old
-        // storage is freed.
-        unsafe {
-            let bytes = std::alloc::alloc(layout(count));
-            if bytes.is_null() {
-                std::alloc::handle_alloc_error(layout(count));
-            }
-            std::ptr::copy_nonoverlapping(items, bytes, size * count);
-            bytes
-        }
-    };
-    // SAFETY: The caller's contract; a nonzero capacity marks the `NativeVec`'s allocation.
+    // SAFETY: The caller's contract; every `NativeVec` has the same header whatever its
+    // element, and the element layout is the caller's.
     unsafe {
-        let old = destination.read();
-        if old.capacity != 0 && size != 0 {
-            std::alloc::dealloc(old.items, layout(old.capacity));
-        }
-        destination.write(RawVector {
-            items: bytes,
-            count,
-            capacity: if size == 0 { 0 } else { count },
-        });
+        crate::industrytype::NativeVec::assign_bytes(destination, items, count, size, align);
     }
 }
 /// `new T()` of the group kind `kind`: a group with the original's default members, in the
