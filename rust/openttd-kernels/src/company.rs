@@ -2999,7 +2999,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
 /// update the history graph, update ratings and company values, and deal with bankruptcy.
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
+    reason = "reads live settings catalog fields, borrows the process-lifetime station lifecycle table, reads live company infrastructure, zero-initializes cur_economy, and accesses live Finances fields"
 )]
 fn companies_gen_statistics(s: &Services) {
     // Check for bankruptcy each month
@@ -3463,7 +3463,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
 )]
 #[expect(
     unsafe_code,
-    reason = "reads live settings catalog fields and writes Rust-owned static mut ECONOMY fields"
+    reason = "reads live settings catalog fields, writes Rust-owned static mut ECONOMY fields, and passes the caller's live writable industry builder to unsafe startup_industry_daily_changes"
 )]
 pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::industry::Builder) {
     let settings = s.shared.settings();
