@@ -47,7 +47,6 @@
 #include "../newgrf_canal.h"
 #include "../rail.h"
 #include "../road.h"
-#include "spec_services.hpp"
 #include "services_road.h"
 #include "../road_map.h"
 #include "../station_map.h"
@@ -222,7 +221,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.map = &_rust_map_statics,
 	.movement = &_rust_movement_services,
-	.newgrf_specs = &_rust_newgrf_specs,
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
 	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
@@ -328,10 +326,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.get_sound = [](uint16_t sound_id) noexcept { return GetSound(sound_id); },
 	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },
 	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
-	.object_spec_delete = [](ObjectSpec *spec) noexcept { delete spec; },
-	.object_spec_new = []() noexcept { return new ObjectSpec(); },
-	.object_spec_set_callback_mask = [](ObjectSpec *spec, uint8_t callback_mask) noexcept { spec->callback_mask = ObjectCallbackMasks{callback_mask}; },
-	.object_spec_set_class_index = [](ObjectSpec *spec, uint16_t class_index) noexcept { spec->class_index = static_cast<ObjectClassID>(class_index); },
 	.sound_entry_assign = [](SoundEntry *base, size_t index, const SoundEntry *source) noexcept { base[index] = *source; },
 	.sound_entry_set_file = [](SoundEntry *base, size_t index, SpriteFile *file) noexcept { base[index].file = file; },
 	.sound_entry_set_file_offset = [](SoundEntry *base, size_t index, size_t file_offset) noexcept { base[index].file_offset = file_offset; },
@@ -421,17 +415,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
-#include "abi-visit-OpenTTDObjectSpecServices.hpp"
-#include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
-#include "abi-visit-OpenTTDObjectSpecAnimation.hpp"
-#include "abi-visit-OpenTTDObjectSpecStandard.hpp"
-/* Each capability table Rust reaches is present and complete. */
-static bool NewGRFSpecsComplete()
-{
-	const OpenTTDNewGRFSpecs &s = _rust_newgrf_specs;
-	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
-	return complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard);
-}
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()
 {
@@ -442,8 +425,7 @@ bool CheckAbi_services()
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
-		CheckAbi_command_services() &&
-		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();
+		CheckAbi_command_services();
 }
 
 static void LiveGraphDelete(OpenTTDLiveGraph *graph) noexcept { delete graph->shell; }

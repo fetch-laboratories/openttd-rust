@@ -863,7 +863,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
             regs100.as_ptr(),
             regs100.len(),
             // SAFETY: The candidate's spec lives for the process.
-            unsafe { (*call.indspec).grf_prop.grffile }.cast(),
+            unsafe { (*call.indspec).grf_prop.props.grffile }.cast(),
             STR_ERROR_SITE_UNSUITABLE,
         );
     }
@@ -912,7 +912,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
             e.success();
         }
     } else if unsafe {
-        crate::newgrf::GRFFileRef::of(e.s.shared(), (*call.its).grf_prop.grffile.cast())
+        crate::newgrf::GRFFileRef::of(e.s.shared(), (*call.its).grf_prop.props.grffile.cast())
     }
     .grf_version()
         < 7
@@ -930,7 +930,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
             regs100.as_ptr(),
             regs100.len(),
             // SAFETY: The tile's spec lives for the process.
-            unsafe { (*call.its).grf_prop.grffile }.cast(),
+            unsafe { (*call.its).grf_prop.props.grffile }.cast(),
             STR_ERROR_SITE_UNSUITABLE,
         );
     }

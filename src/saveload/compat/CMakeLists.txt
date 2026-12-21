@@ -15,7 +15,6 @@ add_files(
     settings_sl_compat.h
     signs_sl_compat.h
     station_sl_compat.h
-    storage_sl_compat.h
     story_sl_compat.h
     subsidy_sl_compat.h
     town_sl_compat.h

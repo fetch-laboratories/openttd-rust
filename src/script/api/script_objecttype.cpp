@@ -20,22 +20,22 @@
 
 /* static */ bool ScriptObjectType::IsValidObjectType(ObjectType object_type)
 {
-	if (object_type >= ObjectSpec::Count()) return false;
-	return ObjectSpec::Get(object_type)->IsEverAvailable();
+	if (object_type >= GetObjectSpecCount()) return false;
+	return IsObjectSpecEverAvailable(GetObjectSpec(object_type));
 }
 
 /* static */ std::optional<std::string> ScriptObjectType::GetName(ObjectType object_type)
 {
 	EnforcePrecondition(std::nullopt, IsValidObjectType(object_type));
 
-	return ::StrMakeValid(::GetString(ObjectSpec::Get(object_type)->name), {});
+	return ::StrMakeValid(::GetString(GetObjectSpec(object_type)->name), {});
 }
 
 /* static */ SQInteger ScriptObjectType::GetViews(ObjectType object_type)
 {
 	EnforcePrecondition(0, IsValidObjectType(object_type));
 
-	return ObjectSpec::Get(object_type)->views;
+	return GetObjectSpec(object_type)->views;
 }
 
 /* static */ bool ScriptObjectType::BuildObject(ObjectType object_type, SQInteger view, TileIndex tile)

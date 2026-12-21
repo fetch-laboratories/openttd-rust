@@ -192,11 +192,12 @@ fn cargo_callbacks(
             break;
         }
         // SAFETY: A spec's file is live until the loader's next reset.
-        let grffile =
-            unsafe { crate::newgrf::GRFFileRef::of(shared, (*indspec).grf_prop.grffile.cast()) };
+        let grffile = unsafe {
+            crate::newgrf::GRFFileRef::of(shared, (*indspec).grf_prop.props.grffile.cast())
+        };
         if grffile.grf_version() >= 8 && res >= 0x100 {
             unsafe {
-                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.props.grfid, callback, res);
             };
             break;
         }
@@ -236,7 +237,7 @@ fn cargo_callbacks(
         if !is_listed {
             // Cargo not in spec, error in NewGRF.
             unsafe {
-                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.props.grfid, callback, res);
             };
             break;
         }
@@ -250,7 +251,7 @@ fn cargo_callbacks(
         if duplicate {
             // Duplicate cargo.
             unsafe {
-                error_unknown_callback_result((*indspec).grf_prop.grfid, callback, res);
+                error_unknown_callback_result((*indspec).grf_prop.props.grfid, callback, res);
             };
             break;
         }
@@ -414,7 +415,7 @@ pub(crate) unsafe fn do_create_new_industry(
             } else {
                 unsafe {
                     error_unknown_callback_result(
-                        (*indspec).grf_prop.grfid,
+                        (*indspec).grf_prop.props.grfid,
                         CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD,
                         res,
                     );
@@ -473,7 +474,7 @@ pub(crate) unsafe fn do_create_new_industry(
             if gb(u32::from(res), 4, 11) != 0 {
                 unsafe {
                     error_unknown_callback_result(
-                        (*indspec).grf_prop.grfid,
+                        (*indspec).grf_prop.props.grfid,
                         CallbackID::CBID_INDUSTRY_DECIDE_COLOUR,
                         res,
                     );

@@ -15,8 +15,8 @@
 
 ScriptObjectTypeList::ScriptObjectTypeList()
 {
-	for (const auto &spec : ObjectSpec::Specs()) {
-		if (!spec.IsEverAvailable()) continue;
-		this->AddItem(spec.Index());
+	for (const auto &spec : GetObjectSpecs()) {
+		if (!IsObjectSpecEverAvailable(&spec)) continue;
+		this->AddItem(GetObjectSpecIndex(&spec));
 	}
 }

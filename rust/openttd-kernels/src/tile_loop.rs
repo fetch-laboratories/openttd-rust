@@ -340,6 +340,7 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
+        static OBJECT_TYPE_ASKED: Cell<bool> = const { Cell::new(false) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -406,21 +407,14 @@ mod comparison_tests {
         visit(tile, TileType::MP_STATION.to_underlying());
         ptr::null_mut()
     }
-    /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
-    extern "C" fn object_spec_by_tile(tile: TileIndex) -> *const crate::objects::ObjectSpec {
-        visit(tile.base(), 10);
-        ptr::NonNull::dangling().as_ptr()
-    }
-    /// The fixture spec's `flags`: no animation.
-    extern "C" fn object_flags(
-        _: *const crate::objects::ObjectSpec,
-    ) -> *const crate::newgrf_object::ObjectFlags {
-        static FLAGS: crate::newgrf_object::ObjectFlags =
-            crate::newgrf_object::ObjectFlags::from_base(0);
-        &raw const FLAGS
-    }
-    /// `GetObjectType`: no fixture object is a headquarters.
-    extern "C" fn object_type(_: TileIndex) -> crate::object_type::ObjectType {
+    /// `GetObjectType`, which the object tile loop calls twice per tile: for
+    /// `ObjectSpec::GetByTile`, then for its `OBJECT_HQ` test. The second call is the visit, so a
+    /// nested loop the visit starts sees the same two calls per tile. No fixture object is a
+    /// headquarters, and the type is past the empty specs, so the spec is the empty record.
+    extern "C" fn object_type(tile: TileIndex) -> crate::object_type::ObjectType {
+        if OBJECT_TYPE_ASKED.replace(!OBJECT_TYPE_ASKED.get()) {
+            visit(tile.base(), 10);
+        }
         crate::object_type::ObjectType::OBJECT_TRANSMITTER
     }
 
@@ -451,9 +445,8 @@ mod comparison_tests {
         station.shared = shared;
         let mut objects = OBJECTS;
         objects.shared = shared;
-        objects.spec_get_by_tile = object_spec_by_tile;
-        objects.flags = object_flags;
         objects.get_object_type = object_type;
+        OBJECT_TYPE_ASKED.set(false);
         let services = Services {
             shared,
             trees: ptr::null(),

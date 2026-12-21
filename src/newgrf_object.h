@@ -43,8 +43,6 @@ using ObjectFlags = EnumBitSet<ObjectFlag, uint16_t>;
 
 static const uint8_t OBJECT_SIZE_1X1 = 0x11; ///< The value of a NewGRF's size property when the object is 1x1 tiles: low nibble for X, high nibble for Y.
 
-void ResetObjects();
-
 /** Class IDs for objects. */
 enum ObjectClassID : uint16_t {
 	OBJECT_CLASS_BEGIN = 0, ///< The lowest valid value
@@ -54,62 +52,51 @@ enum ObjectClassID : uint16_t {
 /** Allow incrementing of ObjectClassID variables */
 DECLARE_INCREMENT_DECREMENT_OPERATORS(ObjectClassID)
 
-/** An object that isn't use for transport, industries or houses.
- * @note If you change this struct, adopt the initialization of
- * default objects in table/object_land.h
+#include "rust/rust_vector.h"
+#include "abi-record-object_spec.h"
+/* ObjectSpec, an object that isn't use for transport, industries or houses, is defined in Rust
+ * (newgrf_object.rs); its member functions of the original are the functions below. */
+
+/** Every object spec, and ObjectSpec::Get's empty one: Rust's, read in place. */
+extern "C" const OpenTTDObjectSpecs *openttd_rust_object_specs();
+
+/**
+ * Test if this object is enabled (ObjectSpec::IsEnabled).
+ * @param spec The object.
+ * @return True iff this object is enabled.
  */
-struct ObjectSpec : NewGRFSpecBase<ObjectClassID> {
-	StandardGRFFileProps grf_prop; ///< Properties related the the grf file
-	/* Animation speed default differs from other features */
-	AnimationInfo<ObjectAnimationTriggers> animation{0, AnimationStatus::NoAnimation, 0, {}};  ///< Information about the animation.
-	StringID name;                ///< The name for this object.
+inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->views > 0; }
 
-	LandscapeTypes climate; ///< In which climates is this object available?
-	uint8_t size;                   ///< The size of this objects; low nibble for X, high nibble for Y.
-	uint8_t build_cost_multiplier;  ///< Build cost multiplier per tile.
-	uint8_t clear_cost_multiplier;  ///< Clear cost multiplier per tile.
-	TimerGameCalendar::Date introduction_date; ///< From when can this object be built.
-	TimerGameCalendar::Date end_of_life_date;  ///< When can't this object be built anymore.
-	ObjectFlags flags;            ///< Flags/settings related to the object.
-	ObjectCallbackMasks callback_mask;         ///< Bitmask of requested/allowed callbacks.
-	uint8_t height;                 ///< The height of this structure, in heightlevels; max MAX_TILE_HEIGHT.
-	uint8_t views;                  ///< The number of views.
-	uint8_t generate_amount;        ///< Number of objects which are attempted to be generated per 256^2 map during world generation.
-	std::vector<BadgeID> badges;
+bool IsObjectSpecEverAvailable(const ObjectSpec *spec);
+bool WasObjectSpecEverAvailable(const ObjectSpec *spec);
+bool IsObjectSpecAvailable(const ObjectSpec *spec);
 
-	/**
-	 * Test if this object is enabled.
-	 * @return True iff this object is enabled.
-	 */
-	bool IsEnabled() const
-	{
-		return openttd_rust_object_enabled(&GetRustObjectServices(), this);
-	}
+/** All the object specifications (ObjectSpec::Specs). */
+inline std::span<const ObjectSpec> GetObjectSpecs() { return openttd_rust_object_specs()->specs; }
+/** The number of object specifications (ObjectSpec::Count). */
+inline size_t GetObjectSpecCount() { return openttd_rust_object_specs()->specs.size(); }
 
-	/**
-	 * Get the cost for building a structure of this type.
-	 * @return The cost for building.
-	 */
-	Money GetBuildCost() const { return GetPrice(PR_BUILD_OBJECT, this->build_cost_multiplier, this->grf_prop.grffile, 0); }
+/**
+ * Get the specification associated with a specific ObjectType (ObjectSpec::Get).
+ * @param index The object type to fetch.
+ * @return The specification.
+ */
+inline const ObjectSpec *GetObjectSpec(ObjectType index)
+{
+	/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
+	const OpenTTDObjectSpecs *storage = openttd_rust_object_specs();
+	assert(index < NUM_OBJECTS);
+	if (index >= storage->specs.size()) return &storage->empty;
+	return &storage->specs.begin()[index];
+}
+const ObjectSpec *GetObjectSpecByTile(TileIndex tile);
 
-	/**
-	 * Get the cost for clearing a structure of this type.
-	 * @return The cost for clearing.
-	 */
-	Money GetClearCost() const { return GetPrice(PR_CLEAR_OBJECT, this->clear_cost_multiplier, this->grf_prop.grffile, 0); }
-
-	bool IsEverAvailable() const;
-	bool WasEverAvailable() const;
-	bool IsAvailable() const;
-	uint Index() const;
-
-	static const std::vector<ObjectSpec> &Specs();
-	static size_t Count();
-	static const ObjectSpec *Get(ObjectType index);
-	static const ObjectSpec *GetByTile(TileIndex tile);
-
-	static void BindToClasses();
-};
+/**
+ * Gets the index of this spec (ObjectSpec::Index).
+ * @param spec The object.
+ * @return The index.
+ */
+inline uint GetObjectSpecIndex(const ObjectSpec *spec) { return spec - GetObjectSpecs().data(); }
 
 /** Object scope resolver. */
 struct ObjectScopeResolver : public ScopeResolver {

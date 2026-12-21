@@ -376,7 +376,7 @@ class NIHIndustry : public NIHelper {
 	{
 		const Industry *i = (const Industry *)this->GetInstance(index);
 		if (i->psa == nullptr) return {};
-		return i->psa->storage;
+		return i->psa->Record().storage;
 	}
 };
 
@@ -419,18 +419,18 @@ static const NIVariable _niv_objects[] = {
 };
 
 class NIHObject : public NIHelper {
-	bool IsInspectable(uint index) const override        { return ObjectSpec::GetByTile(TileIndex{index})->grf_prop.HasGrfFile(); }
+	bool IsInspectable(uint index) const override        { return GetObjectSpecByTile(TileIndex{index})->grf_prop.HasGrfFile(); }
 	uint GetParent(uint index) const override            { return GetInspectWindowNumber(GSF_FAKE_TOWNS, Object::GetByTile(TileIndex{index})->town->index); }
 	const void *GetInstance(uint index)const override    { return Object::GetByTile(TileIndex{index}); }
-	const void *GetSpec(uint index) const override       { return ObjectSpec::GetByTile(TileIndex{index}); }
+	const void *GetSpec(uint index) const override       { return GetObjectSpecByTile(TileIndex{index}); }
 	std::string GetName(uint index) const override       { return GetString(STR_NEWGRF_INSPECT_CAPTION_OBJECT_AT, STR_NEWGRF_INSPECT_CAPTION_OBJECT_AT_OBJECT, INVALID_STRING_ID, index); }
-	uint32_t GetGRFID(uint index) const override           { return (this->IsInspectable(index)) ? ObjectSpec::GetByTile(TileIndex{index})->grf_prop.grfid : 0; }
-	std::span<const BadgeID> GetBadges(uint index) const override { return ObjectSpec::GetByTile(TileIndex{index})->badges; }
+	uint32_t GetGRFID(uint index) const override           { return (this->IsInspectable(index)) ? GetObjectSpecByTile(TileIndex{index})->grf_prop.grfid : 0; }
+	std::span<const BadgeID> GetBadges(uint index) const override { return GetObjectSpecByTile(TileIndex{index})->badges; }
 
 	uint Resolve(uint index, uint var, uint param, bool &avail) const override
 	{
 		TileIndex tile{index};
-		ObjectResolverObject ro(ObjectSpec::GetByTile(tile), Object::GetByTile(tile), tile);
+		ObjectResolverObject ro(GetObjectSpecByTile(tile), Object::GetByTile(tile), tile);
 		return ro.GetScope(VSG_SCOPE_SELF)->GetVariable(var, param, avail);
 	}
 };
@@ -552,7 +552,7 @@ class NIHAirport : public NIHelper {
 	{
 		const Station *st = (const Station *)this->GetInstance(index);
 		if (st->airport.psa == nullptr) return {};
-		return st->airport.psa->storage;
+		return st->airport.psa->Record().storage;
 	}
 };
 
@@ -599,7 +599,7 @@ class NIHTown : public NIHelper {
 		Town *t = Town::Get(index);
 
 		for (const auto &it : t->psa_list) {
-			if (it->grfid == grfid) return it->storage;
+			if (it->Record().base.grfid == grfid) return it->Record().storage;
 		}
 
 		return {};
