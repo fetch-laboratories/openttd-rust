@@ -78,43 +78,23 @@ void Order::ConvertFromOldSavegame()
 }
 
 /**
- * Unpacks a order from savegames with version 4 and lower
- * @param packed packed order
- * @return unpacked order
- */
-static Order UnpackVersion4Order(uint16_t packed)
-{
-	return Order(GB(packed, 0, 4), GB(packed, 4, 4), GB(packed, 8, 8));
-}
-
-/**
  * Unpacks a order from savegames made with TTD(Patch)
  * @param packed packed order
  * @return unpacked order
  */
 Order UnpackOldOrder(uint16_t packed)
 {
-	Order order = UnpackVersion4Order(packed);
-
-	/*
-	 * Sanity check
-	 * TTD stores invalid orders as OT_NOTHING with non-zero flags/station
-	 */
-	if (order.IsType(OT_NOTHING) && packed != 0) order.MakeDummy();
-
+	Order order;
+	openttd_rust_unpack_old_order(packed, &order);
 	return order;
 }
-
-/** Temporary storage for conversion from old order pool. */
-static std::vector<OldOrderSaveLoadItem> _old_order_saveload_pool;
 
 /**
  * Clear all old orders.
  */
 void ClearOldOrders()
 {
-	_old_order_saveload_pool.clear();
-	_old_order_saveload_pool.shrink_to_fit();
+	openttd_rust_old_orders_clear();
 }
 
 /**
@@ -124,9 +104,7 @@ void ClearOldOrders()
  */
 OldOrderSaveLoadItem *GetOldOrder(size_t ref_index)
 {
-	if (ref_index == 0) return nullptr;
-	assert(ref_index <= _old_order_saveload_pool.size());
-	return &_old_order_saveload_pool[ref_index - 1];
+	return openttd_rust_old_order_get(ref_index);
 }
 
 /**
@@ -136,83 +114,8 @@ OldOrderSaveLoadItem *GetOldOrder(size_t ref_index)
  */
 OldOrderSaveLoadItem &AllocateOldOrder(size_t pool_index)
 {
-	assert(pool_index < UINT32_MAX);
-	if (pool_index >= _old_order_saveload_pool.size()) _old_order_saveload_pool.resize(pool_index + 1);
-	return _old_order_saveload_pool[pool_index];
+	return *openttd_rust_old_order_allocate(pool_index);
 }
-
-SaveLoadTable GetOrderDescription()
-{
-	static const SaveLoad _order_desc[] = {
-		     SLE_VARNAME(OldOrderSaveLoadItem, order.type,  "type",  SLE_UINT8),
-		     SLE_VARNAME(OldOrderSaveLoadItem, order.flags, "flags", SLE_UINT8),
-		     SLE_VARNAME(OldOrderSaveLoadItem, order.dest,  "dest",  SLE_UINT16),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, next,        "next",  SLE_FILE_U16 | SLE_VAR_U32, SL_MIN_VERSION, SLV_69),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, next,        "next",  SLE_UINT32,                 SLV_69, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, order.refit_cargo, "refit_cargo", SLE_UINT8,   SLV_36, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, order.wait_time,   "wait_time",   SLE_UINT16,  SLV_67, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, order.travel_time, "travel_time", SLE_UINT16,  SLV_67, SL_MAX_VERSION),
-		 SLE_CONDVARNAME(OldOrderSaveLoadItem, order.max_speed,   "max_speed",   SLE_UINT16, SLV_172, SL_MAX_VERSION),
-	};
-
-	return _order_desc;
-}
-
-struct ORDRChunkHandler : ChunkHandler {
-	ORDRChunkHandler() : ChunkHandler('ORDR', CH_READONLY) {}
-
-	void Load() const override
-	{
-		if (IsSavegameVersionBefore(SLV_5, 2)) {
-			/* Version older than 5.2 did not have a ->next pointer. Convert them
-			 * (in the old days, the orderlist was 5000 items big) */
-			size_t len = SlGetFieldLength();
-
-			if (IsSavegameVersionBefore(SLV_5)) {
-				/* Pre-version 5 had another layout for orders
-				 * (uint16_t instead of uint32_t) */
-				len /= sizeof(uint16_t);
-				std::vector<uint16_t> orders(len);
-
-				SlCopy(&orders[0], len, SLE_UINT16);
-
-				for (size_t i = 0; i < len; ++i) {
-					auto &item = AllocateOldOrder(i);
-					item.order.AssignOrder(UnpackVersion4Order(orders[i]));
-				}
-			} else if (IsSavegameVersionBefore(SLV_5, 2)) {
-				len /= sizeof(uint32_t);
-				std::vector<uint32_t> orders(len);
-
-				SlCopy(&orders[0], len, SLE_UINT32);
-
-				for (size_t i = 0; i < len; ++i) {
-					auto &item = AllocateOldOrder(i);
-					item.order = Order(GB(orders[i], 0, 8), GB(orders[i], 8, 8), GB(orders[i], 16, 16));
-				}
-			}
-
-			/* Update all the next pointer. The orders were built like this:
-			 * While the order is valid, the previous order will get its next pointer set */
-			for (uint32_t num = 1; const OldOrderSaveLoadItem &item : _old_order_saveload_pool) {
-				if (!item.order.IsType(OT_NOTHING) && num > 1) {
-					OldOrderSaveLoadItem *prev = GetOldOrder(num - 1);
-					if (prev != nullptr) prev->next = num;
-				}
-				++num;
-			}
-		} else {
-			const std::vector<SaveLoad> slt = SlCompatTableHeader(GetOrderDescription(), _order_sl_compat);
-
-			int index;
-
-			while ((index = SlIterateArray()) != -1) {
-				auto &item = AllocateOldOrder(index);
-				SlObject(&item, slt);
-			}
-		}
-	}
-};
 
 template <typename T>
 class SlOrders : public
@@ -250,64 +153,7 @@ public:
 };
 
 /* Instantiate SlOrders classes. */
-template class SlOrders<OrderList>;
 template class SlOrders<OrderBackup>;
-
-SaveLoadTable GetOrderListDescription()
-{
-	static const SaveLoad _orderlist_desc[] = {
-		SLE_CONDVARNAME(OrderList, old_order_index, "first", SLE_FILE_U16 | SLE_VAR_U32, SL_MIN_VERSION, SLV_69),
-		SLE_CONDVARNAME(OrderList, old_order_index, "first", SLE_UINT32,                 SLV_69, SLV_ORDERS_OWNED_BY_ORDERLIST),
-		SLEG_CONDSTRUCTLIST("orders", SlOrders<OrderList>, SLV_ORDERS_OWNED_BY_ORDERLIST, SL_MAX_VERSION),
-	};
-
-	return _orderlist_desc;
-}
-
-struct ORDLChunkHandler : ChunkHandler {
-	ORDLChunkHandler() : ChunkHandler('ORDL', CH_TABLE) {}
-
-	void Save() const override
-	{
-		const SaveLoadTable slt = GetOrderListDescription();
-		SlTableHeader(slt);
-
-		for (OrderList *list : OrderList::Iterate()) {
-			SlSetArrayIndex(list->index);
-			SlObject(list, slt);
-		}
-	}
-
-	void Load() const override
-	{
-		const std::vector<SaveLoad> slt = SlCompatTableHeader(GetOrderListDescription(), _orderlist_sl_compat);
-
-		int index;
-
-		while ((index = SlIterateArray()) != -1) {
-			OrderList *list = new (OrderListID(index)) OrderList();
-			SlObject(list, slt);
-		}
-
-	}
-
-	void FixPointers() const override
-	{
-		bool migrate_orders = IsSavegameVersionBefore(SLV_ORDERS_OWNED_BY_ORDERLIST);
-
-		for (OrderList *list : OrderList::Iterate()) {
-			SlObject(list, GetOrderListDescription());
-
-			if (migrate_orders) {
-				std::vector<Order> orders;
-				for (OldOrderSaveLoadItem *old_order = GetOldOrder(list->old_order_index); old_order != nullptr; old_order = GetOldOrder(old_order->next)) {
-					orders.push_back(std::move(old_order->order));
-				}
-				list->orders = std::move(orders);
-			}
-		}
-	}
-};
 
 SaveLoadTable GetOrderBackupDescription()
 {
@@ -386,12 +232,8 @@ struct BKORChunkHandler : ChunkHandler {
 };
 
 static const BKORChunkHandler BKOR;
-static const ORDRChunkHandler ORDR;
-static const ORDLChunkHandler ORDL;
 static const ChunkHandlerRef order_chunk_handlers[] = {
 	BKOR,
-	ORDR,
-	ORDL,
 };
 
 extern const ChunkHandlerTable _order_chunk_handlers(order_chunk_handlers);

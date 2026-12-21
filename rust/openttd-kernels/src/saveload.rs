@@ -54,6 +54,7 @@ pub(crate) mod object;
 pub(crate) mod object_sl;
 pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
+pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
@@ -201,6 +202,10 @@ impl SaveLoadVersion {
     /// 4.3  1417
     /// 4.4  1426
     const SLV_4: Self = Self(4);
+    /// 5.0  1429
+    /// 5.1  1440
+    /// 5.2  1525 0.3.6
+    const SLV_5: Self = Self(5);
     /// 6.0  1721
     /// 6.1  1768
     const SLV_6: Self = Self(6);
@@ -211,6 +216,8 @@ impl SaveLoadVersion {
     const SLV_11: Self = Self(11);
     /// 31    5999
     const SLV_31: Self = Self(31);
+    /// 36    6624
+    const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
     /// 46    8705
@@ -219,6 +226,8 @@ impl SaveLoadVersion {
     const SLV_55: Self = Self(55);
     /// 65   10210
     const SLV_65: Self = Self(65);
+    /// 67   10236
+    const SLV_67: Self = Self(67);
     /// 69   10319
     const SLV_69: Self = Self(69);
     /// 70   10541
@@ -249,6 +258,10 @@ impl SaveLoadVersion {
     const SLV_162: Self = Self(162);
     /// 169  23816
     const SLV_169: Self = Self(169);
+    /// 172   23947
+    const SLV_172: Self = Self(172);
+    /// 182   25115 FS#5492, r25259, r25296 Goal status
+    const SLV_182: Self = Self(182);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
@@ -282,6 +295,8 @@ impl SaveLoadVersion {
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
+    /// 354  PR#13948 Orders stored in `OrderList`, pool removed.
+    const SLV_ORDERS_OWNED_BY_ORDERLIST: Self = Self(354);
     /// 357  PR#14321 Add per-industry history of cargo delivered and waiting.
     const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
@@ -515,8 +530,8 @@ pub struct OpenTTDSaveLoadServices {
     pub link_graph_index: extern "C" fn(obj: *const c_void) -> u32,
     pub link_graph_job_get: extern "C" fn(index: usize) -> *mut c_void,
     pub link_graph_job_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub order_list_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub order_list_index: extern "C" fn(obj: *const c_void) -> u32,
+    /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it.
+    pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
     pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
     pub road_stop_get: extern "C" fn(index: usize) -> *mut c_void,
@@ -1510,6 +1525,13 @@ fn reference_to_int(
             let shell = unsafe { (*obj.cast::<crate::vehicle_base::VehicleRecord>()).shell };
             return (services.vehicle_index)(shell.cast()) as usize + 1;
         }
+        SLRefType::REF_ORDERLIST => {
+            return usize::from(
+                crate::orders::OrderListRef::of(obj.cast_mut().cast())
+                    .index(order_sl::orders(services))
+                    .base(),
+            ) + 1;
+        }
         // Old vehicles we save as new ones.
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => services.vehicle_index,
         SLRefType::REF_STATION => services.station_index,
@@ -1517,7 +1539,6 @@ fn reference_to_int(
         SLRefType::REF_ROADSTOPS => services.road_stop_index,
         SLRefType::REF_ENGINE_RENEWS => services.engine_renew_index,
         SLRefType::REF_CARGO_PACKET => services.cargo_packet_index,
-        SLRefType::REF_ORDERLIST => services.order_list_index,
         SLRefType::REF_STORAGE => services.persistent_storage_index,
         SLRefType::REF_LINK_GRAPH => services.link_graph_index,
         SLRefType::REF_LINK_GRAPH_JOB => services.link_graph_job_index,
@@ -1572,8 +1593,20 @@ fn int_to_reference(
         index = index.wrapping_sub(1);
     }
 
+    if rt == SLRefType::REF_ORDERLIST {
+        // `OrderList::IsValidID(index) ? OrderList::Get(index) : nullptr` on the full-width
+        // index, resolved to the list's record.
+        // SAFETY: The orders table's process-lifetime pool descriptor; nothing mutates the
+        // pool while the pointers are fixed.
+        return unsafe {
+            order_sl::orders(services)
+                .pool()
+                .resolve_saveload_record(index.wrapping_add(1))
+        }
+        .map(<*mut crate::orders::OrderList>::cast)
+        .map_err(|_| corrupt("Referencing invalid OrderList"));
+    }
     let (get, kind) = match rt {
-        SLRefType::REF_ORDERLIST => (services.order_list_get, "OrderList"),
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {
             (services.vehicle_record_get, "Vehicle")
         }
@@ -2425,8 +2458,7 @@ crate::abi::layouts! {
         link_graph_index,
         link_graph_job_get,
         link_graph_job_index,
-        order_list_get,
-        order_list_index,
+        orders,
         persistent_storage_get,
         persistent_storage_index,
         road_stop_get,
@@ -2570,8 +2602,7 @@ mod tests {
         link_graph_index: unused_index,
         link_graph_job_get: unused_get,
         link_graph_job_index: unused_index,
-        order_list_get: unused_get,
-        order_list_index: unused_index,
+        orders: std::ptr::null(),
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         road_stop_get: unused_get,

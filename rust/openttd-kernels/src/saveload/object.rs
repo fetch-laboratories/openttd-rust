@@ -9,7 +9,7 @@
 //! the handler a header gives a struct the code does not know, runs in Rust for both arms.
 
 #![deny(unsafe_code)]
-use super::descriptor::{self, Handler, Member, Table, View};
+use super::descriptor::{self, Handler, Member, SaveLoad, Table, View};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
     SaveLoadVersion, Status, VarType, VarTypes, action, array, calc_array_len, calc_conv_file_len,
@@ -140,6 +140,10 @@ fn handler_save(
 ) -> Status {
     match member {
         Member::Native(sld) => native((services.handler_save)(sld.0, object)),
+        Member::Rust(SaveLoad {
+            handler: Handler::Rust(handler),
+            ..
+        }) => handler.save(services, object),
         Member::Rust(_) => not_reached(services),
     }
 }
@@ -157,6 +161,16 @@ fn handler_load(
         } else {
             (services.handler_load)(sld.0, object)
         }),
+        Member::Rust(SaveLoad {
+            handler: Handler::Rust(handler),
+            ..
+        }) => {
+            if check {
+                handler.load_check(services, object)
+            } else {
+                handler.load(services, object)
+            }
+        }
         _ => skip_load(services, member, object),
     }
 }
@@ -187,14 +201,15 @@ fn load_description<'a>(services: &OpenTTDSaveLoadServices, member: Member<'a>) 
             (services.handler_load_description)(sld.0, &raw mut table);
             View::Native(table)
         }
-        Member::Rust(sld) => {
-            let Handler::Skip(handler) = &sld.handler else {
-                not_reached(services)
-            };
-            let description = handler.load_description.get();
-            native_assert!(description.is_some());
-            View::Rust(description.map_or(&[], Vec::as_slice))
-        }
+        Member::Rust(sld) => match &sld.handler {
+            Handler::Skip(handler) => {
+                let description = handler.load_description.get();
+                native_assert!(description.is_some());
+                View::Rust(description.map_or(&[], Vec::as_slice))
+            }
+            Handler::Rust(handler) => View::Rust(handler.load_description().get()),
+            Handler::None => not_reached(services),
+        },
     }
 }
 
@@ -311,6 +326,10 @@ fn object_member(
             // `SlSkipHandler` keeps the base's empty `FixPointers`.
             SaveLoadAction::SLA_PTRS => match member {
                 Member::Native(sld) => native((services.handler_fix_pointers)(sld.0, object))?,
+                Member::Rust(SaveLoad {
+                    handler: Handler::Rust(handler),
+                    ..
+                }) => handler.fix_pointers(services, object)?,
                 Member::Rust(_) => {}
             },
 

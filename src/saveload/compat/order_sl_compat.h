@@ -12,25 +12,6 @@
 
 #include "../saveload.h"
 
-/** Original field order for _order_desc. */
-const SaveLoadCompat _order_sl_compat[] = {
-	SLC_VAR("type"),
-	SLC_VAR("flags"),
-	SLC_VAR("dest"),
-	SLC_VAR("next"),
-	SLC_VAR("refit_cargo"),
-	SLC_NULL(1, SLV_36, SLV_182),
-	SLC_VAR("wait_time"),
-	SLC_VAR("travel_time"),
-	SLC_VAR("max_speed"),
-	SLC_NULL(10, SLV_5, SLV_36),
-};
-
-/** Original field order for _orderlist_desc. */
-const SaveLoadCompat _orderlist_sl_compat[] = {
-	SLC_VAR("first"),
-};
-
 /** Original field order for _order_backup_desc. */
 const SaveLoadCompat _order_backup_sl_compat[] = {
 	SLC_VAR("user"),

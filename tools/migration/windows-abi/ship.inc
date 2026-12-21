@@ -107,7 +107,7 @@ static void ShipBoundary()
 	ship_orders = &orders;
 	ship_probe.record.orders = orders.vehicle.get();
 	ship_vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &ship_orders->services; };
-	orders.services.invalidate_vehicle_order = [](void *v, int32_t reason) noexcept { CHECK(v == &ship_probe && reason == -2 && ship_probe.stage++ == 0); };
+	orders.services.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t reason) noexcept { CHECK(static_cast<void *>(v) == &ship_probe && reason == -2 && ship_probe.stage++ == 0); };
 	/* The depot order's tile is `Depot::Get(dest)->xy`, through the shared depot table. */
 	static int ship_depot;
 	static OpenTTDDepotServices ship_depots{};

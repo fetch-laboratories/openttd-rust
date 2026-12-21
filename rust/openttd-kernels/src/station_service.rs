@@ -60,8 +60,7 @@ use crate::linkgraph_type::NodeID;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
-use crate::order_type::{OrderListID, OrderLoadType, OrderType, OrderUnloadType};
-use crate::orders::{NativeOrderList, OrderListRef};
+use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::services_assert::native_check;
 use crate::station::{BaseStation, Station};
 use crate::station_base::goods_entry::{
@@ -1268,8 +1267,6 @@ pub(crate) unsafe fn move_goods_to_station(
 pub struct Links {
     pub(crate) graphs: &'static live::Services,
     pub(crate) automatic_distribution: extern "C" fn(u8) -> bool,
-    pub(crate) order_list: extern "C" fn(u16) -> *mut NativeOrderList,
-    pub(crate) order_pool_size: extern "C" fn() -> usize,
     pub(crate) goods_entry:
         extern "C" fn(*mut BaseStation, u8) -> *const crate::station_base::GoodsEntry,
     /// `&st->goods[cargo].GetOrCreateData().cargo`.
@@ -1404,17 +1401,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     // SAFETY: The links' vehicle resolver is installed for every entry that
                     // holds the links.
                     let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
-                    // `OrderList::Iterate()`: each ID below the pool's size, which is at most
-                    // `End()`.
-                    for id in (OrderListID::Begin.base()..OrderListID::End.base())
-                        .take((l.order_pool_size)())
-                        .map(OrderListID::from_base)
-                    {
-                        let shell = (l.order_list)(id.base());
-                        if shell.is_null() {
-                            continue;
-                        }
-                        let list = OrderListRef::of(shell, orders);
+                    for list in crate::orders::iterate_lists(orders) {
                         let mut found_from = false;
                         let mut found_to = false;
                         for index in 0..list.len() {
@@ -1732,17 +1719,9 @@ impl VehicleCargo {
     }
 }
 /// `front->GetNextStoppingStation(next_station)`: the next station(s) the vehicle may stop at.
-fn get_next_stopping_station(front: VehicleRef, l: &Loading) -> Vec<StationID> {
+fn get_next_stopping_station(front: VehicleRef) -> Vec<StationID> {
     let mut next_station = Vec::new();
-    // SAFETY: The static base services outlive this synchronous call.
-    let vehicle = unsafe { &*l.vehicle };
-    crate::orders::get_next_stopping_station(
-        front,
-        &mut |station| {
-            next_station.push(station);
-        },
-        vehicle.orders(),
-    );
+    crate::orders::get_next_stopping_station(front, &mut |station| next_station.push(station));
     next_station
 }
 /// `v->orders != nullptr`: the vehicle's order list is assigned.
@@ -2206,7 +2185,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
     /* One CargoPayment per vehicle and the vehicle limit equals the
      * limit in number of CargoPayments. Can't go wrong. */
     let payment = (l.create_payment)(front_v);
-    let next_station = get_next_stopping_station(front_v, l);
+    let next_station = get_next_stopping_station(front_v);
     if !has_orders(front_v)
         || OrderUnloadType::from_underlying((l.unload_type)(front_v)) != OrderUnloadType::NoUnload
     {
@@ -2285,7 +2264,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     // SAFETY: The loading entry's links table holds the process-wide vehicle table.
     let vehicle_grf = unsafe { &*c.visits.links.vehicle_resolver };
     let st = (w.station)(front.last_station_visited().base());
-    let next_station = get_next_stopping_station(front, l);
+    let next_station = get_next_stopping_station(front);
     let next_station = next_station.as_slice();
     let control = (l.control)(front);
     let use_autorefit =
@@ -2974,8 +2953,6 @@ crate::abi::layouts! {
     "OpenTTDStationLinks" ["probe"] => Links {
         graphs,
         automatic_distribution,
-        order_list,
-        order_pool_size,
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };
     "OpenTTDStationLoading" ["probe"] => Loading {

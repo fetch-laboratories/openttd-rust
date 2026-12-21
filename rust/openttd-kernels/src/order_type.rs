@@ -224,6 +224,11 @@ impl OrderDepotActionFlags {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderListID(u16);
 crate::strong_typedef_type::impl_base!(OrderListID, u16);
+impl crate::pool::PoolId for OrderListID {
+    fn index(self) -> usize {
+        usize::from(self.0)
+    }
+}
 
 #[allow(
     non_upper_case_globals,

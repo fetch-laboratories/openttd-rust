@@ -12,6 +12,8 @@
 use super::{
     OpenTTDSaveLoadServices, SaveLoadType, SaveLoadVersion, VarType, VarTypes, mem_type, version,
 };
+use super::Status;
+use crate::game_state::GameState;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 
@@ -280,6 +282,81 @@ pub(crate) enum Handler {
     /// `SlSkipHandler`, which the header assigns to a struct the file declares and the code
     /// does not know.
     Skip(std::sync::Arc<SkipHandler>),
+    /// A struct handler written in Rust, shared by every copy of its table's entry as the
+    /// original's tables share one handler instance.
+    Rust(&'static dyn StructHandler),
+}
+
+/// A `SaveLoadHandler` written in Rust: its virtuals over the object of the struct member's
+/// table, and the load description the last header read assigned it.
+///
+/// Each virtual reenters the codec through `SlObject` over the handler's own tables, and
+/// borrows nothing of the codec across it.
+pub(crate) trait StructHandler: Sync {
+    /// `Save`: save the object to disk.
+    fn save(&self, _services: &OpenTTDSaveLoadServices, _object: *mut c_void) -> Status {
+        Ok(())
+    }
+
+    /// `Load`: load the object from disk.
+    fn load(&self, _services: &OpenTTDSaveLoadServices, _object: *mut c_void) -> Status {
+        Ok(())
+    }
+
+    /// `LoadCheck`: similar to load, but used only to validate savegames.
+    fn load_check(&self, _services: &OpenTTDSaveLoadServices, _object: *mut c_void) -> Status {
+        Ok(())
+    }
+
+    /// `FixPointers`: a post-load callback to fix `SL_REF` integers into pointers.
+    fn fix_pointers(&self, _services: &OpenTTDSaveLoadServices, _object: *mut c_void) -> Status {
+        Ok(())
+    }
+
+    /// `GetDescription`: get the description of the fields in the savegame.
+    fn description(&self) -> &'static [SaveLoad];
+
+    /// `GetCompatDescription`: get the pre-header description of the fields in the savegame.
+    fn compat_description(&self) -> &'static [SaveLoadCompat];
+
+    /// `load_description`, which each header read assigns.
+    fn load_description(&self) -> &'static LoadDescription;
+}
+
+/// `SaveLoadHandler::load_description`: the description a table header last built for the
+/// handler's struct, replaced by each header read that completes, so that each load uses
+/// its own file's fields and field order. It is process-wide, as the handler is.
+pub(crate) struct LoadDescription(GameState<Option<Vec<SaveLoad>>>);
+
+impl LoadDescription {
+    /// No description yet.
+    pub(crate) const fn new() -> Self {
+        Self(GameState::new(None))
+    }
+
+    /// `load_description = saveloads`.
+    #[expect(
+        unsafe_code,
+        reason = "the codec's serialized thread replaces the process-wide slot"
+    )]
+    pub(super) fn set(&self, saveloads: Vec<SaveLoad>) {
+        // SAFETY: The codec runs on one serialized thread, and no view of the old
+        // description outlives the header read that replaces it.
+        unsafe { *self.0.get() = Some(saveloads) };
+    }
+
+    /// `GetLoadDescription()`: the stored description, which it asserts is present.
+    #[expect(
+        unsafe_code,
+        reason = "the codec's serialized thread reads the process-wide slot"
+    )]
+    pub(super) fn get(&self) -> &[SaveLoad] {
+        // SAFETY: As `set`: the description is replaced only by a later header read, never
+        // while a load walks it.
+        let description = unsafe { &*self.0.get() };
+        native_assert!(description.is_some());
+        description.as_deref().unwrap_or(&[])
+    }
 }
 
 /// `SlSkipHandler`: its `load_description`, assigned once when the header has read the
@@ -461,6 +538,29 @@ pub(crate) fn sleg_condsstr(
     sld
 }
 
+/// `SLEG_CONDSTRUCTLIST`: a list of structs that `handler` saves and loads, saved between
+/// `from` and `to`.
+pub(crate) const fn sleg_condstructlist(
+    name: &'static [u8],
+    handler: &'static dyn StructHandler,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    SaveLoad {
+        base: Descriptor {
+            cmd: SaveLoadType::SL_STRUCTLIST,
+            conv: 0,
+            length: 0,
+            version_from: from,
+            version_to: to,
+            address_proc: None,
+            extra_data: 0,
+        },
+        name: std::borrow::Cow::Borrowed(name),
+        handler: Handler::Rust(handler),
+    }
+}
+
 /// `SLC_VAR`: the field `name` of the table, in its original position.
 pub(crate) const fn slc_var(name: &'static [u8]) -> SaveLoadCompat {
     SaveLoadCompat {
@@ -552,6 +652,7 @@ impl SaveLoad {
             handler: match &self.handler {
                 Handler::None => Handler::None,
                 Handler::Skip(handler) => Handler::Skip(std::sync::Arc::clone(handler)),
+                Handler::Rust(handler) => Handler::Rust(*handler),
             },
         }
     }

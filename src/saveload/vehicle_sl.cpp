@@ -327,7 +327,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 				/* As above, allocating OrderList here is safe. */
 				assert(OrderList::CanAllocateItem());
 				v->orders = new OrderList();
-				v->orders->first_shared = v;
+				v->orders->Record().first_shared = v;
 				for (Vehicle *u = v; u != nullptr; u = u->next_shared) {
 					u->orders = v->orders;
 				}

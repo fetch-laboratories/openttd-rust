@@ -16,7 +16,6 @@
 #include "timetable.h"
 #include "vehicle_func.h"
 #include "depot_base.h"
-#include "core/pool_func.hpp"
 #include "aircraft.h"
 #include "roadveh.h"
 #include "station_base.h"
@@ -52,80 +51,62 @@ static_assert(sizeof(DestinationID) >= sizeof(StationID));
 #include "rust/depot_ffi.h"
 #include "rust/vehicle_ffi.h"
 #include "rust/vehicle_transaction_ffi.h"
-static_assert(sizeof(Order) == sizeof(OpenTTDOrderFields) && alignof(Order) == alignof(OpenTTDOrderFields));
-static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructible_v<Order>);
 static_assert(sizeof(VehicleFlags) == sizeof(uint16_t) && alignof(VehicleFlags) == alignof(uint16_t));
 static_assert(sizeof(GroupID) == sizeof(uint16_t) && alignof(GroupID) == alignof(uint16_t));
-static_assert(sizeof(DestinationID) == sizeof(uint16_t) && alignof(DestinationID) == alignof(uint16_t));
 static_assert(sizeof(TileIndex) == sizeof(uint32_t) && alignof(TileIndex) == alignof(uint32_t));
 static_assert(std::is_trivially_copyable_v<VehicleFlags> && std::is_trivially_destructible_v<VehicleFlags>);
 static_assert(std::is_trivially_destructible_v<GroupID>);
-static_assert(std::is_trivially_copyable_v<DestinationID> && std::is_trivially_destructible_v<DestinationID>);
 static_assert(std::is_trivially_destructible_v<TileIndex>);
-extern "C" void openttd_orders_construct(void *data, size_t length) noexcept
-{
-	Order *orders = static_cast<Order *>(data);
-	for (size_t i = 0; i < length; ++i) new (orders + i) Order{};
-}
-extern "C" void openttd_orders_destroy(void *data, size_t length) noexcept
-{
-	Order *orders = static_cast<Order *>(data);
-	for (size_t i = 0; i < length; ++i) std::destroy_at(orders + i);
-}
 
 /* The original pool iterator advances its physical slot independently of
  * the object's index, including during partially restored save loading. */
-static void *RustOrderBackupNext(uint32_t *cursor) noexcept
+static NativeOrderBackup *RustOrderBackupNext(uint32_t *cursor) noexcept
 {
 	while (*cursor < OrderBackup::GetPoolSize() && !OrderBackup::IsValidID(*cursor)) ++*cursor;
 	if (*cursor >= OrderBackup::GetPoolSize()) return nullptr;
-	return OrderBackup::Get((*cursor)++);
+	return reinterpret_cast<NativeOrderBackup *>(OrderBackup::Get((*cursor)++));
 }
 
-static void RustOrderListDebugCheckSanity([[maybe_unused]] void *list) noexcept
-{
-#ifdef WITH_ASSERT
-	static_cast<OrderList *>(list)->DebugCheckSanity();
-#endif
-}
+static OrderBackup *Backup(NativeOrderBackup *backup) noexcept { return reinterpret_cast<OrderBackup *>(backup); }
+static const OrderBackup *Backup(const NativeOrderBackup *backup) noexcept { return reinterpret_cast<const OrderBackup *>(backup); }
+static Vehicle *Shell(OpenTTDVehicleShell *v) noexcept { return reinterpret_cast<Vehicle *>(v); }
 
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
-	.allocate_list = []() noexcept -> void * { return new OrderList(); },
-	.backup = [](void *backup) noexcept { return static_cast<OrderBackup *>(backup)->GetRustState(); },
-	.backup_can_allocate_item = []() noexcept -> uint8_t { return OrderBackup::CanAllocateItem(); },
-	.backup_consist = [](void *backup) noexcept { return static_cast<OrderBackup *>(backup)->rust_orders.get(); },
-	.backup_vector = [](void *backup) noexcept { return static_cast<OrderBackup *>(backup)->GetRustOrders(); },
-	.create_backup = [](void *v, uint32_t user) noexcept -> void * { return OrderBackup::CreateForRust(static_cast<const Vehicle *>(v), user); },
-	.delete_backup = [](void *backup) noexcept { delete static_cast<OrderBackup *>(backup); },
-	.delete_list = [](void *list) noexcept { delete static_cast<OrderList *>(list); },
-	.list = [](void *list) noexcept { return static_cast<OrderList *>(list)->GetRustState(); },
-	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
-	.next_backup = RustOrderBackupNext,
-	.vector = [](void *list) noexcept { return static_cast<OrderList *>(list)->GetRustOrders(); },
-	.backup_clear_name = [](void *backup) noexcept { static_cast<OrderBackup *>(backup)->name.clear(); },
-	.backup_name = [](const void *backup) noexcept -> OpenTTDByteSpan { const std::string &name = static_cast<const OrderBackup *>(backup)->name; return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
-	.backup_service_interval = [](const void *backup) noexcept { return static_cast<const OrderBackup *>(backup)->service_interval; },
-	.backup_set_name = [](void *backup, const void *v) noexcept { static_cast<OrderBackup *>(backup)->name = static_cast<const Vehicle *>(v)->name; },
-	.backup_set_service_interval = [](void *backup, uint16_t interval) noexcept { static_cast<OrderBackup *>(backup)->service_interval = interval; },
-	.vehicle_set_name = RustOpaqueVehicleCopyName<OrderBackup>,
-	.base_station_get_if_valid = [](uint16_t index) noexcept { return BaseStation::GetIfValid(StationID(index)); },
-	.waypoint_get_if_valid = [](uint16_t index) noexcept -> BaseStation * { return Waypoint::GetIfValid(StationID(index)); },
-	.debug_check_sanity = RustOrderListDebugCheckSanity,
-	.get_vehicle_cannot_use_station_reason = [](void *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(static_cast<const Vehicle *>(v), static_cast<const Station *>(st)); },
-	.invalidate_vehicle_order = [](void *v, int32_t data) noexcept { InvalidateVehicleOrder(static_cast<const Vehicle *>(v), data); },
+	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
+	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
-	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
+	.backup = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->GetRustState(); },
+	.backup_can_allocate_item = []() noexcept -> uint8_t { return OrderBackup::CanAllocateItem(); },
+	.backup_clear_name = [](NativeOrderBackup *backup) noexcept { Backup(backup)->name.clear(); },
+	.backup_consist = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->rust_orders.get(); },
+	.backup_name = [](const NativeOrderBackup *backup) noexcept -> OpenTTDByteSpan { const std::string &name = Backup(backup)->name; return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
+	.backup_service_interval = [](const NativeOrderBackup *backup) noexcept { return Backup(backup)->service_interval; },
+	.backup_set_name = [](NativeOrderBackup *backup, const OpenTTDVehicleShell *v) noexcept { Backup(backup)->name = reinterpret_cast<const Vehicle *>(v)->name; },
+	.backup_set_service_interval = [](NativeOrderBackup *backup, uint16_t interval) noexcept { Backup(backup)->service_interval = interval; },
+	.backup_vector = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->GetRustOrders(); },
 	.base = &GetRustVehicleServices(),
+	.base_station_get_if_valid = [](uint16_t index) noexcept { return BaseStation::GetIfValid(StationID(index)); },
+	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
+	.create_backup = [](OpenTTDVehicleShell *v, uint32_t user) noexcept { return reinterpret_cast<NativeOrderBackup *>(OrderBackup::CreateForRust(Shell(v), user)); },
+	.delete_backup = [](NativeOrderBackup *backup) noexcept { delete Backup(backup); },
+	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.depots = &GetRustDepotServices(),
+	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st)); },
+	.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t data) noexcept { InvalidateVehicleOrder(Shell(v), data); },
+	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
+	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
+	.next_backup = RustOrderBackupNext,
+	.pool = &_orderlist_pool.descriptor,
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),
+	.vehicle_set_name = [](OpenTTDVehicleShell *v, const NativeOrderBackup *backup) noexcept { RustOpaqueVehicleCopyName<OrderBackup>(v, backup); },
 	.vehicle_transactions = &GetRustVehicleTransactionServices(),
+	.waypoint_get_if_valid = [](uint16_t index) noexcept -> BaseStation * { return Waypoint::GetIfValid(StationID(index)); },
 };
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves() { return _rust_orders_leaves; }
 
 
 OrderListPool _orderlist_pool("OrderList");
-INSTANTIATE_POOL_METHODS(OrderList)
 
 /**
  * 'Free' the order
@@ -261,7 +242,7 @@ void Order::AssignOrder(const Order &other)
  */
 void OrderList::Initialize(Vehicle *v)
 {
-	openttd_rust_list_init(this, RustVehicle(v), &_rust_orders_leaves);
+	openttd_rust_list_init(this->record.get(), RustVehicle(v), &_rust_orders_leaves);
 }
 
 /**
@@ -270,7 +251,7 @@ void OrderList::Initialize(Vehicle *v)
  */
 void OrderList::RecalculateTimetableDuration()
 {
-	openttd_rust_list_recalculate(this, &_rust_orders_leaves);
+	openttd_rust_list_recalculate(this->record.get());
 }
 
 /**
@@ -280,7 +261,7 @@ void OrderList::RecalculateTimetableDuration()
  */
 void OrderList::FreeChain(bool keep_orderlist)
 {
-	openttd_rust_list_free(this, keep_orderlist, &_rust_orders_leaves);
+	openttd_rust_list_free(this->record.get(), keep_orderlist, &_rust_orders_leaves);
 }
 
 /**
@@ -294,7 +275,7 @@ void OrderList::FreeChain(bool keep_orderlist)
  */
 void OrderList::GetNextStoppingStation(std::vector<StationID> &next_station, const Vehicle *v, VehicleOrderID first, uint hops) const
 {
-	openttd_rust_list_stopping(const_cast<OrderList *>(this), &next_station, RustVehicle(v), first, hops, &_rust_orders_leaves);
+	openttd_rust_list_stopping(this->record.get(), &next_station, RustVehicle(v), first, hops, &_rust_orders_leaves);
 }
 
 /**
@@ -304,7 +285,7 @@ void OrderList::GetNextStoppingStation(std::vector<StationID> &next_station, con
  */
 void OrderList::InsertOrderAt(Order &&order, VehicleOrderID index)
 {
-	openttd_rust_list_insert(this, &order, index, &_rust_orders_leaves);
+	openttd_rust_list_insert(this->record.get(), &order, index, &_rust_orders_leaves);
 }
 
 
@@ -314,44 +295,9 @@ void OrderList::InsertOrderAt(Order &&order, VehicleOrderID index)
  */
 bool OrderList::IsCompleteTimetable() const
 {
-	return openttd_rust_list_complete(const_cast<OrderList *>(this), &_rust_orders_leaves) != 0;
+	return openttd_rust_list_complete(this->record.get()) != 0;
 }
 
-#ifdef WITH_ASSERT
-/**
- * Checks for internal consistency of order list. Triggers assertion if something is wrong.
- */
-void OrderList::DebugCheckSanity() const
-{
-	VehicleOrderID check_num_orders = 0;
-	VehicleOrderID check_num_manual_orders = 0;
-	uint check_num_vehicles = 0;
-	TimerGameTick::Ticks check_timetable_duration = 0;
-	TimerGameTick::Ticks check_total_duration = 0;
-
-	Debug(misc, 6, "Checking OrderList {} for sanity...", this->index);
-
-	for (const Order &o : this->orders) {
-		++check_num_orders;
-		if (!o.IsType(OT_IMPLICIT)) ++check_num_manual_orders;
-		check_timetable_duration += o.GetTimetabledWait() + o.GetTimetabledTravel();
-		check_total_duration += o.GetWaitTime() + o.GetTravelTime();
-	}
-	assert(this->GetNumOrders() == check_num_orders);
-	assert(this->num_manual_orders == check_num_manual_orders);
-	assert(this->timetable_duration == check_timetable_duration);
-	assert(this->total_duration == check_total_duration);
-
-	for (const Vehicle *v = this->first_shared; v != nullptr; v = v->NextShared()) {
-		++check_num_vehicles;
-		assert(v->orders == this);
-	}
-	assert(this->num_vehicles == check_num_vehicles);
-	Debug(misc, 6, "... detected {} orders ({} manual), {} vehicles, {} timetabled, {} total",
-			(uint)this->GetNumOrders(), (uint)this->num_manual_orders,
-			this->num_vehicles, this->timetable_duration, this->total_duration);
-}
-#endif
 
 
 /**

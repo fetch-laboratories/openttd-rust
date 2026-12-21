@@ -181,9 +181,6 @@ impl Out<'_> {
                     if !include(raw) || !raw.cmd().is_struct() {
                         continue;
                     }
-                    let Handler::Skip(handler) = &sld.handler else {
-                        not_reached(services)
-                    };
                     let mut sub_saveloads = Vec::new();
                     build(
                         Member::Rust(sld),
@@ -192,8 +189,16 @@ impl Out<'_> {
                             key,
                         },
                     )?;
-                    // The handler is new and its description unset.
-                    let _ = handler.load_description.set(sub_saveloads);
+                    match &sld.handler {
+                        // The handler is new and its description unset.
+                        Handler::Skip(handler) => {
+                            let _ = handler.load_description.set(sub_saveloads);
+                        }
+                        // The shared handler takes this header's description in place of
+                        // the last one.
+                        Handler::Rust(handler) => handler.load_description().set(sub_saveloads),
+                        Handler::None => not_reached(services),
+                    }
                 }
                 Ok(())
             }
@@ -250,8 +255,8 @@ fn calc_name_len(services: &OpenTTDSaveLoadServices, member: Member<'_>) -> usiz
     }
 }
 
-/// `sld.handler->GetDescription()`. `SlSkipHandler` describes no field; any other native
-/// handler runs in its native frame.
+/// `sld.handler->GetDescription()`. `SlSkipHandler` describes no field; a Rust handler
+/// returns its static table; any other native handler runs in its native frame.
 fn description<'a>(
     services: &OpenTTDSaveLoadServices,
     member: Member<'_>,
@@ -259,8 +264,13 @@ fn description<'a>(
     if member.is_skip() {
         return Ok(View::Rust(&[]));
     }
-    let Member::Native(sld) = member else {
-        not_reached(services)
+    let sld = match member {
+        Member::Native(sld) => sld,
+        Member::Rust(SaveLoad {
+            handler: Handler::Rust(handler),
+            ..
+        }) => return Ok(View::Rust(handler.description())),
+        Member::Rust(_) => not_reached(services),
     };
     let mut table = Table {
         data: std::ptr::null(),
@@ -270,14 +280,19 @@ fn description<'a>(
     Ok(View::Native(table))
 }
 
-/// `sld.handler->GetCompatDescription()`, in its native frame. No Rust table holds a struct
-/// with a compat table.
+/// `sld.handler->GetCompatDescription()`: a Rust handler's static table, or the native
+/// handler's in its native frame.
 fn compat_description<'a>(
     services: &OpenTTDSaveLoadServices,
     member: Member<'_>,
 ) -> Result<CompatView<'a>, OpenTTDRustSaveLoadStatus> {
-    let Member::Native(sld) = member else {
-        not_reached(services)
+    let sld = match member {
+        Member::Native(sld) => sld,
+        Member::Rust(SaveLoad {
+            handler: Handler::Rust(handler),
+            ..
+        }) => return Ok(CompatView::Rust(handler.compat_description())),
+        Member::Rust(_) => not_reached(services),
     };
     let mut table = CompatTable {
         data: std::ptr::null(),

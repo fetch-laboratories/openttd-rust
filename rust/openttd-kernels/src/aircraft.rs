@@ -834,13 +834,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             } else {
                 last_dest = self.get_target_airport_if_valid(v);
                 let mut next_station = None;
-                crate::orders::get_next_stopping_station(
-                    b,
-                    &mut |station| {
+                crate::orders::get_next_stopping_station(b, &mut |station| {
                         next_station = Some(station);
-                    },
-                    self.vs.orders(),
-                );
+                    });
                 if let Some(station) = next_station {
                     next_dest = self.station_get_if_valid(station);
                 }

@@ -63,7 +63,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
-use crate::order_type::{OrderListID, OrderType};
+use crate::order_type::OrderType;
 use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
@@ -5543,16 +5543,7 @@ impl Ctx<'_> {
         // SAFETY: The links' vehicle resolver is installed for every entry that holds the
         // links.
         let orders = unsafe { &*self.links().vehicle_resolver }.vehicle.orders();
-        // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
-        for id in (OrderListID::Begin.base()..OrderListID::End.base())
-            .take((self.links().order_pool_size)())
-            .map(OrderListID::from_base)
-        {
-            let shell = (self.links().order_list)(id.base());
-            if shell.is_null() {
-                continue;
-            }
-            let orderlist = crate::orders::OrderListRef::of(shell, orders);
+        for orderlist in crate::orders::iterate_lists(orders) {
             let v = orderlist.get_first_shared_vehicle(orders);
             native_check!(v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.

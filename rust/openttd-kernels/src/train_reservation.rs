@@ -123,11 +123,11 @@ impl<'a> Game<'a> {
     }
     /// `v->GetNumOrders()`.
     fn get_num_orders(&self, v: Handle) -> VehicleOrderID {
-        crate::orders::get_num_orders(v.vehicle(), self.vs.orders())
+        crate::orders::get_num_orders(v.vehicle())
     }
     /// `v->GetOrder(index)`.
     fn get_order(&self, v: Handle, index: VehicleOrderID) -> Option<OrderView<'static>> {
-        crate::orders::get_order(v.vehicle(), index, self.vs.orders())
+        crate::orders::get_order(v.vehicle(), index)
             .map(crate::orders::OrderRef::view)
     }
     /// `UpdateOrderDest(v, order, conditional_depth, pbs_look_ahead)`.
@@ -140,7 +140,7 @@ impl<'a> Game<'a> {
     ) -> bool {
         crate::orders::update_order_dest(
             v.vehicle(),
-            crate::orders::order_list(v.vehicle(), self.vs.orders()),
+            crate::orders::order_list(v.vehicle()),
             order,
             conditional_depth,
             pbs_look_ahead,
@@ -894,7 +894,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             // of them, read in place until the list changes; past a failed assertion it is
             // read unchecked, as the original dereferences it.
             let view = order.unwrap_or_else(|| {
-                crate::orders::get_order_unchecked(v.vehicle(), self.index, g.vs.orders()).view()
+                crate::orders::get_order_unchecked(v.vehicle(), self.index).view()
             });
             let goto = match view.get_type() {
                 /* Skip service in depot orders when the train doesn't need service. */
