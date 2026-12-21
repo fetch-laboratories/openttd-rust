@@ -957,10 +957,7 @@ mod tests {
     /// both specs into their class, and counts for the user only the one that will be
     /// available, here the one with views in a game that is not being generated.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "live specs the class inserts"
-    )]
+    #[expect(unsafe_code, reason = "live specs the class inserts")]
     fn object_assign_counts_only_an_ever_available_spec_for_the_ui() {
         if crate::services_assert::isolate_test_check(
             "newgrf_class::tests::object_assign_counts_only_an_ever_available_spec_for_the_ui",
