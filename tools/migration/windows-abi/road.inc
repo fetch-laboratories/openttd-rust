@@ -532,14 +532,14 @@ static void RoadServiceBoundary()
 	/* The dates the service stores, written in place: the calendar date is before year 0. */
 	GetRustClockState().economy_date = TimerGameEconomy::Date{0x1020304};
 	GetRustClockState().calendar_date = TimerGameCalendar::Date{-0x12345};
-	/* A service stores both dates, clears the count, takes the engine's reliability and
-	 * quarters the chance; the tail record's type has no engine type, so only the head is
-	 * serviced. */
+	/* Each day seeds a reliability other than the engine's. A service stores both dates,
+	 * clears the count, takes the engine's reliability and quarters the chance; the tail
+	 * record's type has no engine type, so only the head is serviced. */
 	auto serviced = [](const OpenTTDVehicle *v) {
 		return v->date_of_last_service == 0x1020304 && v->date_of_last_service_newgrf == -0x12345 && v->breakdowns_since_last_service == 0 && v->reliability == 0x9876 && v->breakdown_chance == 3;
 	};
 	auto untouched = [](const OpenTTDVehicle *v) {
-		return v->date_of_last_service == 0 && v->date_of_last_service_newgrf == 7 && v->breakdowns_since_last_service == 5 && v->reliability == 0x9876 && v->breakdown_chance == 12;
+		return v->date_of_last_service == 0 && v->date_of_last_service_newgrf == 7 && v->breakdowns_since_last_service == 5 && v->reliability == 0x1234 && v->breakdown_chance == 12;
 	};
 
 
@@ -566,7 +566,7 @@ static void RoadServiceBoundary()
 	check_orders = std::make_unique<ControllerOrders>(&t.vehicle);
 	t.vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &check_orders->services; };
 	auto day = [&]() {
-		for (int i : {0, 1}) { auto *record = RoadServiceHandle(i); record->ground = &road_service_ground[i]; record->orders = &road_service_orders[i]; record->consist = &road_service_consist[i]; record->type = i == 0 ? VEH_ROAD : VEH_EFFECT; record->breakdown_ctr = i == 0 ? 1 : 0; record->subtype = i == 0 ? 1 << GVSF_FRONT : 0; record->first = RoadServiceHandle(0); record->tile = probe.tile; record->cur_speed = probe.speed; record->road = i == 0 ? probe.head : probe.tail; record->next = i == 0 ? RoadServiceHandle(1) : nullptr; record->economy_age = EconomyTime::MAX_DATE.base(); record->reliability = 0x9876; record->reliability_spd_dec = 0; record->breakdown_chance = 12; record->date_of_last_service = 0; record->date_of_last_service_newgrf = 7; record->breakdowns_since_last_service = 5; }
+		for (int i : {0, 1}) { auto *record = RoadServiceHandle(i); record->ground = &road_service_ground[i]; record->orders = &road_service_orders[i]; record->consist = &road_service_consist[i]; record->type = i == 0 ? VEH_ROAD : VEH_EFFECT; record->breakdown_ctr = i == 0 ? 1 : 0; record->subtype = i == 0 ? 1 << GVSF_FRONT : 0; record->first = RoadServiceHandle(0); record->tile = probe.tile; record->cur_speed = probe.speed; record->road = i == 0 ? probe.head : probe.tail; record->next = i == 0 ? RoadServiceHandle(1) : nullptr; record->economy_age = EconomyTime::MAX_DATE.base(); record->reliability = 0x1234; record->reliability_spd_dec = 0; record->breakdown_chance = 12; record->date_of_last_service = 0; record->date_of_last_service_newgrf = 7; record->breakdowns_since_last_service = 5; }
 		road_service_orders[0].current_order = {};
 		openttd_rust_road_economy_day(RoadServiceHandle(0), probe.head, &t.leaves); };
 	for (bool moving : {true, false}) {
