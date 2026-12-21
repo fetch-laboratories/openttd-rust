@@ -5,8 +5,37 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Station cargo-service state. Addresses are stable for the shell lifetime, including
-//! indexed loading and retired-station reuse.
+//! Station cargo-service state, acceptance, ratings, rerouting, and vehicle load/unload policy.
+//!
+//! Covers `GoodsEntry` scalar fields, station loading queues, tick and monthly loops, and
+//! cargo movement between stations and vehicles.
+//!
+//! Each `Service` (allocated by `create` and released by `destroy`) owns station-level scalar
+//! `Fields` (`always_accepted`, `delete_ctr`, `time_since_load`, `time_since_unload`,
+//! `last_vehicle_type`), `cargo: [CargoFields; NUM_CARGO]` (`max_waiting_cargo`, `status`,
+//! `time_since_pickup`, `rating`, `last_speed`, `last_age`, `amount_fract`),
+//! `queue: Vec<*mut QueueEntry>` (individually heap-allocated linked-list nodes), and
+//! `catchment: crate::station::Catchment`. External dependencies arrive through `World`, `Links`,
+//! and `Loading`; `LoadingStation`, `LoadingContext`, `RefitContext`, and `VehicleCargo` operate
+//! directly on `crate::cargo_storage` cargo lists.
+//!
+//! Entry points include the 15 `extern "C"` exports (`openttd_rust_goods_convert_state`,
+//! `openttd_rust_station_service_{new,destroy,fields,cargo}`,
+//! `openttd_rust_station_queue_{size,push,remove,clear,first,next,value,erase_node}`,
+//! `openttd_rust_station_acceptance`, and `openttd_rust_station_acceptance_mask`) plus internal
+//! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
+//! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
+//! `load_unload_station`, `load_station`, `modify_rating`, `clear_ratings`, `record_delivery`,
+//! `always_accepts`, and `activity`. Native C++ retains `BaseStation`/`Station` shells and pools,
+//! `GoodsEntry` data-container slots reached via `Links`, payment objects, text effects,
+//! linkgraph/order-list pools, and vehicle shells.
+//!
+//! `Service` addresses remain stable for the shell lifetime, including indexed loading and
+//! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
+//! until erased or freed in `Drop for Service` after native aliases end, because native
+//! iterators retain raw `*mut QueueEntry` pointers. All accesses are serialized by the game-state
+//! mutex and use immediate field-sized reads/writes so no Rust borrow survives a callback or
+//! reentry.
 #![allow(
     unsafe_code,
     clippy::missing_safety_doc,

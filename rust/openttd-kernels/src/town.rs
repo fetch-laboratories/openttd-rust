@@ -5,9 +5,43 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Complete town growth policy; canonical map, pools and shared caches remain C++.
-//! Commands and `NewGRF` callbacks run directly after all owner access ends.
-//! No private-state reference survives a shared service or reentry.
+//! Town state ownership, growth simulation, authority checks, and ratings (`src/town_cmd.cpp`,
+//! `src/town.h`, and delivery hooks from `src/economy.cpp`).
+//!
+//! Per-town `State` (referenced via `TownRef::state`) owns `name`, `text`, `SimulationFields`
+//! (`valid_history`, `xy`, `num_houses`, `population`, `radius`, `goal`, `ratings`, `received`,
+//! `noise_reached`, `time_until_rebuild`, `statues`, `have_ratings`, `unwanted`, `exclusivity`,
+//! `exclusive_counter`, `larger_town`, `layout`, and town name fields), `supplied: Vec<Supplied>`,
+//! `id_counts: Vec<u16>`, `class_counts: Vec<u16>`, `GrowthFields`, and
+//! `stations_near: crate::station::StationList`. Process-wide `GameState` statics hold
+//! `GENERATING_TOWN`, `BUILDING_COUNTS` (`GlobalCounts`), `HOUSE_CANDIDATES` (fixed
+//! `NUM_HOUSES`-slot `MaybeUninit` scratch), and `RATING_TEST` (nested depth plus `BTreeMap`).
+//!
+//! Core types and entry points cover `TownFlag`/`TownFlags`, `TownCouncilAttitudes`,
+//! `TownRatingCheckType`, `TownAction`/`TownActions`, `Slots`, `SuppliedEntry`,
+//! `AuthorityServices`, `Leaves`, `RoadChoice`, `CommandResult`, `BuildTownHouse`, `Engine<'_>`,
+//! `ResolvingTown<'_>`, `RatedTown`, `RatingChange`, authority checks
+//! (`check_if_authority_allows_new_station`, `check_for_town_rating`), rating test mode and
+//! mutations (`set_town_rating_test_mode`, `change_town_rating`), simulation loops (`tick_all`,
+//! `economy_towns_monthly`), town road-type and population/transported queries, and 21
+//! `extern "C"` exports (`openttd_rust_town_*` and `openttd_test_town_stations`).
+//!
+//! Submodules:
+//! - `commands`: town commands, authority actions, and ordered deletion.
+//! - `founding`: town founding, placement, and map generation.
+//! - `house`: house lifecycle, tile loop, clearing, terraforming, cargo, placement, and caches.
+//! - `import`: `LoadTownData` ordered validation and partial import.
+//! - `names`: town name validation and retry policy.
+//! - `policy`: remaining town policies such as `update_town_max_pass`.
+//! - `resolver`: town and house `NewGRF` scope/resolver objects, house class IDs, and
+//!   `HouseAnimationBase`.
+//! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
+//!
+//! Town shells and pool, canonical tile map storage, shared caches, and language/file/JSON I/O
+//! remain native behind `Leaves` and `AuthorityServices`. Every entry is serialized by the
+//! game-state mutex; `State` pointers stay live for the shell lifetime, `Slots` views end before
+//! any vector resize, `OnceCell` caches inside `Engine<'_>`/`ResolvingTown<'_>` are entry-local,
+//! and commands and `NewGRF` callbacks run directly only after all private-state borrows end.
 #![allow(
     unsafe_code,
     missing_docs,
@@ -4774,6 +4808,7 @@ mod protocol_tests {
     use super::*;
     use crate::road_type::RoadTypes;
     use crate::services::{CommandCost, CommandCostStorage};
+    use crate::test_kit::leak;
     use crate::test_tables::{
         ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
         LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES,
@@ -5199,11 +5234,6 @@ mod protocol_tests {
     }
     extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
         LANDSCAPE_TABLE.get()
-    }
-    /// The fixture's tables live for the test process; its tests hold `&'static` chains, as the
-    /// native facades do.
-    fn leak<T>(table: T) -> &'static T {
-        Box::leak(Box::new(table))
     }
 
     /// The fixture's 64x64 map: flat, empty clear ground, installed for this thread from

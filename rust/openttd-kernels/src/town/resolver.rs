@@ -1,5 +1,34 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! House and shared-town query runtime. Stack contexts live with the native Action2 facades.
+//! House and town `NewGRF` resolvers, house class IDs, and `HouseAnimationBase`
+//! (`src/newgrf_house.cpp`, `src/newgrf_town.cpp`).
+//!
+//! Handles `TownScopeResolver`, `HouseScopeResolver`, `HouseResolverObject`, variable queries,
+//! town persistent-storage writes, and animation metadata.
+//!
+//! Process-wide `GameState` statics own `CLASSES: GameState<Vec<HouseClassMapping>>` (original
+//! `_class_mapping`, reserving index `0` for `HOUSE_NO_CLASS`) and
+//! `REGISTRY: GameState<*const ResolverServices>` (installed via `exchange` /
+//! `openttd_rust_house_resolver_exchange`). Rust implements `TownScope`, `HouseScope`,
+//! `CallbackArgs`, `HouseResolverObject` (`ResolverObjectMethods<'static>`), `TownHolder`
+//! (`RustTownHolder` and `NativeTownHolder`), `HouseAnimationBase` (`AnimationBase`),
+//! `reset_house_classes`, `allocate_house_class_id`, `initialize_building_counts`,
+//! `town_get_variable`, `town_store_psa`, `house_get_random_bits`, `house_get_random_triggers`,
+//! `house_get_variable`, `house_get_debug_id`, `house_get_scope`, `town_get_scope`, and
+//! `get_simple_house_callback`.
+//!
+//! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`,
+//! `super::commands::CommandServices` (for town `psa_list`), and native readers (`larger_towns`,
+//! `stage`, `age`, `random_bits`, `random_triggers`). Exports 15 `extern "C"` functions
+//! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`). Town
+//! shells and `psa_list` backing storage, `HouseSpec`/`GRFFile` records, packed house tile
+//! fields, and C++-built resolver objects hosting optional town scopes (bridged via
+//! `NativeTownHolder`) stay native.
+//!
+//! Access is serialized by the game-state mutex. `REGISTRY` must be installed on house reset
+//! before any callback and must reference an immutable process-lifetime table. `CLASSES` borrows
+//! end before any resize or callback; `ro.grffile`, `TownHandle`, and `State` pointers must stay
+//! live for the active resolution, and no borrow survives `Action2` evaluation or `psa_list`
+//! access.
 use super::{BUILDING_COUNTS, Leaves, State, house};
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::debug::debug;
