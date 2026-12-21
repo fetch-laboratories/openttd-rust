@@ -929,23 +929,23 @@ mod terrain_tests {
             s.apply_foundation = no_foundation;
         });
         for index in 0..64 {
-            map.tile_mut(TileIndex::from_base(index)).height = height;
+            map.set_height(TileIndex::from_base(index), height);
         }
         let t = TileIndex::from_base;
         map.set_tile_type(t(0), TileType::MP_VOID);
         // A clear tile with snow (m3 bit 4) of density 2, and one of density 1.
-        map.tile_mut(t(CLEAR_SNOW)).m3 = 16;
-        map.tile_mut(t(CLEAR_SNOW)).m5 = 2;
-        map.tile_mut(t(CLEAR_THIN_SNOW)).m3 = 16;
-        map.tile_mut(t(CLEAR_THIN_SNOW)).m5 = 1;
+        map.set_m3(t(CLEAR_SNOW), 16);
+        map.set_m5(t(CLEAR_SNOW), 2);
+        map.set_m3(t(CLEAR_THIN_SNOW), 16);
+        map.set_m5(t(CLEAR_THIN_SNOW), 1);
         // Rail with snow (ground 12), with snow on its upper half tile only (14), and bare.
         for (tile, ground) in [(RAIL_SNOW, 12), (RAIL_HALF_SNOW, 14), (RAIL_BARE, 0)] {
             map.set_tile_type(t(tile), TileType::MP_RAILWAY);
-            map.tile_mut(t(tile)).m4 = ground;
+            map.set_m4(t(tile), ground);
         }
         // A road on snow (m7 bit 5).
         map.set_tile_type(t(ROAD_SNOW), TileType::MP_ROAD);
-        map.extended_mut(t(ROAD_SNOW)).m7 = 1 << 5;
+        map.set_m7(t(ROAD_SNOW), 1 << 5);
         // Trees: ground in m2 bits 6 to 8, density in bits 4 and 5.
         for (tile, ground, density) in [
             (TREES_SNOW, 2, 2),
@@ -954,14 +954,14 @@ mod terrain_tests {
             (TREES_SHORE, 3, 3),
         ] {
             map.set_tile_type(t(tile), TileType::MP_TREES);
-            map.tile_mut(t(tile)).m2 = ground << 6 | density << 4;
+            map.set_m2(t(tile), ground << 6 | density << 4);
         }
         // Two flat bridge heads along X, one on snow (m7 bit 5).
         for tile in [BRIDGE_SNOW, BRIDGE_BARE] {
             map.set_tile_type(t(tile), TileType::MP_TUNNELBRIDGE);
-            map.tile_mut(t(tile)).m5 = 0x80;
+            map.set_m5(t(tile), 0x80);
         }
-        map.extended_mut(t(BRIDGE_SNOW)).m7 = 1 << 5;
+        map.set_m7(t(BRIDGE_SNOW), 1 << 5);
         map.set_tile_type(t(HOUSE), TileType::MP_HOUSE);
         map.set_tile_type(t(WATER), TileType::MP_WATER);
         map
@@ -1134,8 +1134,12 @@ mod terrain_tests {
         crate::genworld::set_generating(false);
         // Tropic answers the tropic zone of the tile's type byte; temperate answers 0.
         let mut tropic = map(3, &TROPIC, &SNOW_LINE);
-        tropic.tile_mut(TileIndex::from_base(1)).kind |= 1;
-        tropic.tile_mut(TileIndex::from_base(HOUSE)).kind |= 2;
+        let tile_one = TileIndex::from_base(1);
+        let tile_house = TileIndex::from_base(HOUSE);
+        let kind_one = tropic.world().types.kind(tile_one).expect("tile 1");
+        let kind_house = tropic.world().types.kind(tile_house).expect("house tile");
+        tropic.set_kind(tile_one, kind_one | 1);
+        tropic.set_kind(tile_house, kind_house | 2);
         let zones: Vec<(u32, u32)> = terrain(&tropic, TileContext::TCX_NORMAL)
             .into_iter()
             .filter(|&(_, terrain)| terrain != 0)

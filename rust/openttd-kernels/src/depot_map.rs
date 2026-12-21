@@ -89,7 +89,7 @@ mod tests {
         for (index, (kind, m5)) in tiles.into_iter().enumerate() {
             let tile = TileIndex::from_base(u32::try_from(index).expect("four tiles"));
             map.set_tile_type(tile, kind);
-            map.tile_mut(tile).m5 = m5;
+            map.set_m5(tile, m5);
         }
         map
     }

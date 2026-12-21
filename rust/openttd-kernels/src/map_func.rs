@@ -878,7 +878,7 @@ impl<'a> World<'a> {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{BaseTileLayout, ExtendedTileLayout, MapStatics, TileTypeAllocation};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     thread_local! {
         static BASE: Cell<*const BaseTileLayout> = const { Cell::new(std::ptr::null()) };
         static EXTENDED: Cell<*const ExtendedTileLayout> = const { Cell::new(std::ptr::null()) };
@@ -893,6 +893,8 @@ pub(crate) mod fixture {
             log_y: LOG_Y.with(Cell::as_ptr),
             assertions: true,
         });
+        static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+        static ACTIVE: RefCell<Vec<ActiveFrame>> = const { RefCell::new(Vec::new()) };
     }
     /// This thread's statics, valid for the thread's lifetime.
     pub(crate) fn statics() -> *const MapStatics {
@@ -926,6 +928,37 @@ pub(crate) mod fixture {
         log_y: u32,
     }
 
+    impl Snapshot {
+        const EMPTY: Self = Self {
+            allocation: TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 0,
+                assertions: true,
+            },
+            log_x: 0,
+            log_y: 0,
+        };
+    }
+
+    struct ActiveFrame {
+        id: u64,
+        allocation: TileTypeAllocation,
+        log_x: u32,
+        log_y: u32,
+        /// Non-`TestMap` snapshot installed before this fixture, if any.
+        previous_external: Option<Snapshot>,
+    }
+
+    struct MapHeader {
+        base: *const BaseTileLayout,
+        extended: *const ExtendedTileLayout,
+        size: u32,
+        log_x: u32,
+        log_y: u32,
+        statics: MapStatics,
+    }
+
     fn snapshot() -> Snapshot {
         let assertions = STATICS.with(|s| {
             // SAFETY: Thread-local cell; no reference to it is live.
@@ -944,20 +977,20 @@ pub(crate) mod fixture {
     }
 
     /// Owned in-memory tile map installed into this thread's map fixture for a test,
-    /// restoring the previous fixture allocation on drop (no `Box::leak` required).
+    /// restoring the previous live fixture on drop (no `Box::leak` required).
     ///
-    /// Keeps the tile arrays in raw-pointer ownership from publication into the thread-local
-    /// fixture until `Drop` restores the previous allocation and reclaims them, so moving
-    /// `TestMap` or reading tiles through the fixture does not violate `Box` aliasing.
-    ///
-    /// Fixture contract: all access is single-threaded, and callers must finish every mutable
-    /// tile reborrow (`tile_mut`, `extended_mut`, `fill_tile_type`) before invoking any code
-    /// that reads or writes through the installed thread-local fixture map pointers.
+    /// Keeps its tile arrays and per-map [`MapStatics`] header in raw-pointer ownership
+    /// until `Drop` so moving `TestMap` or reading tiles through `world()` or the
+    /// thread-local fixture never violates `Box` aliasing. Tile setup methods perform
+    /// field-sized raw stores through [`super::TileTypeAccess`] rather than handing out
+    /// `&mut BaseTileLayout` / `&mut ExtendedTileLayout` references into live storage.
     pub(crate) struct TestMap {
+        id: u64,
         base: *mut [BaseTileLayout],
         extended: *mut [ExtendedTileLayout],
+        header: *mut MapHeader,
+        count: u32,
         shared: crate::services::Services,
-        previous: Snapshot,
     }
 
     #[deny(unsafe_code)]
@@ -971,9 +1004,18 @@ pub(crate) mod fixture {
 
         /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with the requested
         /// map-assertion mode and bind this thread's map fixture to it until dropped.
+        #[expect(
+            unsafe_code,
+            reason = "initializes self-pointing MapStatics inside the TestMap-owned heap header"
+        )]
         #[must_use]
         pub(crate) fn with_assertions(log_x: u32, log_y: u32, assertions: bool) -> Self {
+            assert!(
+                log_x.checked_add(log_y).is_some_and(|bits| bits < 32),
+                "test map size overflows u32"
+            );
             let count = 1_usize << (log_x + log_y);
+            let count_u32 = u32::try_from(count).expect("test map fits in u32");
             let base: Box<[BaseTileLayout]> = (0..count)
                 .map(|_| BaseTileLayout {
                     kind: 0,
@@ -994,35 +1036,84 @@ pub(crate) mod fixture {
                 .collect();
             let base = Box::into_raw(base);
             let extended = Box::into_raw(extended);
-            let previous = snapshot();
-            set(
-                TileTypeAllocation {
-                    base: base.cast::<BaseTileLayout>().cast_const(),
-                    extended: extended.cast::<ExtendedTileLayout>().cast_const(),
-                    count: u32::try_from(count).expect("test map fits in u32"),
+            let base_ptr = base.cast::<BaseTileLayout>().cast_const();
+            let extended_ptr = extended.cast::<ExtendedTileLayout>().cast_const();
+            let allocation = TileTypeAllocation {
+                base: base_ptr,
+                extended: extended_ptr,
+                count: count_u32,
+                assertions,
+            };
+            let header = Box::into_raw(Box::new(MapHeader {
+                base: base_ptr,
+                extended: extended_ptr,
+                size: count_u32,
+                log_x,
+                log_y,
+                statics: MapStatics {
+                    base: std::ptr::null(),
+                    extended: std::ptr::null(),
+                    size: std::ptr::null(),
+                    log_x: std::ptr::null(),
+                    log_y: std::ptr::null(),
                     assertions,
                 },
-                log_x,
-            );
+            }));
+            // SAFETY: `header` was just allocated via `Box::into_raw` and is not yet shared;
+            // raw-pointer field writes bind `statics` to its sibling fields inside the same
+            // stable heap allocation without creating an aliasing reference.
+            let map_statics = unsafe {
+                std::ptr::addr_of_mut!((*header).statics).write(MapStatics {
+                    base: std::ptr::addr_of!((*header).base),
+                    extended: std::ptr::addr_of!((*header).extended),
+                    size: std::ptr::addr_of!((*header).size),
+                    log_x: std::ptr::addr_of!((*header).log_x),
+                    log_y: std::ptr::addr_of!((*header).log_y),
+                    assertions,
+                });
+                std::ptr::addr_of!((*header).statics)
+            };
+            let id = NEXT_ID.get();
+            NEXT_ID.set(id.checked_add(1).expect("TestMap id overflow"));
+            let current = snapshot();
+            ACTIVE.with_borrow_mut(|stack| {
+                let is_live_test_map = stack
+                    .iter()
+                    .any(|frame| frame.allocation.base == current.allocation.base);
+                stack.push(ActiveFrame {
+                    id,
+                    allocation,
+                    log_x,
+                    log_y,
+                    previous_external: (!is_live_test_map).then_some(current),
+                });
+            });
+            set(allocation, log_x);
             set_dimensions(log_x, log_y);
             Self {
+                id,
                 base,
                 extended,
+                header,
+                count: count_u32,
                 shared: crate::services::Services {
-                    map: statics(),
+                    map: map_statics,
                     ..crate::test_tables::SHARED
                 },
-                previous,
             }
         }
 
         /// Customize the map's [`crate::services::Services`] table before building a [`super::World`].
+        ///
+        /// Keeps `Services::map` bound to this `TestMap`'s own storage header.
         #[must_use]
         pub(crate) fn with_shared(
             mut self,
             configure: impl FnOnce(&mut crate::services::Services),
         ) -> Self {
+            let map = self.shared.map;
             configure(&mut self.shared);
+            self.shared.map = map;
             self
         }
 
@@ -1032,40 +1123,76 @@ pub(crate) mod fixture {
             self.base.cast::<BaseTileLayout>()
         }
 
-        /// Mutable access to a tile's base layout.
-        ///
-        /// The returned mutable borrow must end before calling any code that accesses the
-        /// installed thread-local map fixture pointers.
-        #[expect(
-            unsafe_code,
-            reason = "mutably indexes the TestMap-owned raw base tile slice between fixture accesses"
-        )]
-        pub(crate) fn tile_mut(
-            &mut self,
-            tile: crate::tile_type::TileIndex,
-        ) -> &mut BaseTileLayout {
-            // SAFETY: `self.base` is live until `Drop`, `&mut self` serializes caller mutation,
-            // and the fixture contract keeps this borrow clear of accesses through the installed
-            // thread-local map pointers.
-            unsafe { &mut (*self.base)[tile.base() as usize] }
+        /// Set a tile's raw `kind` byte (`type` in bits 4..7, bridges/tropic in bits 0..3).
+        pub(crate) fn set_kind(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_kind(tile, value)
+                .expect("in-bounds test map tile");
         }
 
-        /// Mutable access to a tile's extended layout (`m6`, `m7`, `m8`).
-        ///
-        /// The returned mutable borrow must end before calling any code that accesses the
-        /// installed thread-local map fixture pointers.
-        #[expect(
-            unsafe_code,
-            reason = "mutably indexes the TestMap-owned raw extended tile slice between fixture accesses"
-        )]
-        pub(crate) fn extended_mut(
-            &mut self,
-            tile: crate::tile_type::TileIndex,
-        ) -> &mut ExtendedTileLayout {
-            // SAFETY: `self.extended` is live until `Drop`, `&mut self` serializes caller
-            // mutation, and the fixture contract keeps this borrow clear of accesses through
-            // the installed thread-local map pointers.
-            unsafe { &mut (*self.extended)[tile.base() as usize] }
+        /// Set a tile's northern corner height (`BaseTileLayout::height`).
+        pub(crate) fn set_height(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_height(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m2` field (`BaseTileLayout::m2`).
+        pub(crate) fn set_m2(&mut self, tile: crate::tile_type::TileIndex, value: u16) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m2(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m3` field (`BaseTileLayout::m3`).
+        pub(crate) fn set_m3(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m3(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m4` field (`BaseTileLayout::m4`).
+        pub(crate) fn set_m4(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m4(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m5` field (`BaseTileLayout::m5`).
+        pub(crate) fn set_m5(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m5(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m7` field (`ExtendedTileLayout::m7`).
+        pub(crate) fn set_m7(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m7(tile, value)
+                .expect("in-bounds test map tile");
+        }
+
+        /// Set a tile's `m8` field (`ExtendedTileLayout::m8`).
+        pub(crate) fn set_m8(&mut self, tile: crate::tile_type::TileIndex, value: u16) {
+            assert!(tile.base() < self.count, "tile index out of bounds");
+            self.world()
+                .types
+                .set_m8(tile, value)
+                .expect("in-bounds test map tile");
         }
 
         /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
@@ -1074,29 +1201,27 @@ pub(crate) mod fixture {
             tile: crate::tile_type::TileIndex,
             kind: crate::tile_type::TileType,
         ) {
-            self.tile_mut(tile).kind = kind.to_underlying() << 4;
+            self.set_kind(tile, kind.to_underlying() << 4);
         }
 
         /// Set every tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
-        #[expect(
-            unsafe_code,
-            reason = "writes every tile kind in the TestMap-owned raw base slice between fixture accesses"
-        )]
         pub(crate) fn fill_tile_type(&mut self, kind: crate::tile_type::TileType) {
             let packed = kind.to_underlying() << 4;
-            // SAFETY: `self.base` is live until `Drop`, `&mut self` serializes caller mutation,
-            // and this loop runs synchronously without touching the installed fixture pointers.
-            for tile in unsafe { &mut *self.base } {
-                tile.kind = packed;
+            let world = self.world();
+            for tile in 0..self.count {
+                world
+                    .types
+                    .set_kind(crate::tile_type::TileIndex::from_base(tile), packed)
+                    .expect("in-bounds test map tile");
             }
         }
 
-        /// This map's service table.
+        /// This map's service table, bound to this `TestMap`'s own storage header.
         pub(crate) fn shared(&self) -> &crate::services::Services {
             &self.shared
         }
 
-        /// Borrow a [`super::World`] backed by this map's tiles and service table.
+        /// Borrow a [`super::World`] backed by this map's own tiles and service table.
         #[must_use]
         pub(crate) fn world(&self) -> super::World<'_> {
             super::World::new(&self.shared)
@@ -1107,14 +1232,58 @@ pub(crate) mod fixture {
     impl Drop for TestMap {
         #[expect(
             unsafe_code,
-            reason = "reclaims the Box::into_raw tile slices after restoring the previous fixture"
+            reason = "reclaims Box::into_raw header and tile slices after unlinking from active fixtures"
         )]
         fn drop(&mut self) {
-            set(self.previous.allocation, self.previous.log_x);
-            set_dimensions(self.previous.log_x, self.previous.log_y);
-            // SAFETY: The thread-local fixture no longer references `self.base`/`self.extended`;
-            // both allocations came from `Box::into_raw` and are reclaimed once here.
+            let base_ptr = self.base.cast::<BaseTileLayout>().cast_const();
+            let extended_ptr = self.extended.cast::<ExtendedTileLayout>().cast_const();
+            let restore = ACTIVE.with_borrow_mut(|stack| {
+                let pos = stack
+                    .iter()
+                    .rposition(|frame| frame.id == self.id)
+                    .expect("live TestMap registered on thread-local fixture stack");
+                let mut frame = stack.remove(pos);
+                for other in stack.iter_mut() {
+                    if other.previous_external.as_ref().is_some_and(|ext| {
+                        ext.allocation.base == base_ptr || ext.allocation.extended == extended_ptr
+                    }) {
+                        other.previous_external = None;
+                    }
+                }
+                let currently_bound = BASE.get() == base_ptr || EXTENDED.get() == extended_ptr;
+                if pos < stack.len() {
+                    if frame.previous_external.is_some() && stack[pos].previous_external.is_none() {
+                        stack[pos].previous_external = frame.previous_external.take();
+                    }
+                    currently_bound.then(|| {
+                        let top = stack.last().expect("pos < stack.len() implies non-empty");
+                        Snapshot {
+                            allocation: top.allocation,
+                            log_x: top.log_x,
+                            log_y: top.log_y,
+                        }
+                    })
+                } else {
+                    currently_bound.then(|| {
+                        frame.previous_external.unwrap_or_else(|| {
+                            stack.last().map_or(Snapshot::EMPTY, |below| Snapshot {
+                                allocation: below.allocation,
+                                log_x: below.log_x,
+                                log_y: below.log_y,
+                            })
+                        })
+                    })
+                }
+            });
+            if let Some(prev) = restore {
+                set(prev.allocation, prev.log_x);
+                set_dimensions(prev.log_x, prev.log_y);
+            }
+            // SAFETY: Neither `ACTIVE` nor the thread-local fixture references `self.base` or
+            // `self.extended`, all borrows of `self.shared` / `self.header` have ended, and
+            // each allocation came from `Box::into_raw` in `with_assertions`.
             unsafe {
+                drop(Box::from_raw(self.header));
                 drop(Box::from_raw(self.base));
                 drop(Box::from_raw(self.extended));
             }

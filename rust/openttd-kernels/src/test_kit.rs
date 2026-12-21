@@ -451,33 +451,71 @@ mod tests {
         assert_eq!(const_default1::<u8, u64>(1), 0);
     }
 
+    fn fixture_tile_kind(tile: TileIndex) -> crate::tile_type::TileType {
+        let shared = crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        };
+        crate::map_func::World::new(&shared).kind(tile)
+    }
+
     #[test]
     fn test_map_exposes_extended_fields_and_restores_prior_fixture_on_drop() {
+        let tile = TileIndex::from_base(0);
         let mut outer = crate::map_func::fixture::TestMap::new(1, 1);
-        outer.set_tile_type(
-            TileIndex::from_base(0),
-            crate::tile_type::TileType::MP_WATER,
-        );
-        outer.extended_mut(TileIndex::from_base(0)).m8 = 0x1234;
+        outer.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
+        outer.set_m8(tile, 0x1234);
         assert_eq!(
-            outer.world().kind(TileIndex::from_base(0)),
+            outer.world().kind(tile),
             crate::tile_type::TileType::MP_WATER
         );
         let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
-        inner.set_tile_type(TileIndex::from_base(0), crate::tile_type::TileType::MP_ROAD);
+        inner.set_tile_type(tile, crate::tile_type::TileType::MP_ROAD);
+        // `outer.world()` stays bound to `outer`'s storage even while `inner` is installed,
+        // whereas the thread-local fixture switches to `inner`.
+        let outer_world = outer.world();
+        assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
         assert_eq!(
-            inner.world().kind(TileIndex::from_base(0)),
+            inner.world().kind(tile),
+            crate::tile_type::TileType::MP_ROAD
+        );
+        assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
+        drop(inner);
+        // `outer_world` remains valid across `drop(inner)`, and the thread-local fixture
+        // restores `outer`.
+        assert_eq!(outer_world.kind(tile), crate::tile_type::TileType::MP_WATER);
+        assert_eq!(outer_world.types.m8(tile), Some(0x1234));
+        assert_eq!(
+            fixture_tile_kind(tile),
+            crate::tile_type::TileType::MP_WATER
+        );
+    }
+
+    #[test]
+    fn test_map_out_of_order_drop_keeps_inner_and_restores_surviving_fixture() {
+        let tile = TileIndex::from_base(0);
+        let mut root = crate::map_func::fixture::TestMap::new(1, 1);
+        root.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
+        let mut outer = crate::map_func::fixture::TestMap::new(1, 1);
+        outer.set_tile_type(tile, crate::tile_type::TileType::MP_TREES);
+        let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
+        inner.set_tile_type(tile, crate::tile_type::TileType::MP_ROAD);
+        // Dropping `outer` while `inner` is still live leaves `inner` installed and unlinks
+        // `outer` so dropping `inner` restores `root` rather than dangling pointers.
+        drop(outer);
+        assert_eq!(fixture_tile_kind(tile), crate::tile_type::TileType::MP_ROAD);
+        assert_eq!(
+            inner.world().kind(tile),
             crate::tile_type::TileType::MP_ROAD
         );
         drop(inner);
-        // Dropping `inner` restored `outer`'s thread-local map fixture allocation.
         assert_eq!(
-            outer.world().kind(TileIndex::from_base(0)),
+            fixture_tile_kind(tile),
             crate::tile_type::TileType::MP_WATER
         );
         assert_eq!(
-            outer.world().types.m8(TileIndex::from_base(0)),
-            Some(0x1234)
+            root.world().kind(tile),
+            crate::tile_type::TileType::MP_WATER
         );
     }
 

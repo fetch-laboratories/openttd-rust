@@ -127,24 +127,24 @@ mod tests {
     fn map() -> TestMap {
         let mut map = TestMap::new(3, 3);
         for index in 0..64 {
-            map.tile_mut(TileIndex::from_base(index)).height = 1;
+            map.set_height(TileIndex::from_base(index), 1);
         }
         for y in 0..8 {
-            map.tile_mut(xy(0, y)).kind = 0x60;
+            map.set_kind(xy(0, y), 0x60);
         }
         for y in [1, 2] {
             for x in 2..=6 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for y in [5, 6] {
             for x in 2..=3 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for y in [4, 5] {
             for x in 5..=6 {
-                map.tile_mut(xy(x, y)).height = 2;
+                map.set_height(xy(x, y), 2);
             }
         }
         for (t, m5) in [
@@ -155,8 +155,8 @@ mod tests {
             (xy(5, 3), 0x01),
             (xy(5, 5), 0x03),
         ] {
-            map.tile_mut(t).kind = 0x90;
-            map.tile_mut(t).m5 = m5;
+            map.set_kind(t, 0x90);
+            map.set_m5(t, m5);
         }
         map
     }
