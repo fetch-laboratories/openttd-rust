@@ -367,6 +367,11 @@ impl crate::map_func::World<'_> {
     pub(crate) fn is_rail_waypoint(&self, t: TileIndex) -> bool {
         self.asserted(move |m| get_station_type(m, t)) == StationType::RailWaypoint
     }
+    /// `IsRoadWaypoint`: is the station at `t` a road waypoint? Keeps `GetStationType`'s
+    /// tile-type assertion.
+    pub(crate) fn is_road_waypoint(&self, t: TileIndex) -> bool {
+        self.asserted(move |m| is_road_waypoint(m, t))
+    }
     /// `HasStationRail`: has this station tile a rail? In other words, is this
     /// station tile a rail station or rail waypoint? Each test keeps
     /// `GetStationType`'s tile-type assertion.

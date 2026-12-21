@@ -20,6 +20,7 @@
 #include "../../string_func.h"
 #include "../../tile_map.h"
 #include "../../story_cmd.h"
+#include "../../rust/script_story_page_ffi.h"
 
 #include "../../safeguards.h"
 
@@ -227,11 +228,7 @@ static inline bool StoryPageElementTypeRequiresText(StoryPageElementType type)
 
 /* static */ bool ScriptStoryPage::IsValidStoryPageButtonFlags(StoryPageButtonFlags flags)
 {
-	/* Don't allow float left and right together */
-	if ((flags & SPBF_FLOAT_LEFT) && (flags & SPBF_FLOAT_RIGHT)) return false;
-	/* Don't allow undefined flags */
-	if (flags & ~(SPBF_FLOAT_LEFT | SPBF_FLOAT_RIGHT)) return false;
-	return true;
+	return openttd_rust_script_story_page_is_valid_story_page_button_flags(flags) != 0;
 }
 
 /* static */ bool ScriptStoryPage::IsValidStoryPageButtonCursor(StoryPageButtonCursor cursor)
@@ -241,48 +238,15 @@ static inline bool StoryPageElementTypeRequiresText(StoryPageElementType type)
 
 /* static */ ScriptStoryPage::StoryPageButtonFormatting ScriptStoryPage::MakePushButtonReference(StoryPageButtonColour colour, StoryPageButtonFlags flags)
 {
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonColour(colour));
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonFlags(flags));
-
-	StoryPageButtonData data;
-	data.SetColour((::Colours)colour);
-	data.SetFlags((::StoryPageButtonFlags)flags);
-	if (!data.ValidateColour()) return UINT32_MAX;
-	if (!data.ValidateFlags()) return UINT32_MAX;
-	return data.referenced_id;
+	return openttd_rust_script_story_page_make_push_button_reference(colour, flags);
 }
 
 /* static */ ScriptStoryPage::StoryPageButtonFormatting ScriptStoryPage::MakeTileButtonReference(StoryPageButtonColour colour, StoryPageButtonFlags flags, StoryPageButtonCursor cursor)
 {
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonColour(colour));
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonFlags(flags));
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonCursor(cursor));
-
-	StoryPageButtonData data;
-	data.SetColour((::Colours)colour);
-	data.SetFlags((::StoryPageButtonFlags)flags);
-	data.SetCursor((::StoryPageButtonCursor)cursor);
-	if (!data.ValidateColour()) return UINT32_MAX;
-	if (!data.ValidateFlags()) return UINT32_MAX;
-	if (!data.ValidateCursor()) return UINT32_MAX;
-	return data.referenced_id;
+	return openttd_rust_script_story_page_make_tile_button_reference(colour, flags, cursor);
 }
 
 /* static */ ScriptStoryPage::StoryPageButtonFormatting ScriptStoryPage::MakeVehicleButtonReference(StoryPageButtonColour colour, StoryPageButtonFlags flags, StoryPageButtonCursor cursor, ScriptVehicle::VehicleType vehtype)
 {
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonColour(colour));
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonFlags(flags));
-	EnforcePrecondition(UINT32_MAX, IsValidStoryPageButtonCursor(cursor));
-	EnforcePrecondition(UINT32_MAX, vehtype == ScriptVehicle::VT_INVALID || vehtype == ScriptVehicle::VT_RAIL || vehtype == ScriptVehicle::VT_ROAD || vehtype == ScriptVehicle::VT_WATER || vehtype == ScriptVehicle::VT_AIR);
-
-	StoryPageButtonData data;
-	data.SetColour((::Colours)colour);
-	data.SetFlags((::StoryPageButtonFlags)flags);
-	data.SetCursor((::StoryPageButtonCursor)cursor);
-	data.SetVehicleType((::VehicleType)vehtype);
-	if (!data.ValidateColour()) return UINT32_MAX;
-	if (!data.ValidateFlags()) return UINT32_MAX;
-	if (!data.ValidateCursor()) return UINT32_MAX;
-	if (!data.ValidateVehicleType()) return UINT32_MAX;
-	return data.referenced_id;
+	return openttd_rust_script_story_page_make_vehicle_button_reference(colour, flags, cursor, vehtype);
 }

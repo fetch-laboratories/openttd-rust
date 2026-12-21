@@ -19,7 +19,9 @@ AI_FOLDER = "script-host-ai"
 CONSOLE = ["start_ai MigrationHost", "start_ai MigrationHostFail", "unpause"]
 SETTINGS = {
     "game_scripts": {"MigrationHostGS": ""},
-    "gui": {"ai_developer_tools": "true"},
+    # The game script scrolls the main viewport; an instant scroll keeps its saved position
+    # independent of wall-clock frame timing.
+    "gui": {"ai_developer_tools": "true", "smooth_scroll": "false"},
 }
 # AIs run every fourth tick at the default competitor speed, so the reload input
 # is saved while the AI idles after its command phase and before its fatal release.
@@ -50,8 +52,36 @@ RUN = (
     "gs deity",
     "gs invalid",
     "gs restored",
+    "gs text sign 0",
+    "gs text sign 1",
+    "gs text sign 2",
+    "gs text sign 3",
+    "gs text news none",
+    "gs text news tile",
+    "gs text news town",
+    "gs text news industry",
+    "gs text news bad tile",
+    "gs text news bad station",
+    "gs text news bad industry",
+    "gs text news bad town",
+    "gs text news raw",
+    "gs text news type",
+    "gs text news null",
+    "gs text news company",
+    "gs text scroll everyone",
+    "gs text scroll company",
+    "gs text scroll client",
+    "gs text button push",
+    "gs text button tile",
+    "gs text button vehicle",
+    "gs text button refused",
+    "gs text order flags",
+    "gs text order conditions",
     "gs break",
 )
+# The game script's news and scroll commands, as the snapshots run's command log records
+# their packed arguments: four referenced texts, a raw text, and the two scrolls.
+COMMANDS = {"CmdCustomNewsItem": 5, "CmdScrollViewport": 2}
 # The reloaded data holds an array, a string, an empty string, a boolean, a null, a nested table and a list
 # instance; each script prints what its Load received.
 LOADED_DATA = "load data items=1,two,3,[] flag=true none=true nested=2 list= 3=30 1=10"
@@ -188,3 +218,30 @@ def check(
     result[f"{mode}_{role}_script_host"] = records
     if role == "candidate" and records != result[f"{mode}_reference_script_host"]:
         result["problems"].append(f"{mode}: script host observations differ")
+    if scenario["script_host"] != "run" or mode != "snapshots":
+        return
+    log = Path(run["dir"]) / "save/autosave/commands-out.log"
+    if not log.exists():
+        raise ValueError(f"{role} script host command log missing: {log}")
+    commands = command_rows(log)
+    counts = {
+        name: sum(row.endswith(f"({name})") for row in commands) for name in COMMANDS
+    }
+    if counts != COMMANDS:
+        raise ValueError(f"{role} script host commands incomplete: {counts}")
+    result[f"{mode}_{role}_script_host_commands"] = commands
+    if (
+        role == "candidate"
+        and commands != result[f"{mode}_reference_script_host_commands"]
+    ):
+        result["problems"].append(f"{mode}: script host command arguments differ")
+
+
+def command_rows(log: Path) -> list[str]:
+    """The logged news and scroll commands with their packed arguments, without timestamps."""
+    rows = []
+    for line in log.read_text().splitlines():
+        row = line.split("] ", 1)[-1]
+        if any(row.endswith(f"({name})") for name in COMMANDS):
+            rows.append(row)
+    return rows

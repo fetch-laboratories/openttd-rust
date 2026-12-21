@@ -70,6 +70,15 @@ impl<D: Destination> EndianBufferWriter<D> {
         self.buffer.append(&[0]);
         self
     }
+
+    /// `operator <<(const std::variant<Targs...> &variant)` with `WriteVariant`: the
+    /// alternative's index as one byte, then the alternative, which `write` writes
+    /// (`std::monostate` writes nothing).
+    pub(crate) fn write_variant(&mut self, index: u8, write: impl FnOnce(&mut Self)) -> &mut Self {
+        self.write_u8(index);
+        write(self);
+        self
+    }
 }
 
 /// `EndianBufferReader`: endian-aware buffer adapter that always reads values in little endian
@@ -162,6 +171,37 @@ mod tests {
                 w.write_u8(0).write_string(b"key").write_string(b"");
             }),
             [0, b'k', b'e', b'y', 0, 0]
+        );
+    }
+
+    /// A variant writes its alternative's index as one byte, then the alternative's own
+    /// bytes, as `WriteVariant`; `std::monostate` writes the index alone. Inside a tuple it
+    /// sits between the parameters before and after it.
+    #[test]
+    fn variants_write_the_index_then_the_alternative() {
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_variant(0, |_| {});
+            }),
+            [0]
+        );
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_variant(1, |w| {
+                    w.write_u32(0x0403_0201);
+                });
+            }),
+            [1, 0x01, 0x02, 0x03, 0x04]
+        );
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_u8(0xA0)
+                    .write_variant(5, |w| {
+                        w.write_u16(0xB2B1);
+                    })
+                    .write_string(b"z");
+            }),
+            [0xA0, 5, 0xB1, 0xB2, b'z', 0]
         );
     }
 }

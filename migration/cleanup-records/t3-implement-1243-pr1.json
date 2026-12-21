@@ -1,0 +1,79 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | game_text::Services.string_name": 1,
+      "rust/expanded.rs | game_text::Services.string_params": 1,
+      "rust/expanded.rs | script_object::ObjectServices.add_ref": 1,
+      "rust/expanded.rs | script_object::ObjectServices.release": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "No shared binding reaches ScriptObject::AddRef/Release for a ScriptObject * (script_event.rs's slots take ScriptEvent * and a kept native fixture fills them), and no Rust module reads the compiled game strings; GetGameStringName and GetGameStringParams have no other caller than the encoder.",
+    "kind": "growth",
+    "reason": "ScriptObjectRef's AddRef/Release over ScriptObject * (one shared binding in script_object.rs, the text owner's only route to the native reference count) and the two game-text leaves, which run the original GetGameStringName and GetGameStringParams over _current_gamestrings_data, a container no Rust port has.",
+    "retirement_condition": "AddRef/Release retire when the script VM and ScriptObject's reference count move to Rust; the two game-text leaves retire when game_text.cpp and strgen move.",
+    "retiring_owner": "Phase 6 script VM (ScriptObject reference count); phase 4 strgen and game_text.cpp (#1194 ruling 2)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_game_text_bind": 1,
+      "rust/expanded.rs | openttd_rust_script_news_create": 1,
+      "rust/expanded.rs | openttd_rust_script_object_bind": 1,
+      "rust/expanded.rs | openttd_rust_script_order_are_order_flags_valid": 1,
+      "rust/expanded.rs | openttd_rust_script_order_get_order_type_by_tile": 1,
+      "rust/expanded.rs | openttd_rust_script_order_is_valid_conditional_order": 1,
+      "rust/expanded.rs | openttd_rust_script_story_page_is_valid_story_page_button_flags": 1,
+      "rust/expanded.rs | openttd_rust_script_story_page_make_push_button_reference": 1,
+      "rust/expanded.rs | openttd_rust_script_story_page_make_tile_button_reference": 1,
+      "rust/expanded.rs | openttd_rust_script_story_page_make_vehicle_button_reference": 1,
+      "rust/expanded.rs | openttd_rust_script_text_free": 1,
+      "rust/expanded.rs | openttd_rust_script_text_get_encoded_text": 1,
+      "rust/expanded.rs | openttd_rust_script_text_grow": 1,
+      "rust/expanded.rs | openttd_rust_script_text_new": 1,
+      "rust/expanded.rs | openttd_rust_script_text_param_count": 1,
+      "rust/expanded.rs | openttd_rust_script_text_set_integer": 1,
+      "rust/expanded.rs | openttd_rust_script_text_set_null": 1,
+      "rust/expanded.rs | openttd_rust_script_text_set_pad_parameter_count": 1,
+      "rust/expanded.rs | openttd_rust_script_text_set_string": 1,
+      "rust/expanded.rs | openttd_rust_script_text_set_text": 1,
+      "rust/expanded.rs | openttd_rust_script_viewport_scroll_client_to": 1,
+      "rust/expanded.rs | openttd_rust_script_viewport_scroll_company_clients_to": 1,
+      "rust/expanded.rs | openttd_rust_script_viewport_scroll_everyone_to": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the bodies native leaves ScriptText's parameter tree, the encoder, ScriptNews::Create, the three viewport scrolls, the story button references and the three order rules in C++ (#1243's scope).",
+    "kind": "growth",
+    "reason": "The facade exports of the bodies #1243 moves: the text owner's constructor, free and stores, the encoder for the native GetEncodedText override, the news and viewport planning bodies, the story button references and flag check, the three order rules, and the binds of the two process tables.",
+    "retirement_condition": "Each export retires when its native facade's last caller moves: the Squirrel-reading text methods and the API shells in phase 6, the native GetEncodedText override when the second #1243 PR, A2 and A3 move its callers, GetOrderTypeByTile's export with A3's order PR.",
+    "retiring_owner": "Phase 6 script API shells and VM readers; #1243 PR 2; A3's order PR"
+  },
+  {
+    "added": {
+      "abi-record-game_text.h": 6,
+      "abi-record-script_object.h": 1,
+      "abi-record-script_text.h": 5,
+      "abi-table-game_text.h": 5,
+      "abi-table-script_object.h": 5
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ declaration of StringParam, the text input or the two tables would be a second field list of Rust-defined types.",
+    "kind": "growth",
+    "reason": "Generated declarations of the records and tables this PR defines once in Rust: StringParam (replacing game_text.hpp's struct), OpenTTDScriptTextInput, the plan's spill vector, OpenTTDGameTextServices and OpenTTDScriptObjectServices.",
+    "retirement_condition": "With the native readers of each: StringParam and the game-text table with game_text.cpp, the text input and object table with the script API shells and VM; the plan's spill field and its layout fragment with the phase 6 command driver (`ScriptObject::DoPlanned`).",
+    "retiring_owner": "Phase 4 strgen (game_text.cpp); phase 6 script API shells and VM"
+  },
+  {
+    "added": {
+      "generated/abi-layout-game_text.inc": 2,
+      "generated/abi-layout-script_object.inc": 1,
+      "generated/abi-layout-script_text.inc": 1,
+      "generated/abi-visit-OpenTTDGameTextServices.hpp": 6,
+      "generated/abi-visit-OpenTTDScriptObjectServices.hpp": 6
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "Tables and records without generated layout fragments and visitors would leave their field order and slot completeness unchecked.",
+    "kind": "growth",
+    "reason": "The generated layout fragments and completeness visitors of the records and tables above.",
+    "retirement_condition": "With the records and tables they check; the plan's spill field and its layout fragment with the phase 6 command driver (`ScriptObject::DoPlanned`).",
+    "retiring_owner": "Phase 4 strgen (game_text.cpp); phase 6 script API shells and VM"
+  }
+]

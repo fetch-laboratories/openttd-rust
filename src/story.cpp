@@ -37,32 +37,6 @@ INSTANTIATE_POOL_METHODS(StoryPageElement)
 INSTANTIATE_POOL_METHODS(StoryPage)
 
 
-/** Set the button background colour. */
-void StoryPageButtonData::SetColour(Colours button_colour)
-{
-	assert(button_colour < COLOUR_END);
-	SB(this->referenced_id, 0, 8, button_colour);
-}
-
-void StoryPageButtonData::SetFlags(StoryPageButtonFlags flags)
-{
-	SB(this->referenced_id, 24, 8, flags);
-}
-
-/** Set the mouse cursor used while waiting for input for the button. */
-void StoryPageButtonData::SetCursor(StoryPageButtonCursor cursor)
-{
-	assert(cursor < SPBC_END);
-	SB(this->referenced_id, 8, 8, cursor);
-}
-
-/** Set the type of vehicles that are accepted by the button */
-void StoryPageButtonData::SetVehicleType(VehicleType vehtype)
-{
-	assert(vehtype == VEH_INVALID || vehtype < VEH_COMPANY_END);
-	SB(this->referenced_id, 16, 8, vehtype);
-}
-
 /** Get the button background colour. */
 Colours StoryPageButtonData::GetColour() const
 {

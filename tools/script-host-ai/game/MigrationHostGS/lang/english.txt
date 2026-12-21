@@ -1,0 +1,5 @@
+STR_HOST_PLAIN                                                  :Plain
+STR_HOST_RAW                                                    :Raw {RAW_STRING}
+STR_HOST_CARGO                                                  :{CARGO_LONG} {COMMA}
+STR_HOST_INNER                                                  :In{NUM}
+STR_HOST_NESTED                                                 :Out {STRING1}

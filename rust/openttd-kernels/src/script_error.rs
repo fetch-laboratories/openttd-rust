@@ -159,6 +159,20 @@ pub(crate) fn enforce_company_mode_valid(shared: &Services) -> bool {
     )
 }
 
+/// `EnforceDeityMode`: helper to enforce the precondition that we are in a deity mode.
+pub(crate) fn enforce_deity_mode() -> bool {
+    enforce_precondition_custom_error(
+        script_companymode::is_deity(),
+        ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY,
+    )
+}
+
+/// `EnforcePreconditionEncodedText`: helper to enforce the precondition that the encoded text
+/// is not empty.
+pub(crate) fn enforce_precondition_encoded_text(string: &[u8]) -> bool {
+    enforce_precondition(!string.is_empty())
+}
+
 /// `EnforceDeityOrCompanyModeValid`: helper to enforce the precondition that the company mode
 /// is valid or that we are a deity.
 pub(crate) fn enforce_deity_or_company_mode_valid(shared: &Services) -> bool {

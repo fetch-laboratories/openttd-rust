@@ -13,6 +13,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleType(u32);
+crate::enum_type::impl_underlying!(VehicleType, u32; to_underlying);
 impl VehicleType {
     /// Rail type vehicle.
     pub const VT_RAIL: Self = Self(0);
@@ -20,4 +21,8 @@ impl VehicleType {
     pub const VT_ROAD: Self = Self(1);
     /// Water type vehicle.
     pub const VT_WATER: Self = Self(2);
+    /// Air type vehicle.
+    pub const VT_AIR: Self = Self(3);
+    /// Invalid vehicle type.
+    pub const VT_INVALID: Self = Self(0xFF);
 }
