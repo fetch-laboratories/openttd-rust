@@ -530,17 +530,28 @@ mod tests {
         });
         map.set_tile_type(tile, crate::tile_type::TileType::MP_WATER);
         let shared_copy = *map.shared();
+        let retained_world = crate::map_func::World::new(&shared_copy);
         let dims = map.with_world(|w| {
             assert_eq!(w.size_y(), 8);
             w.dimensions
         });
         drop(map);
-        // Both copied `Services` tables stay bound to thread-lifetime `fixture::statics()`
-        // (restored to `prior`), and `dims` references static dimension metadata.
+        // A `World` captured before drop keeps reading valid process-lifetime tile slices,
+        // copied `Services` stay bound to thread-lifetime `fixture::statics()` (restored to
+        // `prior`), and `_DEBUG` `TileAdd` reads `dims.log_y` from static storage.
+        assert_eq!(
+            retained_world.kind(tile),
+            crate::tile_type::TileType::MP_WATER
+        );
         assert_eq!(captured_shared.map().log_x, 1);
         assert_eq!(shared_copy.map().log_x, 1);
         assert_eq!(dims.log_x, 2);
-        assert_eq!(dims.tile_y(TileIndex::from_base(12)), 3);
+        assert_eq!(
+            crate::map_func::with_native_debug(true, || {
+                dims.tile_add_xy(TileIndex::from_base(1), 1, 2)
+            }),
+            TileIndex::from_base(10)
+        );
         assert_eq!(
             crate::map_func::World::new(&shared_copy).kind(tile),
             crate::tile_type::TileType::MP_CLEAR

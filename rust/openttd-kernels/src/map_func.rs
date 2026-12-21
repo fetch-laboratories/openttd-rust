@@ -973,19 +973,20 @@ pub(crate) mod fixture {
         }
     }
 
-    /// Owned in-memory tile map installed into this thread's map fixture for a test,
-    /// restoring the previous live fixture on drop (no `Box::leak` required).
+    /// In-memory tile map installed into this thread's map fixture for a test, restoring
+    /// the previous live fixture on drop.
     ///
-    /// Keeps its tile arrays in raw-pointer ownership until `Drop` so moving `TestMap`
-    /// or reading tiles through `with_world()` or the thread-local fixture never violates
-    /// `Box` aliasing. `Services::map` stays bound to thread-lifetime [`statics`], so
-    /// copying [`crate::services::Services`] cannot outlive a freed header. Tile setup
-    /// methods perform field-sized raw stores through [`super::TileTypeAccess`] rather
-    /// than handing out `&mut BaseTileLayout` / `&mut ExtendedTileLayout` references.
+    /// Allocates its tile arrays via `Box::into_raw` for the test process lifetime (matching
+    /// other `openttd-kernels` unit-test fixtures) so moving `TestMap`, reading through
+    /// `with_world()`, or retaining a `World` opened from thread-local `STATICS` across
+    /// nested teardown never violates `Box` aliasing or dereferences freed tiles.
+    /// `Services::map` stays bound to thread-lifetime [`statics`], so copying
+    /// [`crate::services::Services`] cannot outlive a freed header. Tile setup methods
+    /// perform field-sized raw stores through [`super::TileTypeAccess`] rather than handing
+    /// out `&mut BaseTileLayout` / `&mut ExtendedTileLayout` references.
     pub(crate) struct TestMap {
         id: u64,
-        base: *mut [BaseTileLayout],
-        extended: *mut [ExtendedTileLayout],
+        base: *mut BaseTileLayout,
         allocation: TileTypeAllocation,
         log_x: u32,
         log_y: u32,
@@ -1029,12 +1030,12 @@ pub(crate) mod fixture {
                     m8: 0,
                 })
                 .collect();
-            let base = Box::into_raw(base);
-            let extended = Box::into_raw(extended);
-            let base_ptr = base.cast::<BaseTileLayout>().cast_const();
-            let extended_ptr = extended.cast::<ExtendedTileLayout>().cast_const();
+            let base_mut = Box::into_raw(base).cast::<BaseTileLayout>();
+            let extended_ptr = Box::into_raw(extended)
+                .cast::<ExtendedTileLayout>()
+                .cast_const();
             let allocation = TileTypeAllocation {
-                base: base_ptr,
+                base: base_mut.cast_const(),
                 extended: extended_ptr,
                 count: count_u32,
                 assertions,
@@ -1059,8 +1060,7 @@ pub(crate) mod fixture {
             set_dimensions(log_x, log_y);
             Self {
                 id,
-                base,
-                extended,
+                base: base_mut,
                 allocation,
                 log_x,
                 log_y,
@@ -1084,10 +1084,10 @@ pub(crate) mod fixture {
             self
         }
 
-        /// Raw mutable pointer to the tile base array, valid until this `TestMap` is dropped.
+        /// Raw mutable pointer to the tile base array.
         #[must_use]
         pub(crate) const fn base_mut_ptr(&self) -> *mut BaseTileLayout {
-            self.base.cast::<BaseTileLayout>()
+            self.base
         }
 
         /// Set a tile's raw `kind` byte (`type` in bits 4..7, bridges/tropic in bits 0..3).
@@ -1202,11 +1202,11 @@ pub(crate) mod fixture {
         /// installed in thread-local `STATICS`.
         #[expect(
             unsafe_code,
-            reason = "builds an entry-scoped TileTypeAccess over this live TestMap's owned tile slices"
+            reason = "builds an entry-scoped TileTypeAccess over this TestMap's process-lifetime tile slices"
         )]
         pub(crate) fn with_world<R>(&self, f: impl FnOnce(&super::World<'_>) -> R) -> R {
-            // SAFETY: `self.allocation` addresses `self.base`/`self.extended` (`count` initialized
-            // tiles), which remain live for the entire `&self` borrow of this synchronous call.
+            // SAFETY: `self.allocation` addresses `count` initialized base/extended tiles
+            // allocated via `Box::into_raw` for the test process lifetime.
             let mut types = unsafe { super::TileTypeAccess::raw(self.allocation) };
             types.reports = !self.shared.movement.is_null();
             let world = super::World {
@@ -1223,13 +1223,9 @@ pub(crate) mod fixture {
 
     #[deny(unsafe_code)]
     impl Drop for TestMap {
-        #[expect(
-            unsafe_code,
-            reason = "reclaims Box::into_raw tile slices after unlinking from active fixtures"
-        )]
         fn drop(&mut self) {
-            let base_ptr = self.base.cast::<BaseTileLayout>().cast_const();
-            let extended_ptr = self.extended.cast::<ExtendedTileLayout>().cast_const();
+            let base_ptr = self.allocation.base;
+            let extended_ptr = self.allocation.extended;
             let restore = ACTIVE.with_borrow_mut(|stack| {
                 let pos = stack
                     .iter()
@@ -1272,14 +1268,8 @@ pub(crate) mod fixture {
                 set(prev.allocation, prev.log_x);
                 set_dimensions(prev.log_x, prev.log_y);
             }
-            // SAFETY: Neither `ACTIVE` nor the thread-local fixture references `self.base` or
-            // `self.extended`, all `with_world` borrows of `self` have ended, and both slices
-            // came from `Box::into_raw` in `with_assertions`. `self.shared.map` addresses only
-            // thread-lifetime `STATICS`, so copied `Services` tables retain no freed pointers.
-            unsafe {
-                drop(Box::from_raw(self.base));
-                drop(Box::from_raw(self.extended));
-            }
+            // The tile slices remain allocated for the test process lifetime so any `World`
+            // opened from `fixture::statics()` before teardown stays valid.
         }
     }
 }
