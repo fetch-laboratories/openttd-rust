@@ -12,15 +12,15 @@
 const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 {
 	static const OpenTTDVehicleRefitServices services{
-		.common = &GetRustVehicleCommonServices(),
-		.selection = &GetRustVehicleSelectionServices(),
-		.cargo = CargoStorageServices(),
-		.train = &GetTrainServices(),
-		.road = &GetRustRoadLeaves(),
 		.aircraft = &GetRustAircraftLeaves(),
-		.ship = &GetRustShipServices(),
-		.road_ground = &_rust_ground_services,
 		.capabilities = &GetRustEngineCapabilitiesServices(),
+		.cargo = CargoStorageServices(),
+		.common = &GetRustVehicleCommonServices(),
+		.road = &GetRustRoadLeaves(),
+		.road_ground = &_rust_ground_services,
+		.selection = &GetRustVehicleSelectionServices(),
+		.ship = &GetRustShipServices(),
+		.train = &GetTrainServices(),
 	};
 	return services;
 }

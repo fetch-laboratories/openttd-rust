@@ -279,16 +279,34 @@ struct IndustryGenerationFixture {
 	static inline uint8_t company;
 	static inline uint32_t draws, created, increases, sets;
 	static inline int cancel_set, cancel_increase;
-	static inline int shell;
+	static inline Industry *shell;
+	static inline OpenTTDIndustry *owner;
 
 	static OpenTTDIndustryServices World()
 	{
 		auto world = GetIndustryRustServices();
-		world.create = [](uint8_t, uint8_t creation) noexcept -> void * { CHECK(creation == 0); ++created; return &shell; };
-		static auto resolver = GetIndustryResolverServices();
-		world.resolver = &resolver;
+		static const OpenTTDEnvironmentServices env{
+			.editor = []() noexcept -> bool { return false; },
+			.freeform_edges = []() noexcept -> bool { return true; },
+		};
+		static const OpenTTDIndustryConstructionServices cons{
+			.set_town = [](void *, const OpenTTDTownHandle *) noexcept {},
+		};
+		static const OpenTTDIndustryTransactionServices tx{
+			.can_allocate = []() noexcept -> bool { return true; },
+			.allocate = [](uint32_t) noexcept -> OpenTTDIndustryAllocation {
+				return {shell, owner, static_cast<uint16_t>(++created)};
+			},
+		};
 		static auto shared = GetRustSharedServices();
 		shared.random = [](void *) noexcept -> uint32_t { ++draws; return 0; };
+		shared.town_index = [](uint32_t) noexcept -> uint16_t { return 0; };
+		shared.town_by_id = [](uint32_t) noexcept -> OpenTTDTownHandle * {
+			return reinterpret_cast<OpenTTDTownHandle *>(shell);
+		};
+		world.environment = &env;
+		world.construction = &cons;
+		world.transaction = &tx;
 		world.shared = &shared;
 		world.company_none = []() noexcept -> uint8_t { uint8_t previous = company; company = 255; return previous; };
 		world.restore_company = [](uint8_t previous) noexcept { CHECK(company == 255); company = previous; };
@@ -297,17 +315,16 @@ struct IndustryGenerationFixture {
 	static OpenTTDIndustryGenerationServices Generation()
 	{
 		return {
-			.environment = {.editor = []() noexcept -> bool { return false; }, .freeform_edges = []() noexcept -> bool { return false; }},
+			.environment = {.editor = []() noexcept -> bool { return false; }, .freeform_edges = []() noexcept -> bool { return true; }},
 			.scale_by_land_proportion = [](uint32_t n) noexcept -> uint32_t { return n; },
 			.set_progress = [](OpenTTDIndustryGenerationContext *, bool water, uint32_t total) noexcept -> bool { CHECK(company == 9); CHECK(total == 27); ++sets; return cancel_set != int(water); },
 			.increase_progress = [](OpenTTDIndustryGenerationContext *, bool) noexcept -> bool { CHECK(company == 255); return int(++increases) != cancel_increase; },
 		};
 	}
-	/** Types 0 and 1 are enabled with one layout and appear once; type 1 is built on water. */
+	/** Types 0 and 1 are enabled with one empty layout and appear once; type 1 is built on water. */
 	static std::vector<IndustrySpec> Specs()
 	{
-		static const IndustryTileLayoutTile tile{};
-		static const RustVector<IndustryTileLayoutTile> layout{&tile, 1, 0};
+		static const RustVector<IndustryTileLayoutTile> layout{nullptr, 0, 0};
 		IndustrySpec *specs = openttd_rust_industry_specs();
 		std::vector<IndustrySpec> saved(specs, specs + NUM_INDUSTRYTYPES);
 		for (IndustryType type = 0; type < NUM_INDUSTRYTYPES; ++type) {
@@ -318,6 +335,9 @@ struct IndustryGenerationFixture {
 			spec.appear_creation[to_underlying(_settings_game.game_creation.landscape)] = 1;
 			spec.check_proc = CHECK_NOTHING;
 			spec.callback_mask = {};
+			spec.conflicting[0] = spec.conflicting[1] = spec.conflicting[2] = IT_INVALID;
+			spec.produced_cargo.fill(INVALID_CARGO);
+			spec.accepts_cargo.fill(INVALID_CARGO);
 		}
 		return saved;
 	}
@@ -329,14 +349,21 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 	using F = IndustryGenerationFixture;
 	/* On a 256x256 map ScaleByMapSize is the identity. */
 	Map::Allocate(256, 256);
+	SetTileType(TileIndex{0}, TileType::MP_HOUSE);
+	AutoRestoreBackup multiple(_settings_game.economy.multiple_industry_per_town, true);
 	/* Normal density selects the generation cancellation cases; the custom count is unused. */
 	AutoRestoreBackup density(_settings_game.difficulty.industry_density, uint8_t{4});
 	AutoRestoreBackup custom(_settings_game.game_creation.custom_industry_number, uint16_t{0});
+	RustIndustryOwner owner{openttd_rust_industry_new(), openttd_rust_industry_destroy};
+	Industry shell(owner.get());
+	shell.index = IndustryID::Invalid();
+	F::owner = owner.get();
+	F::shell = &shell;
 	const auto world = F::World();
 	const auto generation = F::Generation();
 	/* Borrowed views replace the owned specs only for this test; the originals return untouched. */
 	const auto saved = F::Specs();
-	for (const auto [cancel_set, cancel_increase, draws, created, increases, sets] : {
+	for (const auto &[cancel_set, cancel_increase, draws, created, increases, sets] : {
 		std::tuple{0, -1, 0U, 0U, 0U, 1U},
 		std::tuple{-1, 1, 0U, 0U, 1U, 1U},
 		std::tuple{-1, 2, 1U, 1U, 2U, 1U},
@@ -354,11 +381,11 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 		const bool complete = openttd_rust_industry_generate(builder, nullptr, &world, &generation);
 		CHECK(complete == (cancel_set == -1 && cancel_increase == -1));
 		CHECK(F::company == 9);
-		CHECK(F::draws == draws);
+		CHECK(F::draws == draws + 5U * created);
 		CHECK(F::created == created);
 		CHECK(F::increases == increases);
 		CHECK(F::sets == sets);
-		CHECK(fields->wanted_inds == (complete ? 0 : 123));
+		CHECK(fields->wanted_inds == (complete ? created << 16 : 123U));
 		openttd_rust_industry_builder_destroy(builder);
 	}
 	std::copy(saved.begin(), saved.end(), openttd_rust_industry_specs());

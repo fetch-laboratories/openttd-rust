@@ -16,42 +16,29 @@
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use std::sync::OnceLock;
 
-/// Native window services.
-#[repr(C)]
-pub struct Services {
-    /// `CloseWindowByClass(cls, data)`.
-    pub close_window_by_class: extern "C" fn(u16, i32),
-    /// `CloseWindowById(cls, number, force, data)`.
-    pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
-    /// `DeleteNewGRFInspectWindow(feature, index)`.
-    pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
-    /// `InvalidateNewGRFInspectWindow(feature, index)`.
-    pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
-    /// `InvalidateWindowClassesData(cls, data, gui_scope)`.
-    pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
-    /// `InvalidateWindowData(cls, number, data, gui_scope)`.
-    pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
-    /// `SetWindowClassesDirty(cls)`.
-    pub set_window_classes_dirty: extern "C" fn(u16),
-    /// `SetWindowDirty(cls, number)`.
-    pub set_window_dirty: extern "C" fn(u16, i32),
-    /// `SetWindowWidgetDirty(cls, number, widget_index)`.
-    pub set_window_widget_dirty: extern "C" fn(u16, i32, i32),
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDWindowServices" ["window"] => Services {
-        close_window_by_class,
-        close_window_by_id,
-        delete_newgrf_inspect_window,
-        invalidate_newgrf_inspect_window,
-        invalidate_window_classes_data,
-        invalidate_window_data,
-        set_window_classes_dirty,
-        set_window_dirty,
-        set_window_widget_dirty,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Native window services.
+    "OpenTTDWindowServices" ["window"] => pub struct Services {
+        /// `CloseWindowByClass(cls, data)`.
+        pub close_window_by_class: extern "C" fn(u16, i32),
+        /// `CloseWindowById(cls, number, force, data)`.
+        pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
+        /// `DeleteNewGRFInspectWindow(feature, index)`.
+        pub delete_newgrf_inspect_window: extern "C" fn(u8, u32),
+        /// `InvalidateNewGRFInspectWindow(feature, index)`.
+        pub invalidate_newgrf_inspect_window: extern "C" fn(u8, u32),
+        /// `InvalidateWindowClassesData(cls, data, gui_scope)`.
+        pub invalidate_window_classes_data: extern "C" fn(u16, i32, bool),
+        /// `InvalidateWindowData(cls, number, data, gui_scope)`.
+        pub invalidate_window_data: extern "C" fn(u16, i32, i32, bool),
+        /// `SetWindowClassesDirty(cls)`.
+        pub set_window_classes_dirty: extern "C" fn(u16),
+        /// `SetWindowDirty(cls, number)`.
+        pub set_window_dirty: extern "C" fn(u16, i32),
+        /// `SetWindowWidgetDirty(cls, number, widget_index)`.
+        pub set_window_widget_dirty: extern "C" fn(u16, i32, i32),
+    }
 }
 
 extern "C" fn unbound_close_window_by_class(_: u16, _: i32) {

@@ -369,7 +369,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         }),
         commands,
         tile_procs: leak(crate::landscape_cmd::TileServices {
-            owners: leak(crate::test_tables::TILE_OWNERS),
+            owners: leak(crate::tile_owner::Services::TEST_TABLE),
             ..crate::test_tables::LANDSCAPE_TILES
         }),
         ..crate::test_tables::LANDSCAPE

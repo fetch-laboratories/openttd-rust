@@ -238,7 +238,7 @@ fn visits(
     let refit = leak(refit::Services {
         common,
         capabilities: leak(capabilities),
-        ..crate::test_tables::REFIT
+        ..crate::vehicle_transactions::refit::Services::TEST_TABLE
     });
     leak(Services {
         hide_filling_percent,

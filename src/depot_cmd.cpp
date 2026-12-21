@@ -33,16 +33,16 @@ static_assert(MAX_LENGTH_DEPOT_NAME_CHARS == 32);
 const OpenTTDDepotServices &GetRustDepotServices() noexcept
 {
 	static const OpenTTDDepotServices services{
-		.shared = &GetRustSharedServices(),
 		.command = &GetRustCommandServices(),
 		.costs = &GetRustCommandCostServices(),
-		.rail = &GetRustRailCommandServices(),
 		.depot = [](uint16_t id) noexcept { return Depot::GetIfValid(DepotID(id)); },
 		.get = [](uint16_t id) noexcept { return Depot::Get(DepotID(id)); },
-		.pool_size = []() noexcept { return static_cast<uint32_t>(Depot::GetPoolSize()); },
-		.xy = [](const Depot *d) noexcept { return d->xy.base(); },
 		.name = [](const Depot *d) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(d->name.data()), d->name.size()}; },
+		.pool_size = []() noexcept { return static_cast<uint32_t>(Depot::GetPoolSize()); },
+		.rail = &GetRustRailCommandServices(),
 		.set_name = [](Depot *d, OpenTTDByteSpan text) noexcept { d->name.assign(reinterpret_cast<const char *>(text.data), text.size); },
+		.shared = &GetRustSharedServices(),
+		.xy = [](const Depot *d) noexcept { return d->xy.base(); },
 	};
 	return services;
 }

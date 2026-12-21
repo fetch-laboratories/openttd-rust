@@ -965,7 +965,7 @@ mod controller {
         }));
         let refit = Box::leak(Box::new(crate::vehicle_transactions::refit::Services {
             common,
-            ..crate::test_tables::REFIT
+            ..crate::vehicle_transactions::refit::Services::TEST_TABLE
         }));
         let station = Box::leak(Box::new(crate::station_service::World {
             station: loading_station,

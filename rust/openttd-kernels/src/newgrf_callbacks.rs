@@ -662,7 +662,11 @@ callback_mask_set!(
     IndustryCallbackMask,
     u16,
     "`IndustryCallbackMasks`, `EnumBitSet<IndustryCallbackMask, uint16_t>`.",
-    [from_base]
+    [
+        #[cfg(test)]
+        base,
+        from_base
+    ]
 );
 callback_mask_set!(
     IndustryTileCallbackMasks,

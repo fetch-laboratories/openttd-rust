@@ -105,26 +105,24 @@ struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
-    g: &'a GenerationServices,
     c: &'a ConstructionServices,
     m: &'a IndustryCommandServices,
-    cost: &'a IndustryCostServices,
+    cost: crate::services::Cost<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
-    out: *mut IndustryCost,
 }
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
-        unsafe { (self.cost.error)(self.out, message.base()) };
+        self.cost.error(message);
         false
     }
     fn success(&self) -> bool {
-        unsafe { (self.cost.zero)(self.out) };
+        self.cost.zero();
         true
     }
     fn succeeded(&self) -> bool {
-        unsafe { (self.cost.success)(self.out) }
+        self.cost.succeeded()
     }
     fn company(&self) -> Owner {
         CompanyID::from_base((self.s.shared().current_company)())
@@ -144,7 +142,7 @@ impl Engine<'_> {
             x,
             y,
             map.size_y,
-            (self.g.environment.freeform_edges)(),
+            (self.s.environment().freeform_edges)(),
         )
     }
     fn distance_max(&self, a: TileIndex, b: TileIndex) -> u32 {
@@ -173,7 +171,7 @@ impl Engine<'_> {
             .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
-        (self.g.environment.editor)()
+        (self.s.environment().editor)()
     }
     fn arctic(&self) -> bool {
         LandscapeType::from_underlying(self.map().landscape) == LandscapeType::Arctic
@@ -393,7 +391,8 @@ impl Engine<'_> {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
             } else {
-                unsafe { (*self.context.command_checks).no_vehicle(self.out.cast(), cur_tile) };
+                self.cost
+                    .no_vehicle(unsafe { &*self.context.command_checks }, cur_tile);
                 if !self.succeeded() {
                     return false;
                 }
@@ -425,7 +424,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             cur_tile,
                             DoCommandFlags::EMPTY,
                         );
@@ -439,7 +438,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             cur_tile,
                             crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Auto)
                                 .with(crate::command_type::DoCommandFlags::from_element(
@@ -629,7 +628,7 @@ impl Engine<'_> {
                 unsafe {
                     crate::landscape_cmd::terraform_command(
                         &*self.context.command_checks,
-                        self.out.cast(),
+                        self.cost.0,
                         tile_walk,
                         Slope::SLOPE_N,
                         curh <= h,
@@ -653,7 +652,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::terraform_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             tile_walk,
                             Slope::SLOPE_N,
                             curh <= h,
@@ -859,7 +858,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
     } else {
         let shared = e.s.shared();
         (shared.get_error_message_from_location_callback_result)(
-            e.out.cast(),
+            e.cost.0,
             result,
             regs100.as_ptr(),
             regs100.len(),
@@ -926,7 +925,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     } else {
         let shared = e.s.shared();
         (shared.get_error_message_from_location_callback_result)(
-            e.out.cast(),
+            e.cost.0,
             callback_res,
             regs100.as_ptr(),
             regs100.len(),
@@ -969,17 +968,16 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
     let context = unsafe { &*context };
     unsafe {
         let s: &Services = &*context.production;
+        let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);
         Engine {
             context,
             coordinates: OnceCell::new(),
             s,
-            g: &*context.generation,
             c: &*context.construction,
             m: &*context.commands,
-            cost: &*context.costs,
+            cost,
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
-            out,
         }
     }
 }
@@ -1025,7 +1023,10 @@ pub(crate) unsafe fn cmd_build_industry(
         seed,
     } = args;
     if it >= IndustryType::NUM_INDUSTRYTYPES {
-        unsafe { ((*context.costs).error)(out, StringID::INVALID_STRING_ID.base()) };
+        // SAFETY: `context.command_checks` is live for the command and `out` is a live native
+        // `CommandCost`.
+        crate::services::Cost(out.cast(), unsafe { (*context.command_checks).cost })
+            .error(StringID::INVALID_STRING_ID);
         return;
     }
     let e = unsafe { engine(context, out) };
@@ -1195,13 +1196,8 @@ pub(crate) unsafe fn cmd_build_industry(
             e.s.raw_industry_construction(),
         )
     };
-    unsafe {
-        (e.cost.expense_money)(
-            out,
-            ExpensesType::EXPENSES_OTHER.to_underlying(),
-            construction,
-        );
-    }
+    e.cost
+        .expense_money(ExpensesType::EXPENSES_OTHER, construction);
 }
 /// # Safety
 /// As `cmd_build_industry`; the transaction tables are live.
@@ -1232,26 +1228,59 @@ pub unsafe extern "C" fn openttd_rust_industry_build(
         );
     }
 }
+/// `CreateNewIndustry` called directly from Rust (`place_industry`), allocating the native
+/// stack `CommandCost` through the shared `CommandCostStorage` boundary.
+///
 /// # Safety
-/// Live stack result/output; source preconditions require a nonempty layout list.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_create(
-    out: *mut IndustryCost,
-    industry: *mut *mut ShellHandle,
-    tile: u32,
-    kind: u8,
-    creation_type: u8,
-    context: *const TransactionContext,
-) {
-    let e = unsafe { engine(context, out) };
+/// Live `builder` and `s`; source preconditions require a nonempty layout list.
+pub(super) unsafe fn create_new_industry_with_services(
+    builder: *mut Builder,
+    tile: TileIndex,
+    kind: IndustryType,
+    creation_type: IndustryAvailabilityCallType,
+    s: &Services,
+) -> *mut ShellHandle {
+    let shared = s.shared();
+    let world = crate::map_func::World::new(shared);
+    let cmd = ((shared.command_post)().command)();
+    let context = TransactionContext {
+        map: super::Map {
+            size_x: world.dimensions.size_x(),
+            size_y: world.size_y(),
+            landscape: shared.settings().landscape().to_underlying(),
+        },
+        builder,
+        production: s,
+        generation: ptr::null(),
+        construction: s.construction,
+        tiles: s.resolver().tile,
+        commands: s.commands,
+        command_checks: cmd,
+        costs: ptr::null(),
+        transaction: s.transaction,
+    };
+    // SAFETY: `cmd.cost` is the process-lifetime command-cost table; `with_cost` keeps the
+    // native stack `CommandCost` alive for the closure.
     unsafe {
-        create_new_industry(
-            &e,
-            industry,
-            TileIndex::from_base(tile),
-            IndustryType::from_base(kind),
-            IndustryAvailabilityCallType::from_underlying(creation_type),
-        );
+        crate::command::with_cost(cmd.cost, |cost| {
+            let mut industry = ptr::null_mut();
+            let e = Engine {
+                context: &context,
+                coordinates: OnceCell::new(),
+                s,
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                c: &*s.construction,
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                m: &*s.commands,
+                cost,
+                // SAFETY: Process-lifetime tables supplied through `Services`.
+                x: &*s.transaction,
+                world: crate::map_func::World::new(shared),
+            };
+            // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
+            create_new_industry(&e, &raw mut industry, tile, kind, creation_type);
+            industry
+        })
     }
 }
 /// `CreateNewIndustry`: create a new industry of random layout at `tile`. `industry`
@@ -1359,14 +1388,9 @@ mod tests {
 
     #[test]
     fn invalid_industry_type_returns_error_without_map_metadata() {
-        unsafe extern "C" fn error(out: *mut IndustryCost, message: u32) {
-            unsafe { out.cast::<u32>().write(message) };
-        }
-        let costs = IndustryCostServices {
-            zero: crate::test_tables::unreachable1,
-            error,
-            expense_money: crate::test_tables::unreachable3,
-            success: crate::test_tables::unreachable1,
+        let command_checks = crate::services::CommandServices {
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            ..crate::test_tables::COMMANDS
         };
         let context = TransactionContext {
             map: super::super::Map {
@@ -1380,15 +1404,15 @@ mod tests {
             construction: ptr::null(),
             tiles: ptr::null(),
             commands: ptr::null(),
-            command_checks: ptr::null(),
-            costs: &raw const costs,
+            command_checks: &raw const command_checks,
+            costs: ptr::null(),
             transaction: ptr::null(),
         };
-        let mut message = 0;
+        let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.
         unsafe {
             cmd_build_industry(
-                ptr::from_mut(&mut message).cast(),
+                out.as_ptr().cast(),
                 DoCommandFlags::from_base(0),
                 CmdBuildIndustry {
                     tile: TileIndex::from_base(0),
@@ -1400,6 +1424,7 @@ mod tests {
                 &context,
             );
         }
-        assert_eq!(message, StringID::INVALID_STRING_ID.base());
+        assert!(!out.state().succeeded());
+        assert_eq!(out.state().error, StringID::INVALID_STRING_ID);
     }
 }

@@ -207,14 +207,16 @@ pub struct Train {
     _private: [u8; 0],
 }
 
-/// Canonical immutable world settings shared by owner tables.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EnvironmentServices {
-    /// Scenario editor mode.
-    pub editor: extern "C" fn() -> bool,
-    /// Construction freeform edges.
-    pub freeform_edges: extern "C" fn() -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Canonical immutable world settings shared by owner tables.
+    #[derive(Clone, Copy)]
+    "OpenTTDEnvironmentServices" ["environment"] => pub struct EnvironmentServices {
+        /// Scenario editor mode.
+        pub editor: extern "C" fn() -> bool,
+        /// Construction freeform edges.
+        pub freeform_edges: extern "C" fn() -> bool,
+    }
 }
 
 /// Immutable call table supplied by the game (or isolated test world).
@@ -671,10 +673,6 @@ crate::abi::layouts! {
     };
     "OpenTTDCommandCostStorage" ["probe"] => crate::services::CommandCostStorage {
         storage,
-    };
-    "OpenTTDEnvironmentServices" ["common"] => EnvironmentServices {
-        editor,
-        freeform_edges,
     };
     "OpenTTDFoundationSlope" ["landscape"] => FoundationSlope {
         z,

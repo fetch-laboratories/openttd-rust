@@ -521,36 +521,45 @@ pub struct FarmTile {
     pub ground: u8,
     pub grown: u8,
 }
-/// Typed `noexcept` C++ services in `industry_ffi.h` order. Each is a world leaf;
-/// construction and commands return values at the original call site.
-#[repr(C)]
-pub struct Services {
-    pub shared: *const crate::services::Services,
-    pub next_tick: unsafe extern "C" fn(u32) -> Entry,
-    pub tick_trigger: unsafe extern "C" fn(*mut ShellHandle),
-    pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
-    pub environment: *const crate::services::EnvironmentServices,
-    pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
-    pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
-    pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
-    pub tile_completed: unsafe extern "C" fn(*mut ShellHandle, u32) -> bool,
-    pub harvest: unsafe extern "C" fn(u32),
-    pub set_dirty: unsafe extern "C" fn(*mut ShellHandle),
-    pub destroy: unsafe extern "C" fn(*mut ShellHandle),
-    pub create: unsafe extern "C" fn(u8, u8) -> *mut ShellHandle,
-    pub num_items: unsafe extern "C" fn() -> u32,
-    pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
-    pub resolver: *const resolver::ResolverServices,
-    /// The transaction table, whose `industry` the disasters read.
-    pub transaction: *const TransactionServices,
-    pub company_none: unsafe extern "C" fn() -> u8,
-    pub restore_company: unsafe extern "C" fn(u8),
-    pub directory_dirty: unsafe extern "C" fn(u8),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Typed `noexcept` C++ services. Each is a world leaf;
+    /// construction and commands return values at the original call site.
+    "OpenTTDIndustryServices" ["industry"] => pub struct Services {
+        pub commands: *const IndustryCommandServices,
+        pub company_none: unsafe extern "C" fn() -> u8,
+        pub construction: *const ConstructionServices,
+        pub destroy: unsafe extern "C" fn(*mut ShellHandle),
+        pub directory_dirty: unsafe extern "C" fn(u8),
+        pub environment: *const crate::services::EnvironmentServices,
+        pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
+        pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
+        pub harvest: unsafe extern "C" fn(u32),
+        pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
+        pub next_tick: unsafe extern "C" fn(u32) -> Entry,
+        pub num_items: unsafe extern "C" fn() -> u32,
+        pub resolver: *const resolver::ResolverServices,
+        pub restore_company: unsafe extern "C" fn(u8),
+        pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
+        pub shared: *const crate::services::Services,
+        /// The transaction table, whose `industry` the disasters read.
+        pub transaction: *const TransactionServices,
+    }
 }
 impl Services {
     /// The immutable shared table outlives every synchronous industry entry.
     fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
+    }
+    /// The immutable environment table outlives every synchronous industry entry.
+    pub(crate) fn environment(&self) -> &crate::services::EnvironmentServices {
+        // SAFETY: The environment table lives for the process.
+        unsafe { &*self.environment }
+    }
+    /// The immutable industry command table outlives every synchronous industry entry.
+    pub(crate) fn commands(&self) -> &IndustryCommandServices {
+        // SAFETY: The industry command table lives for the process.
+        unsafe { &*self.commands }
     }
     /// The industry resolver table.
     pub(crate) fn resolver(&self) -> &resolver::ResolverServices {
@@ -899,20 +908,41 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             unsafe { i32::from((*state).counter) % INDUSTRY_CUT_TREE_TICKS == 0 }
         };
         if act {
+            let (id, map) = (IndustryID::from_base(entry.id), tick_map(svc));
             if parameter == 0 {
-                plant_random_farm_field_with_settings(
-                    owner,
-                    IndustryID::from_base(entry.id),
-                    tick_map(svc),
-                    svc,
-                );
+                plant_random_farm_field_with_settings(owner, id, map, svc);
             } else {
-                chop_lumber_mill_trees(i, owner, tick_map(svc), svc, builder);
+                chop_lumber_mill_trees(owner, id, map, svc, builder);
             }
         }
     }
     // TriggerIndustryRandomisation and TriggerIndustryAnimation for IndustryTick.
-    unsafe { (svc.tick_trigger)(i) };
+    trigger_industry_tick(entry, svc);
+}
+/// `TriggerIndustryRandomisation` then `TriggerIndustryAnimation` for `IndustryTick`.
+fn trigger_industry_tick(entry: Entry, svc: &Services) {
+    let size_x = svc.shared().map().size_x();
+    let id = IndustryID::from_base(entry.id);
+    // SAFETY: `entry.industry` and `entry.owner` are the live entry's shell and owner;
+    // `resolver().lifecycle()` lives for the process.
+    unsafe {
+        trigger_industry_randomisation(
+            entry.industry,
+            entry.owner,
+            id,
+            IndustryRandomTrigger::IndustryTick,
+            size_x,
+            svc,
+            svc.resolver().lifecycle(),
+        );
+        trigger_industry_animation(
+            entry.owner,
+            id,
+            IndustryAnimationTrigger::IndustryTick,
+            size_x,
+            svc,
+        );
+    }
 }
 /// `OnTick_Industry`.
 ///
@@ -1433,8 +1463,11 @@ fn change_industry_production(
     {
         unsafe {
             (*state).prod_level = PRODLEVEL_CLOSURE;
-            (svc.set_dirty)(i);
         }
+        set_window_dirty(
+            WindowClass::WC_INDUSTRY_VIEW,
+            WindowNumber::from(industry_index(i, svc)),
+        );
         str = obs.closure_text;
     }
     if !suppress_message && str != STR_NULL {
@@ -1733,11 +1766,19 @@ fn place_industry(
     kind: IndustryType,
     creation_type: IndustryAvailabilityCallType,
     try_hard: bool,
+    builder: *mut Builder,
     s: &Services,
 ) -> *mut ShellHandle {
+    let world = crate::map_func::World::new(s.shared());
     for _ in 0..if try_hard { 10000 } else { 2000 } {
         // CreateNewIndustry(RandomTile(), type, creation_type)
-        let ind = unsafe { (s.create)(kind.base(), creation_type.to_underlying()) };
+        let tile = world
+            .dimensions
+            .random_tile_seed(world.size_y(), s.shared().random());
+        // SAFETY: `builder` and `s` are live for the synchronous creation attempt.
+        let ind = unsafe {
+            transaction::create_new_industry_with_services(builder, tile, kind, creation_type, s)
+        };
         if !ind.is_null() {
             return ind;
         }
@@ -1831,6 +1872,7 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
             it,
             IndustryAvailabilityCallType::IACT_RANDOMCREATION,
             false,
+            builder,
             s,
         );
         let f = builddata(b, it);
@@ -1901,7 +1943,10 @@ pub(crate) unsafe fn economy_industries_daily(builder: *mut Builder, services: *
             let e = random_entry(s);
             if !e.industry.is_null() {
                 change_industry_production(e.industry, e.owner, builder, s, false);
-                unsafe { (s.set_dirty)(e.industry) };
+                set_window_dirty(
+                    WindowClass::WC_INDUSTRY_VIEW,
+                    WindowNumber::from(IndustryID::from_base(e.id)),
+                );
             }
         }
     }
@@ -1932,7 +1977,10 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
             unsafe { (s.destroy)(e.industry) };
         } else {
             change_industry_production(e.industry, e.owner, builder, s, true);
-            unsafe { (s.set_dirty)(e.industry) };
+            set_window_dirty(
+                WindowClass::WC_INDUSTRY_VIEW,
+                WindowNumber::from(IndustryID::from_base(e.id)),
+            );
         }
     }
     unsafe {
@@ -2183,8 +2231,8 @@ pub unsafe extern "C" fn openttd_rust_industry_farm(
     reason = "ChopLumberMillTrees keeps the original's implicit C++ integer conversions"
 )]
 fn chop_lumber_mill_trees(
-    i: *mut ShellHandle,
     owner: *mut Industry,
+    id: IndustryID,
     map: Map,
     s: &Services,
     builder: *mut Builder,
@@ -2197,10 +2245,14 @@ fn chop_lumber_mill_trees(
     }
     let location = location(owner);
     let tiles = map.coordinates();
+    let world = crate::map_func::World::new(s.shared());
+    let tile_services = s.resolver().tile();
     // We only want to cut trees if all tiles are completed.
     for tile_cur in location.tiles(tiles) {
         // TileBelongsToIndustry(tile_cur) && !IsIndustryCompleted(tile_cur)
-        if unsafe { !(s.tile_completed)(i, tile_cur.base()) } {
+        if tile_belongs_to_industry(&world, tile_cur, id)
+            && !unsafe { (tile_services.completed)(tile_cur.base()) }
+        {
             return;
         }
     }
@@ -2260,7 +2312,7 @@ pub(crate) unsafe fn trigger_industry_production(
         if cbm.test(IndustryCallbackMask::ProductionCargoArrival) {
             industry_production_callback(shell, owner, 0, services);
         } else {
-            unsafe { (services.set_dirty)(shell) };
+            set_window_dirty(WindowClass::WC_INDUSTRY_VIEW, WindowNumber::from(id));
         }
     } else {
         for ita in 0..accepted_count(owner) {
@@ -2949,29 +3001,6 @@ crate::abi::layouts! {
         last_accepted,
         history,
     };
-    "OpenTTDIndustryServices" ["industry"] => Services {
-        shared,
-        next_tick,
-        tick_trigger,
-        scale_cargo,
-        environment,
-        farm_tile,
-
-        make_field,
-        fence_wanted,
-        tile_completed,
-        harvest,
-        set_dirty,
-        destroy,
-        create,
-        num_items,
-        get,
-        resolver,
-        transaction,
-        company_none,
-        restore_company,
-        directory_dirty,
-    };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
         size_y,
@@ -3132,7 +3161,6 @@ mod production_policy_tests {
 
     thread_local! {
         static RNG: Cell<u32> = const { Cell::new(0) };
-        static DIRTY: Cell<u32> = const { Cell::new(0) };
         /// The station catchment table this thread's test stored: its shared table names
         /// this thread's map statics, so another test thread must not read it.
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> =
@@ -3147,76 +3175,10 @@ mod production_policy_tests {
         RNG.set(value + 1);
         value
     }
-    extern "C" fn dirty(_: *mut ShellHandle) {
-        DIRTY.set(DIRTY.get() + 1);
-    }
-    extern "C" fn unexpected_next_tick(_: u32) -> Entry {
-        unreachable!("unexpected Services::next_tick")
-    }
-    extern "C" fn unexpected_tick_trigger(_: *mut ShellHandle) {
-        unreachable!("unexpected Services::tick_trigger")
-    }
-    extern "C" fn unexpected_scale_cargo(_: u32) -> u32 {
-        unreachable!("unexpected Services::scale_cargo")
-    }
-    extern "C" fn unexpected_farm_tile(_: u32) -> FarmTile {
-        unreachable!("unexpected Services::farm_tile")
-    }
-    extern "C" fn unexpected_make_field(_: u32, _: u8, _: u8, _: u16) {
-        unreachable!("unexpected Services::make_field")
-    }
-    extern "C" fn unexpected_fence_wanted(_: u32, _: u8) -> bool {
-        unreachable!("unexpected Services::fence_wanted")
-    }
-    extern "C" fn unexpected_tile_completed(_: *mut ShellHandle, _: u32) -> bool {
-        unreachable!("unexpected Services::tile_completed")
-    }
-    extern "C" fn unexpected_harvest(_: u32) {
-        unreachable!("unexpected Services::harvest")
-    }
-    extern "C" fn unexpected_destroy(_: *mut ShellHandle) {
-        unreachable!("unexpected Services::destroy")
-    }
-    extern "C" fn unexpected_create(_: u8, _: u8) -> *mut ShellHandle {
-        unreachable!("unexpected Services::create")
-    }
-    extern "C" fn unexpected_num_items() -> u32 {
-        unreachable!("unexpected Services::num_items")
-    }
-    extern "C" fn unexpected_get(_: u16) -> *mut ShellHandle {
-        unreachable!("unexpected Services::get")
-    }
-    extern "C" fn unexpected_company_none() -> u8 {
-        unreachable!("unexpected Services::company_none")
-    }
-    extern "C" fn unexpected_restore_company(_: u8) {
-        unreachable!("unexpected Services::restore_company")
-    }
-    extern "C" fn unexpected_directory_dirty(_: u8) {
-        unreachable!("unexpected Services::directory_dirty")
-    }
     fn services(shared: &crate::services::Services) -> Services {
         Services {
             shared,
-            next_tick: unexpected_next_tick,
-            tick_trigger: unexpected_tick_trigger,
-            scale_cargo: unexpected_scale_cargo,
-            environment: ptr::null(),
-            farm_tile: unexpected_farm_tile,
-            make_field: unexpected_make_field,
-            fence_wanted: unexpected_fence_wanted,
-            tile_completed: unexpected_tile_completed,
-            harvest: unexpected_harvest,
-            set_dirty: dirty,
-            destroy: unexpected_destroy,
-            create: unexpected_create,
-            num_items: unexpected_num_items,
-            get: unexpected_get,
-            resolver: ptr::null(),
-            transaction: ptr::null(),
-            company_none: unexpected_company_none,
-            restore_company: unexpected_restore_company,
-            directory_dirty: unexpected_directory_dirty,
+            ..Services::TEST_TABLE
         }
     }
 

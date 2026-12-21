@@ -2862,7 +2862,7 @@ mod evidence_tests {
         &TABLE
     }
     extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
-        &crate::test_tables::ROAD_COMMANDS
+        &crate::road_cmd::RoadCommandServices::TEST_TABLE
     }
     thread_local! {
         static POST: Cell<*const crate::command_post::Services> = const { Cell::new(std::ptr::null()) };
@@ -3153,7 +3153,7 @@ mod evidence_tests {
                 base: vehicles,
                 scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
                     pool: pool.descriptor_slot(),
-                    ..crate::test_tables::SCHEDULER
+                    ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
                 }),
                 ..crate::test_tables::ORDERS
             }),

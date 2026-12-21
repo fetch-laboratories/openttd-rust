@@ -2113,7 +2113,7 @@ mod tests {
         let authority = Box::leak(Box::new(crate::town::AuthorityServices { town_index }));
         let houses = Box::leak(Box::new(crate::town::house::HouseServices {
             authority,
-            ..crate::test_tables::HOUSES
+            ..crate::town::house::HouseServices::TEST_TABLE
         }));
         let towns = Box::leak(Box::new(crate::town::Leaves {
             houses,

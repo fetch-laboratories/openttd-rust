@@ -14,15 +14,7 @@
 #include "tunnelbridge_command_ffi.h"
 #include "industry_ffi.h"
 struct OpenTTDObjectServices;
-struct OpenTTDTileOwnerServices {
-	const OpenTTDIndustryTileServices *industry;
-	const OpenTTDObjectServices *objects;
-	const OpenTTDRailCommandServices *rail;
-	const OpenTTDSharedServices *shared;
-	const OpenTTDStationCommandServices *station;
-	const OpenTTDTunnelBridgeServices *tunnel_bridge;
-	const OpenTTDWaterCommandServices *water;
-};
+#include "abi-table-tile_owner.h"
 struct OpenTTDTileOwnerContext {
 	const OpenTTDTileOwnerServices *services;
 	OpenTTDCommandCost *cost;

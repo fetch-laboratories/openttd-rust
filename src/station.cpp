@@ -233,15 +233,14 @@ Money AirportMaintenanceCost(Owner owner)
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept
 {
 	static const OpenTTDStationLifecycleServices services{
-		.shared = &GetRustSharedServices(),
-		.catchment = &GetRustStationCatchmentServices(),
-
-		.industry_type = RustStationIndustryType,
-		.set_industry_type = RustStationSetIndustryType,
-		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
-		.sign_valid = RustStationSignValid,
-		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
 		.airport_maintenance = RustAirportSpecMaintenance,
+		.catchment = &GetRustStationCatchmentServices(),
+		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
+		.industry_type = RustStationIndustryType,
+		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },
+		.set_industry_type = RustStationSetIndustryType,
+		.shared = &GetRustSharedServices(),
+		.sign_valid = RustStationSignValid,
 	};
 	return services;
 }

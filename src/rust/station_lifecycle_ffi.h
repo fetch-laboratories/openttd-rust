@@ -2,7 +2,6 @@
 /** @file station_lifecycle_ffi.h Station naming, tile evolution and destructor operations. */
 #ifndef RUST_STATION_LIFECYCLE_FFI_H
 #define RUST_STATION_LIFECYCLE_FFI_H
-#include "service_defaults.hpp"
 #include "station_ffi.h"
 #include "services_ffi.h"
 #include "station_catchment_ffi.h"
@@ -11,16 +10,7 @@
 struct OpenTTDStationCommandServices;
 struct AirportSpec;
 struct OpenTTDOrdersLeaves;
-struct OpenTTDStationLifecycleServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDStationCatchmentServices *catchment;
-	uint8_t (*industry_type)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(industry_type);
-	void (*set_industry_type)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_industry_type);
-	bool (*cleaning_pool)() noexcept OPENTTD_SERVICE_DEFAULT(cleaning_pool);
-	bool (*sign_valid)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(sign_valid);
-	void (*remove_sign)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(remove_sign);
-	uint16_t (*airport_maintenance)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_maintenance);
-};
+#include "abi-table-station_lifecycle.h"
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept;
 inline const OpenTTDStationLifecycleServices *RustStationLifecycleServices() noexcept { return &GetRustStationLifecycleServices(); }
 extern "C" {

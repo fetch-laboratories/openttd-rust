@@ -19,17 +19,7 @@ enum RoadType : uint8_t;
 #include "ship_control_ffi.h"
 #include "cargo_storage_ffi.h"
 struct OpenTTDVehicleRefitCapacity { uint32_t total; uint16_t mail; uint32_t cargo[64]; };
-struct OpenTTDVehicleRefitServices {
-	const OpenTTDVehicleCommonServices *common;
-	const OpenTTDVehicleSelectionServices *selection;
-	const OpenTTDCargoStorageServices *cargo;
-	const OpenTTDTrainServices *train;
-	const OpenTTDRoadLeaves *road;
-	const OpenTTDAircraftLeaves *aircraft;
-	const OpenTTDShipLeaves *ship;
-	const OpenTTDGroundServices *road_ground;
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-};
+#include "abi-table-vehicle_refit.h"
 struct OpenTTDVehicleArticulatedServices {
 	void (*build_year)(void *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(build_year);
 	const OpenTTDVehicleRefitServices *refit;

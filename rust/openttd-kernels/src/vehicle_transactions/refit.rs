@@ -39,19 +39,21 @@ impl Default for Capacity {
         }
     }
 }
-#[repr(C)]
-pub struct Services {
-    pub common: &'static CommonServices,
-    pub selection: &'static SelectionServices,
-    pub cargo: &'static crate::cargo_storage::Services,
-    pub train: &'static crate::train::Leaves,
-    pub road: &'static crate::road::Leaves,
-    pub aircraft: &'static crate::aircraft::Leaves,
-    pub ship: &'static crate::ship_control::Leaves,
-    pub road_ground: &'static crate::vehicle::GroundServices,
-    pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-}
 // Canonical vehicle-table slots for refit callers; no refit copy is bound.
+crate::abi::service_table! {
+    fn abi_service_table;
+    "OpenTTDVehicleRefitServices" ["vehicle_refit"] => pub struct Services {
+        pub aircraft: &'static crate::aircraft::Leaves = &crate::test_tables::AIRCRAFT_LEAVES,
+        pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        pub cargo: &'static crate::cargo_storage::Services = &crate::test_tables::CARGO_STORAGE,
+        pub common: &'static CommonServices = &crate::test_tables::VEHICLE_COMMON,
+        pub road: &'static crate::road::Leaves = &crate::test_tables::ROAD_LEAVES,
+        pub road_ground: &'static crate::vehicle::GroundServices = &crate::test_tables::ROAD_GROUND,
+        pub selection: &'static SelectionServices = &crate::test_tables::VEHICLE_SELECTION,
+        pub ship: &'static crate::ship_control::Leaves = &crate::test_tables::SHIP_LEAVES,
+        pub train: &'static crate::train::Leaves = &crate::test_tables::TRAIN_LEAVES,
+    }
+}
 impl Services {
     /// `NOT_REACHED()`: the native fatal error, reporting its caller's file and line; it does
     /// not return.
@@ -640,8 +642,5 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleRefitCapacity" ["probe"] => Capacity {
         total, mail, cargo,
-    };
-    "OpenTTDVehicleRefitServices" ["probe"] => Services {
-        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities,
     };
 }

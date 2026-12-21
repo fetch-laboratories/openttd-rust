@@ -138,35 +138,36 @@ pub struct HouseEntry {
     pub town: TownRef,
     pub house: u16,
 }
-/// Typed native house services; shared tables are referenced, not copied.
-#[repr(C)]
-pub struct HouseServices {
-    pub cost: *const CommandCostServices,
-    pub commands: *const CommandServices,
-    pub authority: *const AuthorityServices,
-    pub entry: extern "C" fn(u32) -> HouseEntry,
-    pub loop_tile: extern "C" fn(u32) -> HouseLoopTile,
-    pub completed: extern "C" fn(u32) -> bool,
-    pub protected: extern "C" fn(u32) -> bool,
-    pub lift: extern "C" fn(u32) -> HouseLift,
-    pub construction: extern "C" fn(u32) -> HouseConstruction,
-    pub cache: extern "C" fn(u32) -> HouseCache,
-    pub age: extern "C" fn(u32) -> HouseAge,
-    pub processing: extern "C" fn(u32) -> u8,
-    pub town: extern "C" fn(u32) -> TownRef,
-    pub inc_construction: extern "C" fn(u32),
-    pub reset_age: extern "C" fn(u32),
-    pub set_age: extern "C" fn(u32, u8),
-    pub set_lift_destination: extern "C" fn(u32, u8),
-    pub halt_lift: extern "C" fn(u32),
-    pub dec_processing: extern "C" fn(u32),
-    pub set_processing: extern "C" fn(u32, u8),
-    pub set_random_bits: extern "C" fn(u32, u8),
-    pub set_random_triggers: extern "C" fn(u32, u8),
-
-    pub scale_cargo: extern "C" fn(u32) -> u32,
-    pub cargogen_mode: extern "C" fn() -> u8,
-    pub place_houses: extern "C" fn() -> u8,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Typed native house services; shared tables are referenced, not copied.
+    "OpenTTDHouseServices" ["house"] => pub struct HouseServices {
+        pub age: extern "C" fn(u32) -> HouseAge,
+        pub authority: *const AuthorityServices,
+        pub cache: extern "C" fn(u32) -> HouseCache,
+        pub cargogen_mode: extern "C" fn() -> u8,
+        pub commands: *const CommandServices,
+        pub completed: extern "C" fn(u32) -> bool,
+        pub construction: extern "C" fn(u32) -> HouseConstruction,
+        pub cost: *const CommandCostServices,
+        pub dec_processing: extern "C" fn(u32),
+        pub entry: extern "C" fn(u32) -> HouseEntry,
+        pub halt_lift: extern "C" fn(u32),
+        pub inc_construction: extern "C" fn(u32),
+        pub is_protected: extern "C" fn(u32) -> bool,
+        pub lift: extern "C" fn(u32) -> HouseLift,
+        pub loop_tile: extern "C" fn(u32) -> HouseLoopTile,
+        pub place_houses: extern "C" fn() -> u8,
+        pub processing: extern "C" fn(u32) -> u8,
+        pub reset_age: extern "C" fn(u32),
+        pub scale_cargo: extern "C" fn(u32) -> u32,
+        pub set_age: extern "C" fn(u32, u8),
+        pub set_lift_destination: extern "C" fn(u32, u8),
+        pub set_processing: extern "C" fn(u32, u8),
+        pub set_random_bits: extern "C" fn(u32, u8),
+        pub set_random_triggers: extern "C" fn(u32, u8),
+        pub town: extern "C" fn(u32) -> TownRef,
+    }
 }
 
 /// `TileLoop_Town`'s call-local `StationFinder`, computed on the first
@@ -372,7 +373,7 @@ impl<'a> House<'a> {
                     callback_res,
                 )
         } else {
-            !(self.h.protected)(tile.base())
+            !(self.h.is_protected)(tile.base())
         }
     }
     /// `RemoveNearbyStations`: remove stations from the nearby station list if the town
@@ -1888,34 +1889,6 @@ crate::abi::layouts! {
     "OpenTTDHouseEntry" ["probe"] => HouseEntry {
         town,
         house,
-    };
-    "OpenTTDHouseServices" ["probe"] => HouseServices {
-        cost,
-        commands,
-        authority,
-        entry,
-        loop_tile,
-        completed,
-        protected => is_protected,
-        lift,
-        construction,
-        cache,
-        age,
-        processing,
-        town,
-        inc_construction,
-        reset_age,
-        set_age,
-        set_lift_destination,
-        halt_lift,
-        dec_processing,
-        set_processing,
-        set_random_bits,
-        set_random_triggers,
-
-        scale_cargo,
-        cargogen_mode,
-        place_houses,
     };
 }
 

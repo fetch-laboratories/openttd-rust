@@ -165,6 +165,7 @@ fn place_initial_industry(
     r#type: IndustryType,
     water: bool,
     try_hard: bool,
+    builder: *mut Builder,
     context: *mut GenerationContext,
     s: &Services,
     g: &GenerationServices,
@@ -179,6 +180,7 @@ fn place_initial_industry(
         r#type,
         IndustryAvailabilityCallType::IACT_MAPGENERATION,
         try_hard,
+        builder,
         s,
     );
     unsafe { (s.restore_company)(cur_company) };
@@ -248,8 +250,15 @@ pub(crate) unsafe fn generate_industries(
             if p.force_one[usize::from(it)] {
                 native_assert!(s.assertions() => total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
-                if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
-                {
+                if !place_initial_industry(
+                    IndustryType::from_base(it),
+                    water,
+                    true,
+                    builder,
+                    context,
+                    s,
+                    g,
+                ) {
                     return false;
                 }
             }
@@ -264,7 +273,7 @@ pub(crate) unsafe fn generate_industries(
                 native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
             native_assert!(s.assertions() => p.probs[usize::from(it.base())] > 0);
-            if !place_initial_industry(it, water, false, context, s, g) {
+            if !place_initial_industry(it, water, false, builder, context, s, g) {
                 return false;
             }
         }
@@ -316,5 +325,308 @@ pub(crate) fn check_industries(
         if count >= 3 {
             break; // Don't swamp the user with errors.
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cargo_type::CargoType;
+    use crate::industry::{
+        Allocation, ConstructionServices, Industry, IndustryCommandServices, ShellHandle,
+        TownHandle, TransactionServices, openttd_rust_industry_builder_destroy,
+        openttd_rust_industry_builder_new, resolver,
+    };
+    use crate::industrytype::{IndustrySpec, NativeVec};
+    use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
+    use crate::newgrf_commons::StandardSpriteGroup;
+    use crate::newgrf_spritegroup::{
+        self, ResolverObject, ResolverResult, ResultValue, SpriteGroup,
+    };
+    use crate::tile_type::{TileIndex, TileType};
+    use std::cell::{Cell, RefCell};
+    use std::ffi::c_void;
+    use std::ptr;
+
+    const TEST_TYPE: IndustryType = IndustryType::from_base(204);
+    static ROOT: u8 = 0;
+
+    thread_local! {
+        static TEMP_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
+        static LIVE_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
+        static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(ptr::null()) };
+        static OBSERVED_CREATION_TYPES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static RESTORED_COMPANIES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+        static ALLOCATED: Cell<u16> = const { Cell::new(0) };
+    }
+
+    struct SpecGuard {
+        saved: Option<IndustrySpec>,
+    }
+
+    impl Drop for SpecGuard {
+        fn drop(&mut self) {
+            if let Some(saved) = self.saved.take() {
+                // SAFETY: Restores the process-lifetime spec entry exclusively owned by this test.
+                unsafe {
+                    *industrytype::get_industry_spec(TEST_TYPE) = saved;
+                }
+            }
+        }
+    }
+
+    extern "C" fn zero_random(_: *mut c_void) -> u32 {
+        0
+    }
+    extern "C" fn town_index(_: u32) -> u16 {
+        0
+    }
+    extern "C" fn town_by_id(_: u32) -> *mut crate::town_type::TownHandle {
+        ptr::dangling_mut()
+    }
+    extern "C" fn catchment() -> *const crate::station::CatchmentServices {
+        CATCHMENT.get()
+    }
+    extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
+        IndustryID::Invalid
+    }
+    extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
+        TEMP_OWNER.get()
+    }
+    extern "C" fn industry_neutral(_: *mut ShellHandle) -> *mut crate::station_type::BaseStation {
+        ptr::null_mut()
+    }
+    unsafe extern "C" fn command_owner(_: *mut ShellHandle) -> *mut Industry {
+        TEMP_OWNER.get()
+    }
+    unsafe extern "C" fn set_town(_: *mut ShellHandle, _: *const TownHandle) {}
+    unsafe extern "C" fn set_psa(
+        _: *mut ShellHandle,
+        _: *mut crate::newgrf_storage::BasePersistentStorageArray,
+    ) {
+    }
+    unsafe extern "C" fn resolver_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {
+        ptr::dangling()
+    }
+    unsafe extern "C" fn temporary_shell(
+        owner: *mut Industry,
+        context: *mut c_void,
+        visit: unsafe extern "C" fn(*mut c_void, *mut ShellHandle),
+    ) {
+        let previous = TEMP_OWNER.replace(owner);
+        // SAFETY: `owner` lives on the caller's stack for the synchronous visit.
+        unsafe { visit(context, owner.cast()) };
+        TEMP_OWNER.set(previous);
+    }
+    unsafe extern "C" fn can_allocate() -> bool {
+        true
+    }
+    unsafe extern "C" fn allocate(_: u32) -> Allocation {
+        let id = ALLOCATED.get() + 1;
+        ALLOCATED.set(id);
+        Allocation {
+            shell: ptr::dangling_mut(),
+            owner: LIVE_OWNER.get(),
+            id,
+        }
+    }
+    unsafe extern "C" fn company_none() -> u8 {
+        9
+    }
+    unsafe extern "C" fn restore_company(previous: u8) {
+        RESTORED_COMPANIES.with_borrow_mut(|r| r.push(previous));
+    }
+    unsafe extern "C" fn increase_progress(_: *mut GenerationContext, _: bool) -> bool {
+        true
+    }
+    unsafe extern "C" fn directory_dirty(_: u8) {}
+    extern "C" fn no() -> bool {
+        false
+    }
+    extern "C" fn yes() -> bool {
+        true
+    }
+    extern "C" fn commands() -> &'static crate::services::CommandServices {
+        const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            ..crate::test_tables::COMMANDS
+        };
+        &COMMANDS
+    }
+    extern "C" fn command_post() -> &'static crate::command_post::Services {
+        const POST: crate::command_post::Services = crate::command_post::Services {
+            command: commands,
+            network: crate::test_tables::unreachable0,
+            session: crate::test_tables::unreachable0,
+        };
+        &POST
+    }
+    unsafe extern "C" fn observe_location_callback(
+        root: *const SpriteGroup,
+        ro: *mut ResolverObject,
+    ) -> ResultValue {
+        assert_eq!(root, (&raw const ROOT).cast());
+        // SAFETY: Live resolver object passed synchronously by `resolve_callback`.
+        let (callback, param2) = unsafe { ((*ro).callback, (*ro).callback_param2) };
+        assert_eq!(callback, CallbackID::CBID_INDUSTRY_LOCATION);
+        OBSERVED_CREATION_TYPES.with_borrow_mut(|v| v.push(param2));
+        ResolverResult::Monostate.into()
+    }
+    const SPRITE_GROUPS: newgrf_spritegroup::Services =
+        newgrf_spritegroup::production_table(observe_location_callback);
+    extern "C" fn sprite_groups() -> *const newgrf_spritegroup::Services {
+        &SPRITE_GROUPS
+    }
+
+    fn install_location_test_spec() -> SpecGuard {
+        let layouts = NativeVec::from_vec(vec![NativeVec::new()]);
+        let default_group = usize::try_from(StandardSpriteGroup::Default.to_underlying()).unwrap();
+        let purchase_group =
+            usize::try_from(StandardSpriteGroup::Purchase.to_underlying()).unwrap();
+        let spec_ptr = industrytype::get_industry_spec(TEST_TYPE);
+        // SAFETY: `TEST_TYPE` (204) is reserved for this test and restored by `SpecGuard`.
+        let mut test_spec = unsafe { (*spec_ptr).clone() };
+        test_spec.enabled = true;
+        test_spec.layouts = layouts;
+        test_spec.check_proc = CheckProc::CHECK_NOTHING.to_underlying();
+        test_spec.behaviour = 0;
+        test_spec.callback_mask =
+            IndustryCallbackMasks::from_element(IndustryCallbackMask::Location).base();
+        test_spec.conflicting = [IndustryType::IT_INVALID.base(); 3];
+        test_spec.produced_cargo = [CargoType::INVALID_CARGO.base(); 16];
+        test_spec.accepts_cargo = [CargoType::INVALID_CARGO.base(); 16];
+        test_spec.grf_prop.spritegroups[default_group] = (&raw const ROOT).cast();
+        test_spec.grf_prop.spritegroups[purchase_group] = (&raw const ROOT).cast();
+        // SAFETY: `spec_ptr` is the live spec table entry for `TEST_TYPE`; `SpecGuard` restores it.
+        let saved = unsafe { std::mem::replace(&mut *spec_ptr, test_spec) };
+        SpecGuard { saved: Some(saved) }
+    }
+
+    fn make_placement_services(
+        shared: &'static crate::services::Services,
+    ) -> (Services, GenerationServices) {
+        let environment = crate::test_kit::leak(crate::services::EnvironmentServices {
+            editor: no,
+            freeform_edges: yes,
+        });
+        let resolver = crate::test_kit::leak(resolver::ResolverServices {
+            shared,
+            set_psa,
+            town: resolver_town,
+            ..crate::test_tables::INDUSTRY_RESOLVER
+        });
+        let construction = crate::test_kit::leak(ConstructionServices {
+            set_town,
+            clear_tile: crate::test_tables::unreachable2,
+            make_industry: crate::test_tables::unreachable5,
+            set_construction_counter: crate::test_tables::unreachable2,
+            set_construction_stage: crate::test_tables::unreachable2,
+            translated_gfx: crate::test_tables::unreachable1,
+        });
+        let commands = crate::test_kit::leak(IndustryCommandServices {
+            shared,
+            get: crate::test_tables::unreachable1,
+            owner: command_owner,
+            valid_company: crate::test_tables::unreachable1,
+        });
+        let transaction = crate::test_kit::leak(TransactionServices {
+            population: crate::test_tables::unreachable1,
+            town_position: crate::test_tables::unreachable1,
+            industry: crate::test_tables::unreachable1,
+            edge_distance: crate::test_tables::unreachable2,
+            set_company: crate::test_tables::unreachable1,
+            temporary_shell,
+            ignore_restrictions: crate::test_tables::unreachable0,
+            can_allocate,
+            allocate,
+            local_company: crate::test_tables::unreachable0,
+        });
+        let services = Services {
+            commands,
+            company_none,
+            construction,
+            directory_dirty,
+            environment,
+            resolver,
+            restore_company,
+            shared,
+            transaction,
+            ..Services::TEST_TABLE
+        };
+        let generation = GenerationServices {
+            environment: *environment,
+            scale_by_land_proportion: crate::test_tables::unreachable1,
+            set_progress: crate::test_tables::unreachable3,
+            increase_progress,
+        };
+        (services, generation)
+    }
+
+    /// `PlaceInitialIndustry` forwards `IACT_MAPGENERATION` through `place_industry` and
+    /// `create_new_industry_with_services` into `CBID_INDUSTRY_LOCATION`'s `callback_param2`
+    /// for both forced (`try_hard`) and weighted initial placements.
+    #[test]
+    fn place_initial_industry_passes_map_generation_creation_type() {
+        const SETTINGS: crate::settings_type::SettingAddresses =
+            crate::settings_type::SettingAddresses {
+                economy_type: &0,
+                industry_platform: &0,
+                land_generator: &0,
+                landscape: &0,
+                multiple_industry_per_town: &true,
+                station_serve_neutral: &false,
+                ..crate::settings_type::SettingAddresses::NULL
+            };
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.set_tile_type(TileIndex::from_base(0), TileType::MP_HOUSE);
+        let shared = crate::test_kit::leak(crate::services::Services {
+            command_post,
+            settings: &SETTINGS,
+            station_catchment: catchment,
+            sprite_groups,
+            town_index,
+            town_by_id,
+            ..crate::services::fixture(ptr::null_mut(), zero_random)
+        });
+        CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
+            shared,
+            industry_id,
+            industry_owner,
+            industry_neutral,
+            station_count: crate::test_tables::const_default0,
+            ..crate::test_tables::CATCHMENT
+        }));
+        let (services, generation) = make_placement_services(shared);
+        let _spec_guard = install_location_test_spec();
+
+        OBSERVED_CREATION_TYPES.with_borrow_mut(Vec::clear);
+        RESTORED_COMPANIES.with_borrow_mut(Vec::clear);
+        ALLOCATED.set(0);
+
+        for try_hard in [true, false] {
+            let mut allocated = Industry::default();
+            LIVE_OWNER.set(&raw mut allocated);
+            let builder = openttd_rust_industry_builder_new();
+            assert!(place_initial_industry(
+                TEST_TYPE,
+                false,
+                try_hard,
+                builder,
+                ptr::null_mut(),
+                &services,
+                &generation,
+            ));
+            // SAFETY: `builder` was created by `openttd_rust_industry_builder_new`.
+            unsafe { openttd_rust_industry_builder_destroy(builder) };
+            LIVE_OWNER.set(ptr::null_mut());
+        }
+
+        let expected = u32::from(IndustryAvailabilityCallType::IACT_MAPGENERATION.to_underlying());
+        OBSERVED_CREATION_TYPES.with_borrow(|v| assert_eq!(v.as_slice(), &[expected, expected]));
+        RESTORED_COMPANIES.with_borrow(|v| assert_eq!(v.as_slice(), &[9, 9]));
+        assert_eq!(ALLOCATED.get(), 2);
     }
 }

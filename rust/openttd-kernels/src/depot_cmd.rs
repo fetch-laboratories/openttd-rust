@@ -18,34 +18,31 @@ use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_func::{set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// The leaves of the native depot pool and the command services `CmdRenameDepot` calls.
-#[repr(C)]
-pub struct Services {
-    /// The shared service table.
-    pub shared: &'static Shared,
-    /// The shared command checks.
-    pub command: &'static CommandServices,
-    /// The `CommandCost` leaves.
-    pub costs: &'static CommandCostServices,
-    /// Canonical `MakeDefaultName<Depot>` leaf, shared by every depot type.
-    pub rail: &'static crate::rail_cmd::RailCommandServices,
-    /// `Depot::GetIfValid`.
-    pub depot: extern "C" fn(u16) -> *mut Depot,
-    /// `Depot::Get`, with its native assertion on an invalid index.
-    pub get: extern "C" fn(u16) -> *mut Depot,
-    /// `Depot::GetPoolSize`.
-    pub pool_size: extern "C" fn() -> u32,
-    /// `Depot::xy`, as its base tile index.
-    pub xy: extern "C" fn(*const Depot) -> u32,
-    /// `Depot::name`.
-    pub name: extern "C" fn(*const Depot) -> ByteSpan,
-    /// `Depot::name = text`.
-    pub set_name: extern "C" fn(*mut Depot, ByteSpan),
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDDepotServices" ["probe"] => Services { shared, command, costs, rail, depot, get, pool_size, xy, name, set_name };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The leaves of the native depot pool and the command services `CmdRenameDepot` calls.
+    "OpenTTDDepotServices" ["depot"] => pub struct Services {
+        /// The shared command checks.
+        pub command: &'static CommandServices = &crate::test_tables::COMMANDS,
+        /// The `CommandCost` leaves.
+        pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        /// `Depot::GetIfValid`.
+        pub depot: extern "C" fn(u16) -> *mut Depot,
+        /// `Depot::Get`, with its native assertion on an invalid index.
+        pub get: extern "C" fn(u16) -> *mut Depot,
+        /// `Depot::name`.
+        pub name: extern "C" fn(*const Depot) -> ByteSpan,
+        /// `Depot::GetPoolSize`.
+        pub pool_size: extern "C" fn() -> u32,
+        /// Canonical `MakeDefaultName<Depot>` leaf, shared by every depot type.
+        pub rail: &'static crate::rail_cmd::RailCommandServices = &crate::test_tables::RAIL_COMMANDS,
+        /// `Depot::name = text`.
+        pub set_name: extern "C" fn(*mut Depot, ByteSpan),
+        /// The shared service table.
+        pub shared: &'static Shared = &crate::test_tables::SHARED,
+        /// `Depot::xy`, as its base tile index.
+        pub xy: extern "C" fn(*const Depot) -> u32,
+    }
 }
 
 /// `CmdRenameDepot`'s arguments.
@@ -302,11 +299,11 @@ mod tests {
                 ..crate::test_tables::RAIL_COMMANDS
             })),
             depot,
-            get: depot,
             pool_size,
             xy,
             name,
             set_name,
+            ..Services::TEST_TABLE
         }))
     }
 

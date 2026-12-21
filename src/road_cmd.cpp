@@ -1001,14 +1001,15 @@ static_assert(FOUNDATION_NONE == 0 && FOUNDATION_LEVELED == 1 && FOUNDATION_INCL
 const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 {
 	static const OpenTTDRoadCommandServices services{
-		.physics = &GetRustGroundPhysicsServices(),
-		.rail_commands = &GetRustRailCommandServices(), .town = &GetRustTownServices(), .authority = &GetRustTownAuthorityServices(),
-		.town_valid = [](uint16_t town) noexcept { return Town::IsValidID(TownID(town)); },
-		.set_town = RustSetTownIndex,
-
+		.authority = &GetRustTownAuthorityServices(),
+		.depot_exit = [](uint32_t tile, uint8_t dir) noexcept { SetRoadDepotExitDirection(TileIndex{tile}, static_cast<DiagDirection>(dir)); },
 		.extra_dynamite = RustExtraDynamite,
 		.make_depot = [](uint32_t tile, uint8_t owner, uint16_t depot, uint8_t dir, uint8_t rt) noexcept { MakeRoadDepot(TileIndex{tile}, Owner(owner), DepotID(depot), static_cast<DiagDirection>(dir), static_cast<RoadType>(rt)); },
-		.depot_exit = [](uint32_t tile, uint8_t dir) noexcept { SetRoadDepotExitDirection(TileIndex{tile}, static_cast<DiagDirection>(dir)); },
+		.physics = &GetRustGroundPhysicsServices(),
+		.rail_commands = &GetRustRailCommandServices(),
+		.set_town = RustSetTownIndex,
+		.town = &GetRustTownServices(),
+		.town_valid = [](uint16_t town) noexcept { return Town::IsValidID(TownID(town)); },
 	};
 	return services;
 }

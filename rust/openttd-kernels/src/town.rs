@@ -4810,8 +4810,8 @@ mod protocol_tests {
     use crate::services::{CommandCost, CommandCostStorage};
     use crate::test_kit::leak;
     use crate::test_tables::{
-        ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
-        LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES,
+        ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES,
+        MOVEMENT, SHARED, TOWN_LEAVES,
     };
     use crate::town_type::TownHandle;
     use crate::window_func::testing::Effect;
@@ -5385,7 +5385,7 @@ mod protocol_tests {
         costs.error = error;
         costs.success = success;
         let costs = leak(costs);
-        let mut owners = TILE_OWNERS;
+        let mut owners = crate::tile_owner::Services::TEST_TABLE;
         owners.shared = services;
         let mut tiles = LANDSCAPE_TILES;
         tiles.owners = leak(owners);
@@ -5412,7 +5412,7 @@ mod protocol_tests {
         LANDSCAPE_TABLE.set(leak(landscape));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(window_call));
-        let mut houses = HOUSES;
+        let mut houses = crate::town::house::HouseServices::TEST_TABLE;
         houses.cost = costs;
         houses.commands = commands;
         houses.authority = leak(AuthorityServices { town_index });

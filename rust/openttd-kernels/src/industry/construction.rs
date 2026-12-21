@@ -8,8 +8,8 @@
 //! Industry initialization, tile planting and nearby-station policy. World callbacks can
 //! inspect partially initialized owners.
 use super::{
-    Accepted, GenerationServices, Industry, Produced, Services, SpecHandle, TransactionContext,
-    accepted, fields, produced,
+    Accepted, Industry, Produced, Services, SpecHandle, TransactionContext, accepted, fields,
+    produced,
 };
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -75,6 +75,7 @@ pub struct ConstructionRequest {
     pub founder: u8,
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct ConstructionServices {
     pub set_town: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle, *const TownHandle),
     pub clear_tile: unsafe extern "C" fn(u32, u16),
@@ -292,7 +293,6 @@ pub(crate) unsafe fn do_create_new_industry(
 ) {
     let req = *request;
     let prod = unsafe { &*context.production };
-    let generation: &GenerationServices = unsafe { &*context.generation };
     let cons = unsafe { &*context.construction };
     let (tile, kind, id) = (
         TileIndex::from_base(req.tile),
@@ -376,7 +376,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     let date = crate::timer_game_common::calendar_date().base();
     unsafe { (*owner).metadata.construction_date = date };
-    let construction_type = if (generation.environment.editor)() {
+    let construction_type = if (prod.environment().editor)() {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
     } else if crate::genworld::generating() {
         IndustryConstructionType::ICT_MAP_GENERATION

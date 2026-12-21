@@ -148,6 +148,7 @@ def build_native_probes(
                 "-DFMT_HEADER_ONLY",
                 "-I" + str(source / "src"),
                 "-I" + str(ROOT / "build-rust/generated-abi"),
+                "-I" + str(ROOT / "src/rust"),
                 "-I" + str(target),
                 str(ROOT / "tools/simulation/clocks-native.cpp"),
                 str(source / "src/error.cpp"),
