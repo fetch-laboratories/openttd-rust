@@ -255,7 +255,7 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 			CopyHouseSpec(target, source);
 			target->callback_mask.Reset();
 			if ((mask & (1U << i)) != 0) target->callback_mask.Set(HouseCallbackMask::AnimationTriggerConstructionStageChanged);
-			target->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &frame);
+			target->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(&frame));
 			source->grf_prop.override_id = override + i;
 		}
 		Randomizer trace = _random;

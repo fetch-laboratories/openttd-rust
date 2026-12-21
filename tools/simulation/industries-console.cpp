@@ -165,7 +165,9 @@ static bool ParentTownCases(Industry *i, IndustrySpec *spec, TileIndex tile)
 	parent->var_scope = VSG_SCOPE_PARENT;
 	parent->error_group = FixtureBase(error);
 	/* The sentinel goes first, so a group that ends in its error group leaves it in place. */
-	parent->adjusts.insert(parent->adjusts.begin(), {Read(0x1A, 0, SENTINEL), Read(0x1A, 0, 0x102, DSGA_OP_STO)});
+	std::vector<DeterministicSpriteGroupAdjust> sentinel{Read(0x1A, 0, SENTINEL), Read(0x1A, 0, 0x102, DSGA_OP_STO)};
+	sentinel.insert(sentinel.end(), parent->adjusts.begin(), parent->adjusts.end());
+	FixtureAssign(parent->adjusts, sentinel);
 	const SpriteGroup *saved_default = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Default), *saved_purchase = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Purchase);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(parent));
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(parent));
@@ -319,9 +321,9 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	fmt::print(stderr, "INDUSTRY-RESOLVER location {} {}\n", result, static_cast<uint32_t>(regs[2]));
 	IndustriesResolverObject live(tile, i, i->type), missing(INVALID_TILE, nullptr, i->type), nearby(tile, nullptr, i->type);
 	IndustryTileResolverObject live_tile(gfx, tile, i), temporary_tile(gfx, tile, &temporary);
-	equal &= live.root_spritegroup == filtered && missing.root_spritegroup == location;
+	equal &= live.root_spritegroup == FixtureBase(filtered) && missing.root_spritegroup == FixtureBase(location);
 	equal &= live.GetFeature() == GSF_INDUSTRIES && live.GetDebugID() == 17 && live_tile.GetFeature() == GSF_INDUSTRYTILES && live_tile.GetDebugID() == 19;
-	equal &= live_tile.root_spritegroup == relative && temporary_tile.root_spritegroup == FixtureBase(one);
+	equal &= live_tile.root_spritegroup == FixtureBase(relative) && temporary_tile.root_spritegroup == FixtureBase(one);
 #ifdef WITH_RUST
 	equal &= live.GetTown() == live.GetTown() && !live.GetTown()->context.readonly && construction.GetTown()->context.readonly && nearby.GetTown()->context.readonly && missing.GetTown() == nullptr;
 #else

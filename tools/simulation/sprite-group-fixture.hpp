@@ -13,7 +13,12 @@
  */
 #ifndef SPRITE_GROUP_FIXTURE_HPP
 #define SPRITE_GROUP_FIXTURE_HPP
+/* A native test in src/tests finds the game's headers by their path. */
+#if __has_include("newgrf_spritegroup.h")
+#include "newgrf_spritegroup.h"
+#else
 #include "../../src/newgrf_spritegroup.h"
+#endif
 #include <memory>
 #include <span>
 #include <vector>

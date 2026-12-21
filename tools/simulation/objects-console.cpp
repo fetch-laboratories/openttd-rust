@@ -214,10 +214,10 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	auto callback = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0x12345678, 0x87654321, spec, nullptr, tile, regs, 2);
 	ObjectNeed(callback == 0x400 && regs == std::array<int32_t, 5>{2, 0x12345678, static_cast<int32_t>(0x87654321), 0x77, 222}, __LINE__);
 	ObjectResolverObject live(spec, object, tile), purchase(spec, nullptr, tile, 2), invalid(spec, nullptr, INVALID_TILE);
-	ObjectNeed(live.root_spritegroup == live_root && purchase.root_spritegroup == purchase_root && invalid.root_spritegroup == purchase_root, __LINE__);
+	ObjectNeed(live.root_spritegroup == FixtureBase(live_root) && purchase.root_spritegroup == FixtureBase(purchase_root) && invalid.root_spritegroup == FixtureBase(purchase_root), __LINE__);
 	ObjectNeed(live.GetFeature() == GSF_OBJECTS && live.GetDebugID() == 23 && live.callback == CBID_NO_CALLBACK && live.callback_param1 == 0 && live.callback_param2 == 0, __LINE__);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, nullptr);
-	ObjectResolverObject fallback(spec, nullptr, tile); ObjectNeed(fallback.root_spritegroup == live_root, __LINE__);
+	ObjectResolverObject fallback(spec, nullptr, tile); ObjectNeed(fallback.root_spritegroup == FixtureBase(live_root), __LINE__);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, nullptr);
 	ObjectResolverObject missing(spec, object, tile), missing_purchase(spec, nullptr, INVALID_TILE);
 	regs.fill(0x1234); ObjectNeed(missing.ResolveCallback(regs) == CALLBACK_FAILED && missing_purchase.ResolveCallback(regs) == CALLBACK_FAILED && regs[0] == 0x1234, __LINE__);

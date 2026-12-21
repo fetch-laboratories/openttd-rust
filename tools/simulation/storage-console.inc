@@ -77,7 +77,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	uint64_t digest = 0;
 	for (uint count : {4U, 5U}) {
 		FixtureClear(ranges->ranges);
-		for (uint i = 0; i < count; ++i) FixturePush(ranges->ranges, {{false, Keep(FixtureNew<CallbackResultSpriteGroup>(100 + i))}, i * 3, i * 3 + 1});
+		for (uint i = 0; i < count; ++i) FixturePush(ranges->ranges, {{false, FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(100 + i)))}, i * 3, i * 3 + 1});
 		for (uint value = 0; value <= count * 3; ++value) {
 			ro.callback_param1 = value; ro.root_spritegroup = FixtureBase(ranges);
 			uint16_t result = ro.ResolveCallback({});

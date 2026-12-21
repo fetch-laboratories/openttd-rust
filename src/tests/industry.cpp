@@ -445,7 +445,7 @@ struct ObserveGroup final : FixtureNativeSpriteGroup {
 };
 static DeterministicSpriteGroupAdjust Read(uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST)
 {
-	return {.operation = operation, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask};
+	return {.operation = operation, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask, .add_val = 0, .divmod_val = 0, .subroutine = nullptr};
 }
 /** A group of `scope` that stores each variable of `stores` into its register, then resolves `next`. */
 static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initializer_list<std::pair<uint8_t, uint16_t>> stores, const SpriteGroup *next)
