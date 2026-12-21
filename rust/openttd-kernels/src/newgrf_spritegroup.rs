@@ -60,7 +60,7 @@ static TEMP_STORE: GameState<TemporaryStorageArray<0x110>> =
 /// @param i index of the register
 /// @return the value of the register
 /// @pre i < 0x110
-#[allow(unsafe_code, reason = "a load from the process-wide temporary storage")]
+#[expect(unsafe_code, reason = "a load from the process-wide temporary storage")]
 pub(crate) fn get_register(i: u32) -> i32 {
     // SAFETY: game state, under the mutex; the borrow ends with the load.
     unsafe { (*TEMP_STORE.get()).get_value(i) }
@@ -70,21 +70,21 @@ pub(crate) fn get_register(i: u32) -> i32 {
 /// @param i index of the register
 /// @param value the value of the register
 /// @pre i < 0x110
-#[allow(unsafe_code, reason = "a store to the process-wide temporary storage")]
+#[expect(unsafe_code, reason = "a store to the process-wide temporary storage")]
 pub(crate) fn set_register(i: u32, value: i32) {
     // SAFETY: game state, under the mutex; the borrow ends with the store.
     unsafe { (*TEMP_STORE.get()).store_value(i, value) };
 }
 
 /// `ResolverObject::GetRegister`, for C++ resolvers.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_storage_temp_get(i: u32) -> i32 {
     get_register(i)
 }
 
 /// `ResolverObject::SetRegister`, for C++ resolvers.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_storage_temp_store(i: u32, value: i32) {
     set_register(i, value);
@@ -120,7 +120,7 @@ pub struct NewGRFProfiler {
 pub struct SpriteGroupID(u32);
 crate::strong_typedef_type::impl_base!(SpriteGroupID, u32);
 
-#[allow(
+#[expect(
     non_upper_case_globals,
     reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_spritegroup.h)"
 )]
@@ -600,7 +600,7 @@ impl ScopeResolver {
     ///
     /// # Safety
     /// The module's contract, for the record this scope belongs to.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the scope's live state under the module's contract"
     )]
@@ -642,7 +642,7 @@ impl ScopeResolver {
     ///
     /// # Safety
     /// As [`Self::get_random_bits`].
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the scope's live state under the module's contract"
     )]
@@ -677,13 +677,9 @@ impl ScopeResolver {
     ///
     /// # Safety
     /// As [`Self::get_random_bits`], and `available` is writable.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the scope's live state under the module's contract"
-    )]
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one arm for each original subclass, as one virtual has one override each"
     )]
     unsafe fn get_variable(
         self,
@@ -797,7 +793,7 @@ impl ScopeResolver {
     ///
     /// # Safety
     /// As [`Self::get_random_bits`].
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the scope's live state under the module's contract"
     )]
@@ -837,7 +833,7 @@ impl ScopeResolver {
 }
 
 /// The default body of `ScopeResolver::GetVariable`.
-#[allow(unsafe_code, reason = "a store through the caller's availability flag")]
+#[expect(unsafe_code, reason = "a store through the caller's availability flag")]
 fn scope_default_variable(variable: u8, available: *mut bool) -> u32 {
     debug!(grf, 1, "Unhandled scope variable 0x{:X}", variable);
     // SAFETY: Every caller passes its own writable flag.
@@ -891,7 +887,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract, for the record `ro`, whose scopes are bound.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the record's fields, under the module's contract"
     )]
@@ -915,7 +911,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the record's fields, under the module's contract"
     )]
@@ -933,7 +929,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// As [`Self::do_resolve`].
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn resolve_result_sprite_group(
         s: &Services,
         ro: *mut Self,
@@ -951,7 +947,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// As [`Self::do_resolve`].
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn resolve_industry_production_sprite_group(
         s: &Services,
         ro: *mut Self,
@@ -974,7 +970,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// As [`Self::do_resolve`].
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn resolve_rerandomisation(s: &Services, ro: *mut Self) {
         // The Resolve result has no meaning.
         // It can be a SpriteSet, a callback result, or even an invalid SpriteGroup reference
@@ -988,7 +984,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// As [`Self::do_resolve`], and `regs100` is the caller's live span.
-    #[allow(unsafe_code, reason = "the module's contract and the caller's span")]
+    #[expect(unsafe_code, reason = "the module's contract and the caller's span")]
     pub(crate) unsafe fn resolve_callback(
         s: &Services,
         ro: *mut Self,
@@ -1012,7 +1008,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract, and `group` is a `RealSpriteGroup`.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn resolve_real(
         s: &Services,
         ro: *mut Self,
@@ -1053,8 +1049,8 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
-    #[allow(
+    #[expect(unsafe_code, reason = "the module's contract")]
+    #[expect(
         clippy::too_many_lines,
         reason = "one arm for each original subclass, as one virtual has one override each"
     )]
@@ -1180,7 +1176,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn object_scope(
         s: &Services,
         ro: *mut Self,
@@ -1211,7 +1207,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn industries_town(
         s: &Services,
         ro: *mut Self,
@@ -1249,7 +1245,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn station_town(
         s: &Services,
         ro: *mut Self,
@@ -1280,7 +1276,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn roadstop_town(
         s: &Services,
         ro: *mut Self,
@@ -1314,7 +1310,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn airport_town(
         s: &Services,
         ro: *mut Self,
@@ -1338,7 +1334,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// `ro` is a live record.
-    #[allow(unsafe_code, reason = "a field-sized load from the live record")]
+    #[expect(unsafe_code, reason = "a field-sized load from the live record")]
     pub(crate) unsafe fn get_waiting_random_triggers(ro: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         unsafe { (*ro).waiting_random_triggers }
@@ -1349,7 +1345,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// `ro` is a live record.
-    #[allow(unsafe_code, reason = "a field-sized store to the live record")]
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
     pub(crate) unsafe fn add_used_random_triggers(ro: *mut Self, triggers: u32) {
         // SAFETY: The caller's contract.
         unsafe { (*ro).used_random_triggers |= triggers };
@@ -1360,7 +1356,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// `ro` is a live record.
-    #[allow(unsafe_code, reason = "field-sized loads from the live record")]
+    #[expect(unsafe_code, reason = "field-sized loads from the live record")]
     pub(crate) unsafe fn get_reseed_sum(ro: *const Self) -> u32 {
         let mut sum = 0;
         let mut vsg = VarSpriteGroupScope::VSG_BEGIN;
@@ -1377,7 +1373,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// `ro` is a live record whose scopes are bound.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn get_feature(s: &Services, ro: *const Self) -> GrfSpecFeature {
         // SAFETY: The caller's contract.
         unsafe {
@@ -1408,7 +1404,7 @@ impl ResolverObject {
     ///
     /// # Safety
     /// As [`Self::get_feature`].
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     pub(crate) unsafe fn get_debug_id(s: &Services, ro: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         unsafe {
@@ -1461,7 +1457,7 @@ pub(crate) trait ResolverObjectMethods<'t> {
     fn resolver_object(&self) -> &ResolverObject;
 
     /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record and the caller's span")]
+    #[expect(unsafe_code, reason = "the object's own record and the caller's span")]
     fn resolve_callback(&mut self, regs100: RegisterSpan) -> CallbackResult {
         let common = self.sprite_groups();
         let ro = self.bind();
@@ -1471,7 +1467,7 @@ pub(crate) trait ResolverObjectMethods<'t> {
     }
 
     /// `ResolverObject::ResolveRerandomisation`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     fn resolve_rerandomisation(&mut self) {
         let common = self.sprite_groups();
         let ro = self.bind();
@@ -1480,7 +1476,7 @@ pub(crate) trait ResolverObjectMethods<'t> {
     }
 
     /// `ResolverObject::GetReseedSum`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     fn get_reseed_sum(&self) -> u32 {
         // SAFETY: The object's own record.
         unsafe { ResolverObject::get_reseed_sum(self.resolver_object()) }
@@ -1521,7 +1517,7 @@ impl<RandomTriggers: RandomTriggersBase> SpecializedResolverObject<RandomTrigger
     ///
     /// # Safety
     /// `ro` is a live record.
-    #[allow(unsafe_code, reason = "a field-sized store to the live record")]
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
     pub(crate) unsafe fn set_waiting_random_triggers(ro: *mut Self, triggers: RandomTriggers) {
         // SAFETY: The caller's contract.
         unsafe {
@@ -1535,7 +1531,7 @@ impl<RandomTriggers: RandomTriggersBase> SpecializedResolverObject<RandomTrigger
     ///
     /// # Safety
     /// `ro` is a live record.
-    #[allow(unsafe_code, reason = "a field-sized load from the live record")]
+    #[expect(unsafe_code, reason = "a field-sized load from the live record")]
     pub(crate) unsafe fn get_used_random_triggers(ro: *const Self) -> RandomTriggers {
         // SAFETY: The caller's contract.
         RandomTriggers::from_base(unsafe { (*ro).base.used_random_triggers })
@@ -1568,7 +1564,7 @@ impl RegisterSpan<'_> {
     /// # Safety
     /// `data` is null with `len` 0, or addresses `len` writable `int32_t`s that stay valid and
     /// unaliased for the span's lifetime.
-    #[allow(unsafe_code, reason = "the caller's contract on the native buffer")]
+    #[expect(unsafe_code, reason = "the caller's contract on the native buffer")]
     pub(crate) const unsafe fn from_raw(data: *mut i32, len: usize) -> Self {
         Self {
             data,
@@ -1610,7 +1606,7 @@ struct Vector<T> {
 }
 
 /// Read one vector leaf of `group`.
-#[allow(unsafe_code, reason = "a C++ leaf over a live group")]
+#[expect(unsafe_code, reason = "a C++ leaf over a live group")]
 fn vector<T>(
     leaf: unsafe extern "C" fn(*const SpriteGroup, *mut usize) -> *const T,
     group: *const SpriteGroup,
@@ -1648,7 +1644,7 @@ pub(crate) fn adjusts_size(s: &Services, group: *const SpriteGroup) -> usize {
 
 /// `&DeterministicSpriteGroup::default_result`, which Action 2 writes in place while it builds
 /// the group. The member lives as long as the group.
-#[allow(unsafe_code, reason = "a C++ leaf over a live group")]
+#[expect(unsafe_code, reason = "a C++ leaf over a live group")]
 pub(crate) fn default_result(
     s: &Services,
     group: *const SpriteGroup,
@@ -1676,7 +1672,7 @@ impl SpriteGroup {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn resolve(
         s: &Services,
         group: *const Self,
@@ -1710,7 +1706,7 @@ impl SpriteGroup {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "the module's contract")]
+    #[expect(unsafe_code, reason = "the module's contract")]
     unsafe fn resolve_virtual(
         s: &Services,
         group: *const Self,
@@ -1737,8 +1733,8 @@ impl SpriteGroup {
 ///
 /// # Safety
 /// The module's contract, and `available` is writable.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_sign_loss,
     reason = "the original returns the int register as uint32_t"
 )]
@@ -1799,10 +1795,8 @@ trait AdjustSize {
     fn signed(v: u32) -> i32;
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
     reason = "the original's (U) and (S) narrowing casts"
 )]
 impl AdjustSize for (u8, i8) {
@@ -1814,10 +1808,8 @@ impl AdjustSize for (u8, i8) {
     }
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
     reason = "the original's (U) and (S) narrowing casts"
 )]
 impl AdjustSize for (u16, i16) {
@@ -1829,12 +1821,7 @@ impl AdjustSize for (u16, i16) {
     }
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    reason = "the original's (S) cast"
-)]
+#[expect(clippy::cast_possible_wrap, reason = "the original's (S) cast")]
 impl AdjustSize for (u32, i32) {
     fn unsigned(v: u32) -> u32 {
         v
@@ -1851,16 +1838,16 @@ impl AdjustSize for (u32, i32) {
 ///
 /// # Safety
 /// The module's contract, and `adjust` is the group's live element.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::match_same_arms,
     reason = "DSGA_OP_RST and the original's default both return value"
 )]
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "the original's int results stored to uint32_t value and returned as U"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "the original's promotion of a byte or word (U)last_value to int"
 )]
@@ -2011,7 +1998,7 @@ pub(crate) fn int_remainder<'s>(
 ///
 /// # Safety
 /// `range` is a live element of a group's ranges.
-#[allow(unsafe_code, reason = "a field-sized load from the group's live range")]
+#[expect(unsafe_code, reason = "a field-sized load from the group's live range")]
 unsafe fn range_high_comparator(range: *const DeterministicSpriteGroupRange, value: u32) -> bool {
     // SAFETY: The caller's contract.
     unsafe { (*range).high < value }
@@ -2021,8 +2008,8 @@ unsafe fn range_high_comparator(range: *const DeterministicSpriteGroupRange, val
 ///
 /// # Safety
 /// The module's contract, and `group` is a `DeterministicSpriteGroup`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GB(value, 0, 15) returned as the uint16_t CallbackResult"
 )]
@@ -2153,8 +2140,8 @@ unsafe fn resolve_deterministic(
 ///
 /// # Safety
 /// The module's contract, and `group` is a `RandomizedSpriteGroup`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the original's uint8_t match and index, and (uint)groups.size() and the size_t reseed stored to uint32_t"
 )]
@@ -2207,7 +2194,7 @@ unsafe fn resolve_randomized(
 ///
 /// # Safety
 /// The module's contract, and `group` is a `RealSpriteGroup`.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn resolve_real_sprite_group(
     s: &Services,
     group: *const SpriteGroup,
@@ -2353,7 +2340,7 @@ pub(crate) struct ProductionGroup<'a> {
     group: *const SpriteGroup,
 }
 
-#[allow(unsafe_code, reason = "loads from a live group's members")]
+#[expect(unsafe_code, reason = "loads from a live group's members")]
 impl<'a> ProductionGroup<'a> {
     /// The production group `group`.
     ///
@@ -2496,7 +2483,7 @@ impl<'a> ProductionGroup<'a> {
 }
 
 /// `ScopeResolver::GetRandomBits` and `GetRandomTriggers` of the C++ base class.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_scope_default_random() -> u32 {
     0
@@ -2506,7 +2493,7 @@ pub extern "C" fn openttd_rust_scope_default_random() -> u32 {
 ///
 /// # Safety
 /// `available` is writable.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_scope_default_variable(
     variable: u8,
@@ -2519,7 +2506,7 @@ pub unsafe extern "C" fn openttd_rust_scope_default_variable(
 ///
 /// # Safety
 /// `ro` is a live record.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_reseed_sum(ro: *const ResolverObject) -> u32 {
     // SAFETY: The caller's contract.
@@ -2530,7 +2517,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_reseed_sum(ro: *const ResolverObj
 ///
 /// # Safety
 /// `ro` is the C++ object `native`'s embedded record, writable.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_init(
     ro: *mut ResolverObject,
@@ -2555,7 +2542,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_init(
 ///
 /// # Safety
 /// The module's contract, for the active record `ro`.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_spritegroup_resolve(
     s: &Services,
@@ -2577,7 +2564,7 @@ pub unsafe extern "C" fn openttd_rust_spritegroup_resolve(
 ///
 /// # Safety
 /// The module's contract, for the active record `ro`.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_resolve(
     s: &Services,
@@ -2592,7 +2579,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_resolve(
 /// # Safety
 /// The module's contract, for the active record `ro`, and `registers` holds `count`
 /// writable values or is null with `count` zero.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_callback(
     s: &Services,
@@ -2608,7 +2595,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_callback(
 ///
 /// # Safety
 /// `ro` is a live record whose scopes are bound.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_feature(
     s: &Services,
@@ -2622,7 +2609,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_feature(
 ///
 /// # Safety
 /// As [`openttd_rust_resolver_feature`].
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_resolver_debug_id(
     s: &Services,
@@ -2862,7 +2849,7 @@ pub(crate) struct TestProductionGroup {
 
 /// [`native_table`] whose production groups are [`TestProductionGroup`]s.
 #[cfg(test)]
-#[allow(unsafe_code, reason = "the test's live production group")]
+#[expect(unsafe_code, reason = "the test's live production group")]
 pub(crate) const fn production_table(
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
 ) -> Services {

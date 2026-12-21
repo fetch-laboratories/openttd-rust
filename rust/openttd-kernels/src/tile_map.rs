@@ -14,7 +14,10 @@ use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::tile_type::TropicZone;
 
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 /// `IsTileType`: whether `GetTileType` of the tile is `kind`.
 pub(crate) fn is_tile_type(s: &crate::services::Services, tile: TileIndex, kind: TileType) -> bool {
@@ -29,19 +32,28 @@ impl crate::map_func::World<'_> {
     }
 }
 
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<TileType> {
     let fields = m.require_range(t)?;
     Some(get_tile_type_from_fields(&fields))
 }
 /// `GetTileType`'s bit extraction after the caller's original range assertion.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>) -> TileType {
     TileType::from_underlying(crate::bitmath_func::gb_u8(fields.kind(), 4, 4))
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<TropicZone> {
     let fields = m.require_range(t)?;
@@ -51,21 +63,29 @@ pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<Tropic
         2,
     )))
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn is_valid_tile(m: &TileTypeAccess, t: TileIndex, count: u32) -> Option<bool> {
     m.available(TileIndex::from_base(0))?;
     Some(t < count && get_tile_type(m, t)? != TileType::MP_VOID)
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 fn tile_height(m: &TileTypeAccess, t: TileIndex) -> Option<i32> {
     let fields = m.require_range(t)?;
     Some(i32::from(fields.height()))
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
-#[allow(clippy::cast_possible_truncation)] // trailing_zeros is in 0..=32.
 fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]> {
     // The original reads `TileHeight(tile)` first of the four; its range assertion is the
     // first that can fail, since the coordinate arithmetic asserts nothing, and its
@@ -84,7 +104,10 @@ fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]>
     ])
 }
 /// `GetTileSlopeGivenHeight`, also called by `GetTileSlopeZ` in the original.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
     /* Due to the fact that tiles must connect with each other without leaving gaps, the
@@ -110,7 +133,10 @@ fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
     }
     (slope, low)
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_slope_z(
     m: &TileTypeAccess,
@@ -154,7 +180,10 @@ pub(crate) fn is_tile_flat_height(
     }
     Some((true, height))
 }
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_z(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<i32> {
     let [north, west, east, south] = corners(m, t, x, y)?;
@@ -167,7 +196,10 @@ pub(crate) fn get_tile_z(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Op
 }
 
 /// `IsTileOwner`.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub fn is_tile_owner(
     s: &crate::services::Services,
@@ -178,21 +210,30 @@ pub fn is_tile_owner(
 }
 
 /// `TileHash`, preserving the source unsigned subtraction.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn tile_hash(x: u32, y: u32) -> u32 {
     ((x >> 4) ^ (x >> 6) ^ (y >> 4)).wrapping_sub(y >> 6)
 }
 
 /// `TileHash2Bit` calls the canonical hash before extracting its low bits.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn tile_hash_2bit(x: u32, y: u32) -> u32 {
     crate::bitmath_func::gb(tile_hash(x, y), 0, 2)
 }
 
 /// `GetTilePixelSlope`, preserving unsigned `TILE_HEIGHT` multiplication.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_pixel_slope(
     map: &TileTypeAccess,
@@ -210,7 +251,10 @@ pub(crate) fn get_tile_pixel_slope(
     ))
 }
 /// `GetTileMaxZ`.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_max_z(map: &TileTypeAccess, tile: TileIndex, x: u32, y: u32) -> Option<i32> {
     let [north, west, east, south] = corners(map, tile, x, y)?;
@@ -222,7 +266,10 @@ pub(crate) fn get_tile_max_z(map: &TileTypeAccess, tile: TileIndex, x: u32, y: u
     )
 }
 /// `GetTileMaxPixelZ`.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_max_pixel_z(
     map: &TileTypeAccess,
@@ -238,7 +285,10 @@ pub(crate) fn get_tile_max_pixel_z(
     )
 }
 /// `TileHeightOutsideMap`, including signed clamping after the caller's conversion.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn tile_height_outside_map(
     tiles: &TileTypeAccess,
@@ -261,7 +311,10 @@ pub(crate) fn tile_height_outside_map(
     )
 }
 /// `GetTilePixelSlopeOutsideMap`.
-#[allow(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    reason = "hot map helper mirroring inline C++ helper"
+)]
 #[inline(always)]
 pub(crate) fn get_tile_pixel_slope_outside_map(
     map: &TileTypeAccess,
@@ -293,7 +346,10 @@ impl TileTypeAccess {
     /// `read` owns its captures (`'static`) and is copied into the retry, so a caller's
     /// locals stay in registers on the successful path instead of being stored for a
     /// reference the out-of-line retry would take.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "keeps the caller's locals in registers on the successful path with an out-of-line retry"
+    )]
     #[inline(always)]
     pub(crate) fn asserted<T>(
         &self,
@@ -321,9 +377,15 @@ impl TileTypeAccess {
     }
 }
 
-#[allow(clippy::cast_possible_truncation)] // GB returns the original field width.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GB returns the original field width"
+)]
 impl crate::map_func::World<'_> {
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn owner(&self, t: TileIndex) -> crate::company_type::Owner {
         native_assert!(self.assertions() => self.is_valid_tile(t));
@@ -373,14 +435,20 @@ impl crate::map_func::World<'_> {
         self.owner(tile) == owner
     }
     /// `Map::SizeX` and `Map::SizeY` of the acquired allocation.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn size(&self) -> (u32, u32) {
         (self.dimensions.size_x(), self.size_y())
     }
     /// Run a header helper with the entry's reporting reader at each source assertion.
     /// `read` owns its captures, as [`TileTypeAccess::asserted`]'s does.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "keeps the caller's locals in registers on the successful path with an out-of-line retry"
+    )]
     #[inline(always)]
     pub(crate) fn asserted<T>(
         &self,
@@ -415,7 +483,10 @@ impl crate::map_func::World<'_> {
         self.asserted_retry(move |m| read(m, at, x, y))
     }
     /// `GetTilePixelSlope`.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope(&self, t: TileIndex) -> (Slope, i32) {
         let (x, y) = self.size();
@@ -425,7 +496,10 @@ impl crate::map_func::World<'_> {
         }
     }
     /// `GetTilePixelSlopeOutsideMap`.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope_outside_map(&self, x: i32, y: i32) -> (Slope, i32) {
         let (width, height) = self.size();
@@ -437,7 +511,10 @@ impl crate::map_func::World<'_> {
         }
     }
     /// `GetTileSlopeZ`.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_slope_z(&self, t: TileIndex) -> (Slope, i32) {
         let (_, size_y) = self.size();
@@ -490,7 +567,10 @@ impl crate::map_func::World<'_> {
         }
     }
     /// `GetTileSlope`.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_slope(&self, t: TileIndex) -> Slope {
         self.tile_slope_z(t).0
@@ -500,7 +580,10 @@ impl crate::map_func::World<'_> {
         self.asserted(move |m| is_valid_tile(m, t, m.count()))
     }
     /// `IsTileFlat` without the height output.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
         let (x, y) = self.size();
@@ -520,7 +603,10 @@ impl crate::map_func::World<'_> {
         flat.then_some(height)
     }
     /// `GetTileMaxPixelZ`.
-    #[allow(clippy::inline_always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "hot map helper mirroring inline C++ helper"
+    )]
     #[inline(always)]
     pub(crate) fn tile_max_pixel_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
@@ -532,7 +618,10 @@ impl crate::map_func::World<'_> {
 }
 
 /// `TileHeight`; a failed `tile < Map::Size()` calls the native assertion.
-#[allow(clippy::cast_sign_loss)] // `tile_height` reads a byte, so its i32 is nonnegative.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`tile_height` reads a byte, so its i32 is nonnegative"
+)]
 pub(crate) fn tile_height_in(w: &crate::map_func::World<'_>, t: TileIndex) -> u32 {
     tile_height(&w.types, t).map_or_else(
         || {
@@ -558,14 +647,20 @@ pub(crate) fn is_inner_tile(
         && ((x > 0 && y > 0) || !freeform_edges())
 }
 /// `SetTileHeight`.
-#[allow(clippy::cast_possible_truncation)] // `tile.height() = height` stores the low byte.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`tile.height() = height` stores the low byte"
+)]
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
     native_assert!(t < w.types.count());
     native_check!(height <= crate::tile_type::MAX_TILE_HEIGHT);
     let _ = w.types.set_height(t, height as u8);
 }
 /// `SetTileType`; the inner-tile assertion reads `freeform_edges` only in assertion builds.
-#[allow(clippy::cast_possible_truncation)] // `SB` assigns the promoted result to a byte.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`SB` assigns the promoted result to a byte"
+)]
 pub(crate) fn set_tile_type(
     w: &crate::map_func::World<'_>,
     t: TileIndex,
@@ -774,7 +869,7 @@ mod tests {
 
     /// Returning native assertions preserve nested assertion sites and raw results.
     #[test]
-    #[allow(unsafe_code)] // The raw reader over this test's arrays only.
+    #[expect(unsafe_code, reason = "the raw reader over this test's arrays only")]
     fn failed_world_preconditions_assert_then_read_raw_bits() {
         use crate::slope_type::Slope;
         if crate::services_assert::isolate_test_check(

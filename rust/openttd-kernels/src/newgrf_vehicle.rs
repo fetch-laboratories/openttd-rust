@@ -189,7 +189,7 @@ pub struct Services {
 
 impl Services {
     /// The aircraft table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the binding returns the immutable process-lifetime table"
     )]
@@ -198,7 +198,7 @@ impl Services {
         unsafe { &*(self.aircraft)() }
     }
     /// The cargo storage table: the packet pool and payment table of `Vehicle::cargo`.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the binding returns the immutable process-lifetime table"
     )]
@@ -208,7 +208,7 @@ impl Services {
     }
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the slots read and store members of the live record's shell"
 )]
@@ -270,7 +270,7 @@ impl VehicleRef {
     }
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the slots read and store a member of the live train's shell"
 )]
@@ -288,7 +288,7 @@ impl crate::train::Handle {
 }
 
 /// The vehicle of a scope, or `None` where it is null.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a field-sized load of the module's live scope record"
 )]
@@ -365,7 +365,7 @@ fn map_old_sub_type(v: VehicleRef) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TTDPAircraftMovementStates(u8);
 
-#[allow(
+#[expect(
     dead_code,
     reason = "newgrf_engine.cpp's whole enum; the mapping names some"
 )]
@@ -387,10 +387,10 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_TO_TAKEOFF: Self = Self(14);
     const AMS_TTDP_CLIMBING: Self = Self(15);
     const AMS_TTDP_FLIGHT_APPROACH: Self = Self(16);
-    #[allow(non_upper_case_globals, reason = "the original's name")]
+    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x11: Self = Self(17);
     const AMS_TTDP_FLIGHT_TO_TOWER: Self = Self(18);
-    #[allow(non_upper_case_globals, reason = "the original's name")]
+    #[expect(non_upper_case_globals, reason = "the original's name")]
     const AMS_TTDP_UNUSED_0x13: Self = Self(19);
     const AMS_TTDP_FLIGHT_FINAL: Self = Self(20);
     const AMS_TTDP_FLIGHT_DESCENT: Self = Self(21);
@@ -405,7 +405,7 @@ impl TTDPAircraftMovementStates {
 
 /// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// states (`VarAction` 2 Variable 0xE2).
-#[allow(
+#[expect(
     unsafe_code,
     reason = "field-sized loads of the live aircraft's state and its leaf"
 )]
@@ -554,7 +554,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TTDPAircraftMovementActions(u8);
 
-#[allow(
+#[expect(
     dead_code,
     reason = "newgrf_engine.cpp's whole enum; the mapping names some"
 )]
@@ -583,7 +583,7 @@ impl TTDPAircraftMovementActions {
 /// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
 /// Planeset.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a field-sized load of the live aircraft's state"
 )]
@@ -660,8 +660,8 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
 ///
 /// # Safety
 /// The records are the object's live records.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::match_same_arms,
     reason = "the original's switch, whose default is the base class's scope"
 )]
@@ -734,7 +734,7 @@ pub(crate) unsafe fn vehicle_get_scope(
 /// `LiveryHelper`: determines the livery of an engine. This always uses dual company colours
 /// independent of GUI settings. So it is desync-safe. `engine` is the engine type and `v` the
 /// vehicle, `None` in purchase list; the livery to use is returned, or null.
-#[allow(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
+#[expect(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
 fn livery_helper(
     s: &Services,
     engine: EngineID,
@@ -787,7 +787,7 @@ fn livery_helper(
 /// is the vehicle to get the position of, and `consecutive` whether to look at the whole
 /// chain or the vehicles with the same 'engine type'. Returns the position in the chain from
 /// front and tail and chain length.
-#[allow(unsafe_code, reason = "the live chain's links")]
+#[expect(unsafe_code, reason = "the live chain's links")]
 fn position_helper(v: VehicleRef, consecutive: bool) -> u32 {
     let mut chain_before: u8 = 0;
     let mut chain_after: u8 = 0;
@@ -846,7 +846,7 @@ fn cargo_classes(cargo_type: CargoType) -> u16 {
 ///
 /// # Safety
 /// `ro` is the evaluating object's live record, whose file is live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn ro_grffile(s: &Services, ro: *const ResolverObject) -> GRFFileRef<'_> {
     // SAFETY: The caller's contract.
     unsafe { GRFFileRef::of(s.shared, (*ro).grffile) }
@@ -856,7 +856,7 @@ unsafe fn ro_grffile(s: &Services, ro: *const ResolverObject) -> GRFFileRef<'_> 
 ///
 /// # Safety
 /// `ro` is the evaluating object's live record, whose file is null or live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn ro_grffile_or_none(s: &Services, ro: *const ResolverObject) -> Option<GRFFileRef<'_>> {
     // SAFETY: The caller's contract.
     unsafe { GRFFileRef::new(s.shared, (*ro).grffile) }
@@ -871,7 +871,7 @@ fn days_since_original_base_year(date: CalendarDate) -> u32 {
 
 /// `(Clamp(year, CalendarTime::ORIGINAL_BASE_YEAR, CalendarTime::ORIGINAL_MAX_YEAR) -
 /// CalendarTime::ORIGINAL_BASE_YEAR).base()`.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "the uint32_t return of the original's int32_t base()"
 )]
@@ -889,18 +889,17 @@ fn years_since_original_base_year(year: crate::timer_game_calendar::CalendarYear
 ///
 /// # Safety
 /// The module's contract: `object`, `ro` and `available` are live and writable.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::too_many_lines,
     reason = "the original's three switch statements, in its order"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "the original's conversions of the uint32_t return, the int8_t and uint8_t parameter casts and its int arithmetic"
 )]
-#[allow(
+#[expect(
     clippy::many_single_char_names,
     clippy::match_same_arms,
     reason = "the original's names, and its switch statements, which give each variable its own case and comment"
@@ -1934,12 +1933,12 @@ unsafe fn vehicle_get_variable(
 ///
 /// # Safety
 /// The module's contract: `scope`, `ro` and `available` are live and writable.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_sign_loss,
     reason = "the uint32_t return of the original's int32_t base()"
 )]
-#[allow(
+#[expect(
     clippy::match_same_arms,
     reason = "the original's switch gives each variable its own case and comment"
 )]
@@ -2029,7 +2028,7 @@ impl RandomTriggersBase for VehicleRandomTriggers {
     fn base(self) -> u32 {
         u32::from(self.base())
     }
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "static_cast<VehicleRandomTriggers> keeps the original's implicit C++ integer conversion"
     )]
@@ -2075,7 +2074,7 @@ impl VehicleResolverObject {
     /// `callback_param2` the first (var 10) and second (var 18) parameters of the callback.
     /// The header's `rotor_in_gui` takes its default, `false`; its one other value is passed
     /// by the C++ drawing caller, which builds the C++ object.
-    #[allow(unsafe_code, reason = "the object's own records")]
+    #[expect(unsafe_code, reason = "the object's own records")]
     pub(crate) fn new(
         s: &Services,
         engine_type: EngineID,
@@ -2140,7 +2139,7 @@ impl VehicleResolverObject {
     }
 
     /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, s: &Services, regs100: RegisterSpan) -> u16 {
         let common = s.shared.sprite_groups();
         let ro = self.bind();
@@ -2150,7 +2149,7 @@ impl VehicleResolverObject {
     }
 
     /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn set_waiting_random_triggers(&mut self, triggers: VehicleRandomTriggers) {
         // SAFETY: The object's own record.
         unsafe {
@@ -2159,7 +2158,7 @@ impl VehicleResolverObject {
     }
 
     /// `ResolverObject::ResolveRerandomisation`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_rerandomisation(&mut self, s: &Services) {
         let common = s.shared.sprite_groups();
         let ro = self.bind();
@@ -2168,14 +2167,14 @@ impl VehicleResolverObject {
     }
 
     /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn get_used_random_triggers(&self) -> VehicleRandomTriggers {
         // SAFETY: The object's own record.
         unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
     }
 
     /// `ResolverObject::GetReseedSum`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn get_reseed_sum(&self) -> u32 {
         // SAFETY: The object's own record.
         unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
@@ -2187,8 +2186,8 @@ impl VehicleResolverObject {
 ///
 /// # Safety
 /// `self_scope` is the evaluating object's live scope, and `group` a live `RealSpriteGroup`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "static_cast<uint>(group.loaded.size()) and static_cast<uint>(group.loading.size()) keep the original's conversions"
 )]
@@ -2242,7 +2241,7 @@ pub(crate) unsafe fn resolve_real(
 ///
 /// # Safety
 /// `self_scope` is a live scope record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_feature(
     s: &Services,
     self_scope: *const VehicleScopeResolver,
@@ -2262,7 +2261,7 @@ pub(crate) unsafe fn get_feature(
 ///
 /// # Safety
 /// `self_scope` is a live scope record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_debug_id(s: &Services, self_scope: *const VehicleScopeResolver) -> u32 {
     // SAFETY: The caller's contract; a field-sized load.
     let self_type = unsafe { (*self_scope).self_type };
@@ -2285,7 +2284,7 @@ fn get_engine_grf_file(s: &Services, engine_type: EngineID) -> *const GRFFile {
 ///
 /// # Safety
 /// `ro` and `self_scope` are the object's live records, whose vehicle is null or live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[inline]
 unsafe fn vehicle_resolver_object_body(
     s: &Services,
@@ -2346,7 +2345,7 @@ unsafe fn vehicle_resolver_object_body(
 ///
 /// # Safety
 /// As [`vehicle_resolver_object_body`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_resolver_object(
     s: &Services,
@@ -2364,7 +2363,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_object(
 ///
 /// # Safety
 /// As [`vehicle_get_scope`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
     self_scope: *const VehicleScopeResolver,
@@ -2392,7 +2391,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
 ///
 /// # Safety
 /// `scope` is a live scope record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(
     scope: *mut VehicleScopeResolver,
@@ -2406,7 +2405,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(
 ///
 /// # Safety
 /// As [`get_variable`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
     s: &Services,
@@ -2424,7 +2423,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
 ///
 /// # Safety
 /// `scope` is a live scope record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_random_bits(
     s: &Services,
@@ -2437,7 +2436,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_random_bits(
 ///
 /// # Safety
 /// `scope` is a live scope record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_random_triggers(
     s: &Services,
@@ -2447,7 +2446,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_random_triggers(
 }
 
 /// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) fn invalidate_newgrf_cache(v: VehicleRef) {
     // SAFETY: The module's contract: the shell's cache, one field-sized store.
     unsafe {
@@ -2469,7 +2468,7 @@ pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
 ///
 /// # Safety
 /// `v` is a live record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache(v: *mut VehicleRecord) {
     invalidate_newgrf_cache(VehicleRef::of(v));
@@ -2479,7 +2478,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache(v: *mut Ve
 ///
 /// # Safety
 /// `v` is a live record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
     v: *mut VehicleRecord,
@@ -2488,7 +2487,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
 }
 
 /// A new shell's `NewGRFCache` and visual effect, default-initialised.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut NewGRFCache {
     Box::into_raw(Box::<VehicleCacheOwner>::default()).cast()
@@ -2498,7 +2497,7 @@ pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut NewGRFCache {
 ///
 /// # Safety
 /// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`].
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut NewGRFCache) -> *mut u8 {
     // SAFETY: The caller's contract; the address forms no reference.
@@ -2509,7 +2508,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut NewGRFCac
 ///
 /// # Safety
 /// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`], released once.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGRFCache) {
     // SAFETY: The caller's contract.
@@ -2525,7 +2524,7 @@ pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
 }
 
 /// `GetWagonOverrideSpriteSet`, for the C++ facade.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_vehicle_wagon_override(
     s: &Services,
@@ -2608,11 +2607,7 @@ pub(crate) fn get_vehicle_callback_parent(s: &Services, args: &VehicleCallbackPa
 /// # Safety
 /// `v` and `parent` are null or live records, and `regs` holds `count` writable values or is
 /// null with `count` zero.
-#[allow(unsafe_code, reason = "export")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the two facades' parameters as base integers, behind one shim"
-)]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_callback(
     s: &Services,
@@ -2701,7 +2696,7 @@ pub(crate) fn get_engine_property(
 ///
 /// # Safety
 /// `v` is null or a live record.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_property(
     s: &Services,
@@ -2726,7 +2721,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildProbabilityType(u8);
 
-#[allow(non_upper_case_globals)]
+#[expect(non_upper_case_globals, reason = "the original's name")]
 impl BuildProbabilityType {
     /// `BuildProbabilityType::Reversed`.
     pub(crate) const Reversed: Self = Self(0);
@@ -2766,7 +2761,7 @@ pub(crate) fn test_vehicle_build_probability(
 ///
 /// # Safety
 /// `v` is null or a live record.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
     s: &Services,
@@ -2786,11 +2781,11 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
 }
 
 /// `DoTriggerVehicleRandomisation`.
-#[allow(
+#[expect(
     clippy::match_same_arms,
     reason = "the original's switch over the five triggers, each with its own comment"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "uint16_t new_random_bits = Random() and the uint16_t random_bits' compound assignments keep the original's conversions"
 )]
@@ -2917,7 +2912,7 @@ pub(crate) fn trigger_vehicle_randomisation(
 ///
 /// # Safety
 /// `v` is a live record.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
     s: &Services,
@@ -2933,7 +2928,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
 }
 
 /// `FillNewGRFVehicleCache`: fill the `grf_cache` of the given vehicle.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's contract and the object's own records"
 )]
@@ -2994,7 +2989,7 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
 ///
 /// # Safety
 /// `v` is a live record.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: *mut VehicleRecord) {
     fill_newgrf_vehicle_cache(s, VehicleRef::of(v));
@@ -3203,7 +3198,7 @@ pub(crate) fn give_test_group(engine: *const crate::engine::Lifecycle) {
 /// # Safety
 /// `ro` is a vehicle object's record under evaluation.
 #[cfg(test)]
-#[allow(unsafe_code, reason = "the evaluating record's bound scope")]
+#[expect(unsafe_code, reason = "the evaluating record's bound scope")]
 pub(crate) unsafe fn test_self_scope(ro: *const ResolverObject) -> VehicleScopeResolver {
     // SAFETY: The caller's contract: a bound vehicle scope.
     unsafe { *(*ro).scopes.self_scope.data.vehicle }
@@ -3235,7 +3230,7 @@ mod property_tests {
     extern "C" fn cargo_type(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         0
     }
-    #[allow(unsafe_code, reason = "the evaluating record")]
+    #[expect(unsafe_code, reason = "the evaluating record")]
     extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
         // SAFETY: The evaluator passes its live record.
         let (callback, param1) = unsafe { ((*ro).callback, (*ro).callback_param1) };
@@ -3255,7 +3250,7 @@ mod property_tests {
     }
 
     #[test]
-    #[allow(unsafe_code, reason = "the test's own records")]
+    #[expect(unsafe_code, reason = "the test's own records")]
     fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
         let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let capabilities: &'static _ = Box::leak(Box::new(
@@ -3339,7 +3334,7 @@ mod assertion_tests {
     /// `assert(v->engine_type == engine_type)`: a wagon override other than `WO_NONE` and
     /// `WO_SELF` of a ground vehicle of another engine than the object's.
     #[test]
-    #[allow(unsafe_code, reason = "the test's own records")]
+    #[expect(unsafe_code, reason = "the test's own records")]
     fn a_wagon_override_of_another_engine_ends_at_the_native_assertion() {
         if crate::services_assert::isolate_test_exit(
             "newgrf_vehicle::assertion_tests::a_wagon_override_of_another_engine_ends_at_the_native_assertion",

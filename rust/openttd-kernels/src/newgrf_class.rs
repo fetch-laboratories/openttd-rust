@@ -80,7 +80,7 @@ impl ClassIndex for crate::newgrf_roadstop::RoadStopClassID {
     }
 }
 impl ClassIndex for crate::newgrf_airport::AirportClassID {
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "static_cast<AirportClassID> narrows to the enum's uint8_t"
     )]
@@ -215,30 +215,30 @@ impl<T> Copy for ClassRef<T> {}
 
 impl<T: ClassSpec> ClassRef<T> {
     /// `global_id`.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "field-sized read of a live class record")]
     pub(crate) fn global_id(self) -> u32 {
         // SAFETY: The module's serialization contract; the handle names a live class.
         unsafe { (*self.record).global_id }
     }
     /// Store `name`.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "field-sized write of a live class record")]
     pub(crate) fn set_name(self, name: StringID) {
         // SAFETY: As for `global_id`.
         unsafe { (*self.record).name = name };
     }
     /// `NewGRFClass::Index`.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the shared u32 holds a Tindex, which the narrowing restores"
     )]
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "field-sized read of a live class record")]
     pub(crate) fn index(self) -> T::Index {
         // SAFETY: As for `global_id`.
         T::Index::from_index(unsafe { (*self.record).index } as u16)
     }
     /// `NewGRFClass::Specs`: get read-only span of specs of this class, as its start and
     /// length.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads a live class's spec vector header")]
     pub(crate) fn specs(self) -> (*const *mut T, usize) {
         // SAFETY: The module's serialization contract; the handle's members are live, and
         // the vector's header is read, not its elements.
@@ -246,11 +246,11 @@ impl<T: ClassSpec> ClassRef<T> {
     }
 
     /// `NewGRFClass::GetSpecCount`: get the number of allocated specs within the class.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the size narrows to uint, as the original's static_cast"
     )]
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads a live class's spec vector length")]
     pub(crate) fn get_spec_count(self) -> u32 {
         // SAFETY: As for `specs`.
         unsafe { (*self.members).spec.len() as u32 }
@@ -258,14 +258,17 @@ impl<T: ClassSpec> ClassRef<T> {
 
     /// `NewGRFClass::GetUISpecCount`: get the number of potentially user-available specs
     /// within the class.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "field-sized read of a live class's UI count")]
     pub(crate) fn get_ui_spec_count(self) -> u32 {
         // SAFETY: As for `specs`.
         unsafe { (*self.members).ui_count }
     }
 
     /// `NewGRFClass::GetSpec`: get a spec from the class at a given index.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "indexes a live class's spec vector within count"
+    )]
     pub(crate) fn get_spec(self, index: u32) -> *const T {
         /* If the custom spec isn't defined any more, then the GRF file probably was not loaded. */
         if index < self.get_spec_count() {
@@ -279,11 +282,14 @@ impl<T: ClassSpec> ClassRef<T> {
     /// `NewGRFClass::Insert`: insert a spec into the class, and update its index.
     /// # Safety
     /// The class table is installed, and a non-null `spec` is a live native spec.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the position narrows to uint16_t, as the original's static_cast"
     )]
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "appends to a live class's spec vector and updates UI count"
+    )]
     pub(crate) unsafe fn insert(self, spec: *mut T) {
         let members = self.members;
         // SAFETY: As for `specs`; the borrow ends with the statement.
@@ -317,14 +323,17 @@ impl<T: NativeClassSpec> NewGRFClass<T> {
 
 impl<T: ClassSpec> NewGRFClass<T> {
     /// `NewGRFClass::classes`, whose records C++ reads in place.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads the registry's class vector pointer")]
     fn classes() -> *mut Self {
         // SAFETY: The module's serialization contract.
         unsafe { (*T::registry()).classes.as_mut_ptr() }
     }
     /// The class at position `i` of the registry, which is also its index, with its members,
     /// from one resolution of the registry.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "reads the registry's class and member vector pointers"
+    )]
     fn at(i: usize) -> ClassRef<T> {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vectors' headers are read.
@@ -341,7 +350,10 @@ impl<T: ClassSpec> NewGRFClass<T> {
     }
 
     /// `NewGRFClass::Reset`: reset the classes, i.e. clear everything.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "replaces the registry under the serialization contract"
+    )]
     pub(crate) fn reset() {
         // SAFETY: The module's serialization contract.
         unsafe { *T::registry() = Registry::new() };
@@ -351,11 +363,14 @@ impl<T: ClassSpec> NewGRFClass<T> {
     /// `NewGRFClass::Allocate`: allocate a class with a given global class ID. Returns the
     /// (non global!) class ID for the class. Upon allocating the same global class ID for a
     /// second time, this first allocation will be given.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the position narrows to Tindex, as the original's static_cast"
     )]
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "scans and grows the registry's class and member vectors"
+    )]
     pub(crate) fn allocate(global_id: u32, tmax: T::Index) -> T::Index {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vector's header is read, and each
@@ -409,7 +424,10 @@ impl<T: ClassSpec> NewGRFClass<T> {
     /// class index set.
     /// # Safety
     /// The class table is installed and `spec` is a live native spec.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "inserts a caller-checked live spec into its class"
+    )]
     pub(crate) unsafe fn assign(spec: *mut T) {
         let class_index = T::class_index(spec);
         native_assert!(usize::from(class_index.index()) < Self::get_class_count() as usize);
@@ -418,7 +436,10 @@ impl<T: ClassSpec> NewGRFClass<T> {
     }
 
     /// `NewGRFClass::Get`: get a particular class.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "reads the registry's class and member vector pointers"
+    )]
     pub(crate) fn get(class_index: T::Index) -> ClassRef<T> {
         let class_index = usize::from(class_index.index());
         let registry = T::registry();
@@ -440,22 +461,25 @@ impl<T: ClassSpec> NewGRFClass<T> {
     }
 
     /// `NewGRFClass::GetClassCount`: get the number of allocated classes.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the size narrows to uint, as the original's static_cast"
     )]
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads the registry's class vector length")]
     pub(crate) fn get_class_count() -> u32 {
         // SAFETY: The module's serialization contract.
         unsafe { (*T::registry()).classes.len() as u32 }
     }
 
     /// `NewGRFClass::GetUIClassCount`: get the number of classes available to the user.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "count_if's difference narrows to the uint result"
     )]
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "reads the registry's class and member vector headers"
+    )]
     pub(crate) fn get_ui_class_count() -> u32 {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vector's header is read.
@@ -476,7 +500,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     }
 
     /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location, or null.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads the registry's spec vectors and entries")]
     pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> *const T {
         let registry = T::registry();
         // SAFETY: The module's serialization contract; the vector's header is read.
@@ -514,14 +538,20 @@ impl<T: ClassSpec> NewGRFClass<T> {
 /// str` once the string is mapped, reading `class_index` when it runs.
 /// # Safety
 /// The class table is installed and `spec` is a live native spec.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "unsafe function taking a caller-checked live spec pointer"
+)]
 pub(crate) unsafe fn set_class_name<T: ClassSpec>(spec: *const T, name: StringID) {
     let class_index = T::class_index(spec);
     NewGRFClass::<T>::get(class_index).set_name(name);
 }
 
 /// The lambda of [`set_class_name`] for the string mapping, with the spec as its capture.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "calls `set_class_name` under the string mapping contract"
+)]
 fn store_class_name<T: ClassSpec>(
     _: &crate::services::Services,
     spec: *mut std::ffi::c_void,
@@ -550,13 +580,13 @@ pub(crate) fn add_class_name_for_mapping<T: ClassSpec>(
 }
 
 /// `NewGRFClass::Reset`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_reset() {
     NewGRFClass::<crate::newgrf_station::StationSpec>::reset();
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_allocate(global_id: u32, tmax: u16) -> u16 {
     NewGRFClass::<crate::newgrf_station::StationSpec>::allocate(
@@ -568,7 +598,10 @@ pub extern "C" fn openttd_rust_station_class_allocate(global_id: u32, tmax: u16)
 /// `NewGRFClass::Assign`.
 /// # Safety
 /// `spec` is a live native spec.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_class_assign(
     spec: *mut crate::newgrf_station::StationSpec,
@@ -577,26 +610,26 @@ pub unsafe extern "C" fn openttd_rust_station_class_assign(
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_classes()
 -> *mut NewGRFClass<crate::newgrf_station::StationSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_count() -> u32 {
     NewGRFClass::<crate::newgrf_station::StationSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_ui_count() -> u32 {
     NewGRFClass::<crate::newgrf_station::StationSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_specs(
     class: u16,
@@ -604,19 +637,19 @@ pub extern "C" fn openttd_rust_station_class_specs(
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_station::StationSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_ui_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_station::StationSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_spec(
     class: u16,
@@ -625,7 +658,7 @@ pub extern "C" fn openttd_rust_station_class_spec(
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_class_by_grf(
     grfid: u32,
@@ -635,13 +668,13 @@ pub extern "C" fn openttd_rust_station_class_by_grf(
 }
 
 /// `NewGRFClass::Reset`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_reset() {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::reset();
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_allocate(global_id: u32, tmax: u16) -> u16 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::allocate(
@@ -653,7 +686,10 @@ pub extern "C" fn openttd_rust_roadstop_class_allocate(global_id: u32, tmax: u16
 /// `NewGRFClass::Assign`.
 /// # Safety
 /// `spec` is a live native spec.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
     spec: *mut crate::newgrf_roadstop::RoadStopSpec,
@@ -662,26 +698,26 @@ pub unsafe extern "C" fn openttd_rust_roadstop_class_assign(
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_classes()
 -> *mut NewGRFClass<crate::newgrf_roadstop::RoadStopSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_count() -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_ui_count() -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_specs(
     class: u16,
@@ -689,19 +725,19 @@ pub extern "C" fn openttd_rust_roadstop_class_specs(
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_ui_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_spec(
     class: u16,
@@ -710,7 +746,7 @@ pub extern "C" fn openttd_rust_roadstop_class_spec(
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_by_grf(
     grfid: u32,
@@ -722,7 +758,10 @@ pub extern "C" fn openttd_rust_roadstop_class_by_grf(
 /// `NewGRFClass::Reset`.
 /// # Safety
 /// `s` is the process-lifetime class table.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_class_reset(
     s: *const Services<crate::station_cmd::AirportSpec>,
@@ -731,7 +770,7 @@ pub unsafe extern "C" fn openttd_rust_airport_class_reset(
     unsafe { NewGRFClass::reset_native(s) };
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_allocate(global_id: u32, tmax: u16) -> u16 {
     NewGRFClass::<crate::station_cmd::AirportSpec>::allocate(
@@ -741,26 +780,26 @@ pub extern "C" fn openttd_rust_airport_class_allocate(global_id: u32, tmax: u16)
     .index()
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_classes()
 -> *mut NewGRFClass<crate::station_cmd::AirportSpec> {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_count() -> u32 {
     NewGRFClass::<crate::station_cmd::AirportSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_ui_count() -> u32 {
     NewGRFClass::<crate::station_cmd::AirportSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_specs(
     class: u16,
@@ -768,13 +807,13 @@ pub extern "C" fn openttd_rust_airport_class_specs(
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::station_cmd::AirportSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_airport_class_spec(
     class: u16,
@@ -786,7 +825,10 @@ pub extern "C" fn openttd_rust_airport_class_spec(
 /// `NewGRFClass::Reset`.
 /// # Safety
 /// `s` is the process-lifetime class table.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_object_class_reset(
     s: *const Services<crate::objects::ObjectSpec>,
@@ -795,7 +837,7 @@ pub unsafe extern "C" fn openttd_rust_object_class_reset(
     unsafe { NewGRFClass::reset_native(s) };
 }
 /// `NewGRFClass::Allocate`, with the facade's `Tmax`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) -> u16 {
     NewGRFClass::<crate::objects::ObjectSpec>::allocate(
@@ -807,33 +849,36 @@ pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) 
 /// `NewGRFClass::Assign`.
 /// # Safety
 /// `spec` is a live native spec.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::objects::ObjectSpec) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::objects::ObjectSpec>
 {
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_count() -> u32 {
     NewGRFClass::<crate::objects::ObjectSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_count() -> u32 {
     NewGRFClass::<crate::objects::ObjectSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_specs(
     class: u16,
@@ -841,19 +886,19 @@ pub extern "C" fn openttd_rust_object_class_specs(
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_spec(
     class: u16,
@@ -862,7 +907,7 @@ pub extern "C" fn openttd_rust_object_class_spec(
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
@@ -903,7 +948,7 @@ mod tests {
         class_index: u16,
         views: u8,
     }
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads a live stand-in spec in tests")]
     extern "C" fn class_index<T>(spec: *const T) -> u16 {
         // SAFETY: Every spec the tests pass is a live `StandIn`.
         unsafe { (*spec.cast::<StandIn>()).class_index }
@@ -924,7 +969,10 @@ mod tests {
     /// for any other lookup, and an assertion-free build goes on to index past the end. The
     /// kept C++ class test sees only lookups that pass.
     #[test]
-    #[allow(unsafe_code)] // The object registry's reset, with a table of only its leaves.
+    #[expect(
+        unsafe_code,
+        reason = "the object registry's reset, with a table of only its leaves"
+    )]
     fn get_makes_the_original_bound_assertion() {
         if crate::services_assert::isolate_test_check(
             "newgrf_class::tests::get_makes_the_original_bound_assertion",
@@ -964,7 +1012,10 @@ mod tests {
     /// count is a real record that the registry no longer counts, so that path reads only
     /// initialised storage.
     #[test]
-    #[allow(unsafe_code)] // A live stand-in spec that only the class leaves receive.
+    #[expect(
+        unsafe_code,
+        reason = "a live stand-in spec that only the class leaves receive"
+    )]
     fn assign_of_a_class_index_past_the_classes_fails_both_assertions() {
         if crate::services_assert::isolate_test_ends(
             "newgrf_class::tests::assign_of_a_class_index_past_the_classes_fails_both_assertions",
@@ -999,7 +1050,10 @@ mod tests {
     /// the spec's index is its position, and `IsUIAvailable`, always true for an airport,
     /// counts it for the user.
     #[test]
-    #[allow(unsafe_code)] // Live stand-in specs that only the class leaves receive.
+    #[expect(
+        unsafe_code,
+        reason = "live stand-in specs that only the class leaves receive"
+    )]
     fn assign_inserts_into_the_spec_class_and_counts_it_for_the_ui() {
         if crate::services_assert::isolate_test_check(
             "newgrf_class::tests::assign_inserts_into_the_spec_class_and_counts_it_for_the_ui",
@@ -1037,7 +1091,7 @@ mod tests {
     }
 
     /// `&spec->views` of a stand-in.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "addresses a live stand-in spec field in tests")]
     extern "C" fn views(spec: *const crate::objects::ObjectSpec) -> *const u8 {
         // SAFETY: Every spec the test passes is a live `StandIn`.
         unsafe { ptr::addr_of!((*spec.cast::<StandIn>()).views) }
@@ -1063,7 +1117,10 @@ mod tests {
     /// both specs into their class, and counts for the user only the one that will be
     /// available, here the one with views in a game that is not being generated.
     #[test]
-    #[allow(unsafe_code)] // Live stand-in specs that only the class and eligibility leaves receive.
+    #[expect(
+        unsafe_code,
+        reason = "live stand-in specs that only the class and eligibility leaves receive"
+    )]
     fn object_assign_counts_only_an_ever_available_spec_for_the_ui() {
         if crate::services_assert::isolate_test_check(
             "newgrf_class::tests::object_assign_counts_only_an_ever_available_spec_for_the_ui",

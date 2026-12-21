@@ -84,7 +84,7 @@ impl Group {
     ///
     /// # Safety
     /// `p` is a live group allocation.
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "borrows a live group's children set for lookup")]
     unsafe fn child_at_or_after(p: *const Self, from: u32) -> Option<GroupID> {
         let from = GroupID::from_base(u16::try_from(from).ok()?);
         // SAFETY: The caller's live allocation; the set is borrowed for this lookup only.
@@ -94,7 +94,10 @@ impl Group {
     ///
     /// # Safety
     /// `p` is a live group allocation.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "borrows a live group's children set for insertion"
+    )]
     unsafe fn insert_child(p: *mut Self, id: GroupID) {
         // SAFETY: The caller's live allocation; the set is borrowed for this insertion only.
         unsafe { &mut (*p).children }.insert(id);
@@ -103,7 +106,10 @@ impl Group {
     ///
     /// # Safety
     /// `p` is a live group allocation.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "borrows a live group's children set for removal"
+    )]
     unsafe fn erase_child(p: *mut Self, id: GroupID) {
         // SAFETY: The caller's live allocation; the set is borrowed for this removal only.
         unsafe { &mut (*p).children }.remove(&id);
@@ -112,7 +118,10 @@ impl Group {
     ///
     /// # Safety
     /// `p` is a live group allocation.
-    #[allow(unsafe_code)]
+    #[expect(
+        unsafe_code,
+        reason = "borrows a live group's name buffer for assignment"
+    )]
     unsafe fn set_name(p: *mut Self, name: &[u8]) {
         // SAFETY: The caller's live allocation; the name is borrowed for this assignment only.
         let current = unsafe { &mut (*p).name };
@@ -214,7 +223,7 @@ pub(crate) struct Children {
 
 impl Iterator for Children {
     type Item = GroupID;
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads a live group's children cursor")]
     fn next(&mut self) -> Option<GroupID> {
         // SAFETY: The module's lifetime contract: the group outlives the walk.
         let child = unsafe { Group::child_at_or_after(self.group, self.from) }?;
@@ -223,13 +232,9 @@ impl Iterator for Children {
     }
 }
 
-#[allow(
-    unsafe_code,
-    reason = "the module's lifetime contract: field-sized accesses"
-)]
 impl GroupRef {
     /// The group a lookup returned, or `None` for a null record.
-    #[allow(
+    #[expect(
         clippy::cast_ptr_alignment,
         reason = "the record is the `repr(C)` `Group` that `group_new` allocated, whose first member is `GroupFields`"
     )]
@@ -249,43 +254,53 @@ impl GroupRef {
         self.index
     }
     /// `Group::owner`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn owner(self) -> Owner {
         CompanyID::from_base(read_field!(self.fields(), owner))
     }
     /// Store `Group::owner`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn set_owner(self, owner: Owner) {
         write_field!(self.fields(), owner, owner.base());
     }
     /// `Group::vehicle_type`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn vehicle_type(self) -> VehicleType {
         VehicleType::from_underlying(read_field!(self.fields(), vehicle_type))
     }
     /// `Group::flags`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn flags(self) -> GroupFlags {
         read_field!(self.fields(), flags)
     }
     /// Store `Group::flags`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn set_flags(self, flags: GroupFlags) {
         write_field!(self.fields(), flags, flags);
     }
     /// `&Group::livery`.
+    #[expect(unsafe_code, reason = "takes a raw pointer to a live group's livery")]
     pub(crate) fn livery(self) -> *mut Livery {
         // SAFETY: A place of the live allocation; no reference is made.
         unsafe { &raw mut (*self.fields()).livery }
     }
     /// `Group::parent`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn parent(self) -> GroupID {
         GroupID::from_base(read_field!(self.fields(), parent))
     }
     /// Store `Group::parent`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn set_parent(self, parent: GroupID) {
         write_field!(self.fields(), parent, parent.base());
     }
     /// `Group::number`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn number(self) -> u16 {
         read_field!(self.fields(), number)
     }
     /// Store `Group::number`.
+    #[expect(unsafe_code, reason = "field-sized access to a live group owner")]
     pub(crate) fn set_number(self, number: u16) {
         write_field!(self.fields(), number, number);
     }
@@ -301,6 +316,7 @@ impl GroupRef {
         }
     }
     /// `FlatSet<GroupID> children = g->children`.
+    #[expect(unsafe_code, reason = "copies a live group's children set")]
     pub(crate) fn children_copy(self) -> Vec<GroupID> {
         // SAFETY: The live allocation; the set is borrowed for the copy only.
         unsafe { &(*self.group.as_ptr()).children }
@@ -309,21 +325,25 @@ impl GroupRef {
             .collect()
     }
     /// `g->children.insert(id)`.
+    #[expect(unsafe_code, reason = "updates a live group's children set")]
     pub(crate) fn insert_child(self, id: GroupID) {
         // SAFETY: The live allocation.
         unsafe { Group::insert_child(self.group.as_ptr(), id) };
     }
     /// `g->children.erase(id)`.
+    #[expect(unsafe_code, reason = "updates a live group's children set")]
     pub(crate) fn erase_child(self, id: GroupID) {
         // SAFETY: The live allocation.
         unsafe { Group::erase_child(self.group.as_ptr(), id) };
     }
     /// `g->name.clear()`.
+    #[expect(unsafe_code, reason = "writes a live group's name buffer")]
     pub(crate) fn clear_name(self) {
         // SAFETY: The live allocation; the name is borrowed for the clear only.
         unsafe { &mut (*self.group.as_ptr()).name }.clear();
     }
     /// `g->name = name`.
+    #[expect(unsafe_code, reason = "writes a live group's name buffer")]
     pub(crate) fn set_name(self, name: &[u8]) {
         // SAFETY: The live allocation.
         unsafe { Group::set_name(self.group.as_ptr(), name) };
@@ -334,13 +354,10 @@ impl GroupRef {
 #[derive(Clone, Copy)]
 pub(crate) struct GroupStatisticsRef(NonNull<Stats>);
 
-#[allow(
-    unsafe_code,
-    reason = "the module's lifetime contract: field-sized accesses"
-)]
 impl GroupStatisticsRef {
     /// The statistics owner `p` a lookup or a `GroupStatistics` member gave, which every
     /// caller passes non-null.
+    #[expect(unsafe_code, reason = "wraps a live non-null statistics owner")]
     pub(crate) fn of(p: *mut ()) -> Self {
         // SAFETY: Each lookup returns a live statistics owner.
         Self(unsafe { NonNull::new_unchecked(p.cast()) })
@@ -349,56 +366,68 @@ impl GroupStatisticsRef {
         self.0.as_ptr().cast()
     }
     /// `GroupStatistics::profit_last_year`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn profit_last_year(self) -> i64 {
         read_field!(self.fields(), profit_last_year)
     }
     /// Store `GroupStatistics::profit_last_year`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_profit_last_year(self, value: i64) {
         write_field!(self.fields(), profit_last_year, value);
     }
     /// `GroupStatistics::profit_last_year_min_age`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn profit_last_year_min_age(self) -> i64 {
         read_field!(self.fields(), profit_last_year_min_age)
     }
     /// Store `GroupStatistics::profit_last_year_min_age`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_profit_last_year_min_age(self, value: i64) {
         write_field!(self.fields(), profit_last_year_min_age, value);
     }
     /// `GroupStatistics::num_vehicle`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn num_vehicle(self) -> u16 {
         read_field!(self.fields(), num_vehicle)
     }
     /// Store `GroupStatistics::num_vehicle`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_num_vehicle(self, value: u16) {
         write_field!(self.fields(), num_vehicle, value);
     }
     /// `GroupStatistics::num_vehicle_min_age`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn num_vehicle_min_age(self) -> u16 {
         read_field!(self.fields(), num_vehicle_min_age)
     }
     /// Store `GroupStatistics::num_vehicle_min_age`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_num_vehicle_min_age(self, value: u16) {
         write_field!(self.fields(), num_vehicle_min_age, value);
     }
     /// `GroupStatistics::autoreplace_defined`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn autoreplace_defined(self) -> bool {
         read_field!(self.fields(), autoreplace_defined)
     }
     /// Store `GroupStatistics::autoreplace_defined`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_autoreplace_defined(self, value: bool) {
         write_field!(self.fields(), autoreplace_defined, value);
     }
     /// Store `GroupStatistics::autoreplace_finished`.
+    #[expect(unsafe_code, reason = "field-sized access to a live statistics owner")]
     pub(crate) fn set_autoreplace_finished(self, value: bool) {
         write_field!(self.fields(), autoreplace_finished, value);
     }
     /// `num_engines[engine] += delta`, which inserts a zero entry first and wraps at the
     /// `uint16_t` width.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "`uint16_t += int` converts the sum to `uint16_t`, as the original's map entry"
     )]
+    #[expect(unsafe_code, reason = "accesses a live statistics owner's engine map")]
     pub(crate) fn add_num_engines(self, engine: EngineID, delta: i32) {
         // SAFETY: The live owner; the map is borrowed for this update only.
         let count = unsafe { &mut (*self.0.as_ptr()).num_engines }
@@ -407,6 +436,7 @@ impl GroupStatisticsRef {
         *count = count.wrapping_add(delta as u16);
     }
     /// `GroupStatistics::Clear`: clear all caches.
+    #[expect(unsafe_code, reason = "accesses a live statistics owner's engine map")]
     pub(crate) fn clear(self) {
         self.set_num_vehicle(0);
         self.set_profit_last_year(0);
@@ -430,6 +460,7 @@ impl GroupStatisticsRef {
         self.set_autoreplace_finished(false);
     }
     /// `GroupStatistics::GetNumEngines`: get number of vehicles of a specific engine ID.
+    #[expect(unsafe_code, reason = "accesses a live statistics owner's engine map")]
     pub(crate) fn get_num_engines(self, engine: EngineID) -> u16 {
         // SAFETY: The live owner; the map is borrowed for the lookup only.
         unsafe { &(*self.0.as_ptr()).num_engines }
@@ -447,10 +478,6 @@ pub(crate) struct EngineRenewRef {
     state: *mut Renew,
 }
 
-#[allow(
-    unsafe_code,
-    reason = "the module's lifetime contract: field-sized accesses"
-)]
 impl EngineRenewRef {
     /// The renewal `shell` names, or `None` for null.
     fn of(w: &GroupServices, shell: EngineRenewList) -> Option<Self> {
@@ -461,34 +488,42 @@ impl EngineRenewRef {
         })
     }
     /// `EngineRenew::from`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn from(self) -> EngineID {
         EngineID::from_base(read_field!(self.state, from))
     }
     /// `EngineRenew::to`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn to(self) -> EngineID {
         EngineID::from_base(read_field!(self.state, to))
     }
     /// Store `EngineRenew::to`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_to(self, to: EngineID) {
         write_field!(self.state, to, to.base());
     }
     /// `EngineRenew::next`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn next(self) -> EngineRenewList {
         read_field!(self.state, next).cast()
     }
     /// Store `EngineRenew::next`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_next(self, next: EngineRenewList) {
         write_field!(self.state, next, next.cast());
     }
     /// `EngineRenew::group_id`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn group_id(self) -> GroupID {
         GroupID::from_base(read_field!(self.state, group_id))
     }
     /// `EngineRenew::replace_when_old`: do replacement only when vehicle is old.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn replace_when_old(self) -> bool {
         read_field!(self.state, replace_when_old)
     }
     /// Store `EngineRenew::replace_when_old`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_replace_when_old(self, value: bool) {
         write_field!(self.state, replace_when_old, value);
     }
@@ -547,27 +582,27 @@ pub struct GroupServices {
     pub(crate) set_group_id: extern "C" fn(VehicleRef, GroupID),
 }
 
-#[allow(
-    unsafe_code,
-    reason = "the table pointers name immutable process-lifetime tables"
-)]
 impl GroupServices {
     /// The shared table.
+    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
     pub(crate) fn shared(&self) -> &'static crate::services::Services {
         // SAFETY: The module's table contract.
         unsafe { &*self.shared }
     }
     /// The vehicle selection table.
+    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
     fn selection(&self) -> &'static crate::vehicle_transactions::SelectionServices {
         // SAFETY: The module's table contract.
         unsafe { &*(self.selection)() }
     }
     /// The station command table, which names the command and cost tables.
+    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
     pub(crate) fn station_commands(&self) -> &'static crate::station_cmd::CommandServicesTable {
         // SAFETY: The module's table contract.
         unsafe { &*(self.shared().station_commands)() }
     }
     /// The company table.
+    #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
     fn company(&self) -> &'static crate::company::Services {
         // SAFETY: The module's table contract: the station command table names the command
         // table, whose getter returns the company table.
@@ -586,6 +621,7 @@ impl GroupServices {
         crate::vehicle::maintenance::Services::of(self.vehicles)
     }
     /// The native `CommandCost` at `out`, written through the shared cost services.
+    #[expect(unsafe_code, reason = "reads the process-lifetime cost table")]
     fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
         // SAFETY: The module's table contract.
         Cost(out, unsafe { &*self.station_commands().cost })
@@ -606,7 +642,7 @@ impl GroupServices {
 }
 
 /// The record of a live native vehicle shell, for callers that hold shells.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "wraps a live vehicle shell record")]
 pub(crate) fn record(w: &GroupServices, v: *mut ()) -> VehicleRef {
     // SAFETY: Every caller passes a live shell of the serialized game state.
     unsafe { VehicleRef::from_shell(v.cast(), w.vehicles) }
@@ -763,7 +799,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
 
 /// `GroupStatistics::CountVehicle`: update `num_vehicle` when adding or removing a vehicle.
 /// `delta` is +1 to add, -1 to remove.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`uint16_t += int` converts the sum to `uint16_t`, as the original's counts"
@@ -856,7 +892,7 @@ pub(crate) fn update_profits(w: &GroupServices) {
 
 /// `GroupStatistics::UpdateAutoreplace`: update `autoreplace_defined` and
 /// `autoreplace_finished` of all statistics of a company.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     let tables = w.company();
     /* Set up the engine count for all companies */
@@ -918,7 +954,7 @@ pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
 /// `PropagateChildLivery`: propagate a livery change to a group's children, and optionally
 /// update cached vehicle colourmaps. `reset_cache` resets the colourmap of vehicles in this
 /// group.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
@@ -954,7 +990,7 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
 
 /// `UpdateCompanyGroupLiveries`: update group liveries for a company. This is called when the
 /// `LS_DEFAULT` scheme is changed, to update groups with colours set to default.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
@@ -986,7 +1022,7 @@ pub(crate) struct CmdCreateGroup {
 
 /// `CmdCreateGroup`: create a new vehicle group. The cost of this operation or an error is
 /// written to `cost`; returns the new group's ID, or `GroupID::Invalid`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
@@ -1075,7 +1111,7 @@ pub(crate) struct CmdDeleteGroup {
 
 /// `CmdDeleteGroup`: add all vehicles in the given group to the default group and then
 /// deletes the group. The cost of this operation or an error is written to `cost`.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn cmd_delete_group(
     w: &GroupServices,
     cost: Cost<'_>,
@@ -1189,7 +1225,7 @@ pub(crate) struct CmdAlterGroup<'a> {
 
 /// `CmdAlterGroup`: alter a group. The cost of this operation or an error is written to
 /// `cost`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
@@ -1308,7 +1344,6 @@ pub(crate) fn cmd_alter_group(
 }
 
 /// `AddVehicleToGroup`: do add a vehicle to a group.
-#[allow(unsafe_code, reason = "the vehicle's live `NewGRF` cache")]
 fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
     count_vehicle(w, v, -1);
 
@@ -1618,7 +1653,7 @@ pub(crate) struct CmdSetGroupLivery {
 
 /// `CmdSetGroupLivery`: set the livery for a vehicle group. The cost of this operation or an
 /// error is written to `cost`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
@@ -1743,7 +1778,6 @@ pub(crate) fn cmd_set_group_flag(
 /// `SetTrainGroupID`: affect the group ID of a train to `new_g`. `v` is the first vehicle of
 /// the chain.
 /// @note called in `CmdAddVehicleGroup` and `CmdMoveRailVehicle`
-#[allow(unsafe_code, reason = "the vehicle's live `NewGRF` cache")]
 pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
     if !group_is_valid_id(w, new_g) && !crate::group::is_default_group_id(new_g) {
         return;
@@ -1777,7 +1811,6 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
 /// @note this needs to be called too for 'wagon chains' (in the depot, without an engine)
 /// @note Called in `CmdBuildRailVehicle`, `CmdBuildRailWagon`, `CmdMoveRailVehicle`,
 /// `CmdSellRailWagon`
-#[allow(unsafe_code, reason = "the vehicle's live `NewGRF` cache")]
 pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
     native_assert!(v.is_front_engine() || crate::ground_vehicle::is_free_wagon(v.subtype()));
 
@@ -1942,7 +1975,7 @@ fn get_engine_replacement(
 
 /// `RemoveAllEngineReplacement`: remove all engine replacement settings for the company.
 /// `erl` is the renewlist for a given company, which is empty on return.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn remove_all_engine_replacement(w: &GroupServices, erl: *mut EngineRenewList) {
     // SAFETY: The caller's live list slot; one pointer-sized load.
     let mut er = unsafe { erl.read() };
@@ -2006,7 +2039,7 @@ pub(crate) struct EngineRenewRule {
 
 /// `AddEngineReplacement`: add an engine replacement to the given renewlist. `flags` are the
 /// calling command flags; an error is written to `cost`.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn add_engine_replacement(
     w: &GroupServices,
     cost: Cost<'_>,
@@ -2054,7 +2087,7 @@ pub(crate) fn add_engine_replacement(
 /// `RemoveEngineReplacement`: remove an engine replacement from a given renewlist. `engine` is
 /// the original engine type and `group` the group related to this replacement; `flags` are the
 /// calling command flags and an error is written to `cost`.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
+#[expect(unsafe_code, reason = "the company's live renewal list slot")]
 pub(crate) fn remove_engine_replacement(
     w: &GroupServices,
     cost: Cost<'_>,
@@ -2094,7 +2127,7 @@ pub(crate) fn remove_engine_replacement(
 
 /// Create the Rust owner of a `Group`, with the members' initialisers; C++ starts the scalar
 /// prefix's lifetime.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_group_create() -> *mut () {
     Box::into_raw(Box::new(Group {
@@ -2115,14 +2148,17 @@ pub extern "C" fn openttd_rust_fleet_group_create() -> *mut () {
 ///
 /// # Safety
 /// `p` is a live result of `openttd_rust_fleet_group_create`, destroyed once.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_group_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p.cast::<Group>())) }
 }
 /// Create the Rust owner of a `GroupStatistics`; C++ starts the scalar prefix's lifetime.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_stats_create() -> *mut () {
     Box::into_raw(Box::new(Stats {
@@ -2135,7 +2171,10 @@ pub extern "C" fn openttd_rust_fleet_stats_create() -> *mut () {
 ///
 /// # Safety
 /// `p` is a live result of `openttd_rust_fleet_stats_create`, destroyed once.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_stats_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
@@ -2143,7 +2182,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_destroy(p: *mut ()) {
 }
 /// Create the Rust owner of an `EngineRenew`, with the members' initialisers; C++ starts the
 /// scalar prefix's lifetime.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
     Box::into_raw(Box::new(Renew {
@@ -2159,14 +2198,17 @@ pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
 ///
 /// # Safety
 /// `p` is a live result of `openttd_rust_fleet_renew_create`, destroyed once.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p.cast::<Renew>())) }
 }
 /// Create the Rust owner of a company's renewal list head, an empty `EngineRenewList`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_head_create() -> *mut () {
     Box::into_raw(Box::new(std::ptr::null_mut::<()>())).cast()
@@ -2175,7 +2217,10 @@ pub extern "C" fn openttd_rust_fleet_head_create() -> *mut () {
 ///
 /// # Safety
 /// `p` is a live result of `openttd_rust_fleet_head_create`, destroyed once.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_head_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
@@ -2186,7 +2231,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_head_destroy(p: *mut ()) {
 ///
 /// # Safety
 /// `to` and `from` are live statistics owners with no access in progress.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and copies live statistics owners"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_stats_copy(to: *mut (), from: *const ()) {
     if std::ptr::eq(to, from.cast_mut()) {
@@ -2201,7 +2249,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_copy(to: *mut (), from: *const
 ///
 /// # Safety
 /// `to` and `from` are live renewal list heads.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and copies a live renewal list head"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_head_copy(to: *mut (), from: *const ()) {
     // SAFETY: This function's contract; one pointer-sized load and store.
@@ -2216,7 +2267,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_head_copy(to: *mut (), from: *const 
 /// # Safety
 /// `p` is a live group owner and a non-null `out` is writable for `length` bytes, at most the
 /// name's length.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and reads a live group name"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_name(
     p: *const (),
@@ -2235,7 +2289,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_name(
 ///
 /// # Safety
 /// `p` is a live group owner and `bytes` is readable for `length` bytes.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and writes a live group name"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_set_name(p: *mut (), bytes: *const u8, length: usize) {
     // SAFETY: This function's contract.
@@ -2245,7 +2302,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_set_name(p: *mut (), bytes: *const u
 ///
 /// # Safety
 /// `p` is a live group owner.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and queries a live group's children"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_child(p: *const (), from: u32) -> u32 {
     // SAFETY: This function's contract.
@@ -2255,8 +2315,11 @@ pub unsafe extern "C" fn openttd_rust_fleet_child(p: *const (), from: u32) -> u3
 ///
 /// # Safety
 /// `p` is a live group owner.
-#[allow(unsafe_code)]
-#[allow(
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and updates a live group's children"
+)]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the facade passes `GroupID::base()`, a `uint16_t`"
 )]
@@ -2273,19 +2336,19 @@ pub unsafe extern "C" fn openttd_rust_fleet_child_change(p: *mut (), id: u32, in
     }
 }
 /// `GroupStatistics::GetNumEngines`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_engine_count(p: *const (), engine: u16) -> u16 {
     GroupStatisticsRef::of(p.cast_mut()).get_num_engines(EngineID::from_base(engine))
 }
 /// `GroupStatistics::Clear`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_stats_clear(p: *mut ()) {
     GroupStatisticsRef::of(p).clear();
 }
 /// `num_engines[engine] += delta`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_engine_change(p: *mut (), engine: u16, delta: i32) {
     GroupStatisticsRef::of(p).add_num_engines(EngineID::from_base(engine), delta);
@@ -2294,13 +2357,13 @@ pub extern "C" fn openttd_rust_fleet_engine_change(p: *mut (), engine: u16, delt
 // The bodies' C++ callers.
 
 /// `UpdateGroupChildren`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_children(w: &'static GroupServices) {
     update_group_children(w);
 }
 /// `GroupStatistics::CountVehicle` of the vehicle shell `v`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_vehicle(
     w: &'static GroupServices,
@@ -2310,7 +2373,7 @@ pub extern "C" fn openttd_rust_fleet_count_vehicle(
     count_vehicle(w, record(w, v), delta);
 }
 /// `GroupStatistics::CountEngine` of the vehicle shell `v`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_count_engine(
     w: &'static GroupServices,
@@ -2320,25 +2383,25 @@ pub extern "C" fn openttd_rust_fleet_count_engine(
     count_engine(w, record(w, v), delta);
 }
 /// `GroupStatistics::UpdateAfterLoad`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_afterload(w: &'static GroupServices) {
     update_after_load(w);
 }
 /// `GroupStatistics::UpdateProfits`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_profits(w: &'static GroupServices) {
     update_profits(w);
 }
 /// `GroupStatistics::UpdateAutoreplace`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_autoreplace(w: &'static GroupServices, company: u8) {
     update_autoreplace(w, CompanyID::from_base(company));
 }
 /// `CmdCreateGroup`, writing its cost to `out`; the tuple's `GroupID`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_create_group(
     w: &'static GroupServices,
@@ -2359,7 +2422,7 @@ pub extern "C" fn openttd_rust_fleet_create_group(
     .base()
 }
 /// `CmdDeleteGroup`, writing its cost to `out`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_delete_group(
     w: &'static GroupServices,
@@ -2380,7 +2443,10 @@ pub extern "C" fn openttd_rust_fleet_delete_group(
 ///
 /// # Safety
 /// `text` is readable for its size.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and reads a live text span"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_alter_group(
     w: &'static GroupServices,
@@ -2406,11 +2472,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_alter_group(
 }
 /// `CmdAddVehicleGroup`, writing its cost to `out`; the tuple's `GroupID`. The identifier
 /// crosses as its four members.
-#[allow(unsafe_code)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the command's positional export shim"
-)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_add_vehicle_group(
     w: &'static GroupServices,
@@ -2443,7 +2505,7 @@ pub extern "C" fn openttd_rust_fleet_add_vehicle_group(
     .base()
 }
 /// `CmdAddSharedVehicleGroup`, writing its cost to `out`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_add_shared_group(
     w: &'static GroupServices,
@@ -2463,7 +2525,7 @@ pub extern "C" fn openttd_rust_fleet_add_shared_group(
     );
 }
 /// `CmdRemoveAllVehiclesGroup`, writing its cost to `out`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_remove_vehicles_group(
     w: &'static GroupServices,
@@ -2481,7 +2543,7 @@ pub extern "C" fn openttd_rust_fleet_remove_vehicles_group(
     );
 }
 /// `CmdSetGroupLivery`, writing its cost to `out`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_set_livery(
     w: &'static GroupServices,
@@ -2503,7 +2565,7 @@ pub extern "C" fn openttd_rust_fleet_set_livery(
     );
 }
 /// `CmdSetGroupFlag`, writing its cost to `out`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_flag_command(
     w: &'static GroupServices,
@@ -2527,7 +2589,7 @@ pub extern "C" fn openttd_rust_fleet_flag_command(
     );
 }
 /// `GetGroupNumEngines`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_sum_engines(
     w: &'static GroupServices,
@@ -2543,7 +2605,7 @@ pub extern "C" fn openttd_rust_fleet_sum_engines(
     )
 }
 /// `GetGroupNumVehicle`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_sum_vehicles(
     w: &'static GroupServices,
@@ -2559,7 +2621,7 @@ pub extern "C" fn openttd_rust_fleet_sum_vehicles(
     )
 }
 /// `GetGroupNumVehicleMinAge`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_sum_min_age(
     w: &'static GroupServices,
@@ -2575,7 +2637,7 @@ pub extern "C" fn openttd_rust_fleet_sum_min_age(
     )
 }
 /// `GetGroupProfitLastYearMinAge`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_sum_profit(
     w: &'static GroupServices,
@@ -2591,7 +2653,7 @@ pub extern "C" fn openttd_rust_fleet_sum_profit(
     )
 }
 /// `GroupIsInGroup`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_contains_abi(
     w: &'static GroupServices,
@@ -2608,7 +2670,10 @@ pub extern "C" fn openttd_rust_fleet_contains_abi(
 ///
 /// # Safety
 /// `erl` is a live renewal list and a non-null `replace_when_old` is writable.
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "exports an unmangled C ABI symbol and borrows the caller's flag"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_replacement(
     w: &'static GroupServices,
@@ -2628,7 +2693,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_replacement(
     .base()
 }
 /// `RemoveAllEngineReplacement`.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_remove_all_replacements(
     w: &'static GroupServices,

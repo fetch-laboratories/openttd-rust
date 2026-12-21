@@ -263,73 +263,73 @@ pub struct Services {
 }
 impl Services {
     /// The companies' table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn company(&self) -> &crate::company::Services {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &*self.company }
     }
     /// The shared table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn shared(&self) -> &crate::services::Services {
         // SAFETY: As `company`.
         unsafe { &*self.shared }
     }
     /// The network game loop's table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn network(&self) -> &crate::network_frame::Services {
         // SAFETY: As `company`.
         unsafe { &*self.network }
     }
     /// The link graph schedule's table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn schedule(&self) -> &crate::linkgraph_schedule::Services {
         // SAFETY: As `company`.
         unsafe { &*self.schedule }
     }
     /// The clocks' table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     fn clock(&self) -> &crate::timer_game_common::ClockServices {
         // SAFETY: As `company`.
         unsafe { &*self.clock }
     }
     /// The engine loader's table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     fn engines(&self) -> &crate::engine_loading::Services {
         // SAFETY: As `company`.
         unsafe { &*self.engines }
     }
     /// `_cursor.fix_at = value`; one field-sized store.
-    #[allow(unsafe_code, reason = "a store through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_cursor_fix_at(&self, value: bool) {
         // SAFETY: The module's contract: the process-lifetime global, serialized.
         unsafe { self.cursor_fix_at.write(value) }
     }
     /// `_display_opt`; one field-sized load.
-    #[allow(unsafe_code, reason = "a load through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn display_opt(&self) -> u8 {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.display_opt.read() }
     }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
-    #[allow(unsafe_code, reason = "a load through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn file_to_saveload_abstract(&self) -> AbstractFileType {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.file_to_saveload_abstract.read() }
     }
     /// `_is_network_server`; one field-sized load.
-    #[allow(unsafe_code, reason = "a load through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a load through the address C++ binds")]
     fn is_network_server(&self) -> bool {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.is_network_server.read() }
     }
     /// `_is_network_server = value`; one field-sized store.
-    #[allow(unsafe_code, reason = "a store through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_is_network_server(&self, value: bool) {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.is_network_server.write(value) }
     }
     /// `_settings_newgame.game_creation.starting_year = value`; one field-sized store.
-    #[allow(unsafe_code, reason = "a store through the address C++ binds")]
+    #[expect(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_newgame_starting_year(&self, value: crate::timer_game_calendar::CalendarYear) {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.newgame_starting_year.write(value.base()) }
@@ -337,7 +337,7 @@ impl Services {
 }
 
 /// The three globals of `openttd.h`, which C++ aliases in place (`OpenTTDSessionState`).
-#[allow(
+#[expect(
     clippy::struct_field_names,
     reason = "`_game_mode`, `_switch_mode` and `_pause_mode` (openttd.h)"
 )]
@@ -419,33 +419,33 @@ pub unsafe extern "C" fn openttd_rust_set_savegame_id(data: *const u8, length: u
 }
 
 /// The storage C++ aliases as `_game_mode`, `_switch_mode` and `_pause_mode`.
-#[allow(unsafe_code, reason = "exports the storage under its C name")]
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_storage() -> *mut State {
     STATE.get()
 }
 /// `_game_mode`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn game_mode() -> GameMode {
     read_field!(STATE.get(), game_mode)
 }
 /// `_game_mode = value`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_game_mode(value: GameMode) {
     write_field!(STATE.get(), game_mode, value);
 }
 /// `_switch_mode`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn switch_mode() -> SwitchMode {
     read_field!(STATE.get(), switch_mode)
 }
 /// `_switch_mode = value`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_switch_mode(value: SwitchMode) {
     write_field!(STATE.get(), switch_mode, value);
 }
 /// `_pause_mode`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn pause_mode() -> PauseModes {
     read_field!(STATE.get(), pause_mode)
 }
@@ -457,7 +457,7 @@ pub(crate) fn pause_mode_storage() -> *mut PauseModes {
         .cast()
 }
 /// `_pause_mode = value`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_pause_mode(value: PauseModes) {
     write_field!(STATE.get(), pause_mode, value);
 }
@@ -467,7 +467,7 @@ pub(crate) fn set_pause_mode(value: PauseModes) {
 /// the game-thread, and not in the draw-thread (which most often triggers this request).
 /// `callback` is an optional callback to call when `NewGRF` scan is completed. Returns true
 /// when the `NewGRF` scan was actually requested, false when the scan was already running.
-#[allow(unsafe_code, reason = "the two serialized globals")]
+#[expect(unsafe_code, reason = "the two serialized globals")]
 pub(crate) fn request_newgrf_scan(callback: *mut ScanCallback) -> bool {
     // SAFETY: The module's contract; each access is one load or store.
     unsafe {
@@ -481,7 +481,7 @@ pub(crate) fn request_newgrf_scan(callback: *mut ScanCallback) -> bool {
     true
 }
 /// [`request_newgrf_scan`] for `RequestNewGRFScan`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut ScanCallback) -> u8 {
     u8::from(request_newgrf_scan(callback))
@@ -559,7 +559,7 @@ pub(crate) fn cmd_pause(
     true
 }
 /// [`cmd_pause`] for `CmdPause`, which passes its flags' base.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_pause_abi(
     s: &Services,
@@ -591,7 +591,7 @@ pub(crate) fn make_newgame_settings_live(s: &Services) {
     (s.publish_old_settings)();
 }
 /// [`make_newgame_settings_live`] for `MakeNewgameSettingsLive`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_settings(s: &Services) {
     make_newgame_settings_live(s);
@@ -633,13 +633,13 @@ impl<'a> Session<'a> {
     }
     /// The world generation table. Only the table's identity is cached; its operations observe
     /// live native state.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn world(&self) -> &crate::genworld::WorldServices {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &**self.world.get_or_init(|| (self.s.world)()) }
     }
     /// The frame's network continuations, bound to this entry.
-    #[allow(unsafe_code, reason = "the frame's continuation storage")]
+    #[expect(unsafe_code, reason = "the frame's continuation storage")]
     fn actions(&self) -> Actions {
         // SAFETY: The frame is live for this entry, and its storage with it.
         let work = unsafe { Actions::from_storage((self.s.network_actions)(self.frame)) };
@@ -699,7 +699,7 @@ impl<'a> Session<'a> {
 
     /// `LoadIntroGame`: load the introduction game. `load_newgrfs` is whether to load the
     /// `NewGRF`s or not.
-    #[allow(
+    #[expect(
         clippy::if_not_else,
         reason = "`if (SaveOrLoad(...) != SL_OK)` (openttd.cpp LoadIntroGame)"
     )]
@@ -738,7 +738,7 @@ impl<'a> Session<'a> {
 
     /// `OnStartScenario`: triggers everything required to set up a saved scenario for a new
     /// game.
-    #[allow(unsafe_code, reason = "walks the live industry pool C++ binds")]
+    #[expect(unsafe_code, reason = "walks the live industry pool C++ binds")]
     fn on_start_scenario(&self) {
         /* Reset engine pool to simplify changing engine NewGRFs in scenario editor. */
         crate::engine_loading::reset_to_current_newgrf_config(self.s.engines());
@@ -839,7 +839,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
     /// `CheckEngines()` then `CheckIndustries()` of `MakeNewGameDone`.
-    #[allow(unsafe_code, reason = "the process-lifetime tables C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime tables C++ binds")]
     fn check_engines_and_industries(&self) {
         let world = self.world();
         // SAFETY: The module's contract: the process-lifetime tables C++ binds.
@@ -1021,7 +1021,7 @@ impl<'a> Session<'a> {
     }
     /// `SwitchToMode` from its `if (_is_network_server)`, where a network reboot or
     /// disconnect resumes it, to its `AI::KillAll()`.
-    #[allow(
+    #[expect(
         clippy::if_not_else,
         reason = "`if (new_mode != SM_MENU)` (openttd.cpp SwitchToMode)"
     )]
@@ -1059,12 +1059,12 @@ impl<'a> Session<'a> {
         self.switch_to_mode_game(new_mode)
     }
     /// `SwitchToMode` from its `AI::KillAll()`, where a network server start resumes it.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one original body, SwitchToMode's switch"
     )]
-    #[allow(unsafe_code, reason = "the serialized asked_once static")]
-    #[allow(
+    #[expect(unsafe_code, reason = "the serialized asked_once static")]
+    #[expect(
         clippy::if_not_else,
         reason = "`if (!SafeLoad(...))` and `!= SL_OK` (openttd.cpp SwitchToMode)"
     )]
@@ -1302,7 +1302,7 @@ impl<'a> Session<'a> {
     }
 
     /// `RunVehicleCalendarDayProc`.
-    #[allow(unsafe_code, reason = "the scheduler over the native tables")]
+    #[expect(unsafe_code, reason = "the scheduler over the native tables")]
     fn run_vehicle_calendar_day_proc(&self) {
         let tables = (self.s.vehicle_calendar_tables)();
         // SAFETY: The tables are live for the call, which runs serialized.
@@ -1311,7 +1311,7 @@ impl<'a> Session<'a> {
         }
     }
     /// `CallVehicleTicks` over the frame's costs.
-    #[allow(unsafe_code, reason = "the scheduler over the frame's tables")]
+    #[expect(unsafe_code, reason = "the scheduler over the frame's tables")]
     fn call_vehicle_ticks(&self) {
         let tables = (self.s.vehicle_tick_begin)(self.frame);
         // SAFETY: The frame holds the costs until `vehicle_end`; the call runs serialized.
@@ -1325,12 +1325,11 @@ impl<'a> Session<'a> {
     /// anywhere but here. That check is enforced in `DoCommand`. `framerate` is the
     /// `PFE_GAMELOOP` measurer, which the caller keeps beyond the native frame: see
     /// [`state_game_loop`].
-    #[allow(clippy::too_many_lines, reason = "one original body, StateGameLoop")]
-    #[allow(
+    #[expect(
         clippy::verbose_bit_mask,
         reason = "`(TimerGameEconomy::date.base() & 0x1F) == 0` (openttd.cpp)"
     )]
-    #[allow(unsafe_code, reason = "the game loop's framerate statements")]
+    #[expect(unsafe_code, reason = "the game loop's framerate statements")]
     fn state_game_loop<'f>(
         &self,
         storage: &'f mut MaybeUninit<PerformanceMeasurerStorage>,
@@ -1447,7 +1446,7 @@ impl<'a> Session<'a> {
     }
 
     /// `GameLoop` to its `_switch_mode = SM_NONE`.
-    #[allow(unsafe_code, reason = "the serialized scan request globals")]
+    #[expect(unsafe_code, reason = "the serialized scan request globals")]
     pub(crate) fn game_loop(&self) -> Outcome {
         let s = self.s;
         if game_mode() == GameMode::GM_BOOTSTRAP {
@@ -1586,7 +1585,7 @@ pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
 }
 
 /// [`Session::load_intro_game`] for `LoadIntroGame`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_intro_abi(
     s: &Services,
@@ -1596,7 +1595,7 @@ pub extern "C" fn openttd_rust_session_intro_abi(
     u8::from(Session::new(s, frame).load_intro_game(load_newgrfs).is_ok())
 }
 /// [`Session::safe_load`] for `SafeLoad`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_safe_load_abi(
     s: &Services,
@@ -1611,7 +1610,7 @@ pub extern "C" fn openttd_rust_session_safe_load_abi(
     )
 }
 /// [`Session::switch_to_mode`] for `SwitchToMode`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_switch_abi(
     s: &Services,
@@ -1621,13 +1620,13 @@ pub extern "C" fn openttd_rust_session_switch_abi(
     u8::from(Session::new(s, frame).switch_to_mode(new_mode).is_ok())
 }
 /// [`state_game_loop`] for `StateGameLoop`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_state_loop_abi(s: &Services, parent: *mut Frame) -> u8 {
     u8::from(state_game_loop(s, parent))
 }
 /// [`Session::game_loop`] for `GameLoop`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_game_loop_abi(s: &Services, frame: *mut Frame) -> u8 {
     u8::from(Session::new(s, frame).game_loop().is_ok())

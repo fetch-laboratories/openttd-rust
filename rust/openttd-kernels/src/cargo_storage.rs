@@ -117,13 +117,13 @@ impl Services {
         self.shared().random_range(limit)
     }
     /// The payment table.
-    #[allow(unsafe_code, reason = "reads the process-lifetime payment table")]
+    #[expect(unsafe_code, reason = "reads the process-lifetime payment table")]
     pub(crate) fn payment(&self) -> &crate::cargo_payment::Services {
         // SAFETY: The table names the immutable process-lifetime payment table.
         unsafe { &*self.payment }
     }
     /// The shared services.
-    #[allow(unsafe_code, reason = "reads the process-lifetime shared table")]
+    #[expect(unsafe_code, reason = "reads the process-lifetime shared table")]
     pub(crate) fn shared(&self) -> &crate::services::Services {
         // SAFETY: The table names the immutable process-lifetime shared services.
         unsafe { &*self.shared }
@@ -215,7 +215,7 @@ impl CargoList {
         }
     }
     /// The list `l` as its native `Tinst`.
-    #[allow(unsafe_code, reason = "reads the kind of the caller's live list")]
+    #[expect(unsafe_code, reason = "reads the kind of the caller's live list")]
     unsafe fn typed(l: *mut Self) -> Typed {
         // SAFETY: The caller's live list; one field-sized read.
         if unsafe { (*l).vehicle } {
@@ -307,7 +307,7 @@ impl CargoList {
         self.keys.clear();
     }
     /// `CargoList::~CargoList`: destroy the cargolist ("frees" all cargo packets).
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "frees the caller's list and deletes its packets"
     )]
@@ -349,7 +349,7 @@ impl CargoList {
     /// `CargoList::TryMerge`: tries to merge the second packet into the first and return if
     /// that was successful. `cp` is the shell of the packet to be eliminated and `cp_state` its
     /// record; `are_mergable` is `Tinst::AreMergable`.
-    #[allow(unsafe_code, reason = "merges and deletes the caller's live packets")]
+    #[expect(unsafe_code, reason = "merges and deletes the caller's live packets")]
     unsafe fn try_merge(
         s: &Services,
         icp: *mut CargoPacket,
@@ -373,7 +373,7 @@ impl CargoList {
     }
     /// `CargoList<Tinst, Tcont>::InvalidateCache`: invalidates the cached data and rebuilds it,
     /// with `Tinst`'s `AddToCache`.
-    #[allow(unsafe_code, reason = "reads the live packets of the caller's list")]
+    #[expect(unsafe_code, reason = "reads the live packets of the caller's list")]
     unsafe fn invalidate_cache<Tinst: CargoListKind>(this: *mut Tinst, s: &Services) {
         // `Tinst` is `#[repr(transparent)]` over the list.
         let l: *mut Self = this.cast();
@@ -391,7 +391,7 @@ impl CargoList {
     }
     /// `CargoList::PeriodsInTransit`: returns average number of cargo aging periods in
     /// transit for a cargo entity.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the original narrows the `uint64_t` quotient to `uint`"
     )]
@@ -403,7 +403,7 @@ impl CargoList {
         }
     }
     /// The first packet's `first_station`, or `StationID::Invalid()` for an empty list.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
@@ -427,8 +427,8 @@ impl CargoPacket {
     }
     /// `CargoPacket::Split`: split this packet in two and return the split off part, or null
     /// if no packet could be allocated!
-    #[allow(unsafe_code, reason = "copies and writes the caller's live packet")]
-    #[allow(
+    #[expect(unsafe_code, reason = "copies and writes the caller's live packet")]
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "the split constructor and `count -= new_size` narrow `uint` to the `uint16_t` count, as the original does"
     )]
@@ -455,7 +455,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::Merge`: merge another packet into this one. `cp` is its shell and
     /// `cp_state` its record.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "writes the caller's live packet and deletes the other"
     )]
@@ -476,7 +476,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::Reduce`: reduce the packet by the given amount and remove the feeder
     /// share.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "`this->count -= count` narrows `uint` to the `uint16_t` count, as the original does"
     )]
@@ -500,7 +500,7 @@ impl CargoPacket {
     ///
     /// Further more, we keep track of the amount of tiles the cargo moved inside a vehicle. This
     /// is used in `GetDistance()` below.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "`travelled.x += TileX(tile)` narrows the `uint` coordinate to `int16_t`, as the original does"
     )]
@@ -530,7 +530,7 @@ impl CargoPacket {
             .wrapping_add(world.dimensions.tile_y(tile) as i16);
     }
     /// `CargoPacket::UpdateUnloadingTile`: update for the cargo being unloaded on this tile.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "`travelled.x -= TileX(tile)` narrows the `uint` coordinate to `int16_t`, as the original does"
     )]
@@ -560,7 +560,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::GetFeederShare(part)`: gets part of the amount of money already paid to
     /// earlier vehicles in the feeder chain.
-    #[allow(
+    #[expect(
         clippy::cast_possible_wrap,
         reason = "`Money * uint` multiplies by the part as the `int` factor `OverflowSafeInt` takes"
     )]
@@ -589,7 +589,7 @@ impl CargoPacket {
         StationID::from_base(self.next_hop)
     }
     /// `CargoPacket::GetDistance`: get the current distance the cargo has travelled.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "`travelled.x - TileX(current_tile)` narrows the `uint` coordinate to `int16_t`, as the original does"
     )]
@@ -634,7 +634,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::InvalidateAllFrom(Source)`: invalidates (sets `source_id` to
     /// `INVALID_SOURCE`) all cargo packets from given source.
-    #[allow(unsafe_code, reason = "writes each live packet of the native pool")]
+    #[expect(unsafe_code, reason = "writes each live packet of the native pool")]
     pub(crate) unsafe fn invalidate_all_from_source(s: &Services, src: Source) {
         let mut shell = (s.packet_next)(std::ptr::null_mut());
         while !shell.is_null() {
@@ -652,7 +652,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::InvalidateAllFrom(StationID)`: invalidates (sets source to
     /// `StationID::Invalid()`) all cargo packets from given station.
-    #[allow(unsafe_code, reason = "writes each live packet of the native pool")]
+    #[expect(unsafe_code, reason = "writes each live packet of the native pool")]
     pub(crate) unsafe fn invalidate_all_from_station(s: &Services, sid: StationID) {
         let mut shell = (s.packet_next)(std::ptr::null_mut());
         while !shell.is_null() {
@@ -675,7 +675,7 @@ trait CargoAction {
     ///
     /// # Safety
     /// The module's contract; `cp` is a live packet of the action's source list.
-    #[allow(unsafe_code, reason = "each action moves the caller's live packet")]
+    #[expect(unsafe_code, reason = "each action moves the caller's live packet")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool;
 }
 /// `CargoRemoval`: abstract action of removing cargo from a vehicle or a station.
@@ -701,7 +701,7 @@ impl<Tsource> CargoRemoval<'_, Tsource> {
     }
     /// `CargoRemoval::Postprocess`: finalize cargo removal. Either delete the packet or reduce
     /// it. Returns true if the packet was deleted, false if it was reduced.
-    #[allow(unsafe_code, reason = "reduces or deletes the caller's live packet")]
+    #[expect(unsafe_code, reason = "reduces or deletes the caller's live packet")]
     unsafe fn postprocess(
         &self,
         cp: *mut NativeCargoPacket,
@@ -726,7 +726,7 @@ impl CargoAction for CargoRemoval<'_, VehicleCargoList> {
     /// `CargoRemoval<VehicleCargoList>::operator()`: removes some cargo from a
     /// `VehicleCargoList`. Returns true if the packet was completely delivered, false if only
     /// part of it was.
-    #[allow(unsafe_code, reason = "removes the caller's live packet from its list")]
+    #[expect(unsafe_code, reason = "removes the caller's live packet from its list")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let cp_state = CargoPacket::of(self.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
@@ -753,7 +753,7 @@ impl CargoAction for CargoDelivery<'_> {
     }
     /// `CargoDelivery::operator()`: delivers some cargo. Returns true if the packet was
     /// completely delivered, false if only part of it was.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "delivers the caller's live packet from its list"
     )]
@@ -788,7 +788,7 @@ struct CargoMovement<'a, Tsource, Tdest> {
 impl<Tsource, Tdest> CargoMovement<'_, Tsource, Tdest> {
     /// `CargoMovement::Preprocess`: decides if a packet needs to be split. Returns either new
     /// packet if splitting was necessary or the given one otherwise.
-    #[allow(unsafe_code, reason = "splits the caller's live packet")]
+    #[expect(unsafe_code, reason = "splits the caller's live packet")]
     unsafe fn preprocess(
         &mut self,
         cp: *mut NativeCargoPacket,
@@ -832,7 +832,7 @@ impl CargoAction for CargoTransfer<'_> {
     }
     /// `CargoTransfer::operator()`: transfers some cargo from a vehicle to a station. Returns
     /// true if the packet was completely reserved, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let m = &mut self.movement;
         let cp_state = CargoPacket::of(m.s, cp);
@@ -868,7 +868,7 @@ impl CargoAction for CargoLoad<'_> {
     }
     /// `CargoLoad::operator()`: loads some cargo onto a vehicle. Returns true if the packet
     /// was completely loaded, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let m = &mut self.movement;
         let cp_state = CargoPacket::of(m.s, cp);
@@ -898,7 +898,7 @@ impl CargoAction for CargoReservation<'_> {
     }
     /// `CargoReservation::operator()`: reserves some cargo for loading. Returns true if the
     /// packet was completely reserved, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let current_tile = self.load.current_tile;
         let m = &mut self.load.movement;
@@ -934,7 +934,7 @@ impl CargoAction for CargoReturn<'_> {
     }
     /// `CargoReturn::operator()`: returns some reserved cargo. Returns true if the packet was
     /// completely returned, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let m = &mut self.movement;
         let cp_state = CargoPacket::of(m.s, cp);
@@ -967,7 +967,7 @@ impl CargoAction for CargoShift<'_> {
     }
     /// `CargoShift::operator()`: shifts some cargo from a vehicle to another one. Returns true
     /// if the packet was completely shifted, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let m = &mut self.movement;
         let cp_state = CargoPacket::of(m.s, cp);
@@ -998,7 +998,7 @@ struct CargoReroute<'a, Tlist> {
 }
 impl<Tlist> CargoReroute<'_, Tlist> {
     /// `ge->GetVia(source, avoid, avoid2)`.
-    #[allow(unsafe_code, reason = "reads the station's live flows")]
+    #[expect(unsafe_code, reason = "reads the station's live flows")]
     fn get_via(&self, source: StationID) -> StationID {
         let s = self.movement.s;
         // SAFETY: The flows of the goods entry the reroute was made for, live for its call.
@@ -1021,7 +1021,7 @@ impl CargoAction for StationCargoReroute<'_> {
     }
     /// `StationCargoReroute::operator()`: reroutes some cargo from one Station sublist to
     /// another. Returns true if the packet was completely rerouted, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let s = self.movement.s;
         let cp_state = CargoPacket::of(s, cp);
@@ -1054,7 +1054,7 @@ impl CargoAction for StationCargoReroute<'_> {
 type VehicleCargoReroute<'a> = CargoReroute<'a, VehicleCargoList>;
 impl<'a> VehicleCargoReroute<'a> {
     /// `VehicleCargoReroute(source, dest, max_move, avoid, avoid2, ge)`.
-    #[allow(unsafe_code, reason = "reads the caller's live source list")]
+    #[expect(unsafe_code, reason = "reads the caller's live source list")]
     unsafe fn new(
         s: &'a Services,
         source: *mut VehicleCargoList,
@@ -1085,7 +1085,7 @@ impl CargoAction for VehicleCargoReroute<'_> {
     }
     /// `VehicleCargoReroute::operator()`: reroutes some cargo in a `VehicleCargoList`. Returns
     /// true if the packet was completely rerouted, false if part of it was.
-    #[allow(unsafe_code, reason = "moves the caller's live packet between lists")]
+    #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
     unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
         let s = self.movement.s;
         let cp_state = CargoPacket::of(s, cp);
@@ -1173,7 +1173,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract; `cp` is a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "adds the caller's live packet to the caller's list"
     )]
@@ -1219,7 +1219,7 @@ impl VehicleCargoList {
     /// `VehicleCargoList::ShiftCargo`: shifts cargo from the front of the packet list and
     /// applies some action to it. If the action returns true the cargo packet will be removed
     /// from the list. Otherwise it will be kept and the loop will be aborted.
-    #[allow(unsafe_code, reason = "applies the action to the caller's live list")]
+    #[expect(unsafe_code, reason = "applies the action to the caller's live list")]
     unsafe fn shift_cargo(this: *mut Self, mut action: impl CargoAction) {
         // SAFETY: The module's contract; each reference ends before the action.
         let mut it = unsafe { (*this).0.first };
@@ -1238,8 +1238,8 @@ impl VehicleCargoList {
     /// `VehicleCargoList::PopCargo`: pops cargo from the back of the packet list and applies
     /// some action to it. If the action returns true the cargo packet will be removed from the
     /// list. Otherwise it will be kept and the loop will be aborted.
-    #[allow(unsafe_code, reason = "applies the action to the caller's live list")]
-    #[allow(
+    #[expect(unsafe_code, reason = "applies the action to the caller's live list")]
+    #[expect(
         clippy::if_not_else,
         reason = "`PopCargo` tests `it != begin` first, as the original does"
     )]
@@ -1318,7 +1318,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "writes the caller's live list and its packets")]
+    #[expect(unsafe_code, reason = "writes the caller's live list and its packets")]
     pub(crate) unsafe fn age_cargo<const COUNTED: bool>(this: *mut Self, s: &Services) {
         // SAFETY: The module's contract; each reference ends before the next call.
         let mut it = unsafe { (*this).0.front() };
@@ -1378,11 +1378,11 @@ impl VehicleCargoList {
     /// # Safety
     /// The module's contract; `args.ge` is the live goods entry and `args.payment` the live
     /// payment of the unloading vehicle.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reorders the caller's live list and pays its transfers"
     )]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one original body, `VehicleCargoList::Stage`"
     )]
@@ -1536,7 +1536,7 @@ impl VehicleCargoList {
         }
     }
     /// `VehicleCargoList::InvalidateCache`: invalidates the cached data and rebuild it.
-    #[allow(unsafe_code, reason = "reads the live packets of the caller's list")]
+    #[expect(unsafe_code, reason = "reads the live packets of the caller's list")]
     unsafe fn invalidate_cache(this: *mut Self, s: &Services) {
         // SAFETY: The module's contract.
         unsafe {
@@ -1554,7 +1554,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "splits the live packets of the caller's list")]
+    #[expect(unsafe_code, reason = "splits the live packets of the caller's list")]
     pub(crate) unsafe fn reassign(
         this: *mut Self,
         s: &Services,
@@ -1609,7 +1609,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn return_(
         this: *mut Self,
         s: &Services,
@@ -1642,7 +1642,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn shift(
         this: *mut Self,
         s: &Services,
@@ -1672,7 +1672,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract; `payment` is the live payment of the unloading vehicle.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "moves and delivers packets of the caller's live lists"
     )]
@@ -1736,7 +1736,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "deletes packets of the caller's live list")]
+    #[expect(unsafe_code, reason = "deletes packets of the caller's live list")]
     pub(crate) unsafe fn truncate(this: *mut Self, s: &Services, max_move: u32) -> u32 {
         // SAFETY: The module's contract.
         let max_move = unsafe { (*this).0.fields.count }.min(max_move);
@@ -1758,7 +1758,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract; `ge` is a live goods entry.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn reroute(
         this: *mut Self,
         s: &Services,
@@ -1794,7 +1794,7 @@ impl VehicleCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
@@ -1910,7 +1910,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract; `cp` is a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "adds the caller's live packet to the caller's list"
     )]
@@ -1944,7 +1944,7 @@ impl StationCargoList {
     /// the cargo packet will be removed from the list. Otherwise it will be kept and the loop
     /// will be aborted. Returns true if all packets with the given next hop have been removed,
     /// false otherwise.
-    #[allow(unsafe_code, reason = "applies the action to the caller's live list")]
+    #[expect(unsafe_code, reason = "applies the action to the caller's live list")]
     unsafe fn shift_cargo_next(
         this: *mut Self,
         action: &mut impl CargoAction,
@@ -1974,7 +1974,7 @@ impl StationCargoList {
     /// "any station", then applies some action to it. `include_invalid` is if cargo from the
     /// `StationID::Invalid()` list should be used if necessary. Returns the amount of cargo
     /// actually moved.
-    #[allow(unsafe_code, reason = "applies the action to the caller's live list")]
+    #[expect(unsafe_code, reason = "applies the action to the caller's live list")]
     unsafe fn shift_cargo(
         this: *mut Self,
         mut action: impl CargoAction,
@@ -2002,7 +2002,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reduces and deletes packets of the caller's live list"
     )]
@@ -2082,7 +2082,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn reserve(
         this: *mut Self,
         s: &Services,
@@ -2113,7 +2113,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn load(
         this: *mut Self,
         s: &Services,
@@ -2156,7 +2156,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract; `ge` is a live goods entry.
-    #[allow(unsafe_code, reason = "moves packets between the caller's live lists")]
+    #[expect(unsafe_code, reason = "moves packets between the caller's live lists")]
     pub(crate) unsafe fn reroute(
         this: *mut Self,
         s: &Services,
@@ -2196,7 +2196,7 @@ impl StationCargoList {
     ///
     /// # Safety
     /// The module's contract.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
@@ -2283,7 +2283,7 @@ impl CargoPart {
 ///
 /// # Safety
 /// The module's contract; `v` is a live chain with live cargo lists.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "moves and deletes packets of the chain's live lists"
 )]
@@ -2344,7 +2344,7 @@ pub(crate) unsafe fn check_cargo_capacity(
 ///
 /// # Safety
 /// The module's contract; both are live chains with live cargo lists.
-#[allow(unsafe_code, reason = "moves packets between the chains' live lists")]
+#[expect(unsafe_code, reason = "moves packets between the chains' live lists")]
 pub(crate) unsafe fn transfer_cargo(
     old_veh: VehicleRef,
     new_head: VehicleRef,
@@ -2451,7 +2451,7 @@ crate::abi::layouts! {
 /// # Safety
 /// A non-null `p` is a live record.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_new(p: *const CargoPacket) -> *mut CargoPacket {
     Box::into_raw(Box::new(if p.is_null() {
         CargoPacket::default()
@@ -2467,7 +2467,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_new(p: *const CargoPacket) ->
 /// # Safety
 /// `p` came from `openttd_rust_cargo_packet_new` and is freed once.
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's allocation"
 )]
@@ -2480,7 +2480,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_destroy(p: *mut CargoPacket) 
 /// # Safety
 /// `p` is a live record and `s` the live storage table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
     p: *mut CargoPacket,
     s: *const Services,
@@ -2494,7 +2494,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
 /// # Safety
 /// `p` is a live record and `s` the live storage table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's record")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
     p: *const CargoPacket,
     s: *const Services,
@@ -2505,7 +2505,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
 }
 /// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
+#[expect(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_cargo_list_new(vehicle: u8) -> *mut CargoList {
     Box::into_raw(Box::new(CargoList::new(vehicle != 0)))
 }
@@ -2514,7 +2514,7 @@ pub extern "C" fn openttd_rust_cargo_list_new(vehicle: u8) -> *mut CargoList {
 /// # Safety
 /// `l` came from `openttd_rust_cargo_list_new` and is destroyed once; `s` is the live table.
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's allocation"
 )]
@@ -2527,7 +2527,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_destroy(l: *mut CargoList, s: *
 /// # Safety
 /// `l` is a live list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_clear(l: *mut CargoList) {
     // SAFETY: The caller's live list.
     unsafe { (*l).on_clean_pool() };
@@ -2537,7 +2537,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_clear(l: *mut CargoList) {
 /// # Safety
 /// `l` is a live list and `out` a writable record.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_export(l: *const CargoList, out: *mut Fields) {
     // SAFETY: The caller's live list and output.
     unsafe { out.write((*l).fields) };
@@ -2547,7 +2547,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_export(l: *const CargoList, out
 /// # Safety
 /// `l` is a live list and `input` a live record.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_import(l: *mut CargoList, input: *const Fields) {
     // SAFETY: The caller's live list and input.
     unsafe { (*l).fields = *input };
@@ -2559,7 +2559,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_import(l: *mut CargoList, input
 /// # Safety
 /// `l` is a live list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_count(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live list.
     unsafe { (*l).count() }
@@ -2569,7 +2569,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_count(l: *const CargoList) -> u
 /// # Safety
 /// `l` is a live station list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_reserved(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live station list.
     unsafe { (*StationCargoList::of(l.cast_mut())).reserved_count() }
@@ -2579,7 +2579,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_reserved(l: *const CargoList) -
 /// # Safety
 /// `l` is a live station list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_set_reserved(l: *mut CargoList, count: u32) {
     // SAFETY: The caller's live station list.
     unsafe { (*l).fields.reserved_count = count };
@@ -2589,7 +2589,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_set_reserved(l: *mut CargoList,
 /// # Safety
 /// `l` is a live station list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_station_total(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live station list.
     unsafe { (*StationCargoList::of(l.cast_mut())).total_count() }
@@ -2599,7 +2599,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_station_total(l: *const CargoLi
 /// # Safety
 /// `l` is a live list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_periods(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live list.
     unsafe { (*l).periods_in_transit() }
@@ -2609,7 +2609,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_periods(l: *const CargoList) ->
 /// # Safety
 /// `l` is a live vehicle list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_feeder(l: *const CargoList) -> i64 {
     // SAFETY: The caller's live vehicle list.
     unsafe { (*VehicleCargoList::of(l.cast_mut())).get_feeder_share() }
@@ -2619,7 +2619,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_feeder(l: *const CargoList) -> 
 /// # Safety
 /// `l` is a live vehicle list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_action_count(
     l: *const CargoList,
     action: u8,
@@ -2634,7 +2634,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_action_count(
 /// # Safety
 /// `l` is a live vehicle list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live vehicle list.
     unsafe { (*VehicleCargoList::of(l.cast_mut())).stored_count() }
@@ -2644,7 +2644,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> 
 /// # Safety
 /// `l` is a live station list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_key_count(l: *const CargoList) -> usize {
     // SAFETY: The caller's live station list.
     unsafe { (*StationCargoList::of(l.cast_mut())).map_size() }
@@ -2655,7 +2655,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_key_count(l: *const CargoList) 
 /// # Safety
 /// `l` is a live list; `output` writes only `context`.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
     l: *const CargoList,
     context: *mut c_void,
@@ -2683,7 +2683,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
 /// # Safety
 /// `l` is a live list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_insert(
     l: *mut CargoList,
     key: u16,
@@ -2703,7 +2703,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_insert(
 /// # Safety
 /// `l` is a live list and `s` the live table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_rebuild(l: *mut CargoList, s: *const Services) {
     // SAFETY: The caller's live list and table.
     match unsafe { CargoList::typed(l) } {
@@ -2716,7 +2716,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_rebuild(l: *mut CargoList, s: *
 /// # Safety
 /// `l` is a live list and `s` the live table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_first(
     l: *const CargoList,
     s: *const Services,
@@ -2732,7 +2732,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_first(
 /// # Safety
 /// `l` is a live vehicle list.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_keep(l: *mut CargoList) {
     // SAFETY: The caller's live vehicle list.
     unsafe { (*VehicleCargoList::of(l)).keep_all() };
@@ -2742,7 +2742,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_keep(l: *mut CargoList) {
 /// # Safety
 /// `l` is a live vehicle list, `s` the live table and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
     l: *mut CargoList,
     s: *const Services,
@@ -2764,7 +2764,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
 /// # Safety
 /// `l` is a live station list, `s` the live table and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
     l: *mut CargoList,
     s: *const Services,
@@ -2781,7 +2781,7 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
 /// # Safety
 /// `l` is a live vehicle list and `s` the live table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_truncate(
     l: *mut CargoList,
     s: *const Services,
@@ -2795,7 +2795,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_truncate(
 /// # Safety
 /// `l` is a live station list and `s` the live table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_station_cargo_list_truncate(
     l: *mut CargoList,
     s: *const Services,
@@ -2810,7 +2810,7 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_truncate(
 /// `l` is a live station list, `dest` a live vehicle list, `s` the live table and `next`
 /// `length` live station IDs.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's lists")]
+#[expect(unsafe_code, reason = "the exported symbol and the caller's lists")]
 pub unsafe extern "C" fn openttd_rust_station_cargo_list_reserve(
     l: *mut CargoList,
     s: *const Services,
@@ -2853,7 +2853,7 @@ pub(crate) mod tests {
     extern "C" fn can_allocate() -> u8 {
         ALLOCATE.with(|flag| u8::from(flag.get()))
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2865,7 +2865,7 @@ pub(crate) mod tests {
     extern "C" fn owner(shell: *mut NativeCargoPacket) -> *mut CargoPacket {
         shell.cast()
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2950,7 +2950,7 @@ pub(crate) mod tests {
         create(&raw const fields)
     }
     /// A packet waiting at a station: not yet in a vehicle (`UpdateLoadingTile`'s precondition).
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2969,7 +2969,7 @@ pub(crate) mod tests {
     fn station(l: *mut CargoList) -> *mut StationCargoList {
         StationCargoList::of(l)
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2980,7 +2980,7 @@ pub(crate) mod tests {
         }
     }
     /// `StationCargoList::Append` with this module's table, for another module's fixture.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2990,7 +2990,7 @@ pub(crate) mod tests {
         }
     }
     /// `VehicleCargoList::Append` of `shell` to keep.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -2998,7 +2998,7 @@ pub(crate) mod tests {
         unsafe { VehicleCargoList::append(vehicle(list), s, shell, MoveToAction::MTA_KEEP) }
     }
     /// The list's nodes, in list order.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3013,14 +3013,14 @@ pub(crate) mod tests {
         out
     }
     /// The record of the fixture shell `shell`.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     unsafe fn packet(shell: *mut NativeCargoPacket) -> CargoPacket {
         unsafe { *owner(shell) }
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3028,7 +3028,7 @@ pub(crate) mod tests {
         unsafe { (*list).fields }
     }
     /// Each packet's count and key, in list order.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3049,7 +3049,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3108,7 +3108,7 @@ pub(crate) mod tests {
 
     /// Runs in an isolated child, the only process whose policy counts failed checks.
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3183,11 +3183,11 @@ pub(crate) mod tests {
     /// original's point, with the failures each original body gives. Runs in an isolated
     /// child, the only process whose policy counts failed checks.
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one case for each restored assertion, in the plan's order"
     )]
@@ -3325,7 +3325,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3381,7 +3381,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3481,7 +3481,7 @@ pub(crate) mod tests {
         extern "C" fn transit_periods(_: *const crate::cargotype::CargoSpec) -> *const [u8; 2] {
             TRANSIT_PERIODS.with(Cell::as_ptr)
         }
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "the fixture builds, reads or frees raw lists, packets and records"
         )]
@@ -3563,7 +3563,7 @@ pub(crate) mod tests {
         /// reads the feeder share through, and a payment by a fresh front
         /// record that last visited station 200. Station 200 always accepts cargo 0 and has no
         /// industry near.
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "the fixture builds, reads or frees raw lists, packets and records"
         )]
@@ -3661,14 +3661,14 @@ pub(crate) mod tests {
             )
         }
         /// The finances' delivered count of cargo 0.
-        #[allow(unsafe_code, reason = "reads the fixture's live finances")]
+        #[expect(unsafe_code, reason = "reads the fixture's live finances")]
         pub(super) fn delivered() -> u32 {
             crate::raw_field::read_field!(FINANCES.get(), cur_economy.delivered_cargo[0])
         }
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3748,7 +3748,7 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3809,7 +3809,7 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3855,7 +3855,7 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3900,7 +3900,7 @@ pub(crate) mod tests {
     /// 11 (5); the second removes 10 (1), subtracting all of it, and reduces 10 (3) by the 2
     /// left, subtracting those, and returns. The map holds what is left by origin.
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3940,7 +3940,7 @@ pub(crate) mod tests {
         train: Box<crate::train_state::TrainState>,
     }
     /// The part whose record is `v`.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3948,7 +3948,7 @@ pub(crate) mod tests {
         unsafe { &*VehicleRef::of(v).shell().cast::<Part>() }
     }
     /// `v->cargo`, the read the typed path makes once for each part it visits.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3959,7 +3959,7 @@ pub(crate) mod tests {
         CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
         vehicle(part.list)
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3969,7 +3969,7 @@ pub(crate) mod tests {
     thread_local! {
         static STORAGE: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -3987,9 +3987,11 @@ pub(crate) mod tests {
         )
         .with_cargo_storage(capacity_storage)
     }
-    // The record keeps the boxed part address as its shell.
-    #[allow(clippy::unnecessary_box_returns)]
-    #[allow(
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "the record keeps the boxed part address as its shell"
+    )]
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4012,7 +4014,7 @@ pub(crate) mod tests {
         }
         part
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4021,7 +4023,7 @@ pub(crate) mod tests {
             unsafe { crate::vehicle_base::set_next(pair[0].record, pair[1].record) };
         }
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4032,7 +4034,7 @@ pub(crate) mod tests {
                     .to_underlying();
         }
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4045,7 +4047,7 @@ pub(crate) mod tests {
     fn head(part: &Part) -> VehicleRef {
         VehicleRef::of(part.record)
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4056,7 +4058,7 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4083,7 +4085,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4148,7 +4150,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4207,7 +4209,7 @@ mod scaling_tests {
         READS.set(READS.get() + 1);
         shell.cast()
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4218,7 +4220,7 @@ mod scaling_tests {
     extern "C" fn no_flows(_: *const GoodsEntry) -> *mut FlowStatMap {
         std::ptr::null_mut()
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4228,7 +4230,7 @@ mod scaling_tests {
             unsafe { (*context.cast::<Vec<*mut NativeCargoPacket>>()).push(shell) };
         }
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4238,7 +4240,7 @@ mod scaling_tests {
         unsafe { openttd_rust_cargo_list_snapshot(list, (&raw mut shells).cast(), collect) };
         shells
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4252,7 +4254,7 @@ mod scaling_tests {
         }
         packet.cast()
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4262,7 +4264,7 @@ mod scaling_tests {
         unsafe { openttd_rust_cargo_list_export(list, &raw mut fields) };
         fields
     }
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4279,7 +4281,7 @@ mod scaling_tests {
 
     /// The vehicle list: 7 `NoUnload` stages keep the order; 1024 first-hit appends merge
     /// into the newest packet with 2 reads each; a reverse removal empties the list.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
@@ -4344,7 +4346,7 @@ mod scaling_tests {
 
     /// The station list: keyed next-hop queries, 1024 first-hit appends with 2 reads each,
     /// and a 1025-piece keyed load of only the front packet with 2 reads.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]

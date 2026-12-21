@@ -146,7 +146,7 @@ pub(crate) fn cur_gps() -> *mut GrfProcessingState {
     CUR_GPS.get()
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the serialized loader's statics (the module's contract)"
 )]
@@ -229,14 +229,14 @@ impl GrfProcessingState {
 }
 
 /// `_cur_gps` for C++'s `GrfProcessingState` view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_execution() -> *mut GrfProcessingState {
     cur_gps()
 }
 
 /// [`GrfProcessingState::add_sprite_sets`] for C++'s view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_add_sets(
     feature: u8,
@@ -255,7 +255,7 @@ pub extern "C" fn openttd_rust_grf_add_sets(
 }
 
 /// [`GrfProcessingState::has_valid_sprite_sets`] for C++'s view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_has_sets_abi(feature: u8) -> u8 {
     u8::from(GrfProcessingState::has_valid_sprite_sets(
@@ -264,7 +264,7 @@ pub extern "C" fn openttd_rust_grf_has_sets_abi(feature: u8) -> u8 {
 }
 
 /// [`GrfProcessingState::is_valid_sprite_set`] for C++'s view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_has_set_abi(feature: u8, set: u32) -> u8 {
     u8::from(GrfProcessingState::is_valid_sprite_set(
@@ -274,14 +274,14 @@ pub extern "C" fn openttd_rust_grf_has_set_abi(feature: u8, set: u32) -> u8 {
 }
 
 /// [`GrfProcessingState::get_sprite`] for C++'s view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_set_sprite(feature: u8, set: u32) -> SpriteID {
     GrfProcessingState::get_sprite(GrfSpecFeature::from_underlying(feature), set)
 }
 
 /// [`GrfProcessingState::get_num_ents`] for C++'s view.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_set_size(feature: u8, set: u32) -> u32 {
     GrfProcessingState::get_num_ents(GrfSpecFeature::from_underlying(feature), set)
@@ -499,7 +499,7 @@ impl Services {
     }
 
     /// The shared table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -509,7 +509,7 @@ impl Services {
     }
 
     /// Action 2's table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -519,7 +519,7 @@ impl Services {
     }
 
     /// The object table, which `ObjectClass`'s table names.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime tables the loader table names"
     )]
@@ -530,7 +530,7 @@ impl Services {
     }
 
     /// The engine loading table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -540,7 +540,7 @@ impl Services {
     }
 
     /// The global-variable table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -550,7 +550,7 @@ impl Services {
     }
 
     /// The text table's leaves.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -560,7 +560,7 @@ impl Services {
     }
 
     /// The type registry's table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -570,7 +570,7 @@ impl Services {
     }
 
     /// The cargo registry's table.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
@@ -608,14 +608,14 @@ pub(crate) fn cur_grfconfig() -> *mut GRFConfig {
 }
 
 /// `StrMakeValid(name)` of a name read from a pseudo sprite.
-#[allow(unsafe_code, reason = "the pseudo sprite's live bytes")]
+#[expect(unsafe_code, reason = "the pseudo sprite's live bytes")]
 pub(crate) fn str_make_valid(name: (*const u8, usize)) -> Vec<u8> {
     // SAFETY: The reader returns bytes of its pseudo sprite, which outlives the call.
     crate::string_validation::str_make_valid(unsafe { std::slice::from_raw_parts(name.0, name.1) })
 }
 
 /// `ClearTemporaryNewGRFData`: reset all `NewGRFData` that was used only while processing data.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the serialized loader's static (the module's contract)"
 )]
@@ -627,7 +627,7 @@ fn clear_temporary_new_grf_data(gf: *mut GRFFile) {
 /// `DisableGrf`: disable a GRF. `message` is the error message or `STR_NULL`, `config` the
 /// `GRFConfig` to disable, `None` for current. Returns the error message of the GRF for
 /// further customisation, null for `STR_NULL`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -690,7 +690,7 @@ fn disable_static_new_grf_influencing_non_static_new_grfs(c: NonNull<GRFConfig>)
 
 /// `GRFUnsafe`: set the current `NewGRF` as unsafe for static use. Used during safety scan on
 /// unsafe actions.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -761,7 +761,7 @@ fn finalise_objects_array(s: &Services) {
 }
 
 /// `ResetNewGRF`: reset and clear all `NewGRFs`.
-#[allow(unsafe_code, reason = "the loader's statics (the module's contract)")]
+#[expect(unsafe_code, reason = "the loader's statics (the module's contract)")]
 fn reset_new_grf(s: &Services) {
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe {
@@ -792,7 +792,7 @@ fn reset_new_grf_errors() {
 }
 
 /// `ResetGRM`.
-#[allow(unsafe_code, reason = "the loader's statics (the module's contract)")]
+#[expect(unsafe_code, reason = "the loader's statics (the module's contract)")]
 fn reset_grm() {
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { &mut *GRM_ENGINES.get() }.fill(0);
@@ -800,7 +800,7 @@ fn reset_grm() {
 }
 
 /// `ResetNewGRFData`: reset all `NewGRF` loaded data.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the loader's and engine loader's statics and the tables' unported resets (the module's contract)"
 )]
@@ -905,18 +905,18 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 }
 
 /// [`reset_new_grf_data`] for C++'s `ResetNewGRFData` facade.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_reset(s: &Services) {
     reset_new_grf_data(s);
 }
 
 /// `InitializePatchFlags`: initialize the `TTDPatch` flags.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the loader's static and the catalog's settings (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::identity_op,
     reason = "the zero flags InitializePatchFlags (newgrf/newgrf_act7_9.cpp) writes as terms with their comments"
 )]
@@ -1021,7 +1021,7 @@ fn initialize_patch_flags(s: &Services) {
 
 /// `GetParamVal`: the value of `param`. `cond_val`, the condition value of actions 7 and 9,
 /// is modified for `0x85`; action D passes `None`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the loader's static (the module's contract)"
 )]
@@ -1096,18 +1096,18 @@ pub(crate) fn get_param_val(s: &Services, param: u8, cond_val: Option<&mut u32>)
 }
 
 /// The current file of an action, which the original dereferences untested.
-#[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
+#[expect(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
 pub(crate) fn cur_grffile(s: &Services) -> GRFFileRef<'_> {
     // SAFETY: The module's contract: the loader runs an action only with a live current file.
     unsafe { GRFFileRef::of(s.shared(), (*cur_gps()).grffile) }
 }
 
 /// `CfgApply`: Action 0x06.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the loader's static (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the uint8_t parameter of GetParamVal and the uint8_t stores and GB of CfgApply (newgrf/newgrf_act6.cpp)"
 )]
@@ -1239,11 +1239,11 @@ fn cfg_apply(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
 }
 
 /// `SkipIf`: Action 0x07 and Action 0x09.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the loader's static (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one original body, SkipIf (newgrf/newgrf_act7_9.cpp)"
 )]
@@ -1523,7 +1523,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
 }
 
 /// `ScanInfo`: Action 0x08 (`GLS_FILESCAN`).
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -1583,7 +1583,7 @@ fn scan_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
 }
 
 /// `GRFInfo`: Action 0x08.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -1671,8 +1671,8 @@ fn safe_param_set(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
 }
 
 /// `GetPatchVariable`.
-#[allow(unsafe_code, reason = "the catalog's settings (the module's contract)")]
-#[allow(
+#[expect(unsafe_code, reason = "the catalog's settings (the module's contract)")]
+#[expect(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
     reason = "the uint32_t return and the uint8_t map edges of GetPatchVariable (newgrf/newgrf_actd.cpp)"
@@ -1762,7 +1762,7 @@ fn get_patch_variable(s: &Services, param: u8) -> u32 {
 /// `PerformGRM` over `grm`'s `size` entries from `grm`. The original's `std::span` is kept as
 /// its base and size: operation 6 indexes it with a GRF parameter and no range test, and for
 /// vehicles it is a window of `_grm_engines`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the raw window of a GRM static the original indexes unchecked"
 )]
@@ -1848,12 +1848,12 @@ fn perform_grm(
 }
 
 /// `ParamSet`'s operation `oper` on its two sources, or `None` for an unknown operation.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "ParamSet's (int32_t) casts of the uint32_t sources and the uint32_t result"
 )]
-#[allow(
+#[expect(
     clippy::manual_checked_ops,
     reason = "ParamSet's divisions and modulos (newgrf/newgrf_actd.cpp) test src2 before they divide"
 )]
@@ -1943,17 +1943,16 @@ fn param_set_operation<'s>(
 }
 
 /// `ParamSet`: Action 0x0D, set parameter.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps`, the loader's statics and the rail type table (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
     reason = "the uint8_t, uint16_t, int32_t and int conversions of ParamSet (newgrf/newgrf_actd.cpp)"
 )]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one original body, ParamSet (newgrf/newgrf_actd.cpp)"
 )]
@@ -2316,7 +2315,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 }
 
 /// `SafeGRFInhibit`: Action 0x0E (`GLS_SAFETYSCAN`).
-#[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
+#[expect(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
 fn safe_grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0E> <num> <grfids...>
     //
@@ -2339,7 +2338,7 @@ fn safe_grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
 }
 
 /// `GRFInhibit`: Action 0x0E.
-#[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
+#[expect(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
 fn grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0E> <num> <grfids...>
     //
@@ -2371,7 +2370,7 @@ fn grf_inhibit(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
 }
 
 /// `DefineGotoLabel`: Action 0x10, define goto label.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the labels' static (the module's contract)"
 )]
@@ -2407,7 +2406,7 @@ fn define_goto_label(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteR
 /// `IsGRMReservedSprite`: check if a sprite ID range is within the GRM reversed range for the
 /// currently loading `NewGRF`. Returns true iff the `NewGRF` has reserved a range equal to or
 /// greater than the provided range.
-#[allow(unsafe_code, reason = "the loader's static (the module's contract)")]
+#[expect(unsafe_code, reason = "the loader's static (the module's contract)")]
 pub(crate) fn is_grm_reserved_sprite(
     s: &Services,
     first_sprite: SpriteID,
@@ -2432,7 +2431,7 @@ pub(crate) fn is_grm_reserved_sprite(
 /// `InvokeGrfActionHandler::Invoke`: the handler of `action` in `stage`, `funcs` with each
 /// action's `switch (stage)`. The stages the original fills with empty handlers share one
 /// arm; any other stage takes the switch's `NOT_REACHED`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the unfinished files' action bodies (the module's contract)"
 )]
@@ -2535,7 +2534,7 @@ fn invoke_grf_action_handler(
 /// XXX: We consider GRF files trusted. It would be trivial to exploit OTTD by a crafted
 /// invalid GRF file. We should tell that to the user somehow, or better make this more robust
 /// in the future.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the overrides' static (the module's contract)"
 )]
@@ -2597,7 +2596,7 @@ struct RestoreFileAndConfig {
     grfconfig: *mut GRFConfig,
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -2614,11 +2613,11 @@ impl Drop for RestoreFileAndConfig {
 /// `LoadNewGRFFileFromFile`: load a particular `NewGRF` from a `SpriteFile`. `config` is the
 /// configuration of the to be loaded `NewGRF`, `stage` the loading stage of the `NewGRF` and
 /// `file` the file to load the GRF data from.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "the uint16_t size SkipSpriteData takes from LoadNewGRFFileFromFile (newgrf.cpp)"
 )]
@@ -2748,7 +2747,7 @@ fn load_new_grf_file_from_file(
 /// temporarily and should be closed immediately, contrary to loading the `SpriteFile` and
 /// having it cached by the `SpriteCache`; the temporary file lives in this frame, as the
 /// original's local `std::optional<SpriteFile>` does.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` (the module's contract)"
 )]
@@ -3019,13 +3018,9 @@ fn finalise_badges(s: &Services) {
 }
 
 /// `AfterLoadGRFs`: finish loading `NewGRFs` and execute needed post-processing.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the loader's and engine loader's statics and the tables' finalisers (the module's contract)"
-)]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one original body, AfterLoadGRFs (newgrf.cpp)"
 )]
 fn after_load_grfs(s: &Services) {
     let engine = s.engine();
@@ -3184,11 +3179,11 @@ fn after_load_grfs(s: &Services) {
 /// `LoadNewGRF`: load all the `NewGRFs`. `load_index` is the offset for the first sprite to
 /// add, `num_baseset` the number of `NewGRFs` at the front of the list to look up in the
 /// baseset dir instead of the newgrf dir.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the fields of `_cur_gps` and the timers' statics (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one original body, LoadNewGRF (newgrf.cpp)"
 )]
@@ -3422,7 +3417,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 }
 
 /// [`load_new_grf`] for C++'s `LoadNewGRF` facade.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_load(s: &Services, load_index: SpriteID, num_baseset: u32) {
     load_new_grf(s, load_index, num_baseset);
