@@ -268,20 +268,11 @@ Result OpenTTDFixtureMapService(Args...) noexcept
 }
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_t (*random)(void *) noexcept) noexcept
 {
-	/* Zero/false fallback values, including the snow line's height as the support table's was. */
-	static const bool zero_flag = false;
+	/* Zero snow-line height, matching the former support table default; other settings stay null unless populated. */
 	static const uint8_t zero_byte = 0;
 	static const OpenTTDSettingAddresses settings = [] {
 		OpenTTDSettingAddresses catalog{};
-		catalog.autoslope = &zero_flag;
-		catalog.build_on_slopes = &zero_flag;
-		catalog.disaster_sound = &zero_flag;
-		catalog.forbid_90_deg = &zero_flag;
-		catalog.plane_crashes = &zero_byte;
-		catalog.plane_speed = &zero_byte;
-		catalog.service_at_helipad = &zero_flag;
 		catalog.snow_line_height = &zero_byte;
-		catalog.station_serve_neutral = &zero_flag;
 		return catalog;
 	}();
 	return {

@@ -1676,7 +1676,6 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                     );
                     let mut t = cur.tile;
                     let mut td = cur.td;
-                    let forbid_90_deg = self.s.settings().forbid_90_deg();
                     /* Arbitrary maximum tiles to follow to avoid infinite loops. */
                     let mut max_tiles = 20_u32;
                     while ft.follow(self.s, t, td) {
@@ -1700,10 +1699,13 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                         }
                         td = remove_first_trackdir(&mut ft.new_td_bits);
                         /* If this is a safe waiting position we're done searching for it */
-                        if self
-                            .pbs
-                            .is_safe_waiting_position(self.v, t, td, true, forbid_90_deg)
-                        {
+                        if self.pbs.is_safe_waiting_position(
+                            self.v,
+                            t,
+                            td,
+                            true,
+                            self.s.settings().forbid_90_deg(),
+                        ) {
                             break;
                         }
                     }
@@ -1712,12 +1714,19 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                      * other platforms of this waypoint are evaluated as well, i.e. we assume
                      * that there is a red signal in the waypoint when it's occupied. */
                     if td == Trackdir::INVALID_TRACKDIR
-                        || !self
-                            .pbs
-                            .is_safe_waiting_position(self.v, t, td, true, forbid_90_deg)
-                        || !self
-                            .pbs
-                            .is_waiting_position_free(self.v, t, td, forbid_90_deg)
+                        || !self.pbs.is_safe_waiting_position(
+                            self.v,
+                            t,
+                            td,
+                            true,
+                            self.s.settings().forbid_90_deg(),
+                        )
+                        || !self.pbs.is_waiting_position_free(
+                            self.v,
+                            t,
+                            td,
+                            self.s.settings().forbid_90_deg(),
+                        )
                     {
                         extra_cost =
                             extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_penalty));

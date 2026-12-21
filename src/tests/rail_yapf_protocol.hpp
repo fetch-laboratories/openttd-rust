@@ -43,9 +43,8 @@ inline OpenTTDTestRailYapf stats;
 inline uint32_t max_search_nodes, curve45, slope, look_ahead_max_signals, zero;
 inline int32_t zero_signed;
 inline bool zero_bool;
-inline OpenTTDSettingAddresses Settings()
-{
-	OpenTTDSettingAddresses settings{};
+inline OpenTTDSettingAddresses Settings() { OpenTTDSettingAddresses settings{};
+	settings.forbid_90_deg = &zero_bool;
 	settings.max_search_nodes = &max_search_nodes;
 	settings.rail_crossing_penalty = &zero;
 	settings.rail_curve45_penalty = &curve45;
@@ -54,7 +53,7 @@ inline OpenTTDSettingAddresses Settings()
 	settings.rail_doubleslip_penalty = &zero;
 	settings.rail_firstred_exit_penalty = &zero;
 	settings.rail_firstred_penalty = &zero;
-	settings.forbid_90_deg = &zero_bool; settings.rail_firstred_twoway_eol = &zero_bool;
+	settings.rail_firstred_twoway_eol = &zero_bool;
 	settings.rail_lastred_exit_penalty = &zero;
 	settings.rail_lastred_penalty = &zero;
 	settings.rail_longer_platform_penalty = &zero;
@@ -70,8 +69,7 @@ inline OpenTTDSettingAddresses Settings()
 	settings.rail_shorter_platform_per_tile_penalty = &zero;
 	settings.rail_slope_penalty = &slope;
 	settings.rail_station_penalty = &zero;
-	return settings;
-}
+	return settings; }
 inline OpenTTDTestFollow Follow(uint32_t tile, uint8_t td)
 {
 	return OpenTTDTestFollowOnce(FollowerFixture::active->shared, TRANSPORT_RAIL, nullptr, 0, 1, false, tile, td);

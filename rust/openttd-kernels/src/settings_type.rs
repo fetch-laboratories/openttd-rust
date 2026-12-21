@@ -713,50 +713,93 @@ impl SettingAddresses {
         // game-state mutex; no reference to the setting is live.
         unsafe { self.freeform_edges.cast_mut().write(value) }
     }
-    /// `_settings_game.construction.autoslope`; one field-sized load.
-    pub(crate) fn autoslope(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.autoslope.read() }
-    }
-    /// `_settings_game.construction.build_on_slopes`; one field-sized load.
-    pub(crate) fn build_on_slopes(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.build_on_slopes.read() }
-    }
-    /// `_settings_client.sound.disaster`; one field-sized load.
-    pub(crate) fn disaster_sound(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.disaster_sound.read() }
-    }
-    /// `_settings_game.pf.forbid_90_deg`; one field-sized load.
-    pub(crate) fn forbid_90_deg(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.forbid_90_deg.read() }
-    }
-    /// `_settings_game.vehicle.plane_crashes`; one field-sized load.
-    pub(crate) fn plane_crashes(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.plane_crashes.read() }
-    }
-    /// `_settings_game.vehicle.plane_speed`; one field-sized load.
-    pub(crate) fn plane_speed(&self) -> u8 {
-        // SAFETY: As `road_side`.
-        unsafe { self.plane_speed.read() }
-    }
-    /// `_settings_game.order.serviceathelipad`; one field-sized load.
-    pub(crate) fn service_at_helipad(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.service_at_helipad.read() }
-    }
-    /// `_settings_game.station.serve_neutral_industries`; one field-sized load.
-    pub(crate) fn station_serve_neutral(&self) -> bool {
-        // SAFETY: As `road_side`.
-        unsafe { self.station_serve_neutral.read() }
-    }
     /// `_settings_game.game_creation.water_borders`; one field-sized load.
     pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
         // SAFETY: As `road_side`.
         crate::landscape_type::BorderFlags::from_base(unsafe { self.water_borders.read() })
+    }
+}
+
+impl SettingAddresses {
+    /// `_settings_game.construction.autoslope`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn autoslope(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.autoslope.read() }
+    }
+    /// `_settings_game.construction.build_on_slopes`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn build_on_slopes(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.build_on_slopes.read() }
+    }
+    /// `_settings_client.sound.disaster`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn disaster_sound(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.disaster_sound.read() }
+    }
+    /// `_settings_game.pf.forbid_90_deg`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn forbid_90_deg(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.forbid_90_deg.read() }
+    }
+    /// `_settings_game.vehicle.plane_crashes`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn plane_crashes(&self) -> u8 {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.plane_crashes.read() }
+    }
+    /// `_settings_game.vehicle.plane_speed`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn plane_speed(&self) -> u8 {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.plane_speed.read() }
+    }
+    /// `_settings_game.order.serviceathelipad`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn service_at_helipad(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.service_at_helipad.read() }
+    }
+    /// `_settings_game.station.serve_neutral_industries`; one field-sized load.
+    #[expect(
+        unsafe_code,
+        reason = "reads the process-wide C++ setting address while serialized by the game-state mutex"
+    )]
+    pub(crate) fn station_serve_neutral(&self) -> bool {
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex.
+        unsafe { self.station_serve_neutral.read() }
     }
 }
 

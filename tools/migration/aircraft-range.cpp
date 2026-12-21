@@ -30,11 +30,9 @@
 #include "rust/window_ffi.h"
 
 static constexpr uint32_t INVALID_TILE = UINT32_MAX;
-static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18;
-static constexpr uint8_t VAF_DEST_TOO_FAR = 0;
+static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18, VAF_DEST_TOO_FAR = 0, _local_company = 0, _plane_speed = 1;
 static constexpr int OT_GOTO_STATION = 1, OT_GOTO_DEPOT = 2, OT_LOADING = 3, OT_LEAVESTATION = 4;
 static constexpr int WC_VEHICLE_VIEW = 0, WID_VV_START_STOP = 0, STR_NEWS_AIRCRAFT_DEST_TOO_FAR = 0;
-static constexpr uint8_t _local_company = 0;
 enum class VehState { Stopped = 1, Crashed = 7 };
 enum class AdviceType { AircraftDestinationTooFar };
 struct Status { uint8_t value = 0; bool Test(VehState bit) const { return (this->value & (1 << static_cast<int>(bit))) != 0; } };
@@ -161,8 +159,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	resolver.shared = &shared;
 	resolver.vehicle = &vehicle;
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
-	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{
-		[] {
+	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{[] {
 			auto *record = openttd_rust_engine_new();
 			const OpenTTDEngineDefaults defaults{};
 			openttd_rust_engine_construct(record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
@@ -181,7 +178,8 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		return FixtureCallbackResult(CALLBACK_FAILED);
 	}>(shared, engine.get());
 	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
-	static const uint8_t plane_speed = 1; static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.plane_speed = &plane_speed; return s; }(); shared.settings = &settings;
+	static const OpenTTDSettingAddresses settings = [] { OpenTTDSettingAddresses s{}; s.plane_speed = &_plane_speed; return s; }();
+	shared.settings = &settings;
 	shared.local_company = []() noexcept { return _local_company; };
 
 	movement.shared = &shared;

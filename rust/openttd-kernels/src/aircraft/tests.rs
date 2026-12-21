@@ -384,3 +384,128 @@ fn tick_times_a_normal_aircraft_only() {
     assert_eq!(take(), []);
     assert_eq!(shadow.base().tick_counter(), 0);
 }
+
+mod helipad_service {
+    use crate::airport::AirportMovementStates;
+    use crate::engine::Lifecycle;
+    use crate::vehicle::{EngineRef, VehicleRef};
+    use std::cell::Cell;
+    use std::ffi::c_void;
+
+    pub(super) type Log = (Option<i32>, Option<i32>, Option<u8>, Option<u16>);
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
+        pub(super) static LOG: Cell<Log> = const { Cell::new((None, None, None, None)) };
+    }
+    pub(super) extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
+        apc
+    }
+    pub(super) extern "C" fn heading(_: *const c_void) -> u8 {
+        AirportMovementStates::HELIPAD1.to_underlying()
+    }
+    pub(super) extern "C" fn one_helipad(_: *const c_void) -> u8 {
+        1
+    }
+    pub(super) extern "C" fn engine(_: VehicleRef) -> EngineRef {
+        EngineRef::of(ENGINE.get())
+    }
+    pub(super) extern "C" fn write_economy(_: VehicleRef, date: i32) {
+        let (_, c, b, r) = LOG.get();
+        LOG.set((Some(date), c, b, r));
+    }
+    pub(super) extern "C" fn write_calendar(_: VehicleRef, date: i32) {
+        let (e, _, b, r) = LOG.get();
+        LOG.set((e, Some(date), b, r));
+    }
+    pub(super) extern "C" fn write_breakdowns(_: VehicleRef, count: u8) {
+        let (e, c, _, r) = LOG.get();
+        LOG.set((e, c, Some(count), r));
+    }
+    pub(super) extern "C" fn write_reliability(_: VehicleRef, rel: u16) {
+        let (e, c, b, _) = LOG.get();
+        LOG.set((e, c, b, Some(rel)));
+    }
+}
+
+/// `AircraftEventHandler_AtTerminal` (`aircraft_cmd.cpp`): arriving at an airport with helipads
+/// services a helicopter only when `order.serviceathelipad` is enabled; with it disabled, all
+/// four service writes and the vehicle-details dirty call are skipped.
+#[test]
+fn helicopter_at_terminal_honors_service_at_helipad() {
+    use crate::engine::Lifecycle;
+    use crate::order_type::OrderType;
+    use crate::settings_type::SettingAddresses;
+    use crate::window_func::testing::{Effect, take};
+    use crate::window_type::{WindowClass, WindowNumber};
+    use helipad_service::{
+        ENGINE, LOG, engine, heading, node, one_helipad, write_breakdowns, write_calendar,
+        write_economy, write_reliability,
+    };
+
+    let mut engine_record = Lifecycle::default();
+    engine_record.reliability = 0x1234;
+    let _engine_guard = crate::test_kit::ScopedTls::set(&ENGINE, &raw const engine_record);
+    let service_at_helipad = std::cell::Cell::new(false);
+    let settings = SettingAddresses {
+        service_at_helipad: service_at_helipad.as_ptr().cast_const(),
+        ..SettingAddresses::NULL
+    };
+    let mut shared = *shared();
+    shared.settings = &raw const settings;
+    let mut vehicle_services = crate::test_tables::VEHICLE;
+    vehicle_services.engine = engine;
+    vehicle_services.write_economy_service = write_economy;
+    vehicle_services.write_calendar_service = write_calendar;
+    vehicle_services.write_breakdowns = write_breakdowns;
+    vehicle_services.write_reliability = write_reliability;
+    let mut leaves = leaves(vehicle_services);
+    leaves.shared = &raw const shared;
+    leaves.node = node;
+    leaves.fta_heading = heading;
+    leaves.helipads = one_helipad;
+
+    let v = aircraft();
+    v.base()
+        .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
+    // SAFETY: `v` owns its fresh order and aircraft state allocations for this test.
+    unsafe {
+        (*(*v.base().0.as_ptr()).orders)
+            .current_order
+            .assume_init_mut()
+            .r#type = OrderType::OT_GOTO_DEPOT.to_underlying();
+        (*v.state).previous_pos = 1;
+        (*v.state).pos = 2;
+    }
+
+    // SAFETY: `leaves`, `shared`, and `settings` stay live for the duration of `w`.
+    let w = unsafe { World::<false>::new(&raw const leaves) };
+    let apc = std::ptr::NonNull::<u8>::dangling().as_ptr().cast();
+
+    // Setting off: arrival enters the terminal but leaves all service fields untouched.
+    LOG.set((None, None, None, None));
+    take();
+    w.aircraft_event_handler_at_terminal(v, apc);
+    assert_eq!(LOG.get(), (None, None, None, None));
+    assert_eq!(take(), []);
+
+    // Setting on: the same arrival writes all four service fields and dirties vehicle details.
+    service_at_helipad.set(true);
+    w.aircraft_event_handler_at_terminal(v, apc);
+    assert_eq!(
+        LOG.get(),
+        (
+            Some(crate::timer_game_common::economy_date().base()),
+            Some(crate::timer_game_common::calendar_date().base()),
+            Some(0),
+            Some(0x1234),
+        )
+    );
+    assert_eq!(
+        take(),
+        [Effect::SetWindowDirty(
+            WindowClass::WC_VEHICLE_DETAILS,
+            WindowNumber::from_base(17),
+        )]
+    );
+}

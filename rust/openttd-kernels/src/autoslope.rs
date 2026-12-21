@@ -39,9 +39,9 @@ pub(crate) fn autoslope_enabled(shared: &crate::services::Services) -> bool {
     if !shared.settings().autoslope() {
         return false;
     }
-    let current = (shared.current_company)();
+    let current = crate::company_type::CompanyID::from_base((shared.current_company)());
     current < crate::company_type::MAX_COMPANIES
-        || (current == crate::company_type::Owner::OWNER_NONE.base()
+        || (current == crate::company_type::Owner::OWNER_NONE
             && crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR)
 }
 
