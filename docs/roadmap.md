@@ -61,7 +61,7 @@ Execution order: phase 3, phase 2, phases 4, 5, 6 ([goal and phases](planning.md
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 3: readers (#669) | 6 first-wave PRs left (#1192 PR 6, #1201 PR 3, #1227 PRs 3–4, #1243 PRs 1–2) | All 6 merged; pool-waiting owners named in #716; phase-3 exit deep check passed | **Current** |
+| 1 | Phase 3: readers (#669) | 4 first-wave PRs left (#1192 PR 6, #1227 PRs 3–4, #1243 PR 2) | All 4 merged; pool-waiting owners named in #716; phase-3 exit deep check passed | **Current** |
 | 2 | Phase 2: storage (#716) | All pools + pool save/load/afterload + second-wave script APIs + #736 pool fixtures + `COMMAND_SOURCE` (#634), then map (#565) | Rust owns every pool and map; no Rust-used field behind a native service | **Started** (#1267 merged) |
 | 3 | Phase 4: support | ~31,900 lines (support, graphics/viewport, `gamelog_sl`, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Next after phase 3; ask [ADR 0044](adr/0044-supported-targets-no-releases.md) Emscripten question first |
 | 4 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)) | Per [planning](planning.md#goal-and-phases) | Plan when next |
@@ -69,7 +69,7 @@ Execution order: phase 3, phase 2, phases 4, 5, 6 ([goal and phases](planning.md
 
 Root's first actions:
 1. Follow the [resume checkpoint](#resume-checkpoint): carry the dispatched entries to merge, dispatch the rest of the ready queue as slots free (phase 3 first) and start planners for #637/#497, #725 PR 2 and #638 PRs 4–5 as agent slots free ([slots](team.md#slots)).
-2. Finish phase 3's remaining 6 first-wave PRs and run phase 3's exit all-member deep check ([deep checks](deep-checks.md#policy)).
+2. Finish phase 3's remaining 4 first-wave PRs and run phase 3's exit all-member deep check ([deep checks](deep-checks.md#policy)).
 3. Enforce #736 retirement in every Phase-2 pool brief (#638, #906, #637/#497, #717, #656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and Phase-3 `*-fixture.hpp` headers inside the pool port.
 4. Before planning phase 4, open the Emscripten `question` issue ([goal and phases](planning.md#goal-and-phases)).
 
@@ -78,20 +78,20 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned, reviewed and ready now (dispatched entries are in the [resume checkpoint](#resume-checkpoint)):
-1. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; first because #1227 PR 4, phase 3's last PR, waits on its #498; also unblocks #635; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)).
-2. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
-3. **#725 PR 2** (YAPF fixtures: seven Catch2 files and `road_yapf_ffi.h` go, eleven native cases become fourteen Rust tests; about 540 net; closes #725; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/725#issuecomment-7907924225)).
-4. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; waits on #1312, which edits the same old-loader files; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
-5. **#907 PR 1** (company record and `CompanyPool`; 100–170; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907); PR 2 waits on #637 PR 1 and PR 3 on #906 PR 1).
+1. **#1243 PR 2** (goal, story, league and sign wrappers and lists; 100–140; implementer reports to root under 100; closes #1243; goes before #638 PRs 4–5).
+2. **#725 PR 2** (YAPF fixtures: seven Catch2 files and `road_yapf_ffi.h` go, eleven native cases become fourteen Rust tests; about 540 net; closes #725; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/725#issuecomment-7907924225)).
+3. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
+4. **#907 PR 1** (company record and `CompanyPool`; 100–170; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907); PR 2 waits on #637 PR 1 and PR 3 on #906 PR 1).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
 Ready to plan (in order):
-- **#717** (link graphs) and **#656/#598/#599** (vehicles, which also takes `pbs-console.cpp`, `follower_probe.hpp` and `train.cpp`'s kept cases from #725), once #906 PR 1 is dispatched.
-- **#638 PRs 4–5** (depot/sign and goal/story/league pools; #1243 PR 2 goes before both).
+- **#717** (link graphs) and **#656/#598/#599** (vehicles, which also takes `pbs-console.cpp`, `follower_probe.hpp` and `train.cpp`'s kept cases from #725), when #906 PR 1 is in review.
+- **#1227 PR 4** (phase 3's last PR), when #638 PR 1 is in review.
+- **#638 PRs 4–5** (depot/sign and goal/story/league pools), when #1243 PR 2 is in review.
 
 Queued behind in-flight PRs (plan when predecessor is in review):
-- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch), and **#1227 PR 4** (after #498 in #638 PR 1).
+- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
 - **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
@@ -127,17 +127,16 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-21 08:13Z at merge 255 with the implementer limit lifted to four for the session. Merge queue is empty, zero rollbacks pending. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
+Running since 2026-12-21 08:13Z with the implementer limit lifted to four for the session; at merge 257 (`286b2cc1d5`). Merged this session: #1312 (#1201 PR 3, closed #1201) and #1314 (#1243 PR 1). Zero rollbacks pending. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
 
 | Work | State | Next action |
 | --- | --- | --- |
-| **#1201 PR 3** (`NGRF`, `AIPL`, `GSDT`, script save stream; 320–380; closes #1201) | Dispatched at merge 255 | Implementer carries it to merge |
-| **#1227 PR 3** (airport/airport-tile definitions; 90–135; unblocks #634) | Dispatched at merge 255 | Implementer reports to root if net removal is under 100 |
-| **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180) | Dispatched at merge 255 | Implementer carries it to merge |
-| **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; recounted to 40–100 net, dispatched as the owner's last PR by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192) | Dispatched at merge 255 | Implementer asks root only if fork C++ would rise |
-| Planned queue (5 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
-| Ready to plan | #717 and #656 once #906 PR 1 is dispatched; #638 PRs 4–5 once #1243 PR 2 is planned | No planner runs while five planned entries wait on four held slots; plan the next when the queue falls to three |
-| Platform cadence | Passed at merge 255 (run 50758472274); the five earlier reds were macOS jobs, retired by #1282 | Next at merge 260 |
+| **#1227 PR 3** (airport/airport-tile definitions; unblocks #634) | #1313, in review; root's [cost decision](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7907481754) carries it under the floor | Implementer carries it to merge |
+| **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; 40–100 net by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192) | #1315, in review | Implementer carries it to merge |
+| **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)) | Dispatched at merge 256 | Plan #1227 PR 4 when it is in review |
+| **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200) | Dispatched at merge 257 | Plan #717 and #656 when it is in review |
+| Planned queue (4 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
+| Platform cadence | Passed at merge 255 (run 50758472274) | Next at merge 260 |
 | Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor when the host is quiet; next stocktake after merge 263 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
