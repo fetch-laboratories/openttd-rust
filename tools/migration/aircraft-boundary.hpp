@@ -6,7 +6,6 @@
 #include "rust/airport_resolver_ffi.h"
 #include "rust/engine_capabilities_ffi.h"
 #include "rust/engine_lifecycle.hpp"
-#include "newgrf_airport.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_command_table.h"
 #include "rust/station_service_ffi.h"
@@ -22,19 +21,15 @@
 static OpenTTDAirportResolverServices &AircraftTestAirportServices() { static OpenTTDAirportResolverServices services; return services; }
 static OpenTTDStationCommandServices &AircraftTestAirportCommands() { static OpenTTDStationCommandServices commands; return commands; }
 static OpenTTDStationServices &AircraftTestAirportWorld() { static OpenTTDStationServices world; return world; }
-/** The dummy airport spec the fixture's airport table names. */
-static AirportSpec &AircraftTestDummySpec() { static AirportSpec spec{}; return spec; }
+extern "C" const AirportSpec *openttd_test_airport_spec_fsm(const void *);
 /**
  * Give the airport the fixture's stations name, type 0, and the dummy airport `fsm` as their
- * state machine, in the members Rust reads: the slot is enabled and not overridden.
+ * state machine, in the members Rust reads; the airport table's dummy spec is the one the
+ * export returns.
  */
 static void AircraftTestAirportFsm(const void *fsm)
 {
-	auto &spec = _airport_specs[0];
-	spec.fsm = static_cast<const AirportFTAClass *>(fsm);
-	spec.enabled = true;
-	spec.grf_prop.override_id = AT_INVALID;
-	AircraftTestDummySpec().fsm = static_cast<const AirportFTAClass *>(fsm);
+	AircraftTestAirportServices().dummy_spec = openttd_test_airport_spec_fsm(fsm);
 }
 /* The engine every fixture aircraft has, through the engine capabilities its vehicle resolver
  * table names, linked to the fixture's vehicle and shared tables; the other capabilities keep
@@ -64,13 +59,12 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	/* Pure airport selection runs in Rust over the spec slots; the fixture's airport is slot 0,
 	 * whose state machine is a tag. Unexpected services retain abort defaults. */
 	static int airport_tag;
-	AircraftTestAirportFsm(&airport_tag);
 	/* This fixture links no src/rust/services.cpp, which binds the game's assertion: a failed
 	 * native assertion ends it. */
 	openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { std::abort(); }, nullptr);
 	auto &runtime = AircraftTestAirportServices(); runtime = OpenTTDAirportResolverServices{};
 	runtime.dummy_fta = reinterpret_cast<const AirportFTAClass *>(&airport_tag);
-	runtime.dummy_spec = &AircraftTestDummySpec();
+	AircraftTestAirportFsm(&airport_tag);
 	runtime.shared = &shared;
 	runtime.vehicles = &vehicle;
 	auto &commands = AircraftTestAirportCommands(); commands = OpenTTDStationCommandServices{};
