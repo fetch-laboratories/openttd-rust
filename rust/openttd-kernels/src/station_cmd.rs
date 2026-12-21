@@ -21,11 +21,13 @@
 //! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
 //! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `AirportSpec`, `TileIterator`,
-//! `AirportSize`, `AirportLayout`, and `AirportTile`. Native C++ retains `BaseStation`/`Station`
-//! shells and pools, canonical tile map storage (read via `Map` and `read_field`), airport and
-//! `NewGRF` station/road-stop specs, and command result slots.
+//! `AirportSize`, `AirportLayout`, and `AirportTile`. `StationSpec` (`crate::newgrf_station`),
+//! `RoadStopSpec` (`crate::newgrf_roadstop`), and `GRFFile` (`crate::newgrf`) records live in
+//! Rust and are viewed in place by C++; native C++ retains `BaseStation`/`Station` shells and
+//! pools, canonical tile map storage (read via `Map` and `read_field`), native `AirportSpec`
+//! tables, and command result slots.
 //!
-//! The 24 `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
+//! The `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
 //! Calls execute synchronously under the game-state mutex with live shells, specs, and immutable
 //! process-lifetime service tables; no Rust borrow may survive a callback, nested command, or
 //! station lifecycle change.

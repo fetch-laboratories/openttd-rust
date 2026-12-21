@@ -18,11 +18,12 @@
 //!
 //! `ResolverServices` references `Leaves`, `Services`, `newgrf_storage::Services`,
 //! `super::commands::CommandServices` (for town `psa_list`), and native readers (`larger_towns`,
-//! `stage`, `age`, `random_bits`, `random_triggers`). Exports 15 `extern "C"` functions
-//! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`). Town
-//! shells and `psa_list` backing storage, `HouseSpec`/`GRFFile` records, packed house tile
-//! fields, and C++-built resolver objects hosting optional town scopes (bridged via
-//! `NativeTownHolder`) stay native.
+//! `stage`, `age`, `random_bits`, `random_triggers`), backing the `extern "C"` exports
+//! (`openttd_rust_house_*`, `openttd_rust_town_variable`, `openttd_rust_town_scope*`).
+//! `HouseSpec` (`crate::house` / `crate::house_definition`) and `GRFFile` (`crate::newgrf`)
+//! records live in Rust and are viewed in place by C++; town shells and `psa_list` backing
+//! storage, packed house tile fields, and C++-built resolver objects hosting optional town scopes
+//! (bridged via `NativeTownHolder`) stay native.
 //!
 //! Access is serialized by the game-state mutex. `REGISTRY` must be installed on house reset
 //! before any callback and must reference an immutable process-lifetime table. `CLASSES` borrows

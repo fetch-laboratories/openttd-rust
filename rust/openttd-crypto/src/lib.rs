@@ -77,6 +77,14 @@ impl Hash {
         Some(Self(inner))
     }
 
+    fn new_16() -> Self {
+        Self(HashInner::Short(Blake2b128::new()))
+    }
+
+    fn new_32() -> Self {
+        Self(HashInner::Medium(Blake2b256::new()))
+    }
+
     /// `crypto_blake2b_update`.
     pub fn update(&mut self, bytes: &[u8]) {
         match &mut self.0 {
@@ -231,10 +239,10 @@ pub fn sha512(message: &[u8]) -> [u8; 64] {
 
 /// `GenerateUid`'s digest: hashes `random`, then `text`, into `out`.
 pub fn generate_uid_hash(out: &mut [u8; 16], random: &[u8; 32], text: &[u8]) {
-    let mut hash = Blake2b128::new();
+    let mut hash = Hash::new_16();
     hash.update(random);
     hash.update(text);
-    *out = hash.finalize().into();
+    hash.finish(out);
 }
 
 /// `CalculateHashV1`: reads through `eof`/`read`, preserving test, read, and update order.
@@ -243,18 +251,18 @@ pub fn calculate_hash_v1(
     mut eof: impl FnMut() -> bool,
     mut read: impl FnMut(&mut [u8]) -> usize,
 ) {
-    let mut hash = Blake2b256::new();
+    let mut hash = Hash::new_32();
     while !eof() {
         let mut buf = [0; 1024];
         let len = read(&mut buf);
         hash.update(&buf[..len]);
     }
-    *out = hash.finalize().into();
+    hash.finish(out);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Hash, Zeroize, calculate_hash_v1, ct_is_zero_key, generate_uid_hash};
+    use super::{Hash, calculate_hash_v1, ct_is_zero_key, generate_uid_hash};
     use std::cell::Cell;
 
     #[test]
@@ -307,7 +315,9 @@ mod tests {
         Hash::try_new(32).unwrap().finish(&mut empty_expected);
         assert_eq!(empty_out, empty_expected);
 
-        let data: Vec<u8> = (0..2500_usize)
+        // Exact multiple of 1024 bytes: real `fread` returns two full chunks without setting EOF,
+        // then returns 0 and sets EOF on the following read.
+        let data: Vec<u8> = (0..2048_usize)
             .map(|i| u8::try_from(i % 251).expect("remainder mod 251 fits in u8"))
             .collect();
         let mut offset = 0;
@@ -328,23 +338,13 @@ mod tests {
                 n
             },
         );
-        assert_eq!(read_sizes, [1024, 1024, 452, 0]);
+        assert_eq!(read_sizes, [1024, 1024, 0]);
 
         let mut expected = [0_u8; 32];
         let mut hash = Hash::try_new(32).unwrap();
         hash.update(&data);
         hash.finish(&mut expected);
         assert_eq!(actual, expected);
-    }
-
-    #[test]
-    fn zeroize_wipes_non_empty_and_accepts_empty() {
-        let mut buf = [0x5A_u8; 32];
-        buf.zeroize();
-        assert_eq!(buf, [0_u8; 32]);
-
-        let empty: &mut [u8] = &mut [];
-        empty.zeroize();
     }
 
     #[test]

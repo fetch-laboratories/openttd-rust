@@ -18,11 +18,12 @@
 //! `ResolverServices` bundles shared `Services`, `LifecycleServices`, `TileServices`,
 //! industry/town/founder lookups, `PersistentStorageArray<256>` accessors (`psa`/`set_psa`),
 //! unhandled-callback reporting, and hooks (`existing_town`, `make_town`) for C++-built objects
-//! holding an optional town scope. Exports 19 `extern "C"` functions
+//! holding an optional town scope, backing the `extern "C"` exports
 //! (`openttd_rust_storage_industry`, `openttd_rust_industry_*`,
-//! `openttd_rust_industries_scope_new`, `openttd_rust_industry_tile_*`). Industry and town
-//! shells, pools, persistent-storage backing objects, `GRFFile`/spec records, and C++-constructed
-//! resolver objects stay native (bridged via `NativeTownHolder`).
+//! `openttd_rust_industries_scope_new`, `openttd_rust_industry_tile_*`). `IndustrySpec` and
+//! `IndustryTileSpec` (`crate::industrytype`) and `GRFFile` (`crate::newgrf`) records live in
+//! Rust and are viewed in place by C++; industry and town pool shells, persistent-storage backing
+//! objects, and C++-constructed resolver objects (bridged via `NativeTownHolder`) stay native.
 //!
 //! There are no module-level mutable statics; contexts are stack values and `ResolverServices`
 //! tables are immutable for each synchronous entry. Under the game-state mutex, industry state,

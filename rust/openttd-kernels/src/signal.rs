@@ -10,7 +10,7 @@
 //! Process-wide `STATE: GameState<State>` owns the three fixed-capacity `SmallSet` work sets
 //! mirroring `signal.cpp` file statics — `tbuset` (`_tbuset`, `SIG_TBU_SIZE = 64`, `Trackdir`),
 //! `tbdset` (`_tbdset`, `SIG_TBD_SIZE = 256`, `DiagDirection`), and `globset` (`_globset`,
-//! `SIG_GLOB_SIZE = 128`, `DiagDirection`, flushed past `SIG_GLOB_UPDATE = 64`) — plus
+//! `SIG_GLOB_SIZE = 128`, `DiagDirection`, flushed at `SIG_GLOB_UPDATE = 64`) — plus
 //! `last_owner: Owner` (`_last_owner`). Core types include `SetDir`, `SSdata`, `SigFlag` and
 //! `SigFlags`, `SignalServices`, `Context`, `Snapshot`, `SignalItem`, and `SetTrace`, backing
 //! `update_signals_in_buffer`, `add_track_to_signal_buffer`, `add_side_to_signal_buffer`,
@@ -18,7 +18,7 @@
 //!
 //! `SignalServices` supplies the native assertion policy (`assertions`), and `Signals<'_>` pairs
 //! `Services`, `RailMapServices`, `SignalServices`, and an entry-local
-//! `OnceCell<crate::map_func::World<'_>>`. The 7 `extern "C"` exports are
+//! `OnceCell<crate::map_func::World<'_>>`. The `extern "C"` exports are
 //! `openttd_rust_signal_flush`, `openttd_rust_signal_add_track`, `openttd_rust_signal_add_side`,
 //! `openttd_rust_signal_segment`, `openttd_rust_signal_both`, `openttd_rust_signal_inspect`, and
 //! `openttd_rust_signal_workset_probe`. Canonical rail map storage (accessed via `World` and

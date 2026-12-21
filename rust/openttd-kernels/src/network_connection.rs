@@ -15,12 +15,14 @@
 //! `network_action::{Actions, Resume}`.
 //!
 //! `Services` (`OpenTTDNetworkConnectionServices`, ABI-pinned via `crate::abi::layouts!`) wraps
-//! admin callbacks, client-info lookup/allocation/field readers, encryption setup, opaque
-//! `PacketWriter` map-streaming hooks, `clients_connected`/`clients_on` counters, and packet
-//! senders; exports are `openttd_rust_network_next_client_id`,
-//! `openttd_rust_network_send_error`, and `openttd_rust_network_server_close`. Socket and
-//! `NetworkClientInfo` pools, `PacketWriter` map-save pipelines, authentication handler state,
-//! encryption stream setup, and save filters stay native.
+//! admin callbacks, client-info lookup/allocation/field readers, native socket encryption
+//! installation (`enable_encryption`), opaque `PacketWriter` map-streaming hooks,
+//! `clients_connected`/`clients_on` counters, and packet senders; exports are
+//! `openttd_rust_network_next_client_id`, `openttd_rust_network_send_error`, and
+//! `openttd_rust_network_server_close`. Authentication handler state and encryption stream
+//! creation live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++ retains
+//! socket and `NetworkClientInfo` pools, `PacketWriter` map-save pipelines, native socket
+//! encryption installation hooks, and save filters.
 //!
 //! Calls are serialized by the game-state mutex. `ClientInfo` readers require a non-null live
 //! record; borrowed `ByteSpan` views (`client_name`, `client_public_key`, `get_client_ip`) are

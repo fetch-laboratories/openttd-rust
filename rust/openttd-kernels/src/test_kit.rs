@@ -214,9 +214,16 @@ extern "C" fn fake_encode_owned_by(ptr: *mut CommandCost, owner: Owner, tile: Ti
 }
 
 extern "C" fn fake_make_error(ptr: *mut CommandCost, msg: u32) {
+    let message = StringID::from_base(msg);
+    assert_ne!(
+        message,
+        StringID::INVALID_STRING_ID,
+        "MakeError requires a valid StringID (src/command_type.h:138)"
+    );
     with_slot_mut(ptr, |s| {
         s.failed = true;
-        s.error = StringID::from_base(msg);
+        s.error = message;
+        s.extra_error = StringID::INVALID_STRING_ID;
     });
 }
 
@@ -237,21 +244,19 @@ extern "C" fn fake_amount(ptr: *mut CommandCost, amount: i64) {
 
 extern "C" fn fake_add(dst: *mut CommandCost, src: *mut CommandCost) {
     let incoming = with_slot(src.cast_const(), |s| *s);
+    let mut moved_encoded = false;
     with_slot_mut(dst, |s| {
         s.cost = s.cost.saturating_add(incoming.cost);
-        if s.expense == ExpensesType::INVALID_EXPENSES {
-            s.expense = incoming.expense;
-        }
         if !s.failed && incoming.failed {
             s.failed = true;
             s.error = incoming.error;
-            s.extra_error = incoming.extra_error;
-            s.error_param = incoming.error_param;
-            s.error_owner = incoming.error_owner;
-            s.error_tile = incoming.error_tile;
             s.encoded_message_len = incoming.encoded_message_len;
+            moved_encoded = true;
         }
     });
+    if moved_encoded {
+        with_slot_mut(src, |s| s.encoded_message_len = None);
+    }
 }
 
 extern "C" fn fake_move_cost(dst: *mut CommandCost, src: *mut CommandCost) {
@@ -497,20 +502,48 @@ mod tests {
         assert_eq!(failed.state().error, StringID::INVALID_STRING_ID);
 
         let marked = FakeCost::new();
-        marked.cost().make_error(StringID::INVALID_STRING_ID);
+        marked
+            .cost()
+            .error_extra(StringID::from_base(11), StringID::from_base(22));
+        assert_eq!(marked.state().extra_error, StringID::from_base(22));
+        marked.cost().make_error(StringID::from_base(33));
         assert!(marked.cost().failed());
         assert!(!marked.state().succeeded());
-        assert_eq!(marked.state().error, StringID::INVALID_STRING_ID);
+        assert_eq!(marked.state().error, StringID::from_base(33));
+        assert_eq!(marked.state().extra_error, StringID::INVALID_STRING_ID);
     }
 
     #[test]
-    fn fake_add_preserves_cost_and_expense_on_error_propagation() {
+    fn fake_add_matches_native_field_propagation() {
+        // An initially unset destination expense stays unset even when incoming carries one.
+        let unset_dst = FakeCost::new();
+        let with_expense = FakeCost::new();
+        with_expense
+            .cost()
+            .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 40);
+        unset_dst.cost().add_cost_from(with_expense.cost());
+        assert_eq!(unset_dst.state().cost, 40);
+        assert_eq!(unset_dst.state().expense, ExpensesType::INVALID_EXPENSES);
+        assert!(unset_dst.state().succeeded());
+
+        // Adding a failing annotated cost adds money and transfers only failed, error, and moved
+        // encoded_message_len — leaving expense, extra_error, error_owner, and error_tile in place.
         let dst = FakeCost::new();
         dst.cost()
             .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 150);
 
         let cmd_err = FakeCost::new();
-        (FAKE_COMMAND_COSTS.error)(cmd_err.as_ptr(), StringID::INVALID_STRING_ID.base());
+        (FAKE_COMMAND_COSTS.error_extra)(
+            cmd_err.as_ptr(),
+            StringID::INVALID_STRING_ID.base(),
+            StringID::from_base(55).base(),
+        );
+        (FAKE_COMMAND_COSTS.encode_owned_by)(
+            cmd_err.as_ptr(),
+            Owner::from_base(2),
+            TileIndex::from_base(7),
+        );
+        (FAKE_COMMAND_COSTS.set_encoded_message)(cmd_err.as_ptr(), ByteSpan::of(b"owned"));
         cmd_err.cost().add_cost(25);
 
         dst.cost().add_cost_from(cmd_err.cost());
@@ -520,9 +553,19 @@ mod tests {
         assert!(after_first.failed);
         assert!(!after_first.succeeded());
         assert_eq!(after_first.error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_first.extra_error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_first.error_owner, None);
+        assert_eq!(after_first.error_tile, None);
+        assert_eq!(after_first.encoded_message_len, Some(5));
+        assert_eq!(cmd_err.state().encoded_message_len, None);
+        assert_eq!(cmd_err.state().extra_error, StringID::from_base(55));
+        assert_eq!(cmd_err.state().error_owner, Some(Owner::from_base(2)));
 
+        // A second failing addition adds its amount but preserves the first failure and encoded
+        // message without moving the second failure's encoded message.
         let second_err = FakeCost::new();
         second_err.cost().error(StringID::from_base(77));
+        (FAKE_COMMAND_COSTS.set_encoded_message)(second_err.as_ptr(), ByteSpan::of(b"later"));
         second_err.cost().add_cost(50);
         dst.cost().add_cost_from(second_err.cost());
         let after_second = dst.state();
@@ -530,5 +573,7 @@ mod tests {
         assert_eq!(after_second.expense, ExpensesType::EXPENSES_CONSTRUCTION);
         assert!(after_second.failed);
         assert_eq!(after_second.error, StringID::INVALID_STRING_ID);
+        assert_eq!(after_second.encoded_message_len, Some(5));
+        assert_eq!(second_err.state().encoded_message_len, Some(5));
     }
 }

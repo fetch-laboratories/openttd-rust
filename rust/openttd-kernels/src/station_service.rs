@@ -19,16 +19,19 @@
 //! and `Loading`; `LoadingStation`, `LoadingContext`, `RefitContext`, and `VehicleCargo` operate
 //! directly on `crate::cargo_storage` cargo lists.
 //!
-//! Entry points include the 15 `extern "C"` exports (`openttd_rust_goods_convert_state`,
+//! Entry points include the `extern "C"` exports (`openttd_rust_goods_convert_state`,
 //! `openttd_rust_station_service_{new,destroy,fields,cargo}`,
 //! `openttd_rust_station_queue_{size,push,remove,clear,first,next,value,erase_node}`,
 //! `openttd_rust_station_acceptance`, and `openttd_rust_station_acceptance_mask`) plus internal
 //! `acceptance_mask`, `update_station_acceptance`, `station_monthly_loop`,
 //! `move_goods_to_station`, `reroute_cargo`, `on_tick_station`, `prepare_unload`,
 //! `load_unload_station`, `load_station`, `modify_rating`, `clear_ratings`, `record_delivery`,
-//! `always_accepts`, and `activity`. Native C++ retains `BaseStation`/`Station` shells and pools,
-//! `GoodsEntry` data-container slots reached via `Links`, payment objects, text effects,
-//! linkgraph/order-list pools, and vehicle shells.
+//! `always_accepts`, and `activity`. `LinkGraph` and `LinkGraphJob` storage is Rust-owned
+//! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
+//! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
+//! native C++ retains `BaseStation`/`Station` shells and pools, `GoodsEntry` data-container slots
+//! reached via `Links`, payment objects, text effects, `LinkGraph`/`LinkGraphJob` C++ shells,
+//! the native `OrderList` pool, and vehicle shells.
 //!
 //! `Service` addresses remain stable for the shell lifetime, including indexed loading and
 //! retired-station reuse. Each `QueueEntry` stays raw-owned without `&mut` or `Box` reborrows
