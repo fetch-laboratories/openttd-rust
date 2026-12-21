@@ -243,8 +243,7 @@ pub(crate) fn is_hangar_in(
         return false;
     }
     let st = station_get_by_tile(tile, s).cast();
-    let spec = crate::station_base::station_airport_get_spec(st, s);
-    let airport = crate::station_base::AirportHangars::of(st, s.commands());
+    let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };
     // SAFETY: `depots` views a constant table.

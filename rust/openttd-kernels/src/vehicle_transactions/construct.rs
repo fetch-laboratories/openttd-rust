@@ -186,8 +186,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         return ptr::null_mut();
     }
     let airports = crate::newgrf_airport::runtime();
-    let spec = crate::station_base::station_airport_get_spec(st.cast_mut().cast(), airports);
-    let airport = crate::station_base::AirportHangars::of(st.cast(), airports.commands());
+    let (airport, spec) = crate::station_base::AirportHangars::of_station(st.cast(), airports);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };
     /* Make sure all aircraft end up in the first tile of the hangar. */

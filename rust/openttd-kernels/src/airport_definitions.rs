@@ -486,7 +486,7 @@ pub(crate) unsafe fn reset_airports(s: *const Services) {
     let origin = unsafe { (*s).origin };
     /* std::copy of the defaults, then std::fill of the rest with AirportSpec{}. */
     for id in 0..AirportTypes::NUM_AIRPORTS.to_underlying() {
-        let slot = AirportSpec::get_without_override(id);
+        let slot = AirportSpec::slot(usize::from(id));
         // SAFETY: A slot of the static array and an entry of the default table; the default
         // entry is a C++ constant, which the clone only reads.
         unsafe {
@@ -564,7 +564,7 @@ unsafe fn airport_set_entity_spec(manager: *mut OverrideManagerBase, r#as: *mut 
         return;
     }
 
-    let slot = AirportSpec::get_without_override(airport_id);
+    let slot = AirportSpec::slot(usize::from(airport_id));
     // SAFETY: A slot of the static array and the caller's box, which are distinct.
     unsafe { (*slot).move_from(&mut *r#as) };
 

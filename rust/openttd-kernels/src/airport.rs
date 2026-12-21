@@ -376,10 +376,10 @@ pub(crate) fn get_vehicle_pos_on_build(
     s: &crate::newgrf_airport::Services,
 ) -> u8 {
     let st = crate::station_map::station_get_by_tile(hangar_tile, s).cast();
+    let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
-    let r#as = unsafe { &*crate::station_base::station_airport_get_spec(st, s) };
+    let r#as = unsafe { &*spec };
     let apc = r#as.fsm;
-    let airport = crate::station_base::AirportHangars::of(st, s.commands());
     /* When we click on hangar we know the tile it is on. By that we know
      * its position in the array of depots the airport has.....we can search
      * layout for #th position of depot. Since layout must start with a listing

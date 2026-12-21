@@ -164,22 +164,21 @@ pub(crate) struct AirportHangars {
 }
 
 impl AirportHangars {
-    /// `st->airport`'s tile and rotation.
-    #[expect(
-        unsafe_code,
-        reason = "the process-lifetime shared table the command table names"
-    )]
-    pub(crate) fn of(
+    /// `st->airport`'s tile and rotation, with `st->airport.GetSpec()` selected from the same
+    /// read of the tile: the airport's type is read only for an airport, as `GetSpec` reads it.
+    pub(crate) fn of_station(
         st: *const crate::station::BaseStation,
-        c: &crate::station_cmd::CommandServicesTable,
-    ) -> Self {
-        // SAFETY: The command table points at the process-lifetime shared table.
-        let map = unsafe { &*c.shared }.map();
-        Self {
-            tile: TileIndex::from_base((c.airport_tile)(st)),
+        s: &crate::newgrf_airport::Services,
+    ) -> (Self, *const AirportSpec) {
+        let c = s.commands();
+        let tile = TileIndex::from_base((c.airport_tile)(st));
+        let spec = airport_get_spec(tile, || (c.airport_type)(st), s);
+        let airport = Self {
+            tile,
             rotation: Direction::from_underlying((c.airport_rotation)(st)),
-            map,
-        }
+            map: s.shared().map(),
+        };
+        (airport, spec)
     }
 
     /// `Airport::GetRotatedTileFromOffset`: add the tileoffset to the base tile of this
@@ -268,11 +267,15 @@ impl AirportHangars {
     /// @return The requested hangar information.
     /// @pre The \a tile must be at a hangar tile at an airport.
     #[expect(unsafe_code, reason = "views the spec's constant depot table")]
-    fn get_hangar_data_by_tile(self, tile: TileIndex, r#as: &AirportSpec) -> HangarTileTable {
-        // SAFETY: The module's contract: a constant table.
+    fn get_hangar_data_by_tile<'a>(
+        self,
+        tile: TileIndex,
+        r#as: &'a AirportSpec,
+    ) -> &'a HangarTileTable {
+        // SAFETY: The module's contract: a constant table, which lives for the process.
         for depot in unsafe { r#as.depots.as_slice() } {
             if self.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
-                return *depot;
+                return depot;
             }
         }
         crate::services_assert::not_reached()

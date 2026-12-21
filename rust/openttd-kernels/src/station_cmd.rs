@@ -20,11 +20,12 @@
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
-//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `AirportSpec`, `TileIterator`,
-//! `AirportSize`, `AirportLayout`, and `AirportTile`. `StationSpec` (`crate::newgrf_station`),
-//! `RoadStopSpec` (`crate::newgrf_roadstop`), and `GRFFile` (`crate::newgrf`) records live in
-//! Rust and are viewed in place by C++; native C++ retains `BaseStation`/`Station` shells and
-//! pools, canonical tile map storage (read via `Map` and `read_field`), native `AirportSpec`
+//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `TileIterator` and `AirportTile`, one
+//! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
+//! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
+//! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
+//! field by field from their static slots. Native C++ retains `BaseStation`/`Station` shells and
+//! pools, canonical tile map storage (read via `Map` and `read_field`), the default airport
 //! tables, and command result slots.
 //!
 //! The `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
@@ -241,8 +242,8 @@ pub struct TileIterator {
 }
 /// One tile of `AirportTileTableIterator`: the tile, and its `StationGfx`.
 pub struct AirportTile {
-    pub tile: u32,
-    pub gfx: u8,
+    pub tile: TileIndex,
+    pub gfx: crate::station_map::StationGfx,
 }
 #[repr(C)]
 pub struct CommandServicesTable {
@@ -4259,11 +4260,18 @@ impl Ctx<'_> {
             (layout.tiles.as_mut_ptr().cast_const(), layout.tiles.len())
         };
         (0..len).map(move |index| {
-            // SAFETY: An element of the layout, read by value.
-            let att = unsafe { data.add(index).read() };
+            let att = data.wrapping_add(index);
+            // SAFETY: An element of the layout; `GetStationGfx` and the offset are read in
+            // place, field by field.
+            let (ti, gfx) = unsafe {
+                (
+                    (&raw const (*att).ti).read(),
+                    (&raw const (*att).gfx).read(),
+                )
+            };
             AirportTile {
-                tile: (tile + map.to_tile_index_diff(att.ti)).base(),
-                gfx: att.gfx.base(),
+                tile: tile + map.to_tile_index_diff(ti),
+                gfx,
             }
         })
     }
@@ -4486,32 +4494,28 @@ impl Ctx<'_> {
     ) {
         for iter in self.airport_tiles(spec, layout, tile) {
             (self.s.make_airport)(
-                iter.tile,
+                iter.tile.base(),
                 owner.base(),
                 index.base(),
-                iter.gfx,
+                iter.gfx.base(),
                 crate::water_map::WaterClass::Invalid.to_underlying(),
             );
             (self.s.set_random_bits)(
-                iter.tile,
+                iter.tile.base(),
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
-            self.area_add(self.s.airport_area_of(st), TileIndex::from_base(iter.tile));
-            let ats = crate::newgrf_airport::AirportTileSpec::get(
-                crate::newgrf_airport::get_translated_airport_tile_id(
-                    crate::station_map::StationGfx::from_base(iter.gfx),
-                ),
-            );
+            self.area_add(self.s.airport_area_of(st), iter.tile);
+            let ats = crate::newgrf_airport::airport_tile_spec_get_translated(iter.gfx);
             // SAFETY: A slot of the static array; a field-sized load.
             if unsafe { (*ats).animation.status } != AnimationStatus::NoAnimation {
-                crate::animated_tile::add_animated_tile(TileIndex::from_base(iter.tile), true);
+                crate::animated_tile::add_animated_tile(iter.tile, true);
             }
         }
         /* Only call the animation trigger after all tiles have been built */
         for iter in self.airport_tiles(spec, layout, tile) {
             crate::newgrf_airport::trigger_airport_tile_animation(
                 (crate::newgrf_station::stations(self.shared).as_station)(st),
-                TileIndex::from_base(iter.tile),
+                iter.tile,
                 AirportAnimationTrigger::Built,
             );
         }
@@ -4591,7 +4595,7 @@ impl Ctx<'_> {
         for tile_iter in self.airport_tiles(spec, layout, tile) {
             self.check_buildable(
                 ret,
-                TileIndex::from_base(tile_iter.tile),
+                tile_iter.tile,
                 DiagDirections::EMPTY,
                 &mut allowed_z,
                 true,
@@ -4601,12 +4605,7 @@ impl Ctx<'_> {
                 return cost.take(ret);
             }
             cost.add_cost(ret.get_cost());
-            crate::landscape_cmd::clear_command(
-                self.command,
-                ret.0,
-                crate::tile_type::TileIndex::from_base(tile_iter.tile),
-                flags,
-            );
+            crate::landscape_cmd::clear_command(self.command, ret.0, tile_iter.tile, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -4617,8 +4616,7 @@ impl Ctx<'_> {
             spec,
             rotation,
             tile,
-            self.airport_tiles(spec, layout, tile)
-                .map(|t| TileIndex::from_base(t.tile)),
+            self.airport_tiles(spec, layout, tile).map(|t| t.tile),
         );
         let newnoise_level = u32::from(self.get_airport_noise_level_for_distance(spec, dist));
         let authority = unsafe { &*self.s.authority };
@@ -4746,8 +4744,7 @@ impl Ctx<'_> {
             // SAFETY: The table binds `airport_runtime` to the process-lifetime airport table
             // (`station_command_services.hpp`).
             let runtime = unsafe { &*self.s.airport_runtime };
-            let spec = crate::station_base::station_airport_get_spec(st, runtime);
-            let airport = crate::station_base::AirportHangars::of(st, self.s);
+            let (airport, spec) = crate::station_base::AirportHangars::of_station(st, runtime);
             // SAFETY: A slot of the static array or the dummy constant, which no call in the
             // loop changes.
             let r#as = unsafe { &*spec };

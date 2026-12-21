@@ -7,7 +7,7 @@
     "counter": "exports",
     "existing_alternatives": "AirportSpec::RustRawSpec, AirportTileSpec::Get and the two definition-table and two resolver-table spec slots, which this PR deletes, reached the C++ arrays per call; HouseSpec's storage uses the same pair of exports (openttd_rust_house_specs).",
     "kind": "growth",
-    "reason": "#1227 PR 3: AirportSpec::specs and AirportTileSpec::tiles are Rust statics; C++ names each array once through an inline reference in newgrf_airport.h and newgrf_airporttiles.h, as house.h names _house_specs.",
+    "reason": "#1227 PR 3: AirportSpec::specs and AirportTileSpec::tiles are Rust statics; C++ names each array once as a fixed-extent std::span (_airport_specs, _airport_tile_specs) in newgrf_airport.h and newgrf_airporttiles.h, as house.h names _house_specs.",
     "retirement_condition": "Retires when no C++ reads the airport spec arrays: the GUI, script and debug readers of the six inline accessors port.",
     "retiring_owner": "phase 5 (airport GUI/script/debug readers) after #634"
   },

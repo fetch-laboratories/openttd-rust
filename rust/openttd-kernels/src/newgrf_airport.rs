@@ -229,6 +229,12 @@ impl AirportSpec {
         r#as
     }
 
+    /// `&AirportSpec::specs[index]`, unchecked, as the original's direct indexing of the
+    /// array (`ResetAirports`' traversal, `SetEntitySpec`'s destination).
+    pub(crate) fn slot(index: usize) -> *mut Self {
+        spec_slot(index)
+    }
+
     /// `AirportSpec::GetWithoutOverride`: retrieve airport spec for the given airport, without
     /// its overrides.
     pub(crate) fn get_without_override(r#type: u8) -> *mut Self {
@@ -592,22 +598,27 @@ fn translated_airport_tile_id(gfx: StationGfx, it: *const AirportTileSpec) -> St
         StationGfx::from_base(override_id as u8)
     }
 }
-/// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`, the spec
-/// `AirportTileSpec::GetByTile` returns for an airport tile's untranslated gfx.
-/// `Get` is `&AirportTileSpec::tiles[gfx]`, address arithmetic on a static table
-/// whose address no code changes, so where the translated gfx is `gfx` the second
-/// lookup returns the spec the translation's lookup found, and shares it. Between
-/// the two lies only the load of `grf_prop.override_id`: no write, other call or random
-/// draw.
+/// `GetTranslatedAirportTileID(gfx)` and `AirportTileSpec::Get` of the result: the
+/// translated gfx and its spec, as `AirportTileSpec::GetByTile` and the callers that translate
+/// an airport tile's gfx take them. `Get` is `&AirportTileSpec::tiles[gfx]`, address
+/// arithmetic on a static table whose address no code changes, so where the translated gfx is
+/// `gfx` the second lookup returns the spec the translation's lookup found, and shares it.
+/// Between the two lies only the load of `grf_prop.override_id`: no write, other call or
+/// random draw.
 #[inline]
-fn airport_tile_spec_get_translated(gfx: StationGfx) -> *const AirportTileSpec {
-    let it = AirportTileSpec::get(gfx);
+pub(crate) fn translated_airport_tile(gfx: StationGfx) -> (StationGfx, *const AirportTileSpec) {
+    let it = AirportTileSpec::get(gfx).cast_const();
     let translated = translated_airport_tile_id(gfx, it);
     if translated == gfx {
-        it
+        (gfx, it)
     } else {
-        AirportTileSpec::get(translated)
+        (translated, AirportTileSpec::get(translated).cast_const())
     }
+}
+/// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`: the spec of [`translated_airport_tile`].
+#[inline]
+pub(crate) fn airport_tile_spec_get_translated(gfx: StationGfx) -> *const AirportTileSpec {
+    translated_airport_tile(gfx).1
 }
 /// `GetTranslatedAirportTileID`, for the C++ facade.
 #[expect(unsafe_code, reason = "export")]
@@ -1137,8 +1148,7 @@ fn get_airport_tile_id_at_offset(
         return 0xFFFF;
     };
 
-    let gfx = get_translated_airport_tile_id(airport_tile.station_gfx());
-    let ats = AirportTileSpec::get(gfx);
+    let (gfx, ats) = translated_airport_tile(airport_tile.station_gfx());
     // SAFETY: The module's contract: slots of the static array; field-sized loads.
     let grf_prop = unsafe { &raw const (*ats).grf_prop };
 
@@ -2499,8 +2509,60 @@ mod tests {
                 &*AirportTileSpec::get(defined_tile),
             )
         };
-        assert_airport_members(slot, &AirportSpec::DEFAULT, "undefined airport slot");
-        assert_tile_members(tile, &AirportTileSpec::DEFAULT, "undefined tile slot");
+        // `AirportSpec{}`: every member zero or empty, and `SubstituteGRFFileProps()`, both IDs 0.
+        assert_eq!(
+            (slot.class_index.to_underlying(), slot.index, slot.fsm),
+            (0, 0, ptr::null())
+        );
+        assert_eq!(
+            (slot.layouts.len(), slot.depots.len, slot.badges.len()),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            (
+                slot.size_x,
+                slot.size_y,
+                slot.noise_level,
+                slot.catchment,
+                slot.maintenance_cost
+            ),
+            (0, 0, 0, 0, 0)
+        );
+        assert_eq!(
+            (
+                slot.min_year.base(),
+                slot.max_year.base(),
+                slot.name.base(),
+                slot.preview_sprite
+            ),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            (slot.ttd_airport_type.to_underlying(), slot.enabled),
+            (0, false)
+        );
+        let undefined_props = |p: &crate::industrytype::SubstituteProps| {
+            assert_eq!((p.local_id, p.grfid, p.grffile), (0, 0, ptr::null()));
+            assert!(p.spritegroups.iter().all(|g| g.is_null()));
+            assert_eq!((p.subst_id, p.override_id), (0, 0));
+        };
+        undefined_props(&slot.grf_prop);
+        // `AirportTileSpec{}`: `AnimationInfo`'s defaults, and every other member zero or empty.
+        assert_eq!(
+            (tile.animation.frames, tile.animation.triggers),
+            (0, crate::station_type::AirportAnimationTriggers::EMPTY)
+        );
+        assert_eq!(
+            (
+                tile.name.base(),
+                tile.callback_mask,
+                tile.animation_special_flags,
+                tile.enabled
+            ),
+            (0, super::AirportTileCallbackMasks::from_base(0), 0, false)
+        );
+        assert_eq!(tile.badges.len(), 0);
+        undefined_props(&tile.grf_prop);
         assert_eq!(
             (tile.animation.speed, tile.animation.status),
             (2, AnimationStatus::NoAnimation)

@@ -589,22 +589,29 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         // SAFETY: As this function's contract.
         unsafe { reset_airport_blocks(blocks, reset) };
     }
-    /// `st->airport`'s hangar members: its tile and rotation.
-    fn airport_hangars(&self, st: *const Station) -> crate::station_base::AirportHangars {
-        crate::station_base::AirportHangars {
-            tile: self.airport_tile(st),
-            rotation: self.airport_rotation(st),
-            map: self.dims(),
-        }
-    }
-    /// `st->airport.GetSpec()`.
-    fn airport_spec(st: *const Station) -> *const crate::newgrf_airport::AirportSpec {
-        Self::call(|| {
-            crate::station_base::station_airport_get_spec(
-                st.cast_mut().cast(),
+    /// `st->airport`'s hangar members, its tile and rotation, with `st->airport.GetSpec()`
+    /// selected from the same read of the tile.
+    fn airport_hangars(
+        &self,
+        st: *const Station,
+    ) -> (
+        crate::station_base::AirportHangars,
+        *const crate::newgrf_airport::AirportSpec,
+    ) {
+        let tile = self.airport_tile(st);
+        let spec = Self::call(|| {
+            crate::station_base::airport_get_spec(
+                tile,
+                || self.airport_type(st).to_underlying(),
                 crate::newgrf_airport::runtime(),
             )
-        })
+        });
+        let airport = crate::station_base::AirportHangars {
+            tile,
+            rotation: self.airport_rotation(st),
+            map: self.dims(),
+        };
+        (airport, spec)
     }
     /// `st->airport.GetFTA()`.
     fn airport_get_fta(st: *const Station) -> *const c_void {
@@ -1883,8 +1890,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     /* HasHangar() runs only where the native build asserts. */
                     native_assert!(self.map.assertions() => Self::airport_has_hangar(st));
                     /* st->airport.GetHangarTile(0) */
-                    let spec = Self::airport_spec(st);
-                    let airport = self.airport_hangars(st);
+                    let (airport, spec) = self.airport_hangars(st);
                     // SAFETY: A slot of the static array or the dummy constant, which the
                     // read alone reaches.
                     let hangar_tile = airport.get_hangar_tile(0, unsafe { &*spec });
@@ -2451,8 +2457,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let tile = v.base().tile();
         let st = Self::station_get(self.map.get_station_index(tile));
         /* st->airport.GetHangarExitDirection(tile) */
-        let spec = Self::airport_spec(st);
-        let airport = self.airport_hangars(st);
+        let (airport, spec) = self.airport_hangars(st);
         // SAFETY: A slot of the static array or the dummy constant, which the read alone
         // reaches.
         let exit_dir = airport.get_hangar_exit_direction(tile, unsafe { &*spec });
