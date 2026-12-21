@@ -9,7 +9,7 @@
 #![deny(unsafe_code)]
 
 use super::*;
-use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+use crate::map_func::BaseTileLayout;
 use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -63,48 +63,23 @@ pub(crate) fn events() -> Vec<Event> {
 /// A 64x64 (or larger) map of real tile bytes. The tree and clear writer mocks store
 /// the fields `tree_map.h` and `clear_map.h` store.
 pub(crate) struct TestMap {
-    _base: Vec<BaseTileLayout>,
-    _extended: Vec<ExtendedTileLayout>,
+    _map: crate::map_func::fixture::TestMap,
+}
+impl Drop for TestMap {
+    fn drop(&mut self) {
+        BASE.set(std::ptr::null_mut());
+    }
 }
 pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
-    let count = 1_usize << (2 * log_x);
-    let mut base: Vec<_> = (0..count)
-        .map(|_| BaseTileLayout {
-            kind: kind.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let extended: Vec<_> = (0..count)
-        .map(|_| ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    BASE.set(base.as_mut_ptr());
-    crate::map_func::fixture::set(
-        TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
-            count: u32::try_from(count).unwrap(),
-            assertions,
-        },
-        log_x,
-    );
+    let mut map = crate::map_func::fixture::TestMap::with_assertions(log_x, log_x, assertions);
+    map.fill_tile_type(kind);
+    BASE.set(map.base_mut_ptr());
     LOG.with_borrow_mut(Vec::clear);
     PROGRESS.set(0);
     ABORT_AT.set(0);
     RANDOM.set(0);
     PLANTED_GROUND.set(None);
-    TestMap {
-        _base: base,
-        _extended: extended,
-    }
+    TestMap { _map: map }
 }
 #[expect(
     unsafe_code,

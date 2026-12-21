@@ -945,18 +945,29 @@ pub(crate) mod fixture {
 
     /// Owned in-memory tile map installed into this thread's map fixture for a test,
     /// restoring the previous fixture allocation on drop (no `Box::leak` required).
+    ///
+    /// Keeps the tile arrays in raw-pointer ownership from publication into the thread-local
+    /// fixture until `Drop` restores the previous allocation and reclaims them, so moving
+    /// `TestMap` or reading tiles through the fixture does not violate `Box` aliasing.
     pub(crate) struct TestMap {
-        base: Box<[BaseTileLayout]>,
-        extended: Box<[ExtendedTileLayout]>,
+        base: *mut [BaseTileLayout],
+        extended: *mut [ExtendedTileLayout],
         shared: crate::services::Services,
         previous: Snapshot,
     }
 
     impl TestMap {
-        /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) and bind this thread's
-        /// map fixture to it until dropped.
+        /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with map assertions
+        /// enabled and bind this thread's map fixture to it until dropped.
         #[must_use]
         pub(crate) fn new(log_x: u32, log_y: u32) -> Self {
+            Self::with_assertions(log_x, log_y, true)
+        }
+
+        /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) with the requested
+        /// map-assertion mode and bind this thread's map fixture to it until dropped.
+        #[must_use]
+        pub(crate) fn with_assertions(log_x: u32, log_y: u32, assertions: bool) -> Self {
             let count = 1_usize << (log_x + log_y);
             let base: Box<[BaseTileLayout]> = (0..count)
                 .map(|_| BaseTileLayout {
@@ -976,13 +987,15 @@ pub(crate) mod fixture {
                     m8: 0,
                 })
                 .collect();
+            let base = Box::into_raw(base);
+            let extended = Box::into_raw(extended);
             let previous = snapshot();
             set(
                 TileTypeAllocation {
-                    base: base.as_ptr(),
-                    extended: extended.as_ptr(),
+                    base: base.cast::<BaseTileLayout>().cast_const(),
+                    extended: extended.cast::<ExtendedTileLayout>().cast_const(),
                     count: u32::try_from(count).expect("test map fits in u32"),
-                    assertions: true,
+                    assertions,
                 },
                 log_x,
             );
@@ -1008,12 +1021,19 @@ pub(crate) mod fixture {
             self
         }
 
+        /// Raw mutable pointer to the tile base array, valid until this `TestMap` is dropped.
+        #[must_use]
+        pub(crate) const fn base_mut_ptr(&self) -> *mut BaseTileLayout {
+            self.base.cast::<BaseTileLayout>()
+        }
+
         /// Mutable access to a tile's base layout.
         pub(crate) fn tile_mut(
             &mut self,
             tile: crate::tile_type::TileIndex,
         ) -> &mut BaseTileLayout {
-            &mut self.base[tile.base() as usize]
+            // SAFETY: `self.base` is live until `Drop`; `&mut self` serializes caller access.
+            unsafe { &mut (*self.base)[tile.base() as usize] }
         }
 
         /// Mutable access to a tile's extended layout (`m6`, `m7`, `m8`).
@@ -1021,7 +1041,8 @@ pub(crate) mod fixture {
             &mut self,
             tile: crate::tile_type::TileIndex,
         ) -> &mut ExtendedTileLayout {
-            &mut self.extended[tile.base() as usize]
+            // SAFETY: `self.extended` is live until `Drop`; `&mut self` serializes caller access.
+            unsafe { &mut (*self.extended)[tile.base() as usize] }
         }
 
         /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
@@ -1031,6 +1052,15 @@ pub(crate) mod fixture {
             kind: crate::tile_type::TileType,
         ) {
             self.tile_mut(tile).kind = kind.to_underlying() << 4;
+        }
+
+        /// Set every tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
+        pub(crate) fn fill_tile_type(&mut self, kind: crate::tile_type::TileType) {
+            let packed = kind.to_underlying() << 4;
+            // SAFETY: `self.base` is live until `Drop`; `&mut self` serializes caller access.
+            for tile in unsafe { &mut *self.base } {
+                tile.kind = packed;
+            }
         }
 
         /// This map's service table.
@@ -1049,6 +1079,12 @@ pub(crate) mod fixture {
         fn drop(&mut self) {
             set(self.previous.allocation, self.previous.log_x);
             set_dimensions(self.previous.log_x, self.previous.log_y);
+            // SAFETY: The thread-local fixture no longer references `self.base`/`self.extended`;
+            // both allocations came from `Box::into_raw` and are reclaimed once here.
+            unsafe {
+                drop(Box::from_raw(self.base));
+                drop(Box::from_raw(self.extended));
+            }
         }
     }
 }

@@ -9,8 +9,6 @@
 #![deny(unsafe_code)]
 
 use super::*;
-use crate::economy_type::ExpensesType;
-use crate::services::{CommandCost, CommandCostStorage};
 use std::cell::Cell;
 use std::fmt::Write;
 use std::ptr;
@@ -26,8 +24,6 @@ thread_local! {
     static COUNCIL: Cell<u8> = const { Cell::new(0) };
     static ABSENT: Cell<bool> = const { Cell::new(false) };
     static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
-    /// The corpus's 64 by 64 map, whose tile 129 is a house unless the town is absent.
-    static TILES: Cell<*mut crate::map_func::BaseTileLayout> = const { Cell::new(ptr::null_mut()) };
 }
 extern "C" fn valid(company: u8) -> bool {
     VALID.set(VALID.get() + 1);
@@ -373,30 +369,6 @@ fn ratings_match_original_policy_corpus() {
     r.mode(false);
     check_rows('R', &r.rows, 1129);
 }
-#[repr(C)]
-#[derive(Default)]
-struct Cost {
-    ok: bool,
-    error: u32,
-    parameter: u64,
-}
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture Cost outcome through the out raw pointer"
-)]
-extern "C" fn zero(out: *mut crate::services::CommandCost) {
-    // SAFETY: Stack-owned typed result passed synchronously to the real entry.
-    unsafe {
-        *out.cast::<Cost>() = Cost {
-            ok: true,
-            ..Cost::default()
-        };
-    }
-}
-#[expect(
-    unsafe_code,
-    reason = "writes the fixture Cost error outcome through the out raw pointer"
-)]
 extern "C" fn error(out: *mut crate::services::CommandCost, error: u32, parameter: u64) {
     /* Both authority entries fail only with the local authority's refusal. The policy
      * oracle records it as its reference fixture's token 19, so the raw ID is checked
@@ -405,85 +377,13 @@ extern "C" fn error(out: *mut crate::services::CommandCost, error: u32, paramete
         error,
         STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base()
     );
-    let error = 19;
-    // SAFETY: Same typed result lifetime as zero.
-    unsafe {
-        *out.cast::<Cost>() = Cost {
-            ok: false,
-            error,
-            parameter,
-        };
-    }
+    (crate::test_kit::FAKE_COMMAND_COSTS.error_param)(out, 19, parameter);
 }
 fn costs() -> crate::services::CommandCostServices {
-    extern "C" fn unexpected_construct(_: *mut CommandCostStorage) -> *mut CommandCost {
-        unreachable!("unexpected CommandCostServices::construct")
-    }
-    extern "C" fn unexpected_destroy(_: *mut CommandCost) {
-        unreachable!("unexpected CommandCostServices::destroy")
-    }
-    extern "C" fn unexpected_error(_: *mut CommandCost, _: u32) {
-        unreachable!("unexpected CommandCostServices::error")
-    }
-    extern "C" fn unexpected_expense_money(_: *mut CommandCost, _: u8, _: i64) {
-        unreachable!("unexpected CommandCostServices::expense_money")
-    }
-    extern "C" fn unexpected_error_extra(_: *mut CommandCost, _: u32, _: u32) {
-        unreachable!("unexpected CommandCostServices::error_extra")
-    }
-    extern "C" fn unexpected_add(_: *mut CommandCost, _: *mut CommandCost) {
-        unreachable!("unexpected CommandCostServices::add")
-    }
-    extern "C" fn unexpected_move_cost(_: *mut CommandCost, _: *mut CommandCost) {
-        unreachable!("unexpected CommandCostServices::move_cost")
-    }
-    extern "C" fn unexpected_amount(_: *mut CommandCost, _: i64) {
-        unreachable!("unexpected CommandCostServices::amount")
-    }
-    extern "C" fn unexpected_success(_: *const CommandCost) -> bool {
-        unreachable!("unexpected CommandCostServices::success")
-    }
-    extern "C" fn unexpected_error_message(_: *const CommandCost) -> u32 {
-        unreachable!("unexpected CommandCostServices::error_message")
-    }
-    extern "C" fn unexpected_money(_: *const CommandCost) -> i64 {
-        unreachable!("unexpected CommandCostServices::money")
-    }
-    extern "C" fn unexpected_expense(_: *const CommandCost) -> ExpensesType {
-        unreachable!("unexpected CommandCostServices::expense")
-    }
-    extern "C" fn unexpected_make_error(_: *mut CommandCost, _: u32) {
-        unreachable!("unexpected CommandCostServices::make_error")
-    }
-    extern "C" fn unexpected_encode_owned_by(
-        _: *mut CommandCost,
-        _: crate::company_type::Owner,
-        _: crate::tile_type::TileIndex,
-    ) {
-        unreachable!("unexpected CommandCostServices::encode_owned_by")
-    }
-    extern "C" fn unexpected_error_owner(_: *mut CommandCost, _: crate::company_type::Owner) {
-        unreachable!("unexpected CommandCostServices::error_owner")
-    }
     crate::services::CommandCostServices {
-        construct: unexpected_construct,
-        destroy: unexpected_destroy,
-        zero,
-        error: unexpected_error,
-        expense_money: unexpected_expense_money,
-        error_extra: unexpected_error_extra,
+        zero: crate::test_kit::FAKE_COMMAND_COSTS.zero,
         error_param: error,
-        add: unexpected_add,
-        move_cost: unexpected_move_cost,
-        amount: unexpected_amount,
-        success: unexpected_success,
-        error_message: unexpected_error_message,
-        money: unexpected_money,
-        expense: unexpected_expense,
-        make_error: unexpected_make_error,
-        encode_owned_by: unexpected_encode_owned_by,
-        error_owner: unexpected_error_owner,
-        set_encoded_message: crate::test_tables::unreachable2,
+        ..crate::test_tables::COMMAND_COSTS
     }
 }
 
@@ -497,11 +397,11 @@ fn authority_result(
     services: &Services,
     costs: &crate::services::CommandCostServices,
     args: (u8, *const crate::town_type::TownHandle, bool),
-) -> Cost {
+) -> crate::test_kit::RecordedCost {
     let (kind, shell, no_test) = args;
-    let mut cost = Cost::default();
-    let out = (&raw mut cost).cast();
-    // SAFETY: Real production dispatch; typed result and immutable tables
+    let cost = crate::test_kit::FakeCost::new();
+    let out = cost.as_ptr();
+    // SAFETY: Real production dispatch; fake cost slot and immutable tables
     // outlive this call. No reference to the owner crosses a callback.
     unsafe {
         if kind == 2 {
@@ -512,14 +412,19 @@ fn authority_result(
             );
         }
     }
-    cost
+    cost.state()
 }
 #[cfg(test)]
 #[expect(
     unsafe_code,
-    reason = "updates fixture map tile 129 and town ratings and calls openttd_rust_town_change_rating"
+    reason = "updates fixture town ratings and calls openttd_rust_town_change_rating"
 )]
-fn authority_case(town: *mut State, rows: &mut Vec<String>, case: usize) {
+fn authority_case(
+    map: &mut crate::map_func::fixture::TestMap,
+    town: *mut State,
+    rows: &mut Vec<String>,
+    case: usize,
+) {
     // Mixed-radix order is the retiring 3 x 4 x 2 x 2 x 2 x 26 x 2
     // input nest. All three action kinds are still observed for every input.
     let company = [0, 4, 255][case / 1664];
@@ -540,14 +445,14 @@ fn authority_case(town: *mut State, rows: &mut Vec<String>, case: usize) {
     COUNCIL.set(council);
     let _cheats = crate::cheat::TestCheats::magic_bulldozer(cheat);
     ABSENT.set(absent);
-    // SAFETY: Tile 129 of the test's live 64 by 64 map; no reader is live.
-    unsafe {
-        (*TILES.get().add(129)).kind = if absent {
-            crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4
+    map.set_tile_type(
+        crate::tile_type::TileIndex::from_base(129),
+        if absent {
+            crate::tile_type::TileType::MP_CLEAR
         } else {
-            crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4
-        };
-    }
+            crate::tile_type::TileType::MP_HOUSE
+        },
+    );
     // SAFETY: Serialized local canonical owner; the field borrow ends here.
     unsafe {
         (*town).simulation.ratings.fill(rating);
@@ -586,9 +491,13 @@ fn authority_case(town: *mut State, rows: &mut Vec<String>, case: usize) {
             u8::from(cheat),
             u8::from(absent),
             u8::from(testing),
-            u8::from(cost.ok),
-            cost.error,
-            cost.parameter,
+            u8::from(cost.succeeded()),
+            if cost.succeeded() {
+                0
+            } else {
+                cost.error.base()
+            },
+            cost.error_param.unwrap_or(0),
             VALID.get(),
             CLOSEST.get()
         ));
@@ -605,48 +514,13 @@ fn authority_matches_original_policy_corpus() {
     OWNER.set(&raw mut town);
     // A 64 by 64 map of houses with assertions off; each case writes tile 129's
     // type, so a lookup of any other tile reaches `index`'s tile check.
-    let mut base: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::BaseTileLayout {
-            kind: crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let extended: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    TILES.set(base.as_mut_ptr());
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: TILES.get(),
-            extended: extended.as_ptr(),
-            count: 4096,
-            assertions: false,
-        },
-        6,
-    );
+    let mut map = crate::map_func::fixture::TestMap::with_assertions(6, 6, false);
+    map.fill_tile_type(crate::tile_type::TileType::MP_HOUSE);
     let mut rows = Vec::new();
     for case in 0..4992 {
-        authority_case(&raw mut town, &mut rows, case);
+        authority_case(&mut map, &raw mut town, &mut rows, case);
     }
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: ptr::null(),
-            extended: ptr::null(),
-            count: 0,
-            assertions: false,
-        },
-        6,
-    );
-    TILES.set(ptr::null_mut());
+    drop(map);
     OWNER.set(ptr::null_mut());
     check_rows('A', &rows, 14976);
 }

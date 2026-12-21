@@ -1135,15 +1135,18 @@ struct Part {
     list: *mut CargoList,
     cargo: u8,
     record: *mut crate::vehicle_base::VehicleRecord,
-    train: Box<crate::train_state::TrainState>,
+    train: *mut crate::train_state::TrainState,
 }
-/// The part whose record is `v`.
+/// The part whose record is `v`, borrowed only for the caller's synchronous scope.
+///
+/// The caller must ensure no write to the `Part` occurs while the returned reference is live.
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-unsafe fn part_of(v: *mut crate::vehicle_base::VehicleRecord) -> &'static Part {
-    // SAFETY: `v` belongs to a live `PartBox` whose heap address is stored as its shell.
+unsafe fn part_of<'a>(v: *mut crate::vehicle_base::VehicleRecord) -> &'a Part {
+    // SAFETY: `v` belongs to a live `OwnedPart` whose raw heap pointer is stored as its shell,
+    // and the caller limits this borrow to a synchronous read with no concurrent writes.
     unsafe { &*VehicleRef::of(v).shell().cast::<Part>() }
 }
 /// `v->cargo`, the read the typed path makes once for each part it visits.
@@ -1154,7 +1157,8 @@ unsafe fn part_of(v: *mut crate::vehicle_base::VehicleRecord) -> &'static Part {
 unsafe extern "C" fn capacity_owner(
     v: *mut crate::vehicle_base::VehicleRecord,
 ) -> *const VehicleCargoList {
-    // SAFETY: the caller guarantees `v` is a live record created by `part`.
+    // SAFETY: the caller guarantees `v` is a live record created by `part`, and this borrow
+    // ends before returning with no concurrent writes.
     let part = unsafe { part_of(v) };
     CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
     vehicle(part.list)
@@ -1164,7 +1168,8 @@ unsafe extern "C" fn capacity_owner(
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle_base::VehicleRecord) -> u8 {
-    // SAFETY: the caller guarantees `v` is a live record created by `part`.
+    // SAFETY: the caller guarantees `v` is a live record created by `part`, and this borrow
+    // ends before returning with no concurrent writes.
     unsafe { part_of(v) }.cargo
 }
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -1189,94 +1194,121 @@ fn capacity_services(s: &Services) -> crate::newgrf_vehicle::Services {
     )
     .with_cargo_storage(capacity_storage)
 }
-/// Owns a heap-allocated [`Part`] so its address stays stable while stored as a vehicle
-/// record's shell pointer.
-struct PartBox(Box<Part>);
+/// Owns a heap-allocated [`Part`] and its linked `CargoList`, `VehicleRecord`, and `TrainState`
+/// via raw pointers so moving the wrapper does not alias the shell pointer published in the record.
+struct OwnedPart(*mut Part);
 
-impl std::ops::Deref for PartBox {
-    type Target = Part;
+impl OwnedPart {
+    #[expect(
+        unsafe_code,
+        reason = "the fixture builds, reads or frees raw lists, packets and records"
+    )]
+    fn list(&self) -> *mut CargoList {
+        // SAFETY: `self.0` stays live until `Drop` with no concurrent writes.
+        unsafe { (*self.0).list }
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+    #[expect(
+        unsafe_code,
+        reason = "the fixture builds, reads or frees raw lists, packets and records"
+    )]
+    fn record(&self) -> *mut crate::vehicle_base::VehicleRecord {
+        // SAFETY: `self.0` stays live until `Drop` with no concurrent writes.
+        unsafe { (*self.0).record }
+    }
+
+    fn head(&self) -> VehicleRef {
+        VehicleRef::of(self.record())
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "the fixture builds, reads or frees raw lists, packets and records"
+    )]
+    fn set_id(&self, id: u8) {
+        // SAFETY: `self.0` stays live until `Drop`, with no active shared borrow.
+        unsafe { (*self.0).id = id };
+    }
+
+    #[expect(
+        unsafe_code,
+        reason = "the fixture builds, reads or frees raw lists, packets and records"
+    )]
+    fn set_cargo(&self, cargo: u8) {
+        // SAFETY: `self.0` stays live until `Drop`, with no active shared borrow.
+        unsafe { (*self.0).cargo = cargo };
     }
 }
 
-impl std::ops::DerefMut for PartBox {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+impl Drop for OwnedPart {
+    #[expect(
+        unsafe_code,
+        reason = "the fixture builds, reads or frees raw lists, packets and records"
+    )]
+    fn drop(&mut self) {
+        // SAFETY: `self.0` owns live `Part`, `CargoList`, `VehicleRecord`, and `TrainState`
+        // allocations. Reclaim `train` and `self.0` only after `VehicleRecord::delete` destroys
+        // the record referencing them.
+        unsafe {
+            let list = (*self.0).list;
+            let record = (*self.0).record;
+            let train = (*self.0).train;
+            clean(list);
+            crate::vehicle_base::VehicleRecord::delete(record);
+            drop(Box::from_raw(train));
+            drop(Box::from_raw(self.0));
+        }
     }
 }
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-fn part(cap: u16) -> PartBox {
-    let mut part = Box::new(Part {
+fn part(cap: u16) -> OwnedPart {
+    let train = Box::into_raw(Box::default());
+    let ptr = Box::into_raw(Box::new(Part {
         id: 0,
         list: list(true),
         cargo: 0,
         record: std::ptr::null_mut(),
-        train: Box::default(),
-    });
-    let shell = std::ptr::from_mut(&mut *part).cast();
-    part.record =
-        crate::vehicle_base::VehicleRecord::new(shell, crate::vehicle_type::VehicleType::VEH_TRAIN);
-    // SAFETY: `part.record` was just created and `part.train` is heap-allocated with a stable address.
+        train,
+    }));
+    let record = crate::vehicle_base::VehicleRecord::new(
+        ptr.cast(),
+        crate::vehicle_type::VehicleType::VEH_TRAIN,
+    );
+    VehicleRef::of(record).set_cargo_cap(cap);
+    // SAFETY: `ptr`, `record`, and `train` were just allocated and remain exclusively owned by
+    // the returned `OwnedPart`.
     unsafe {
-        (*part.record).cargo_cap = cap;
-        (*part.record).train = &raw mut *part.train;
+        (*ptr).record = record;
+        (*record).train = train;
     }
-    PartBox(part)
+    OwnedPart(ptr)
 }
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-fn link(parts: &[PartBox]) {
+fn link(parts: &[OwnedPart]) {
     for pair in parts.windows(2) {
         // SAFETY: every element in `parts` owns a live vehicle record.
-        unsafe { crate::vehicle_base::set_next(pair[0].record, pair[1].record) };
+        unsafe { crate::vehicle_base::set_next(pair[0].record(), pair[1].record()) };
     }
 }
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-fn articulate(part: &Part) {
-    // SAFETY: `part.record` is live until `release(part)` and accessed only on this thread.
-    unsafe {
-        (*part.record).subtype = crate::base_bitset_type::set_u8(
-            (*part.record).subtype,
-            crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
-        );
-    }
+fn articulate(part: &OwnedPart) {
+    let v = part.head();
+    v.set_subtype(crate::base_bitset_type::set_u8(
+        v.subtype(),
+        crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
+    ));
 }
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-fn front_engine(part: &Part) {
-    // SAFETY: `part.record` is live until `release(part)` and accessed only on this thread.
-    unsafe {
-        (*part.record).subtype = crate::base_bitset_type::set_u8(
-            (*part.record).subtype,
-            crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
-        );
-    }
-}
-fn head(part: &Part) -> VehicleRef {
-    VehicleRef::of(part.record)
-}
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-fn release(part: &Part) {
-    // SAFETY: `part.list` and `part.record` are owned by `part` and released once here.
-    unsafe {
-        clean(part.list);
-        crate::vehicle_base::openttd_rust_vehicle_record_delete(part.record);
-    }
+fn front_engine(part: &OwnedPart) {
+    let v = part.head();
+    v.set_subtype(crate::base_bitset_type::set_u8(
+        v.subtype(),
+        crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
+    ));
 }
 #[test]
 #[expect(
@@ -1313,49 +1345,50 @@ fn destination_count_keeps_empty_imported_keys() {
 fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
     let service = services();
     let resolver = capacity_services(&service);
-    let mut source: Vec<_> = (0..5).map(|_| part(1)).collect();
-    let mut destination: Vec<_> = (0..5).map(|_| part(1)).collect();
+    let source: Vec<_> = (0..5).map(|_| part(1)).collect();
+    let destination: Vec<_> = (0..5).map(|_| part(1)).collect();
     for parts in [&source, &destination] {
         link(parts);
-        let (front, rear) = (parts[0].record, parts[4].record);
-        // SAFETY: `front` and `rear` are live records in `parts`, and `(*front).train` points to its heap `TrainState`.
+        let (front, rear) = (parts[0].record(), parts[4].record());
+        // SAFETY: `front` and `rear` are live records in `parts`, and `(*front).train` points to
+        // its raw-owned `TrainState`.
         unsafe { (*(*front).train).other_multiheaded_part = rear };
         articulate(&parts[1]);
         articulate(&parts[3]);
     }
-    for (index, entry) in source.iter_mut().enumerate() {
-        entry.id = u8::try_from(index).unwrap() + 1;
+    for (index, entry) in source.iter().enumerate() {
+        entry.set_id(u8::try_from(index).unwrap() + 1);
     }
-    for (index, entry) in destination.iter_mut().enumerate() {
-        entry.id = u8::try_from(index).unwrap() + 11;
+    for (index, entry) in destination.iter().enumerate() {
+        entry.set_id(u8::try_from(index).unwrap() + 11);
     }
-    // SAFETY: every part in `source` and `destination` owns live records and lists until released below.
+    // SAFETY: every part in `source` and `destination` owns live records and lists until dropped.
     unsafe {
         for (index, entry) in source.iter().enumerate() {
             keep(
-                entry.list,
+                entry.list(),
                 &service,
                 cargo(1, u16::try_from(index).unwrap() + 10, 0),
             );
         }
         CAPACITY_CALLS.with(|calls| calls.borrow_mut().clear());
         assert!(!transfer_cargo(
-            head(&source[0]),
-            head(&destination[0]),
+            source[0].head(),
+            destination[0].head(),
             false,
             &resolver
         ));
         assert_eq!(
             source
                 .iter()
-                .map(|entry| fields(entry.list).count)
+                .map(|entry| fields(entry.list()).count)
                 .collect::<Vec<_>>(),
             [0, 0, 1, 1, 0]
         );
         assert_eq!(
             destination
                 .iter()
-                .map(|entry| fields(entry.list).count)
+                .map(|entry| fields(entry.list()).count)
                 .collect::<Vec<_>>(),
             [1, 1, 0, 0, 1]
         );
@@ -1366,9 +1399,6 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
                 [1, 11, 2, 11, 12, 3, 5, 11, 12, 13, 15]
             );
         });
-    }
-    for entry in source.iter().chain(&destination) {
-        release(entry);
     }
 }
 
@@ -1382,34 +1412,31 @@ fn capacity_shrink_and_autoreplace_consist_transfer() {
     let resolver = capacity_services(&service);
     let source = [part(3), part(6)];
     link(&source);
-    // SAFETY: every part in `source` and `replacement` owns live records and lists until released below.
+    // SAFETY: every part in `source` and `replacement` owns live records and lists until dropped.
     unsafe {
-        keep(source[0].list, &service, cargo(8, 10, 8));
-        keep(source[1].list, &service, cargo(1, 11, 1));
-        check_cargo_capacity(Some(head(&source[0])), &resolver);
-        assert_eq!(fields(source[0].list).count, 3);
-        assert_eq!(fields(source[1].list).count, 6);
-        let mut replacement = [part(4), part(4)];
+        keep(source[0].list(), &service, cargo(8, 10, 8));
+        keep(source[1].list(), &service, cargo(1, 11, 1));
+        check_cargo_capacity(Some(source[0].head()), &resolver);
+        assert_eq!(fields(source[0].list()).count, 3);
+        assert_eq!(fields(source[1].list()).count, 6);
+        let replacement = [part(4), part(4)];
         link(&replacement);
         // `TransferCargo` of a chain asserts that the new head is a primary vehicle.
         front_engine(&replacement[0]);
         assert!(transfer_cargo(
-            head(&source[0]),
-            head(&replacement[0]),
+            source[0].head(),
+            replacement[0].head(),
             true,
             &resolver
         ));
-        assert_eq!(fields(source[0].list).count, 0);
-        assert_eq!(fields(source[1].list).count, 1);
-        assert_eq!(fields(replacement[0].list).count, 4);
-        assert_eq!(fields(replacement[1].list).count, 4);
-        (*replacement[0].record).cargo_cap = 2;
-        replacement[1].cargo = 1;
-        check_cargo_capacity(Some(head(&replacement[0])), &resolver);
-        assert_eq!(fields(replacement[0].list).count, 2);
-        assert_eq!(fields(replacement[1].list).count, 4);
-        for entry in source.iter().chain(&replacement) {
-            release(entry);
-        }
+        assert_eq!(fields(source[0].list()).count, 0);
+        assert_eq!(fields(source[1].list()).count, 1);
+        assert_eq!(fields(replacement[0].list()).count, 4);
+        assert_eq!(fields(replacement[1].list()).count, 4);
+        replacement[0].head().set_cargo_cap(2);
+        replacement[1].set_cargo(1);
+        check_cargo_capacity(Some(replacement[0].head()), &resolver);
+        assert_eq!(fields(replacement[0].list()).count, 2);
+        assert_eq!(fields(replacement[1].list()).count, 4);
     }
 }

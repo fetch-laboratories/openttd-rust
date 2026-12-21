@@ -18,7 +18,8 @@ use crate::services::{CommandCost, CommandCostStorage};
 use crate::test_kit::leak;
 use crate::test_tables::{
     ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, LANDSCAPE, LANDSCAPE_TILES,
-    MOVEMENT, SHARED, TOWN_LEAVES,
+    MOVEMENT, SHARED, TOWN_LEAVES, const_default0, const_default1, const_false0, const_true1,
+    noop1, noop2,
 };
 use crate::town_type::TownHandle;
 use crate::window_func::testing::Effect;
@@ -65,12 +66,6 @@ fn owner() -> *mut State {
 extern "C" fn map_log_x() -> u32 {
     with(|w| w.map_reads += 1);
     6
-}
-extern "C" fn no() -> bool {
-    false
-}
-extern "C" fn zero_byte() -> u8 {
-    0
 }
 /// The fixture's five house specs, of which the first `house_count` are enabled: every
 /// zone and climate, not overridden, probability 1, years 0 to 5000; house 2 a 1x1 house of no class and no population, as
@@ -128,11 +123,6 @@ extern "C" fn town_owner_by_id(_: u32) -> *mut State {
     with(|w| w.owner_reads += 1);
     owner()
 }
-extern "C" fn dirty(_: u32) {}
-extern "C" fn terraform_price() -> i64 {
-    0
-}
-extern "C" fn set_road_town(_: u32, _: u32) {}
 extern "C" fn exchange_company(company: u32) -> u32 {
     with(|w| std::mem::replace(&mut w.company, company))
 }
@@ -268,9 +258,6 @@ extern "C" fn add(cost: *mut CommandCost, other: *mut CommandCost) {
     // SAFETY: Two live fixture costs.
     unsafe { *flag(cost) &= *flag(other) };
 }
-extern "C" fn money(_: *const CommandCost) -> i64 {
-    0
-}
 #[expect(
     unsafe_code,
     reason = "writes the fixture cost bool through the raw CommandCost pointer"
@@ -326,9 +313,6 @@ extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
     });
     add(cost, other);
 }
-extern "C" fn town_index(_: *const TownHandle) -> u16 {
-    0
-}
 
 /// House 2 is an unpopulated, completed old 1x1 house; its rebuild reaches
 /// `TryBuildTownHouse`.
@@ -352,12 +336,6 @@ extern "C" fn loop_tile(_: u32) -> HouseLoopTile {
         completed: true,
         lift_has_destination: false,
     }
-}
-extern "C" fn completed(_: u32) -> bool {
-    true
-}
-extern "C" fn cargogen_mode() -> u8 {
-    0
 }
 extern "C" fn place_houses() -> u8 {
     2
@@ -404,30 +382,14 @@ extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
     table
 }
 
-extern "C" fn yes_tile(_: u32) -> bool {
-    true
-}
-extern "C" fn human(_: u8) -> bool {
-    true
-}
 extern "C" fn no_town_shell(_: u32) -> *mut TownHandle {
     town_shell()
 }
 extern "C" fn no_road_bits(_: u32, _: u8, _: bool) -> u8 {
     0
 }
-extern "C" fn flat(_: u32) -> u8 {
-    0
-}
-extern "C" fn sea_level(_: u32) -> i32 {
-    0
-}
-extern "C" fn untouched(_: u32) {}
 extern "C" fn map_max() -> u32 {
     63
-}
-extern "C" fn no_towns() -> usize {
-    0
 }
 extern "C" fn one_town() -> usize {
     1
@@ -446,9 +408,6 @@ extern "C" fn town_owner(_: *const TownHandle) -> *mut State {
 /// counts, written for the entries under test, leave out.
 extern "C" fn resolver_town_owner(_: *const TownHandle) -> *mut State {
     owner()
-}
-extern "C" fn no_stations() -> usize {
-    0
 }
 extern "C" fn second_tick() -> u64 {
     1
@@ -489,46 +448,6 @@ extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServ
     LANDSCAPE_TABLE.get()
 }
 
-/// The fixture's 64x64 map: flat, empty clear ground, installed for this thread from
-/// mutable pointers, since the fixture writes its centre road into it. Its readers
-/// assert where `assertions` is set.
-fn fixture_map(
-    assertions: bool,
-) -> (
-    Vec<crate::map_func::BaseTileLayout>,
-    Vec<crate::map_func::ExtendedTileLayout>,
-) {
-    let mut base: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::BaseTileLayout {
-            kind: 0,
-            height: 0,
-            m2: 0,
-            m1: 0,
-            m3: 0,
-            m4: 0,
-            m5: 0,
-        })
-        .collect();
-    let mut extended: Vec<_> = (0..4096)
-        .map(|_| crate::map_func::ExtendedTileLayout {
-            m6: 0,
-            m7: 0,
-            m8: 0,
-        })
-        .collect();
-    crate::map_func::fixture::set(
-        crate::map_func::TileTypeAllocation {
-            base: base.as_mut_ptr().cast_const(),
-            extended: extended.as_mut_ptr().cast_const(),
-            count: 4096,
-            assertions,
-        },
-        6,
-    );
-
-    (base, extended)
-}
-
 /// The fixture's town: 5 house IDs, 2 classes, centred on tile 2080 with radii of 100.
 fn fixture_owner() -> *mut State {
     let mut owner = Box::new(State::default());
@@ -564,7 +483,7 @@ fn install_water(regions: *mut crate::water_regions::Regions) {
 /// roads, depots, bridges or stations, and no town yet.
 fn fixture_services() -> *mut Services {
     let mut services = crate::services::fixture(ptr::null_mut(), random);
-    services.company_human = human;
+    services.company_human = const_true1;
     // Town roads and level crossings are disabled; growth uses the normal rate.
     services.settings = leak(crate::settings_type::SettingAddresses {
         allow_town_roads: leak(false),
@@ -577,31 +496,31 @@ fn fixture_services() -> *mut Services {
     services.town_by_id = no_town_shell;
 
     services.road_bits = no_road_bits;
-    services.tile_slope = flat;
+    services.tile_slope = const_default1;
     let mut movement_world = SHARED;
     movement_world.map = crate::map_func::fixture::statics();
     let mut movement = MOVEMENT;
     movement.shared = leak(movement_world);
     services.movement = leak(movement);
-    services.tile_max_z = sea_level;
-    services.tile_z = sea_level;
-    services.mark_dirty = untouched;
+    services.tile_max_z = const_default1;
+    services.tile_z = const_default1;
+    services.mark_dirty = noop1;
     services.water_services = water_services;
     services.type_availability = road_types;
     services.station_catchment = station_catchment;
     services.map = crate::map_func::fixture::statics();
     services.map_max_x = map_max;
     services.map_max_y = map_max;
-    services.town_count = no_towns;
+    services.town_count = const_default0;
     services.town_next_id = next_town;
-    services.tile_valid = yes_tile;
+    services.tile_valid = const_true1;
     services.town_owner_by_id = town_owner_by_id;
     let services = Box::into_raw(Box::new(services));
     SHARED_TABLE.set(services);
     // No stations exist, so placed houses find no nearby station.
     let mut catchment = CATCHMENT;
     catchment.shared = services;
-    catchment.station_count = no_stations;
+    catchment.station_count = const_default0;
     CATCHMENT_TABLE.set(leak(catchment));
 
     services
@@ -635,7 +554,7 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     costs.destroy = destroy;
     costs.expense_money = expense_money;
     costs.add = add;
-    costs.money = money;
+    costs.money = const_default1;
     costs.zero = zero;
     costs.error = error;
     costs.success = success;
@@ -670,24 +589,26 @@ fn fixture_leaves(services: *const Services) -> &'static Leaves {
     let mut houses = crate::town::house::HouseServices::TEST_TABLE;
     houses.cost = costs;
     houses.commands = commands;
-    houses.authority = leak(AuthorityServices { town_index });
+    houses.authority = leak(AuthorityServices {
+        town_index: const_default1,
+    });
     houses.entry = house_entry;
     houses.loop_tile = loop_tile;
-    houses.completed = completed;
+    houses.completed = const_true1;
     houses.town = house_town;
-    houses.cargogen_mode = cargogen_mode;
+    houses.cargogen_mode = const_default0;
     houses.place_houses = place_houses;
     let mut leaves = TOWN_LEAVES;
     leaves.shared = services;
     leaves.map_log_x = map_log_x;
-    leaves.environment.editor = no;
-    leaves.environment.freeform_edges = no;
-    leaves.climate = zero_byte;
+    leaves.environment.editor = const_false0;
+    leaves.environment.freeform_edges = const_false0;
+    leaves.climate = const_default0;
     leaves.road_info = road_info;
-    leaves.dirty_authority = dirty;
-    leaves.dirty_town = dirty;
-    leaves.terraform_price = terraform_price;
-    leaves.set_road_town = set_road_town;
+    leaves.dirty_authority = noop1;
+    leaves.dirty_town = noop1;
+    leaves.terraform_price = const_default0;
+    leaves.set_road_town = noop2;
     leaves.exchange_company = exchange_company;
     leaves.make_house = make_house;
     leaves.update_virt = update_virt;
@@ -1160,8 +1081,9 @@ fn protocol_checks(assertions: bool) {
         counts.classes.resize(saved.1.len().max(2), 0);
         saved
     };
-    // The tile arrays stay allocated until the test ends.
-    let _map = fixture_map(assertions);
+    // The fixture's 64x64 map: flat, empty clear ground, installed for this thread and
+    // restored when `_map` drops; its readers assert where `assertions` is set.
+    let _map = crate::map_func::fixture::TestMap::with_assertions(6, 6, assertions);
     if !assertions {
         crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
     }
@@ -1201,7 +1123,7 @@ fn protocol_checks(assertions: bool) {
     unsafe {
         let counts = &mut *BUILDING_COUNTS.get();
         (counts.ids, counts.classes) = saved_counts;
-        (*services).town_count = no_towns;
+        (*services).town_count = const_default0;
         (*services).town_next_id = no_next_town;
         spatial::openttd_rust_town_rebuild_index(services);
         drop(Box::from_raw(regions));

@@ -22,32 +22,27 @@ use std::ptr;
 const ORACLE: &str = include_str!("tunnel-oracle.txt");
 const TOWN: u32 = 17;
 const START: u32 = 512 * 1024 + 512;
-const MP_ROAD: u32 = 2;
-const MP_RAILWAY: u32 = 1;
-const MP_STATION: u32 = 5;
-const MP_TUNNELBRIDGE: u32 = 9;
-const TRANSPORT_ROAD: u32 = 1;
 
 /// One fixture tile; absent tiles read as the default.
 #[derive(Clone, Copy)]
 struct Tile {
-    kind: u32,
+    kind: TileType,
     slope: u32,
     z: u32,
     roads: u32,
     stop: u32,
     facing: u32,
-    transport: u32,
+    transport: TransportType,
     valid: bool,
 }
 const DEFAULT_TILE: Tile = Tile {
-    kind: 0,
+    kind: TileType::MP_CLEAR,
     slope: 0,
     z: 4,
     roads: 0,
     stop: 0,
     facing: 0,
-    transport: TRANSPORT_ROAD,
+    transport: TransportType::TRANSPORT_ROAD,
     valid: true,
 };
 
@@ -198,7 +193,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
                 m8: 0,
             });
             base.resize_with(1 << 20, || crate::map_func::BaseTileLayout {
-                kind: 0,
+                kind: TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -208,7 +203,7 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             });
         }
         for index in written.drain(..) {
-            base[index as usize].kind = 0;
+            base[index as usize].kind = TileType::MP_CLEAR.to_underlying() << 4;
             base[index as usize].m5 = 0;
             extended[index as usize].m6 = 0;
         }
@@ -216,8 +211,8 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
             let Some(fields) = base.get_mut(index as usize) else {
                 continue;
             };
-            fields.kind = (tile.kind << 4) as u8;
-            if tile.kind == MP_ROAD {
+            fields.kind = tile.kind.to_underlying() << 4;
+            if tile.kind == TileType::MP_ROAD {
                 let road_tile_type = if tile.stop == 3 {
                     crate::road_map::RoadTileType::Depot
                 } else {
@@ -225,11 +220,11 @@ fn install_map(tiles: &HashMap<u32, Tile>) {
                 };
                 fields.m5 = road_tile_type.to_underlying() << 6 | tile.facing as u8;
             }
-            if tile.kind == MP_TUNNELBRIDGE {
+            if tile.kind == TileType::MP_TUNNELBRIDGE {
                 // A tunnel portal, as `MakeRoadTunnel` writes its m5.
-                fields.m5 = (tile.transport as u8) << 2 | tile.facing as u8;
+                fields.m5 = tile.transport.to_underlying() << 2 | tile.facing as u8;
             }
-            if tile.kind == MP_STATION && matches!(tile.stop, 1 | 2) {
+            if tile.kind == TileType::MP_STATION && matches!(tile.stop, 1 | 2) {
                 let offset = if tile.stop == 1 {
                     crate::station_map::GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET
                 } else {
@@ -318,7 +313,7 @@ fn fixture(direction: u32, length: u32, mountain: bool) -> World {
         t.slope = [12, 6, 3, 9][direction as usize];
     }
     if !mountain {
-        tile(&mut w, 1).kind = MP_STATION;
+        tile(&mut w, 1).kind = TileType::MP_STATION;
     }
     w
 }
@@ -359,7 +354,13 @@ fn slope_cases(dir: u32) -> Vec<Case> {
 
 /// Continuation tiles at one end: every type, stop and facing, rail tunnels, then invalid.
 fn continuation_cases(dir: u32, place: i32) -> Vec<Case> {
-    let kinds = [0, MP_ROAD, MP_RAILWAY, MP_STATION, MP_TUNNELBRIDGE];
+    let kinds = [
+        TileType::MP_CLEAR,
+        TileType::MP_ROAD,
+        TileType::MP_RAILWAY,
+        TileType::MP_STATION,
+        TileType::MP_TUNNELBRIDGE,
+    ];
     let mut cases = Vec::new();
     for (kind, stop, facing) in kinds.into_iter().flat_map(|kind| {
         (0..4).flat_map(move |stop| (0..4).map(move |facing| (kind, stop, facing)))
@@ -369,10 +370,13 @@ fn continuation_cases(dir: u32, place: i32) -> Vec<Case> {
         t.kind = kind;
         t.stop = stop;
         t.facing = facing;
-        let label = format!("continuation place={place} type={kind} stop={stop} facing={facing}");
+        let label = format!(
+            "continuation place={place} type={} stop={stop} facing={facing}",
+            kind.to_underlying()
+        );
         cases.push((label.clone(), w.clone()));
-        if kind == MP_TUNNELBRIDGE {
-            tile(&mut w, place).transport = 0;
+        if kind == TileType::MP_TUNNELBRIDGE {
+            tile(&mut w, place).transport = TransportType::TRANSPORT_RAIL;
             cases.push((format!("rail-tunnel {label}"), w));
         }
     }
@@ -397,7 +401,7 @@ fn direction_cases(dir: u32) -> Vec<Case> {
         cases.push((format!("invalid-mountain-end place={place}"), w));
     }
     let mut w = fixture(dir, 4, true);
-    tile(&mut w, 5).kind = MP_RAILWAY;
+    tile(&mut w, 5).kind = TileType::MP_RAILWAY;
     w.allow_crossings = false;
     cases.push(("crossing-disabled".to_owned(), w));
     for failure in 0..3 {

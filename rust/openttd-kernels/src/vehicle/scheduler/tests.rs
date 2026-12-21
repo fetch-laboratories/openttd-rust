@@ -95,8 +95,8 @@ mod post_tick {
                 (*part).first = front;
                 (*part).cargo_age_counter = 9;
                 (*part).tick_counter = 1;
-                (*part).subtype = FRONT;
             }
+            VehicleRef::of(part).set_subtype(FRONT);
             observed(|o| {
                 o.events.clear();
                 o.running = None;
@@ -116,6 +116,9 @@ mod post_tick {
         fn part(&mut self) -> &mut VehicleRecord {
             // SAFETY: The pair's live record; no other reference to it is live.
             unsafe { &mut *self.part }
+        }
+        fn part_ref(&self) -> VehicleRef {
+            VehicleRef::of(self.part)
         }
         #[expect(
             unsafe_code,
@@ -232,7 +235,6 @@ mod post_tick {
             &raw mut o.packet
         })
     }
-    extern "C" fn destroy(_: *mut cargo_storage::NativeCargoPacket) {}
     extern "C" fn can_allocate() -> u8 {
         1
     }
@@ -255,7 +257,7 @@ mod post_tick {
         cargo_storage::Services {
             can_allocate,
             create,
-            destroy,
+            destroy: crate::test_tables::noop1,
             flow_map,
             packet,
             packet_next,
@@ -349,7 +351,7 @@ mod post_tick {
             let mut pair = Pair::new(kind, kind);
             pair.front().cur_speed = 5;
             pair.part().motion_counter = u32::MAX;
-            pair.part().subtype = subtype;
+            pair.part_ref().set_subtype(subtype);
             pair.run();
             assert_eq!(pair.part().motion_counter, 4); // Original unsigned motion wraps.
             assert_eq!(events(), [] as [&str; 0]);
@@ -381,13 +383,13 @@ mod post_tick {
         pair.front().cur_speed = 5;
         pair.part().motion_counter = 17;
         pair.part().tick_counter = 0;
-        pair.part().subtype = 0; // A ship has no subtype gate.
+        pair.part_ref().set_subtype(0); // A ship has no subtype gate.
         pair.run();
         assert_eq!(observed(|o| o.running), Some(true));
         let mut pair = Pair::new(TRAIN, TRAIN);
         pair.front().vehstatus = STOPPED;
         pair.front().cur_speed = 5;
-        pair.part().subtype = ENGINE;
+        pair.part_ref().set_subtype(ENGINE);
         pair.part().tick_counter = 0;
         pair.part().motion_counter = 17;
         pair.run(); // A coasting stopped train still increments its motion.
@@ -421,7 +423,7 @@ mod post_tick {
             let mut pair = Pair::new(kind, kind);
             pair.front().cur_speed = 5;
             pair.part().motion_counter = 254; // 259 passes 256: GB(259, 0, 8) < 5.
-            pair.part().subtype = subtype;
+            pair.part_ref().set_subtype(subtype);
             pair.run();
             assert_eq!(events(), ["running-sound"], "{kind:?} reaches its sounds");
         }
@@ -587,12 +589,6 @@ mod pool {
             PoolCore::free_item(pool(), SIZE, index);
         }
     }
-    #[expect(
-        unsafe_code,
-        reason = "implements the unsafe extern C pool post_destructor callback"
-    )]
-    unsafe extern "C" fn post_destructor(_: *mut c_void, _: usize) {}
-
     /// The test's pool owner, kept at the address `POOL` records.
     struct TestPool {
         _core: Box<PoolCore>,
@@ -613,7 +609,7 @@ mod pool {
                 deallocate,
                 set_index,
                 destroy,
-                post_destructor,
+                post_destructor: crate::test_tables::noop2,
             },
         );
         POOL.set(&raw mut *core);
@@ -632,10 +628,11 @@ mod pool {
         // SAFETY: The fresh record.
         unsafe {
             (*fresh).effect = crate::effect::openttd_rust_effect_new();
-            (*fresh).subtype =
-                crate::effectvehicle_func::EffectVehicleType::EV_BREAKDOWN_SMOKE.to_underlying();
             (*fresh).progress = 7;
         }
+        VehicleRef::of(fresh).set_subtype(
+            crate::effectvehicle_func::EffectVehicleType::EV_BREAKDOWN_SMOKE.to_underlying(),
+        );
         shell
     }
     /// Give the effect at `index` the `animation_state` 1 with which its next tick expires it.
@@ -702,7 +699,6 @@ mod pool {
         SPRITE.get()(vehicle);
         0
     }
-    extern "C" fn write_first_sprite(_: VehicleRef, _: crate::gfx_type::SpriteID) {}
     extern "C" fn viewport(vehicle: VehicleRef) {
         VIEWPORT.get()(vehicle);
     }
@@ -738,7 +734,7 @@ mod pool {
         destroy: destroy_effect,
         first_sprite,
         newgrf: resolver,
-        write_first_sprite,
+        write_first_sprite: crate::test_tables::noop2,
         ..VEHICLE
     };
     #[expect(
@@ -834,7 +830,6 @@ mod pool {
     extern "C" fn mark_stations(_: *mut c_void, _: crate::services::StationVisitor) {
         STEPS.with(|s| s.borrow_mut().push(Step::Stations));
     }
-    extern "C" fn keep_company(_: u8) {}
 
     /// Run `CallVehicleTicks` (outside normal play: no day work) over the effects' tables. It
     /// clears and drains the process-wide pending map, so it holds that map's test lock.
@@ -853,11 +848,11 @@ mod pool {
         cargo: *const cargo_storage::Services,
     ) {
         static FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-            set_current_company: keep_company,
+            set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };
         let _guard = crate::fleet::pending::TEST_LOCK.lock().unwrap();
-        let mut shared = crate::services::fixture(null_mut(), draw);
+        let mut shared = crate::services::fixture(null_mut(), crate::test_tables::const_default1);
         shared.for_each_station = mark_stations;
         let descriptor = view().cast_const();
         let mut scheduler = SchedulerServices::TEST_TABLE;
@@ -880,9 +875,6 @@ mod pool {
         };
         // SAFETY: The tables and the pool outlive the synchronous pass.
         unsafe { ticks(&raw const tables) };
-    }
-    extern "C" fn draw(_: *mut c_void) -> u32 {
-        0
     }
 
     /// "Base vehicle scheduler - production deletion, reuse and growth order".
@@ -1296,9 +1288,6 @@ mod pool {
     extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
         ENGINE.get()
     }
-    extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {
-        0
-    }
     extern "C" fn write_waiting(_: *mut VehicleRecord, waiting: u8) {
         if waiting != 0 {
             day(Day::Trigger(waiting));
@@ -1348,7 +1337,7 @@ mod pool {
                 Box::leak(Box::new(
                     newgrf_vehicle::TEST_TABLE
                         .with_capabilities(&CAPABILITIES)
-                        .with_cargo_type(cargo_type)
+                        .with_cargo_type(crate::test_tables::const_default1)
                         .with_shared(day_shared())
                         .with_inert_randomisation()
                         .with_set_waiting_random_triggers(write_waiting)
@@ -1371,7 +1360,8 @@ mod pool {
                     },
                     6,
                 );
-                let mut shared = crate::services::fixture(null_mut(), draw);
+                let mut shared =
+                    crate::services::fixture(null_mut(), crate::test_tables::const_default1);
                 shared.map = crate::map_func::fixture::statics();
                 Box::leak(Box::new(shared))
             };
@@ -1570,10 +1560,6 @@ mod pool {
     /// normal aircraft (a shadow) return at their handlers' first tests, before any leaf.
     /// Every controller leaf traps.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "sets subtype on the fresh aircraft VehicleRecord"
-    )]
     fn day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard() {
         if crate::services_assert::isolate_test_check(
             "vehicle::scheduler::tests::pool::day_dispatch_skips_vehicles_without_a_handler_or_past_its_guard",
@@ -1588,11 +1574,8 @@ mod pool {
         new_vehicle_of(stride, VehicleType::VEH_DISASTER);
         road_part(2 * stride, EngineID::from_base(7), 1);
         new_vehicle_of(3 * stride, VehicleType::VEH_AIRCRAFT);
-        // SAFETY: The fresh aircraft record.
-        unsafe {
-            (*record(3 * stride)).subtype =
-                crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying();
-        }
+        VehicleRef::of(record(3 * stride))
+            .set_subtype(crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying());
         let scheduler = day_scheduler(VEHICLE);
         run_vehicle_calendar_day_proc::<false>(&scheduler);
         run_economy_vehicle_day_proc::<false>(&scheduler);
@@ -1603,20 +1586,17 @@ mod pool {
     /// vehicle of `kind` with `subtype` at index 0 reaches its handler's first leaf, which
     /// `vehicle` names. That leaf ends the child through the native assertion policy, so the
     /// handler goes no further than it.
-    #[expect(
-        unsafe_code,
-        reason = "sets subtype and allocates the ground owner on record 0"
-    )]
+    #[expect(unsafe_code, reason = "allocates the ground owner on record 0")]
     fn day_arm(kind: VehicleType, subtype: u8, calendar: bool, vehicle: VehicleServices) {
         let _pool = new_pool();
         in_normal_play(0);
         new_vehicle_of(0, kind);
+        let v = record(0);
+        VehicleRef::of(v).set_subtype(subtype);
         // SAFETY: The fresh record; its ground owner, which the 32-day callback's resolver
         // reads, lives for the isolated child. No handler reaches a controller owner before
         // the leaf that ends the child.
         unsafe {
-            let v = record(0);
-            (*v).subtype = subtype;
             (*v).ground = ground_vehicle::openttd_rust_ground_new();
         }
         ARM_RECORD.set(record(0));
