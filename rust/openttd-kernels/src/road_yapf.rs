@@ -1323,8 +1323,8 @@ mod tests {
         );
     }
 
-    /// The native road fixture's tables over a map the test binds: the road kind,
-    /// every road type compatible, and `road_type_speed` as given. The tests'
+    /// The native road fixture's tables over a map the test binds, with `road_type_speed` as
+    /// given; the vehicle's road kind and compatible types are its road state's. The tests'
     /// searches take a fresh `NodeList` where the retired exports took the
     /// retained scratch (`CYapfRoad::reused`); `nodelist`'s tests cover that
     /// storage's reset.
@@ -1332,13 +1332,8 @@ mod tests {
         road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
         configure: impl FnOnce(&mut Services),
     ) -> Services {
-        extern "C" fn compatible(_: VehicleRef) -> u64 {
-            1
-        }
         let mut s = shared();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_kind,
-            road_compatible: compatible,
             road_type_speed,
             ..crate::test_tables::MOVEMENT
         }));
@@ -1348,7 +1343,8 @@ mod tests {
         s
     }
     /// A road vehicle record of company 0 that lives for the test process, with no
-    /// order and the native fixture's order speed limit of 40.
+    /// order and the native fixture's order speed limit of 40: a road vehicle of
+    /// `ROADTYPE_ROAD`, powered on road.
     #[expect(unsafe_code, reason = "fills the fresh record the test leaks")]
     fn road_vehicle(cached_max_speed: u16) -> VehicleRef {
         let record = crate::vehicle_base::VehicleRecord::new(
@@ -1370,6 +1366,11 @@ mod tests {
             (*record).owner = crate::company_type::CompanyID::from_base(0);
             (*record).cached_max_speed = cached_max_speed;
         }
+        let road = Box::leak(Box::<crate::road::State>::default());
+        road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
+        road.fields.compatible_roadtypes = crate::road_type::RoadTypes::from_base(1);
+        // SAFETY: As above.
+        unsafe { (*record).road = &raw mut road.fields };
         VehicleRef(NonNull::new(record).unwrap())
     }
     /// The native fixture's `Tile(t, MP_ROAD, m5)`: a road tile whose other fields are zero.
