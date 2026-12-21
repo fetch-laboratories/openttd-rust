@@ -38,8 +38,15 @@ thread_local! {
     static CAN_ALLOCATE: Cell<bool> = const { Cell::new(true) };
     /// `_current_company`.
     pub(super) static CURRENT: Cell<u8> = const { Cell::new(0) };
-    /// The company's renewal list head.
-    pub(super) static RENEWALS: Cell<*mut ()> = const { Cell::new(ptr::null_mut()) };
+    /// The company pool, which holds company 0 only, and its identity table.
+    static COMPANIES: &'static crate::company_identity::Services = {
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        companies.add(CompanyID::from_base(0), |_| {});
+        companies.identity(crate::company_identity::Services {
+            groups: &FLEET_GROUPS,
+            ..COMPANY_IDENTITY
+        })
+    };
     /// The vehicle pool's descriptor, which the scheduler table names.
     static VEHICLE_POOL: Cell<*mut crate::pool::PoolDescriptor> = const { Cell::new(ptr::null_mut()) };
     /// Read-only view of the live vehicle pool descriptor.
@@ -58,8 +65,6 @@ thread_local! {
     > = const { RefCell::new(None) };
     /// The group the last guard row's `CmdAddVehicleGroup` returned.
     static ADDED: Cell<GroupID> = const { Cell::new(GroupID::Invalid) };
-    /// The company's liveries.
-    static LIVERIES: RefCell<[Livery; 1]> = RefCell::new([Livery::default()]);
 }
 
 pub(super) fn call(entry: impl Into<String>) {
@@ -148,23 +153,25 @@ extern "C" fn next_renew(_: u32) -> RenewRecord {
 }
 
 // The company tables.
-extern "C" fn company_of(_: CompanyID) -> *mut OpenTTDCompany {
-    ptr::NonNull::dangling().as_ptr()
+/// The identity table over the fixture's company pool.
+pub(super) fn identity() -> &'static crate::company_identity::Services {
+    COMPANIES.with(|c| *c)
 }
-extern "C" fn company_index(_: *mut OpenTTDCompany) -> CompanyID {
-    CompanyID::from_base(CURRENT.get())
+/// Company 0's record.
+fn company() -> crate::company::CompanyRef {
+    crate::company::CompanyRef::get(identity(), CompanyID::from_base(0))
 }
-extern "C" fn company_livery(_: *mut OpenTTDCompany) -> *mut Livery {
-    LIVERIES.with_borrow_mut(|l| l.as_mut_ptr())
+/// The company's renewal list head.
+#[expect(unsafe_code, reason = "one pointer-sized load of the company's live record")]
+pub(super) fn renewals() -> *mut () {
+    // SAFETY: Company 0's leaked record.
+    unsafe { company().renewal_head().read() }.cast()
 }
-extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut EngineRenewList {
-    RENEWALS.with(Cell::as_ptr).cast()
-}
-extern "C" fn no_keep_length(_: *const OpenTTDCompany) -> bool {
-    false
-}
-extern "C" fn no_company(_: u32) -> *mut OpenTTDCompany {
-    ptr::null_mut()
+/// Set the company's renewal list head.
+#[expect(unsafe_code, reason = "one pointer-sized store into the company's live record")]
+pub(super) fn set_renewals(head: *mut ()) {
+    // SAFETY: Company 0's leaked record.
+    unsafe { company().renewal_head().write(head.cast()) };
 }
 pub(super) extern "C" fn group_all(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
     COMPANY_STATS.with_borrow(|s| s[usize::from(r#type.to_underlying())])
@@ -179,25 +186,19 @@ extern "C" fn use_free_group(_: *mut OpenTTDCompany) -> u16 {
 extern "C" fn release_free_group(_: *mut OpenTTDCompany, number: u16) {
     call(format!("release free group {number}"));
 }
-pub(super) const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
-    company: company_of,
-    index: company_index,
-    livery: company_livery,
-    renewal_head,
-    renew_keep_length: no_keep_length,
-    next_company: no_company,
-    ..COMPANY_IDENTITY
-};
 extern "C" fn company_table() -> *const crate::company::Services {
-    const TABLE: crate::company::Services = crate::company::Services {
-        identity: &IDENTITY,
-        group_all,
-        group_default,
-        use_free_group,
-        release_free_group,
-        ..COMPANY
-    };
-    &TABLE
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static crate::company::Services = crate::test_kit::leak(crate::company::Services {
+            identity: identity(),
+            group_all,
+            group_default,
+            use_free_group,
+            release_free_group,
+            ..COMPANY
+        });
+    }
+    TABLE.with(|t| *t)
 }
 
 pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
@@ -206,13 +207,17 @@ pub(super) static COSTS: crate::services::CommandCostServices = crate::test_kit:
 extern "C" fn current_company() -> u8 {
     CURRENT.get()
 }
-extern "C" fn finances(_: u8) -> *mut crate::company::Finances {
-    ptr::null_mut()
+/// The finance table over an empty company pool: no company's finances are read.
+pub(super) fn finances() -> &'static FinanceServices {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static FinanceServices = crate::test_kit::leak(FinanceServices {
+            pool: crate::test_kit::no_company_pool(),
+            ..FINANCE
+        });
+    }
+    TABLE.with(|t| *t)
 }
-pub(super) const FINANCES: FinanceServices = FinanceServices {
-    company_finances: finances,
-    ..FINANCE
-};
 extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
     size
 }
@@ -223,20 +228,24 @@ extern "C" fn no_vehicle(_: u32) -> Option<VehicleRef> {
     None
 }
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-    const COMMAND: crate::services::CommandServices = crate::services::CommandServices {
-        shared: &SHARED_TABLE,
-        finance: &FINANCES,
-        company: company_table,
-        cost: &COSTS,
-        ..COMMANDS
-    };
-    const TABLE: crate::station_cmd::CommandServicesTable =
-        crate::station_cmd::CommandServicesTable {
-            cost: &raw const COSTS,
-            command: std::ptr::from_ref(&COMMAND),
-            ..STATION_COMMANDS
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static crate::station_cmd::CommandServicesTable = {
+            let command = crate::test_kit::leak(crate::services::CommandServices {
+                shared: &SHARED_TABLE,
+                finance: finances(),
+                company: company_table,
+                cost: &COSTS,
+                ..COMMANDS
+            });
+            crate::test_kit::leak(crate::station_cmd::CommandServicesTable {
+                cost: &raw const COSTS,
+                command,
+                ..STATION_COMMANDS
+            })
         };
-    &TABLE
+    }
+    TABLE.with(|t| ptr::from_ref(*t))
 }
 pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
     current_company,
@@ -401,7 +410,7 @@ impl World {
         COMPANY_STATS.set((0..10).map(|_| openttd_rust_fleet_stats_create()).collect());
         CAN_ALLOCATE.set(true);
         CURRENT.set(0);
-        RENEWALS.set(ptr::null_mut());
+        set_renewals(ptr::null_mut());
         let pool = crate::test_kit::TestPool::<
             crate::vehicle_type::VehicleID,
             crate::vehicle_base::VehicleRecord,
@@ -504,7 +513,7 @@ fn snapshot() -> Vec<String> {
         let stats = unsafe { &*stats.cast::<Stats>() };
         out.push(format!("company {i} {}", statistics(stats)));
     }
-    out.push(format!("renewals {:?}", RENEWALS.get()));
+    out.push(format!("renewals {:?}", renewals()));
     for (i, slot) in POOL.with_borrow(Vec::clone).into_iter().enumerate() {
         let Some(slot) = slot else {
             out.push(format!("{i} free"));

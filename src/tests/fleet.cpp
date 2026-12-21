@@ -62,10 +62,6 @@ TEST_CASE("Fleet - canonical state layouts and independent lifetimes")
 	stats = copied;
 	CHECK(stats.profit_last_year == Money(17));
 	CHECK(openttd_rust_fleet_engine_count(stats.state.state, 4) == 4);
-	CompanyProperties company;
-	CHECK(company.RenewalList() == nullptr);
-	CompanyProperties detached = company;
-	CHECK(&detached.RenewalList() != &company.RenewalList());
 }
 
 static std::vector<OpenTTDCommandCost *> command_cost_stack;

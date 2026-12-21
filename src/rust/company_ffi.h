@@ -16,6 +16,7 @@
 struct BaseStation;
 struct Company;
 struct CompanyFinances;
+struct OpenTTDCompanyRecord;
 struct GRFFile;
 struct Goal;
 struct OpenTTDCommandCost;
@@ -39,13 +40,11 @@ struct OpenTTDCompanyFinanceServices;
 struct OpenTTDCompanyServices;
 
 /* All entry points run serially on the game thread with borrowed static tables.
- * Rust owns the finance allocations; C++ starts the field objects in that raw
- * storage and keeps stable field addresses for existing readers and save
- * adapters. Rust accesses only raw fields, never across a service that may
- * invalidate them. Save/load errors run entirely outside Rust. Rust panics abort. */
+ * The finance members are a member of the company's Rust record; C++ reads them in
+ * place for existing readers and save adapters. Rust accesses only raw fields, never
+ * across a service that may invalidate them. Save/load errors run entirely outside
+ * Rust. Rust panics abort. */
 extern "C" {
-CompanyFinances *OPENTTD_RUST_CALL openttd_rust_company_state_create();
-void OPENTTD_RUST_CALL openttd_rust_company_state_destroy(CompanyFinances *);
 void OPENTTD_RUST_CALL openttd_rust_company_initialize(CompanyFinances *, uint32_t, uint32_t, uint32_t, uint32_t);
 void *OPENTTD_RUST_CALL openttd_rust_economy_state();
 int64_t *OPENTTD_RUST_CALL openttd_rust_economy_prices();
@@ -61,12 +60,12 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout_abi(const Open
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_company_competitor_timeout(const OpenTTDCompanyServices *a0) { return openttd_rust_company_competitor_timeout_abi(a0) != 0; }
 void OPENTTD_RUST_CALL openttd_rust_company_control(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, OpenTTDCommandCost *, ScriptUnwind *, uint16_t, const OpenTTDCmdCompanyCtrl *);
 void openttd_rust_company_allow_list(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, uint8_t, OpenTTDByteSpan);
-int32_t openttd_rust_company_service_interval(const OpenTTDCompanyServices *, const Company *, uint8_t);
+int32_t openttd_rust_company_service_interval(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_company_give_money(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint16_t, int64_t, uint8_t);
 uint8_t openttd_rust_company_first_playable(const OpenTTDCompanyServices *);
-int64_t OPENTTD_RUST_CALL openttd_rust_company_value(const OpenTTDCompanyServices *, const Company *, bool);
-int64_t OPENTTD_RUST_CALL openttd_rust_company_hostile_takeover_value(const OpenTTDCompanyServices *, const Company *);
-int32_t OPENTTD_RUST_CALL openttd_rust_company_update_rating(const OpenTTDCompanyServices *, Company *, bool);
+int64_t OPENTTD_RUST_CALL openttd_rust_company_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
+int64_t OPENTTD_RUST_CALL openttd_rust_company_hostile_takeover_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *);
+int32_t OPENTTD_RUST_CALL openttd_rust_company_update_rating(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
 void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_economy_add_inflation_abi(bool);
 extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_economy_add_inflation(bool a0) { return openttd_rust_economy_add_inflation_abi(a0) != 0; }

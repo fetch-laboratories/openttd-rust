@@ -333,7 +333,7 @@ void LinkGraphOverlay::DrawStationDots(const DrawPixelInfo *dpi) const
 
 		LinkGraphOverlay::DrawVertex(pt.x, pt.y, r,
 				GetColourGradient(st->owner != OWNER_NONE ?
-						Company::Get(st->owner)->colour : COLOUR_GREY, SHADE_LIGHT),
+						Company::Get(st->owner)->Record().colour : COLOUR_GREY, SHADE_LIGHT),
 				GetColourGradient(COLOUR_GREY, SHADE_DARKEST));
 	}
 }

@@ -901,7 +901,7 @@ impl<'a> Ctx<'a> {
                                 self.world.get_road_owner(tile, RoadTramType::RTT_TRAM);
                             /* Disallow breaking end-of-line of someone else
                              * so trams can still reverse on this tile. */
-                            if (self.shared.company_valid)(tram_owner.base())
+                            if crate::company_base::is_valid_id(self.shared, tram_owner)
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
                                 ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
@@ -978,7 +978,7 @@ impl<'a> Ctx<'a> {
                                 }
                                 self.dirty_company_infrastructure_windows(self.current_company());
                                 if num_new_road_pieces > 0
-                                    && (self.shared.company_valid)(road_owner.base())
+                                    && crate::company_base::is_valid_id(self.shared, road_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
@@ -991,7 +991,7 @@ impl<'a> Ctx<'a> {
                                     self.dirty_company_infrastructure_windows(road_owner);
                                 }
                                 if num_new_tram_pieces > 0
-                                    && (self.shared.company_valid)(tram_owner.base())
+                                    && crate::company_base::is_valid_id(self.shared, tram_owner)
                                 {
                                     // SAFETY: as above.
                                     unsafe {
@@ -1278,7 +1278,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* if we got that far, 'owner' variable is set correctly */
-            native_assert!((self.shared.company_valid)(owner.base()));
+            native_assert!(crate::company_base::is_valid_id(self.shared, owner));
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
@@ -2896,7 +2896,7 @@ impl<'a> Ctx<'a> {
                  * Same holds for non-companies clearing the tile, e.g. disasters. */
                 if water_ground
                     && !flags.test(DoCommandFlag::Bankrupt)
-                    && (self.shared.company_valid)(self.current_company().base())
+                    && crate::company_base::is_valid_id(self.shared, crate::company_type::CompanyID::from_base(self.current_company().base()))
                 {
                     self.command.no_vehicle(ret.0, tile);
                     if ret.failed() {

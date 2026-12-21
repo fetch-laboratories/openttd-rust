@@ -346,7 +346,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     // SAFETY: The table names the immutable process-lifetime tables.
     let (stations, finance, registry) = unsafe { (&*s.stations, &*s.finance, &*s.registry) };
     let st = (stations.station)(dest.base());
-    let finances = (finance.company_finances)(company.base());
+    let finances = crate::company::finances_if_valid(finance, company);
 
     /* Give the goods to the industry. */
     let accepted_ind = deliver_goods_to_industry(
@@ -1159,7 +1159,7 @@ mod settlement_tests {
         static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(ptr::null_mut()) };
         static LOCAL: Cell<bool> = const { Cell::new(false) };
         static CUSTOM_SOUND: Cell<bool> = const { Cell::new(false) };
-        static VALID_COMPANY: Cell<bool> = const { Cell::new(false) };
+        static COMPANY: Cell<Option<(*mut crate::test_kit::TestCompanies, crate::company::CompanyRef)>> = const { Cell::new(None) };
         static CURRENT: Cell<u8> = const { Cell::new(0) };
     }
     fn log(operation: u8, first: i64, second: i64) {
@@ -1177,14 +1177,6 @@ mod settlement_tests {
     extern "C" fn set_current_company(id: u8) {
         log(if id == 3 { 2 } else { 10 }, i64::from(id), 0);
         CURRENT.set(id);
-    }
-    extern "C" fn company_finances(id: u8) -> *mut crate::company::Finances {
-        assert_eq!(id, 3);
-        if VALID_COMPANY.get() {
-            FINANCES.get()
-        } else {
-            ptr::null_mut()
-        }
     }
     extern "C" fn invalidate_company_windows(id: u8) {
         log(3, i64::from(id), 0);
@@ -1299,7 +1291,15 @@ mod settlement_tests {
         CURRENT.set(17);
         LOCAL.set(local);
         CUSTOM_SOUND.set(custom);
-        VALID_COMPANY.set(valid);
+        // Company 3, valid or not.
+        let (companies, c) = COMPANY.get().expect("the test's company");
+        // SAFETY: The test's leaked companies, borrowed for this call.
+        let companies = unsafe { &mut *companies };
+        if valid {
+            companies.restore(c);
+        } else {
+            companies.remove(c.index());
+        }
         let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
@@ -1368,7 +1368,8 @@ mod settlement_tests {
     fn settlement_order_money_boundaries_and_cleanup() {
         let mut finance = FINANCE;
         finance.set_current_company = set_current_company;
-        finance.company_finances = company_finances;
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        finance.pool = companies.slot();
         finance.invalidate_company_windows = invalidate_company_windows;
         let mut vehicles = VEHICLE;
         vehicles.profit = profit;
@@ -1385,9 +1386,10 @@ mod settlement_tests {
         s.detach_payment = detach_payment;
         s.shared = &raw const shared;
         s.feeder_animation = feeder_animation;
-        // SAFETY: Plain integer record; every case rewrites it before use.
-        let mut finances: Box<crate::company::Finances> = Box::new(unsafe { std::mem::zeroed() });
-        FINANCES.set(&raw mut *finances);
+        // Company 3's finances; every case rewrites them before use.
+        let c = companies.add(crate::company_type::CompanyID::from_base(3), |_| {});
+        FINANCES.set(c.finances());
+        COMPANY.set(Some((companies, c)));
 
         // The fixture's nested loops, outermost first.
         for case in 0..32 {

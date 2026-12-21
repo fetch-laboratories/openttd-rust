@@ -615,7 +615,7 @@ void UpdateDisableElrailSettingState(bool disable, bool update_vehicles)
 		}
 	}
 
-	for (Company *c : Company::Iterate()) c->avail_railtypes = GetCompanyRailTypes(c->index);
+	for (Company *c : Company::Iterate()) c->Record().avail_railtypes = GetCompanyRailTypes(c->index);
 
 	/* This resets the _last_built_railtype, which will be invalid for electric
 	 * rails. It may have unintended consequences if that function is ever

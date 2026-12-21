@@ -65,6 +65,12 @@ static Engine *UnusedEngine(EngineID except = EngineID::Invalid())
 #include "cargo-registry-console.inc"
 #include "engine-types-console.inc"
 #include "engine-loading-console.inc"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 static bool EnginesScenario(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;

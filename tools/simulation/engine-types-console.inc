@@ -114,11 +114,11 @@ static TileIndex TypeFlatArea(uint size = 10)
 static void TypeConstruction(Company *c, TileIndex tile, int kind, uint8_t type, bool success, const char *label)
 {
 	for (DoCommandFlags flags : {DoCommandFlags{DoCommandFlag::Auto}, DoCommandFlags{DoCommandFlag::Auto, DoCommandFlag::Execute}}) {
-		auto before = TypeTileState(tile); auto rail = c->infrastructure.rail; auto road = c->infrastructure.road;
+		auto before = TypeTileState(tile); auto rail = CompanyMembers(c).infrastructure.rail; auto road = CompanyMembers(c).infrastructure.road;
 		SavedRandomSeeds rng, after; SaveRandomSeeds(&rng);
 		auto result = kind == 0 ? Command<CMD_BUILD_SINGLE_RAIL>::Do(flags, tile, static_cast<RailType>(type), TRACK_X, false) : Command<CMD_BUILD_ROAD>::Do(flags, tile, ROAD_X, static_cast<RoadType>(type), DRD_NONE, _current_company == OWNER_TOWN ? TownID{0} : TownID::Invalid());
 		SaveRandomSeeds(&after);
-		bool unchanged = TypeTileState(tile) == before && rail == c->infrastructure.rail && road == c->infrastructure.road;
+		bool unchanged = TypeTileState(tile) == before && rail == CompanyMembers(c).infrastructure.rail && road == CompanyMembers(c).infrastructure.road;
 		fmt::print(stderr, "ENGINE types-command {} {} {} {} {} {} {}\n", label, flags.Test(DoCommandFlag::Execute), result.Succeeded(), result.GetCost(), result.GetErrorMessage(), unchanged, TypeSameRng(rng, after));
 		if (result.Succeeded() != success || !TypeSameRng(rng, after) || ((!success || !flags.Test(DoCommandFlag::Execute)) && !unchanged)) FixtureAbort(__LINE__);
 	}
@@ -155,18 +155,18 @@ static void TypeEngineInputs(Company *c)
 	Backup<CompanyID> actor(_current_company, OWNER_DEITY);
 	auto on = Command<CMD_ENGINE_CTRL>::Do(DoCommandFlag::Execute, e->index, c->index, true);
 	auto roadon = Command<CMD_ENGINE_CTRL>::Do(DoCommandFlag::Execute, r->index, c->index, true);
-	TypeRequire(on.Succeeded() && roadon.Succeeded() && c->avail_railtypes.Test(static_cast<RailType>(60)) && c->avail_roadtypes.Test(static_cast<RoadType>(60)), "lifecycle-enable");
+	TypeRequire(on.Succeeded() && roadon.Succeeded() && CompanyMembers(c).avail_railtypes.Test(static_cast<RailType>(60)) && CompanyMembers(c).avail_roadtypes.Test(static_cast<RoadType>(60)), "lifecycle-enable");
 	auto off = Command<CMD_ENGINE_CTRL>::Do(DoCommandFlag::Execute, e->index, c->index, false);
 	auto roadoff = Command<CMD_ENGINE_CTRL>::Do(DoCommandFlag::Execute, r->index, c->index, false);
-	TypeRequire(off.Succeeded() && roadoff.Succeeded() && !c->avail_railtypes.Test(static_cast<RailType>(60)) && !c->avail_roadtypes.Test(static_cast<RoadType>(60)), "lifecycle-disable");
+	TypeRequire(off.Succeeded() && roadoff.Succeeded() && !CompanyMembers(c).avail_railtypes.Test(static_cast<RailType>(60)) && !CompanyMembers(c).avail_roadtypes.Test(static_cast<RoadType>(60)), "lifecycle-disable");
 	actor.Restore();
 	/* Actual general-release path introduces each engine's native types before
 	 * applying the fixed points; empty masks rule out a date-only seed. */
 	EngineFields(e).intro_date = EngineFields(r).intro_date = TimerGameCalendar::date - CalendarTime::DAYS_IN_YEAR;
-	c->avail_railtypes = {}; c->avail_roadtypes = {};
+	CompanyMembers(c).avail_railtypes = {}; CompanyMembers(c).avail_roadtypes = {};
 	CalendarEnginesMonthlyLoop();
-	TypeRequire(EngineFields(e).company_avail.base() == UINT16_MAX && EngineFields(r).company_avail.base() == UINT16_MAX && c->avail_railtypes.Test(static_cast<RailType>(60)) && c->avail_roadtypes.Test(static_cast<RoadType>(60)), "monthly-publication");
-	fmt::print(stderr, "ENGINE types-masks monthly {:016x} {:016x}\n", c->avail_railtypes.base(), c->avail_roadtypes.base());
+	TypeRequire(EngineFields(e).company_avail.base() == UINT16_MAX && EngineFields(r).company_avail.base() == UINT16_MAX && CompanyMembers(c).avail_railtypes.Test(static_cast<RailType>(60)) && CompanyMembers(c).avail_roadtypes.Test(static_cast<RoadType>(60)), "monthly-publication");
+	fmt::print(stderr, "ENGINE types-masks monthly {:016x} {:016x}\n", CompanyMembers(c).avail_railtypes.base(), CompanyMembers(c).avail_roadtypes.base());
 	e->VehInfo<RailVehicleInfo>() = railinfo; r->VehInfo<RoadVehicleInfo>() = roadinfo; EngineFields(e).flags = flags;
 	for (auto &s : saved) { EngineFields(s.e).info.climates = s.climates; EngineFields(s.e).company_avail = s.avail; EngineFields(s.e).intro_date = s.intro; EngineFields(s.e).flags = s.flags; }
 }
@@ -376,8 +376,8 @@ static bool TypesScenario(std::span<std::string_view> args)
 	Backup<CompanyID> actor(_current_company, c->index);
 	const RailTypes railchain{static_cast<RailType>(60), static_cast<RailType>(61), static_cast<RailType>(62), static_cast<RailType>(63)};
 	const RoadTypes roadchain{static_cast<RoadType>(60), static_cast<RoadType>(61), static_cast<RoadType>(62)};
-	TypeRequire(c->avail_railtypes.All(railchain) && c->avail_roadtypes.All(roadchain), "afterload-masks");
-	fmt::print(stderr, "ENGINE types-masks loaded {:016x} {:016x}\n", c->avail_railtypes.base(), c->avail_roadtypes.base());
+	TypeRequire(CompanyMembers(c).avail_railtypes.All(railchain) && CompanyMembers(c).avail_roadtypes.All(roadchain), "afterload-masks");
+	fmt::print(stderr, "ENGINE types-masks loaded {:016x} {:016x}\n", CompanyMembers(c).avail_railtypes.base(), CompanyMembers(c).avail_roadtypes.base());
 	if (args[1] != "types-inspect") {
 		auto date = TimerGameCalendar::date;
 		RailTypes rs = AddDateIntroducedRailTypes(RailTypes{RAILTYPE_RAIL}, date);
@@ -389,20 +389,20 @@ static bool TypesScenario(std::span<std::string_view> args)
 		TypeRequire(AddDateIntroducedRailTypes(RailTypes{RAILTYPE_RAIL}, date - 1).Test(static_cast<RailType>(60)) == false && AddDateIntroducedRoadTypes(RoadTypes{ROADTYPE_ROAD}, date - 1).Test(static_cast<RoadType>(60)) == false, "inclusive-day");
 		TypeRequire(GetRailTypes(true).Test(static_cast<RailType>(53)) && GetRoadTypes(true).Test(static_cast<RoadType>(53)), "max-date");
 		TypeEngineInputs(c);
-		TileIndex tile = TypeFlatArea(); auto infra = c->infrastructure;
-		c->avail_railtypes = RailTypes{RAILTYPE_RAIL}; c->avail_roadtypes = RoadTypes{ROADTYPE_ROAD};
+		TileIndex tile = TypeFlatArea(); auto infra = CompanyMembers(c).infrastructure;
+		CompanyMembers(c).avail_railtypes = RailTypes{RAILTYPE_RAIL}; CompanyMembers(c).avail_roadtypes = RoadTypes{ROADTYPE_ROAD};
 		TypeConstruction(c, tile, 0, 60, false, "rail-before"); TypeConstruction(c, tile + TileDiffXY(2, 0), 1, 60, false, "road-before"); TypeConstruction(c, tile + TileDiffXY(4, 0), 1, 61, false, "tram-before");
 		/* Native daily timer calls the actual engine lifecycle publication path. */
 		TimerGameCalendar::SetDate(date, 73); FixtureClockElapsed<TimerGameCalendar>();
-		TypeRequire(c->avail_railtypes.All(railchain) && c->avail_roadtypes.All(roadchain), "daily-publication");
-		fmt::print(stderr, "ENGINE types-masks daily {:016x} {:016x}\n", c->avail_railtypes.base(), c->avail_roadtypes.base());
+		TypeRequire(CompanyMembers(c).avail_railtypes.All(railchain) && CompanyMembers(c).avail_roadtypes.All(roadchain), "daily-publication");
+		fmt::print(stderr, "ENGINE types-masks daily {:016x} {:016x}\n", CompanyMembers(c).avail_railtypes.base(), CompanyMembers(c).avail_roadtypes.base());
 		TypeConstruction(c, tile, 0, 60, true, "rail-after"); TypeConstruction(c, tile + TileDiffXY(2, 0), 1, 60, true, "road-after"); TypeConstruction(c, tile + TileDiffXY(4, 0), 1, 61, true, "tram-after");
 		TypeRequire(!HasRailTypeAvail(c->index, static_cast<RailType>(62)) && HasAnyRailTypesAvail(c->index) && HasAnyRoadTypesAvail(c->index, RTT_ROAD) && HasAnyRoadTypesAvail(c->index, RTT_TRAM), "hidden-and-masks");
 		{
-			Backup<RailTypes> rails(c->avail_railtypes, RailTypes{static_cast<RailType>(62)});
+			Backup<RailTypes> rails(CompanyMembers(c).avail_railtypes, RailTypes{static_cast<RailType>(62)});
 			TypeRequire(!HasAnyRailTypesAvail(c->index), "hidden-only-rail");
 			rails.Restore();
-			Backup<RoadTypes> roads(c->avail_roadtypes, RoadTypes{static_cast<RoadType>(61)});
+			Backup<RoadTypes> roads(CompanyMembers(c).avail_roadtypes, RoadTypes{static_cast<RoadType>(61)});
 			TypeRequire(!HasAnyRoadTypesAvail(c->index, RTT_ROAD) && HasAnyRoadTypesAvail(c->index, RTT_TRAM), "tram-only-mask");
 			roads.Change(RoadTypes{static_cast<RoadType>(60)});
 			TypeRequire(HasAnyRoadTypesAvail(c->index, RTT_ROAD) && !HasAnyRoadTypesAvail(c->index, RTT_TRAM), "road-only-mask");
@@ -421,12 +421,12 @@ static bool TypesScenario(std::span<std::string_view> args)
 		{ Backup<GameMode> mode(_game_mode, GM_EDITOR); TypeRequire(HasRoadTypeAvail(c->index, static_cast<RoadType>(59)) && !HasRoadTypeAvail(c->index, static_cast<RoadType>(58)), "editor"); mode.Restore(); }
 		{ Backup<bool> generating(_generating_world, true); TypeRequire(HasRoadTypeAvail(c->index, static_cast<RoadType>(59)) && !HasRoadTypeAvail(c->index, static_cast<RoadType>(58)), "generation"); generating.Restore(); }
 		for (uint dx : {0, 2, 4, 6}) MakeClear(tile + TileDiffXY(dx, 0), CLEAR_GRASS, 3);
-		c->infrastructure = infra;
+		CompanyMembers(c).infrastructure = infra;
 	}
 	RestoreTypeInputs = true;
 	ReloadNewGRFData();
 	RestoreTypeInputs = false;
-	for (Company *other : Company::Iterate()) { other->avail_railtypes = GetCompanyRailTypes(other->index); other->avail_roadtypes = GetCompanyRoadTypes(other->index); }
+	for (Company *other : Company::Iterate()) { CompanyMembers(other).avail_railtypes = GetCompanyRailTypes(other->index); CompanyMembers(other).avail_roadtypes = GetCompanyRoadTypes(other->index); }
 	TypeRequire(_railtypes[60].label == 0 && _roadtypes[60].label == 0, "restoration");
 	fmt::print(stderr, "ENGINE types-complete true\n");
 	if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);

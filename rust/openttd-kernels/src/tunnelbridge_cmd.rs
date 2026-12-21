@@ -411,7 +411,7 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.base())
+        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
@@ -419,11 +419,11 @@ impl<'a> Ctx<'a> {
     }
     /// `&c->infrastructure` of the live company `c`.
     fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
-        c.infrastructure(self.company.identity)
+        c.infrastructure()
     }
     /// `c->is_ai` of the live company `c`.
     fn is_ai(&self, c: &CompanyRef) -> bool {
-        (self.company.identity.is_ai)(c.company)
+        c.is_ai()
     }
     /// `_settings_game.construction.max_bridge_length`.
     fn max_bridge_length(&self) -> u16 {

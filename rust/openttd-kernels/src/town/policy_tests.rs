@@ -25,9 +25,20 @@ thread_local! {
     static ABSENT: Cell<bool> = const { Cell::new(false) };
     static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
 }
-extern "C" fn valid(company: u8) -> bool {
+/// The company pool, companies 0 and 4, counting each read through the shared table.
+extern "C" fn valid() -> *const crate::company_identity::Services {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static IDENTITY: &'static crate::company_identity::Services = {
+            let companies = crate::test_kit::TestCompanies::new().leak();
+            for id in [0, 4] {
+                companies.add(CompanyID::from_base(id), |_| {});
+            }
+            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+        };
+    }
     VALID.set(VALID.get() + 1);
-    company == 0 || company == 4
+    IDENTITY.with(|i| *i)
 }
 extern "C" fn dirty(town: u32) {
     assert_eq!(town, 17);
@@ -66,7 +77,7 @@ extern "C" fn owner(town: *const crate::town_type::TownHandle) -> *mut State {
 }
 fn shared() -> Services {
     let mut services = crate::services::fixture(ptr::null_mut(), unused_random);
-    services.company_valid = valid;
+    services.company_identity = valid;
     services.current_company = company;
     services.town_count = no_towns;
     services.town_index = index;

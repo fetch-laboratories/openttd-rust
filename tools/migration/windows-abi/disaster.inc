@@ -119,8 +119,10 @@ static void Disasters()
 	/* Tile 0 is plain rail of company 1, and the probe's train stays in the tile hash on it,
 	 * where the rotor tick's position update put it. The ground check fails before the tile
 	 * is classified, so the owner's company is never resolved. */
+	static const RustPoolDescriptor no_companies{};
+	static const RustPoolDescriptor *const no_companies_address = &no_companies;
 	static OpenTTDCompanyIdentityServices identity{};
-	identity.company = [](uint8_t) noexcept -> Company * { CHECK(false); return nullptr; };
+	identity.pool = &no_companies_address;
 	services.identity = &identity;
 	map.base[0].type = MP_RAILWAY << 4;
 	map.base[0].m1 = 1;

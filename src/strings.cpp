@@ -48,6 +48,7 @@
 #include "strings_internal.h"
 #include "rust/encoded_adapter.hpp"
 
+#include "rust/owned_bytes.h"
 #include "safeguards.h"
 
 std::string _config_language_file;                ///< The file (name) stored in the configuration.
@@ -1531,12 +1532,12 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 					const Company *c = Company::GetIfValid(args.GetNextParameter<CompanyID>());
 					if (c == nullptr) break;
 
-					if (!c->name.empty()) {
-						auto tmp_params = MakeParameters(c->name);
+					if (!c->Record().name.empty()) {
+						auto tmp_params = MakeParameters(RustBytesView(c->Record().name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
-						auto tmp_params = MakeParameters(c->name_2);
-						GetStringWithArgs(builder, c->name_1, tmp_params);
+						auto tmp_params = MakeParameters(c->Record().name_2);
+						GetStringWithArgs(builder, c->Record().name_1, tmp_params);
 					}
 					break;
 				}
@@ -1647,12 +1648,12 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 					const Company *c = Company::GetIfValid(args.GetNextParameter<CompanyID>());
 					if (c == nullptr) break;
 
-					if (!c->president_name.empty()) {
-						auto tmp_params = MakeParameters(c->president_name);
+					if (!c->Record().president_name.empty()) {
+						auto tmp_params = MakeParameters(RustBytesView(c->Record().president_name));
 						GetStringWithArgs(builder, STR_JUST_RAW_STRING, tmp_params);
 					} else {
-						auto tmp_params = MakeParameters(c->president_name_2);
-						GetStringWithArgs(builder, c->president_name_1, tmp_params);
+						auto tmp_params = MakeParameters(c->Record().president_name_2);
+						GetStringWithArgs(builder, c->Record().president_name_1, tmp_params);
 					}
 					break;
 				}

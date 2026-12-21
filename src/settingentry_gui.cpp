@@ -250,7 +250,7 @@ const void *ResolveObject(const GameSettings *settings_ptr, const IntSettingDesc
 {
 	if (sd->flags.Test(SettingFlag::PerCompany)) {
 		if (Company::IsValidID(_local_company) && _game_mode != GM_MENU) {
-			return &Company::Get(_local_company)->settings;
+			return &Company::Get(_local_company)->Record().settings;
 		}
 		return &_settings_client.company;
 	}

@@ -309,7 +309,7 @@
 	company = ResolveCompanyID(company);
 	if (company == ScriptCompany::COMPANY_INVALID) return INVALID_TILE;
 
-	TileIndex loc = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->location_of_HQ;
+	TileIndex loc = ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().location_of_HQ;
 	return (loc == 0) ? INVALID_TILE : loc;
 }
 
@@ -324,7 +324,7 @@
 	company = ResolveCompanyID(company);
 	if (company == ScriptCompany::COMPANY_INVALID) return false;
 
-	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->settings.engine_renew;
+	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().settings.engine_renew;
 }
 
 /* static */ bool ScriptCompany::SetAutoRenewMonths(SQInteger months)
@@ -340,7 +340,7 @@
 	company = ResolveCompanyID(company);
 	if (company == ScriptCompany::COMPANY_INVALID) return 0;
 
-	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->settings.engine_renew_months;
+	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().settings.engine_renew_months;
 }
 
 /* static */ bool ScriptCompany::SetAutoRenewMoney(Money money)
@@ -356,7 +356,7 @@
 	company = ResolveCompanyID(company);
 	if (company == ScriptCompany::COMPANY_INVALID) return 0;
 
-	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->settings.engine_renew_money;
+	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->Record().settings.engine_renew_money;
 }
 
 /* static */ bool ScriptCompany::SetPrimaryLiveryColour(LiveryScheme scheme, Colours colour)
@@ -378,7 +378,7 @@
 	const Company *c = ::Company::GetIfValid(_current_company);
 	if (c == nullptr) return COLOUR_INVALID;
 
-	return (ScriptCompany::Colours)c->livery[scheme].colour1;
+	return (ScriptCompany::Colours)c->Record().livery[scheme].colour1;
 }
 
 /* static */ ScriptCompany::Colours ScriptCompany::GetSecondaryLiveryColour(ScriptCompany::LiveryScheme scheme)
@@ -388,5 +388,5 @@
 	const Company *c = ::Company::GetIfValid(_current_company);
 	if (c == nullptr) return COLOUR_INVALID;
 
-	return (ScriptCompany::Colours)c->livery[scheme].colour2;
+	return (ScriptCompany::Colours)c->Record().livery[scheme].colour2;
 }

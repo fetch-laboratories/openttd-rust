@@ -1005,7 +1005,7 @@ impl Ctx<'_> {
     pub(super) fn remove_buoy(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         w::hit(w::WAYPOINT_REMOVE_BUOY);
         /* XXX: strange stuff, allow clearing as invalid company when clearing landscape */
-        if !(self.shared.company_valid)((self.shared.current_company)())
+        if !crate::company_base::is_valid_id(self.shared, crate::company_type::CompanyID::from_base((self.shared.current_company)()))
             && !flags.test(DoCommandFlag::Bankrupt)
         {
             return cost.error(StringID::INVALID_STRING_ID);

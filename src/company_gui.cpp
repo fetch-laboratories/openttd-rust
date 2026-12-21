@@ -618,7 +618,7 @@ private:
 		/* Disallow other company colours for the primary colour */
 		if (this->livery_class < LC_GROUP_RAIL && HasBit(this->sel, LS_DEFAULT) && primary) {
 			for (const Company *c : Company::Iterate()) {
-				if (c->index != _local_company) SetBit(used_colours, c->colour);
+				if (c->index != _local_company) SetBit(used_colours, c->Record().colour);
 			}
 		}
 
@@ -631,13 +631,13 @@ private:
 				if (HasBit(this->sel, scheme)) break;
 			}
 			if (scheme == LS_END) scheme = LS_DEFAULT;
-			livery = &c->livery[scheme];
-			if (scheme != LS_DEFAULT) default_livery = &c->livery[LS_DEFAULT];
+			livery = &c->Record().livery[scheme];
+			if (scheme != LS_DEFAULT) default_livery = &c->Record().livery[LS_DEFAULT];
 		} else {
 			const Group *g = Group::Get(this->sel);
 			livery = &g->livery;
 			if (g->parent == GroupID::Invalid()) {
-				default_livery = &c->livery[LS_DEFAULT];
+				default_livery = &c->Record().livery[LS_DEFAULT];
 			} else {
 				const Group *pg = Group::Get(g->parent);
 				default_livery = &pg->livery;
@@ -816,7 +816,7 @@ public:
 							if (HasBit(this->sel, scheme)) break;
 						}
 						if (scheme == LS_END) scheme = LS_DEFAULT;
-						const Livery *livery = &c->livery[scheme];
+						const Livery *livery = &c->Record().livery[scheme];
 						if (scheme == LS_DEFAULT || livery->in_use.Test(primary ? Livery::Flag::Primary : Livery::Flag::Secondary)) {
 							colour = STR_COLOUR_DARK_BLUE + (primary ? livery->colour1 : livery->colour2);
 						}
@@ -891,7 +891,7 @@ public:
 			for (LiveryScheme scheme = LS_DEFAULT; scheme < LS_END; scheme++) {
 				if (_livery_class[scheme] == this->livery_class && HasBit(_loaded_newgrf_features.used_liveries, scheme)) {
 					if (pos-- > 0) continue;
-					draw_livery(GetString(STR_LIVERY_DEFAULT + scheme), c->livery[scheme], HasBit(this->sel, scheme), scheme == LS_DEFAULT, 0);
+					draw_livery(GetString(STR_LIVERY_DEFAULT + scheme), c->Record().livery[scheme], HasBit(this->sel, scheme), scheme == LS_DEFAULT, 0);
 				}
 			}
 		} else {
@@ -1326,7 +1326,7 @@ public:
 	{
 		switch (widget) {
 			case WID_SCMF_FACE:
-				DrawCompanyManagerFace(this->face, Company::Get(this->window_number)->colour, r);
+				DrawCompanyManagerFace(this->face, Company::Get(this->window_number)->Record().colour, r);
 				break;
 
 			case WID_SCMF_STYLE: {
@@ -1599,77 +1599,77 @@ struct CompanyInfrastructureWindow : Window
 
 		Money total_monthly_cost = 0;
 
-		if (uint32_t rail_total = c->infrastructure.GetRailTotal(); rail_total > 0) {
+		if (uint32_t rail_total = c->Record().infrastructure.GetRailTotal(); rail_total > 0) {
 			/* Rail types and signals. */
 			this->list.emplace_back(InfrastructureItemType::Header, STR_COMPANY_INFRASTRUCTURE_VIEW_RAIL_SECT);
 
 			for (const RailType &rt : _sorted_railtypes) {
-				if (c->infrastructure.rail[rt] == 0) continue;
-				Money monthly_cost = RailMaintenanceCost(rt, c->infrastructure.rail[rt], rail_total);
+				if (c->Record().infrastructure.rail[rt] == 0) continue;
+				Money monthly_cost = RailMaintenanceCost(rt, c->Record().infrastructure.rail[rt], rail_total);
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, GetRailTypeInfo(rt)->strings.name, c->infrastructure.rail[rt], monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, GetRailTypeInfo(rt)->strings.name, c->Record().infrastructure.rail[rt], monthly_cost);
 			}
 
-			if (c->infrastructure.signal > 0) {
-				Money monthly_cost = SignalMaintenanceCost(c->infrastructure.signal);
+			if (c->Record().infrastructure.signal > 0) {
+				Money monthly_cost = SignalMaintenanceCost(c->Record().infrastructure.signal);
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_SIGNALS, c->infrastructure.signal, monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_SIGNALS, c->Record().infrastructure.signal, monthly_cost);
 			}
 		}
 
-		if (uint32_t road_total = c->infrastructure.GetRoadTotal(); road_total > 0) {
+		if (uint32_t road_total = c->Record().infrastructure.GetRoadTotal(); road_total > 0) {
 			/* Road types. */
 			if (!this->list.empty()) this->list.emplace_back(InfrastructureItemType::Spacer);
 			this->list.emplace_back(InfrastructureItemType::Header, STR_COMPANY_INFRASTRUCTURE_VIEW_ROAD_SECT);
 
 			for (const RoadType &rt : _sorted_roadtypes) {
 				if (!RoadTypeIsRoad(rt)) continue;
-				if (c->infrastructure.road[rt] == 0) continue;
-				Money monthly_cost = RoadMaintenanceCost(rt, c->infrastructure.road[rt], road_total);
+				if (c->Record().infrastructure.road[rt] == 0) continue;
+				Money monthly_cost = RoadMaintenanceCost(rt, c->Record().infrastructure.road[rt], road_total);
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, GetRoadTypeInfo(rt)->strings.name, c->infrastructure.road[rt], monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, GetRoadTypeInfo(rt)->strings.name, c->Record().infrastructure.road[rt], monthly_cost);
 			}
 		}
 
-		if (uint32_t tram_total = c->infrastructure.GetTramTotal(); tram_total > 0) {
+		if (uint32_t tram_total = c->Record().infrastructure.GetTramTotal(); tram_total > 0) {
 			/* Tram types. */
 			if (!this->list.empty()) this->list.emplace_back(InfrastructureItemType::Spacer);
 			this->list.emplace_back(InfrastructureItemType::Header, STR_COMPANY_INFRASTRUCTURE_VIEW_TRAM_SECT);
 
 			for (const RoadType &rt : _sorted_roadtypes) {
 				if (!RoadTypeIsTram(rt)) continue;
-				if (c->infrastructure.road[rt] == 0) continue;
-				Money monthly_cost = RoadMaintenanceCost(rt, c->infrastructure.road[rt], tram_total);
+				if (c->Record().infrastructure.road[rt] == 0) continue;
+				Money monthly_cost = RoadMaintenanceCost(rt, c->Record().infrastructure.road[rt], tram_total);
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, GetRoadTypeInfo(rt)->strings.name, c->infrastructure.road[rt], monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, GetRoadTypeInfo(rt)->strings.name, c->Record().infrastructure.road[rt], monthly_cost);
 			}
 		}
 
-		if (c->infrastructure.water > 0) {
+		if (c->Record().infrastructure.water > 0) {
 			/* Canals, locks, and ship depots (docks are counted as stations). */
 			if (!this->list.empty()) this->list.emplace_back(InfrastructureItemType::Spacer);
 			this->list.emplace_back(InfrastructureItemType::Header, STR_COMPANY_INFRASTRUCTURE_VIEW_WATER_SECT);
 
-			Money monthly_cost = CanalMaintenanceCost(c->infrastructure.water);
+			Money monthly_cost = CanalMaintenanceCost(c->Record().infrastructure.water);
 			total_monthly_cost += monthly_cost;
-			this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_CANALS, c->infrastructure.water, monthly_cost);
+			this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_CANALS, c->Record().infrastructure.water, monthly_cost);
 		}
 
-		if (Money airport_cost = AirportMaintenanceCost(c->index); airport_cost > 0 || c->infrastructure.station > 0) {
+		if (Money airport_cost = AirportMaintenanceCost(c->index); airport_cost > 0 || c->Record().infrastructure.station > 0) {
 			/* Stations and airports. */
 			if (!this->list.empty()) this->list.emplace_back(InfrastructureItemType::Spacer);
 			this->list.emplace_back(InfrastructureItemType::Header, STR_COMPANY_INFRASTRUCTURE_VIEW_STATION_SECT);
 
-			if (c->infrastructure.station > 0) {
-				Money monthly_cost = StationMaintenanceCost(c->infrastructure.station);
+			if (c->Record().infrastructure.station > 0) {
+				Money monthly_cost = StationMaintenanceCost(c->Record().infrastructure.station);
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_STATIONS, c->infrastructure.station, monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_STATIONS, c->Record().infrastructure.station, monthly_cost);
 			}
 
 			if (airport_cost > 0) {
 				Money monthly_cost = airport_cost;
 				total_monthly_cost += monthly_cost;
-				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_AIRPORTS, c->infrastructure.airport, monthly_cost);
+				this->list.emplace_back(InfrastructureItemType::Value, STR_COMPANY_INFRASTRUCTURE_VIEW_AIRPORTS, c->Record().infrastructure.airport, monthly_cost);
 			}
 		}
 
@@ -1958,21 +1958,21 @@ struct CompanyWindow : Window
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_BUTTONS)->SetDisplayedPlane(local ? 0 : SZSP_NONE);
 
 			/* Build HQ button handling. */
-			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_VIEW_BUILD_HQ)->SetDisplayedPlane((local && c->location_of_HQ == INVALID_TILE) ? CWP_VB_BUILD : CWP_VB_VIEW);
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_VIEW_BUILD_HQ)->SetDisplayedPlane((local && c->Record().location_of_HQ == INVALID_TILE) ? CWP_VB_BUILD : CWP_VB_VIEW);
 
-			this->SetWidgetDisabledState(WID_C_VIEW_HQ, c->location_of_HQ == INVALID_TILE);
+			this->SetWidgetDisabledState(WID_C_VIEW_HQ, c->Record().location_of_HQ == INVALID_TILE);
 
 			/* Enable/disable 'Relocate HQ' button. */
-			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_RELOCATE)->SetDisplayedPlane((!local || c->location_of_HQ == INVALID_TILE) ? CWP_RELOCATE_HIDE : CWP_RELOCATE_SHOW);
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_RELOCATE)->SetDisplayedPlane((!local || c->Record().location_of_HQ == INVALID_TILE) ? CWP_RELOCATE_HIDE : CWP_RELOCATE_SHOW);
 			/* Enable/disable 'Give money' button. */
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_GIVE_MONEY)->SetDisplayedPlane((local || _local_company == COMPANY_SPECTATOR || !_settings_game.economy.give_money) ? SZSP_NONE : 0);
 			/* Enable/disable 'Hostile Takeover' button. */
-			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_HOSTILE_TAKEOVER)->SetDisplayedPlane((local || _local_company == COMPANY_SPECTATOR || !c->is_ai || _networking) ? SZSP_NONE : 0);
+			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_HOSTILE_TAKEOVER)->SetDisplayedPlane((local || _local_company == COMPANY_SPECTATOR || !c->Record().is_ai || _networking) ? SZSP_NONE : 0);
 
 			/* Multiplayer buttons. */
 			reinit |= this->GetWidget<NWidgetStacked>(WID_C_SELECT_MULTIPLAYER)->SetDisplayedPlane((!_networking || !NetworkCanJoinCompany(c->index) || _local_company == c->index) ? (int)SZSP_NONE : 0);
 
-			this->SetWidgetDisabledState(WID_C_COMPANY_JOIN, c->is_ai);
+			this->SetWidgetDisabledState(WID_C_COMPANY_JOIN, c->Record().is_ai);
 
 			if (reinit) {
 				this->ReInit();
@@ -2066,31 +2066,31 @@ struct CompanyWindow : Window
 	{
 		int y = r.top;
 
-		uint rail_pieces = c->infrastructure.signal + c->infrastructure.GetRailTotal();
+		uint rail_pieces = c->Record().infrastructure.signal + c->Record().infrastructure.GetRailTotal();
 		if (rail_pieces != 0) {
 			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_RAIL, rail_pieces));
 			y += GetCharacterHeight(FS_NORMAL);
 		}
 
 		/* GetRoadTotal() skips tram pieces, but we actually want road and tram here. */
-		uint road_pieces = std::accumulate(std::begin(c->infrastructure.road), std::end(c->infrastructure.road), 0U);
+		uint road_pieces = std::accumulate(std::begin(c->Record().infrastructure.road), std::end(c->Record().infrastructure.road), 0U);
 		if (road_pieces != 0) {
 			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_ROAD, road_pieces));
 			y += GetCharacterHeight(FS_NORMAL);
 		}
 
-		if (c->infrastructure.water != 0) {
-			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_WATER, c->infrastructure.water));
+		if (c->Record().infrastructure.water != 0) {
+			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_WATER, c->Record().infrastructure.water));
 			y += GetCharacterHeight(FS_NORMAL);
 		}
 
-		if (c->infrastructure.station != 0) {
-			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_STATION, c->infrastructure.station));
+		if (c->Record().infrastructure.station != 0) {
+			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_STATION, c->Record().infrastructure.station));
 			y += GetCharacterHeight(FS_NORMAL);
 		}
 
-		if (c->infrastructure.airport != 0) {
-			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_AIRPORT, c->infrastructure.airport));
+		if (c->Record().infrastructure.airport != 0) {
+			DrawString(r.left, r.right, y, GetString(STR_COMPANY_VIEW_INFRASTRUCTURE_AIRPORT, c->Record().infrastructure.airport));
 			y += GetCharacterHeight(FS_NORMAL);
 		}
 
@@ -2105,7 +2105,7 @@ struct CompanyWindow : Window
 		const Company *c = Company::Get(this->window_number);
 		switch (widget) {
 			case WID_C_FACE:
-				DrawCompanyManagerFace(c->face, c->colour, r);
+				DrawCompanyManagerFace(c->face, c->Record().colour, r);
 				break;
 
 			case WID_C_FACE_TITLE:
@@ -2139,9 +2139,9 @@ struct CompanyWindow : Window
 			case WID_C_DESC_INAUGURATION: {
 				const Company &c = *Company::Get(this->window_number);
 				if (TimerGameEconomy::UsingWallclockUnits()) {
-					return GetString(STR_COMPANY_VIEW_INAUGURATED_TITLE_WALLCLOCK, c.inaugurated_year_calendar, c.inaugurated_year);
+					return GetString(STR_COMPANY_VIEW_INAUGURATED_TITLE_WALLCLOCK, c.Record().inaugurated_year_calendar, c.Record().inaugurated_year);
 				}
-				return GetString(STR_COMPANY_VIEW_INAUGURATED_TITLE, c.inaugurated_year);
+				return GetString(STR_COMPANY_VIEW_INAUGURATED_TITLE, c.Record().inaugurated_year);
 			}
 
 			case WID_C_DESC_COMPANY_VALUE:
@@ -2179,7 +2179,7 @@ struct CompanyWindow : Window
 				break;
 
 			case WID_C_VIEW_HQ: {
-				TileIndex tile = Company::Get(this->window_number)->location_of_HQ;
+				TileIndex tile = Company::Get(this->window_number)->Record().location_of_HQ;
 				if (_ctrl_pressed) {
 					ShowExtraViewportWindow(tile);
 				} else {
@@ -2360,7 +2360,7 @@ struct BuyCompanyWindow : Window {
 		switch (widget) {
 			case WID_BC_FACE: {
 				const Company *c = Company::Get(this->window_number);
-				DrawCompanyManagerFace(c->face, c->colour, r);
+				DrawCompanyManagerFace(c->face, c->Record().colour, r);
 				break;
 			}
 

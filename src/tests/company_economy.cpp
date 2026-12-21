@@ -42,27 +42,12 @@
 #include "../window_func.h"
 #include "../network/network_type.h"
 #include "../safeguards.h"
-TEST_CASE("Company economy - canonical owner layouts and property copy lifetime")
+TEST_CASE("Company economy - canonical owner layouts")
 {
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-company_economy.inc"
 	CHECK(AbiServicesComplete(GetRustCompanyIdentityServices()));
 	CHECK(AbiServicesComplete(GetRustFaceServices()));
-
-	CompanyProperties original;
-	original.Finances().money = INT64_MIN;
-	original.Finances().old_economy[23].delivered_cargo[63] = UINT32_MAX;
-	auto *address = &original.Finances().old_economy[23].delivered_cargo[63];
-	CompanyProperties copy = original;
-	CHECK(&copy.Finances() != &original.Finances());
-	CHECK(copy.Finances().money == Money(INT64_MIN));
-	CHECK(copy.Finances().old_economy[23].delivered_cargo[63] == UINT32_MAX);
-	copy.Finances().money = 17;
-	original = copy;
-	CHECK(original.Finances().money == Money(17));
-	CHECK(address == &original.Finances().old_economy[23].delivered_cargo[63]);
-	copy.Finances().money = 19;
-	CHECK(original.Finances().money == Money(17));
 }
 
 /* Native owned-by error encodings; the first playable company, service intervals and the
@@ -108,15 +93,15 @@ TEST_CASE("Company control - company or client service-interval defaults")
 	CompanyID vacant = GetFirstPlayableCompanyID();
 	CHECK(vacant == CompanyID::Begin());
 #ifdef WITH_ASSERT
-	CHECK(_company_pool.checked == 1);
+	CHECK(_company_pool.descriptor->checked == 1);
 #endif
 	/* Pool::GetNew(size) asserts and consumes the credit; placement at an index would not. */
 	std::unique_ptr<Company> company(new Company(STR_SV_UNNAMED, false));
 	CHECK(company->index == vacant);
 #ifdef WITH_ASSERT
-	CHECK(_company_pool.checked == 0);
+	CHECK(_company_pool.descriptor->checked == 0);
 #endif
-	company->settings.vehicle = {.servint_ispercent = false, .servint_trains = 0, .servint_roadveh = 121, .servint_aircraft = 65535, .servint_ships = 423};
+	company->Record().settings.vehicle = {.servint_ispercent = false, .servint_trains = 0, .servint_roadveh = 121, .servint_aircraft = 65535, .servint_ships = 423};
 	_settings_client.company.vehicle = {.servint_ispercent = true, .servint_trains = 224, .servint_roadveh = 0, .servint_aircraft = 426, .servint_ships = 65535};
 	for (auto [type, company_interval, client_interval] : {std::tuple{VEH_TRAIN, 0, 224}, {VEH_ROAD, 121, 0}, {VEH_AIRCRAFT, 65535, 426}, {VEH_SHIP, 423, 65535}}) {
 		CHECK(CompanyServiceInterval(company.get(), type) == company_interval);
@@ -148,7 +133,7 @@ TEST_CASE("Company identity - process-wide colour alias and face bit truncation"
 /* Semantic saves cannot witness a server-posted deletion. These fixtures copy the
  * game's service table and replace only the world services the checked paths
  * use; they are not an oracle for ordinary financial calculations. */
-static std::array<std::unique_ptr<CompanyProperties>, 3> fixture_companies;
+static std::array<Company *, 3> fixture_companies;
 static bool fixture_networking, fixture_server;
 static uint8_t fixture_current;
 static std::vector<std::string> fixture_trace;
@@ -163,28 +148,20 @@ static OpenTTDNetworkTcpServices fixture_network_tcp;
 static OpenTTDNetworkGameSocket fixture_network_socket;
 static OpenTTDCompanyServices fixture_network_company;
 static OpenTTDCompanyIdentityServices fixture_identity;
-static CompanyProperties *FixtureProperties(const Company *c) noexcept { return reinterpret_cast<CompanyProperties *>(const_cast<Company *>(c)); }
-static Company *FixtureCompany(size_t id) noexcept { return id < fixture_companies.size() ? reinterpret_cast<Company *>(fixture_companies[id].get()) : nullptr; }
-static uint8_t FixtureIndex(const Company *c) noexcept
-{
-	for (size_t id = 0; id < fixture_companies.size(); id++) if (FixtureCompany(id) == c && c != nullptr) return static_cast<uint8_t>(id);
-	NOT_REACHED();
-}
 static uint8_t FixtureCurrent() noexcept { return fixture_current; }
 static void FixtureSetCurrent(uint8_t id) noexcept { fixture_current = id; }
 static bool FixtureNetworking() noexcept { return fixture_networking; }
 static bool FixtureServer() noexcept { return fixture_server; }
 static uint8_t FixtureLocal() noexcept { return 0; }
-static CompanyFinances *FixtureFinances(uint8_t id) noexcept { return id < fixture_companies.size() && fixture_companies[id] != nullptr ? &fixture_companies[id]->Finances() : nullptr; }
 static void FixtureNoop(uint8_t) noexcept {}
-static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(c))); }
+static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", c->index.base())); }
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {
 	fixture_networking = networking; fixture_server = server; fixture_current = 18; fixture_trace.clear();
 	fixture_finance = GetRustCompanyFinanceServices();
 	fixture_finance.set_current_company = FixtureSetCurrent;
-	fixture_finance.networking = FixtureNetworking; fixture_finance.company_finances = FixtureFinances;
+	fixture_finance.networking = FixtureNetworking;
 	fixture_finance.invalidate_company_windows = FixtureNoop;
 	fixture_services = GetRustCompanyServices();
 	fixture_services.finance = &fixture_finance;
@@ -221,18 +198,8 @@ static void FixtureReset(bool networking, bool server)
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices & { return fixture_network_command; };
 	fixture_services.new_competitor_timeout_reset = FixtureTimeout;
 	fixture_identity = GetRustCompanyIdentityServices();
-	fixture_identity.company = [](uint8_t id) noexcept { return FixtureCompany(id); };
-	fixture_identity.company_if_valid = [](uint8_t id) noexcept { return FixtureCompany(id); };
-	fixture_identity.next_company = [](uint32_t from) noexcept -> Company * {
-		for (size_t id = from; id < fixture_companies.size(); id++) if (fixture_companies[id] != nullptr) return FixtureCompany(id);
-		return nullptr;
-	};
-	fixture_identity.finances = [](Company *c) noexcept { return &FixtureProperties(c)->Finances(); };
-	fixture_identity.index = FixtureIndex;
 	fixture_identity.admin_update = FixtureAdminUpdate;
-	fixture_identity.is_ai = [](const Company *) noexcept { return false; };
 	fixture_services.identity = &fixture_identity;
-	fixture_services.company_count = []() noexcept -> size_t { return std::count_if(fixture_companies.begin(), fixture_companies.end(), [](const auto &p) { return p != nullptr; }); };
 }
 /* The cash error CheckCompanyHasMoney makes on a native CommandCost, through the cost
  * table's MakeError and SetEncodedMessage; the local-company decision, the money short
@@ -271,7 +238,7 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		fixture.finance.networking = FixtureNetworking;
 		companies.network_server = FixtureServer;
 		companies.new_competitor_timeout_has_fired = []() noexcept { return true; };
-		companies.company_count = []() noexcept -> size_t { return 0; };
+		REQUIRE(Company::GetNumItems() == 0);
 		fixture.max_competitors = 2;
 		fixture.services.company = &companies;
 		fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; return true; };
@@ -296,7 +263,8 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 {
 	FixtureReset(true, true);
 	auto *economy = new (openttd_rust_economy_state()) Economy{}; economy->max_loan = 300000; economy->fluct = 100;
-	for (auto &p : fixture_companies) p = std::make_unique<CompanyProperties>();
+	REQUIRE(Company::GetNumItems() == 0);
+	for (uint8_t i = 0; i < fixture_companies.size(); i++) fixture_companies[i] = new (CompanyID(i)) Company();
 	fixture_companies[0]->Finances().money = 1000000;
 	for (uint32_t i : {1U, 2U}) {
 		fixture_companies[i]->Finances().money = -500000;
@@ -312,5 +280,5 @@ TEST_CASE("Company economy - server bankrupt deletion posts")
 	CHECK(fixture_current == 18);
 	CHECK(fixture_trace == std::vector<std::string>{"post 1", "post 2"});
 	for (uint32_t i : {1U, 2U}) CHECK(fixture_companies[i] != nullptr);
-	for (auto &p : fixture_companies) p.reset();
+	for (auto &p : fixture_companies) delete std::exchange(p, nullptr);
 }

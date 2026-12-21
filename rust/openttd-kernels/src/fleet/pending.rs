@@ -159,12 +159,11 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
         let y = v.y_pos();
         let z = v.z_pos();
 
-        let identity = t.company.identity;
-        let c = (identity.company)(g.current_company());
+        let c = crate::company::CompanyRef::get(t.company, g.current_company());
         crate::company::subtract_money_from_company(
             base.shared,
             finance,
-            i64::from((identity.engine_renew_money)(c)),
+            i64::from(c.engine_renew_money()),
             ExpensesType::EXPENSES_NEW_VEHICLES,
         );
         // `v->index` is the map's key: the pool stores each vehicle at its index.
@@ -189,7 +188,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                 crate::company::subtract_money_from_company(
                     base.shared,
                     finance,
-                    -i64::from((identity.engine_renew_money)(c)),
+                    -i64::from(c.engine_renew_money()),
                     ExpensesType::EXPENSES_NEW_VEHICLES,
                 );
 

@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
         /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
         pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
-        /// `Company::GetPoolSize()`: the company pool's first unused index.
-        pub company_pool_size: extern "C" fn() -> usize,
         /// `Squirrel::DecreaseOps(vm, ops)`, `Pause`'s suspension by
         /// `script_max_opcode_till_suspend`.
         pub decrease_ops: extern "C" fn(*mut ScriptInstance, u32),
@@ -637,17 +635,6 @@ pub(crate) mod tests {
     }
 
     thread_local! {
-        /// `Company::GetPoolSize()` of the test's company pool.
-        pub(crate) static POOL_SIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-    /// Every company is valid, for `AI::StartNew`'s assertion.
-    extern "C" fn valid_company(_: u8) -> bool {
-        true
-    }
-    extern "C" fn company_pool_size() -> usize {
-        POOL_SIZE.get()
-    }
-    thread_local! {
         /// The company table of a test that sets none: a network client with an empty
         /// company pool, so the cores' entries and `AI::KillAll` return before any leaf.
         static CLIENT: &'static crate::company::Services = Box::leak(Box::new(crate::company::Services {
@@ -656,7 +643,7 @@ pub(crate) mod tests {
                 ..crate::test_tables::FINANCE
             },
             shared: &crate::services::Services {
-                company_valid: valid_company,
+                company_identity: crate::test_kit::no_companies,
                 ..crate::test_tables::SHARED
             },
             network_server: crate::test_tables::const_false0,
@@ -798,7 +785,6 @@ pub(crate) mod tests {
         table.ai_initialize = ai_initialize;
         table.ai_new = ai_new;
         table.collect_garbage = collect_garbage;
-        table.company_pool_size = company_pool_size;
         table.decrease_ops = decrease_ops;
         table.game_initialize = game_initialize;
         table.game_loop = game_loop;

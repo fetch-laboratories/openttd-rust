@@ -50,7 +50,7 @@ struct OpenTTDRailConstructionServices {
 	Train *(*train_if_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(train_if_valid);
 	void *(*new_wagon)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_wagon);
 	void *(*new_engine)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_engine);
-	void (*engine_dates)(void *, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(engine_dates);
+	void (*engine_dates)(void *, const OpenTTDEngine *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine_dates);
 	void *(*new_rear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(new_rear);
 	void (*invalidate_grf)(void *) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_grf);
 	uint16_t (*unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(unit);

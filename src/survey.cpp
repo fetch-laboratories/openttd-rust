@@ -327,13 +327,13 @@ void SurveyCompanies(nlohmann::json &survey)
 			company["vehicles"][_vehicle_type_to_string[type]] = amount;
 		}
 
-		company["infrastructure"]["road"] = c->infrastructure.GetRoadTotal();
-		company["infrastructure"]["tram"] = c->infrastructure.GetTramTotal();
-		company["infrastructure"]["rail"] = c->infrastructure.GetRailTotal();
-		company["infrastructure"]["signal"] = c->infrastructure.signal;
-		company["infrastructure"]["water"] = c->infrastructure.water;
-		company["infrastructure"]["station"] = c->infrastructure.station;
-		company["infrastructure"]["airport"] = c->infrastructure.airport;
+		company["infrastructure"]["road"] = c->Record().infrastructure.GetRoadTotal();
+		company["infrastructure"]["tram"] = c->Record().infrastructure.GetTramTotal();
+		company["infrastructure"]["rail"] = c->Record().infrastructure.GetRailTotal();
+		company["infrastructure"]["signal"] = c->Record().infrastructure.signal;
+		company["infrastructure"]["water"] = c->Record().infrastructure.water;
+		company["infrastructure"]["station"] = c->Record().infrastructure.station;
+		company["infrastructure"]["airport"] = c->Record().infrastructure.airport;
 	}
 }
 

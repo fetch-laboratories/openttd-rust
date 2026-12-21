@@ -411,7 +411,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     let current_company = CompanyID::from_base((s.shared.current_company)());
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
-        && !(s.shared.company_valid)(current_company.base())
+        && !crate::company_base::is_valid_id(s.shared, current_company)
         && (current_company != Owner::OWNER_DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
     {
         return false;
@@ -548,9 +548,9 @@ fn internal_execute_process_result(
     if execution.tile != 0 {
         // SAFETY: The getter returns the process-lifetime company table.
         let identity = unsafe { &*(s.company)() }.identity;
-        let c = (identity.company_if_valid)(CompanyID::from_base((s.shared.current_company)()));
-        if !c.is_null() {
-            (identity.set_last_build_coordinate)(c, execution.tile);
+        let current = CompanyID::from_base((s.shared.current_company)());
+        if let Some(c) = crate::company::CompanyRef::get_if_valid(identity, current) {
+            c.set_last_build_coordinate(execution.tile);
         }
     }
 
@@ -1185,13 +1185,6 @@ mod money_tests {
     extern "C" fn local_company() -> u8 {
         1
     }
-    extern "C" fn company_finances(id: u8) -> *mut Finances {
-        if id == 0 {
-            OWNER.get()
-        } else {
-            std::ptr::null_mut()
-        }
-    }
     extern "C" fn invalidate(_: u8) {}
 
     use crate::test_kit::leak;
@@ -1298,13 +1291,12 @@ mod money_tests {
         // the company, which is not the local company, gets no encoded message.
         command.shared = with_infinite_money(false);
         let mut finance = FINANCE;
-        finance.company_finances = company_finances;
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        let company = companies.add(CompanyID::from_base(0), |c| c.finances.money = 20);
+        finance.pool = companies.slot();
         finance.invalidate_company_windows = invalidate;
         command.finance = leak(finance);
-        // SAFETY: Plain integer record.
-        let mut owner: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-        owner.money = 20;
-        OWNER.set(&raw mut *owner);
+        OWNER.set(company.finances());
         CURRENT.set(0);
         CASH_ERROR.set(None);
         let mut short = Result {
@@ -1352,6 +1344,8 @@ mod money_tests {
             };
             run(&command, &mut result, DoCommandFlags::EMPTY, true, false);
         }
+        // SAFETY: The company's live record; no call runs while the borrow lasts.
+        let owner = unsafe { &*OWNER.get() };
         assert_eq!(owner.money, 16);
         assert_eq!(
             owner.yearly_expenses[0]
@@ -1369,6 +1363,8 @@ mod money_tests {
             command.finance,
             Cost(cost(&mut huge), &no_expense),
         );
+        // SAFETY: As above.
+        let owner = unsafe { &*OWNER.get() };
         assert_eq!(owner.money, 16);
         OWNER.set(std::ptr::null_mut());
     }

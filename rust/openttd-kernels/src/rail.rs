@@ -352,12 +352,14 @@ impl World<'_> {
 /// `HasRailTypeAvail`: finds out if a company has a certain buildable rail type available.
 pub(crate) fn has_rail_type_avail(s: &Services, company: CompanyID, railtype: RailType) -> bool {
     !railtypes_hidden_mask().test(railtype)
-        && (s.avail_railtypes)((s.identity().company)(company)).test(railtype)
+        && crate::company::CompanyRef::get(s.identity(), company)
+            .avail_railtypes()
+            .test(railtype)
 }
 
 /// `HasAnyRailTypesAvail`: test if any buildable rail type is available for a company.
 pub(crate) fn has_any_rail_types_avail(s: &Services, company: CompanyID) -> bool {
-    let mut avail = (s.avail_railtypes)((s.identity().company)(company));
+    let mut avail = crate::company::CompanyRef::get(s.identity(), company).avail_railtypes();
     avail = avail.reset(railtypes_hidden_mask());
     avail.any()
 }
@@ -739,10 +741,6 @@ mod tests {
             u16::try_from(index).unwrap()
         })
     }
-    extern "C" fn avail_railtypes(_: *mut crate::company_type::OpenTTDCompany) -> RailTypes {
-        RailTypes::from_base(u64::MAX)
-    }
-
     /// The shared table over the fixture rail types, and an availability table over it and
     /// the fixture engines, in the temperate climate.
     fn tables(types: &[(u8, Info)]) -> &'static Services {
@@ -775,7 +773,6 @@ mod tests {
         capabilities.id = id;
         let capabilities = Box::leak(Box::new(capabilities));
         Box::leak(Box::new(Services {
-            avail_railtypes,
             capabilities,
             shared,
             ..crate::test_tables::TYPE_AVAILABILITY

@@ -36,6 +36,12 @@
 #include "rust/script_core_ffi.h"
 #include "rust/script_host_ffi.h"
 #include "rust/script_instance_table.h"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 #endif
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
@@ -230,11 +236,11 @@ static void SessionLiveSettings()
 	const Company *c = Company::Get(_local_company);
 	SessionSetting("company.servint_ispercent", 0);
 	SessionSetting("company.servint_ispercent", 1);
-	SessionCheck("settings-percent", c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_trains == 50 && SessionVehicleIntervals(true));
+	SessionCheck("settings-percent", CompanyMembers(c).settings.vehicle.servint_ispercent && CompanyMembers(c).settings.vehicle.servint_trains == 50 && SessionVehicleIntervals(true));
 	SessionSetting("company.servint_trains", 40);
 	SessionSetting("company.servint_roadveh", 30);
 	SessionSetting("company.servint_ispercent", 0);
-	SessionCheck("settings-days", !c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_ships == 360 && SessionVehicleIntervals(false));
+	SessionCheck("settings-days", !CompanyMembers(c).settings.vehicle.servint_ispercent && CompanyMembers(c).settings.vehicle.servint_ships == 360 && SessionVehicleIntervals(false));
 	SessionSetting("company.servint_ships", 200);
 	SessionCheck("settings-unknown", Command<CMD_CHANGE_SETTING>::Do(DoCommandFlag::Execute, "settings.unknown", 1).Failed()
 		&& Command<CMD_CHANGE_SETTING>::Do(DoCommandFlag::Execute, "", 1).Failed()
@@ -242,8 +248,8 @@ static void SessionLiveSettings()
 		&& Command<CMD_CHANGE_SETTING>::Do(DoCommandFlag::Execute, "game_creation.landscape", 1).Failed()
 		&& Command<CMD_CHANGE_COMPANY_SETTING>::Do(DoCommandFlag::Execute, "company.unknown", 1).Failed()
 		&& Command<CMD_CHANGE_COMPANY_SETTING>::Do(DoCommandFlag::Execute, "", 1).Failed());
-	SessionCheck("settings-test-only", Command<CMD_CHANGE_SETTING>::Do({}, "vehicle.plane_speed", 2).Succeeded() && Command<CMD_CHANGE_COMPANY_SETTING>::Do({}, "company.servint_aircraft", 150).Succeeded() && c->settings.vehicle.servint_aircraft == 100);
-	SessionCheck("settings-company-command", Command<CMD_CHANGE_COMPANY_SETTING>::Do(DoCommandFlag::Execute, "company.servint_aircraft", 150).Succeeded() && c->settings.vehicle.servint_aircraft == 150);
+	SessionCheck("settings-test-only", Command<CMD_CHANGE_SETTING>::Do({}, "vehicle.plane_speed", 2).Succeeded() && Command<CMD_CHANGE_COMPANY_SETTING>::Do({}, "company.servint_aircraft", 150).Succeeded() && CompanyMembers(c).settings.vehicle.servint_aircraft == 100);
+	SessionCheck("settings-company-command", Command<CMD_CHANGE_COMPANY_SETTING>::Do(DoCommandFlag::Execute, "company.servint_aircraft", 150).Succeeded() && CompanyMembers(c).settings.vehicle.servint_aircraft == 150);
 }
 /** Editor-only transitions on the fresh scenario editor map. */
 static void SessionEditorSettings()

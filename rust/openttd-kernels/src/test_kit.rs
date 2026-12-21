@@ -655,3 +655,142 @@ mod tests {
         assert_eq!(second_err.state().encoded_message_len, Some(5));
     }
 }
+
+/// Companies for a test, in a `TestPool` at their IDs: each a default record (the original's
+/// member initialisers) with its `index` and a distinct dangling shell handle, `index + 1`,
+/// the handle `news_func::testing::company` names. Tables reach it through [`Self::slot`].
+pub(crate) struct TestCompanies {
+    pool: TestPool<crate::company_type::CompanyID, crate::company_base::Company, crate::company_type::OpenTTDCompany>,
+}
+
+impl TestCompanies {
+    /// An empty company pool, with the original's maximum.
+    pub(crate) fn new() -> Self {
+        Self {
+            pool: TestPool::new(usize::from(crate::company_type::MAX_COMPANIES)),
+        }
+    }
+
+    /// An empty company pool, with the original's maximum, that records the allocation
+    /// credit as an asserting build does.
+    pub(crate) fn with_assertions() -> Self {
+        Self {
+            pool: TestPool::with_assertions(usize::from(crate::company_type::MAX_COMPANIES), true),
+        }
+    }
+
+    /// Add company `id`, its default record changed by `edit`; returns it.
+    pub(crate) fn add(
+        &mut self,
+        id: crate::company_type::CompanyID,
+        edit: impl FnOnce(&mut crate::company_base::Company),
+    ) -> crate::company::CompanyRef {
+        let shell = Self::shell(id);
+        let record = Box::leak(Box::new(crate::company_base::Company {
+            shell,
+            index: id,
+            ..Default::default()
+        }));
+        edit(record);
+        let record: *mut crate::company_base::Company = record;
+        self.pool.insert(usize::from(id.base()), shell, record);
+        crate::company::CompanyRef(record)
+    }
+
+    /// Put company `c`, deleted earlier, back at its index.
+    pub(crate) fn restore(&mut self, c: crate::company::CompanyRef) {
+        let id = c.index();
+        self.pool.insert(usize::from(id.base()), Self::shell(id), c.record());
+    }
+
+    /// The record at `id`, held or deleted.
+    pub(crate) fn record(&self, id: crate::company_type::CompanyID) -> *mut crate::company_base::Company {
+        self.pool.slot(usize::from(id.base())).record.cast()
+    }
+
+    /// Delete company `id` from the pool; its record stays readable.
+    pub(crate) fn remove(&mut self, id: crate::company_type::CompanyID) {
+        self.pool.remove(usize::from(id.base()));
+    }
+
+    /// The dangling shell handle of company `id`.
+    pub(crate) fn shell(id: crate::company_type::CompanyID) -> *mut crate::company_type::OpenTTDCompany {
+        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
+    }
+
+    /// The pool's descriptor slot, as a table's `pool` member holds it.
+    pub(crate) fn slot(&self) -> *const *const crate::pool::PoolDescriptor {
+        self.pool.descriptor_slot()
+    }
+
+    /// The pool's mutable descriptor, for a test of the allocation credit.
+    pub(crate) fn descriptor(&self) -> *mut crate::pool::PoolDescriptor {
+        self.pool.descriptor_mut()
+    }
+
+    /// `base` with its `pool` reaching these companies, leaked as the tables are.
+    pub(crate) fn identity(
+        &self,
+        base: crate::company_identity::Services,
+    ) -> &'static crate::company_identity::Services {
+        leak(crate::company_identity::Services {
+            pool: self.slot(),
+            ..base
+        })
+    }
+
+    /// Keep the companies for the rest of the test, as the tables that reach them are kept.
+    pub(crate) fn leak(self) -> &'static mut Self {
+        Box::leak(Box::new(self))
+    }
+}
+
+thread_local! {
+    /// The identity table [`company_identity`] returns on this thread.
+    static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
+}
+
+/// A shared table's `company_identity`: the table [`install_company_identity`] set on this
+/// thread.
+pub(crate) extern "C" fn company_identity() -> *const crate::company_identity::Services {
+    IDENTITY.get()
+}
+
+/// Make [`company_identity`] return `identity` on this thread until the guard drops.
+pub(crate) fn install_company_identity(
+    identity: &'static crate::company_identity::Services,
+) -> ScopedTls<*const crate::company_identity::Services> {
+    ScopedTls::set(&IDENTITY, identity)
+}
+
+thread_local! {
+    /// The identity table of this thread's empty company pool.
+    static NO_COMPANIES: &'static crate::company_identity::Services =
+        TestCompanies::new().leak().identity(crate::test_tables::COMPANY_IDENTITY);
+}
+
+/// A shared table's `company_identity` for a test without companies: an empty pool.
+pub(crate) extern "C" fn no_companies() -> *const crate::company_identity::Services {
+    NO_COMPANIES.with(|identity| *identity)
+}
+
+/// A table's `pool` over an empty company pool, for a test without companies.
+pub(crate) fn no_company_pool() -> *const *const crate::pool::PoolDescriptor {
+    NO_COMPANIES.with(|identity| identity.pool)
+}
+
+/// Make [`company_identity`] return `identity` on this thread for the rest of the test.
+pub(crate) fn set_company_identity(identity: &'static crate::company_identity::Services) {
+    IDENTITY.set(identity);
+}
+
+/// Companies `ids` with the original's member initialisers, reached through
+/// [`company_identity`] on this thread for the rest of the test.
+pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
+    let companies = TestCompanies::new().leak();
+    for &id in ids {
+        companies.add(crate::company_type::CompanyID::from_base(id), |_| {});
+    }
+    set_company_identity(companies.identity(crate::test_tables::COMPANY_IDENTITY));
+    companies
+}

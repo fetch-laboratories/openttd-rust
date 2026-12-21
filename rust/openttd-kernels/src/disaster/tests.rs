@@ -215,8 +215,6 @@ enum Event {
         execute: bool,
         company: CompanyID,
     },
-    /// The signal update of a buffered block for `owner`, through its `Company::IsValidID`.
-    SignalUpdate(CompanyID),
 }
 
 #[cfg(test)]
@@ -226,8 +224,7 @@ thread_local! {
     static SHARED_TABLE: Cell<*const Shared> = const { Cell::new(ptr::null()) };
     static AIRPLANE: Cell<Option<DisasterVehicle>> = const { Cell::new(None) };
     static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
-    static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(ptr::null_mut()) };
-    static CLEAR_LIMIT: Cell<u32> = const { Cell::new(0) };
+    static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(ptr::null()) };
 }
 fn event(e: Event) {
     EVENTS.with_borrow_mut(|events| events.push(e));
@@ -242,10 +239,6 @@ extern "C" fn set_current_company(company: u8) {
     CURRENT.set(company);
     event(Event::SetCompany(CompanyID::from_base(company)));
 }
-extern "C" fn company_valid(owner: u8) -> bool {
-    event(Event::SignalUpdate(CompanyID::from_base(owner)));
-    true
-}
 extern "C" fn map_max_y() -> u32 {
     63
 }
@@ -258,26 +251,27 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
 fn clearing() -> TileIndex {
     CLEARING.get()
 }
-/// The finance record's clear limit: one field-sized load, with no reference formed, since
-/// the command writes the field through its pointer.
+/// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
+/// each run of `CmdLandscapeClear`. It records this run as a clear with the current company:
+/// a run that follows a test run of the same tile is the executed run, since the clears run as
+/// `OWNER_NONE` and `OWNER_WATER`, whose clear limit no company record holds. The executed
+/// run releases the disasters targeting industry 7, as an industry deletion nested in the
+/// executed clear would. Only the expected tile is then marked as one an object already
+/// cleared through another tile, so the command passes it without its tile procedure; a
+/// command on any other tile reaches the real map's house or rail procedure, which the
+/// fixture does not supply.
 #[allow(unsafe_code)]
-fn clear_limit() -> u32 {
-    // SAFETY: The test's leaked record, live for the process.
-    unsafe { std::ptr::addr_of!((*FINANCES.get()).clear_limit).read() }
-}
-/// Whether the command has taken from the clear limit since the last look: `CmdLandscapeClear`
-/// does so only under `DoCommandFlag::Execute`. If it has, the latest recorded clear is marked
-/// executed, and the disasters targeting industry 7 are released, as an industry deletion
-/// nested in the executed clear would.
-#[allow(unsafe_code)]
-fn observe_execution() {
-    let limit = clear_limit();
-    if limit < CLEAR_LIMIT.replace(limit) {
-        EVENTS.with_borrow_mut(|events| {
-            if let Some(Event::Clear { execute, .. }) = events.last_mut() {
-                *execute = true;
-            }
-        });
+extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
+    let tile = clearing();
+    let execute = EVENTS.with_borrow(|events| {
+        matches!(events.last(), Some(Event::Clear { tile: t, execute: false, .. }) if *t == tile)
+    });
+    event(Event::Clear {
+        tile,
+        execute,
+        company: CompanyID::from_base(CURRENT.get()),
+    });
+    if execute {
         // SAFETY: The test's shared table outlives the command.
         let shared = unsafe { &*SHARED_TABLE.get() };
         super::release_disasters_targeting_industry(
@@ -285,33 +279,9 @@ fn observe_execution() {
             crate::industry_type::IndustryID::from_base(7),
         );
     }
-}
-/// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
-/// each run of `CmdLandscapeClear`. It first observes whether the previous run executed, then
-/// records this run as a clear not yet executed, with the current company. Only the expected
-/// tile is then marked as one an object already cleared through another tile, so the command
-/// passes it without its tile procedure; a command on any other tile reaches the real map's
-/// house or rail procedure, which the fixture does not supply.
-extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
-    observe_execution();
-    let tile = clearing();
-    event(Event::Clear {
-        tile,
-        execute: false,
-        company: CompanyID::from_base(CURRENT.get()),
-    });
     crate::objects::clear_areas();
     crate::objects::emplace_cleared_object(tile + 1, crate::tilearea::TileArea::new(tile, 1, 1));
     (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
-}
-/// `Company::GetIfValid(_current_company)`: the one finance record of every company the
-/// clears run as. The command's money subtraction after an executed body reads it again,
-/// before `DisasterClearSquare` restores the company, and observes that run's execution there.
-/// A test phase that executed is observed at the next run's start instead, against the
-/// test-phase record, so it fails the expectations.
-extern "C" fn finances(_: u8) -> *mut crate::company::Finances {
-    observe_execution();
-    FINANCES.get()
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     if from == 0 {
@@ -329,9 +299,16 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         money: crate::test_tables::const_default1,
         ..crate::test_kit::FAKE_COMMAND_COSTS
     });
+    // Every company is valid; company 1 is human, every other company an AI.
+    let companies = crate::test_kit::TestCompanies::new().leak();
+    let mut id = CompanyID::Begin;
+    while id < crate::company_type::MAX_COMPANIES {
+        companies.add(id, |c| c.is_ai = id != CompanyID::from_base(1));
+        id.increment();
+    }
     let finance = leak(crate::company::FinanceServices {
         set_current_company,
-        company_finances: finances,
+        pool: companies.slot(),
         ..crate::test_tables::FINANCE
     });
     let signals = leak(crate::signal::SignalServices { assertions: true });
@@ -339,7 +316,9 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     shared.map = fixture::statics();
     shared.map_max_y = map_max_y;
     shared.current_company = current_company;
-    shared.company_valid = company_valid;
+    let identity = companies.identity(crate::test_tables::COMPANY_IDENTITY);
+    IDENTITY.set(identity);
+    shared.company_identity = company_identity;
     shared.water_services = water_services;
     shared.vehicle_next = vehicle_next;
     let mut movement_world = crate::test_tables::SHARED;
@@ -382,11 +361,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     }));
     shared.station_commands = station_commands;
     SHARED_TABLE.set(shared);
-    let identity = leak(crate::company_identity::Services {
-        company: company_of,
-        is_ai,
-        ..crate::test_tables::COMPANY_IDENTITY
-    });
     let services = leak(Services {
         identity,
         shared,
@@ -445,20 +419,12 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         CompanyID::from_base(5),
     );
     let saved = CompanyID::from_base(3);
-    // One finance record with room in its clear limit, for every company the clears run as.
-    // SAFETY: Every field of the finance record is an integer or an array of integers.
-    let record: &'static mut crate::company::Finances =
-        Box::leak(Box::new(unsafe { std::mem::zeroed() }));
-    record.clear_limit = 100 << 16;
-    CLEAR_LIMIT.set(record.clear_limit);
-    FINANCES.set(record);
-
     for (tile, company) in [(house, Owner::OWNER_NONE), (rail, Owner::OWNER_WATER)] {
         CURRENT.set(saved.base());
         airplane.set_state(1);
         CLEARING.set(tile);
         super::disaster_clear_square(&t, tile);
-        let mut expected = vec![
+        let expected = vec![
             Event::SetCompany(company),
             Event::Clear {
                 tile,
@@ -472,10 +438,6 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
             },
             Event::SetCompany(saved),
         ];
-        if tile == rail {
-            // The block queued before the house's clear is still queued.
-            expected.push(Event::SignalUpdate(CompanyID::from_base(5)));
-        }
         assert_eq!(take_events(), expected, "tile {}", tile.base());
         assert_eq!(
             airplane.state(),
@@ -514,11 +476,7 @@ extern "C" fn command_post() -> &'static crate::command_post::Services {
 extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
     STATION_COMMANDS.get()
 }
-/// Company `id` as its own address-free handle.
-extern "C" fn company_of(id: CompanyID) -> *mut crate::company_type::OpenTTDCompany {
-    ptr::without_provenance_mut(usize::from(id.base()) + 1)
-}
-/// Company 1 is human, every other company an AI.
-extern "C" fn is_ai(c: *mut crate::company_type::OpenTTDCompany) -> bool {
-    c.addr() != 2
+/// The identity table of the fixture's companies.
+extern "C" fn company_identity() -> *const crate::company_identity::Services {
+    IDENTITY.get()
 }

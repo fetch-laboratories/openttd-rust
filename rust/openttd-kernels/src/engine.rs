@@ -25,7 +25,7 @@ mod tests;
 
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OpenTTDCompany};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::engine_capabilities::{
     can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, index, is_valid_id,
     iterate, iterate_type,
@@ -239,14 +239,14 @@ fn set_year_engine_aging_stops_value(year: CalendarYear) {
 fn companies(s: &Services, mut body: impl FnMut(CompanyRef)) {
     let identity = s.identity();
     crate::company_identity::companies(identity, |c| {
-        body(CompanyRef::new(identity, c));
+        body(c);
         true
     });
 }
 
 /// `Company::Get(company)`.
-fn company_get(s: &Services, company: CompanyID) -> *mut OpenTTDCompany {
-    (s.identity().company)(company)
+fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
+    CompanyRef::get(s.identity(), company)
 }
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up when the
@@ -615,8 +615,8 @@ pub(crate) fn startup_engines(s: &Services) {
 
     /* Update the bitmasks for the vehicle lists */
     companies(s, |c| {
-        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
-        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+        c.set_avail_railtypes(get_company_rail_types(s.types, c.index(), true));
+        c.set_avail_roadtypes(get_company_road_types(s.types, c.index(), true));
     });
 
     /* Invalidate any open purchase lists */
@@ -661,9 +661,9 @@ fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
 
     e.set_company_avail(*e.company_avail().set(company));
     if e.r#type() == VehicleType::VEH_TRAIN {
-        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
+        c.set_avail_railtypes(get_company_rail_types(s.types, c.index(), true));
     } else if e.r#type() == VehicleType::VEH_ROAD {
-        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+        c.set_avail_roadtypes(get_company_road_types(s.types, c.index(), true));
     }
 
     if company == CompanyID::from_base((s.shared().local_company)()) {
@@ -687,9 +687,9 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
 
     e.set_company_avail(*e.company_avail().reset(company));
     if e.r#type() == VehicleType::VEH_TRAIN {
-        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
+        c.set_avail_railtypes(get_company_rail_types(s.types, c.index(), true));
     } else if e.r#type() == VehicleType::VEH_ROAD {
-        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+        c.set_avail_roadtypes(get_company_road_types(s.types, c.index(), true));
     }
 
     if company == CompanyID::from_base((s.shared().local_company)()) {
@@ -755,13 +755,13 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
     let r = s.capabilities.vehicles.newgrf();
     let mut best_hist: i32 = -1;
     companies(s, |c| {
-        if read_field!(c.finances, block_preview) == 0
-            && !e.preview_asked().test(c.index)
-            && read_field!(c.finances, old_economy[0].performance_history) > best_hist
+        if read_field!(c.finances(), block_preview) == 0
+            && !e.preview_asked().test(c.index())
+            && read_field!(c.finances(), old_economy[0].performance_history) > best_hist
         {
             /* Check whether the company uses similar vehicles */
             for v in vehicles(s) {
-                if v.owner() != c.index || v.r#type() != e.r#type() {
+                if v.owner() != c.index() || v.r#type() != e.r#type() {
                     continue;
                 }
                 if !can_carry_cargo((s.capabilities.vehicles.engine)(v))
@@ -770,8 +770,8 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
                     continue;
                 }
 
-                best_hist = read_field!(c.finances, old_economy[0].performance_history);
-                best_company = c.index;
+                best_hist = read_field!(c.finances(), old_economy[0].performance_history);
+                best_company = c.index();
                 break;
             }
         }
@@ -808,19 +808,15 @@ fn is_vehicle_type_disabled(s: &Services, r#type: VehicleType, ai: bool) -> bool
 pub(crate) fn calendar_engines_daily(s: &Services) {
     hit(ENGINE_ENTRIES);
     companies(s, |c| {
-        (s.company.set_avail_railtypes)(
-            c.company,
-            add_date_introduced_rail_types(
+        c.set_avail_railtypes(add_date_introduced_rail_types(
                 s.types,
-                (s.types.avail_railtypes)(c.company),
+                c.avail_railtypes(),
                 calendar_date(),
             ),
         );
-        (s.company.set_avail_roadtypes)(
-            c.company,
-            add_date_introduced_road_types(
+        c.set_avail_roadtypes(add_date_introduced_road_types(
                 s.types,
-                (s.types.avail_roadtypes)(c.company),
+                c.avail_roadtypes(),
                 calendar_date(),
             ),
         );
@@ -961,7 +957,7 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
         return crate::command_func::cmd_error(out);
     }
 
-    if !is_valid_id(s.capabilities, engine_id) || !(s.shared().company_valid)(company_id.base()) {
+    if !is_valid_id(s.capabilities, engine_id) || !crate::company_base::is_valid_id(s.shared(), company_id) {
         return crate::command_func::cmd_error(out);
     }
 
@@ -988,7 +984,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
      * prevent that company from getting future intro periods for a while. */
     if e.flags().test(EngineFlag::ExclusivePreview) {
         companies(s, |c| {
-            if !e.company_avail().test(c.index) {
+            if !e.company_avail().test(c.index()) {
                 return;
             }
 
@@ -996,14 +992,14 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
              * as those are the only engines that can be given exclusive previews. */
             if crate::fleet::get_group_num_engines(
                 s.identity().groups,
-                c.index,
+                c.index(),
                 GroupID::ALL_GROUP,
                 crate::engine_capabilities::index(s.capabilities, e),
             ) == 0
             {
                 /* The company did not build this engine during preview. */
                 hit(ENGINE_PENALTY);
-                write_field!(c.finances, block_preview, 20);
+                write_field!(c.finances(), block_preview, 20);
             }
         });
     }
@@ -1027,11 +1023,9 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         native_assert!(e.rail_veh_info().railtypes() != RailTypes::EMPTY);
         let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
         companies(s, |c| {
-            (s.company.set_avail_railtypes)(
-                c.company,
-                add_date_introduced_rail_types(
+            c.set_avail_railtypes(add_date_introduced_rail_types(
                     s.types,
-                    (s.types.avail_railtypes)(c.company) | introduced,
+                    c.avail_railtypes() | introduced,
                     calendar_date(),
                 ),
             );
@@ -1040,11 +1034,9 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         /* maybe make another road type available */
         native_assert!(e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
         companies(s, |c| {
-            (s.company.set_avail_roadtypes)(
-                c.company,
-                add_date_introduced_road_types(
+            c.set_avail_roadtypes(add_date_introduced_road_types(
                     s.types,
-                    (s.types.avail_roadtypes)(c.company)
+                    c.avail_roadtypes()
                         | get_road_type_info(s.types, e.road_veh_info().roadtype())
                             .introduces_roadtypes(),
                     calendar_date(),
@@ -1254,11 +1246,9 @@ pub(crate) fn is_engine_buildable(
     if r#type == VehicleType::VEH_TRAIN && company != CompanyID::OWNER_DEITY {
         /* Check if the rail type is available to this company */
         let c = company_get(s, company);
-        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes()).any_of((s
-            .types
-            .avail_railtypes)(
-            c
-        )) {
+        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes())
+            .any_of(c.avail_railtypes())
+        {
             return false;
         }
     }
@@ -1267,7 +1257,7 @@ pub(crate) fn is_engine_buildable(
         let c = company_get(s, company);
         if !get_road_type_info(s.types, e.road_veh_info().roadtype())
             .powered_roadtypes()
-            .any((s.types.avail_roadtypes)(c))
+            .any(c.avail_roadtypes())
         {
             return false;
         }

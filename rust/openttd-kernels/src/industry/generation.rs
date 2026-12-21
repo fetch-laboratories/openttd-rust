@@ -527,7 +527,6 @@ mod tests {
             shared,
             get: crate::test_tables::unreachable1,
             owner: command_owner,
-            valid_company: crate::test_tables::unreachable1,
         });
         let transaction = crate::test_kit::leak(TransactionServices {
             population: crate::test_tables::unreachable1,

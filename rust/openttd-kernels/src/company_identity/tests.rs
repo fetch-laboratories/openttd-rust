@@ -42,7 +42,8 @@ impl Record {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static COMPANIES: RefCell<Vec<Record>> = const { RefCell::new(Vec::new()) };
+    /// The fixture's companies.
+    static COMPANIES: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
     static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static CURRENT: Cell<u8> = const { Cell::new(0) };
     static DRAWS: Cell<u32> = const { Cell::new(0) };
@@ -58,93 +59,27 @@ fn handle(id: usize) -> *mut OpenTTDCompany {
 fn id(c: *const OpenTTDCompany) -> usize {
     c.addr() - 1
 }
-fn with<R>(c: *const OpenTTDCompany, f: impl FnOnce(&mut Record) -> R) -> R {
-    COMPANIES.with(|r| f(&mut r.borrow_mut()[id(c)]))
+/// Company `id`'s record.
+fn record(id: u8) -> CompanyRef {
+    // SAFETY: The thread's leaked companies.
+    let companies = unsafe { &*COMPANIES.get() };
+    CompanyRef(companies.record(CompanyID::from_base(id)))
+}
+/// The bytes of a record's name span.
+fn bytes(span: ByteSpan) -> Vec<u8> {
+    // SAFETY: The span of a live record's name, copied at once.
+    unsafe { span.bytes() }.to_vec()
 }
 fn text(bytes: &[u8]) -> std::string::String {
     std::string::String::from_utf8_lossy(bytes).into_owned()
 }
-fn span(bytes: &[u8]) -> ByteSpan {
-    ByteSpan {
-        data: bytes.as_ptr(),
-        size: bytes.len(),
-    }
-}
 use crate::test_kit::leak;
 
-extern "C" fn company(company: CompanyID) -> *mut OpenTTDCompany {
-    handle(usize::from(company.base()))
-}
-extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
-    let count = COMPANIES.with(|r| r.borrow().len());
-    if (from as usize) < count {
-        handle(from as usize)
-    } else {
-        std::ptr::null_mut()
-    }
-}
-extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-    CompanyID::from_base(u8::try_from(id(c)).unwrap())
-}
 extern "C" fn admin_update(c: *mut OpenTTDCompany) {
     trace(format!("admin {}", id(c)));
 }
 extern "C" fn build_owner_legend() {
     trace("BuildOwnerLegend");
-}
-extern "C" fn colour(c: *mut OpenTTDCompany) -> Colours {
-    with(c, |r| r.colour)
-}
-extern "C" fn set_colour(c: *mut OpenTTDCompany, value: Colours) {
-    trace(format!("colour {} {}", id(c), value.to_underlying()));
-    with(c, |r| r.colour = value);
-}
-extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-    with(c, |r| r.is_ai)
-}
-extern "C" fn last_build_coordinate(c: *mut OpenTTDCompany) -> TileIndex {
-    with(c, |r| r.last_build_coordinate)
-}
-extern "C" fn livery(c: *mut OpenTTDCompany) -> *mut Livery {
-    with(c, |r| r.livery.as_mut_ptr())
-}
-extern "C" fn name(c: *mut OpenTTDCompany) -> ByteSpan {
-    with(c, |r| span(&r.name))
-}
-extern "C" fn set_name(c: *mut OpenTTDCompany, value: ByteSpan) {
-    // SAFETY: The code under test passes live bytes.
-    let value = unsafe { value.bytes() }.to_vec();
-    trace(format!("name {} {}", id(c), text(&value)));
-    with(c, |r| r.name = value);
-}
-extern "C" fn name_1(c: *mut OpenTTDCompany) -> StringID {
-    with(c, |r| r.name_1)
-}
-extern "C" fn set_name_1(c: *mut OpenTTDCompany, value: StringID) {
-    trace(format!("name_1 {} {}", id(c), value.base()));
-    with(c, |r| r.name_1 = value);
-}
-extern "C" fn name_2(c: *mut OpenTTDCompany) -> u32 {
-    with(c, |r| r.name_2)
-}
-extern "C" fn set_name_2(c: *mut OpenTTDCompany, value: u32) {
-    trace(format!("name_2 {} {value}", id(c)));
-    with(c, |r| r.name_2 = value);
-}
-extern "C" fn president_name(c: *mut OpenTTDCompany) -> ByteSpan {
-    with(c, |r| span(&r.president_name))
-}
-extern "C" fn set_president_name(c: *mut OpenTTDCompany, value: ByteSpan) {
-    // SAFETY: The code under test passes live bytes.
-    let value = unsafe { value.bytes() }.to_vec();
-    trace(format!("president_name {} {}", id(c), text(&value)));
-    with(c, |r| r.president_name = value);
-}
-extern "C" fn president_name_1(c: *mut OpenTTDCompany) -> StringID {
-    with(c, |r| r.president_name_1)
-}
-extern "C" fn president_name_2(c: *mut OpenTTDCompany) -> u32 {
-    with(c, |r| r.president_name_2)
 }
 extern "C" fn reset_colourmap() {
     trace("ResetVehicleColourMap");
@@ -212,9 +147,6 @@ extern "C" fn success(cost: *const CommandCost) -> bool {
 extern "C" fn money(_: *const CommandCost) -> i64 {
     0
 }
-extern "C" fn no_finances(_: u8) -> *mut crate::company::Finances {
-    std::ptr::null_mut()
-}
 
 /// Record each window and news call in the trace as it is made.
 fn window(effect: &Window) {
@@ -268,7 +200,22 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     crate::window_func::testing::take();
     crate::news_func::testing::observe(Some(news));
     crate::window_func::testing::observe(Some(window));
-    COMPANIES.with(|r| *r.borrow_mut() = companies);
+    let pool = crate::test_kit::TestCompanies::new().leak();
+    for (index, r) in companies.into_iter().enumerate() {
+        pool.add(CompanyID::from_base(u8::try_from(index).unwrap()), |c| {
+            c.colour = r.colour;
+            c.is_ai = r.is_ai;
+            c.last_build_coordinate = r.last_build_coordinate;
+            c.livery = r.livery;
+            c.name = crate::industrytype::NativeVec::from_vec(r.name);
+            c.name_1 = r.name_1;
+            c.name_2 = r.name_2;
+            c.president_name = crate::industrytype::NativeVec::from_vec(r.president_name);
+            c.president_name_1 = r.president_name_1;
+            c.president_name_2 = r.president_name_2;
+        });
+    }
+    COMPANIES.set(pool);
     TRACE.with(|t| t.borrow_mut().clear());
     CURRENT.set(current);
     DRAWS.set(0);
@@ -292,7 +239,7 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     costs.success = success;
     costs.money = money;
     let mut finance = FINANCE;
-    finance.company_finances = no_finances;
+    finance.pool = crate::test_kit::no_company_pool();
     let mut commands = COMMANDS;
     commands.shared = shared;
     commands.cost = leak(costs);
@@ -316,26 +263,9 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     });
     s.admin_update = admin_update;
     s.build_owner_legend = build_owner_legend;
-    s.colour = colour;
-    s.company = company;
-    s.index = index;
-    s.is_ai = is_ai;
-    s.last_build_coordinate = last_build_coordinate;
-    s.livery = livery;
-    s.name = name;
-    s.name_1 = name_1;
-    s.name_2 = name_2;
-    s.next_company = next_company;
     s.objects = object_services;
-    s.president_name = president_name;
-    s.president_name_1 = president_name_1;
-    s.president_name_2 = president_name_2;
+    s.pool = pool.slot();
     s.reset_colourmap = reset_colourmap;
-    s.set_colour = set_colour;
-    s.set_name = set_name;
-    s.set_name_1 = set_name_1;
-    s.set_name_2 = set_name_2;
-    s.set_president_name = set_president_name;
     let s = leak(s);
     IDENTITY.set(s);
     s
@@ -407,8 +337,6 @@ fn rename_president_renames_an_unnamed_company() {
     assert_eq!(
         take_trace(),
         [
-            "president_name 0 Alice".to_owned(),
-            "name 0 Alice Transport".to_owned(),
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
             format!("GetString {company} [0]"),
@@ -425,6 +353,8 @@ fn rename_president_renames_an_unnamed_company() {
             format!("Event 34 0 S{president}:0"),
         ]
     );
+    assert_eq!(bytes(record(0).president_name()), b"Alice");
+    assert_eq!(bytes(record(0).name()), b"Alice Transport");
     finish();
 }
 
@@ -444,7 +374,6 @@ fn rename_president_resets_and_refuses_a_taken_name() {
     assert_eq!(
         take_trace(),
         [
-            "president_name 0 ".to_owned(),
             format!(
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
@@ -605,7 +534,6 @@ fn set_company_colour_invalidates_in_order() {
     assert_eq!(
         take_trace(),
         [
-            format!("colour 1 {}", Colours::COLOUR_GREEN.to_underlying()),
             "admin 1".to_owned(),
             "ResetVehicleColourMap".to_owned(),
             "MarkWholeScreenDirty".to_owned(),
@@ -630,12 +558,11 @@ fn set_company_colour_invalidates_in_order() {
         ]
     );
     // The default scheme's primary colour; the colour of a scheme without its own follows.
-    COMPANIES.with(|r| {
-        let r = &r.borrow()[1];
-        assert_eq!(r.livery[0].colour1, Colours::COLOUR_GREEN);
-        assert_eq!(r.livery[5].colour1, Colours::COLOUR_GREEN);
-        assert_eq!(r.livery[0].in_use, LiveryFlags::EMPTY);
-    });
+    let c = record(1);
+    assert_eq!(c.colour(), Colours::COLOUR_GREEN);
+    assert_eq!(read_field!(c.livery(LiveryScheme::LS_DEFAULT), colour1), Colours::COLOUR_GREEN);
+    assert_eq!(read_field!(c.livery(LiveryScheme::from_underlying(5)), colour1), Colours::COLOUR_GREEN);
+    assert_eq!(read_field!(c.livery(LiveryScheme::LS_DEFAULT), in_use), LiveryFlags::EMPTY);
     // Another company's colour is refused before any effect.
     let result = run(s, |out, flags| {
         cmd_set_company_colour(
@@ -713,16 +640,14 @@ fn generate_company_name_launches_an_ai_company() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _map = house_map();
     for ai in [true, false] {
-        let mut record = Record::new(Colours::COLOUR_BLUE);
-        record.is_ai = ai;
-        record.last_build_coordinate = TileIndex::from_base(5);
-        let s = services(vec![record], 0);
-        generate_company_name(s, handle(0));
+        let mut company = Record::new(Colours::COLOUR_BLUE);
+        company.is_ai = ai;
+        company.last_build_coordinate = TileIndex::from_base(5);
+        let s = services(vec![company], 0);
+        generate_company_name(s, record(0));
         let str = SPECSTR_COMPANY_NAME_START.base() + 7;
         let mut expected = vec![
             format!("GetString {str} [85]"),
-            format!("name_1 0 {str}"),
-            "name_2 0 85".to_owned(),
             "MarkWholeScreenDirty".to_owned(),
             format!("Event 33 0 S{str}:85"),
             format!("Event 33 0 S{str}:85"),
@@ -738,6 +663,7 @@ fn generate_company_name_launches_an_ai_company() {
             ]);
         }
         assert_eq!(take_trace(), expected, "ai {ai}");
+        assert_eq!((record(0).name_1().base(), record(0).name_2()), (str, 85), "ai {ai}");
         let effects = finish();
         let news: Vec<_> = effects
             .into_iter()

@@ -17,7 +17,8 @@ mod tests;
 
 use crate::base_station_base;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OpenTTDCompany};
+use crate::company::CompanyRef;
+use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -74,6 +75,49 @@ pub struct VehicleDefaults {
     pub servint_ships: u16,
 }
 
+impl Default for VehicleDefaults {
+    /// The header's member initialisers: every interval zero, in days.
+    fn default() -> Self {
+        Self {
+            servint_ispercent: false,
+            servint_trains: 0,
+            servint_roadveh: 0,
+            servint_aircraft: 0,
+            servint_ships: 0,
+        }
+    }
+}
+
+/// Native `CompanySettings`: settings that can be set per company, a member of the company
+/// record and `_settings_client.company`.
+#[repr(C)]
+pub struct CompanySettings {
+    /// Is autorenew enabled.
+    pub engine_renew: bool,
+    /// Months before/after the maximum vehicle age a vehicle should be renewed.
+    pub engine_renew_months: i16,
+    /// Minimum amount of money before autorenew is used.
+    pub engine_renew_money: u32,
+    /// Sell some wagons if after autoreplace the train is longer than before.
+    pub renew_keep_length: bool,
+    /// Default settings for vehicles.
+    pub vehicle: VehicleDefaults,
+}
+
+impl Default for CompanySettings {
+    /// The header's member initialisers: autorenew off and zero, and the default vehicle
+    /// settings.
+    fn default() -> Self {
+        Self {
+            engine_renew: false,
+            engine_renew_months: 0,
+            engine_renew_money: 0,
+            renew_keep_length: false,
+            vehicle: VehicleDefaults::default(),
+        }
+    }
+}
+
 /// A range callback's `{min, max}` result.
 #[repr(C)]
 pub struct Range {
@@ -107,8 +151,9 @@ pub struct Services {
     /// `&_settings_newgame.economy.timekeeping_units`.
     pub newgame_timekeeping_units: *mut TimekeepingUnits,
 
-    /// `sd->AsIntSetting()->ChangeValue(&Company::Get(company)->settings, value)`.
-    pub change_company_setting: extern "C" fn(*const SettingDesc, u8, i32),
+    /// `sd->AsIntSetting()->ChangeValue(settings, value)`, `settings` being the company's
+    /// `&Company::Get(company)->settings`.
+    pub change_company_setting: extern "C" fn(*const SettingDesc, *mut CompanySettings, i32),
     /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
     pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
     /// `GetCompanySettingFromName(name)`.
@@ -152,14 +197,15 @@ fn train_leaves(s: &Services) -> &crate::train::Leaves {
 
 /// The `vds` choice the original writes out in four bodies: the client defaults in the menu or
 /// without a valid current company, otherwise the current company's defaults and the company.
-fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<*mut OpenTTDCompany>) {
-    let current_company = (s.shared.current_company)();
-    if game_mode() == GameMode::GM_MENU || !(s.shared.company_valid)(current_company) {
+fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<CompanyRef>) {
+    let current_company = CompanyID::from_base((s.shared.current_company)());
+    if game_mode() == GameMode::GM_MENU
+        || !crate::company_base::is_valid_id(s.company, current_company)
+    {
         (s.client_vehicle_defaults, None)
     } else {
-        let identity = s.company.identity;
-        let c = (identity.company)(CompanyID::from_base(current_company));
-        ((identity.vehicle_defaults)(c), Some(c))
+        let c = CompanyRef::get(s.company, current_company);
+        (c.vehicle_defaults(), Some(c))
     }
 }
 
@@ -239,12 +285,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
                 && !v.service_interval_is_custom()
             {
                 hit(witness::SETTINGS_SERVICE_VEHICLE);
-                let interval = crate::company::company_service_interval(
-                    s,
-                    s.company.identity,
-                    Some(c),
-                    v.r#type(),
-                );
+                let interval = crate::company::company_service_interval(s, Some(c), v.r#type());
                 v.set_service_interval(newgrf, interval as u16);
                 v.set_service_interval_is_percent(new_value != 0);
             }
@@ -278,7 +319,7 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
 )]
 fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
     let current_company = (s.shared.current_company)();
-    if game_mode() != GameMode::GM_MENU && (s.shared.company_valid)(current_company) {
+    if game_mode() != GameMode::GM_MENU && crate::company_base::is_valid_id(s.shared, crate::company_type::CompanyID::from_base(current_company)) {
         let current_company = CompanyID::from_base(current_company);
         let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
@@ -853,7 +894,7 @@ pub(crate) fn cmd_change_company_setting(
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
         let current_company = CompanyID::from_base((s.shared.current_company)());
-        (s.change_company_setting)(sd, current_company.base(), value);
+        (s.change_company_setting)(sd, CompanyRef::get(s.company, current_company).settings(), value);
     }
 }
 
@@ -1070,6 +1111,9 @@ crate::abi::layouts! {
     fn abi_layout;
     "VehicleDefaultSettings" ["settings"] => VehicleDefaults {
         servint_ispercent, servint_trains, servint_roadveh, servint_aircraft, servint_ships,
+    };
+    "CompanySettings" ["settings"] => CompanySettings {
+        engine_renew, engine_renew_months, engine_renew_money, renew_keep_length, vehicle,
     };
     "OpenTTDSettingRange" ["settings"] => Range { min, max, };
     "OpenTTDSettingServices" ["settings"] => Services {

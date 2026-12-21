@@ -69,7 +69,6 @@ template <typename Spec>
 inline OpenTTDBadgeSpan RustSpecBadgeView(const Spec *spec) noexcept { return {spec->badges.data(), spec->badges.size()}; }
 
 /* Preserve native default-livery and nullable-file translation behavior. */
-inline uint32_t RustCompanyInfo(uint8_t owner, const Livery *livery) noexcept { return GetCompanyInfo(CompanyID(owner), livery); }
 
 
 /* Native frame address only; Rust retains common/feature scope selection. */

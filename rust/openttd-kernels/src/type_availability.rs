@@ -8,8 +8,7 @@
 //! the slots take live in C++'s company pool, and the `RoadTypeInfo` records `road_info`
 //! returns in `_roadtypes`; both are read only by the call that resolved them, under the
 //! game-state mutex, and no read of either lasts across a call.
-use crate::company_type::{CompanyID, OpenTTDCompany};
-use crate::rail_type::RailTypes;
+use crate::company_type::CompanyID;
 use crate::road::{RoadTypeFlags, RoadTypeInfo};
 use crate::road_type::{RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
@@ -20,10 +19,6 @@ use crate::vehicle::EngineRef;
 /// The availability table.
 #[repr(C)]
 pub struct Services {
-    /// `Company::avail_railtypes` of a live company.
-    pub avail_railtypes: extern "C" fn(*mut OpenTTDCompany) -> RailTypes,
-    /// `Company::avail_roadtypes` of a live company.
-    pub avail_roadtypes: extern "C" fn(*mut OpenTTDCompany) -> RoadTypes,
     /// The engine table: the engine pool's lookups and `Engine::Iterate`.
     pub capabilities: *const crate::engine_capabilities::Services,
     /// The environment table, for `_game_mode == GM_EDITOR`.
@@ -96,8 +91,6 @@ pub(crate) fn company_available(e: EngineRef, company: CompanyID) -> bool {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTypeAvailabilityServices" ["engine"] => Services {
-        avail_railtypes,
-        avail_roadtypes,
         capabilities,
         environment,
         identity,

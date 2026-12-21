@@ -233,7 +233,7 @@ impl<'a> Ctx<'a> {
 impl<'a> Ctx<'a> {
     /// `&c->infrastructure` of the live company `c`.
     fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
-        c.infrastructure(self.company().identity)
+        c.infrastructure()
     }
     fn map(&self) -> Map {
         self.world.dimensions
@@ -251,7 +251,7 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.base())
+        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
@@ -487,7 +487,7 @@ impl<'a> Ctx<'a> {
                     if do_clear && world.get_water_class(tile) == WaterClass::Canal {
                         Self::add_water(infrastructure, u32::MAX);
                     }
-                    self.dirty_company_infrastructure_windows(c.index);
+                    self.dirty_company_infrastructure_windows(c.index());
                 }
 
                 if !do_clear {
@@ -691,7 +691,7 @@ impl<'a> Ctx<'a> {
                         self.infrastructure(&c),
                         (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg(),
                     ); // three parts of the lock.
-                    self.dirty_company_infrastructure_windows(c.index);
+                    self.dirty_company_infrastructure_windows(c.index());
                 }
 
                 if world.get_water_class(tile) == WaterClass::River {

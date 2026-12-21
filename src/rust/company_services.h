@@ -16,23 +16,12 @@
 #include "../vehicle_base.h"
 
 inline UnitID RustCompanyUseVehicleUnit(CompanyID owner, VehicleType type, UnitID unit) noexcept { return Company::Get(owner)->freeunits[type].UseID(unit); }
-inline bool OpenTTDCompanyIsValid(uint8_t company) noexcept { return Company::IsValidID(CompanyID(company)); }
 inline void *RustCompanyGroupAll(Company *company, uint8_t type) noexcept { return company->group_all[static_cast<VehicleType>(type)].state.state; }
 inline void *RustCompanyGroupDefault(Company *company, uint8_t type) noexcept { return company->group_default[static_cast<VehicleType>(type)].state.state; }
 inline void RustCompanyReleaseFreeGroup(Company *company, uint16_t number) noexcept { company->freegroups.ReleaseID(number); }
-inline uint32_t *RustCompanyLocationOfHQ(Company *company) noexcept { return reinterpret_cast<uint32_t *>(&company->location_of_HQ); }
 inline bool RustCompanyAllowsPublicKey(uint8_t company, std::string_view public_key) noexcept { return Company::Get(company)->allow_list.Contains(public_key); }
-inline bool OpenTTDCompanyIsValidHuman(uint8_t company) noexcept { return Company::IsValidHumanID(CompanyID(company)); }
 inline CompanyID OpenTTDCurrentCompany() noexcept { return _current_company; }
 inline void OpenTTDSetCurrentCompany(CompanyID company) noexcept { _current_company = company; }
-inline bool RustCompanyEngineRenew(const Company *company) noexcept { return company->settings.engine_renew; }
-inline uint32_t RustCompanyEngineRenewMoney(const Company *company) noexcept { return company->settings.engine_renew_money; }
-inline int16_t RustCompanyEngineRenewMonths(const Company *company) noexcept { return company->settings.engine_renew_months; }
-inline bool RustCompanyRenewKeepLength(const Company *company) noexcept { return company->settings.renew_keep_length; }
-inline EngineRenew **RustCompanyRenewalHead(const Company *company) noexcept { return company->renewal_head.state; }
-inline CompanySettings *RustCompanySettings(uint8_t owner) noexcept { return &Company::Get(CompanyID(owner))->settings; }
-/** `&c->settings.vehicle`, the one member accessor of the company's vehicle defaults. */
-inline VehicleDefaultSettings *OPENTTD_RUST_CALL RustCompanyVehicleDefaultsOf(Company *c) noexcept { return &c->settings.vehicle; }
 inline uint8_t RustCurrentCompanyID() noexcept { return OpenTTDCurrentCompany().base(); }
 inline void RustSetCurrentCompanyID(uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); }
 inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }
@@ -44,15 +33,9 @@ inline Company *RustCompanyNext(uint32_t from) noexcept
 	for (Company *c : Company::Iterate(from)) return c;
 	return nullptr;
 }
-/** `&Company::Get(id)->Finances()`: the pool asserts the ID is below its first unused index. */
-inline CompanyFinances *RustCompanyGetFinances(uint8_t id) noexcept { return &Company::Get(id)->Finances(); }
 inline uint32_t RustNextCompanyID(uint32_t from) noexcept
 {
 	Company *c = RustCompanyNext(from);
 	return c == nullptr ? UINT32_MAX : c->index.base();
 }
-inline uint64_t RustCompanyRailTypes(Company *c) noexcept { return c->avail_railtypes.base(); }
-inline uint64_t RustCompanyRoadTypes(Company *c) noexcept { return c->avail_roadtypes.base(); }
-inline CompanyInfrastructure *RustCompanyInfrastructureOf(Company *c) noexcept { return &c->infrastructure; }
-inline uint8_t RustCompanyRecolour(const Company *company, bool two) noexcept { return company->GetCompanyRecolourOffset(LS_DEFAULT, two); }
 #endif /* RUST_COMPANY_SERVICES_H */

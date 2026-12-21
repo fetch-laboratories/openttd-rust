@@ -80,6 +80,7 @@
 #include "../rust/afterload_ffi.h"
 #include "../rust/animation_ffi.h"
 #include "../rust/type_registry_ffi.h"
+#include "../rust/owned_bytes.h"
 #include "../safeguards.h"
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
@@ -164,8 +165,8 @@ static void InitializeWindowsAndCaches()
 		/* For each company, verify (while loading a scenario) that the inauguration date is the current year and set it
 		 * accordingly if it is not the case.  No need to set it on companies that are not been used already,
 		 * thus the MIN_YEAR (which is really nothing more than Zero, initialized value) test */
-		if (_file_to_saveload.ftype.abstract == FT_SCENARIO && c->inaugurated_year != EconomyTime::MIN_YEAR) {
-			c->inaugurated_year = TimerGameEconomy::year;
+		if (_file_to_saveload.ftype.abstract == FT_SCENARIO && c->Record().inaugurated_year != EconomyTime::MIN_YEAR) {
+			c->Record().inaugurated_year = TimerGameEconomy::year;
 		}
 	}
 
@@ -553,10 +554,10 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_84)) {
 		for (Company *c : Company::Iterate()) {
-			c->name = CopyFromOldName(c->name_1);
-			if (!c->name.empty()) c->name_1 = STR_SV_UNNAMED;
-			c->president_name = CopyFromOldName(c->president_name_1);
-			if (!c->president_name.empty()) c->president_name_1 = SPECSTR_PRESIDENT_NAME;
+			RustBytesAssign(c->Record().name, CopyFromOldName(c->Record().name_1));
+			if (!c->Record().name.empty()) c->Record().name_1 = STR_SV_UNNAMED;
+			RustBytesAssign(c->Record().president_name, CopyFromOldName(c->Record().president_name_1));
+			if (!c->Record().president_name.empty()) c->Record().president_name_1 = SPECSTR_PRESIDENT_NAME;
 		}
 
 		for (Station *st : Station::Iterate()) {
@@ -583,8 +584,8 @@ bool AfterLoadGame()
 
 		/* the same applies to Company::location_of_HQ */
 		for (Company *c : Company::Iterate()) {
-			if (c->location_of_HQ == 0 || (IsSavegameVersionBefore(SLV_4) && c->location_of_HQ == 0xFFFF)) {
-				c->location_of_HQ = INVALID_TILE;
+			if (c->Record().location_of_HQ == 0 || (IsSavegameVersionBefore(SLV_4) && c->Record().location_of_HQ == 0xFFFF)) {
+				c->Record().location_of_HQ = INVALID_TILE;
 			}
 		}
 	}
@@ -857,9 +858,9 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_16)) {
 		for (Company *c : Company::Iterate()) {
 			c->RenewalList()            = nullptr;
-			c->settings.engine_renew        = false;
-			c->settings.engine_renew_months = 6;
-			c->settings.engine_renew_money  = 100000;
+			c->Record().settings.engine_renew        = false;
+			c->Record().settings.engine_renew_months = 6;
+			c->Record().settings.engine_renew_money  = 100000;
 		}
 
 		/* When loading a game, _local_company is not yet set to the correct value.
@@ -870,7 +871,7 @@ bool AfterLoadGame()
 		 */
 		Company *c = Company::GetIfValid(GetFirstPlayableCompanyID());
 		if (!_network_dedicated && c != nullptr) {
-			c->settings = _settings_client.company;
+			c->Record().settings = _settings_client.company;
 		}
 	}
 
@@ -1081,7 +1082,7 @@ bool AfterLoadGame()
 	 * replaced, shall keep their old length. In all prior versions, just default
 	 * to false */
 	if (IsSavegameVersionBefore(SLV_16, 1)) {
-		for (Company *c : Company::Iterate()) c->settings.renew_keep_length = false;
+		for (Company *c : Company::Iterate()) c->Record().settings.renew_keep_length = false;
 	}
 
 	if (IsSavegameVersionBefore(SLV_123)) {
@@ -1116,8 +1117,8 @@ bool AfterLoadGame()
 	}
 
 	for (Company *c : Company::Iterate()) {
-		c->avail_railtypes = GetCompanyRailTypes(c->index);
-		c->avail_roadtypes = GetCompanyRoadTypes(c->index);
+		c->Record().avail_railtypes = GetCompanyRailTypes(c->index);
+		c->Record().avail_roadtypes = GetCompanyRoadTypes(c->index);
 	}
 
 	AfterLoadStations();
@@ -1133,7 +1134,7 @@ bool AfterLoadGame()
 		for (Station *st : Station::Iterate())   st->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		for (Waypoint *wp : Waypoint::Iterate()) wp->build_date      += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
 		for (Engine *e : Engine::Iterate())      e->Record().intro_date       += CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
-		for (Company *c : Company::Iterate())    c->inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
+		for (Company *c : Company::Iterate())    c->Record().inaugurated_year += EconomyTime::ORIGINAL_BASE_YEAR;
 		for (Industry *i : Industry::Iterate())  i->last_prod_year   += EconomyTime::ORIGINAL_BASE_YEAR;
 
 		for (Vehicle *v : Vehicle::Iterate()) {
@@ -1659,7 +1660,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_120)) {
 		extern VehicleDefaultSettings _old_vds;
 		for (Company *c : Company::Iterate()) {
-			c->settings.vehicle = _old_vds;
+			c->Record().settings.vehicle = _old_vds;
 		}
 	}
 
@@ -1908,7 +1909,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_148)) {
 		for (Object *o : Object::Iterate()) {
 			Owner owner = GetTileOwner(o->location.tile);
-			o->colour = (owner == OWNER_NONE) ? static_cast<Colours>(GB(Random(), 0, 4)) : Company::Get(owner)->livery[0].colour1;
+			o->colour = (owner == OWNER_NONE) ? static_cast<Colours>(GB(Random(), 0, 4)) : Company::Get(owner)->Record().livery[0].colour1;
 		}
 	}
 
@@ -2541,7 +2542,7 @@ bool AfterLoadGame()
 		/* Temporary bitmask of company wagon removal setting */
 		CompanyMask wagon_removal{};
 		for (const Company *c : Company::Iterate()) {
-			if (c->settings.renew_keep_length) wagon_removal.Set(c->index);
+			if (c->Record().settings.renew_keep_length) wagon_removal.Set(c->index);
 		}
 		for (Group *g : Group::Iterate()) {
 			if (g->flags.Any()) {
@@ -2664,7 +2665,7 @@ bool AfterLoadGame()
 
 	if (IsSavegameVersionBefore(SLV_COMPANY_INAUGURATED_PERIOD_V2)) {
 		for (Company *c : Company::Iterate()) {
-			c->inaugurated_year_calendar = _settings_game.game_creation.starting_year;
+			c->Record().inaugurated_year_calendar = _settings_game.game_creation.starting_year;
 		}
 	}
 
@@ -2722,7 +2723,7 @@ bool AfterLoadGame()
 		CompanyID first_human_company = GetFirstPlayableCompanyID();
 		if (!Company::IsValidID(first_human_company)) {
 			Company *c = DoStartupNewCompany(false, first_human_company);
-			c->settings = _settings_client.company;
+			c->Record().settings = _settings_client.company;
 		}
 	}
 

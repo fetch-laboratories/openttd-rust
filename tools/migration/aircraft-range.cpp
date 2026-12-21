@@ -18,6 +18,7 @@
 #include "rust/newgrf_vehicle_ffi.h"
 #include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
+#include "company_base.h"
 #include "rust/company_ffi.h"
 #include "rust/company_table.h"
 #include "rust/command_post_ffi.h"
@@ -116,16 +117,26 @@ static OpenTTDAircraftLeaves RangeLeaves()
 		.release_event = [](ScriptEvent *) noexcept {},
 	};
 	static uint8_t current_company = 0;
-	static char owner_record;
+	/* Company 0, an AI, alone in the company pool. */
+	static OpenTTDCompanyRecord *owner_record = openttd_rust_company_record_new();
+	owner_record->index = CompanyID(0);
+	owner_record->is_ai = true;
+	static RustPoolSlot owner_slot{owner_record, owner_record};
+	static RustPoolDescriptor owner_pool{};
+	owner_pool.slots = {&owner_slot, 1, 0};
+	owner_pool.first_unused = owner_pool.items = 1;
+	owner_pool.max_size = MAX_COMPANIES;
+	static const RustPoolDescriptor *const owner_pool_address = &owner_pool;
 	static const OpenTTDCompanyFinanceServices server_finance{
 		.set_current_company = [](uint8_t c) noexcept { current_company = c; },
 		.networking = []() noexcept { return false; },
+		.pool = &owner_pool_address,
 	};
-	static const OpenTTDCompanyIdentityServices identity{
-		.company_if_valid = [](uint8_t id) noexcept { return id == 0 ? reinterpret_cast<Company *>(&owner_record) : nullptr; },
-		.is_ai = [](const Company *) noexcept { return true; },
+	static const OpenTTDCompanyIdentityServices identity{.pool = &owner_pool_address};
+	static const OpenTTDSharedServices company_shared{
+		.company_identity = []() noexcept { return &identity; },
+		.current_company = []() noexcept { return current_company; },
 	};
-	static const OpenTTDSharedServices company_shared{.current_company = []() noexcept { return current_company; }};
 	static const OpenTTDCompanyServices client{.finance = &server_finance, .identity = &identity, .shared = &company_shared, .network_server = []() noexcept { return true; }};
 	openttd_rust_ai_core()->companies[0].instance = openttd_rust_script_host_new(nullptr);
 	/* The cores reach the company table through the scanner table's shared table, its command
@@ -135,7 +146,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	static const OpenTTDSharedServices scripts_shared{.command_post = []() noexcept -> const OpenTTDCommandPostServices & { return post; }};
 	static const OpenTTDScriptScannerServices scanner{.shared = &scripts_shared};
 	static const OpenTTDScriptInstanceServices instances{
-		.company_pool_size = []() noexcept { return size_t{1}; },
 		.scanner = []() noexcept { return &scanner; },
 	};
 	openttd_rust_news_bind(&news);

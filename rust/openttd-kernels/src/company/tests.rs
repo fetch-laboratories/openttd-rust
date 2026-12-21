@@ -119,16 +119,6 @@ mod financial_command_tests {
     extern "C" fn networking() -> bool {
         NETWORKING.get()
     }
-    extern "C" fn company_finances(id: u8) -> *mut Finances {
-        OWNERS
-            .get()
-            .get(usize::from(id))
-            .copied()
-            .unwrap_or(std::ptr::null_mut())
-    }
-    extern "C" fn company_valid(id: u8) -> bool {
-        !company_finances(id).is_null()
-    }
     extern "C" fn invalidate(id: u8) {
         record([3, i64::from(id), 0]);
     }
@@ -150,36 +140,47 @@ mod financial_command_tests {
             record([52, dest, *amount as i64]);
         }
     }
-    extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert!(company_valid(id.base()));
-        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
+    thread_local! {
+        /// The thread's company pool, which holds companies 0 to 2 while a run lasts.
+        static POOL: Cell<*mut crate::test_kit::TestCompanies> = Cell::new(crate::test_kit::TestCompanies::new().leak());
+        /// The finance and identity tables over the pool.
+        static TABLES: (&'static FinanceServices, &'static crate::company_identity::Services) = {
+            // SAFETY: The thread's leaked pool.
+            let slot = unsafe { &*POOL.get() }.slot();
+            (
+                leak(FinanceServices {
+                    set_current_company,
+                    networking,
+                    pool: slot,
+                    invalidate_company_windows: invalidate,
+                }),
+                leak(crate::company_identity::Services {
+                    pool: slot,
+                    ..crate::test_tables::COMPANY_IDENTITY
+                }),
+            )
+        };
     }
-    extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID::from_base((c.addr() - 1) as u8)
+    /// The thread's company pool.
+    fn pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
+        unsafe { &mut *POOL.get() }
     }
-    extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        company_finances(index(c).base())
+    fn finance() -> &'static FinanceServices {
+        TABLES.with(|t| t.0)
     }
-
-    const FINANCE: FinanceServices = FinanceServices {
-        set_current_company,
-        networking,
-        company_finances,
-        company_get_finances: company_finances,
-        invalidate_company_windows: invalidate,
-    };
-    const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
-        company,
-        finances,
-        index,
-        ..crate::test_tables::COMPANY_IDENTITY
-    };
+    fn identity() -> &'static crate::company_identity::Services {
+        TABLES.with(|t| t.1)
+    }
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        identity()
+    }
     use crate::test_kit::leak;
     /// The company table whose settings catalog holds `give_money` and `infinite_money`.
     fn services(give_money: &'static bool, infinite_money: &'static bool) -> Services {
         let shared = leak(crate::services::Services {
             current_company,
-            company_valid,
+            company_identity,
             cost_animation: animation,
             map: crate::map_func::fixture::statics(),
             settings: leak(crate::settings_type::SettingAddresses {
@@ -191,8 +192,8 @@ mod financial_command_tests {
         });
         Services {
             cost: &COSTS,
-            finance: &FINANCE,
-            identity: &IDENTITY,
+            finance: finance(),
+            identity: identity(),
             shared,
             draw_string_company_colour: colour,
             ..crate::test_tables::COMPANY
@@ -205,8 +206,10 @@ mod financial_command_tests {
     impl Run {
         fn start() -> Self {
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
-            OWNERS.set(std::array::from_fn(|_| {
-                Box::into_raw(Box::new(unsafe { std::mem::zeroed::<Finances>() }))
+            OWNERS.set(std::array::from_fn(|id| {
+                pool()
+                    .add(CompanyID::from_base(id as u8), |_| {})
+                    .finances()
             }));
             // A flat 64x64 map of clear tiles for `GetTilePixelZ` of the animation tile.
             let tiles = 1 << 12;
@@ -234,9 +237,9 @@ mod financial_command_tests {
         fn drop(&mut self) {
             crate::news_func::testing::observe(None);
             crate::news_func::testing::take();
-            for owner in OWNERS.replace([std::ptr::null_mut(); 3]) {
-                // SAFETY: Each owner is this test's own allocation; every access has ended.
-                drop(unsafe { Box::from_raw(owner) });
+            OWNERS.set([std::ptr::null_mut(); 3]);
+            for id in 0..3 {
+                pool().remove(CompanyID::from_base(id));
             }
             TRACE.with_borrow_mut(Vec::clear);
             write_field!(super::super::economy(), max_loan, self.old_max_loan);
@@ -400,10 +403,7 @@ mod financial_command_tests {
     fn fract_charge_uses_checked_company_get() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let _run = Run::start();
-        let finance = FinanceServices {
-            company_finances: crate::test_tables::FINANCE.company_finances,
-            ..FINANCE
-        };
+        let finance = finance();
         let owner = OWNERS.get()[1];
         write_field!(owner, money, 100);
         subtract_money_from_company_fract(
@@ -526,54 +526,28 @@ mod control_tests {
     use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use std::cell::{Cell, RefCell};
 
-    /// Per company slot: `None` free, else whether it is an AI.
-    type Slots = [Option<bool>; MAX_COMPANIES as usize];
     thread_local! {
-        static SLOTS: RefCell<Slots> = const { RefCell::new([None; MAX_COMPANIES as usize]) };
+        /// The thread's company pool, which records the allocation credit.
+        static POOL: Cell<*mut crate::test_kit::TestCompanies> =
+            Cell::new(crate::test_kit::TestCompanies::with_assertions().leak());
         static CURRENT: Cell<u8> = const { Cell::new(0) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        /// Calls to `Company::CanAllocateItem`, each of which grants the native pool's
-        /// allocation credit that the caller's next allocation consumes.
-        static ALLOCATION_CHECKS: Cell<u32> = const { Cell::new(0) };
-        /// What the next `Company::CanAllocateItem` returns, when set.
-        static ALLOCATION_ANSWER: Cell<Option<bool>> = const { Cell::new(None) };
-        static VEHICLE_DEFAULTS: Cell<[*mut VehicleDefaults; 2]> =
-            const { Cell::new([std::ptr::null_mut(); 2]) };
     }
     /// The isolated child's native assertion results, in order.
     static FAILED: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
 
-    fn handle(id: CompanyID) -> *mut OpenTTDCompany {
-        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
+    /// The thread's company pool.
+    fn pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
+        unsafe { &mut *POOL.get() }
     }
-    extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        handle(id)
-    }
-    extern "C" fn company_id(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID::from_base((c.addr() - 1) as u8)
-    }
-    extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
-        SLOTS.with(|s| {
-            let s = s.borrow();
-            (from..u32::from(MAX_COMPANIES))
-                .find(|&id| s[id as usize].is_some())
-                .map_or(std::ptr::null_mut(), |id| {
-                    handle(CompanyID::from_base(id as u8))
-                })
-        })
-    }
-    extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-        SLOTS.with(|s| s.borrow()[usize::from(company_id(c).base())].unwrap())
-    }
-    extern "C" fn company_valid(id: u8) -> bool {
-        SLOTS.with(|s| s.borrow().get(usize::from(id)).copied().flatten().is_some())
-    }
-    extern "C" fn can_allocate() -> bool {
-        ALLOCATION_CHECKS.set(ALLOCATION_CHECKS.get() + 1);
-        ALLOCATION_ANSWER
-            .get()
-            .unwrap_or_else(|| SLOTS.with(|s| s.borrow().iter().any(Option::is_none)))
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+        thread_local! {
+            static IDENTITY: &'static crate::company_identity::Services = pool().identity(COMPANY_IDENTITY);
+        }
+        IDENTITY.with(|i| *i)
     }
     extern "C" fn current_company() -> u8 {
         CURRENT.get()
@@ -607,16 +581,13 @@ mod control_tests {
     use crate::test_kit::leak;
     fn identity() -> crate::company_identity::Services {
         crate::company_identity::Services {
-            company,
-            index: company_id,
-            next_company,
-            is_ai,
+            pool: pool().slot(),
             ..COMPANY_IDENTITY
         }
     }
     fn services() -> Services {
         let shared = leak(crate::services::Services {
-            company_valid,
+            company_identity,
             current_company,
             local_company,
             ..SHARED
@@ -632,12 +603,15 @@ mod control_tests {
             identity: leak(identity()),
             shared,
             cost: costs,
-            can_allocate_company: can_allocate,
             ..COMPANY
         }
     }
+    /// Company `id` free (`None`), or an AI or not.
     fn set(id: CompanyID, slot: Option<bool>) {
-        SLOTS.with(|s| s.borrow_mut()[usize::from(id.base())] = slot);
+        pool().remove(id);
+        if let Some(ai) = slot {
+            pool().add(id, |c| c.is_ai = ai);
+        }
     }
     fn check(s: &Services, owner: Owner, tile: TileIndex) -> Vec<String> {
         ERRORS.with(|e| e.borrow_mut().clear());
@@ -652,24 +626,9 @@ mod control_tests {
 
     thread_local! {
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
-        static OFFERED: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
     }
     extern "C" fn networking() -> bool {
         NETWORKING.get()
-    }
-    extern "C" fn offered_company(id: CompanyID) -> *mut OpenTTDCompany {
-        if id == CompanyID::from_base(1) {
-            handle(id)
-        } else {
-            std::ptr::null_mut()
-        }
-    }
-    extern "C" fn offered_finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        assert_eq!(company_id(c), CompanyID::from_base(1));
-        OFFERED.get()
-    }
-    extern "C" fn human(_: *mut OpenTTDCompany) -> bool {
-        false
     }
 
     /// "Company economy - special owners have no bankruptcy takeover offer": no current owner
@@ -684,16 +643,13 @@ mod control_tests {
             networking,
             ..FINANCE
         });
-        s.identity = leak(crate::company_identity::Services {
-            company_if_valid: offered_company,
-            finances: offered_finances,
-            is_ai: human,
-            ..identity()
-        });
+        // Company 1, human, is the only company.
+        for id in 0..MAX_COMPANIES {
+            set(CompanyID::from_base(id), None);
+        }
+        set(CompanyID::from_base(1), Some(false));
+        let offered = CompanyRef::get(s.identity, CompanyID::from_base(1)).finances();
         NETWORKING.set(true);
-        // SAFETY: Plain integer record.
-        let mut offered: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-        OFFERED.set(&raw mut *offered);
         let ownership = crate::tile_owner::Context {
             services: std::ptr::null(),
             cost: std::ptr::null_mut(),
@@ -702,7 +658,8 @@ mod control_tests {
             road: std::ptr::null(),
         };
         for asked in [0, u16::MAX] {
-            offered.bankrupt_asked = CompanyMask::from_base(asked);
+            // SAFETY: The company's leaked record; no call runs while the store lasts.
+            unsafe { (*offered).bankrupt_asked = CompanyMask::from_base(asked) };
             for current in (16..=u8::MAX).filter(|current| current % 64 >= 16) {
                 CURRENT.set(current);
                 for hostile in [false, true] {
@@ -728,26 +685,28 @@ mod control_tests {
                 }
             }
         }
-        OFFERED.set(std::ptr::null_mut());
+        set(CompanyID::from_base(1), None);
     }
 
     /// The first existing human company wins, then the first free slot, then the first ID.
     #[test]
     fn first_playable_prefers_humans_then_free_slots() {
         let s = services();
-        SLOTS.with(|slots| *slots.borrow_mut() = [None; MAX_COMPANIES as usize]);
-        ALLOCATION_ANSWER.set(None);
+        for id in 0..MAX_COMPANIES {
+            set(CompanyID::from_base(id), None);
+        }
+        let descriptor = pool().descriptor();
         // Each selection, with the number of `Company::CanAllocateItem` calls it makes: a
         // human returns before the check; otherwise the check runs once and grants the
-        // allocation credit that the caller's `new (vacant) Company` consumes.
-        let select = |checks: u32| {
-            ALLOCATION_CHECKS.set(0);
+        // allocation credit that the caller's `new (vacant) Company` consumes, or refuses it.
+        // A check rewrites the credit, which starts at a value no check writes.
+        let select = move |checks: u32| {
+            // SAFETY: The thread's pool descriptor; no call runs while the access lasts.
+            unsafe { (*descriptor).checked = 7 };
             let id = get_first_playable_company_id(&s).base();
-            assert_eq!(
-                ALLOCATION_CHECKS.get(),
-                checks,
-                "allocation checks for {id}"
-            );
+            // SAFETY: As above.
+            let checked = unsafe { (*descriptor).checked };
+            assert_eq!(u32::from(checked != 7), checks, "allocation checks for {id}");
             id
         };
         set(CompanyID::from_base(3), Some(false));
@@ -767,28 +726,20 @@ mod control_tests {
         set(CompanyID::from_base(12), Some(true));
         assert_eq!(select(1), 1);
         // The free slot is taken only when the pool grants the allocation.
-        ALLOCATION_ANSWER.set(Some(false));
+        // SAFETY: As above.
+        unsafe { (*descriptor).max_size = (*descriptor).items };
         assert_eq!(select(1), CompanyID::Begin.base(), "a refused allocation");
-        ALLOCATION_ANSWER.set(None);
+        // SAFETY: As above.
+        unsafe { (*descriptor).max_size = usize::from(MAX_COMPANIES) };
     }
 
-    /// The company record the test passes; only its address is compared.
-    const COMPANY_TWO: *mut OpenTTDCompany = std::ptr::dangling_mut();
-    extern "C" fn company_defaults(c: *mut OpenTTDCompany) -> *mut VehicleDefaults {
-        assert_eq!(c, COMPANY_TWO);
-        VEHICLE_DEFAULTS.get()[0]
-    }
 
     /// Each vehicle type reads its own interval field of the company's or, with no company,
     /// the client's defaults, ignoring the percent flag.
     #[test]
     fn service_intervals_read_the_type_field() {
-        let identity = crate::company_identity::Services {
-            vehicle_defaults: company_defaults,
-            ..crate::test_tables::COMPANY_IDENTITY
-        };
         for percent in [false, true] {
-            let mut company = VehicleDefaults {
+            let company = VehicleDefaults {
                 servint_ispercent: percent,
                 servint_trains: 0,
                 servint_roadveh: 121,
@@ -802,7 +753,10 @@ mod control_tests {
                 servint_aircraft: 426,
                 servint_ships: 65535,
             };
-            VEHICLE_DEFAULTS.set([&raw mut company, &raw mut client]);
+            // Company 2's record holds the company's defaults.
+            let company_two = crate::test_kit::TestCompanies::new()
+                .leak()
+                .add(CompanyID::from_base(2), |c| c.settings.vehicle = company);
             let settings = crate::settings_table::Services {
                 client_vehicle_defaults: &raw mut client,
                 ..crate::test_tables::SETTINGS
@@ -814,15 +768,14 @@ mod control_tests {
                 (crate::vehicle_type::VehicleType::VEH_SHIP, 423, 65535),
             ] {
                 assert_eq!(
-                    company_service_interval(&settings, &identity, Some(COMPANY_TWO), kind),
+                    company_service_interval(&settings, Some(company_two), kind),
                     company_interval
                 );
                 assert_eq!(
-                    company_service_interval(&settings, &identity, None, kind),
+                    company_service_interval(&settings, None, kind),
                     client_interval
                 );
             }
-            VEHICLE_DEFAULTS.set([std::ptr::null_mut(); 2]);
         }
     }
 
@@ -913,15 +866,6 @@ mod competitor_tests {
     extern "C" fn no() -> bool {
         false
     }
-    extern "C" fn none(_: CompanyID) -> *mut OpenTTDCompany {
-        std::ptr::null_mut()
-    }
-    extern "C" fn end(_: u32) -> *mut OpenTTDCompany {
-        std::ptr::null_mut()
-    }
-    extern "C" fn no_companies() -> usize {
-        0
-    }
     extern "C" fn reset_timeout(ticks: u32) {
         TRACE.with(|t| t.borrow_mut().push(format!("timeout {ticks}")));
     }
@@ -943,12 +887,10 @@ mod competitor_tests {
                 ..FINANCE
             }),
             identity: leak(crate::company_identity::Services {
-                company_if_valid: none,
-                next_company: end,
+                pool: crate::test_kit::no_company_pool(),
                 ..COMPANY_IDENTITY
             }),
             new_competitor_timeout_has_fired: yes,
-            company_count: no_companies,
             new_competitor_timeout_reset: reset_timeout,
             ..COMPANY
         }
@@ -1018,8 +960,6 @@ mod competitor_tests {
 mod startup_tests {
     use crate::company::*;
     use crate::company_type::CompanyManagerFace;
-    use crate::gfx_type::Colours;
-    use crate::livery::{Livery, LiveryScheme};
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
         COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE,
@@ -1029,22 +969,17 @@ mod startup_tests {
     use std::cell::{Cell, RefCell};
 
     const ID: u8 = 2;
-    /// Company 2's native record: colour, liveries, face bits and president.
-    struct Record {
-        colour: Colours,
-        liveries: [Livery; LiveryScheme::LS_END.to_underlying() as usize],
-        face_bits: u32,
-        president: (u32, u32),
-    }
     thread_local! {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-        static RECORD: RefCell<Record> = RefCell::new(Record {
-            colour: Colours::COLOUR_BEGIN,
-            liveries: [Livery::default(); LiveryScheme::LS_END.to_underlying() as usize],
-            face_bits: 0,
-            president: (0, 0),
-        });
+        /// Company 2's native face bits.
+        static FACE_BITS: Cell<u32> = const { Cell::new(0) };
+        /// The company pool, which holds company 2 once allocated.
+        static POOL: Cell<*mut crate::test_kit::TestCompanies> =
+            Cell::new(crate::test_kit::TestCompanies::new().leak());
+        /// Company 2's finances once allocated.
         static FINANCES: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
+        /// The identity table over the pool.
+        static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static CURRENT: Cell<u8> = const { Cell::new(18) };
@@ -1102,50 +1037,19 @@ mod startup_tests {
     fn handle() -> *mut OpenTTDCompany {
         std::ptr::without_provenance_mut(usize::from(ID) + 1)
     }
-    extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert_eq!(id, CompanyID::from_base(ID));
-        handle()
+    /// The company pool.
+    fn pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
+        unsafe { &mut *POOL.get() }
     }
-    extern "C" fn company_id(_: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID::from_base(ID)
-    }
-    /// Company 2 is valid once allocated; it is the AI.
-    extern "C" fn company_if_valid(id: CompanyID) -> *mut OpenTTDCompany {
-        if company_valid(id.base()) {
-            handle()
-        } else {
-            std::ptr::null_mut()
-        }
-    }
-    extern "C" fn ai_company(_: *mut OpenTTDCompany) -> bool {
-        true
-    }
-    extern "C" fn finances(_: *mut OpenTTDCompany) -> *mut Finances {
-        FINANCES.get()
-    }
-    extern "C" fn no_company(_: u32) -> *mut OpenTTDCompany {
-        std::ptr::null_mut()
-    }
-    extern "C" fn colour(_: *mut OpenTTDCompany) -> Colours {
-        RECORD.with(|r| r.borrow().colour)
-    }
-    extern "C" fn set_colour(_: *mut OpenTTDCompany, value: Colours) {
-        RECORD.with(|r| r.borrow_mut().colour = value);
-    }
-    extern "C" fn livery(_: *mut OpenTTDCompany) -> *mut Livery {
-        RECORD.with(|r| r.borrow_mut().liveries.as_mut_ptr())
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        IDENTITY.get()
     }
     extern "C" fn face(_: *mut OpenTTDCompany) -> *mut CompanyManagerFace {
         std::ptr::without_provenance_mut(1)
     }
     extern "C" fn face_bits(_: *mut CompanyManagerFace) -> *mut u32 {
-        RECORD.with(|r| &raw mut r.borrow_mut().face_bits)
-    }
-    extern "C" fn set_president_name_1(_: *mut OpenTTDCompany, value: StringID) {
-        RECORD.with(|r| r.borrow_mut().president.0 = value.base());
-    }
-    extern "C" fn set_president_name_2(_: *mut OpenTTDCompany, value: u32) {
-        RECORD.with(|r| r.borrow_mut().president.1 = value);
+        FACE_BITS.with(Cell::as_ptr)
     }
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
@@ -1190,9 +1094,6 @@ mod startup_tests {
     }
     extern "C" fn screen_dirty() {
         trace("screen");
-    }
-    extern "C" fn company_valid(id: u8) -> bool {
-        id == ID && !FINANCES.get().is_null()
     }
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         // SAFETY: Leaked by `services` for the test process.
@@ -1261,28 +1162,16 @@ mod startup_tests {
         LOCAL.set(id);
         trace("local");
     }
-    extern "C" fn yes() -> bool {
-        true
-    }
-    extern "C" fn allocate(index: CompanyID, is_ai: bool) -> *mut OpenTTDCompany {
+    /// `new Company(STR_SV_UNNAMED, is_ai)` at the first free ID, company 2.
+    extern "C" fn allocate(index: CompanyID, is_ai: bool) -> *mut crate::company_base::Company {
         assert_eq!(index, CompanyID::Invalid);
-        // SAFETY: Plain integer record, freed by `reset`.
-        let finances = Box::into_raw(Box::new(unsafe { std::mem::zeroed::<Finances>() }));
-        FINANCES.set(finances);
+        let c = pool().add(CompanyID::from_base(ID), |c| {
+            c.name_1 = crate::table::strings::STR_SV_UNNAMED;
+            c.is_ai = is_ai;
+        });
+        FINANCES.set(c.finances());
         trace(format!("allocate, ai {is_ai}"));
-        handle()
-    }
-    extern "C" fn rail_types(_: *mut OpenTTDCompany, _: crate::rail_type::RailTypes) {
-        trace("rail types");
-    }
-    extern "C" fn road_types(_: *mut OpenTTDCompany, _: crate::road_type::RoadTypes) {
-        trace("road types");
-    }
-    extern "C" fn inaugurated(_: *mut OpenTTDCompany, _: crate::timer_game_economy::EconomyYear) {}
-    extern "C" fn inaugurated_calendar(
-        _: *mut OpenTTDCompany,
-        _: crate::timer_game_calendar::CalendarYear,
-    ) {
+        c.record()
     }
     extern "C" fn parse_face(_: *mut OpenTTDCompany) -> bool {
         trace("parse face");
@@ -1314,7 +1203,7 @@ mod startup_tests {
             random: no_draw,
             utf8_length,
             screen_dirty,
-            company_valid,
+            company_identity,
             current_company: current,
             local_company: local,
             set_local_company_id: set_local,
@@ -1330,7 +1219,7 @@ mod startup_tests {
     fn identity(
         shared: &'static crate::services::Services,
     ) -> &'static crate::company_identity::Services {
-        leak(crate::company_identity::Services {
+        let identity = leak(crate::company_identity::Services {
             shared,
             faces: leak(crate::company_manager_face::Services {
                 count: one_style,
@@ -1346,23 +1235,15 @@ mod startup_tests {
                 next_group: no_group,
                 ..FLEET_GROUPS
             }),
-            company,
-            company_if_valid,
-            is_ai: ai_company,
-            next_company: no_company,
-            index: company_id,
-            finances,
-            colour,
-            set_colour,
-            livery,
             face,
-            set_president_name_1,
-            set_president_name_2,
+            pool: pool().slot(),
             randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
             reset_colourmap,
             ..COMPANY_IDENTITY
-        })
+        });
+        IDENTITY.set(identity);
+        identity
     }
     /// The fixture's `FixtureReset`: company services over company 2's record, with the
     /// network leg (`NetworkServerNewCompany`) seeing a non-server company table.
@@ -1397,12 +1278,7 @@ mod startup_tests {
             objectives,
             engines,
             network_server: server,
-            can_allocate_company: yes,
             allocate_company: allocate,
-            set_avail_railtypes: rail_types,
-            set_avail_roadtypes: road_types,
-            set_inaugurated_year: inaugurated,
-            set_inaugurated_year_calendar: inaugurated_calendar,
             parse_company_manager_face: parse_face,
             set_default_company_settings: default_settings,
             network_admin_company_new: admin_new,
@@ -1445,11 +1321,8 @@ mod startup_tests {
         TRACE.with(|t| t.borrow_mut().clear());
         CURRENT.set(18);
         LOCAL.set(0);
-        let finances = FINANCES.replace(std::ptr::null_mut());
-        if !finances.is_null() {
-            // SAFETY: Allocated by `allocate`.
-            drop(unsafe { Box::from_raw(finances) });
-        }
+        FINANCES.set(std::ptr::null_mut());
+        pool().remove(CompanyID::from_base(ID));
     }
     fn finish() {
         reset();
@@ -1504,10 +1377,8 @@ mod startup_tests {
         result
     }
     /// Everything `DoStartupNewCompany` does before `AI::StartNew`.
-    const STARTED: [&str; 8] = [
+    const STARTED: [&str; 6] = [
         "allocate, ai true",
-        "rail types",
-        "road types",
         "settings",
         "window",
         "window",
@@ -1520,7 +1391,6 @@ mod startup_tests {
     #[expect(unsafe_code, reason = "builds the running configuration")]
     fn arm_start(s: &'static Services) -> *mut crate::script_info::Info {
         crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = s);
-        crate::script_instance::tests::POOL_SIZE.set(15);
         crate::script_instance::tests::take();
         let config = crate::ai_config::start(CompanyID::from_base(ID));
         let info = crate::script_config::tests::settings_script(
@@ -1539,7 +1409,6 @@ mod startup_tests {
         crate::script_config::tests::free_info_record(info);
         crate::script_instance::tests::take();
         crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
-        crate::script_instance::tests::POOL_SIZE.set(0);
     }
 
     /// An AI company's startup runs `AI::StartNew`, whose instance leaves run before its
@@ -1554,7 +1423,7 @@ mod startup_tests {
             let s = services(false, false);
             let info = arm_start(s);
             let created = do_startup_new_company(s, std::ptr::null_mut(), true, CompanyID::Invalid);
-            assert_eq!(created, Ok(handle()));
+            assert_eq!(created.map(|c| CompanyRef(c).company()), Ok(handle()));
             assert_eq!(
                 crate::script_instance::tests::take(),
                 ["ai_new", "ai_initialize", "load_on_stack"]
@@ -1617,7 +1486,10 @@ mod startup_tests {
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
             expected.push("window".to_owned());
             assert_eq!(traced(), expected);
-            assert!(company_valid(ID), "the company stays");
+            assert!(
+                crate::company_base::is_valid_id(s, CompanyID::from_base(ID)),
+                "the company stays"
+            );
             disarm_start(info);
 
             let s = services(false, false);
@@ -1645,7 +1517,10 @@ mod startup_tests {
             control_expected.extend(STARTED.iter().map(|&e| e.to_owned()));
             control_expected.push("window".to_owned());
             assert_eq!(traced(), control_expected);
-            assert!(company_valid(ID), "the company stays");
+            assert!(
+                crate::company_base::is_valid_id(s, CompanyID::from_base(ID)),
+                "the company stays"
+            );
             disarm_start(info);
             finish();
         });
@@ -1710,25 +1585,11 @@ mod bankruptcy_tests {
     use std::cell::RefCell;
 
     thread_local! {
-        static OWNERS: RefCell<Vec<*mut Finances>> = const { RefCell::new(Vec::new()) };
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
-    fn handle(id: usize) -> *mut OpenTTDCompany {
-        std::ptr::without_provenance_mut(id + 1)
-    }
-    extern "C" fn next(from: u32) -> *mut OpenTTDCompany {
-        OWNERS.with(|o| {
-            let o = o.borrow();
-            (from as usize..o.len())
-                .find(|&i| !o[i].is_null())
-                .map_or(std::ptr::null_mut(), handle)
-        })
-    }
-    extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
+    /// The company of a dangling shell handle, `index + 1`.
+    fn index(c: *mut OpenTTDCompany) -> CompanyID {
         CompanyID::from_base((c.addr() - 1) as u8)
-    }
-    extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        OWNERS.with(|o| o.borrow()[usize::from(index(c).base())])
     }
     extern "C" fn yes() -> bool {
         true
@@ -1743,15 +1604,21 @@ mod bankruptcy_tests {
         TRACE.with(|t| t.borrow_mut().push(format!("admin {}", index(c).base())));
     }
     use crate::test_kit::leak;
-    fn owner(money: i64, loan: i64, months: u8) -> *mut Finances {
-        // SAFETY: Plain integer record; freed at the end of the test.
-        let mut p: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-        p.money = money;
-        p.current_loan = loan;
-        p.months_of_bankruptcy = months;
-        // The native default: the economy's maximum loan.
-        p.max_loan = crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
-        Box::into_raw(p)
+    /// Company `id` in `companies`, with the money, the loan and the months of bankruptcy.
+    fn owner(
+        companies: &mut crate::test_kit::TestCompanies,
+        id: u8,
+        money: i64,
+        loan: i64,
+        months: u8,
+    ) -> *mut Finances {
+        companies
+            .add(CompanyID::from_base(id), |c| {
+                c.finances.money = money;
+                c.finances.current_loan = loan;
+                c.finances.months_of_bankruptcy = months;
+            })
+            .finances()
     }
 
     #[test]
@@ -1761,19 +1628,16 @@ mod bankruptcy_tests {
         let economy = openttd_rust_economy_state();
         let saved = read_field!(economy, max_loan);
         write_field!(economy, max_loan, 300_000);
-        OWNERS.with(|o| {
-            *o.borrow_mut() = vec![
-                owner(1_000_000, 0, 0),
-                owner(-500_000, 100_000, 9),
-                owner(-500_000, 100_000, 9),
-            ];
-        });
+        let pool = crate::test_kit::TestCompanies::new().leak();
+        let owners = [
+            owner(pool, 0, 1_000_000, 0, 0),
+            owner(pool, 1, -500_000, 100_000, 9),
+            owner(pool, 2, -500_000, 100_000, 9),
+        ];
         let s = Services {
             identity: leak(crate::company_identity::Services {
                 admin_update,
-                next_company: next,
-                index,
-                finances,
+                pool: pool.slot(),
                 ..COMPANY_IDENTITY
             }),
             shared: leak(crate::services::Services {
@@ -1794,14 +1658,9 @@ mod bankruptcy_tests {
         TRACE.with(|t| t.borrow_mut().clear());
         companies(&s, |c| company_check_bankrupt(&s, c));
         assert_eq!(TRACE.with(|t| t.borrow().clone()), ["admin 1", "admin 2"]);
-        OWNERS.with(|o| {
-            let o = o.borrow();
-            for (&p, months) in o.iter().zip([0, 10, 10]) {
-                assert_eq!(read_field!(p, months_of_bankruptcy), months);
-                // SAFETY: Allocated by `owner`.
-                drop(unsafe { Box::from_raw(p) });
-            }
-        });
+        for (p, months) in owners.into_iter().zip([0, 10, 10]) {
+            assert_eq!(read_field!(p, months_of_bankruptcy), months);
+        }
         write_field!(economy, max_loan, saved);
     }
 }
@@ -1822,7 +1681,8 @@ mod evidence_tests {
     const COUNT: usize = 3;
     thread_local! {
         static FINANCES: Cell<[*mut Finances; COUNT]> = const { Cell::new([std::ptr::null_mut(); COUNT]) };
-        static AI: Cell<[bool; COUNT]> = const { Cell::new([false; COUNT]) };
+        /// The world's company pool.
+        static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static CURRENT: Cell<u8> = const { Cell::new(0) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
@@ -1830,12 +1690,7 @@ mod evidence_tests {
         /// The one group's Rust owner, which also stands for its shell.
         static GROUP: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
         static STATION_OWNER: Cell<u8> = const { Cell::new(0) };
-        static RENEWALS: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
         static STATS: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
-        static INFRASTRUCTURE: Cell<[*mut crate::company_base::CompanyInfrastructure; COUNT]> =
-            const { Cell::new([std::ptr::null_mut(); COUNT]) };
-        static DEFAULTS: Cell<[*mut crate::settings_table::VehicleDefaults; COUNT]> =
-            const { Cell::new([std::ptr::null_mut(); COUNT]) };
         /// The vehicle pool: each record, null once destroyed.
         static VEHICLES: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> =
             const { RefCell::new(Vec::new()) };
@@ -1852,44 +1707,24 @@ mod evidence_tests {
     fn finances_of(id: usize) -> *mut Finances {
         FINANCES.get()[id]
     }
-    fn valid(id: u8) -> bool {
-        usize::from(id) < COUNT && !finances_of(usize::from(id)).is_null()
-    }
-    extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert!(valid(id.base()), "Company::Get({})", id.base());
-        handle(id)
-    }
-    extern "C" fn company_if_valid(id: CompanyID) -> *mut OpenTTDCompany {
-        if valid(id.base()) {
-            handle(id)
-        } else {
-            std::ptr::null_mut()
-        }
-    }
-    extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
+    /// The company of a dangling shell handle, `index + 1`.
+    fn index(c: *mut OpenTTDCompany) -> CompanyID {
         CompanyID::from_base((c.addr() - 1) as u8)
     }
-    extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        finances_of(usize::from(index(c).base()))
+    /// The world's company pool.
+    fn pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: The world's leaked pool, borrowed for one call at a time.
+        unsafe { &mut *POOL.get() }
     }
-    extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
-        (from as usize..COUNT)
-            .find(|&id| !finances_of(id).is_null())
-            .map_or(std::ptr::null_mut(), |id| {
-                handle(CompanyID::from_base(id as u8))
-            })
+    /// Company `id`'s record, held or deleted.
+    fn record(id: usize) -> CompanyRef {
+        CompanyRef(pool().record(CompanyID::from_base(id as u8)))
     }
-    extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-        AI.get()[usize::from(index(c).base())]
-    }
-    extern "C" fn company_valid(id: u8) -> bool {
-        valid(id)
-    }
-    extern "C" fn company_finances(id: u8) -> *mut Finances {
-        if valid(id) {
-            finances_of(usize::from(id))
-        } else {
-            std::ptr::null_mut()
+    /// Which companies are AIs.
+    fn set_ai(ai: [bool; COUNT]) {
+        for (id, ai) in ai.into_iter().enumerate() {
+            // SAFETY: The world's leaked record.
+            unsafe { (*record(id).record()).is_ai = ai };
         }
     }
     extern "C" fn current_company() -> u8 {
@@ -1907,9 +1742,6 @@ mod evidence_tests {
     extern "C" fn invalidate(_: u8) {}
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
         trace(format!("admin {}", index(c).base()));
-    }
-    extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList {
-        RENEWALS.with(Cell::as_ptr).cast()
     }
     extern "C" fn town_next_id(from: u32) -> u32 {
         let count = TOWNS.with_borrow(Vec::len) as u32;
@@ -1950,24 +1782,20 @@ mod evidence_tests {
     extern "C" fn screen_dirty() {
         trace("screen");
     }
-    extern "C" fn infrastructure(
-        c: *mut OpenTTDCompany,
-    ) -> *mut crate::company_base::CompanyInfrastructure {
-        INFRASTRUCTURE.get()[usize::from(index(c).base())]
-    }
-    /// The identity table `CompanyInfrastructure::get` resolves: `Company::Get` over the
-    /// fixture's handles and `&c->infrastructure` of each.
+    /// The identity table the shared table reaches: the world's company pool.
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         thread_local! {
-            static TABLE: &'static crate::company_identity::Services =
-                leak(crate::company_identity::Services {
-                    company,
-                    index,
-                    infrastructure,
-                    ..COMPANY_IDENTITY
-                });
+            static TABLE: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
         }
-        TABLE.with(|t| std::ptr::from_ref(*t))
+        TABLE.with(|t| {
+            if t.get().is_null() {
+                t.set(leak(crate::company_identity::Services {
+                    pool: pool().slot(),
+                    ..COMPANY_IDENTITY
+                }));
+            }
+            t.get()
+        })
     }
     /// `Station::Iterate()` over the one station, whose service record is never read here.
     extern "C" fn for_each_station(context: *mut c_void, visit: crate::services::StationVisitor) {
@@ -2076,12 +1904,6 @@ mod evidence_tests {
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
-    /// `&c->settings.vehicle` of a resolved company.
-    extern "C" fn vehicle_defaults(
-        c: *mut OpenTTDCompany,
-    ) -> *mut crate::settings_table::VehicleDefaults {
-        DEFAULTS.get()[usize::from(index(c).base())]
-    }
     extern "C" fn end(_: u32) -> crate::company::PoolCursor {
         crate::company::PoolCursor {
             item: std::ptr::null_mut(),
@@ -2119,7 +1941,6 @@ mod evidence_tests {
         static FINITE: bool = false;
         thread_local! {
             static TABLE: &'static crate::services::Services = leak(crate::services::Services {
-                company_valid,
                 current_company,
                 local_company,
                 town_next_id,
@@ -2159,7 +1980,7 @@ mod evidence_tests {
             finance: leak(FinanceServices {
                 set_current_company,
                 networking: no,
-                company_finances,
+                pool: pool().slot(),
                 invalidate_company_windows: invalidate,
                 ..FINANCE
             }),
@@ -2173,15 +1994,8 @@ mod evidence_tests {
                     group_delete: delete_group,
                     ..FLEET_GROUPS
                 }),
-                company,
-                company_if_valid,
-                index,
-                finances,
-                next_company,
-                is_ai,
+                pool: pool().slot(),
                 admin_update,
-                renewal_head,
-                vehicle_defaults,
                 ..COMPANY_IDENTITY
             }),
             subsidies,
@@ -2205,18 +2019,31 @@ mod evidence_tests {
 
     /// The world's records, owned for one test; dropped in place.
     struct World {
-        finances: Vec<Finances>,
         towns: Vec<crate::town::State>,
         group: *mut (),
         stats: *mut (),
-        infrastructure: Vec<crate::company_base::CompanyInfrastructure>,
-        defaults: Vec<crate::settings_table::VehicleDefaults>,
     }
     impl World {
         fn new() -> Self {
             // SAFETY: Plain integer records.
-            let mut world = Self {
-                finances: (0..COUNT).map(|_| unsafe { std::mem::zeroed() }).collect(),
+            // Companies 0 to 2, human, with airports 4 to 6 and their vehicle defaults.
+            if POOL.get().is_null() {
+                POOL.set(crate::test_kit::TestCompanies::new().leak());
+            }
+            for id in 0..COUNT {
+                pool().remove(CompanyID::from_base(id as u8));
+                pool().add(CompanyID::from_base(id as u8), |c| {
+                    c.infrastructure.airport = 4 + id as u32;
+                    c.settings.vehicle = crate::settings_table::VehicleDefaults {
+                        servint_ispercent: id == 0,
+                        servint_trains: 100 + id as u16,
+                        servint_roadveh: 200 + id as u16,
+                        servint_aircraft: 300 + id as u16,
+                        servint_ships: 400 + id as u16,
+                    };
+                });
+            }
+            let world = Self {
                 towns: Vec::new(),
                 group: {
                     let g = crate::fleet::openttd_rust_fleet_group_create();
@@ -2227,30 +2054,13 @@ mod evidence_tests {
                     g
                 },
                 stats: crate::fleet::openttd_rust_fleet_stats_create(),
-                infrastructure: (0..COUNT).map(|_| unsafe { std::mem::zeroed() }).collect(),
-                defaults: (0..COUNT)
-                    .map(|id| crate::settings_table::VehicleDefaults {
-                        servint_ispercent: id == 0,
-                        servint_trains: 100 + id as u16,
-                        servint_roadveh: 200 + id as u16,
-                        servint_aircraft: 300 + id as u16,
-                        servint_ships: 400 + id as u16,
-                    })
-                    .collect(),
             };
-            FINANCES.set(std::array::from_fn(|i| &raw mut world.finances[i]));
-            INFRASTRUCTURE.set(std::array::from_fn(|i| &raw mut world.infrastructure[i]));
-            DEFAULTS.set(std::array::from_fn(|i| &raw mut world.defaults[i]));
+            FINANCES.set(std::array::from_fn(|i| record(i).finances()));
             GROUP.set(world.group);
             STATS.set(world.stats);
-            AI.set([false; COUNT]);
-            RENEWALS.set(std::ptr::null_mut());
             STATION_OWNER.set(1);
             CURRENT.set(0);
             LOCAL.set(0);
-            for (owner, value) in world.infrastructure.iter_mut().zip([4, 5, 6]) {
-                owner.airport = value;
-            }
             crate::map_func::fixture::set_dimensions(0, 0);
             crate::news_func::testing::take();
             crate::news_func::testing::observe(Some(news_call));
@@ -2276,8 +2086,6 @@ mod evidence_tests {
             crate::window_func::testing::observe(None);
             crate::window_func::testing::take();
             FINANCES.set([std::ptr::null_mut(); COUNT]);
-            INFRASTRUCTURE.set([std::ptr::null_mut(); COUNT]);
-            DEFAULTS.set([std::ptr::null_mut(); COUNT]);
             GROUP.set(std::ptr::null_mut());
             STATS.set(std::ptr::null_mut());
             TOWNS.set(Vec::new());
@@ -2400,11 +2208,10 @@ mod evidence_tests {
             let mut world = World::new();
             world.town(0, [0; 3], 0, 0);
             let s = services();
-            AI.set([false, ai, false]);
+            set_ai([false, ai, false]);
             write_field!(finances_of(1), bankrupt_value, 12_345);
             // The scripts read this table, so `AI::Stop` deletes company 1's instance.
             crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = &raw const s);
-            crate::script_instance::tests::POOL_SIZE.set(3);
             crate::script_instance::tests::on_delete(Some(ai_stopped));
             if ai {
                 crate::ai::tests::company(1, true);
@@ -2412,7 +2219,6 @@ mod evidence_tests {
             do_acquire_company(&s, &ownership(), get(&s, 1), hostile);
             crate::script_instance::tests::on_delete(None);
             crate::script_instance::tests::COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
-            crate::script_instance::tests::POOL_SIZE.set(0);
             assert!(crate::ai::instance(CompanyID::from_base(1)).is_null());
             let (c, other) = (
                 handle(CompanyID::from_base(1)),
@@ -2579,9 +2385,9 @@ mod evidence_tests {
             (0, 7)
         );
         assert_eq!(STATION_OWNER.get(), 0);
-        assert_eq!(world.infrastructure[0].airport, 4 + 5);
-        assert_eq!(world.defaults[1].servint_trains, 100);
-        assert!(world.defaults[1].servint_ispercent);
+        assert_eq!(read_field!(record(0).infrastructure(), airport), 4 + 5);
+        assert_eq!(read_field!(record(1).vehicle_defaults(), servint_trains), 100);
+        assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
         drop(world);
 
@@ -2640,8 +2446,8 @@ mod evidence_tests {
             .map(str::to_owned)
         );
         assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
-        assert_eq!(world.finances[1].money, (u64::MAX >> 2) as i64);
-        assert_eq!(world.infrastructure[0].airport, 4);
+        assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
+        assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
         drop(world);
     }
 
@@ -2800,15 +2606,13 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
-    extern "C" fn count() -> usize {
-        (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
-    }
     extern "C" fn delete_and_free(c: *mut OpenTTDCompany) {
         let id = usize::from(index(c).base());
         trace(format!("delete {id}"));
         let mut slots = FINANCES.get();
         slots[id] = std::ptr::null_mut();
         FINANCES.set(slots);
+        pool().remove(CompanyID::from_base(id as u8));
     }
     extern "C" fn admin_remove(c: CompanyID, reason: crate::company_type::CompanyRemoveReason) {
         trace(format!(
@@ -2900,7 +2704,6 @@ mod evidence_tests {
         let s = leak(Services {
             shared,
             objectives: counted_objectives,
-            company_count: count,
             delete_company: delete_and_free,
             company_admin_remove: admin_remove,
             ..base
@@ -2990,7 +2793,7 @@ mod evidence_tests {
             ]
         );
         assert_eq!(CURRENT.get(), 18);
-        assert_eq!(count(), 1);
+        assert_eq!(crate::company_base::get_num_items(s), 1);
         drop(world);
 
         // The local company is not deleted offline: it is asked of everyone.
@@ -3007,7 +2810,7 @@ mod evidence_tests {
             .collect();
         assert_eq!(calls, ["admin 1"]);
         assert!(read_field!(finances_of(1), bankrupt_asked).all());
-        assert_eq!(count(), 3);
+        assert_eq!(crate::company_base::get_num_items(s), 3);
         drop(world);
     }
 
@@ -3448,13 +3251,6 @@ mod cash_error_tests {
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
     }
-    extern "C" fn company_finances(id: u8) -> *mut Finances {
-        if id == 0 {
-            OWNER.get()
-        } else {
-            std::ptr::null_mut()
-        }
-    }
     fn utf8(codepoint: u32) -> Vec<u8> {
         let mut buffer = [0; 4];
         char::from_u32(codepoint)
@@ -3482,8 +3278,13 @@ mod cash_error_tests {
             })),
             ..crate::test_tables::SHARED
         }));
+        // Company 0, which holds 20.
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        companies.add(crate::company_type::CompanyID::from_base(0), |c| {
+            c.finances.money = 20;
+        });
         let finance = crate::company::FinanceServices {
-            company_finances,
+            pool: companies.slot(),
             ..crate::test_tables::FINANCE
         };
         let costs = crate::services::CommandCostServices {
@@ -3492,10 +3293,6 @@ mod cash_error_tests {
             set_encoded_message,
             ..crate::test_tables::COMMAND_COSTS
         };
-        // SAFETY: Plain integer record.
-        let mut owner: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-        owner.money = 20;
-        OWNER.set(&raw mut *owner);
         let mut expected = utf8(SCC_ENCODED_INTERNAL);
         expected
             .extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).bytes());

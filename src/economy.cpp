@@ -130,7 +130,7 @@ CompanyScoreParts &GetRustCompanyScores()
  */
 Money CalculateCompanyValue(const Company *c, bool including_loan)
 {
-	return openttd_rust_company_value(&GetRustCompanyServices(), c, including_loan);
+	return openttd_rust_company_value(&GetRustCompanyServices(), c->record, including_loan);
 }
 
 /**
@@ -151,7 +151,7 @@ Money CalculateCompanyValue(const Company *c, bool including_loan)
  */
 Money CalculateHostileTakeoverValue(const Company *c)
 {
-	return openttd_rust_company_hostile_takeover_value(&GetRustCompanyServices(), c);
+	return openttd_rust_company_hostile_takeover_value(&GetRustCompanyServices(), c->record);
 }
 
 /**
@@ -164,7 +164,7 @@ Money CalculateHostileTakeoverValue(const Company *c)
  */
 int UpdateCompanyRatingAndValue(Company *c, bool update)
 {
-	return openttd_rust_company_update_rating(&GetRustCompanyServices(), c, update);
+	return openttd_rust_company_update_rating(&GetRustCompanyServices(), c->record, update);
 }
 
 /**

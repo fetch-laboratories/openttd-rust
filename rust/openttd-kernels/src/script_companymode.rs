@@ -14,7 +14,7 @@ use crate::services::Services;
 /// `ScriptCompanyMode::IsValid`: check whether a company mode is valid. In other words, are
 /// commands being executed under some company and does the company still exist?
 pub(crate) fn is_valid(shared: &Services) -> bool {
-    (shared.company_valid)(script_host::get_company().base())
+    crate::company_base::is_valid_id(shared, crate::company_type::CompanyID::from_base(script_host::get_company().base()))
 }
 
 /// `ScriptCompanyMode::IsDeity`: check whether the company mode is not active, i.e. whether

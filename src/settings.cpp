@@ -1798,7 +1798,7 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.newgame_minutes_per_calendar_year = &_settings_newgame.economy.minutes_per_calendar_year,
 		.newgame_timekeeping_units = &_settings_newgame.economy.timekeeping_units,
 
-		.change_company_setting = [](const SettingDesc *sd, uint8_t company, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(RustCompanySettings(company), value); },
+		.change_company_setting = [](const SettingDesc *sd, CompanySettings *settings, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(settings, value); },
 		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
 		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },
 		.setting = [](OpenTTDByteSpan name) noexcept { return GetSettingFromName(SettingName(name)); },
@@ -1880,7 +1880,7 @@ void SetDefaultCompanySettings(CompanyID cid)
 	AutoRestoreBackup backup(_current_company, cid);
 	for (auto &desc : _company_settings) {
 		const IntSettingDesc *int_setting = GetSettingDesc(desc)->AsIntSetting();
-		int_setting->MakeValueValidAndWrite(&c->settings, int_setting->GetDefaultValue());
+		int_setting->MakeValueValidAndWrite(&c->Record().settings, int_setting->GetDefaultValue());
 	}
 }
 
@@ -1889,7 +1889,7 @@ void SetDefaultCompanySettings(CompanyID cid)
  */
 void SyncCompanySettings()
 {
-	const void *old_object = &Company::Get(_current_company)->settings;
+	const void *old_object = &Company::Get(_current_company)->Record().settings;
 	const void *new_object = &_settings_client.company;
 	for (auto &desc : _company_settings) {
 		const SettingDesc *sd = GetSettingDesc(desc);

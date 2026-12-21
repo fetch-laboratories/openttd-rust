@@ -351,7 +351,7 @@ impl<'a> House<'a> {
         let company = CompanyID::from_base((self.s.current_company)());
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
-        if (self.s.company_human)(company.base())
+        if crate::company_base::is_valid_human_id(self.s, company)
             || company == CompanyID::OWNER_WATER
             || company == CompanyID::OWNER_NONE
             || (self.l.environment.editor)()
@@ -1045,7 +1045,7 @@ impl<'a> House<'a> {
         // SAFETY: As above.
         let rating = i32::from(unsafe { (*hs).remove_rating_decrease });
         let company = CompanyID::from_base((self.s.current_company)());
-        if (self.s.company_valid)(company.base())
+        if crate::company_base::is_valid_id(self.s, company)
             && !crate::cheat::magic_bulldozer()
             && !flags.test(DoCommandFlag::NoTestTownRating)
         {

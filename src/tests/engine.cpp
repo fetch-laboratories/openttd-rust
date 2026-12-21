@@ -17,6 +17,7 @@
 #include "../rust/engine_loading_ffi.h"
 #include "../newgrf/newgrf_internal_vehicle.h"
 
+#include "../company_base.h"
 #include "../rust/company_identity_ffi.h"
 #include "../rust/engine_services.h"
 #include "../rust/type_availability_ffi.h"
@@ -79,29 +80,33 @@ TEST_CASE("Engine temporary owners survive relocation and replacement", "[rust][
 
 TEST_CASE("Engine type availability returns canonical booleans for sparse masks", "[rust][engine][abi]")
 {
-	static uint64_t available;
+	/* Company 0 alone in the company pool, whose masks each case sets. */
+	static OpenTTDCompanyRecord *record = openttd_rust_company_record_new();
+	record->index = CompanyID(0);
+	static RustPoolSlot slot{record, record};
+	static RustPoolDescriptor pool{};
+	pool.slots = {&slot, 1, 0};
+	pool.first_unused = pool.items = 1;
+	pool.max_size = MAX_COMPANIES;
+	static const RustPoolDescriptor *const pool_address = &pool;
+	static OpenTTDCompanyIdentityServices identity{};
+	identity.pool = &pool_address;
 	OpenTTDSharedServices shared{};
-	shared.company_valid = [](uint8_t) noexcept { return true; };
+	shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &identity; };
 	static OpenTTDTypeAvailabilityServices types{};
 	shared.current_company = []() noexcept -> uint8_t { return 0; };
 	shared.type_availability = []() noexcept -> const OpenTTDTypeAvailabilityServices * { return &types; };
 	static const OpenTTDEnvironmentServices environment{.editor = []() noexcept { return false; }};
 	types.environment = &environment;
-	/* The masks ignore the company record: every company resolves to one placeholder that is never read. */
-	alignas(Company) static std::byte placeholder[sizeof(Company)];
-	static OpenTTDCompanyIdentityServices identity{};
-	identity.company = [](uint8_t) noexcept { return reinterpret_cast<Company *>(placeholder); };
-	identity.company_if_valid = identity.company;
 	types.identity = &identity;
-	types.avail_roadtypes = [](Company *) noexcept { return available; };
-	types.avail_railtypes = [](Company *) noexcept { return available; };
 	Backup<uint64_t> road_hidden(*openttd_rust_road_hidden_mask(), 0);
 	Backup<uint64_t> rail_hidden(*openttd_rust_rail_hidden_mask(), 0);
 	for (uint64_t hidden : {UINT64_C(0), UINT64_C(1) << 61}) {
 		road_hidden.Change(hidden);
 		rail_hidden.Change(hidden);
 		for (uint64_t mask : {UINT64_C(0), UINT64_C(1), (UINT64_C(1) << 60) | (UINT64_C(1) << 61), UINT64_MAX}) {
-			available = mask;
+			record->avail_roadtypes = RoadTypes{mask};
+			record->avail_railtypes = RailTypes{mask};
 			for (RoadType rt = ROADTYPE_BEGIN; rt != ROADTYPE_END; rt++) {
 				RoadTypes native{mask};
 				native.Reset(RoadTypes{hidden});

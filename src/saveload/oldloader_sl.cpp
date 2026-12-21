@@ -716,15 +716,15 @@ static bool LoadOldCompanyEconomy(LoadgameState &ls, int)
 
 static const OldChunks _company_chunk[] = {
 	OCL_VAR ( OC_UINT16,   1, &_old_string_id ),
-	OCL_SVAR( OC_UINT32, Company, name_2 ),
+	OCL_SVAR( OC_UINT32, Company, Record().name_2 ),
 	OCL_SVAR( OC_UINT32, Company, face.bits ),
 	OCL_VAR ( OC_UINT16,   1, &_old_string_id_2 ),
-	OCL_SVAR( OC_UINT32, Company, president_name_2 ),
+	OCL_SVAR( OC_UINT32, Company, Record().president_name_2 ),
 
 	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, Company, Finances().money ),
 	OCL_SVAR( OC_FILE_I32 | OC_VAR_I64, Company, Finances().current_loan ),
 
-	OCL_SVAR(  OC_UINT8, Company, colour ),
+	OCL_SVAR(  OC_UINT8, Company, Record().colour ),
 	OCL_SVAR(  OC_UINT8, Company, Finances().money_fraction ),
 	OCL_SVAR(  OC_UINT8, Company, Finances().months_of_bankruptcy ),
 	OCL_SVAR( OC_FILE_U8  | OC_VAR_U16, Company, Finances().bankrupt_asked ),
@@ -737,8 +737,8 @@ static const OldChunks _company_chunk[] = {
 	OCL_CHUNK( 3, LoadOldCompanyYearly ),
 	OCL_CHUNK( 1, LoadOldCompanyEconomy ),
 
-	OCL_SVAR( OC_FILE_U16 | OC_VAR_I32, Company, inaugurated_year),
-	OCL_SVAR(                  OC_TILE, Company, last_build_coordinate ),
+	OCL_SVAR( OC_FILE_U16 | OC_VAR_I32, Company, Record().inaugurated_year),
+	OCL_SVAR(                  OC_TILE, Company, Record().last_build_coordinate ),
 	OCL_SVAR(                 OC_UINT8, Company, Finances().num_valid_stat_ent ),
 
 	OCL_NULL( 230 ),         // Old AI
@@ -746,7 +746,7 @@ static const OldChunks _company_chunk[] = {
 	OCL_SVAR(  OC_UINT8, Company, Finances().block_preview ),
 	OCL_CNULL( OC_TTD, 1 ),           // Old AI
 	OCL_CNULL( OC_TTD, 1 ), // avail_railtypes
-	OCL_SVAR(   OC_TILE, Company, location_of_HQ ),
+	OCL_SVAR(   OC_TILE, Company, Record().location_of_HQ ),
 
 	OCL_CNULL( OC_TTD, 4 ), // Shares
 
@@ -783,7 +783,7 @@ static bool LoadOldCompany(LoadgameState &ls, int num)
 		} else {
 			_old_string_id = RemapOldStringID(_old_string_id += 0x240D); // Automatic name
 		}
-		c->name_1 = _old_string_id;
+		c->Record().name_1 = _old_string_id;
 
 		/* Manager name */
 		switch (_old_string_id_2) {
@@ -791,24 +791,24 @@ static bool LoadOldCompany(LoadgameState &ls, int num)
 			case 0x0006: _old_string_id_2 = STR_SV_EMPTY;              break; // empty name
 			default:     _old_string_id_2 = _old_string_id_2 + 0x2A00; break; // custom name
 		}
-		c->president_name_1 = _old_string_id_2;
+		c->Record().president_name_1 = _old_string_id_2;
 
-		c->colour = RemapTTOColour(c->colour);
+		c->Record().colour = RemapTTOColour(c->Record().colour);
 
-		if (num != 0) c->is_ai = true;
+		if (num != 0) c->Record().is_ai = true;
 	} else {
-		c->name_1 = RemapOldStringID(_old_string_id);
-		c->president_name_1 = RemapOldStringID(_old_string_id_2);
+		c->Record().name_1 = RemapOldStringID(_old_string_id);
+		c->Record().president_name_1 = RemapOldStringID(_old_string_id_2);
 
 		if (num == 0) {
 			/* If the first company has no name, make sure we call it UNNAMED */
-			if (c->name_1 == STR_NULL) {
-				c->name_1 = STR_SV_UNNAMED;
+			if (c->Record().name_1 == STR_NULL) {
+				c->Record().name_1 = STR_SV_UNNAMED;
 			}
 		} else {
 			/* Beside some multiplayer maps (1 on 1), which we don't official support,
 			 * all other companies are an AI.. mark them as such */
-			c->is_ai = true;
+			c->Record().is_ai = true;
 		}
 
 		/* Sometimes it is better to not ask.. in old scenarios, the money
@@ -819,8 +819,8 @@ static bool LoadOldCompany(LoadgameState &ls, int num)
 		if (c->Finances().money == 893288) c->Finances().money = c->Finances().current_loan = 100000;
 	}
 
-	_company_colours[num] = c->colour;
-	c->inaugurated_year -= EconomyTime::ORIGINAL_BASE_YEAR;
+	_company_colours[num] = c->Record().colour;
+	c->Record().inaugurated_year -= EconomyTime::ORIGINAL_BASE_YEAR;
 
 	return true;
 }

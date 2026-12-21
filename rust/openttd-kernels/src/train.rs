@@ -811,7 +811,7 @@ impl<'a> Game<'a> {
     fn servint_trains(&self, owner: Owner) -> u16 {
         // SAFETY: Base maintenance names the shared static command and company tables.
         let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults = (company.identity.vehicle_defaults)((company.identity.company)(owner));
+        let defaults = crate::company::CompanyRef::get(company.identity, owner).vehicle_defaults();
         read_field!(defaults, servint_trains)
     }
 }

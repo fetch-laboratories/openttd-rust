@@ -483,7 +483,11 @@ fn install_water(regions: *mut crate::water_regions::Regions) {
 /// roads, depots, bridges or stations, and no town yet.
 fn fixture_services() -> *mut Services {
     let mut services = crate::services::fixture(ptr::null_mut(), random);
-    services.company_human = const_true1;
+    // The game loop runs the tile loop as `OWNER_NONE`, which may delete town houses.
+    extern "C" fn owner_none() -> u8 {
+        crate::company_type::Owner::OWNER_NONE.base()
+    }
+    services.current_company = owner_none;
     // Town roads and level crossings are disabled; growth uses the normal rate.
     services.settings = leak(crate::settings_type::SettingAddresses {
         allow_town_roads: leak(false),

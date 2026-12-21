@@ -1138,16 +1138,14 @@ mod controller {
         static DEPOT_ORDERS: Cell<u32> = const { Cell::new(0) };
         /// The serviced vehicle, and its view window's number.
         static SERVICE_VEHICLE: Cell<Option<(VehicleRef, i32)>> = const { Cell::new(None) };
-        static SERVICE_DEFAULTS: Cell<crate::settings_table::VehicleDefaults> =
-            const {
-                Cell::new(crate::settings_table::VehicleDefaults {
-                    servint_ispercent: false,
-                    servint_trains: 0,
-                    servint_roadveh: 1,
-                    servint_aircraft: 0,
-                    servint_ships: 0,
-                })
-            };
+        /// The company pool: the owner, company 0, services its road vehicles every day.
+        static SERVICE_IDENTITY: &'static crate::company_identity::Services = {
+            let companies = crate::test_kit::TestCompanies::new().leak();
+            companies.add(crate::company_type::CompanyID::from_base(0), |c| {
+                c.settings.vehicle.servint_roadveh = 1;
+            });
+            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+        };
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
         static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =
             const { Cell::new(std::ptr::null_mut()) };
@@ -1167,19 +1165,10 @@ mod controller {
         FOLLOWED.set(FOLLOWED.get() + 1);
         0
     }
-    extern "C" fn service_vehicle_defaults(
-        _: *mut crate::company_type::OpenTTDCompany,
-    ) -> *mut crate::settings_table::VehicleDefaults {
-        SERVICE_DEFAULTS.with(Cell::as_ptr)
-    }
     extern "C" fn service_company() -> *const crate::company::Services {
         thread_local! {
             static COMPANY: crate::company::Services = crate::company::Services {
-                identity: Box::leak(Box::new(crate::company_identity::Services {
-                    company: service_owner,
-                    vehicle_defaults: service_vehicle_defaults,
-                    ..crate::test_tables::COMPANY_IDENTITY
-                })),
+                identity: SERVICE_IDENTITY.with(|i| *i),
                 ..crate::test_tables::COMPANY
             };
         }
@@ -1194,11 +1183,6 @@ mod controller {
         ORDERS.with(std::ptr::from_ref)
     }
     /// The owner `NeedsServicing` looks up before its interval tests.
-    extern "C" fn service_owner(
-        _: crate::company_type::CompanyID,
-    ) -> *mut crate::company::OpenTTDCompany {
-        std::ptr::null_mut()
-    }
     /// Service intervals in days.
     extern "C" fn service_wallclock(_: bool) -> bool {
         false
@@ -1344,10 +1328,7 @@ mod controller {
                 using_wallclock_units: service_wallclock,
                 ..crate::test_tables::CLOCK
             })),
-            company: Box::leak(Box::new(crate::company_identity::Services {
-                company: service_owner,
-                ..crate::test_tables::COMPANY_IDENTITY
-            })),
+            company: SERVICE_IDENTITY.with(|i| *i),
             shared,
             transaction: transactions,
             ..crate::test_tables::MAINTENANCE

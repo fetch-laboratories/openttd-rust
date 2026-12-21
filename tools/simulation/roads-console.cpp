@@ -142,6 +142,12 @@ static void RoadPrint(std::string_view name, const CommandCost &cost, Money extr
 }
 #ifdef WITH_RUST
 #include "rust/road_command_services.h"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 static CommandCost RoadBuild(DoCommandFlags flags, TileIndex tile, RoadBits bits, RoadType rt, DisallowedRoadDirections drd, TownID town)
 {
 	RustRoadCommandContext c; openttd_rust_road_do_build(c.view.services, c.view.cost, c.view.ret, flags.base(), tile.base(), bits, rt, drd, town.base()); return std::move(c.cost);
@@ -195,7 +201,7 @@ static void TunnelBridgeCommands(CompanyID owner, CompanyID other, RoadVehicle *
 		auto name = fmt::format("tb-bridge-{}-{}", static_cast<uint>(axis), static_cast<uint>(transport));
 		RoadPrint(name + "-query", Command<CMD_BUILD_BRIDGE>::Do(DoCommandFlag::QueryCost, end, start, transport, 0, 0));
 		{
-			Backup<bool> ai(Company::Get(owner)->is_ai, true);
+			Backup<bool> ai(CompanyMembers(Company::Get(owner)).is_ai, true);
 			Backup<CompanyID> local(_local_company, other);
 			RoadPrint(name + "-ai-query", Command<CMD_BUILD_BRIDGE>::Do(DoCommandFlag::QueryCost, end, start, transport, 0, 0));
 			local.Restore(); ai.Restore();
@@ -318,8 +324,8 @@ static bool RoadCommandsScenario(std::span<std::string_view> args)
 	_roadtypes[alternate] = _roadtypes[ROADTYPE_ROAD];
 	_roadtypes[alternate].powered_roadtypes.Set(alternate);
 	_roadtypes_road.Set(alternate);
-	Company::Get(owner)->avail_roadtypes.Set(alternate);
-	Company::Get(owner)->avail_roadtypes.Set(ROADTYPE_TRAM);
+	CompanyMembers(Company::Get(owner)).avail_roadtypes.Set(alternate);
+	CompanyMembers(Company::Get(owner)).avail_roadtypes.Set(ROADTYPE_TRAM);
 	if (args[1] == "tram") {
 		/* Declared engine input (#156): the first buildable stock road engine no vehicle
 		 * uses becomes a tram for this run. No reload follows, so it stays configured. */

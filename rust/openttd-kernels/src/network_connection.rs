@@ -262,10 +262,10 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
         if server::status(client.socket) != ClientStatus::STATUS_ACTIVE {
             continue;
         }
-        if !(f.command.company.shared.company_valid)(
+        if !crate::company_base::is_valid_id(f.command.company.shared, crate::company_type::CompanyID::from_base(
             // SAFETY: An active client's socket has its client info, as the original assumes.
             unsafe { ClientInfo::get_info(s, client.socket).client_playas(s) }.base(),
-        ) {
+        )) {
             continue;
         }
         count += 1;
@@ -1024,7 +1024,7 @@ pub(crate) fn receive_identify(
     match playas {
         CompanyID::COMPANY_NEW_COMPANY => {
             // New company
-            if (f.command.company.company_count)()
+            if crate::company_base::get_num_items(f.command.company)
                 >= usize::from(f.command.company.shared.settings().max_companies())
             {
                 return send_error(
@@ -1040,7 +1040,7 @@ pub(crate) fn receive_identify(
         CompanyID::COMPANY_SPECTATOR => {} // Spectator
         _ => {
             // Join another company (companies 1..MAX_COMPANIES (index 0..(MAX_COMPANIES-1)))
-            if !(f.command.company.shared.company_human)(playas.base()) {
+            if !crate::company_base::is_valid_human_id(f.command.company.shared, playas) {
                 return send_error(
                     s,
                     f,
@@ -1088,7 +1088,7 @@ pub(crate) fn receive_identify(
     (s.allocate_info)(socket::server(socket), client_name, playas.base());
 
     /* Make sure companies to which people try to join are not autocleaned */
-    let c = (f.command.company.finance.company_finances)(playas.base());
+    let c = crate::company::finances_if_valid(f.command.company.finance, playas);
     if !c.is_null() {
         write_field!(c, months_empty, 0);
     }

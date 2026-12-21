@@ -2854,7 +2854,6 @@ crate::abi::layouts! {
         shared,
         get,
         owner,
-        valid_company,
     };
     "OpenTTDIndustryTileAcceptance" ["industry"] => crate::industry::TileAcceptance {
         cargo,
@@ -3316,7 +3315,6 @@ mod production_policy_tests {
             clean_gfx: unreachable1,
             water_distance: unreachable2,
             town_id,
-            founder_info: unreachable1,
             psa: unreachable1,
             set_psa: unreachable2,
             unhandled: unreachable4,

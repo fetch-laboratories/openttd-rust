@@ -341,9 +341,6 @@ pub(crate) mod test_support {
     /// How many stations the bodies looked up since the fixture was made.
     pub(crate) static STATION_LOOKUPS: AtomicU32 = AtomicU32::new(0);
 
-    extern "C" fn company_valid(company: u8) -> bool {
-        company == COMPANY.base()
-    }
     extern "C" fn station_if_valid(_: StationID) -> *mut BaseStation {
         STATION_LOOKUPS.fetch_add(1, Ordering::Relaxed);
         std::ptr::null_mut()
@@ -355,24 +352,6 @@ pub(crate) mod test_support {
     extern "C" fn station_catchment() -> *const CatchmentServices {
         &CATCHMENT
     }
-    extern "C" fn company(_: CompanyID) -> *mut crate::company_type::OpenTTDCompany {
-        std::ptr::NonNull::dangling().as_ptr()
-    }
-    extern "C" fn avail_railtypes(
-        _: *mut crate::company_type::OpenTTDCompany,
-    ) -> crate::rail_type::RailTypes {
-        crate::rail_type::RailTypes::from_base(u64::MAX)
-    }
-    extern "C" fn avail_roadtypes(
-        _: *mut crate::company_type::OpenTTDCompany,
-    ) -> crate::road_type::RoadTypes {
-        crate::road_type::RoadTypes::from_base(u64::MAX)
-    }
-    const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
-        company,
-        company_if_valid: company,
-        ..crate::test_tables::COMPANY_IDENTITY
-    };
     extern "C" fn no() -> bool {
         false
     }
@@ -381,15 +360,33 @@ pub(crate) mod test_support {
             editor: no,
             freeform_edges: no,
         };
-    const TYPES: crate::type_availability::Services = crate::type_availability::Services {
-        avail_railtypes,
-        avail_roadtypes,
-        environment: &ENVIRONMENT,
-        identity: &IDENTITY,
-        ..crate::test_tables::TYPE_AVAILABILITY
-    };
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        /// The availability table over the fixture's company pool.
+        static TYPES: &'static crate::type_availability::Services =
+            crate::test_kit::leak(crate::type_availability::Services {
+                environment: &ENVIRONMENT,
+                identity: identity(),
+                ..crate::test_tables::TYPE_AVAILABILITY
+            });
+        /// The company pool: the fixture's company alone, with every rail and road type.
+        static IDENTITY: &'static crate::company_identity::Services = {
+            let companies = crate::test_kit::TestCompanies::new().leak();
+            companies.add(COMPANY, |c| {
+                c.avail_railtypes = crate::rail_type::RailTypes::from_base(u64::MAX);
+                c.avail_roadtypes = crate::road_type::RoadTypes::from_base(u64::MAX);
+            });
+            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+        };
+    }
+    fn identity() -> &'static crate::company_identity::Services {
+        IDENTITY.with(|i| *i)
+    }
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        identity()
+    }
     extern "C" fn type_availability() -> *const crate::type_availability::Services {
-        &TYPES
+        TYPES.with(|t| std::ptr::from_ref(*t))
     }
 
     /// A 64x64 map of clear tiles and the shared table over it: the fixture's company is the
@@ -405,7 +402,7 @@ pub(crate) mod test_support {
             STATION_LOOKUPS.store(0, Ordering::Relaxed);
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
-                company_valid,
+                company_identity,
                 station_catchment,
                 type_availability,
                 ..crate::test_tables::SHARED

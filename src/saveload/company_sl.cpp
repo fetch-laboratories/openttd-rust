@@ -19,6 +19,7 @@
 #include "../tunnelbridge.h"
 #include "../station_base.h"
 #include "../strings_func.h"
+#include "../rust/owned_bytes.h"
 
 #include "table/strings.h"
 
@@ -126,12 +127,12 @@ CompanyManagerFace ConvertFromOldCompanyManagerFace(uint32_t face)
 void AfterLoadCompanyStats()
 {
 	/* Reset infrastructure statistics to zero. */
-	for (Company *c : Company::Iterate()) c->infrastructure = {};
+	for (Company *c : Company::Iterate()) c->Record().infrastructure = {};
 
 	/* Collect airport count. */
 	for (const Station *st : Station::Iterate()) {
 		if (st->facilities.Test(StationFacility::Airport) && Company::IsValidID(st->owner)) {
-			Company::Get(st->owner)->infrastructure.airport++;
+			Company::Get(st->owner)->Record().infrastructure.airport++;
 		}
 	}
 
@@ -147,16 +148,16 @@ void AfterLoadCompanyStats()
 						pieces = CountBits(bits);
 						if (TracksOverlap(bits)) pieces *= pieces;
 					}
-					c->infrastructure.rail[GetRailType(tile)] += pieces;
+					c->Record().infrastructure.rail[GetRailType(tile)] += pieces;
 
-					if (HasSignals(tile)) c->infrastructure.signal += CountBits(GetPresentSignals(tile));
+					if (HasSignals(tile)) c->Record().infrastructure.signal += CountBits(GetPresentSignals(tile));
 				}
 				break;
 
 			case MP_ROAD: {
 				if (IsLevelCrossing(tile)) {
 					c = Company::GetIfValid(GetTileOwner(tile));
-					if (c != nullptr) c->infrastructure.rail[GetRailType(tile)] += LEVELCROSSING_TRACKBIT_FACTOR;
+					if (c != nullptr) c->Record().infrastructure.rail[GetRailType(tile)] += LEVELCROSSING_TRACKBIT_FACTOR;
 				}
 
 				/* Iterate all present road types as each can have a different owner. */
@@ -165,19 +166,19 @@ void AfterLoadCompanyStats()
 					if (rt == INVALID_ROADTYPE) continue;
 					c = Company::GetIfValid(IsRoadDepot(tile) ? GetTileOwner(tile) : GetRoadOwner(tile, rtt));
 					/* A level crossings and depots have two road bits. */
-					if (c != nullptr) c->infrastructure.road[rt] += IsNormalRoad(tile) ? CountBits(GetRoadBits(tile, rtt)) : 2;
+					if (c != nullptr) c->Record().infrastructure.road[rt] += IsNormalRoad(tile) ? CountBits(GetRoadBits(tile, rtt)) : 2;
 				}
 				break;
 			}
 
 			case MP_STATION:
 				c = Company::GetIfValid(GetTileOwner(tile));
-				if (c != nullptr && GetStationType(tile) != StationType::Airport && !IsBuoy(tile)) c->infrastructure.station++;
+				if (c != nullptr && GetStationType(tile) != StationType::Airport && !IsBuoy(tile)) c->Record().infrastructure.station++;
 
 				switch (GetStationType(tile)) {
 					case StationType::Rail:
 					case StationType::RailWaypoint:
-						if (c != nullptr && !IsStationTileBlocked(tile)) c->infrastructure.rail[GetRailType(tile)]++;
+						if (c != nullptr && !IsStationTileBlocked(tile)) c->Record().infrastructure.rail[GetRailType(tile)]++;
 						break;
 
 					case StationType::Bus:
@@ -188,7 +189,7 @@ void AfterLoadCompanyStats()
 							RoadType rt = GetRoadType(tile, rtt);
 							if (rt == INVALID_ROADTYPE) continue;
 							c = Company::GetIfValid(GetRoadOwner(tile, rtt));
-							if (c != nullptr) c->infrastructure.road[rt] += 2; // A road stop has two road bits.
+							if (c != nullptr) c->Record().infrastructure.road[rt] += 2; // A road stop has two road bits.
 						}
 						break;
 					}
@@ -196,7 +197,7 @@ void AfterLoadCompanyStats()
 					case StationType::Dock:
 					case StationType::Buoy:
 						if (GetWaterClass(tile) == WaterClass::Canal) {
-							if (c != nullptr) c->infrastructure.water++;
+							if (c != nullptr) c->Record().infrastructure.water++;
 						}
 						break;
 
@@ -209,10 +210,10 @@ void AfterLoadCompanyStats()
 				if (IsShipDepot(tile) || IsLock(tile)) {
 					c = Company::GetIfValid(GetTileOwner(tile));
 					if (c != nullptr) {
-						if (IsShipDepot(tile)) c->infrastructure.water += LOCK_DEPOT_TILE_FACTOR;
+						if (IsShipDepot(tile)) c->Record().infrastructure.water += LOCK_DEPOT_TILE_FACTOR;
 						if (IsLock(tile) && GetLockPart(tile) == LockPart::Middle) {
 							/* The middle tile specifies the owner of the lock. */
-							c->infrastructure.water += 3 * LOCK_DEPOT_TILE_FACTOR; // the middle tile specifies the owner of the
+							c->Record().infrastructure.water += 3 * LOCK_DEPOT_TILE_FACTOR; // the middle tile specifies the owner of the
 							break; // do not count the middle tile as canal
 						}
 					}
@@ -222,7 +223,7 @@ void AfterLoadCompanyStats()
 			case MP_OBJECT:
 				if (GetWaterClass(tile) == WaterClass::Canal) {
 					c = Company::GetIfValid(GetTileOwner(tile));
-					if (c != nullptr) c->infrastructure.water++;
+					if (c != nullptr) c->Record().infrastructure.water++;
 				}
 				break;
 
@@ -237,7 +238,7 @@ void AfterLoadCompanyStats()
 					switch (GetTunnelBridgeTransportType(tile)) {
 						case TRANSPORT_RAIL:
 							c = Company::GetIfValid(GetTileOwner(tile));
-							if (c != nullptr) c->infrastructure.rail[GetRailType(tile)] += len;
+							if (c != nullptr) c->Record().infrastructure.rail[GetRailType(tile)] += len;
 							break;
 
 						case TRANSPORT_ROAD: {
@@ -246,14 +247,14 @@ void AfterLoadCompanyStats()
 								RoadType rt = GetRoadType(tile, rtt);
 								if (rt == INVALID_ROADTYPE) continue;
 								c = Company::GetIfValid(GetRoadOwner(tile, rtt));
-								if (c != nullptr) c->infrastructure.road[rt] += len * 2; // A full diagonal road has two road bits.
+								if (c != nullptr) c->Record().infrastructure.road[rt] += len * 2; // A full diagonal road has two road bits.
 							}
 							break;
 						}
 
 						case TRANSPORT_WATER:
 							c = Company::GetIfValid(GetTileOwner(tile));
-							if (c != nullptr) c->infrastructure.water += len;
+							if (c != nullptr) c->Record().infrastructure.water += len;
 							break;
 
 						default:
@@ -301,7 +302,7 @@ public:
 
 	void Load(CompanyProperties *c) const override
 	{
-		if (!c->is_ai) return;
+		if (!c->Record().is_ai) return;
 
 		CompanyOldAI old_ai;
 		SlObject(&old_ai, this->GetLoadDescription());
@@ -315,17 +316,17 @@ public:
 	static inline const SaveLoad description[] = {
 		/* Engine renewal settings */
 		SLE_GENERAL_NAME(SL_REF, "engine_renew_list", CompanyProperties, RenewalList(), REF_ENGINE_RENEWS, 0, SLV_19, SL_MAX_VERSION, 0),
-		SLE_CONDVAR(CompanyProperties, settings.engine_renew,        SLE_BOOL,            SLV_16, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.engine_renew_months, SLE_INT16,           SLV_16, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.engine_renew_money,  SLE_UINT32,          SLV_16, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.renew_keep_length,   SLE_BOOL,             SLV_2, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.engine_renew,        "settings.engine_renew",        SLE_BOOL,            SLV_16, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.engine_renew_months, "settings.engine_renew_months", SLE_INT16,           SLV_16, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.engine_renew_money,  "settings.engine_renew_money",  SLE_UINT32,          SLV_16, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.renew_keep_length,   "settings.renew_keep_length",   SLE_BOOL,             SLV_2, SL_MAX_VERSION),
 
 		/* Default vehicle settings */
-		SLE_CONDVAR(CompanyProperties, settings.vehicle.servint_ispercent,   SLE_BOOL,     SLV_120, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.vehicle.servint_trains,    SLE_UINT16,     SLV_120, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.vehicle.servint_roadveh,   SLE_UINT16,     SLV_120, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.vehicle.servint_aircraft,  SLE_UINT16,     SLV_120, SL_MAX_VERSION),
-		SLE_CONDVAR(CompanyProperties, settings.vehicle.servint_ships,     SLE_UINT16,     SLV_120, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.vehicle.servint_ispercent, "settings.vehicle.servint_ispercent", SLE_BOOL,   SLV_120, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.vehicle.servint_trains,    "settings.vehicle.servint_trains",    SLE_UINT16, SLV_120, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.vehicle.servint_roadveh,   "settings.vehicle.servint_roadveh",   SLE_UINT16, SLV_120, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.vehicle.servint_aircraft,  "settings.vehicle.servint_aircraft",  SLE_UINT16, SLV_120, SL_MAX_VERSION),
+		SLE_CONDVARNAME(CompanyProperties, Record().settings.vehicle.servint_ships,     "settings.vehicle.servint_ships",     SLE_UINT16, SLV_120, SL_MAX_VERSION),
 	};
 	static inline const SaveLoadCompatTable compat_description = _company_settings_compat;
 
@@ -433,7 +434,7 @@ public:
 	{
 		SlSetStructListLength(LS_END);
 		for (int i = 0; i < LS_END; i++) {
-			SlObject(&c->livery[i], this->GetDescription());
+			SlObject(&c->Record().livery[i], this->GetDescription());
 		}
 	}
 
@@ -443,28 +444,28 @@ public:
 		bool update_in_use = IsSavegameVersionBefore(SLV_GROUP_LIVERIES);
 
 		for (size_t i = 0; i < num_liveries; i++) {
-			SlObject(&c->livery[i], this->GetLoadDescription());
+			SlObject(&c->Record().livery[i], this->GetLoadDescription());
 			if (update_in_use && i != LS_DEFAULT) {
-				if (!c->livery[i].in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) {
-					c->livery[i].colour1 = c->livery[LS_DEFAULT].colour1;
-					c->livery[i].colour2 = c->livery[LS_DEFAULT].colour2;
+				if (!c->Record().livery[i].in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) {
+					c->Record().livery[i].colour1 = c->Record().livery[LS_DEFAULT].colour1;
+					c->Record().livery[i].colour2 = c->Record().livery[LS_DEFAULT].colour2;
 				} else {
-					c->livery[i].in_use = {Livery::Flag::Primary, Livery::Flag::Secondary};
+					c->Record().livery[i].in_use = {Livery::Flag::Primary, Livery::Flag::Secondary};
 				}
 			}
 		}
 
 		if (IsSavegameVersionBefore(SLV_85)) {
 			/* We want to insert some liveries somewhere in between. This means some have to be moved. */
-			std::move_backward(std::begin(c->livery) + LS_FREIGHT_WAGON - 2, std::end(c->livery) - 2, std::end(c->livery));
-			c->livery[LS_PASSENGER_WAGON_MONORAIL] = c->livery[LS_MONORAIL];
-			c->livery[LS_PASSENGER_WAGON_MAGLEV]   = c->livery[LS_MAGLEV];
+			std::move_backward(std::begin(c->Record().livery) + LS_FREIGHT_WAGON - 2, std::end(c->Record().livery) - 2, std::end(c->Record().livery));
+			c->Record().livery[LS_PASSENGER_WAGON_MONORAIL] = c->Record().livery[LS_MONORAIL];
+			c->Record().livery[LS_PASSENGER_WAGON_MAGLEV]   = c->Record().livery[LS_MAGLEV];
 		}
 
 		if (IsSavegameVersionBefore(SLV_63)) {
 			/* Copy bus/truck liveries over to trams */
-			c->livery[LS_PASSENGER_TRAM] = c->livery[LS_BUS];
-			c->livery[LS_FREIGHT_TRAM]   = c->livery[LS_TRUCK];
+			c->Record().livery[LS_PASSENGER_TRAM] = c->Record().livery[LS_BUS];
+			c->Record().livery[LS_FREIGHT_TRAM]   = c->Record().livery[LS_TRUCK];
 		}
 	}
 
@@ -487,15 +488,42 @@ public:
 	void LoadCheck(CompanyProperties *cprops) const override { this->Load(cprops); }
 };
 
+/* The two names, as the saved strings of the row in progress. */
+static std::string _company_name_stage;
+static std::string _company_president_name_stage;
+
+/**
+ * The record's two names, staged as strings for one synchronous SlObject call of
+ * #_company_desc: read from the record before it, and stored back after it on every path,
+ * an error included, so a row that fails part-way keeps what was read.
+ */
+struct CompanyNameStage {
+	OpenTTDCompanyRecord &record;
+	const bool store; ///< Whether the call reads the names into the record.
+
+	CompanyNameStage(CompanyProperties *c, bool store) : record(c->Record()), store(store)
+	{
+		_company_name_stage = RustBytesView(this->record.name);
+		_company_president_name_stage = RustBytesView(this->record.president_name);
+	}
+
+	~CompanyNameStage()
+	{
+		if (!this->store) return;
+		RustBytesAssign(this->record.name, _company_name_stage);
+		RustBytesAssign(this->record.president_name, _company_president_name_stage);
+	}
+};
+
 /* Save/load of companies */
 static const SaveLoad _company_desc[] = {
-	    SLE_VAR(CompanyProperties, name_2,          SLE_UINT32),
-	    SLE_VAR(CompanyProperties, name_1,          SLE_STRINGID),
-	SLE_CONDSSTR(CompanyProperties, name,            SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
+	    SLE_VARNAME(CompanyProperties, Record().name_2, "name_2",          SLE_UINT32),
+	    SLE_VARNAME(CompanyProperties, Record().name_1, "name_1",          SLE_STRINGID),
+	SLEG_CONDSSTR("name", _company_name_stage,            SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
 
-	    SLE_VAR(CompanyProperties, president_name_1, SLE_STRINGID),
-	    SLE_VAR(CompanyProperties, president_name_2, SLE_UINT32),
-	SLE_CONDSSTR(CompanyProperties, president_name,  SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
+	    SLE_VARNAME(CompanyProperties, Record().president_name_1, "president_name_1", SLE_STRINGID),
+	    SLE_VARNAME(CompanyProperties, Record().president_name_2, "president_name_2", SLE_UINT32),
+	SLEG_CONDSSTR("president_name", _company_president_name_stage,  SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
 
 	SLE_CONDVECTOR(CompanyProperties, allow_list, SLE_STR, SLV_COMPANY_ALLOW_LIST, SLV_COMPANY_ALLOW_LIST_V2),
 	SLEG_CONDSTRUCTLIST("allow_list", SlAllowListData, SLV_COMPANY_ALLOW_LIST_V2, SL_MAX_VERSION),
@@ -511,17 +539,17 @@ static const SaveLoad _company_desc[] = {
 	SLE_CONDVARNAME(CompanyProperties, Finances().current_loan, "current_loan",          SLE_INT64,                  SLV_65, SL_MAX_VERSION),
 	SLE_CONDVARNAME(CompanyProperties, Finances().max_loan, "max_loan",              SLE_INT64, SLV_MAX_LOAN_FOR_COMPANY, SL_MAX_VERSION),
 
-	    SLE_VAR(CompanyProperties, colour,                SLE_UINT8),
+	    SLE_VARNAME(CompanyProperties, Record().colour, "colour",                SLE_UINT8),
 	    SLE_VARNAME(CompanyProperties, Finances().money_fraction, "money_fraction",        SLE_UINT8),
 	    SLE_VARNAME(CompanyProperties, Finances().block_preview, "block_preview",         SLE_UINT8),
 
-	SLE_CONDVAR(CompanyProperties, location_of_HQ,        SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
-	SLE_CONDVAR(CompanyProperties, location_of_HQ,        SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
-	SLE_CONDVAR(CompanyProperties, last_build_coordinate, SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
-	SLE_CONDVAR(CompanyProperties, last_build_coordinate, SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
-	SLE_CONDVAR(CompanyProperties, inaugurated_year,      SLE_FILE_U8  | SLE_VAR_I32,  SL_MIN_VERSION, SLV_31),
-	SLE_CONDVAR(CompanyProperties, inaugurated_year,      SLE_INT32,                  SLV_31, SL_MAX_VERSION),
-	SLE_CONDVAR(CompanyProperties, inaugurated_year_calendar, SLE_INT32,               SLV_COMPANY_INAUGURATED_PERIOD_V2, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().location_of_HQ, "location_of_HQ",        SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
+	SLE_CONDVARNAME(CompanyProperties, Record().location_of_HQ, "location_of_HQ",        SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().last_build_coordinate, "last_build_coordinate", SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION,  SLV_6),
+	SLE_CONDVARNAME(CompanyProperties, Record().last_build_coordinate, "last_build_coordinate", SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().inaugurated_year, "inaugurated_year",      SLE_FILE_U8  | SLE_VAR_I32,  SL_MIN_VERSION, SLV_31),
+	SLE_CONDVARNAME(CompanyProperties, Record().inaugurated_year, "inaugurated_year",      SLE_INT32,                  SLV_31, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().inaugurated_year_calendar, "inaugurated_year_calendar", SLE_INT32,               SLV_COMPANY_INAUGURATED_PERIOD_V2, SL_MAX_VERSION),
 
 	SLE_CONDVARNAME(CompanyProperties, Finances().num_valid_stat_ent, "num_valid_stat_ent",    SLE_UINT8,                   SL_MIN_VERSION, SLV_SAVELOAD_LIST_LENGTH),
 
@@ -536,7 +564,7 @@ static const SaveLoad _company_desc[] = {
 	SLE_CONDARRNAME(CompanyProperties, Finances().yearly_expenses, "yearly_expenses",       SLE_FILE_I32 | SLE_VAR_I64, 3 * 13, SL_MIN_VERSION, SLV_2),
 	SLE_CONDARRNAME(CompanyProperties, Finances().yearly_expenses, "yearly_expenses",       SLE_INT64, 3 * 13,                  SLV_2, SL_MAX_VERSION),
 
-	SLE_CONDVAR(CompanyProperties, is_ai,                 SLE_BOOL,                    SLV_2, SL_MAX_VERSION),
+	SLE_CONDVARNAME(CompanyProperties, Record().is_ai, "is_ai",                 SLE_BOOL,                    SLV_2, SL_MAX_VERSION),
 
 	SLE_CONDVARNAME(CompanyProperties, Finances().terraform_limit, "terraform_limit",       SLE_UINT32,                SLV_156, SL_MAX_VERSION),
 	SLE_CONDVARNAME(CompanyProperties, Finances().clear_limit, "clear_limit",           SLE_UINT32,                SLV_156, SL_MAX_VERSION),
@@ -557,6 +585,7 @@ struct PLYRChunkHandler : ChunkHandler {
 
 		for (Company *c : Company::Iterate()) {
 			SlSetArrayIndex(c->index);
+			CompanyNameStage names(c, false);
 			SlObject(c, _company_desc);
 		}
 	}
@@ -568,8 +597,11 @@ struct PLYRChunkHandler : ChunkHandler {
 		int index;
 		while ((index = SlIterateArray()) != -1) {
 			Company *c = new (CompanyID(index)) Company();
-			SlObject(c, slt);
-			_company_colours[index] = c->colour;
+			{
+				CompanyNameStage names(c, true);
+				SlObject(c, slt);
+			}
+			_company_colours[index] = c->Record().colour;
 		}
 	}
 
@@ -581,24 +613,27 @@ struct PLYRChunkHandler : ChunkHandler {
 		int index;
 		while ((index = SlIterateArray()) != -1) {
 			std::unique_ptr<CompanyProperties> cprops = std::make_unique<CompanyProperties>();
-			SlObject(cprops.get(), slt);
+			{
+				CompanyNameStage names(cprops.get(), true);
+				SlObject(cprops.get(), slt);
+			}
 
 			/* We do not load old custom names */
 			if (IsSavegameVersionBefore(SLV_84)) {
-				if (GetStringTab(cprops->name_1) == TEXT_TAB_OLD_CUSTOM) {
-					cprops->name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
+				if (GetStringTab(cprops->Record().name_1) == TEXT_TAB_OLD_CUSTOM) {
+					cprops->Record().name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
 				}
 
-				if (GetStringTab(cprops->president_name_1) == TEXT_TAB_OLD_CUSTOM) {
-					cprops->president_name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
+				if (GetStringTab(cprops->Record().president_name_1) == TEXT_TAB_OLD_CUSTOM) {
+					cprops->Record().president_name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
 				}
 			}
 
-			if (cprops->name.empty() && !IsInsideMM(cprops->name_1, SPECSTR_COMPANY_NAME_START, SPECSTR_COMPANY_NAME_END) &&
-				cprops->name_1 != STR_GAME_SAVELOAD_NOT_AVAILABLE && cprops->name_1 != STR_SV_UNNAMED &&
-				cprops->name_1 != SPECSTR_ANDCO_NAME && cprops->name_1 != SPECSTR_PRESIDENT_NAME &&
-				cprops->name_1 != SPECSTR_SILLY_NAME) {
-				cprops->name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
+			if (cprops->Record().name.empty() && !IsInsideMM(cprops->Record().name_1, SPECSTR_COMPANY_NAME_START, SPECSTR_COMPANY_NAME_END) &&
+				cprops->Record().name_1 != STR_GAME_SAVELOAD_NOT_AVAILABLE && cprops->Record().name_1 != STR_SV_UNNAMED &&
+				cprops->Record().name_1 != SPECSTR_ANDCO_NAME && cprops->Record().name_1 != SPECSTR_PRESIDENT_NAME &&
+				cprops->Record().name_1 != SPECSTR_SILLY_NAME) {
+				cprops->Record().name_1 = STR_GAME_SAVELOAD_NOT_AVAILABLE;
 			}
 
 			if (_load_check_data.companies.count(index) == 0) {

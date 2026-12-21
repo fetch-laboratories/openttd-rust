@@ -460,6 +460,12 @@ COMMAND_SOURCE = r"""
 #include "industry_cmd.h"
 #include "town_cmd.h"
 #include <set>
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 static void StationNeed(bool value, int line) { if (!value) { fmt::print(stderr, "STCMD setup-failure {}\n", line); std::abort(); } }
 static void StationCost(const char *label, const CommandCost &cost)
 {
@@ -793,7 +799,7 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 	check("wp-tie-track", Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, at(4, 22), RAILTYPE_RAIL, TRACK_X, false));
 	check("wp-tie-reuse", Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, at(4, 22), AXIS_X, 1, 1, STAT_CLASS_WAYP, 0, StationID::Invalid(), false));
 	StationNeed(GetStationIndex(at(4, 22)) == std::min(ids[0], ids[1]), __LINE__);
-	fmt::print(stderr, "STCMD waypoints axes reuse tie occupied {} {} {}\n", company->infrastructure.station, company->infrastructure.rail[RAILTYPE_RAIL], company->infrastructure.road[ROADTYPE_ROAD]);
+	fmt::print(stderr, "STCMD waypoints axes reuse tie occupied {} {} {}\n", CompanyMembers(company).infrastructure.station, CompanyMembers(company).infrastructure.rail[RAILTYPE_RAIL], CompanyMembers(company).infrastructure.road[ROADTYPE_ROAD]);
 }
 
 /* #378: real graph mutations plus arithmetic outside ordinary play's range. */
@@ -1077,7 +1083,7 @@ static bool StationCommands(std::span<std::string_view> args)
 	}
 	Backup<CompanyID> current(_current_company, company->index);
 	/* Declare the builtin tram type available without an external vehicle GRF. */
-	company->avail_roadtypes.Set(ROADTYPE_TRAM);
+	CompanyMembers(company).avail_roadtypes.Set(ROADTYPE_TRAM);
 	_settings_game.station.distant_join_stations = true;
 	_settings_game.station.never_expire_airports = true;
 	_settings_game.construction.road_stop_on_town_road = true;
@@ -1288,7 +1294,7 @@ static bool StationCommands(std::span<std::string_view> args)
 			for (uint32_t label = 1; ; label++) {
 				RailType rt = static_cast<RailType>(ReserveFixtureType<GSF_RAILTYPES>(label));
 				if (rt == INVALID_RAILTYPE) break;
-				company->avail_railtypes.Set(rt); last = rt;
+				CompanyMembers(company).avail_railtypes.Set(rt); last = rt;
 			}
 			StationNeed(last == 63, __LINE__);
 			TileIndex plain = tile(1, 1);

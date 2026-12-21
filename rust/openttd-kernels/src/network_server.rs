@@ -4,7 +4,7 @@
 //! `GetClientName`, `NetworkServerSendChat` and `NetworkServerNewCompany`.
 
 use crate::command_type::Commands;
-use crate::company_type::{CompanyAllowListCtrlAction, CompanyID, OpenTTDCompany};
+use crate::company_type::{CompanyAllowListCtrlAction, CompanyID};
 use crate::endian_buffer::EndianBufferWriter;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
@@ -120,10 +120,10 @@ pub(crate) unsafe fn get_client_name(f: &FrameServices, cs: *mut GameSocket) -> 
 pub(crate) unsafe fn new_company(
     s: &LifecycleServices,
     f: &FrameServices,
-    c: *mut OpenTTDCompany,
+    c: crate::company::CompanyRef,
     ci: ClientInfo,
 ) {
-    native_assert!(!c.is_null());
+    native_assert!(!c.record().is_null());
 
     if !(f.command.company.network_server)() {
         return;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn new_company(
 
     if !ci.is_null() {
         /* ci is nullptr when replaying, or for AIs. In neither case there is a client. */
-        let index: CompanyID = (f.command.company.identity.index)(c);
+        let index: CompanyID = c.index();
         (s.set_info_company)(ci.as_ptr(), index.base());
         // SAFETY: `ci` is not null here, and live by this function's contract.
         (s.update_client_info)(unsafe { ci.client_id(f.connection) }.to_underlying());

@@ -104,15 +104,11 @@ pub(crate) fn instance(company: CompanyID) -> *mut Host {
     unsafe { (*slot(company)).instance }
 }
 
-/// `Company::IsValidAiID(company)`.
-pub(crate) fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
-    let c = (s.identity.company_if_valid)(company);
-    !c.is_null() && (s.identity.is_ai)(c)
-}
-
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
 fn assert_company_get(company: CompanyID) {
-    native_assert!(usize::from(company.base()) < (services().company_pool_size)());
+    native_assert!(
+        usize::from(company.base()) < crate::company_base::get_pool_size(services().companies())
+    );
 }
 
 /// `_networking && !_network_server`: the game is a network client.
@@ -141,7 +137,7 @@ pub extern "C" fn openttd_rust_ai_can_start_new() -> u8 {
 pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
     let l = services();
     let s = l.companies();
-    native_assert!((s.shared.company_valid)(company.base()));
+    native_assert!(crate::company_base::is_valid_id(s.shared, company));
 
     /* Clients shouldn't start AIs */
     if is_client(s) {
@@ -228,8 +224,9 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
     let cur_company = CompanyBackup::new(s);
     let mut result = Ok(());
-    crate::company_identity::indexed_companies(s.identity, |c, index| {
-        if (s.identity.is_ai)(c) {
+    crate::company_identity::companies(s.identity, |c| {
+        let index = c.index();
+        if c.is_ai() {
             let mut storage = MaybeUninit::uninit();
             // SAFETY: The game loop's thread, under the game-state mutex, which also drops
             // the guard at the end of this iteration or on a raise.
@@ -368,13 +365,13 @@ pub extern "C" fn openttd_rust_ai_is_paused(company: CompanyID) -> u8 {
 pub(crate) fn kill_all() {
     let s = services().companies();
     /* It might happen there are no companies .. than we have nothing to loop */
-    if (services().company_pool_size)() == 0 {
+    if crate::company_base::get_pool_size(s) == 0 {
         return;
     }
 
-    crate::company_identity::indexed_companies(s.identity, |c, index| {
-        if (s.identity.is_ai)(c) {
-            stop(index);
+    crate::company_identity::companies(s.identity, |c| {
+        if c.is_ai() {
+            stop(c.index());
         }
         true
     });
@@ -462,7 +459,7 @@ pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
     while c < MAX_COMPANIES {
         crate::ai_config::reset_settings(c);
 
-        let config = if is_valid_ai_id(s, c) {
+        let config = if crate::company_base::is_valid_ai_id(s, c) {
             crate::ai_config::running(c)
         } else {
             std::ptr::null_mut()
@@ -529,7 +526,7 @@ pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_hos
     }
 
     /* Only AIs can have an event-queue */
-    if !is_valid_ai_id(s, company) {
+    if !crate::company_base::is_valid_ai_id(s, company) {
         return;
     }
 
@@ -599,8 +596,7 @@ pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
     let l = services();
     let s = l.companies();
     if !(s.finance.networking)() || (s.network_server)() {
-        let c = (s.identity.company_if_valid)(company);
-        native_assert!(!c.is_null());
+        native_assert!(crate::company_base::is_valid_id(s, company));
 
         /* When doing emergency saving, an AI can be not fully initialised. */
         let host = instance(company);

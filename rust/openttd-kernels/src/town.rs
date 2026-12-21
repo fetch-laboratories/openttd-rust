@@ -891,7 +891,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         return;
     }
     let company = (s.current_company)();
-    if !(s.company_valid)(company) || flags.test(DoCommandFlag::NoTestTownRating) {
+    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company)) || flags.test(DoCommandFlag::NoTestTownRating) {
         (c.zero)(result);
         return;
     }
@@ -1022,7 +1022,7 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
         return;
     }
     let company = (s.current_company)();
-    if !(s.company_valid)(company)
+    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company))
         || crate::cheat::magic_bulldozer()
         || flags.test(DoCommandFlag::NoTestTownRating)
     {
@@ -3244,17 +3244,16 @@ impl Engine<'_> {
             }
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
-        // Company traversal is external, so this borrow ends before it.
-        let mut company = (self.services.next_company)(0);
-        while company != CompanyID::Invalid.base() {
-            // SAFETY: Live canonical owner; no reference spans the next pool callback.
+        // Company traversal reads the pool, so this borrow ends before it.
+        for c in crate::company_base::iterate(self.services, 0) {
+            let company = crate::company::CompanyRef(c).index();
+            // SAFETY: Live canonical owner; no reference spans the next pool step.
             unsafe {
-                let unwanted = &mut (*self.owner).simulation.unwanted[usize::from(company)];
+                let unwanted = &mut (*self.owner).simulation.unwanted[usize::from(company.base())];
                 if *unwanted != 0 {
                     *unwanted -= 1;
                 }
             }
-            company = (self.services.next_company)(company + 1);
         }
         // SAFETY: Reacquire only after traversal; no callback spans history writes.
         let state = unsafe { &mut *self.owner };
@@ -3282,17 +3281,16 @@ impl Engine<'_> {
     /// `UpdateTownRating`: monthly update of town and station ratings.
     fn update_town_rating(&self, t: TownID) {
         /* Increase company ratings if they're low */
-        let mut company = (self.services.next_company)(0);
-        while company != CompanyID::Invalid.base() {
-            // SAFETY: Immediate field update; borrow ends before pool traversal.
+        for c in crate::company_base::iterate(self.services, 0) {
+            let company = crate::company::CompanyRef(c).index();
+            // SAFETY: Immediate field update; borrow ends before the next pool step.
             unsafe {
-                let rating = &mut (*self.owner).simulation.ratings[usize::from(company)];
+                let rating = &mut (*self.owner).simulation.ratings[usize::from(company.base())];
                 if i32::from(*rating) < RATING_GROWTH_MAXIMUM {
                     *rating = RATING_GROWTH_MAXIMUM.min(i32::from(*rating) + RATING_GROWTH_UP_STEP)
                         as i16;
                 }
             }
-            company = (self.services.next_company)(company + 1);
         }
         self.for_all_stations_near_town(|c, st| {
             let activity = unsafe { crate::station_service::activity((c.owner)(st)) };
@@ -3300,7 +3298,7 @@ impl Engine<'_> {
             let commands = unsafe { &*(self.services.station_commands)() };
             let world = unsafe { &*commands.station };
             let owner = (world.station_owner)(st);
-            if !(self.services.company_valid)(owner) {
+            if !crate::company_base::is_valid_id(self.services, crate::company_type::CompanyID::from_base(owner)) {
                 return;
             }
             unsafe {
@@ -3451,7 +3449,7 @@ pub(crate) unsafe fn change_town_rating(
     /* if magic_bulldozer cheat is active, town doesn't penalize for removing stuff */
     if state.is_null()
         || flags.test(DoCommandFlag::NoModifyTownRating)
-        || !(services.company_valid)(company.base())
+        || !crate::company_base::is_valid_id(services, company)
         || (bulldozer && add < 0)
     {
         return;

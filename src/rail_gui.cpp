@@ -2039,7 +2039,7 @@ DropDownList GetRailTypeDropDownList(bool for_replacement, bool all_option)
 		avail_railtypes = GetCompanyRailTypes(c->index, false);
 		used_railtypes  = GetRailTypes(false);
 	} else {
-		avail_railtypes = c->avail_railtypes;
+		avail_railtypes = c->Record().avail_railtypes;
 		used_railtypes  = GetRailTypes(true);
 	}
 

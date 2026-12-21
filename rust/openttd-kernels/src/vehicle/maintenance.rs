@@ -20,7 +20,7 @@ use super::{VehicleRef, VehicleServices};
 use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replacement_for_company};
 use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
-use crate::company::{OpenTTDCompany, get_available_money};
+use crate::company::{CompanyRef, get_available_money};
 use crate::company_type::CompanyID;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::engine_type::{EngineID, EngineMiscFlag};
@@ -156,21 +156,21 @@ fn needs_autorenewing<const C: bool>(
     v: VehicleRef,
     r: &newgrf_vehicle::Services,
     companies: &crate::company_identity::Services,
-    c: *const OpenTTDCompany,
+    c: CompanyRef,
     use_renew_setting: bool,
 ) -> bool {
     // We can always generate the Company pointer when we have the vehicle.
     // However this takes time and since the Company pointer is often present
     // when this function is called then it's faster to pass the pointer as an
     // argument rather than finding it again.
-    native_assert!(std::ptr::eq(c, svc!(C, companies.company, v.owner())));
+    native_assert!(c == CompanyRef::get(companies, v.owner()));
     branch!(C, VEHICLE_MAINT_RENEW);
 
-    if use_renew_setting && !svc!(C, companies.engine_renew, c) {
+    if use_renew_setting && !c.engine_renew() {
         return false;
     }
     if svc!(C, VehicleRef::age, v, r) - svc!(C, VehicleRef::max_age, v, r)
-        < i32::from(svc!(C, companies.engine_renew_months, c)) * 30
+        < i32::from(c.engine_renew_months()) * 30
     {
         return false;
     }
@@ -251,7 +251,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     // Are we ready for the next service cycle?
     let m = Services::of(base);
     let companies = m.company();
-    let c = svc!(C, companies.company, v.owner()).cast_const();
+    let c = CompanyRef::get(companies, v.owner());
     branch!(C, VEHICLE_MAINT_SERVICE);
 
     let r = resolver::<C>(base);
@@ -295,12 +295,12 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     // Note: We do this after the service-interval test.
     // There are a lot more reasons for autoreplace to fail than we can test here reasonably.
     let mut pending_replace = false;
-    let mut needed_money = i64::from(svc!(C, companies.engine_renew_money, c));
+    let mut needed_money = i64::from(c.engine_renew_money());
     if needed_money
         > get_available_money(
             m.commands().shared,
             m.commands().finance,
-            svc!(C, companies.index, c.cast_mut()),
+            c.index(),
         )
     {
         return false;
@@ -386,7 +386,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 > get_available_money(
                     m.commands().shared,
                     m.commands().finance,
-                    svc!(C, companies.index, c.cast_mut()),
+                    c.index(),
                 )
             {
                 return false;
@@ -722,9 +722,9 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     }
 
     let companies = m.company();
-    let c = svc!(C, companies.company, v.owner()).cast_const();
+    let c = CompanyRef::get(companies, v.owner());
     // Don't warn if a renew is active.
-    if svc!(C, companies.engine_renew, c) && svc!(C, base.engine, v).company_avail().any() {
+    if c.engine_renew() && svc!(C, base.engine, v).company_avail().any() {
         return;
     }
     // Don't warn if a replacement is active.
@@ -867,28 +867,29 @@ pub unsafe extern "C" fn openttd_rust_vehicle_needs_automatic_service_abi(
 fn needs_autorenewing_entry<const C: bool>(
     v: VehicleRef,
     base: &VehicleServices,
-    c: *const OpenTTDCompany,
+    c: CompanyRef,
     use_renew_setting: bool,
 ) -> bool {
     let r = resolver::<C>(base);
     needs_autorenewing::<C>(v, r, Services::of(base).company(), c, use_renew_setting)
 }
-/// `Vehicle::NeedsAutorenewing`; `company` is the vehicle owner the caller passes.
+/// `Vehicle::NeedsAutorenewing`; `company` is the record of the vehicle owner the caller
+/// passes.
 /// # Safety
-/// `base` is the live vehicle table and `company` a live company.
+/// `base` is the live vehicle table and `company` a live company's record.
 #[allow(unsafe_code, reason = "the C++ facade's entry")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
     v: VehicleRef,
     base: *const VehicleServices,
-    company: *const OpenTTDCompany,
+    company: *mut crate::company_base::Company,
     use_renew_setting: bool,
 ) -> u8 {
     u8::from(needs_autorenewing_counted(
         v,
         // SAFETY: The caller's live vehicle table, as the export requires.
         unsafe { &*base },
-        company,
+        CompanyRef(company),
         use_renew_setting,
     ))
 }
@@ -897,7 +898,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
 pub(crate) fn needs_autorenewing_counted(
     v: VehicleRef,
     base: &VehicleServices,
-    company: *const OpenTTDCompany,
+    company: CompanyRef,
     use_renew_setting: bool,
 ) -> bool {
     if crate::witness::enabled() {
@@ -1306,7 +1307,7 @@ mod tests {
             transaction: leak(fleet::transactions::Services {
                 commands: leak(services::CommandServices {
                     finance: leak(crate::company::FinanceServices {
-                        company_finances,
+                        pool: finance_pool().slot(),
                         ..FINANCE
                     }),
                     shared: shared(),
@@ -1319,11 +1320,6 @@ mod tests {
     }
 
     // The company: its identity, renewal settings and list, and its finances.
-    static COMPANY: u8 = 0;
-    static OTHER_COMPANY: u8 = 0;
-    fn company() -> *const OpenTTDCompany {
-        ptr::from_ref(&COMPANY).cast()
-    }
     #[derive(Clone, Copy)]
     struct Owner {
         /// The `CompanyID` `c->index` names; `COMPANY_SPECTATOR` is not a valid company.
@@ -1357,67 +1353,73 @@ mod tests {
                 replace_when_old: false,
             })
         };
-        /// Two zeroed finance records, every member an integer: the owner's, and the one a
-        /// price callback makes the owner's.
-        static FINANCES: [*mut crate::company::Finances; 2] = [
-            Box::into_raw(Box::new(unsafe { std::mem::zeroed() })),
-            Box::into_raw(Box::new(unsafe { std::mem::zeroed() })),
-        ];
-        /// Which of `FINANCES` the company's finances are.
-        static ACTIVE: Cell<usize> = const { Cell::new(0) };
+        /// The vehicle owner's pool, company 0, whose record says it is `OWNER`'s `id`; and
+        /// the finance pool, the same record at `OWNER`'s `id` unless that is not a company.
+        static POOLS: (*mut crate::test_kit::TestCompanies, *mut crate::test_kit::TestCompanies) = {
+            let identity = crate::test_kit::TestCompanies::new().leak();
+            identity.add(CompanyID::from_base(0), |c| c.settings.engine_renew_money = 100);
+            (identity, crate::test_kit::TestCompanies::new().leak())
+        };
+        /// Another company's record, which no pool holds.
+        static OTHER: crate::company::CompanyRef = crate::test_kit::TestCompanies::new()
+            .leak()
+            .add(CompanyID::from_base(0), |_| {});
+    }
+    /// The vehicle owner's pool.
+    #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
+    fn identity_pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: The thread's leaked pool, borrowed for one call at a time.
+        POOLS.with(|p| unsafe { &mut *p.0 })
+    }
+    /// The finance pool.
+    #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
+    fn finance_pool() -> &'static mut crate::test_kit::TestCompanies {
+        // SAFETY: As `identity_pool`.
+        POOLS.with(|p| unsafe { &mut *p.1 })
+    }
+    /// The vehicle owner's record.
+    fn company() -> crate::company::CompanyRef {
+        crate::company::CompanyRef(crate::test_kit::TestCompanies::record(identity_pool(), CompanyID::from_base(0)))
+    }
+    /// Write `OWNER` into the owner's record and place the record in the finance pool at its
+    /// `id`.
+    #[expect(unsafe_code, reason = "field-sized stores into the fixture's live record")]
+    fn sync() {
+        let o = OWNER.get();
+        let c = company();
+        let list = o.rule.map_or(ptr::null_mut(), |when_old| {
+            RULE.with(|r| {
+                let mut rule = r.get();
+                rule.replace_when_old = when_old;
+                r.set(rule);
+                r.as_ptr().cast()
+            })
+        });
+        let previous = c.index();
+        // SAFETY: The fixture's leaked record; no reference is formed.
+        unsafe {
+            let record = c.record();
+            (*record).index = o.id;
+            (*record).settings.engine_renew = o.renew;
+            (*record).settings.engine_renew_months = o.months;
+            (*record).renewal_head = list;
+        }
+        let p = finance_pool();
+        if previous < crate::company_type::MAX_COMPANIES {
+            p.remove(previous);
+        }
+        if o.id < crate::company_type::MAX_COMPANIES {
+            p.restore(c);
+        }
     }
     fn owner(f: impl FnOnce(&mut Owner)) {
         let mut o = OWNER.get();
         f(&mut o);
         OWNER.set(o);
+        sync();
     }
     fn companies() -> &'static Companies {
-        extern "C" fn company_of(id: CompanyID) -> *mut OpenTTDCompany {
-            assert_eq!(id, CompanyID::from_base(0), "the vehicle's owner");
-            company().cast_mut()
-        }
-        extern "C" fn company_id(c: *mut OpenTTDCompany) -> CompanyID {
-            assert_eq!(c.cast_const(), company());
-            read("company_id");
-            OWNER.get().id
-        }
-        extern "C" fn engine_renew(_: *const OpenTTDCompany) -> bool {
-            OWNER.get().renew
-        }
-        extern "C" fn engine_renew_money(c: *const OpenTTDCompany) -> u32 {
-            assert_eq!(c, company());
-            read("reserve");
-            100
-        }
-        extern "C" fn engine_renew_months(_: *const OpenTTDCompany) -> i16 {
-            OWNER.get().months
-        }
-        thread_local! {
-            /// The company's renewal owner: the Rust-owned slot holding its list head.
-            static HEAD: Cell<*mut ()> = const { Cell::new(ptr::null_mut()) };
-        }
-        extern "C" fn renewal_head(c: *const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList {
-            assert_eq!(c, company(), "the owner's renewal list");
-            let list = OWNER.get().rule.map_or(ptr::null_mut(), |when_old| {
-                RULE.with(|r| {
-                    let mut rule = r.get();
-                    rule.replace_when_old = when_old;
-                    r.set(rule);
-                    r.as_ptr().cast()
-                })
-            });
-            HEAD.with(|h| {
-                h.set(list);
-                h.as_ptr().cast()
-            })
-        }
-        leak(Companies {
-            company: company_of,
-            index: company_id,
-            engine_renew,
-            engine_renew_money,
-            engine_renew_months,
-            renewal_head,
+        identity_pool().identity(Companies {
             groups: leak(fleet::GroupServices {
                 group_get_if_valid: no_group,
                 renew_state,
@@ -1426,20 +1428,12 @@ mod tests {
             ..COMPANY_IDENTITY
         })
     }
-    extern "C" fn company_finances(id: u8) -> *mut crate::company::Finances {
-        read("finances");
-        assert_eq!(id, OWNER.get().id.base());
-        if id == CompanyID::COMPANY_SPECTATOR.base() {
-            return ptr::null_mut();
-        }
-        FINANCES.with(|f| f[ACTIVE.get()])
-    }
-    /// The price callback's change of the company's finances to the other record, holding
-    /// `money`: a later money read that reused the first record would see its balance.
+    /// The price callback's change of the company's money: a later money read that reused
+    /// the first read would see the old balance.
+    #[expect(unsafe_code, reason = "a field-sized store into the fixture's live record")]
     fn swap(money: i64) {
-        // SAFETY: This thread's finances.
-        FINANCES.with(|f| unsafe { (*f[1]).money = money });
-        ACTIVE.set(1);
+        // SAFETY: The fixture's leaked record.
+        unsafe { (*company().finances()).money = money };
     }
 
     /// A road vehicle of company 0 with engine `OLD`, its consist and order state.
@@ -1676,7 +1670,7 @@ mod tests {
             true
         ));
         assert_eq!(failed(), 0);
-        let other = ptr::from_ref(&OTHER_COMPANY).cast::<OpenTTDCompany>();
+        let other = OTHER.with(|o| *o);
         let _ = needs_autorenewing_entry::<false>(f.v(), f.base, other, false);
         assert_eq!(failed(), 1);
     }
@@ -1685,22 +1679,16 @@ mod tests {
     /// pending autoreplace of `OLD` by `NEW` decides.
     fn servicing(f: &Fixture) -> (bool, Vec<&'static str>) {
         reads();
-        ACTIVE.set(0);
-        // SAFETY: This thread's finances.
-        FINANCES.with(|r| unsafe { (*r[0]).money = OWNER.get().money });
+        sync();
+        // SAFETY: The fixture's leaked record.
+        unsafe { (*company().finances()).money = OWNER.get().money };
         let due = needs_servicing(f.v(), f.base);
         (due, reads())
     }
 
-    /// Every company, money and price read of a funded replacement, in the original's order.
-    const FULL: [&str; 6] = [
-        "reserve",
-        "company_id",
-        "finances",
-        "price",
-        "company_id",
-        "finances",
-    ];
+    /// The traced read of a funded replacement: the new engine's price. The company and its
+    /// money are read from the pool record, untraced; a short reserve stops before the price.
+    const FULL: [&str; 1] = ["price"];
     /// A road vehicle due for service with servicing off without breakdowns, the price of
     /// `NEW` at 25,600 and the owner company 7 with a million and the rule `OLD` to `NEW`.
     fn due_for_replacement() -> Fixture {
@@ -1775,7 +1763,7 @@ mod tests {
             factor: 17,
             then: || swap(3_500),
         });
-        for (money, due, seen) in [(99, false, &full[..3]), (100, true, &full[..])] {
+        for (money, due, seen) in [(99, false, &full[..0]), (100, true, &full[..])] {
             owner(|o| o.money = money);
             assert_eq!(servicing(&f), (due, seen.to_vec()), "money {money}");
         }
@@ -1808,7 +1796,7 @@ mod tests {
         });
         let (due, seen) = servicing(&f);
         assert!(due);
-        assert_eq!(seen, full[..5]);
+        assert_eq!(seen, full);
         // Infinite money from the start reads no money at all.
         PRICE.set(Price {
             factor: 17,
@@ -1816,7 +1804,7 @@ mod tests {
         });
         let (due, seen) = servicing(&f);
         assert!(due);
-        assert_eq!(seen, ["reserve", "company_id", "price", "company_id"]);
+        assert_eq!(seen, ["price"]);
         // An invalid company has `INT64_MAX`.
         owner(|o| {
             o.id = CompanyID::COMPANY_SPECTATOR;

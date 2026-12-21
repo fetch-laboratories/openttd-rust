@@ -12,6 +12,7 @@ struct OpenTTDEngineLoadingServices;
 struct OpenTTDScheduleServices;
 struct OpenTTDVehicleTransactionServices;
 struct VehicleDefaultSettings;
+struct CompanySettings;
 struct SettingDesc;
 struct OpenTTDCommandCost;
 enum TimekeepingUnits : uint8_t;
@@ -28,7 +29,7 @@ struct OpenTTDSettingServices {
 	uint16_t *newgame_minutes_per_calendar_year;
 	TimekeepingUnits *newgame_timekeeping_units;
 
-	void (*change_company_setting)(const SettingDesc *, uint8_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_company_setting);
+	void (*change_company_setting)(const SettingDesc *, CompanySettings *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_company_setting);
 	void (*change_game_setting)(const SettingDesc *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_game_setting);
 	const SettingDesc *(*company_setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(company_setting);
 	const SettingDesc *(*setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(setting);

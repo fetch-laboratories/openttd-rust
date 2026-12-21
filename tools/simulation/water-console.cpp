@@ -38,6 +38,12 @@
 #include "airport.h"
 #include "signal_func.h"
 #include "openttd.h"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 extern const TileTypeProcs _tile_type_water_procs;
 static void WaterCost(const char *name, CommandCost cost)
 {
@@ -46,7 +52,7 @@ static void WaterCost(const char *name, CommandCost cost)
 }
 static void WaterState(const char *name, TileIndex tile)
 {
-	fmt::print(stderr, "WATER-CMD state {} {} {} {} {} {} {} {} {}\n", name, tile.base(), GetTileType(tile), GetTileOwner(tile).base(), Tile{tile}.m1(), Tile{tile}.m2(), Tile{tile}.m4(), Tile{tile}.m5(), Company::Get(_current_company)->infrastructure.water);
+	fmt::print(stderr, "WATER-CMD state {} {} {} {} {} {} {} {} {}\n", name, tile.base(), GetTileType(tile), GetTileOwner(tile).base(), Tile{tile}.m1(), Tile{tile}.m2(), Tile{tile}.m4(), Tile{tile}.m5(), CompanyMembers(Company::Get(_current_company)).infrastructure.water);
 	fmt::print(stderr, "WATER-CMD rng {} {}\n", _random.state[0], _random.state[1]);
 }
 static void WaterLand(TileIndex tile, uint height = 3)
@@ -90,7 +96,7 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		}
 		Owner old = mismatch ? Owner(0) : GetTileOwner(tile);
 		ChangeTileOwner(tile, old, bankrupt ? INVALID_OWNER : Owner(0));
-		fmt::print(stderr, "WATER-CMD restored-owner {} {} {} {} {} {} {} {} {}\n", restored[kind], mismatch, bankrupt, Company::Get(CompanyID(0))->infrastructure.water, IsWaterTile(tile) && IsDockingTile(tile), Tile{tile}.m3(), Tile{tile}.m6(), Tile{tile}.m7(), Tile{tile}.m8());
+		fmt::print(stderr, "WATER-CMD restored-owner {} {} {} {} {} {} {} {} {}\n", restored[kind], mismatch, bankrupt, CompanyMembers(Company::Get(CompanyID(0))).infrastructure.water, IsWaterTile(tile) && IsDockingTile(tile), Tile{tile}.m3(), Tile{tile}.m6(), Tile{tile}.m7(), Tile{tile}.m8());
 		WaterState("restored-owner", tile);
 	}
 
@@ -251,7 +257,7 @@ static const struct { const char *name; int x, y; } _owner_tiles[] = {
 static void OwnerState(const char *phase, TileIndex base, uint industry)
 {
 	for (const Company *c : Company::Iterate()) {
-		const auto &infra = c->infrastructure;
+		const auto &infra = CompanyMembers(c).infrastructure;
 		fmt::print(stderr, "WATER-CMD owner-infra {} {} {} {} {} {} {} {}\n", phase, c->index.base(), infra.rail[RAILTYPE_RAIL], infra.road[ROADTYPE_ROAD], infra.signal, infra.water, infra.station, infra.airport);
 	}
 	for (const auto &[name, x, y] : _owner_tiles) {

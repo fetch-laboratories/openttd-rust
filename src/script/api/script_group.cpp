@@ -149,7 +149,7 @@
 /* static */ bool ScriptGroup::HasWagonRemoval()
 {
 	EnforceCompanyModeValid(false);
-	return ::Company::Get(ScriptObject::GetCompany())->settings.renew_keep_length;
+	return ::Company::Get(ScriptObject::GetCompany())->Record().settings.renew_keep_length;
 }
 
 /* static */ bool ScriptGroup::SetAutoReplace(GroupID group_id, EngineID engine_id_old, EngineID engine_id_new)

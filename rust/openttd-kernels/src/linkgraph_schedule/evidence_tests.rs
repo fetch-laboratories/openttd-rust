@@ -433,9 +433,6 @@ extern "C" fn frame_end(_: *mut crate::session::Frame, _: *mut crate::session::F
 extern "C" fn no() -> bool {
     false
 }
-extern "C" fn no_finances(_: u8) -> *mut crate::company::Finances {
-    null_mut()
-}
 /// `_settings_game.construction.command_pause_level`: the strictest level, which still
 /// admits a server setting command such as `CMD_PAUSE`.
 static PAUSE_LEVEL: u8 = crate::command_type::CommandPauseLevel::NoActions.to_underlying();
@@ -683,7 +680,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
         set_current_company,
         networking,
-        company_finances: no_finances,
+        pool: crate::test_kit::no_company_pool(),
         ..crate::test_tables::FINANCE
     }));
     let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {

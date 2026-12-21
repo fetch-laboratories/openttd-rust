@@ -21,7 +21,8 @@
 //! used after the deletion of its object.
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_base::CompanyInfrastructure;
+use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
+use crate::livery::LiveryScheme;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
@@ -341,9 +342,6 @@ pub struct ObjectServices {
     pub generate_amount: extern "C" fn(*const ObjectSpec) -> *const u8,
     /// `Object::GetByTile(tile)`.
     pub get_by_tile: extern "C" fn(TileIndex) -> *mut Object,
-    /// `c->GetCompanyRecolourOffset(LS_DEFAULT, use_secondary)`.
-    pub get_company_recolour_offset:
-        extern "C" fn(*const crate::company_type::OpenTTDCompany, bool) -> u8,
     /// `GetObjectIndex(tile)`.
     pub get_object_index: extern "C" fn(TileIndex) -> ObjectID,
     /// `GetObjectRandomBits(tile)`.
@@ -470,7 +468,7 @@ impl<'a> Ctx<'a> {
 #[allow(unsafe_code, reason = "the address of a live company's finance member")]
 fn build_object_limit(company: crate::company::CompanyRef) -> *mut u32 {
     // SAFETY: The company's finance record is live.
-    unsafe { ptr::addr_of_mut!((*company.finances).build_object_limit) }
+    unsafe { ptr::addr_of_mut!((*company.finances()).build_object_limit) }
 }
 
 /// `_object_mngr.GetID(grf_local_id, grfid)`.
@@ -678,10 +676,10 @@ pub(crate) fn build_object(
     if owner == Owner::OWNER_NONE {
         store((s.colour)(o), c.shared.random().to_le_bytes()[0]);
     } else {
-        let company = c.company_get(owner).company;
+        let company = c.company_get(owner);
         store(
             (s.colour)(o),
-            (s.get_company_recolour_offset)(company, true),
+            get_company_recolour_offset(company.record(), LiveryScheme::LS_DEFAULT, true),
         );
     }
 
@@ -843,7 +841,7 @@ pub unsafe extern "C" fn openttd_rust_object_update_hq(
 /// the company the company colour changed of, and `index` its `c->index`.
 pub(crate) fn update_object_colours(
     s: &ObjectServices,
-    c: *const crate::company_type::OpenTTDCompany,
+    c: crate::company::CompanyRef,
     index: CompanyID,
 ) {
     let ctx = Ctx::new(s);
@@ -865,7 +863,7 @@ pub(crate) fn update_object_colours(
         let use_secondary = load((s.flags)(spec)).test(ObjectFlag::Uses2CC);
         store(
             (s.colour)(obj),
-            (s.get_company_recolour_offset)(c, use_secondary),
+            get_company_recolour_offset(c.record(), LiveryScheme::LS_DEFAULT, use_secondary),
         );
     });
     crate::witness::hit(crate::witness::OBJECT_COLOURS);
@@ -879,11 +877,11 @@ pub(crate) fn update_object_colours(
 )]
 pub unsafe extern "C" fn openttd_rust_object_colours(
     s: *const ObjectServices,
-    c: *const crate::company_type::OpenTTDCompany,
-    index: u8,
+    c: *mut crate::company_base::Company,
 ) {
+    let c = crate::company::CompanyRef(c);
     // SAFETY: The caller passes the installed table.
-    update_object_colours(unsafe { &*s }, c, CompanyID::from_base(index));
+    update_object_colours(unsafe { &*s }, c, c.index());
 }
 
 crate::abi::shared_records! {
@@ -1243,7 +1241,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
         ObjectType::OBJECT_HQ => {
             let company = c.company_get(c.current_company());
-            let location_of_hq = (c.company().location_of_hq)(company.company);
+            let location_of_hq = company.location_of_hq();
             if load(location_of_hq) != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
                 if load(location_of_hq) == tile {
@@ -1252,7 +1250,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 // We need to persuade a bit harder to remove the old HQ.
                 (c.company().finance.set_current_company)(Owner::OWNER_WATER.base());
                 clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
-                (c.company().finance.set_current_company)(company.index.base());
+                (c.company().finance.set_current_company)(company.index().base());
                 cost.add_cost_from(tmp);
                 crate::witness::hit(crate::witness::OBJECT_HQ_RELOCATE);
             }
@@ -1264,7 +1262,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 store(location_of_hq, tile);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
-                    WindowNumber::from(company.index),
+                    WindowNumber::from(company.index()),
                 );
             }
         }
@@ -1604,13 +1602,10 @@ fn clear_tile_object(
             let company = c.company_get(map.owner(tile));
             if flags.test(DoCommandFlag::Execute) {
                 // reset HQ position
-                store(
-                    (c.company().location_of_hq)(company.company),
-                    TileIndex::INVALID_TILE,
-                );
+                store(company.location_of_hq(), TileIndex::INVALID_TILE);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
-                    WindowNumber::from(company.index),
+                    WindowNumber::from(company.index()),
                 );
                 // SAFETY: The cargo packet table is live.
                 unsafe {
@@ -1618,7 +1613,7 @@ fn clear_tile_object(
                         table(s.cargo),
                         crate::source_type::Source {
                             id: crate::source_type::SourceID::from_base(u16::from(
-                                company.index.base(),
+                                company.index().base(),
                             )),
                             r#type: crate::source_type::SourceType::Headquarters,
                         },
@@ -3271,7 +3266,6 @@ crate::abi::layouts! {
         flags,
         generate_amount,
         get_by_tile,
-        get_company_recolour_offset,
         get_object_index,
         get_object_random_bits,
         get_object_type,

@@ -174,7 +174,7 @@ impl WaterServices {
     fn add_water_infrastructure(&self, c: &CompanyRef, delta: u32) {
         // SAFETY: the company is live and serialized; one field-sized update.
         unsafe {
-            CompanyInfrastructure::add_water(c.infrastructure(self.company().identity), delta);
+            CompanyInfrastructure::add_water(c.infrastructure(), delta);
         };
     }
 }
@@ -209,7 +209,7 @@ pub(crate) fn make_water_keeping_class(
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
             if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
                 water.add_water_infrastructure(&c, u32::MAX);
-                (water.commands().infrastructure_dirty)(c.index.base());
+                (water.commands().infrastructure_dirty)(c.index().base());
             }
             /* Sloped canals are locks and no natural water remains whatever the slope direction */
             wc = WaterClass::Invalid;
@@ -227,7 +227,7 @@ pub(crate) fn make_water_keeping_class(
         /* Update company infrastructure count. */
         if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
             water.add_water_infrastructure(&c, 1);
-            (water.commands().infrastructure_dirty)(c.index.base());
+            (water.commands().infrastructure_dirty)(c.index().base());
         }
 
         wc = WaterClass::Canal;

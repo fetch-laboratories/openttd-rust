@@ -186,7 +186,7 @@ void VehicleSpriteSeq::Draw(int x, int y, PaletteID default_pal, bool force_pal)
  */
 bool Vehicle::NeedsAutorenewing(const Company *c, bool use_renew_setting) const
 {
-	return openttd_rust_vehicle_needs_renew(RustVehicle(this), &GetRustVehicleServices(), c, use_renew_setting);
+	return openttd_rust_vehicle_needs_renew(RustVehicle(this), &GetRustVehicleServices(), c->record, use_renew_setting);
 }
 
 /**
@@ -1155,13 +1155,13 @@ const Livery *GetEngineLivery(EngineID engine_type, CompanyID company, EngineID 
 
 		/* The default livery is always available for use, but its in_use flag determines
 		 * whether any _other_ liveries are in use. */
-		if (c->livery[LS_DEFAULT].in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) {
+		if (c->Record().livery[LS_DEFAULT].in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary})) {
 			/* Determine the livery scheme to use */
 			scheme = GetEngineLiveryScheme(engine_type, parent_engine_type, v);
 		}
 	}
 
-	return &c->livery[scheme];
+	return &c->Record().livery[scheme];
 }
 
 

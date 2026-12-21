@@ -704,7 +704,7 @@ static void NetworkAutoCleanCompanies()
 	/* Go through all the companies */
 	for (Company *c : Company::Iterate()) {
 		/* Skip the non-active once */
-		if (c->is_ai) continue;
+		if (c->Record().is_ai) continue;
 
 		if (!has_clients.Test(c->index)) {
 			/* The company is empty for one month more */

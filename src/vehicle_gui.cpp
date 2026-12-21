@@ -2537,7 +2537,7 @@ struct VehicleDetailsWindow : Window {
 	{
 		if (_local_company != company_id) return false;
 
-		const VehicleDefaultSettings *vds = &Company::Get(company_id)->settings.vehicle;
+		const VehicleDefaultSettings *vds = &Company::Get(company_id)->Record().settings.vehicle;
 		switch (vehicle_type) {
 			default: NOT_REACHED();
 			case VEH_TRAIN:    return vds->servint_trains   != 0;
@@ -2775,7 +2775,7 @@ struct VehicleDetailsWindow : Window {
 			case WID_VD_SERVICE_INTERVAL_DROPDOWN: {
 				const Vehicle *v = Vehicle::Get(this->window_number);
 				bool iscustom = index != 0;
-				bool ispercent = iscustom ? (index == 2) : Company::Get(v->GetOwner())->settings.vehicle.servint_ispercent;
+				bool ispercent = iscustom ? (index == 2) : Company::Get(v->GetOwner())->Record().settings.vehicle.servint_ispercent;
 				uint16_t interval = GetServiceIntervalClamped(v->GetServiceInterval(), ispercent);
 				Command<CMD_CHANGE_SERVICE_INT>::Post(STR_ERROR_CAN_T_CHANGE_SERVICING, v->index, interval, iscustom, ispercent);
 				break;

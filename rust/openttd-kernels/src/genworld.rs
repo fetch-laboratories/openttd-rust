@@ -1095,9 +1095,6 @@ mod tests {
     extern "C" fn set_current_company(id: u8) {
         CURRENT.set(id);
     }
-    extern "C" fn company_valid(_: u8) -> bool {
-        false
-    }
     /// `InitializeGame`: records the `GenWorldInfo` it observes.
     extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
         let info = GenWorldInfo::get();
@@ -1155,7 +1152,7 @@ mod tests {
                 ..crate::settings_type::SettingAddresses::NULL
             }));
             let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
-                company_valid,
+                company_identity: crate::test_kit::no_companies,
                 current_company,
                 local_company,
                 screen_dirty: nothing,
