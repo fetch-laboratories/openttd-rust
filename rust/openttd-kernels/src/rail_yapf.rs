@@ -2704,73 +2704,13 @@ pub extern "C" fn openttd_rust_rail_invalidate(tile: u32, track: u8) {
     yapf_notify_track_layout_change(TileIndex::from_base(tile), Track::from_underlying(track));
 }
 
-/// What the native rail search tests compare after one search: the entry's
-/// result and the statistics `FindPath` prints, with the best node's cost and
-/// distance `-1` when no destination was found.
-#[cfg(feature = "native-test-support")]
-pub(crate) struct NativeTestSearch {
-    pub(crate) found: bool,
-    pub(crate) td: Trackdir,
-    pub(crate) num_steps: i32,
-    pub(crate) open: i32,
-    pub(crate) closed: i32,
-    pub(crate) cache_hits: i32,
-    pub(crate) cost_calcs: i32,
-    pub(crate) cost: i32,
-    pub(crate) distance: i32,
-}
-
-/// The native tests' search: the production `ChooseRailTrack` of `CYapfRail`
-/// without a reservation target, or `FindNearestSafeTile` of
-/// `CYapfAnySafeTileRail` from `tile` and `td`, each over one pathfinder
-/// instance as `st*` builds it below the desync level.
-#[cfg(feature = "native-test-support")]
-pub(crate) fn native_test_search(
-    s: &Services,
-    v: crate::train::Handle,
-    safe_tile: bool,
-    tile: TileIndex,
-    td: Trackdir,
-    reserve_track: bool,
-) -> NativeTestSearch {
-    fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> NativeTestSearch {
-        NativeTestSearch {
-            found,
-            td,
-            num_steps: pf.base.num_steps,
-            open: pf.base.nodes.open_count(),
-            closed: pf.base.nodes.closed_count(),
-            cache_hits: pf.base.stats_cache_hits,
-            cost_calcs: pf.base.stats_cost_calcs,
-            cost: pf
-                .base
-                .best_dest_node
-                .map_or(-1, |n| pf.base.nodes.items[n].cost),
-            distance: pf.base.best_dest_node.map_or(-1, |n| {
-                let n = &pf.base.nodes.items[n];
-                n.estimate.wrapping_sub(n.cost)
-            }),
-        }
-    }
-    if safe_tile {
-        let mut pf = CYapfRailT::<CYapfAnySafeTileRail>::new(s, v);
-        let found = pf.find_nearest_safe_tile(tile, td, false, false);
-        statistics(&pf, found, Trackdir::INVALID_TRACKDIR)
-    } else {
-        let mut pf = CYapfRailT::<CYapfRail>::new(s, v);
-        let mut path_found = false;
-        let td = pf.choose_rail_track(&mut path_found, reserve_track, None, None);
-        statistics(&pf, path_found, td)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        CYapfAnyDepotRail, CYapfAnySafeTileRailNo90, CYapfNodeKeyTrackDir, CYapfRail,
-        CYapfRailNo90, CYapfRailNode, CYapfRailNodeFlags, CYapfRailSegment, CYapfRailSegmentKey,
-        CYapfRailT, CachedDataRef, EndSegmentReason, GLOBAL_CACHES, PfDestination,
-        S_RAIL_CHANGE_COUNTER, Types, yapf_notify_track_layout_change,
+        CYapfAnyDepotRail, CYapfAnySafeTileRail, CYapfAnySafeTileRailNo90, CYapfNodeKeyTrackDir,
+        CYapfRail, CYapfRailNo90, CYapfRailNode, CYapfRailNodeFlags, CYapfRailSegment,
+        CYapfRailSegmentKey, CYapfRailT, CachedDataRef, EndSegmentReason, GLOBAL_CACHES,
+        PfDestination, S_RAIL_CHANGE_COUNTER, Types, yapf_notify_track_layout_change,
     };
     use crate::follow_track::CFollowTrackT;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
@@ -2783,6 +2723,7 @@ mod tests {
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
     use crate::transport_type::TransportType;
+    use crate::witness;
     use crate::yapf_base::Yapf;
     use crate::yapf_node::TrackNode;
     use std::cell::Cell;
@@ -3557,5 +3498,527 @@ mod tests {
                 panic!("{name}: the dump's bytes differ from the original's");
             }
         }
+    }
+
+    /// What one probe search runs over: the native `RailYapfProbe::Run`'s
+    /// arguments and its namespace's switches.
+    #[derive(Clone, Copy)]
+    struct Probe {
+        /// Tiles from the start to the destination, south-west along the line.
+        goal: u32,
+        limit: u32,
+        curve: u32,
+        /// Look-ahead off, so that the search may use the global cache.
+        cache: bool,
+        reserve: bool,
+        /// 3 runs `FindNearestSafeTile` from the start, else `ChooseRailTrack`.
+        kind: u8,
+        layout: Layout,
+    }
+    /// The native namespace's three map switches, each used alone.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Layout {
+        /// Plain rail with every track.
+        Plain,
+        /// `hill`: start - 2 rises to the north-east.
+        Hill,
+        /// `rollback`: green path signals against the path, and a failed try.
+        Rollback,
+        /// `follow_fail`: start - 1 has no track.
+        FollowFail,
+    }
+    impl Probe {
+        const fn new(goal: u32, limit: u32) -> Self {
+            Self {
+                goal,
+                limit,
+                curve: 29,
+                cache: false,
+                reserve: false,
+                kind: 0,
+                layout: Layout::Plain,
+            }
+        }
+    }
+    /// One probe search's entry result, `FindPath` statistics and the witness
+    /// count differences around it.
+    struct Search {
+        found: bool,
+        td: Trackdir,
+        num_steps: i32,
+        open: i32,
+        closed: i32,
+        cache_hits: i32,
+        cost_calcs: i32,
+        cost: Option<i32>,
+        flushes: u64,
+        limits: u64,
+        red: u64,
+        restored: u64,
+    }
+
+    /// The probe's 128 by 128 map; the train starts on (32, 32).
+    const PROBE_LOG: u32 = 7;
+    const PROBE_START: u32 = 32 + 32 * 128;
+
+    thread_local! {
+        static PROBE_ROLLBACK: Cell<bool> = const { Cell::new(false) };
+        /// The probe's observation points: `r` for a reservation read and `s`
+        /// for a rail type speed limit read.
+        static PROBE_READS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+        /// `(start - tile) << 12 | td << 4 | op` for each reservation or signal
+        /// write: op 1 try, 2 unreserve, 5 red, 6 green.
+        static PROBE_WRITES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn probe_write(tile: u32, td: u8, op: u32) -> bool {
+        let tile = PROBE_START - tile;
+        PROBE_WRITES.with_borrow_mut(|w| w.push((tile << 12) | (u32::from(td) << 4) | op));
+        !(PROBE_ROLLBACK.get() && tile == 1 && op == 1)
+    }
+    extern "C" fn probe_reservation(_: u32) -> TrackBits {
+        PROBE_READS.with_borrow_mut(|r| r.push('r'));
+        TrackBits::TRACK_BIT_NONE
+    }
+    extern "C" fn probe_speed(_: *const crate::rail::RailTypeInfo) -> u16 {
+        PROBE_READS.with_borrow_mut(|r| r.push('s'));
+        0
+    }
+    extern "C" fn probe_try_track(tile: u32, track: u8) -> bool {
+        probe_write(tile, track, 1)
+    }
+    extern "C" fn probe_unreserve(tile: u32, track: u8) {
+        probe_write(tile, track, 2);
+    }
+    extern "C" fn probe_signal(tile: u32, td: u8, value: u8) {
+        probe_write(tile, td, if value != 0 { 6 } else { 5 });
+    }
+    extern "C" fn probe_not_blocking(_: u32, _: u8) -> bool {
+        false
+    }
+    /// `HasPbsSignalOnTrackdir` over the probe's map.
+    #[expect(unsafe_code, reason = "reads the probing test's live PBS table")]
+    extern "C" fn probe_has_pbs(tile: u32, td: u8) -> bool {
+        // SAFETY: The probing test keeps its tables live for the search.
+        let w = crate::map_func::World::new(unsafe { &*(*PBS.get()).shared });
+        let (tile, td) = (TileIndex::from_base(tile), Trackdir::from_underlying(td));
+        w.is_tile_type(tile, TileType::MP_RAILWAY)
+            && w.has_signal_on_trackdir(tile, td)
+            && crate::rail_map::is_pbs_signal(
+                w.get_signal_type(tile, crate::track_func::trackdir_to_track(td)),
+            )
+    }
+    extern "C" fn probe_handle(_: *const crate::services::Train) -> crate::train::Handle {
+        unreachable!("the probe's searches name their train")
+    }
+    extern "C" fn probe_rail90(_: u8, _: u8, def: bool) -> bool {
+        def
+    }
+    /// The rail type is the stand-in record's address; each is compatible with itself.
+    extern "C" fn probe_rail_type_info(
+        rail_type: crate::rail_type::RailType,
+    ) -> *const crate::rail::RailTypeInfo {
+        ptr::without_provenance(usize::from(rail_type.to_underlying()))
+    }
+    extern "C" fn probe_compatible(info: *const crate::rail::RailTypeInfo) -> u64 {
+        1 << info.addr()
+    }
+
+    /// The probe's map, bound to this thread until dropped: inner tiles plain
+    /// rail with every track, then the layout's change.
+    fn probe_map(p: Probe) -> crate::map_func::fixture::TestMap {
+        let mut map = crate::map_func::fixture::TestMap::new(PROBE_LOG, PROBE_LOG);
+        for y in 1..127 {
+            for x in 1..127 {
+                let t = TileIndex::from_base(x + y * 128);
+                map.set_tile_type(t, TileType::MP_RAILWAY);
+                map.set_m5(t, TrackBits::TRACK_BIT_ALL.to_underlying());
+            }
+        }
+        if p.layout == Layout::FollowFail {
+            map.set_m5(TileIndex::from_base(PROBE_START - 1), 0);
+        }
+        // Raising the north and east corners of start - 2 gives it SLOPE_NE,
+        // uphill for TRACKDIR_X_NE.
+        if p.layout == Layout::Hill {
+            map.set_height(TileIndex::from_base(PROBE_START - 2), 1);
+            map.set_height(TileIndex::from_base(PROBE_START - 2 + 128), 1);
+        }
+        // Green path signals face the reversed trackdir TRACKDIR_X_SW on the
+        // path's tiles.
+        if p.layout == Layout::Rollback {
+            let along = crate::signal_func::signal_along_trackdir(Trackdir::TRACKDIR_X_SW);
+            for t in [PROBE_START - 1, PROBE_START - 2, PROBE_START - 3] {
+                let t = TileIndex::from_base(t);
+                map.set_m5(
+                    t,
+                    (crate::rail_map::RailTileType::Signals.to_underlying() << 6)
+                        | TrackBits::TRACK_BIT_ALL.to_underlying(),
+                );
+                map.set_m3(t, along << 4);
+                map.set_m4(t, along << 4);
+                map.set_m2(t, u16::from(SignalType::SIGTYPE_PBS.to_underlying()));
+            }
+        }
+        map
+    }
+    /// The probe's settings catalog and recording service tables, leaked.
+    fn probe_services(p: Probe) -> &'static Services {
+        let values: &'static (u32, u32, u32, u32, u32, i32, bool) = Box::leak(Box::new((
+            p.limit,
+            p.curve,
+            50,
+            u32::from(!p.cache),
+            0,
+            0,
+            false,
+        )));
+        let zero = &raw const values.4;
+        let settings = SettingAddresses {
+            forbid_90_deg: &raw const values.6,
+            max_search_nodes: &raw const values.0,
+            rail_crossing_penalty: zero,
+            rail_curve45_penalty: &raw const values.1,
+            rail_curve90_penalty: zero,
+            rail_depot_reverse_penalty: zero,
+            rail_doubleslip_penalty: zero,
+            rail_firstred_exit_penalty: zero,
+            rail_firstred_penalty: zero,
+            rail_firstred_twoway_eol: &raw const values.6,
+            rail_lastred_exit_penalty: zero,
+            rail_lastred_penalty: zero,
+            rail_longer_platform_penalty: zero,
+            rail_longer_platform_per_tile_penalty: zero,
+            rail_look_ahead_max_signals: &raw const values.3,
+            rail_look_ahead_signal_p0: &raw const values.5,
+            rail_look_ahead_signal_p1: &raw const values.5,
+            rail_look_ahead_signal_p2: &raw const values.5,
+            rail_pbs_cross_penalty: zero,
+            rail_pbs_signal_back_penalty: zero,
+            rail_pbs_station_penalty: zero,
+            rail_shorter_platform_penalty: zero,
+            rail_shorter_platform_per_tile_penalty: zero,
+            rail_slope_penalty: &raw const values.2,
+            rail_station_penalty: zero,
+            ..SettingAddresses::NULL
+        };
+        let movement = Box::leak(Box::new(crate::movement::MovementServices {
+            ..crate::test_tables::MOVEMENT
+        }));
+        let rail = Box::leak(Box::new(crate::services::RailMapServices {
+            rail_reservation: probe_reservation,
+            set_signal_state: probe_signal,
+            ..crate::test_tables::RAIL_MAP
+        }));
+        let s: &'static Services = Box::leak(Box::new(Services {
+            movement,
+            settings: Box::leak(Box::new(settings)),
+            pbs_services,
+            mark_dirty: crate::test_tables::noop1,
+            rail_type_info: probe_rail_type_info,
+            rail_type_compatible_railtypes: probe_compatible,
+            rail_type_max_speed: probe_speed,
+            ..crate::services::fixture(ptr::null_mut(), unexpected_random)
+        }));
+        movement.shared = s;
+        PBS.set(Box::leak(Box::new(PbsServices {
+            shared: s,
+            rail,
+            train: &crate::test_tables::TRAIN_LEAVES,
+            try_track: probe_try_track,
+            unreserve_track: probe_unreserve,
+            show_reservation: crate::test_tables::const_false0,
+            handle: probe_handle,
+            rail90: probe_rail90,
+            blocking: probe_not_blocking,
+            has_pbs: probe_has_pbs,
+            ..crate::test_tables::PBS
+        })));
+        s
+    }
+    /// The probe's train on the start tile, leaked.
+    #[expect(unsafe_code, reason = "fills the fresh record the test leaks")]
+    fn probe_train(p: Probe) -> crate::train::Handle {
+        let record = crate::vehicle_base::VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
+        );
+        let state = Box::leak(Box::new(crate::train_state::State {
+            track: TrackBits::TRACK_BIT_X,
+            compatible_railtypes: RailTypes::from_base(1),
+            railtypes: RailTypes::from_base(1),
+            ..Default::default()
+        }));
+        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
+            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
+                max_speed: 100,
+                ..crate::orders::Order::default()
+            }),
+            orders: ptr::null_mut(),
+            next_shared: ptr::null_mut(),
+            previous_shared: ptr::null_mut(),
+        }));
+        // SAFETY: The fresh record is exclusive to this test, which leaks it.
+        unsafe {
+            (*record).owner = crate::company_type::CompanyID::from_base(0);
+            (*record).tile = TileIndex::from_base(PROBE_START);
+            (*record).ground = Box::leak(Box::default());
+            (*record).x_pos = 32 * 16;
+            (*record).y_pos = 32 * 16;
+            (*record).dest_tile = TileIndex::from_base(PROBE_START - p.goal);
+            (*record).cached_max_speed = 100;
+            (*record).orders = orders;
+            (*record).train = state;
+            (*record).vehstatus =
+                crate::vehicle_base::VehStates::from_element(crate::vehicle_base::VehState::Hidden);
+            // TRACK_X runs as TRACKDIR_X_NE.
+            (*record).direction = crate::direction_type::Direction::DIR_NE;
+        }
+        crate::train::Handle::from_record(record)
+    }
+
+    /// The native `RailYapfProbe::Run`: a 128 by 128 map whose inner tiles are
+    /// plain rail with every track, a train on the start tile facing north-east
+    /// on `TRACK_X` bound for `goal` tiles south-west, and the settings
+    /// catalog's four values with every other penalty zero. The test holds
+    /// [`STATICS`]; the witness counts are the differences around the search.
+    fn probe(p: Probe) -> Search {
+        fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
+            Search {
+                found,
+                td,
+                num_steps: pf.base.num_steps,
+                open: pf.base.nodes.open_count(),
+                closed: pf.base.nodes.closed_count(),
+                cache_hits: pf.base.stats_cache_hits,
+                cost_calcs: pf.base.stats_cost_calcs,
+                cost: pf.base.best_dest_node.map(|n| pf.base.nodes.items[n].cost),
+                flushes: 0,
+                limits: 0,
+                red: 0,
+                restored: 0,
+            }
+        }
+        const COUNTED: [usize; 4] = [
+            witness::RAIL_CACHE_FLUSHES,
+            witness::RAIL_LIMIT_STOPS,
+            witness::RAIL_SIGNALS_RED,
+            witness::RAIL_SIGNALS_RESTORED,
+        ];
+        PROBE_READS.with_borrow_mut(String::clear);
+        PROBE_WRITES.with_borrow_mut(Vec::clear);
+        PROBE_ROLLBACK.set(p.layout == Layout::Rollback);
+        let map = probe_map(p);
+        let s = probe_services(p);
+        let v = probe_train(p);
+
+        witness::openttd_rust_witness_enable();
+        let before = COUNTED.map(|i| witness::openttd_rust_witness_count(i));
+        // Each search is one pathfinder instance as `st*` builds it below the
+        // desync level.
+        let mut search = if p.kind == 3 {
+            let mut pf = CYapfRailT::<CYapfAnySafeTileRail>::new(s, v);
+            let found = pf.find_nearest_safe_tile(
+                TileIndex::from_base(PROBE_START),
+                Trackdir::TRACKDIR_X_NE,
+                false,
+                false,
+            );
+            statistics(&pf, found, Trackdir::INVALID_TRACKDIR)
+        } else {
+            let mut pf = CYapfRailT::<CYapfRail>::new(s, v);
+            let mut path_found = false;
+            let td = pf.choose_rail_track(&mut path_found, p.reserve, None, None);
+            statistics(&pf, path_found, td)
+        };
+        let after = COUNTED.map(|i| witness::openttd_rust_witness_count(i));
+        [search.flushes, search.limits, search.red, search.restored] =
+            std::array::from_fn(|i| after[i] - before[i]);
+        drop(map);
+        search
+    }
+
+    /// The probe's search after `yapf_notify_track_layout_change`, as the native
+    /// cases' `openttd_rust_rail_invalidate(INVALID_TILE, INVALID_TRACK)`.
+    fn invalidate() {
+        yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
+    }
+
+    /// The common base and heap at finite limits against the unchanged
+    /// `CYapfBaseT`. Loaded games clamp `max_search_nodes` to 500; the rail
+    /// corpus closes at most ten nodes. Forced choices isolate one-tile
+    /// segments and equal priorities. Each row is what the unchanged
+    /// `CYapfBaseT` gave over the native fixture's follower, the same costs and
+    /// estimates, at merge 227 (`a503eead70`): goal, limit, found, the first
+    /// trackdir, `num_steps`, `OpenCount`, `ClosedCount`, `stats_cost_calcs`
+    /// and the best node's cost when found.
+    #[test]
+    fn finite_limit_and_heap_ordering_match_the_unchanged_base() {
+        struct Row {
+            goal: u32,
+            limit: u32,
+            found: bool,
+            td: u8,
+            num_steps: i32,
+            open: i32,
+            closed: i32,
+            cost_calcs: i32,
+            cost: i32,
+        }
+        const fn row(r: (u32, u32, u8, u8, i32, i32, i32, i32, i32)) -> Row {
+            Row {
+                goal: r.0,
+                limit: r.1,
+                found: r.2 != 0,
+                td: r.3,
+                num_steps: r.4,
+                open: r.5,
+                closed: r.6,
+                cost_calcs: r.7,
+                cost: r.8,
+            }
+        }
+        const ROWS: [Row; 12] = [
+            row((2, 0, 1, 0, 5, 9, 4, 12, 200)),
+            row((2, 1, 0, 0, 2, 6, 1, 6, 0)),
+            row((2, 2, 0, 0, 3, 8, 2, 9, 0)),
+            row((2, 7, 1, 0, 5, 9, 4, 12, 200)),
+            row((5, 0, 1, 0, 14, 27, 13, 39, 500)),
+            row((5, 1, 0, 0, 2, 6, 1, 6, 0)),
+            row((5, 2, 0, 0, 3, 8, 2, 9, 0)),
+            row((5, 7, 0, 0, 8, 18, 7, 24, 0)),
+            row((9, 0, 1, 0, 26, 51, 25, 75, 900)),
+            row((9, 1, 0, 0, 2, 6, 1, 6, 0)),
+            row((9, 2, 0, 0, 3, 8, 2, 9, 0)),
+            row((9, 7, 0, 0, 8, 18, 7, 24, 0)),
+        ];
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        for row in &ROWS {
+            let r = probe(Probe::new(row.goal, row.limit));
+            let at = format!("goal {} limit {}", row.goal, row.limit);
+            assert_eq!(r.found, row.found, "{at}");
+            assert_eq!(r.td.to_underlying(), row.td, "{at}");
+            assert_eq!(r.num_steps, row.num_steps, "{at}");
+            assert_eq!(r.open, row.open, "{at}");
+            assert_eq!(r.closed, row.closed, "{at}");
+            assert_eq!(r.cost_calcs, row.cost_calcs, "{at}");
+            assert_eq!(r.limits, u64::from(!row.found && row.limit != 0), "{at}");
+            if row.found {
+                assert_eq!(r.cost, Some(row.cost), "{at}");
+            }
+        }
+    }
+
+    /// A tile mutation notified through the live counter discards the global
+    /// cache's costs from before it: a second search over the same bank and
+    /// settings finds only cache hits, and after the map gains an uphill tile
+    /// and the notification, the next search flushes once and pays the hill.
+    #[test]
+    fn live_global_cache_invalidation_after_a_tile_mutation() {
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        let cached = Probe {
+            curve: 100,
+            cache: true,
+            ..Probe::new(3, 0)
+        };
+        invalidate();
+        assert!(probe(cached).found);
+        let warm = probe(cached);
+        assert!(warm.found);
+        assert!(warm.cache_hits > 0);
+        assert_eq!(warm.cost_calcs, 0);
+        // Same bank and settings, but the map now holds an uphill tile.
+        invalidate();
+        let hill = probe(Probe {
+            layout: Layout::Hill,
+            ..cached
+        });
+        assert!(hill.found);
+        assert_eq!(hill.flushes, 1);
+        assert!(hill.cost_calcs > 0);
+        assert_eq!(hill.cost, Some(350));
+        invalidate();
+    }
+
+    /// Rollback restores the opposing green path signals it set red, in
+    /// insertion order. The real rail corpus reaches rollback but no opposing
+    /// green PBS signal; the scalar graph exposes the ordered red, unreserve and
+    /// green writes.
+    #[test]
+    fn opposing_pbs_signals_are_restored_in_insertion_order_on_rollback() {
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        invalidate();
+        let r = probe(Probe {
+            curve: 100,
+            cache: true,
+            reserve: true,
+            layout: Layout::Rollback,
+            ..Probe::new(3, 0)
+        });
+        assert!(r.found);
+        assert_eq!(
+            PROBE_WRITES.take(),
+            [
+                0x3001, 0x3085, 0x2001, 0x2085, 0x1001, 0x3002, 0x2002, 0x3086, 0x2086
+            ]
+        );
+        assert_eq!(r.red, 2);
+        assert_eq!(r.restored, 2);
+        invalidate();
+    }
+
+    /// `Follow`, then the optional masking, then the speed limits: the order of
+    /// the reservation (`r`) and speed limit (`s`) reads of `ChooseRailTrack`
+    /// and of `FindNearestSafeTile`, with and without a failed follow.
+    #[test]
+    fn follow_then_optional_masking_then_speed_limits() {
+        let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
+        for fail in [false, true] {
+            for kind in [0, 3] {
+                invalidate();
+                // The native case kept the goal of the case before it, 3.
+                let r = probe(Probe {
+                    kind,
+                    layout: if fail {
+                        Layout::FollowFail
+                    } else {
+                        Layout::Plain
+                    },
+                    ..Probe::new(3, 1)
+                });
+                // After FindPath, SetReservationTarget's safe-position probes
+                // read neither a reservation nor a speed limit in these cases,
+                // and no reservation is made: every read is the search's.
+                let reads = PROBE_READS.take();
+                let at = format!("kind {kind} fail {fail} reads {reads}");
+                if kind == 3 && fail {
+                    // With the concrete missing track, the original safe-tile
+                    // search accepts its free line-end origin before calling
+                    // PfFollowNode.
+                    assert!(r.found, "{at}");
+                    assert!(!reads.contains('s'), "{at}");
+                    continue;
+                }
+                // ChooseRailTrack obtains its origin through FollowTrainReservation.
+                let mut expected = String::from(if kind == 0 { "r" } else { "" });
+                // With fail, one failed search-node follow adds no child
+                // segment, so no PfCalcCost reads a speed limit.
+                if !fail {
+                    // max_nodes=1 expands two search nodes, each with three
+                    // reachable child trackdirs. Only the safe tile search's
+                    // PfFollowNode masks reserved tracks; each child's
+                    // PfCalcCost reads the speed limit of the tile it was
+                    // followed from once, inside the look-ahead radius, and its
+                    // segment ends at the next choice without another read.
+                    for _ in 0..2 {
+                        if kind == 3 {
+                            expected.push('r');
+                        }
+                        expected.push_str("sss");
+                    }
+                }
+                assert_eq!(reads, expected, "{at}");
+            }
+        }
+        invalidate();
     }
 }

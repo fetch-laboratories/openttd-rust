@@ -1,0 +1,97 @@
+[
+  {
+    "retires": [
+      "source:src/tests/rail_yapf.cpp",
+      "source:src/tests/rail_yapf_protocol.hpp",
+      "ctest:Rail YAPF finite limit and heap ordering against unchanged reference",
+      "ctest:Rail YAPF live global cache invalidation after tile mutation",
+      "ctest:Rail YAPF opposing PBS signals restored in insertion order on rollback",
+      "ctest:Rail YAPF observes Follow then optional masking then speed limits"
+    ],
+    "oracle": "The twelve rows are what the unchanged CYapfBaseT (OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888, src/pathfinder/yapf/yapf_base.hpp) gave over the native fixture's follower at merge 227 (a503eead70), carried from src/tests/rail_yapf.cpp unchanged. The cache cost 350, the nine ordered writes, the two red and two restored signals and the four read strings are the native cases' hand-derived literals, carried unchanged. The Rust tests rebuild the native RailYapfProbe::Run fixture (its 128 by 128 map, settings catalog, train and recording services) and run the production ChooseRailTrack and FindNearestSafeTile of rail_yapf.rs. No expected value comes from Rust.",
+    "observations": {
+      "found, first trackdir, num_steps, open and closed counts, stats_cost_calcs, the node-limit witness and the best cost for all twelve goal and limit rows": [
+        "rust:lib:rail_yapf::tests::finite_limit_and_heap_ordering_match_the_unchanged_base"
+      ],
+      "a second search with only cache hits, then after an uphill tile and the layout notification one flush, new cost calculations and cost 350": [
+        "rust:lib:rail_yapf::tests::live_global_cache_invalidation_after_a_tile_mutation"
+      ],
+      "the nine reservation and signal writes in order on rollback, two signals set red and two restored": [
+        "rust:lib:rail_yapf::tests::opposing_pbs_signals_are_restored_in_insertion_order_on_rollback"
+      ],
+      "the reservation and speed limit read string for each of ChooseRailTrack and FindNearestSafeTile with and without a failed follow": [
+        "rust:lib:rail_yapf::tests::follow_then_optional_masking_then_speed_limits"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:src/tests/road_yapf.cpp",
+      "ctest:Road YAPF origin masks match shared track constants",
+      "ctest:Road YAPF low-limit timing and exit-key replacement match reference",
+      "ctest:Road YAPF observes accepted traversal once after transient exits"
+    ],
+    "oracle": "The origin masks are the pinned original's _exitdir_reaches_trackdirs (src/table/track_data.h, read by track_func.h's DiagdirReachesTrackdirs) written as constants in the test. The 32 rows are what the unchanged CYapfBaseT over CRoadNodeList (OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888) gave on the native fixture's junction grid at merge 227 (a503eead70), carried from src/tests/road_yapf.cpp unchanged. The traversal costs 417, 100 and 0 and the single road type limit read are the native case's hand-derived literals; its fixture's apply_foundation answers as the pinned ApplyFoundationToSlope (landscape.cpp) for the foundations the case reaches. The Rust tests run the production ChooseRoadTrack and FindNearestDepot of road_yapf.rs. No expected value comes from Rust.",
+    "observations": {
+      "direction and path_found for all 48 entry and trackdir pairs against the original's reachable trackdirs": [
+        "rust:lib:road_yapf::tests::origin_masks_match_the_shared_track_constants"
+      ],
+      "found, best node tile and cost, num_steps, open and closed counts and stats_cost_calcs for all 32 limit, distance and max cost rows": [
+        "rust:lib:road_yapf::tests::low_limit_timing_and_exit_key_replacement_match_the_unchanged_base"
+      ],
+      "the road type limit read once only for the accepted continuation, its cost 417, and the found and cost of the destination, startup, rejected and max cost exits": [
+        "rust:lib:road_yapf::tests::accepted_traversal_is_observed_once_after_transient_exits"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:src/tests/ship_yapf.cpp",
+      "source:src/tests/ship_yapf_protocol.hpp",
+      "ctest:Ship YAPF Rust heap and path ownership"
+    ],
+    "oracle": "The 5121 follows at the track search's node limit are the unchanged generic search's on the native case's chain (tools/oracle-recipes/yapf_base.patch against OpenTTD 15.3, pinned commit 14ec60f248547d4d062a1160f0fc26d742319888; yapf_base/oracle.txt). Every other check is the native case's literal or bound in src/tests/ship_yapf_protocol.hpp, carried unchanged over its maps, fresh region owners, counting random draw and witness differences. The Rust tests run the production ChooseShipTrack, CheckShipReverse and FindWaterRegionPath of ship_yapf.rs and the four path exports ship.h calls. No expected value comes from Rust.",
+    "observations": {
+      "push, size and get of a ship owner's path, and a staging write by index that changes only that element": [
+        "rust:lib:ship_yapf::tests::the_ship_owner_holds_its_path_through_the_save_load_exports"
+      ],
+      "on a 32 by 32 sea: the straight track choice without a draw, reverse for a destination behind, the blocked reverse trackdir Y_NW, and a one-patch region path": [
+        "rust:lib:ship_yapf::tests::sea_searches_choose_reverse_and_find_the_region_path"
+      ],
+      "on a stale-cached winding river: one track limit, one retry, lost, 5121 to 5377 track nodes and one to eight counted random draws": [
+        "rust:lib:ship_yapf::tests::a_winding_river_exceeds_the_node_limit_then_a_failed_retry"
+      ],
+      "on a 128 by 128 river chain: 257 region nodes, one region limit, no track node, lost and eight random draws": [
+        "rust:lib:ship_yapf::tests::a_region_chain_past_the_map_derived_limit_loses_the_ship"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "source:src/tests/water_regions.cpp",
+      "source:src/tests/water_regions_protocol.hpp",
+      "ctest:Water-region Rust owner and reentrant visitor"
+    ],
+    "oracle": "No capture: the checks are the native case's literals in src/tests/water_regions_protocol.hpp, carried in order over the same 32 by 32 owner map with its void column and guard rows. The Rust test runs the production GetWaterRegionPatchInfo, InvalidateWaterRegion and VisitWaterRegionPatchNeighbours of water_regions.rs. No expected value comes from Rust.",
+    "observations": {
+      "labels before and after invalidation, a warm label kept until invalidated, one patch, whole and aliased visits, a visit refreshed after a reentrant mutation, two patches and a replacement owner": [
+        "rust:lib:water_regions::tests::owner_labels_and_reentrant_visitor_observe_the_live_cache"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:PBS depot early return does not read or write train_on_res",
+      "ctest:Train reservation - backoff 255 skips lookahead before owner reads"
+    ],
+    "oracle": "No capture: the native cases' literals in src/tests/train.cpp, carried unchanged. The Rust tests run the production FollowTrainReservation through openttd_rust_pbs_follow_train, whose native slot only pbs.cpp reaches, and CheckNextTrainTile of train_reservation.rs. train.cpp keeps its assertion-policy and speed cases. No expected value comes from Rust.",
+    "observations": {
+      "the train's own tile and trackdir, not okay, and an untouched output slot at a depot with no reserved bits": [
+        "rust:lib:pbs::tests::depot_early_return_does_not_read_or_write_train_on_res"
+      ],
+      "no look-ahead and no service reached when path_backoff_interval is 255": [
+        "rust:lib:train_reservation::tests::check_next_train_tile_with_backoff_255_skips_the_lookahead"
+      ]
+    }
+  }
+]
