@@ -26,6 +26,7 @@ use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS,
 };
+use crate::industrytype::NativeVec;
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
@@ -34,7 +35,6 @@ use crate::newgrf_internal::MAX_SPRITEGROUP;
 use crate::newgrf_loading::{
     GrfProcessingState, Services as LoadingServices, cur_gps, cur_grffile, disable_grf,
 };
-use crate::industrytype::NativeVec;
 use crate::newgrf_spritegroup::{
     self, CallbackResultSpriteGroup, DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
     DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,

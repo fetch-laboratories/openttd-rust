@@ -39,20 +39,20 @@
 //! field-sized load or store through its pointer and no Rust reference to it lives across
 //! such a call.
 use crate::bitmath_func::gb;
+use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::game_state::GameState;
+use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
+use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::newgrf_commons::NewGRFSpriteLayout;
 use crate::newgrf_storage::TemporaryStorageArray;
+use crate::pool::{NativeOps, PoolConfig, PoolCore, TypedPool};
 use crate::services_assert;
 use crate::services_assert::native_assert;
 use crate::town::resolver::RustTownHolder;
 use crate::witness;
-use crate::cargo_type::CargoType;
-use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
-use crate::industrytype::NativeVec;
-use crate::newgrf_commons::NewGRFSpriteLayout;
-use crate::pool::{NativeOps, PoolConfig, PoolCore, TypedPool};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr;
@@ -2610,8 +2610,7 @@ unsafe fn resolve_randomized(
             // Handle triggers
             let triggers = (*group).triggers;
             let r#match = triggers & ResolverObject::get_waiting_random_triggers(ro) as u8;
-            let res = if (*group).cmp_mode == RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
-            {
+            let res = if (*group).cmp_mode == RandomizedSpriteGroupCompareMode::RSG_CMP_ANY {
                 r#match != 0
             } else {
                 r#match == triggers
@@ -2755,13 +2754,21 @@ impl ProductionGroup {
     /// cb version 1+).
     pub(crate) fn subtract_input(self, i: usize) -> i16 {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(&raw const (*self.group).subtract_input).cast::<i16>().add(i) }
+        unsafe {
+            *(&raw const (*self.group).subtract_input)
+                .cast::<i16>()
+                .add(i)
+        }
     }
 
     /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
     pub(crate) fn cargo_input(self, i: usize) -> CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(&raw const (*self.group).cargo_input).cast::<CargoType>().add(i) }
+        unsafe {
+            *(&raw const (*self.group).cargo_input)
+                .cast::<CargoType>()
+                .add(i)
+        }
     }
 
     /// `num_output`: how many `add_output` values are valid.
@@ -2780,7 +2787,11 @@ impl ProductionGroup {
     /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
     pub(crate) fn cargo_output(self, i: usize) -> CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { *(&raw const (*self.group).cargo_output).cast::<CargoType>().add(i) }
+        unsafe {
+            *(&raw const (*self.group).cargo_output)
+                .cast::<CargoType>()
+                .add(i)
+        }
     }
 
     /// `again`.
@@ -2807,13 +2818,23 @@ impl ProductionGroup {
     /// Store `subtract_input[i]`.
     pub(crate) fn set_subtract_input(self, i: usize, value: i16) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { (&raw mut (*self.group).subtract_input).cast::<i16>().add(i).write(value) };
+        unsafe {
+            (&raw mut (*self.group).subtract_input)
+                .cast::<i16>()
+                .add(i)
+                .write(value)
+        };
     }
 
     /// Store `cargo_input[i]`.
     pub(crate) fn set_cargo_input(self, i: usize, cargo: CargoType) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { (&raw mut (*self.group).cargo_input).cast::<CargoType>().add(i).write(cargo) };
+        unsafe {
+            (&raw mut (*self.group).cargo_input)
+                .cast::<CargoType>()
+                .add(i)
+                .write(cargo)
+        };
     }
 
     /// Store `num_output`.
@@ -2825,13 +2846,23 @@ impl ProductionGroup {
     /// Store `add_output[i]`.
     pub(crate) fn set_add_output(self, i: usize, value: u16) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { (&raw mut (*self.group).add_output).cast::<u16>().add(i).write(value) };
+        unsafe {
+            (&raw mut (*self.group).add_output)
+                .cast::<u16>()
+                .add(i)
+                .write(value)
+        };
     }
 
     /// Store `cargo_output[i]`.
     pub(crate) fn set_cargo_output(self, i: usize, cargo: CargoType) {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { (&raw mut (*self.group).cargo_output).cast::<CargoType>().add(i).write(cargo) };
+        unsafe {
+            (&raw mut (*self.group).cargo_output)
+                .cast::<CargoType>()
+                .add(i)
+                .write(cargo)
+        };
     }
 
     /// Store `again`.
@@ -3020,7 +3051,9 @@ pub(crate) fn temp_store_lock() -> std::sync::MutexGuard<'static, ()> {
 /// `newgrf_spritegroup`'s tests and [`native_table`].
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = {
-    use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3, unreachable4};
+    use crate::test_tables::{
+        unreachable0, unreachable1, unreachable2, unreachable3, unreachable4,
+    };
     extern "C" fn active_profiler(_: *const GRFFile) -> *mut NewGRFProfiler {
         ptr::null_mut()
     }
