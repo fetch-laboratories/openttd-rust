@@ -183,7 +183,7 @@ impl LinkGraphJob {
 
     /// `LinkGraphJob::LinkGraphIndex`: get the ID of the underlying link graph, which its
     /// snapshot copied.
-    #[allow(unsafe_code, reason = "reads the job's private graph snapshot")]
+    #[expect(unsafe_code, reason = "reads the job's private graph snapshot")]
     pub(crate) fn link_graph_index(job: *const Self) -> LinkGraphID {
         // SAFETY: The module's contract: the snapshot is live and nothing writes it.
         unsafe { (*(&raw const (*job).graph).read()).index }
@@ -195,7 +195,7 @@ impl LinkGraphJob {
 ///
 /// # Safety
 /// `graph` is null or a live graph; `settings` is readable.
-#[allow(unsafe_code, reason = "reads the graph and settings the shell passes")]
+#[expect(unsafe_code, reason = "reads the graph and settings the shell passes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
     graph: *const LinkGraph,
@@ -730,7 +730,7 @@ mod tests {
     use crate::tile_type::TileIndex;
 
     #[test]
-    #[allow(unsafe_code, reason = "builds and runs a job record as the shell does")]
+    #[expect(unsafe_code, reason = "builds and runs a job record as the shell does")]
     fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result() {
         // The two-station expectation is the pinned computation ABI fixture's
         // 10 units from station 12 to station 24, over one 20-unit link.

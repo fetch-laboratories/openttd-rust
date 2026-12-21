@@ -449,7 +449,7 @@ impl LinkGraph {
     ///
     /// # Safety
     /// `graph` and `other` are distinct live graphs of the pool.
-    #[allow(unsafe_code, reason = "the module's contract over two live graphs")]
+    #[expect(unsafe_code, reason = "the module's contract over two live graphs")]
     pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self, services: &Services) {
         witness::hit(witness::LINKGRAPH_MERGE);
         // SAFETY: The module's contract; each borrow ends before the next station call.
@@ -901,7 +901,7 @@ pub(crate) fn station_graph(
 ///
 /// # Safety
 /// `graph` is a live graph and `st` a live station.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[expect(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services: &Services) {
     // SAFETY: The module's contract; field-sized reads.
     let (cargo, index) = unsafe { ((*graph).cargo, (*graph).index) };
@@ -936,7 +936,7 @@ pub(crate) unsafe fn station_demand(
 ///
 /// # Safety
 /// `st` is a live station.
-#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[expect(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn station_supply(
     st: *mut BaseStation,
     cargo: CargoType,

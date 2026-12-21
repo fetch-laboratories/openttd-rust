@@ -96,13 +96,13 @@ crate::abi::layouts! {
 }
 impl Services {
     /// The live link graphs' table.
-    #[allow(unsafe_code, reason = "the process-lifetime table C++ binds")]
+    #[expect(unsafe_code, reason = "the process-lifetime table C++ binds")]
     pub(crate) fn graphs(&self) -> &live::Services {
         // SAFETY: The module's contract: C++ binds the process-lifetime table.
         unsafe { &*self.graphs }
     }
     /// The live link graph job pool.
-    #[allow(unsafe_code, reason = "the pool member C++ binds")]
+    #[expect(unsafe_code, reason = "the pool member C++ binds")]
     pub(crate) fn job_pool(&self) -> job::Pool {
         // SAFETY: The module's contract: the binding is the pool's stable descriptor member.
         unsafe { job::Pool::from_descriptor(*self.job_pool) }
@@ -151,7 +151,7 @@ const SPAWN_JOIN_TICK: u32 = 21;
 
 /// `LinkGraphSchedule::Queue`: queue a link graph for execution.
 /// `lg` is the link graph to be queued.
-#[allow(unsafe_code, reason = "reads the live graph pool C++ binds")]
+#[expect(unsafe_code, reason = "reads the live graph pool C++ binds")]
 pub(crate) fn queue(s: &Services, lg: *mut Graph) {
     // SAFETY: The module's contract: a live graph and the live pool.
     native_assert!(unsafe { s.graphs().pool().get((*lg).index) } == lg);
@@ -203,7 +203,7 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
 }
 
 /// `LinkGraphSchedule::SpawnNext`: start the next job in the schedule.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads queued live graphs and the pools C++ binds"
 )]
@@ -294,7 +294,7 @@ fn clear() {
 /// `LinkGraphSchedule::ShiftDates`: shift all dates (join dates and edge annotations) of link
 /// graphs and link graph jobs by the number of days given. `interval` is the number of days
 /// to be added or subtracted.
-#[allow(unsafe_code, reason = "walks the live graph and job pools C++ binds")]
+#[expect(unsafe_code, reason = "walks the live graph and job pools C++ binds")]
 pub(crate) fn shift_dates(s: &Services, interval: EconomyDate) {
     // SAFETY: The module's contract: the live pool; shifting a graph's dates calls nothing
     // that grows or resets it.
