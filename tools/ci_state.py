@@ -1,0 +1,189 @@
+"""Pure PR-state and run-summary models and formatting helpers for ci.py."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import ci_log
+import review_report
+from ci_queue import QueueRun
+
+SHOWN_REPORTS = 5
+
+
+@dataclass
+class TestedRun:
+    """A requested or bootstrap run of the PR, with the commit it tested."""
+
+    profile: str  # a requested profile, or "full bootstrap"
+    commit: str
+    run: ci_log.Run
+
+
+@dataclass
+class Cadence:
+    """One platform cadence's latest attempt, as `cadence` reports it. `state` is
+    running, passed or red (a merge stop for root to judge)."""
+
+    state: str
+    run: int
+    attempt: int
+    url: str
+    created: str
+    jobs: list[str]
+
+
+@dataclass
+class RunFact:
+    """What `state` shows of a run or check run."""
+
+    status: str
+    conclusion: str | None
+    url: str
+    created_at: str | None
+
+
+@dataclass
+class QueueFact:
+    queued: bool
+    text: str
+
+
+@dataclass
+class NewestRequest:
+    """The PR's newest requested or bootstrap run on any of its commits, which
+    `enqueue` reads, and how many of the PR's commits follow the one it tested."""
+
+    profile: str
+    commit: str
+    behind: int
+    run: RunFact
+
+
+@dataclass
+class PullState:
+    """One PR's state as `state` shows it, all read at one head."""
+
+    repository: str
+    number: int
+    title: str
+    state: str
+    draft: bool
+    head: str
+    mergeable: str
+    quick: RunFact | None
+    requests: dict[str, RunFact]
+    newest_request: NewestRequest | None
+    queue: QueueFact
+    reports: list[review_report.ReviewReport]
+    enqueue_checks: str
+
+
+@dataclass
+class PrRun:
+    """A run `log --pr` may read: a requested run, or a merge-group run whose
+    group commit names the head it tested."""
+
+    kind: str
+    run_id: int
+    attempt: int
+    created_at: str
+    url: str
+    group: QueueRun | None = None
+
+
+@dataclass(frozen=True)
+class LogTarget:
+    """The run `log` reads: its attempt (None for the latest) and one job."""
+
+    repository: str
+    run_id: int
+    attempt: int | None = None
+    job_id: int | None = None
+
+
+def run_fact(run: Mapping[str, Any]) -> RunFact:
+    return RunFact(
+        run["status"],
+        run["conclusion"],
+        run["html_url"],
+        run.get("created_at") or run.get("started_at"),
+    )
+
+
+def requests_at_head(runs: list[TestedRun], head: str) -> dict[str, RunFact]:
+    """The newest requested run at the head for each profile, bootstrap apart."""
+    newest = {tested.profile: tested.run for tested in runs if tested.commit == head}
+    return {profile: run_fact(run) for profile, run in sorted(newest.items())}
+
+
+def newest_on_commits(
+    runs: list[TestedRun], commits: list[str]
+) -> NewestRequest | None:
+    if not runs:
+        return None
+    newest = runs[-1]
+    behind = len(commits) - 1 - commits.index(newest.commit)
+    return NewestRequest(newest.profile, newest.commit, behind, run_fact(newest.run))
+
+
+def mergeable_word(pull: dict) -> str:
+    words = {True: "yes", False: "conflicts", None: "pending"}
+    return f"{words[pull.get('mergeable')]} ({pull.get('mergeable_state', 'unknown')})"
+
+
+def run_line(label: str, fact: RunFact | None) -> str:
+    if fact is None:
+        return f"{label}: none"
+    return f"{label}: {fact.conclusion or fact.status} {fact.url}"
+
+
+def report_line(report: review_report.ReviewReport) -> str:
+    verdict = report.disposition
+    if report.scope:
+        verdict += f" ({report.scope})"
+    where = "at head" if report.matches_head else f"at {report.sha[:10]}, not head"
+    return f"  {report.agent}: {verdict} {where} {report.url}"
+
+
+def state_lines(facts: PullState) -> list[str]:
+    ready = "draft" if facts.draft else "ready"
+    lines = [
+        f"PR #{facts.number} {facts.state}, {ready}: {facts.title}",
+        f"head {facts.head}, mergeable: {facts.mergeable}",
+        run_line("Quick at head", facts.quick),
+    ]
+    requests = facts.requests
+    lines += [run_line(f"{p} at head", fact) for p, fact in requests.items()]
+    if not requests:
+        lines.append("Requested runs at head: none")
+    if (newest := facts.newest_request) and newest.behind:
+        lines.append(
+            run_line(
+                f"Newest requested run, {newest.profile} at {newest.commit[:10]}, "
+                f"{newest.behind} commit(s) below head",
+                newest.run,
+            )
+        )
+    lines.append(f"Queue: {facts.queue.text}")
+    reports = facts.reports
+    lines.append(
+        f"Review reports: {len(reports)}" + (", newest first" if reports else "")
+    )
+    lines += [report_line(report) for report in reports[:SHOWN_REPORTS]]
+    if older := reports[SHOWN_REPORTS:]:
+        links = ", ".join(report.url for report in older)
+        lines.append(f"  {len(older)} older: {links}")
+    lines.append(f"enqueue checks: {facts.enqueue_checks}")
+    return lines
+
+
+def no_jobs(run: ci_log.Run, jobs: list[ci_log.Job], name: str | None) -> str:
+    if name:
+        names = ", ".join(job["name"] for job in jobs)
+        return f"No job named like {name!r}; the run's jobs: {names}"
+    if ci_log.unfinished(jobs) or run["status"] != "completed":
+        return "No failed job yet"
+    return f"No failed job: the run concluded {run['conclusion']}"
