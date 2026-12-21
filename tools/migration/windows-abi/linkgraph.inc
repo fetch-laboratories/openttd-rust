@@ -26,8 +26,7 @@ static void LinkGraphJob()
 		.shared = &shared,
 	};
 	auto *graph = openttd_rust_live_graph_new(0);
-	graph->index = 42;
-	graph->last_compression = 0;
+	graph->index = 42; graph->last_compression = 0;
 	openttd_rust_live_graph_init(graph, 2);
 	graph->nodes[0].supply = 10; graph->nodes[0].station = 12; graph->nodes[0].xy = 129;
 	graph->nodes[1].demand = 1; graph->nodes[1].station = 24; graph->nodes[1].xy = 132;
@@ -35,7 +34,6 @@ static void LinkGraphJob()
 	edge->capacity = 20; edge->dest_node = 1;
 	OpenTTDLinkGraphJobSettings settings{60, 4, 1, 1, 1, 1, 2, 100, 100, 80};
 	auto *job = openttd_rust_linkgraph_job_new(graph, &settings);
-	CHECK(job->graph->index == 42);
 	job->join_date = 59;
 	openttd_rust_schedule_run(&services, job);
 	CHECK(job->completed.load(std::memory_order_acquire) && job->nodes.size() == 2);

@@ -964,12 +964,10 @@ unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job:
      * the only valid job operation is to clear the LinkGraphJob pool. */
     native_assert!(!crate::linkgraph::job::LinkGraphJob::is_job_aborted(job));
 
-    // SAFETY: The caller's live tables and joined job.
-    let (job, stations, links) = unsafe { (&*job, &*s.stations, &*s.links) };
-
-    // SAFETY: The job's immutable snapshot, which the job owns.
-    let snapshot = unsafe { &*job.graph };
-    let graph_index = snapshot.index;
+    // SAFETY: The caller's joined job and its immutable snapshot, which the job owns.
+    let graph_index = unsafe { (*(*job).graph).index };
+    // SAFETY: The caller's live tables.
+    let links = unsafe { &*s.links };
 
     // Link graph has been merged into another one.
     let lg = links.graphs.get(graph_index);
@@ -977,6 +975,28 @@ unsafe fn link_graph_job_destruct(s: &Services, job: *mut crate::linkgraph::job:
         return;
     }
 
+    // SAFETY: The caller's contract; `lg` is the job's live graph.
+    unsafe { apply_flows(s, job, lg) };
+}
+
+/// The rest of `LinkGraphJob::~LinkGraphJob`: publish the joined, not aborted job's flows
+/// against its live graph `lg`.
+/// # Safety
+/// As for [`link_graph_job_destruct`]; `lg` is the job's live graph.
+#[expect(
+    unsafe_code,
+    reason = "the joined job, the live graph and each station's flows, borrowed between calls"
+)]
+unsafe fn apply_flows(
+    s: &Services,
+    job: *mut crate::linkgraph::job::LinkGraphJob,
+    lg: *mut crate::linkgraph::live::LinkGraph,
+) {
+    // SAFETY: The caller's live tables and joined job.
+    let (job, stations, links) = unsafe { (&*job, &*s.stations, &*s.links) };
+    // SAFETY: The job's immutable snapshot, which the job owns.
+    let snapshot = unsafe { &*job.graph };
+    let graph_index = snapshot.index;
     let cargo = snapshot.cargo;
     let size = snapshot.size().base();
     let mut edge_begin = 0;

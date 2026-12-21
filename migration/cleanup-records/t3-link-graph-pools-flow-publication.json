@@ -1,0 +1,13 @@
+[
+  {
+    "added": {
+      "abi-record-station_service.h": 1
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping the graph's pool index only on the C++ shell leaves Rust reading it through the RustLinkGraphIndex leaf (a moved field behind a service, docs/porting.md#design-faults) for the scheduler's assertions, Merge, station membership, the LGRP rows and REF_LINK_GRAPH numbering.",
+    "kind": "growth",
+    "reason": "#717 moves the graph's index into its shared record (OpenTTDLiveGraph::index), which the shell constructor writes in place and Rust reads, deleting the index leaf, RustLinkGraphIndex/RustLinkGraphGet and the four link graph reference slots of the codec table (-3 callback_slots, -4 exports net). The job record's index replaces its graph_index, so only the graph record grows by one line.",
+    "retirement_condition": "When the LinkGraph shell retires and the record is the pool's only item.",
+    "retiring_owner": "Phase 5 platform threading and the link graph GUI owner (the shells' remaining readers, docs/design/world-state.md#link-graphs-717)"
+  }
+]

@@ -509,21 +509,21 @@ fn indexed_allocation_refuses_the_pools_errors_before_allocating() {
 
     // The chunk type and header element of each chunk: the graph's as the original's
     // descriptors lay it out, the job's as its description saves it with no settings rows.
-    let mut lgrp_prefix = array(CH_TABLE, Some(&lgrp_header()), &[]);
-    lgrp_prefix.pop();
+    let mut graph_prefix = array(CH_TABLE, Some(&lgrp_header()), &[]);
+    graph_prefix.pop();
     let pools = Pools::new();
     let (status, saved) = TestCodec::save_with(&pools.services(&codec), &LGRJ);
     assert_eq!(status, Ok(()));
-    let lgrj_prefix = saved[4..saved.len() - 1].to_vec();
+    let job_prefix = saved[4..saved.len() - 1].to_vec();
     drop(pools);
 
     for (handler, prefix, name) in [
         (
             &LGRP as &'static dyn RustChunkHandler,
-            lgrp_prefix,
+            graph_prefix,
             "LinkGraph",
         ),
-        (&LGRJ, lgrj_prefix, "LinkGraphJob"),
+        (&LGRJ, job_prefix, "LinkGraphJob"),
     ] {
         let pools = Pools::new();
         let loaded = TestCodec::load_with(

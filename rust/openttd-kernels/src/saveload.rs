@@ -284,8 +284,8 @@ impl SaveLoadVersion {
     const SLV_LINKGRAPH_TRAVEL_TIME: Self = Self(297);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
     const SLV_U64_TICK_COUNTER: Self = Self(300);
-    /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 int64_t instead
-    /// of uint64_t league rating
+    /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
+    /// of `uint64_t` league rating
     const SLV_LINKGRAPH_EDGES: Self = Self(304);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
     const SLV_AI_START_DATE: Self = Self(309);
@@ -1651,7 +1651,7 @@ fn int_to_reference(
                 )
             }
         };
-        return record.map_err(|_| corrupt(format!("Referencing invalid {kind}")));
+        return record.map_err(|_index| corrupt(format!("Referencing invalid {kind}")));
     }
     let (get, kind) = match rt {
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {

@@ -505,7 +505,7 @@ impl<T> DequeOps<T> {
         // SAFETY: The contract of `RustRefList`.
         let list = unsafe { &mut *list.cast::<VecDeque<*mut T>>() };
         // The codec passes an index below the size.
-        let element: *mut *mut T = &mut list[index];
+        let element: *mut *mut T = &raw mut list[index];
         element.cast()
     }
 
