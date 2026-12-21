@@ -450,7 +450,7 @@ static JOB_DESC: [SaveLoad; 3] = [
 ];
 
 /// `GetLinkGraphJobDesc`'s `saveloads`, built on the first call and not touched later on.
-static JOB_SAVELOADS: GameState<Vec<SaveLoad>> = GameState::new(Vec::new());
+static JOB_SAVELOADS: std::sync::OnceLock<Vec<SaveLoad>> = std::sync::OnceLock::new();
 
 /// `GetLinkGraphJobDesc`: the description of a link graph job. The settings struct is derived
 /// from the global settings saveload array. The exact entries are calculated when the function
@@ -459,35 +459,20 @@ static JOB_SAVELOADS: GameState<Vec<SaveLoad>> = GameState::new(Vec::new());
 /// It's necessary to keep a copy of the settings for each link graph job so that you can
 /// change the settings while in-game and still not mess with current link graph runs. Of
 /// course the settings have to be saved and loaded, too, to avoid desyncs.
-#[expect(
-    unsafe_code,
-    reason = "builds and reads the codec's process-wide description"
-)]
 fn link_graph_job_desc(services: &OpenTTDSaveLoadServices) -> &'static [SaveLoad] {
-    // SAFETY: The module's contract: the codec's serialized thread; the description is built
-    // once, before any borrow of it is handed out, and never changes after.
-    let saveloads = unsafe { &mut *JOB_SAVELOADS.get() };
-
     /* Build the SaveLoad array on first call and don't touch it later on */
-    if saveloads.is_empty() {
+    JOB_SAVELOADS.get_or_init(|| {
         /* Each row's extra data is the offset of its member of the LinkGraphSettings. Use it
          * together with the address of the settings struct inside the job to find the final
          * memory address. */
         let settings = schedule(services).linkgraph_settings();
-        for member in View::Native(settings).entries(services) {
-            saveloads.push(SaveLoad::relocated(
-                services,
-                member,
-                offset_of!(LinkGraphJob, settings),
-            ));
-        }
-
-        for sld in &JOB_DESC {
-            saveloads.push(sld.copy());
-        }
-    }
-
-    saveloads
+        let mut saveloads: Vec<SaveLoad> = View::Native(settings)
+            .entries(services)
+            .map(|member| SaveLoad::relocated(services, member, offset_of!(LinkGraphJob, settings)))
+            .collect();
+        saveloads.extend(JOB_DESC.iter().map(SaveLoad::copy));
+        saveloads
+    })
 }
 
 /// `_linkgraph_job_sl_compat`: original field order for `job_desc`.
