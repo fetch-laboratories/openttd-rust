@@ -66,7 +66,7 @@ fn with_old_name_array<R>(f: impl FnOnce(&mut Option<Box<[Vec<u8>]>>) -> R) -> R
 }
 
 /// Run `f` on `_old_name_array`, which `InitializeOldNames` has made.
-fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
+pub(super) fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
     with_old_name_array(|array| {
         f(array
             .as_deref_mut()

@@ -72,7 +72,7 @@ fn save_and_pause_follow_the_instance() {
     let codec = crate::saveload::test_codec::TestCodec::new(
         crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
     );
-    let save = || codec.write(|services| save(services));
+    let save = || codec.write(super::save);
     assert_eq!(save(), (Ok(()), vec![0]));
     assert_eq!(take(), [""; 0]);
     assert!(!is_paused());

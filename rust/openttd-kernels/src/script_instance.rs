@@ -368,7 +368,7 @@ pub(crate) fn load_empty(services: &OpenTTDSaveLoadServices) -> Status {
 pub(crate) fn load(
     services: &OpenTTDSaveLoadServices,
     version: i32,
-) -> Result<Option<Box<ScriptData>>, OpenTTDRustSaveLoadStatus> {
+) -> Result<Option<ScriptData>, OpenTTDRustSaveLoadStatus> {
     if version == -1 {
         load_empty(services)?;
         return Ok(None);
@@ -385,10 +385,10 @@ pub(crate) fn load(
         i64::from(version),
     )];
     load_objects(services, Some(&mut items))?;
-    Ok(Some(Box::new(ScriptData {
+    Ok(Some(ScriptData {
         items: NativeVec::from_vec(items),
         front: 0,
-    })))
+    }))
 }
 
 /// `ScriptInstance::SaveEmpty` for its native caller, `ScriptInstance::Save`.
@@ -845,14 +845,14 @@ pub(crate) mod tests {
     }
 
     /// A list holding only `version`, as `Load` starts one.
-    pub(crate) fn script_data(version: i64) -> Box<ScriptData> {
-        Box::new(ScriptData {
+    pub(crate) fn script_data(version: i64) -> ScriptData {
+        ScriptData {
             items: NativeVec::from_vec(vec![ScriptDataItem::scalar(
                 ScriptDataKind::SQ_INTEGER,
                 version,
             )]),
             front: 0,
-        })
+        }
     }
 
     /// Install the recording table for the process, once; each test configures its thread.
@@ -873,3 +873,6 @@ pub(crate) mod tests {
         RAISE.with(|r| *r.borrow_mut() = Some(name));
     }
 }
+
+#[cfg(test)]
+mod stream_tests;

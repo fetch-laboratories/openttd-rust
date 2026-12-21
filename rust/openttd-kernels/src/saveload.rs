@@ -259,7 +259,7 @@ impl SaveLoadVersion {
     /// 294  PR#9375 Changed many `CH_RIFF` chunks to `CH_ARRAY` chunks.
     const SLV_RIFF_TO_ARRAY: Self = Self(294);
     /// 295  PR#9322 Introduction of `CH_TABLE` and `CH_SPARSE_TABLE`.
-    const SLV_TABLE_CHUNKS: Self = Self(295);
+    pub(crate) const SLV_TABLE_CHUNKS: Self = Self(295);
     /// 296  PR#9415 `SQInteger` is 64bit but was saved as 32bit.
     pub(crate) const SLV_SCRIPT_INT64: Self = Self(296);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
@@ -2625,6 +2625,39 @@ mod tests {
         (value, used)
     }
 
+    /// `SlAutolength`: the length the first pass counts is written before what the second
+    /// pass writes, and `SaveEmpty` counts its byte on the first pass and writes it on the
+    /// second; a second pass that writes another length fails, naming both lengths.
+    #[test]
+    fn autolength_writes_the_counted_length_and_checks_it() {
+        let codec = test_codec::TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let riff = || shared(|s| s.block_mode = ChunkType::CH_RIFF.0);
+        let (status, bytes) = codec.write(|services| {
+            riff();
+            autolength(services, || crate::script_instance::save_empty(services))
+        });
+        assert_eq!(status, Ok(()));
+        assert_eq!(bytes, [0, 0, 0, 1, 0]);
+
+        let mut pass = 0;
+        let (status, bytes) = codec.write(|services| {
+            riff();
+            autolength(services, || {
+                pass += 1;
+                for _ in 0..pass {
+                    crate::script_instance::save_empty(services)?;
+                }
+                Ok(())
+            })
+        });
+        assert_eq!(status, Err(SL_STATUS_CORRUPT));
+        assert_eq!(bytes, [0, 0, 0, 1, 0, 0]);
+        assert_eq!(
+            super::codec(|c| std::mem::take(&mut c.error)),
+            b"Invalid chunk size when writing autolength block, expected 1, got 2"
+        );
+    }
+
     /// The gamma encoding of `saveload.cpp`, including the 4- and 5-byte forms that need a
     /// length of 2 MiB or more and that no regression save reaches.
     #[test]
@@ -2685,7 +2718,7 @@ mod tests {
             let (decoded, used) = read_gamma(&mut [prefix, 0, 0, 0, 0]);
             assert_eq!((decoded, used), (Err(SL_STATUS_CORRUPT), 1));
             assert_eq!(
-                codec(|c| std::mem::take(&mut c.error)),
+                super::codec(|c| std::mem::take(&mut c.error)),
                 b"Unsupported gamma"
             );
         }

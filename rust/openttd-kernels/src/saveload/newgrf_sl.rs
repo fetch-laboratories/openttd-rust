@@ -371,6 +371,9 @@ impl RustChunkHandler for NgrfChunkHandler {
 }
 
 #[cfg(test)]
+mod ngrf_tests;
+
+#[cfg(test)]
 mod tests {
     use super::super::test_codec::{CH_TABLE, FILE_U16, FILE_U32, TestCodec, array, field, gamma};
     use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};

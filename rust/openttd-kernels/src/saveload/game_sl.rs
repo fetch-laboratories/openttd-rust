@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `game_sl.cpp`'s `GSDT` chunk and its table in `compat/game_sl_compat.h`: handles the
-//! saveload part of the GameScript's configuration and data. `GSTR` stays native.
+//! saveload part of the `GameScript`'s configuration and data. `GSTR` stays native.
 //!
 //! The table addresses this module's statics, the original's `_game_saveload_*` globals:
 //! the original resets only the version for each load, so the name and the settings carry
@@ -130,7 +130,7 @@ fn is_menu_or_client() -> bool {
         || crate::ai::is_client(crate::script_instance::services().companies())
 }
 
-/// `SaveReal_GSDT`: the row of the GameScript.
+/// `SaveReal_GSDT`: the row of the `GameScript`.
 fn save_real_gsdt(services: &OpenTTDSaveLoadServices) -> Status {
     let config = crate::game_config::get_config(ScriptSettingSource::SSS_DEFAULT);
 
@@ -150,10 +150,10 @@ fn save_real_gsdt(services: &OpenTTDSaveLoadServices) -> Status {
     crate::game::save(services)
 }
 
-/// The configuration and data of the GameScript.
+/// The configuration and data of the `GameScript`.
 pub(super) struct GsdtChunkHandler;
 
-/// The chunk of the configuration and data of the GameScript.
+/// The chunk of the configuration and data of the `GameScript`.
 pub(super) static GSDT: GsdtChunkHandler = GsdtChunkHandler;
 
 impl GsdtChunkHandler {
@@ -166,29 +166,27 @@ impl GsdtChunkHandler {
                 /* No version of the GameScript available that can load the data. Try to load the
                  * latest version of the GameScript instead. */
                 change_to_saved(config, -1);
-                if !record(config).has_script() {
-                    if name != b"%_dummy" {
-                        debug_no_longer_available();
-                        debug!(
-                            script,
-                            0, "This game will continue to run without GameScript."
-                        );
-                    } else {
-                        debug!(
-                            script,
-                            0, "The savegame had no GameScript available at the time of saving."
-                        );
-                        debug!(
-                            script,
-                            0, "This game will continue to run without GameScript."
-                        );
-                    }
-                } else {
+                if record(config).has_script() {
                     debug_no_longer_available();
                     debug!(
                         script,
                         0,
                         "The latest version of that GameScript has been loaded instead, but it'll not get the savegame data as it's incompatible."
+                    );
+                } else if name == b"%_dummy" {
+                    debug!(
+                        script,
+                        0, "The savegame had no GameScript available at the time of saving."
+                    );
+                    debug!(
+                        script,
+                        0, "This game will continue to run without GameScript."
+                    );
+                } else {
+                    debug_no_longer_available();
+                    debug!(
+                        script,
+                        0, "This game will continue to run without GameScript."
                     );
                 }
                 /* Make sure the GameScript doesn't get the saveload data, as it was not the

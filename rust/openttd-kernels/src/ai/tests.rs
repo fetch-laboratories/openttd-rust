@@ -447,6 +447,36 @@ fn save_without_an_instance_or_as_a_client_is_empty() {
     assert_eq!(CURRENT.get(), 9);
 }
 
+/// Test 6b: under `SlAutolength`, a raise in the `Save` frame returns the codec's native
+/// status at once: nothing after the save in the procedure runs, the second pass does not
+/// start and the backup restores the current company.
+#[test]
+fn a_raised_save_frame_ends_the_autolength_block() {
+    let _fixture = Fixture::new();
+    let codec = crate::saveload::test_codec::TestCodec::new(
+        crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
+    );
+    company(1, true);
+    SERVER.set(true);
+    CURRENT.set(9);
+    raise("save");
+    let mut passes = 0;
+    let mut after = false;
+    let (status, bytes) = codec.write(|services| {
+        crate::saveload::autolength(services, || {
+            passes += 1;
+            save(services, CompanyID::from_base(1))?;
+            after = true;
+            Ok(())
+        })
+    });
+    assert_eq!(status, Err(SL_STATUS_NATIVE));
+    assert_eq!((passes, after), (1, false));
+    assert_eq!(bytes, Vec::<u8>::new());
+    assert_eq!(take(), ["save"]);
+    assert_eq!(CURRENT.get(), 9);
+}
+
 /// Test 7: pause suspends then marks the script paused, except on a dedicated server;
 /// unpause and the paused read act on the field.
 #[test]

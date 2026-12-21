@@ -286,17 +286,15 @@ impl AiplChunkHandler {
                 /* No version of the AI available. Try to configure the
                  * latest version of the AI instead. */
                 change_to_saved(config, -1);
-                if !has_script(config) {
-                    if name != b"%_dummy" {
-                        debug_no_longer_available();
-                        debug!(script, 0, "Configuration switched to Random AI.");
-                    }
-                } else {
+                if has_script(config) {
                     debug_no_longer_available();
                     debug!(
                         script,
                         0, "The latest version of that AI has been configured instead"
                     );
+                } else if name != b"%_dummy" {
+                    debug_no_longer_available();
+                    debug!(script, 0, "Configuration switched to Random AI.");
                 }
             }
         }
@@ -314,24 +312,22 @@ impl AiplChunkHandler {
             /* No version of the AI available that can load the data. Try to load the
              * latest version of the AI instead. */
             change_to_saved(config, -1);
-            if !has_script(config) {
-                if name() != b"%_dummy" {
-                    debug_no_longer_available();
-                    debug!(script, 0, "A random other AI will be loaded in its place.");
-                } else {
-                    debug!(
-                        script,
-                        0, "The savegame had no AIs available at the time of saving."
-                    );
-                    debug!(script, 0, "A random available AI will be loaded now.");
-                }
-            } else {
+            if has_script(config) {
                 debug_no_longer_available();
                 debug!(
                     script,
                     0,
                     "The latest version of that AI has been loaded instead, but it'll not get the savegame data as it's incompatible."
                 );
+            } else if name() == b"%_dummy" {
+                debug!(
+                    script,
+                    0, "The savegame had no AIs available at the time of saving."
+                );
+                debug!(script, 0, "A random available AI will be loaded now.");
+            } else {
+                debug_no_longer_available();
+                debug!(script, 0, "A random other AI will be loaded in its place.");
             }
             /* Make sure the AI doesn't get the saveload data, as it was not the
              *  writer of the saveload data in the first place */

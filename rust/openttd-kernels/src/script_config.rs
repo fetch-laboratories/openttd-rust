@@ -195,10 +195,10 @@ impl ScriptConfig {
 
     /// `to_load_data.reset(data)`: hold `data`, then free the data held before.
     #[expect(unsafe_code, reason = "frees the list the record owned")]
-    fn reset_load_data(&mut self, data: Option<Box<ScriptData>>) {
+    fn reset_load_data(&mut self, data: Option<ScriptData>) {
         let old = std::mem::replace(
             &mut self.to_load_data,
-            data.map_or(std::ptr::null_mut(), Box::into_raw),
+            data.map_or(std::ptr::null_mut(), |data| Box::into_raw(Box::new(data))),
         );
         if !old.is_null() {
             // SAFETY: A non-null `to_load_data` is a list `reset_load_data` took from its
@@ -209,7 +209,7 @@ impl ScriptConfig {
 
     /// `SetToLoadData`: set the data to load after the script start, and free the data held
     /// before.
-    pub(crate) fn set_to_load_data(&mut self, data: Option<Box<ScriptData>>) {
+    pub(crate) fn set_to_load_data(&mut self, data: Option<ScriptData>) {
         self.reset_load_data(data);
     }
 

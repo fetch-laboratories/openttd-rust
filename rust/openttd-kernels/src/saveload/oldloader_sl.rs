@@ -732,4 +732,59 @@ mod tests {
             ]
         );
     }
+    /// `LoadOldCustomString`: a TTO cell is 24 bytes and any other 32, each read whole into
+    /// the old name of its index, and nothing past the cell is read.
+    #[test]
+    fn custom_strings_read_whole_cells_by_savegame_type() {
+        // The codec's lock serializes `_old_name_array`.
+        let _codec = super::super::test_codec::TestCodec::new(
+            super::super::SaveLoadVersion::SAVEGAME_VERSION,
+        );
+        super::super::strings_sl::initialize_old_names();
+        for (mut savegame_type, length, index) in [
+            (SavegameType::SGT_TTO, 24u8, 3usize),
+            (SavegameType::SGT_TTD, 32, 499),
+        ] {
+            let mut ttdp_version = 0;
+            let services = OldLoaderServices {
+                load_ttd_main: unused_main,
+                load_tto_main: unused_main,
+                map_allocate: unused_allocate,
+                savegame_type: &raw mut savegame_type,
+                shared: std::ptr::null(),
+                ttdp_version: &raw mut ttdp_version,
+            };
+            let data: Vec<u8> = (1..=length).collect();
+            let mut buffer = [0; BUFFER_SIZE];
+            // One literal run of the cell and one byte past it.
+            buffer[0] = length;
+            buffer[1..=usize::from(length)].copy_from_slice(&data);
+            buffer[usize::from(length) + 1] = 0xEE;
+            let mut state = LoadgameState {
+                services: &raw const services,
+                file: std::ptr::null_mut(),
+                chunk_size: 0,
+                decoding: false,
+                decode_char: 0,
+                buffer_count: u32::from(length) + 2,
+                buffer_cur: 0,
+                buffer,
+                total_read: 0,
+                vehicle_multiplier: 1,
+                read_ttdpatch_flags: false,
+                old_extra_chunk_nums: 0,
+                bump_assert_value: 0,
+                vehicle_names: std::ptr::null_mut(),
+                vehicle_names_count: 0,
+            };
+            assert_eq!(
+                openttd_rust_oldloader_load_old_custom_string(&raw mut state, index as i32),
+                OLD_CHUNK_DONE
+            );
+            assert_eq!(state.total_read, u32::from(length));
+            let name = super::super::strings_sl::with_old_names(|names| names[index].clone());
+            assert_eq!(name, data);
+        }
+        super::super::strings_sl::reset_old_names();
+    }
 }
