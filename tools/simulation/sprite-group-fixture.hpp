@@ -13,13 +13,13 @@
  */
 #ifndef SPRITE_GROUP_FIXTURE_HPP
 #define SPRITE_GROUP_FIXTURE_HPP
-#include "newgrf_spritegroup.h"
+#include "../../src/newgrf_spritegroup.h"
 #include <memory>
 #include <span>
 #include <vector>
 #ifdef WITH_RUST
-#include "rust/pool_ffi.h"
-#include "rust/services_ffi.h"
+#include "../../src/rust/pool_ffi.h"
+#include "../../src/rust/services_ffi.h"
 extern "C" {
 SpriteGroup *openttd_test_sprite_group_new(const OpenTTDSharedServices *, SpriteGroupKind);
 void openttd_test_sprite_group_delete(SpriteGroup *);
