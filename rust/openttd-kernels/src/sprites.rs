@@ -211,6 +211,8 @@ pub const SPR_XCOM_SKYRANGER: SpriteID = 3921;
 pub const SPR_AH_64A: SpriteID = 3922; // Gunship
 /// `SPR_AH_64A_FIRING`.
 pub const SPR_AH_64A_FIRING: SpriteID = 3923;
+/// `SPR_ROTOR_STOPPED`.
+pub const SPR_ROTOR_STOPPED: SpriteID = 3901;
 /// `SPR_ROTOR_MOVING_1`.
 pub const SPR_ROTOR_MOVING_1: SpriteID = 3902;
 /// `SPR_ROTOR_MOVING_3`.

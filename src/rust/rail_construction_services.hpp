@@ -81,19 +81,6 @@ static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noe
 	v->Record().reliability_spd_dec = e->Record().reliability_spd_dec;
 	return v;
 }
-static void RailEngineDates(void *shell, const OpenTTDEngine *engine) noexcept
-{
-	Train *v = static_cast<Train *>(shell);
-	const Engine *e = EngineOf(engine);
-
-	v->SetRailTypes(RailTypes{RustEngineRailTypes(e)});
-
-	v->SetServiceInterval(Company::Get(_current_company)->settings.vehicle.servint_trains);
-	v->SetDateOfLastService(TimerGameEconomy::date);
-	v->SetDateOfLastServiceNewGRF(TimerGameCalendar::date);
-	v->SetBuildYear(TimerGameCalendar::year);
-	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
-}
 /* Original `AddRearEngineToMultiheadedTrain` statements through the sprite cache,
  * including the front's `Money` value halving. */
 static void *RailNewRear(void *front) noexcept
@@ -136,7 +123,6 @@ const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcep
 		.train_if_valid = RustTrainGetIfValid,
 		.new_wagon = RailNewWagon,
 		.new_engine = RailNewEngine,
-		.engine_dates = RailEngineDates,
 		.new_rear = RailNewRear,
 		.invalidate_grf = RustOpaqueVehicleInvoke<RustVehicleInvalidateNewGRFCache>,
 		.use_unit = RustOpaqueVehicleInvoke<RustVehicleUseUnitNumber, uint16_t>,

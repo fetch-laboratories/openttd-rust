@@ -43,21 +43,6 @@ static void VehicleConstructAircraftProperties(void *aircraft, void *shadow, uin
 	RustVehicleSetSubtype(u, AIR_SHADOW);
 	v->vehicle_flags = {};
 }
-static void VehicleConstructRotor(void *rotor, void *aircraft, void *) noexcept
-{
-	Aircraft *w = static_cast<Aircraft *>(rotor);
-	const Aircraft *v = static_cast<Aircraft *>(aircraft);
-	RustVehicleSetEngine(RustVehicle(w), RustVehicleEngineID(v));
-	w->SetDirection(DIR_N);
-	RustVehicleSetOwner(RustVehicle(w), RustCurrentCompanyID());
-	RustWriteVehicleX(w, v->Record().x_pos);
-	RustWriteVehicleY(w, v->Record().y_pos);
-	RustWriteVehicleZ(w, v->Record().z_pos + ROTOR_Z_OFFSET);
-	RustWriteVehicleStatus(w, {VehState::Hidden, VehState::Unclickable});
-	w->Record().spritenum = 0xFF;
-	RustVehicleSetSubtype(w, AIR_ROTOR);
-	RustWriteVehicleSpriteSequence(w, SPR_ROTOR_STOPPED);
-}
 static void VehicleConstructServiceFlags(void *shell, bool prototype, bool percent) noexcept
 {
 	Vehicle *v = static_cast<Vehicle *>(shell);
@@ -72,7 +57,7 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 		.station = OpenTTDStationByTile,
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
-		.aircraft_properties = VehicleConstructAircraftProperties, .rotor = VehicleConstructRotor,
+		.aircraft_properties = VehicleConstructAircraftProperties,
 		.service_flags = VehicleConstructServiceFlags,
 	};
 	return services;

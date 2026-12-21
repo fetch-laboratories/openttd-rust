@@ -27,6 +27,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
+use crate::vehicle_type::VehicleType;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
     close_window_by_id, invalidate_window_data, set_window_dirty, set_window_widget_dirty,
@@ -43,7 +44,6 @@ pub struct Services {
     pub train_if_valid: extern "C" fn(u32) -> *mut (),
     pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
     pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
-    pub engine_dates: extern "C" fn(*mut (), *const Lifecycle),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
     pub invalidate_grf: extern "C" fn(*mut ()),
     pub use_unit: extern "C" fn(*mut (), u16),
@@ -434,7 +434,16 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
             x.r.capabilities,
             crate::vehicle::EngineRef::of(e),
         ));
-        (s.engine_dates)(Ctx::sh(v), e);
+        let engine = crate::vehicle::EngineRef::of(e);
+        crate::train::Handle::from_vehicle(Ctx::vref(v))
+            .set_railtypes(engine.rail_veh_info().railtypes());
+        Ctx::vref(v).set_service_interval(
+            x.t.interval_default(CompanyID::from_base(company), VehicleType::VEH_TRAIN) as u16,
+        );
+        Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
+        Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
+        Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
+        (x.c.vehicles.write_sprite_seq)(Ctx::vref(v), crate::sprites::SPR_IMG_QUERY);
         Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
         (k.service_flags)(
             Ctx::sh(v),
@@ -1286,7 +1295,7 @@ pub unsafe extern "C" fn openttd_rust_train_move(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailConstructionServices" ["probe"] => Services {
-        train_if_valid, new_wagon, new_engine, engine_dates, new_rear,
+        train_if_valid, new_wagon, new_engine, new_rear,
         invalidate_grf, use_unit, release_unit, company_dirty, depot_changed,
     };
 }

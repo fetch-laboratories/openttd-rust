@@ -17,6 +17,7 @@ use crate::station::Station;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
+use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::VehicleType;
 use std::ptr;
 
@@ -30,7 +31,6 @@ pub struct Services {
     pub new_aircraft: extern "C" fn() -> *mut (),
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
-    pub rotor: extern "C" fn(*mut (), *mut (), *mut ()),
     pub service_flags: extern "C" fn(*mut (), bool, bool),
 }
 /// Arguments of `CmdBuildRoadVehicle`.
@@ -283,9 +283,21 @@ pub(crate) unsafe fn cmd_build_aircraft(
     if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
         crate::witness::hit(crate::witness::VT_ROTOR);
         let w_shell = (k.new_aircraft)();
-        (k.rotor)(w_shell, v_shell, u_shell);
         let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
         w.set_random_bits(b.shared.random() as u16);
+        w.set_engine_type(v.engine_type());
+        w.set_direction(crate::direction_type::Direction::DIR_N);
+        w.set_owner(company);
+        w.set_x_pos(v.x_pos());
+        w.set_y_pos(v.y_pos());
+        w.set_z_pos(v.z_pos() + crate::aircraft::ROTOR_Z_OFFSET);
+        w.set_vehstatus(
+            VehStates::from_element(VehState::Hidden)
+                .with(VehStates::from_element(VehState::Unclickable)),
+        );
+        w.set_spritenum(0xFF);
+        w.set_subtype(AircraftSubType::AIR_ROTOR.to_underlying());
+        (c.vehicles.write_sprite_seq)(w, crate::sprites::SPR_ROTOR_STOPPED);
         let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);
@@ -302,6 +314,6 @@ crate::abi::layouts! {
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, station,
         new_aircraft, aircraft_place, aircraft_properties,
-        rotor, service_flags,
+        service_flags,
     };
 }

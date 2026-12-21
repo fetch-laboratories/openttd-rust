@@ -89,6 +89,8 @@ impl AircraftSubType {
     pub const AIR_AIRCRAFT: Self = Self(2);
     /// shadow of the aircraft
     pub const AIR_SHADOW: Self = Self(4);
+    /// rotor of an helicopter
+    pub const AIR_ROTOR: Self = Self(6);
 }
 
 /// Native `AirVehicleFlags`: flags for air vehicles; shared with disaster vehicles.
