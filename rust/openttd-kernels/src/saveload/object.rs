@@ -177,6 +177,22 @@ fn handler_load(
     }
 }
 
+/// `sld.handler->FixPointers(object)`. `SlSkipHandler` keeps the base's empty `FixPointers`.
+fn handler_fix_pointers(
+    services: &OpenTTDSaveLoadServices,
+    member: Member<'_>,
+    object: *mut c_void,
+) -> Status {
+    match member {
+        Member::Native(sld) => native((services.handler_fix_pointers)(sld.0, object)),
+        Member::Rust(SaveLoad {
+            handler: Handler::Rust(handler),
+            ..
+        }) => handler.fix_pointers(services, object),
+        Member::Rust(_) => Ok(()),
+    }
+}
+
 /// `SlSkipHandler::Load`: skip each element of the struct list with the load description
 /// the header built.
 fn skip_load(
@@ -325,15 +341,7 @@ fn object_member(
                 handler_load(services, member, object, false)?;
             }
 
-            // `SlSkipHandler` keeps the base's empty `FixPointers`.
-            SaveLoadAction::SLA_PTRS => match member {
-                Member::Native(sld) => native((services.handler_fix_pointers)(sld.0, object))?,
-                Member::Rust(SaveLoad {
-                    handler: Handler::Rust(handler),
-                    ..
-                }) => handler.fix_pointers(services, object)?,
-                Member::Rust(_) => {}
-            },
+            SaveLoadAction::SLA_PTRS => handler_fix_pointers(services, member, object)?,
 
             SaveLoadAction::SLA_NULL => {}
             _ => not_reached(services),

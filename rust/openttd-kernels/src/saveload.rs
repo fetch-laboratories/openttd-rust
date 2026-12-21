@@ -1598,13 +1598,15 @@ fn int_to_reference(
         // index, resolved to the list's record.
         // SAFETY: The orders table's process-lifetime pool descriptor; nothing mutates the
         // pool while the pointers are fixed.
-        return unsafe {
+        let record = unsafe {
             order_sl::orders(services)
                 .pool()
                 .resolve_saveload_record(index.wrapping_add(1))
-        }
-        .map(<*mut crate::orders::OrderList>::cast)
-        .map_err(|_| corrupt("Referencing invalid OrderList"));
+        };
+        return match record {
+            Ok(record) => Ok(record.cast()),
+            Err(_) => Err(corrupt("Referencing invalid OrderList")),
+        };
     }
     let (get, kind) = match rt {
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {

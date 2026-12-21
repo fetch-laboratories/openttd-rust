@@ -157,8 +157,8 @@ fn leaves() -> Fixture {
         ..crate::test_tables::VEHICLE
     });
     let leaves = leak(Leaves {
-        invalidate_vehicle_order,
         base,
+        invalidate_vehicle_order,
         scheduler,
         ..crate::test_tables::ORDERS
     });

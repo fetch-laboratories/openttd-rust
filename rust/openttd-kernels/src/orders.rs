@@ -2152,10 +2152,6 @@ impl OrderListRef {
     /// `OrderList::DebugCheckSanity`: checks for internal consistency of order list. Triggers
     /// assertion if something is wrong. The original compiles it, and its one call, only
     /// under `WITH_ASSERT`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the original counts the orders in a VehicleOrderID"
-    )]
     fn debug_check_sanity(self, s: &Leaves) {
         let mut check_num_orders: u8 = 0;
         let mut check_num_manual_orders: u8 = 0;
@@ -5455,7 +5451,7 @@ pub(crate) fn cmd_clone_order(
                     dst,
                     // SAFETY: The new list's live vector and the local copies outside it.
                     |list| unsafe {
-                        (*list.vector()).assign(dst_orders.as_ptr(), dst_orders.len())
+                        (*list.vector()).assign(dst_orders.as_ptr(), dst_orders.len());
                     },
                     s,
                 );

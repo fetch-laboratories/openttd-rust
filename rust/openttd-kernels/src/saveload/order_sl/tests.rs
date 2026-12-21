@@ -69,32 +69,32 @@ impl Lists {
             ..codec.services()
         }
     }
+}
 
-    /// The live list at `index`, if any.
-    fn get(&self, index: usize) -> Option<OrderListRef> {
-        POOL.with_borrow(|pool| {
-            let slot = pool.as_ref().expect("fixture pool").slot(index);
-            (!slot.record.is_null()).then(|| OrderListRef::of(slot.record.cast()))
-        })
-    }
+/// The live list at `index`, if any.
+fn live_list(index: usize) -> Option<OrderListRef> {
+    POOL.with_borrow(|pool| {
+        let slot = pool.as_ref().expect("fixture pool").slot(index);
+        (!slot.record.is_null()).then(|| OrderListRef::of(slot.record.cast()))
+    })
+}
 
-    /// The indices of the live lists.
-    fn indices(&self) -> Vec<usize> {
-        POOL.with_borrow(|pool| {
-            let pool = pool.as_ref().expect("fixture pool");
-            (0..pool.slots_len())
-                .filter(|&index| !pool.slot(index).shell.is_null())
-                .collect()
-        })
-    }
-
-    /// The destination of each order of the list at `index`.
-    fn destinations(&self, index: usize) -> Vec<u16> {
-        let list = self.get(index).expect("live list");
-        (0..list.len())
-            .map(|i| list.order(i).view().get_destination().base())
+/// The indices of the live lists.
+fn live_indices() -> Vec<usize> {
+    POOL.with_borrow(|pool| {
+        let pool = pool.as_ref().expect("fixture pool");
+        (0..pool.slots_len())
+            .filter(|&index| !pool.slot(index).shell.is_null())
             .collect()
-    }
+    })
+}
+
+/// The destination of each order of the list at `index`.
+fn destinations(index: usize) -> Vec<u16> {
+    let list = live_list(index).expect("live list");
+    (0..list.len())
+        .map(|i| list.order(i).view().get_destination().base())
+        .collect()
 }
 
 impl Drop for Lists {
@@ -180,21 +180,21 @@ fn ordl_load_narrows_the_index_and_refuses_the_pools_errors() {
     let lists = Lists::new();
     let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 1, 0x1_0005]));
     assert_eq!(loaded.status, Ok(()));
-    assert_eq!(lists.indices(), [0, 1, 5]);
+    assert_eq!(live_indices(), [0, 1, 5]);
     drop(lists);
 
     let lists = Lists::new();
     let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 64000]));
     assert!(loaded.status.is_err());
     assert_eq!(loaded.error, b"OrderList index 64000 out of range (64000)");
-    assert_eq!(lists.indices(), [0]);
+    assert_eq!(live_indices(), [0]);
     drop(lists);
 
     let lists = Lists::new();
     let loaded = TestCodec::load_with(&lists.services(&codec), &ORDL, &chunk(&[0, 0x1_0000]));
     assert!(loaded.status.is_err());
     assert_eq!(loaded.error, b"OrderList index 0 already in use");
-    assert_eq!(lists.indices(), [0]);
+    assert_eq!(live_indices(), [0]);
 }
 
 /// `ORDR` in its three forms: orders packed in 16 bits before version 5, read byte for byte
@@ -303,15 +303,15 @@ fn ordl_before_owned_orders_collects_the_old_order_chain() {
         &array(CH_ARRAY, None, &[&chained, &empty]),
     );
     assert_eq!(loaded.status, Ok(()));
-    assert_eq!(lists.indices(), [0, 1]);
-    assert_eq!(lists.get(0).unwrap().old_order_index(), 1);
-    assert_eq!(lists.get(1).unwrap().old_order_index(), 0);
-    assert_eq!(lists.destinations(0), Vec::<u16>::new());
+    assert_eq!(live_indices(), [0, 1]);
+    assert_eq!(live_list(0).unwrap().old_order_index(), 1);
+    assert_eq!(live_list(1).unwrap().old_order_index(), 0);
+    assert_eq!(destinations(0), Vec::<u16>::new());
 
     assert_eq!(fix_pointers(&services, &ORDL), Ok(()));
-    assert_eq!(lists.destinations(0), [10, 30, 20]);
-    assert_eq!(lists.destinations(1), Vec::<u16>::new());
-    let first = lists.get(0).unwrap().order(0).view();
+    assert_eq!(destinations(0), [10, 30, 20]);
+    assert_eq!(destinations(1), Vec::<u16>::new());
+    let first = live_list(0).unwrap().order(0).view();
     assert!(first.equals(Order::new(1, 0, 10).view()));
     drop(lists);
     clear_old_orders();
@@ -361,8 +361,8 @@ fn each_ordl_header_replaces_the_orders_load_description() {
             &array(CH_TABLE, Some(&header), &[&row]),
         );
         assert_eq!(loaded.status, Ok(()));
-        assert_eq!(lists.destinations(0), [dest, dest + 1]);
-        let list = lists.get(0).unwrap();
+        assert_eq!(destinations(0), [dest, dest + 1]);
+        let list = live_list(0).unwrap();
         assert!(list.order(0).view().equals(Order::new(1, 0, dest).view()));
         assert!(
             list.order(1)
