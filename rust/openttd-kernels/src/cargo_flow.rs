@@ -1562,6 +1562,10 @@ mod tests {
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
     fn live_application_erases_before_rerouting_and_preserves_node_order() {
+        // The job's constructor reads the economy date other tests set.
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for manual in [false, true] {
             MANUAL.set(manual);
             EVENTS.with(|events| events.borrow_mut().clear());

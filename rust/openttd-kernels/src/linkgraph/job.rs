@@ -732,6 +732,10 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "builds and runs a job record as the shell does")]
     fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result() {
+        // The constructor reads the economy date other tests set.
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // The two-station expectation is the pinned computation ABI fixture's
         // 10 units from station 12 to station 24, over one 20-unit link.
         for abort in [false, true] {
