@@ -107,8 +107,6 @@ pub struct Services {
     pub renew_keep_length: extern "C" fn(*const OpenTTDCompany) -> bool,
     /// `&c->RenewalList()`: the Rust-owned slot holding the company's `EngineRenewList`.
     pub renewal_head: extern "C" fn(*const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList,
-    /// `ResetVehicleColourMap()`.
-    pub reset_colourmap: extern "C" fn() -> (),
     /// `Company::colour = value`.
     pub set_colour: extern "C" fn(*mut OpenTTDCompany, Colours) -> (),
     /// `Company::last_build_coordinate = tile`.
@@ -624,7 +622,9 @@ pub(crate) fn cmd_set_company_colour(
             }
         }
 
-        (s.reset_colourmap)();
+        crate::vehicle_base::reset_vehicle_colour_map(
+            &s.groups.vehicles.orders().scheduler().pool(),
+        );
         (s.shared.screen_dirty)();
 
         // All graph related to companies use the company colour.
@@ -1152,7 +1152,6 @@ crate::abi::layouts! {
         president_name_2,
         renew_keep_length,
         renewal_head,
-        reset_colourmap,
         set_colour,
         set_last_build_coordinate,
         set_name,

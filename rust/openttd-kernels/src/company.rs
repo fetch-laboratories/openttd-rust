@@ -663,7 +663,9 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
     invalidate_window_classes_data(WindowClass::WC_GOALS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_COMPANY_COLOUR, -1, false);
-    (s.identity.reset_colourmap)();
+    crate::vehicle_base::reset_vehicle_colour_map(
+        &s.identity.groups.vehicles.orders().scheduler().pool(),
+    );
 }
 
 /// `SetLocalCompany`, for the native function.

@@ -379,6 +379,29 @@ pub(crate) unsafe fn next_vehicle(
     ))
 }
 
+/// `ResetVehicleColourMap`: reset the cached colour map of every vehicle, in pool order.
+#[expect(
+    unsafe_code,
+    reason = "walks the live vehicle pool under the module contract"
+)]
+pub(crate) fn reset_vehicle_colour_map(pool: &Pool) {
+    let mut index = 0;
+    // SAFETY: The live vehicle pool; the loop body neither allocates nor frees a vehicle.
+    while let Some((id, _, v)) = unsafe { next_vehicle(pool, index) } {
+        index = crate::pool::PoolId::index(id) + 1;
+        v.set_colourmap(crate::sprites::PAL_NONE);
+    }
+}
+
+/// [`reset_vehicle_colour_map`] for the native `ResetVehicleColourMap`.
+#[expect(unsafe_code, reason = "the native export of the pool walk")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_reset_colour_map(
+    s: &crate::vehicle::scheduler::SchedulerServices,
+) {
+    reset_vehicle_colour_map(&s.pool());
+}
+
 crate::abi::shared_records! {
     fn abi_record;
     /// Common movement and consist fields of one native shell, read and written

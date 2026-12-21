@@ -367,7 +367,7 @@ void ResetVehicleHash()
 
 void ResetVehicleColourMap()
 {
-	for (Vehicle *v : Vehicle::Iterate()) { v->Record().colourmap = PAL_NONE; }
+	openttd_rust_vehicle_reset_colour_map(&GetRustVehicleSchedulerServices());
 }
 
 /**

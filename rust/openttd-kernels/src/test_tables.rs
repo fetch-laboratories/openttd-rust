@@ -782,7 +782,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         president_name_2: unreachable1,
         renew_keep_length: unreachable1,
         renewal_head: unreachable1,
-        reset_colourmap: unreachable0,
         set_colour: unreachable2,
         set_last_build_coordinate: unreachable2,
         set_name: unreachable2,
@@ -1726,3 +1725,55 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     dirty: unreachable0,
     assert_destination: unreachable1,
 };
+
+thread_local! {
+    /// The orders table [`groups_over_one_vehicle`] links, for its `orders` slot.
+    static ONE_VEHICLE_ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+        const { std::cell::Cell::new(ptr::null()) };
+}
+extern "C" fn one_vehicle_orders() -> *const crate::orders::Leaves {
+    ONE_VEHICLE_ORDERS.get()
+}
+/// [`FLEET_GROUPS`] whose vehicle table reaches, through its orders and scheduler tables, a
+/// vehicle pool holding one road vehicle of colour map `colourmap`: the pool the company
+/// tables walk for `ResetVehicleColourMap`. Returns the tables and the vehicle, which live
+/// for the test process.
+#[expect(unsafe_code, reason = "seeds the fresh record the fixture leaks")]
+pub(crate) fn groups_over_one_vehicle(
+    colourmap: crate::gfx_type::PaletteID,
+) -> (
+    &'static crate::fleet::GroupServices,
+    crate::vehicle::VehicleRef,
+) {
+    let record = crate::vehicle_base::VehicleRecord::new(
+        ptr::null_mut(),
+        crate::vehicle_type::VehicleType::VEH_ROAD,
+    );
+    // SAFETY: The fresh record, which nothing else holds yet.
+    unsafe { (*record).colourmap = colourmap };
+    let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
+        crate::vehicle_type::VehicleID,
+        crate::vehicle_base::VehicleRecord,
+        std::ffi::c_void,
+    >::new(1)));
+    pool.push(ptr::without_provenance_mut(1), record);
+    let orders = crate::test_kit::leak(crate::orders::Leaves {
+        scheduler: crate::test_kit::leak(crate::vehicle::scheduler::SchedulerServices {
+            pool: pool.descriptor_slot(),
+            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+        }),
+        ..ORDERS
+    });
+    ONE_VEHICLE_ORDERS.set(orders);
+    let groups = crate::test_kit::leak(crate::fleet::GroupServices {
+        vehicles: crate::test_kit::leak(crate::vehicle::VehicleServices {
+            orders: one_vehicle_orders,
+            ..VEHICLE
+        }),
+        ..FLEET_GROUPS
+    });
+    (
+        groups,
+        crate::vehicle::VehicleRef(ptr::NonNull::new(record).unwrap()),
+    )
+}

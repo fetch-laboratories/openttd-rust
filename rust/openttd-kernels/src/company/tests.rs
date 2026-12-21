@@ -1022,9 +1022,8 @@ mod startup_tests {
     use crate::livery::{Livery, LiveryScheme};
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
-        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE,
-        FLEET_GROUPS, MOVEMENT, NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED,
-        TYPE_AVAILABILITY,
+        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE, MOVEMENT,
+        NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1045,6 +1044,7 @@ mod startup_tests {
             president: (0, 0),
         });
         static FINANCES: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
+        static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static CURRENT: Cell<u8> = const { Cell::new(18) };
@@ -1185,9 +1185,6 @@ mod startup_tests {
     extern "C" fn legend() {
         trace("legend");
     }
-    extern "C" fn reset_colourmap() {
-        trace("colourmap");
-    }
     extern "C" fn screen_dirty() {
         trace("screen");
     }
@@ -1296,9 +1293,20 @@ mod startup_tests {
         assert_eq!(c, handle());
         trace("admin");
     }
+    /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
+    const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
+    #[expect(unsafe_code, reason = "reads the fixture's live vehicle record")]
     extern "C" fn send_face(c: *mut OpenTTDCompany) {
         assert_eq!(c, handle());
         assert_eq!((LOCAL.get(), CURRENT.get()), (ID, ID));
+        // `SetLocalCompany` ends with `ResetVehicleColourMap`: trace a reset seen here, then
+        // seed the colour map again.
+        let vehicle = COLOURED.get().expect("the fixture's vehicle");
+        // SAFETY: The fixture's vehicle lives for the test process.
+        if unsafe { (*vehicle.0.as_ptr()).colourmap } == crate::sprites::PAL_NONE {
+            trace("colourmap");
+            vehicle.set_colourmap(COLOURED_MAP);
+        }
         trace("face");
     }
     extern "C" fn sync() {
@@ -1342,10 +1350,15 @@ mod startup_tests {
                 bits: face_bits,
                 ..FACES
             }),
-            groups: leak(crate::fleet::GroupServices {
-                next_group: no_group,
-                ..FLEET_GROUPS
-            }),
+            groups: {
+                // One vehicle whose colour map `ResetVehicleColourMap` resets.
+                let (groups, vehicle) = crate::test_tables::groups_over_one_vehicle(COLOURED_MAP);
+                COLOURED.set(Some(vehicle));
+                leak(crate::fleet::GroupServices {
+                    next_group: no_group,
+                    ..*groups
+                })
+            },
             company,
             company_if_valid,
             is_ai: ai_company,
@@ -1360,7 +1373,6 @@ mod startup_tests {
             set_president_name_2,
             randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
-            reset_colourmap,
             ..COMPANY_IDENTITY
         })
     }
