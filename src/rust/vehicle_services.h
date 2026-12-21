@@ -40,17 +40,8 @@ inline Vehicle *VehicleOf(OpenTTDVehicle *v) noexcept { return Vehicle::FromReco
 inline const Vehicle *VehicleOf(const OpenTTDVehicle *v) noexcept { return Vehicle::FromRecord(v); }
 
 inline void RustGroundSetFirstEngine(GroundVehicleCache *cache, EngineID engine) noexcept { cache->first_engine = engine.base(); }
-inline void RustVehicleSetRandomBits(Vehicle *v, uint16_t bits) noexcept { v->random_bits = bits; }
-inline uint16_t RustVehicleLastLoadingStation(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->last_loading_station.base(); }
-inline uint16_t RustVehicleGroupID(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->group_id.base(); }
-inline void RustVehicleSetGroupID(OpenTTDVehicle *v, uint16_t id) noexcept { VehicleOf(v)->group_id = GroupID(id); }
-inline void RustVehicleSetUnitNumber(OpenTTDVehicle *v, uint16_t unit) noexcept { VehicleOf(v)->unitnumber = unit; }
-inline uint16_t RustVehicleLoadUnloadTicks(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->load_unload_ticks; }
 /** `&v->fill_percent_te_id`, for immediate access only. */
 inline TextEffectID *RustVehicleFillPercentTeId(OpenTTDVehicle *v) noexcept { return &VehicleOf(v)->fill_percent_te_id; }
-inline void RustVehicleSetLastLoadingStation(OpenTTDVehicle *v, uint16_t station) noexcept { VehicleOf(v)->last_loading_station = StationID(station); }
-inline uint64_t RustVehicleLastLoadingTick(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->last_loading_tick; }
-inline void RustVehicleSetLastLoadingTick(OpenTTDVehicle *v, uint64_t tick) noexcept { VehicleOf(v)->last_loading_tick = tick; }
 inline void RustVehicleInvalidateDepotTile(TileIndex tile) noexcept { InvalidateWindowData(WC_VEHICLE_DEPOT, tile); }
 inline void RustVehicleInvalidateDepot(const Vehicle *v) noexcept { RustVehicleInvalidateDepotTile(v->GetTile()); }
 template <class T> inline void RustVehicleUpdateViewport(T *v, bool update_delta, bool force) noexcept { v->UpdateViewport(update_delta, force); }
@@ -65,7 +56,6 @@ template <typename Handle> inline void RustVehicleUpdateDelta(Handle handle) noe
 }
 inline void RustVehiclePlayLeaveSound(OpenTTDVehicle *v) noexcept { VehicleOf(v)->PlayLeaveStationSound(); }
 inline void RustVehicleHideFilling(OpenTTDVehicle *v) noexcept { HideFillingPercent(&VehicleOf(v)->fill_percent_te_id); }
-inline void RustVehicleSetTripOccupancy(OpenTTDVehicle *v, int8_t occupancy) noexcept { VehicleOf(v)->trip_occupancy = occupancy; }
 inline bool RustVehicleCanAllocate(size_t count) noexcept { return Vehicle::CanAllocateItem(count); }
 inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
 
@@ -81,42 +71,20 @@ inline OpenTTDVehicle *RustNextVehicle(uint32_t from) noexcept
 template <class T> inline auto RustVehicleLast(T *v) noexcept { return v->Last(); }
 inline uint32_t RustVehicleOrderStationLocation(OpenTTDVehicle *v, uint16_t station) noexcept { return VehicleOf(v)->GetOrderStationLocation(StationID(station)).base(); }
 /** Chain, subtype and unit leaves shared by consist transactions and controllers. */
-inline void RustVehicleSetServiceInterval(Vehicle *v, uint16_t interval) noexcept { v->SetServiceInterval(interval); }
 inline void RustVehicleSetServiceIntervalIsPercent(Vehicle *v, bool percent) noexcept { v->SetServiceIntervalIsPercent(percent); }
 inline void RustVehicleSetSubtype(Vehicle *v, uint8_t subtype) noexcept { v->Record().subtype = subtype; }
 inline void RustVehicleInvalidateNewGRFCache(Vehicle *v) noexcept { v->InvalidateNewGRFCache(); }
-inline uint16_t RustVehicleUnitNumber(const Vehicle *v) noexcept { return v->unitnumber; }
 inline void RustVehicleReleaseUnitNumber(Vehicle *v) noexcept { v->ReleaseUnitNumber(); }
 inline OpenTTDCargoList *RustVehicleCargoOwner(Vehicle *v) noexcept { return v->cargo.RustOwner(); }
 inline OrderUnloadType RustVehicleOrderUnloadType(const Vehicle *v) noexcept { return v->current_order.GetUnloadType(); }
 inline OrderLoadType RustVehicleOrderLoadType(const Vehicle *v) noexcept { return v->current_order.GetLoadType(); }
-inline TimerGameCalendar::Date RustVehicleCalendarService(const Vehicle *v) noexcept { return v->date_of_last_service_newgrf; }
-inline TimerGameCalendar::Year RustVehicleBuildYear(const Vehicle *v) noexcept { return v->build_year; }
-inline uint8_t RustVehicleSprite(const Vehicle *v) noexcept { return v->spritenum; }
-inline void RustWriteVehicleSprite(Vehicle *v, uint8_t sprite) noexcept { v->spritenum = sprite; }
-inline void RustVehicleFlipImage(Vehicle *v) noexcept { RustWriteVehicleSprite(v, RustVehicleSprite(v) + 1); }
 inline SpriteID RustVehicleFirstSprite(const Vehicle *v) noexcept { return v->sprite_cache.sprite_seq.seq[0].sprite; }
 inline void RustWriteVehicleFirstSprite(Vehicle *v, SpriteID sprite) noexcept { v->sprite_cache.sprite_seq.seq[0].sprite = sprite; }
 inline void RustWriteVehicleSpriteSequence(Vehicle *v, SpriteID sprite) noexcept { v->sprite_cache.sprite_seq.Set(sprite); }
-inline uint16_t RustVehicleServiceInterval(const Vehicle *v) noexcept { return v->GetServiceInterval(); }
 inline uint32_t RustVehicleBaseCrash(OpenTTDVehicle *v, bool flooded) noexcept { return VehicleOf(v)->Vehicle::Crash(flooded); }
 inline uint8_t RustVehicleOwner(const Vehicle *v) noexcept { return v->GetOwner().base(); }
 inline void RustWriteVehicleStatus(Vehicle *v, VehStates status) noexcept { v->SetVehStatus(status); }
 inline void RustWriteVehicleTile(Vehicle *v, TileIndex tile) noexcept { v->SetTile(tile); }
-inline uint8_t RustVehicleBreakdownDelay(const Vehicle *v) noexcept { return v->breakdown_delay; }
-inline uint8_t RustVehicleBreakdownChance(const Vehicle *v) noexcept { return v->breakdown_chance; }
-inline uint8_t RustVehicleBreakdownsSinceService(const Vehicle *v) noexcept { return v->breakdowns_since_last_service; }
-inline uint16_t RustVehicleReliability(const Vehicle *v) noexcept { return v->reliability; }
-inline uint16_t RustVehicleReliabilityDecay(const Vehicle *v) noexcept { return v->reliability_spd_dec; }
-inline TimerGameCalendar::Date RustVehicleAge(const Vehicle *v) noexcept { return v->age; }
-inline int32_t RustVehicleAgeValue(const Vehicle *v) noexcept { return RustVehicleAge(v).base(); }
-inline void RustWriteVehicleAge(Vehicle *v, int32_t age) noexcept { v->age = TimerGameCalendar::Date{age}; }
-inline TimerGameCalendar::Date RustVehicleMaxAge(const Vehicle *v) noexcept { return v->max_age; }
-inline void RustVehicleSetMaxAge(OpenTTDVehicle *v, int32_t days) noexcept { VehicleOf(v)->max_age = TimerGameCalendar::Date{days}; }
-inline TimerGameEconomy::Date RustVehicleEconomyAge(const Vehicle *v) noexcept { return v->economy_age; }
-inline TimerGameEconomy::Date RustVehicleLastService(const Vehicle *v) noexcept { return v->date_of_last_service; }
-inline int32_t RustVehicleLastServiceOf(OpenTTDVehicle *v) noexcept { return RustVehicleLastService(VehicleOf(v)).base(); }
-inline int64_t RustVehicleValue(const Vehicle *v) noexcept { return v->value.base(); }
 template <typename Handle> inline uint32_t RustVehicleIndex(Handle v) noexcept
 {
 	if constexpr (std::is_same_v<std::remove_cv_t<std::remove_pointer_t<Handle>>, OpenTTDVehicle>) return VehicleOf(v)->index.base();
@@ -130,13 +98,10 @@ inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == n
 inline const Engine *EngineOf(const OpenTTDEngine *e) noexcept { return e == nullptr ? nullptr : e->shell; }
 inline const OpenTTDEngine *RustVehicleGetEngine(OpenTTDVehicle *v) noexcept { return RustEngine(VehicleOf(v)->GetEngine()); }
 void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept;
-void RustVehicleSetCargoType(OpenTTDVehicle *v, uint8_t cargo) noexcept;
-void RustVehicleSetCargoSubtype(OpenTTDVehicle *v, uint8_t subtype) noexcept;
 
 inline void RustWriteVehicleX(Vehicle *v, int32_t x) noexcept { v->Record().x_pos = x; }
 inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_pos = y; }
 inline void RustWriteVehicleZ(Vehicle *v, int32_t z) noexcept { v->Record().z_pos = z; }
-inline int64_t RustVehicleProfit(const Vehicle *v) noexcept { return v->profit_this_year; }
 
 
 /** Typed shell adapter; canonical reads keep their actual return types.
@@ -150,9 +115,6 @@ static auto OPENTTD_RUST_CALL RustVehicleInvoke(OpenTTDVehicle *shell, Args... a
 /** Native compound handles retain their existing signature around a shared leaf. */
 template <auto Operation, typename Handle, typename... Args>
 static auto OPENTTD_RUST_CALL RustVehicleHandleInvoke(Handle vehicle, Args... args) noexcept { return Operation(vehicle.handle, args...); }
-/** Shared legacy opaque-owner adapter; the actual typed read is defined once. */
-template <typename Result, auto Read>
-static Result RustOpaqueVehicleRead(void *shell) noexcept { return Read(static_cast<Vehicle *>(shell)); }
 /** Typed legacy-context adapter; the native operation remains defined once. */
 template <auto Operation, typename... Args>
 static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return Operation(static_cast<Vehicle *>(shell), args...); }
@@ -161,13 +123,10 @@ template <typename Source>
 static void RustOpaqueVehicleCopyName(void *shell, const void *source) noexcept { static_cast<Vehicle *>(shell)->name = static_cast<const Source *>(source)->name; }
 
 /** Base vehicle cargo and articulated fields shared by loading and link refresh. */
-inline uint8_t RustVehicleCargoSubtype(const Vehicle *v) noexcept { return v->cargo_subtype; }
-inline uint8_t RustVehicleCargoType(OpenTTDVehicle *handle) noexcept { return VehicleOf(handle)->cargo_type; }
 inline void RustVehicleDetachPayment(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->cargo_payment = nullptr; }
 
 
 
 template <typename Handle>
 inline uint32_t RustVehicleBaseCrashHandle(Handle vehicle, bool flooded) noexcept { return RustVehicleBaseCrash(vehicle.handle, flooded); }
-inline void RustVehicleShiftDates(OpenTTDVehicle *v, int32_t days) noexcept { VehicleOf(v)->ShiftDates(TimerGameEconomy::Date{days}); }
 #endif /* RUST_VEHICLE_SERVICES_H */

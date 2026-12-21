@@ -21,15 +21,8 @@ struct OpenTTDSharedServices;
 struct OpenTTDVehicleMaintenanceServices {
 	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyIdentityServices *company;
-	int32_t (OPENTTD_RUST_CALL *economy_age)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(economy_age);
 	const OpenTTDFleetGroupServices *group;
 	void (OPENTTD_RUST_CALL *mark_dirty)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty);
-	void (OPENTTD_RUST_CALL *set_age)(OpenTTDVehicle *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_age);
-	void (OPENTTD_RUST_CALL *set_breakdown_chance)(OpenTTDVehicle *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_breakdown_chance);
-	void (OPENTTD_RUST_CALL *set_breakdown_delay)(OpenTTDVehicle *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_breakdown_delay);
-	void (OPENTTD_RUST_CALL *set_economy_age)(OpenTTDVehicle *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_economy_age);
-	void (OPENTTD_RUST_CALL *set_reliability_spd_dec)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_reliability_spd_dec);
-	void (OPENTTD_RUST_CALL *set_value)(OpenTTDVehicle *, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_value);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDFleetTransactionServices *transaction;
 };

@@ -421,12 +421,11 @@ fn get_new_cargo_type_for_replace(
         /* the old engine didn't have cargo capacity, but the new one does
          * now we will figure out what cargo the train is carrying and refit to fit this */
 
-        let newgrf = w.newgrf();
         let mut part = Some(v.first());
         while let Some(v) = part {
             if can_carry_cargo(get(w.capabilities, v.engine_type())) {
                 /* Now we found a cargo type being carried on the train and we will see if it is possible to carry to this one */
-                let cargo_type = v.cargo_type(newgrf);
+                let cargo_type = v.cargo_type();
                 if has_bit64(available_cargo_types.base(), cargo_type.base()) {
                     return cargo_type;
                 }
@@ -476,7 +475,7 @@ fn get_new_engine_type(
         company.identity,
         c,
         v.engine_type(),
-        v.group_id(groups),
+        v.group_id(),
         Some(&mut replace_when_old),
     );
     let needs_autorenewing = |use_renew_setting| {
@@ -571,7 +570,7 @@ fn build_replacement_vehicle(
                     Integer(u64::from(old_veh_id.base())),
                     Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_CARGO.base())),
                     Integer(u64::from((base.shared.cargo_name)(
-                        old_veh.cargo_type(newgrf).base(),
+                        old_veh.cargo_type().base(),
                     ))),
                 ],
             )
@@ -868,7 +867,7 @@ fn copy_head_specific_things(
 
     /* Copy group membership */
     if cost.succeeded() && old_head != new_head {
-        let group_id = old_head.group_id(groups);
+        let group_id = old_head.group_id();
         let veh_id = new_head.index(newgrf);
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
@@ -1521,7 +1520,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let c = CompanyRef::get(w.company(), groups.current_company());
     let mut wagon_removal = c.renew_keep_length();
 
-    if let Some(g) = group_get_if_valid(groups, v.group_id(groups)) {
+    if let Some(g) = group_get_if_valid(groups, v.group_id()) {
         wagon_removal = g.flags().test(GroupFlag::ReplaceWagonRemoval);
     }
 

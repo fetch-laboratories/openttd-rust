@@ -965,9 +965,8 @@ mod startup_tests {
     use crate::company_type::CompanyManagerFace;
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
-        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE,
-        FLEET_GROUPS, MOVEMENT, NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED,
-        TYPE_AVAILABILITY,
+        COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE, MOVEMENT,
+        NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
@@ -983,6 +982,7 @@ mod startup_tests {
         static FINANCES: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
         /// The identity table over the pool.
         static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
+        static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static CURRENT: Cell<u8> = const { Cell::new(18) };
@@ -1092,9 +1092,6 @@ mod startup_tests {
     extern "C" fn legend() {
         trace("legend");
     }
-    extern "C" fn reset_colourmap() {
-        trace("colourmap");
-    }
     extern "C" fn screen_dirty() {
         trace("screen");
     }
@@ -1196,9 +1193,20 @@ mod startup_tests {
         assert_eq!(c, handle());
         trace("admin");
     }
+    /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
+    const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
+    #[expect(unsafe_code, reason = "reads the fixture's live vehicle record")]
     extern "C" fn send_face(c: *mut OpenTTDCompany) {
         assert_eq!(c, handle());
         assert_eq!((LOCAL.get(), CURRENT.get()), (ID, ID));
+        // `SetLocalCompany` ends with `ResetVehicleColourMap`: trace a reset seen here, then
+        // seed the colour map again.
+        let vehicle = COLOURED.get().expect("the fixture's vehicle");
+        // SAFETY: The fixture's vehicle lives for the test process.
+        if unsafe { (*vehicle.0.as_ptr()).colourmap } == crate::sprites::PAL_NONE {
+            trace("colourmap");
+            vehicle.set_colourmap(COLOURED_MAP);
+        }
         trace("face");
     }
     extern "C" fn sync(settings: *const crate::settings_table::CompanySettings) {
@@ -1243,15 +1251,19 @@ mod startup_tests {
                 bits: face_bits,
                 ..FACES
             }),
-            groups: leak(crate::fleet::GroupServices {
-                next_group: no_group,
-                ..FLEET_GROUPS
-            }),
+            groups: {
+                // One vehicle whose colour map `ResetVehicleColourMap` resets.
+                let (groups, vehicle) = crate::test_tables::groups_over_one_vehicle(COLOURED_MAP);
+                COLOURED.set(Some(vehicle));
+                leak(crate::fleet::GroupServices {
+                    next_group: no_group,
+                    ..*groups
+                })
+            },
             face,
             pool: pool().slot(),
             randomizer: Box::into_raw(Box::new(crate::random_func::Randomizer::default())),
             build_owner_legend: legend,
-            reset_colourmap,
             ..COMPANY_IDENTITY
         });
         IDENTITY.set(identity);
@@ -2853,33 +2865,32 @@ mod evidence_tests {
     extern "C" fn never(_: crate::vehicle::VehicleRef) -> bool {
         false
     }
-    extern "C" fn no_profit(_: crate::vehicle::VehicleRef) -> i64 {
-        0
-    }
-    extern "C" fn young(_: crate::vehicle::VehicleRef) -> i32 {
-        0
-    }
-    extern "C" fn default_group(_: crate::vehicle::VehicleRef) -> crate::group_type::GroupID {
-        crate::group_type::GroupID::DEFAULT_GROUP
-    }
     extern "C" fn record_from_shell(
         shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
     ) -> *mut crate::vehicle_base::VehicleRecord {
         trace(format!("resolve {}", shell_index(shell.cast())));
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }
-    extern "C" fn set_colourmap(_: crate::vehicle::VehicleRef, _: crate::gfx_type::PaletteID) {}
-    /// `Vehicle::SetServiceInterval`, traced with the current company at the store.
-    unsafe extern "C" fn set_service_interval(
-        v: *mut crate::vehicle_base::VehicleRecord,
-        interval: u16,
-    ) {
-        // SAFETY: A live record of the fixture's pool.
-        let id = unsafe { vehicle_id(v) };
-        trace(format!(
-            "interval {id} {interval} current {}",
-            CURRENT.get()
-        ));
+    /// The vehicle's stored service interval, traced with the current company where its
+    /// details window is marked dirty, after the store.
+    fn interval_at_details(effect: &crate::window_func::testing::Effect) {
+        if let crate::window_func::testing::Effect::SetWindowDirty(
+            crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+            id,
+        ) = effect
+        {
+            let id = id.base();
+            SHELLS.with_borrow(|shells| {
+                let v = crate::vehicle::VehicleRef(
+                    std::ptr::NonNull::new(shells[id as usize].0).unwrap(),
+                );
+                trace(format!(
+                    "interval {id} {} current {}",
+                    v.get_service_interval(),
+                    CURRENT.get()
+                ));
+            });
+        }
     }
     extern "C" fn use_free_unit(
         _: *mut OpenTTDCompany,
@@ -2887,7 +2898,6 @@ mod evidence_tests {
     ) -> u16 {
         1
     }
-    extern "C" fn set_unitnumber(_: crate::vehicle::VehicleRef, _: u16) {}
     /// `_current_company`, traced: `CheckOwnership` reads it once per validation.
     extern "C" fn traced_current() -> u8 {
         trace(format!("current {}", CURRENT.get()));
@@ -2926,11 +2936,8 @@ mod evidence_tests {
             newgrf: takeover_newgrf,
             destroy: destroy_vehicle,
             record_from_shell,
-            set_colourmap,
             orders: takeover_orders,
-            profit_last_year: no_profit,
             maintenance: leak(crate::vehicle::maintenance::Services {
-                economy_age: young,
                 ..crate::test_tables::MAINTENANCE
             }),
             ..VEHICLE
@@ -2947,7 +2954,6 @@ mod evidence_tests {
         let groups = leak(crate::fleet::GroupServices {
             vehicles,
             is_engine_countable: never,
-            group_id: default_group,
             ..*base.identity.groups
         });
         // The vehicle pool: each of `SHELLS` in the slot of its index.
@@ -3008,7 +3014,6 @@ mod evidence_tests {
             }),
             settings: takeover_settings,
             use_free_unit,
-            set_unitnumber,
             ..base
         });
         let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
@@ -3024,8 +3029,7 @@ mod evidence_tests {
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
-                let mut table = crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
-                table.set_service_interval = set_service_interval;
+                let table = crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
                 Box::leak(Box::new(table))
             };
         }
@@ -3066,6 +3070,7 @@ mod evidence_tests {
     #[test]
     fn change_service_int_to_default_clears_both_flags_before_the_details_window() {
         fn flags_at_details(effect: &crate::window_func::testing::Effect) {
+            interval_at_details(effect);
             if let crate::window_func::testing::Effect::SetWindowDirty(
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
                 _,
@@ -3146,12 +3151,14 @@ mod evidence_tests {
         road_vehicle(CompanyID::from_base(1), false);
         let takeover = takeover_services();
         crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(interval_at_details));
         change_ownership_of_company_items(
             takeover.services,
             &ownership(),
             CompanyID::from_base(1),
             CompanyID::from_base(0),
         );
+        crate::window_func::testing::observe(None);
         let details: Vec<_> = crate::window_func::testing::take()
             .into_iter()
             .filter(|e| {

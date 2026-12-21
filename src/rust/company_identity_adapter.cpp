@@ -59,7 +59,6 @@ const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 	.is_freight = Identity_is_freight,
 	.objects = []() noexcept { return &GetRustObjectServices(); },
 	.pool = &_company_pool.descriptor,
-	.reset_colourmap = Identity_reset_colourmap,
 	};
 	return services;
 }

@@ -17,9 +17,8 @@ struct OpenTTDSharedServices;
 #include "command_services_ffi.h"
 #include "byte_span_ffi.h"
 /* Group, statistics, renewal and company-head owners are stable Rust allocations whose prefix holds
- * the C++ scalar objects that views alias. Vehicle::group_id stays in the C++ shell, read and written
- * through group_id/set_group_id; GRPS/ERNW/PLYR adapters keep widths, references and indexed
- * pool identity. Name, children and engine maps are Rust containers. Commands write the
+ * the C++ scalar objects that views alias. Vehicle::group_id is a field of the vehicle record;
+ * GRPS/ERNW/PLYR adapters keep widths, references and indexed pool identity. Name, children and engine maps are Rust containers. Commands write the
  * caller-owned stack CommandCost they are given. */
 struct OpenTTDVehicle;
 struct OpenTTDCommandCost;
@@ -55,9 +54,7 @@ struct OpenTTDFleetGroupServices {
 	EngineRenew * (*renew_new)() noexcept OPENTTD_SERVICE_DEFAULT(renew_new);
 	FleetRenewFields * (*renew_state)(EngineRenew *shell) noexcept OPENTTD_SERVICE_DEFAULT(renew_state);
 	/* Vehicle members. */
-	uint16_t (*group_id)(OpenTTDVehicle *v) noexcept OPENTTD_SERVICE_DEFAULT(group_id);
 	bool (*is_engine_countable)(OpenTTDVehicle *v) noexcept OPENTTD_SERVICE_DEFAULT(is_engine_countable);
-	void (*set_group_id)(OpenTTDVehicle *v, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(set_group_id);
 };
 struct OpenTTDVehicleBuildServices;
 struct OpenTTDFleetTransactionServices {

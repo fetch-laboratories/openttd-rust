@@ -7,7 +7,7 @@ use super::*;
 use crate::livery::Livery;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
-use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, SHARED};
+use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 
@@ -48,6 +48,8 @@ thread_local! {
     static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static CURRENT: Cell<u8> = const { Cell::new(0) };
     static DRAWS: Cell<u32> = const { Cell::new(0) };
+    /// The vehicle whose colour map the fixture's pool walk resets.
+    static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -82,10 +84,19 @@ extern "C" fn admin_update(c: *mut OpenTTDCompany) {
 extern "C" fn build_owner_legend() {
     trace("BuildOwnerLegend");
 }
-extern "C" fn reset_colourmap() {
-    trace("ResetVehicleColourMap");
-}
+/// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
+const COLOURED_MAP: crate::gfx_type::PaletteID = 0x305;
+#[expect(unsafe_code, reason = "reads the fixture's live vehicle record")]
 extern "C" fn screen_dirty() {
+    // A reset since the last screen redraw is traced before it, and the colour map seeded
+    // again: `ResetVehicleColourMap` directly precedes `MarkWholeScreenDirty`.
+    if let Some(vehicle) = COLOURED.get() {
+        // SAFETY: The fixture's vehicle lives for the test process.
+        if unsafe { (*vehicle.0.as_ptr()).colourmap } == crate::sprites::PAL_NONE {
+            trace("ResetVehicleColourMap");
+            vehicle.set_colourmap(COLOURED_MAP);
+        }
+    }
     trace("MarkWholeScreenDirty");
 }
 extern "C" fn current_company() -> u8 {
@@ -251,7 +262,9 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
         command: commands,
         ..crate::test_tables::STATION_COMMANDS
     }));
-    let mut groups = FLEET_GROUPS;
+    let (fleet, vehicle) = crate::test_tables::groups_over_one_vehicle(COLOURED_MAP);
+    COLOURED.set(Some(vehicle));
+    let mut groups = crate::fleet::GroupServices { ..*fleet };
     groups.shared = shared;
     groups.next_group = no_group;
     let mut s = COMPANY_IDENTITY;
@@ -266,7 +279,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.build_owner_legend = build_owner_legend;
     s.objects = object_services;
     s.pool = pool.slot();
-    s.reset_colourmap = reset_colourmap;
     let s = leak(s);
     IDENTITY.set(s);
     s

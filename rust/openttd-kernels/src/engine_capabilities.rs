@@ -198,7 +198,7 @@ pub(crate) fn determine_capacity(
         .test(EngineMiscFlag::NoDefaultCargoMultiplier);
     let mut default_cargo = e.get_default_cargo_type();
     let cargo_type = match v {
-        Some(v) => v.cargo_type(r),
+        Some(v) => v.cargo_type(),
         None => default_cargo,
     };
     let passengers = CargoClasses::from_element(CargoClass::Passengers);
@@ -224,7 +224,7 @@ pub(crate) fn determine_capacity(
         .test(VehicleCallbackMask::RefitCapacity)
         && (new_multipliers
             || default_cargo != cargo_type
-            || v.is_some_and(|v| v.cargo_subtype(r) != 0))
+            || v.is_some_and(|v| v.cargo_subtype() != 0))
     {
         let callback = get_vehicle_callback(
             r,
@@ -920,13 +920,12 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     v: VehicleRef,
     mut cargo_type: Option<&mut CargoType>,
 ) -> CargoTypes {
-    let r = s.vehicles.newgrf();
     let mut cargoes = CargoTypes::from_base(0);
     let mut first_cargo = CargoType::INVALID_CARGO;
 
     let mut part = Some(v);
     while let Some(v) = part {
-        let cargo = v.cargo_type(r);
+        let cargo = v.cargo_type();
         if is_valid_cargo_type(cargo) && can_carry_cargo((s.vehicles.engine)(v)) {
             cargoes.set_bit(cargo);
             if !is_valid_cargo_type(first_cargo) {

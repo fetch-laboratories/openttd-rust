@@ -94,7 +94,7 @@ pub(super) fn servicing(
                 let mut part = Some(v);
                 while let Some(u) = part {
                     can_cargo_service_industry(
-                        u.cargo_type(grf),
+                        u.cargo_type(),
                         shell,
                         ind,
                         s,
@@ -106,7 +106,7 @@ pub(super) fn servicing(
             }
             VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
                 can_cargo_service_industry(
-                    v.cargo_type(grf),
+                    v.cargo_type(),
                     shell,
                     ind,
                     s,

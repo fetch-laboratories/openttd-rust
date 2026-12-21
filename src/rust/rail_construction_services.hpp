@@ -9,7 +9,7 @@ static void *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noex
 	const RailVehicleInfo *rvi = &e->VehInfo<RailVehicleInfo>();
 	TileIndex tile(tile_index);
 	Train *v = new Train();
-	RustWriteVehicleSprite(v, rvi->image_index);
+	v->Record().spritenum = rvi->image_index;
 
 	RustVehicleSetEngine(RustVehicle(v), e->index.base());
 	RustGroundSetFirstEngine(&v->gcache, EngineID::Invalid()); // needs to be set before first callback
@@ -34,16 +34,16 @@ static void *RailNewWagon(uint32_t tile_index, const OpenTTDEngine *engine) noex
 	v->SetFreeWagon();
 	RustVehicleInvalidateDepot(v);
 
-	v->cargo_type = RustEngineDefaultCargo(engine);
-	assert(IsValidCargoType(v->cargo_type));
+	v->Record().cargo_type = RustEngineDefaultCargo(engine);
+	assert(IsValidCargoType(v->Record().cargo_type));
 	RustVehicleSetCargoCap(RustVehicle(v), RustEngineRailCapacity(engine));
 	v->Record().refit_cap = 0;
 
 	v->SetRailTypes(RailTypes{RustEngineRailTypes(e)});
 
-	v->date_of_last_service = TimerGameEconomy::date;
-	v->date_of_last_service_newgrf = TimerGameCalendar::date;
-	v->build_year = TimerGameCalendar::year;
+	v->SetDateOfLastService(TimerGameEconomy::date);
+	v->SetDateOfLastServiceNewGRF(TimerGameCalendar::date);
+	v->SetBuildYear(TimerGameCalendar::year);
 	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
 	return v;
 }
@@ -66,30 +66,20 @@ static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noe
 	RustWriteVehicleZ(v, SharedSlopePixelZ(x, y, true));
 	v->SetTrack(TRACK_BIT_DEPOT);
 	RustWriteVehicleStatus(v, {VehState::Hidden, VehState::Stopped, VehState::DefaultPalette});
-	RustWriteVehicleSprite(v, rvi->image_index);
-	v->cargo_type = RustEngineDefaultCargo(engine);
-	assert(IsValidCargoType(v->cargo_type));
+	v->Record().spritenum = rvi->image_index;
+	v->Record().cargo_type = RustEngineDefaultCargo(engine);
+	assert(IsValidCargoType(v->Record().cargo_type));
 	RustVehicleSetCargoCap(RustVehicle(v), RustEngineRailCapacity(engine));
 	v->Record().refit_cap = 0;
 	v->SetLastStationVisited(StationID::Invalid());
-	RustVehicleSetLastLoadingStation(RustVehicle(v), StationID::Invalid().base());
+	v->SetLastLoadingStation(StationID::Invalid());
 
 	RustVehicleSetEngine(RustVehicle(v), e->index.base());
 	RustGroundSetFirstEngine(&v->gcache, EngineID::Invalid()); // needs to be set before first callback
 
-	v->reliability = e->Record().reliability;
-	v->reliability_spd_dec = e->Record().reliability_spd_dec;
+	v->Record().reliability = e->Record().reliability;
+	v->Record().reliability_spd_dec = e->Record().reliability_spd_dec;
 	return v;
-}
-static void RailEngineDates(void *shell, uint16_t servint_trains) noexcept
-{
-	Train *v = static_cast<Train *>(shell);
-
-	RustVehicleSetServiceInterval(v, servint_trains);
-	v->date_of_last_service = TimerGameEconomy::date;
-	v->date_of_last_service_newgrf = TimerGameCalendar::date;
-	v->build_year = TimerGameCalendar::year;
-	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
 }
 /* Original `AddRearEngineToMultiheadedTrain` statements through the sprite cache,
  * including the front's `Money` value halving. */
@@ -97,8 +87,8 @@ static void *RailNewRear(void *front) noexcept
 {
 	Train *v = static_cast<Train *>(front);
 	Train *u = new Train();
-	v->value >>= 1;
-	u->value = v->value;
+	v->SetValue(v->GetValue() >> 1);
+	u->SetValue(v->GetValue());
 	u->SetDirection(v->GetDirection());
 	RustVehicleSetOwner(RustVehicle(u), RustVehicleOwner(v));
 	RustWriteVehicleTile(u, v->GetTile());
@@ -108,16 +98,16 @@ static void *RailNewRear(void *front) noexcept
 	u->SetTrack(TRACK_BIT_DEPOT);
 	RustWriteVehicleStatus(u, v->GetVehStatus());
 	u->SetVehStatus(u->GetVehStatus().Reset(VehState::Stopped));
-	RustWriteVehicleSprite(u, RustVehicleSprite(v) + 1);
-	u->cargo_type = v->cargo_type;
-	u->cargo_subtype = v->cargo_subtype;
+	u->Record().spritenum = v->Record().spritenum + 1;
+	u->Record().cargo_type = v->Record().cargo_type;
+	u->Record().cargo_subtype = v->Record().cargo_subtype;
 	u->Record().cargo_cap = v->Record().cargo_cap;
 	u->Record().refit_cap = v->Record().refit_cap;
 	u->SetRailTypes(RailTypes{RustTrainRailTypes(v)});
 	RustVehicleSetEngine(RustVehicle(u), RustVehicleEngineID(v));
-	u->date_of_last_service = v->date_of_last_service;
-	u->date_of_last_service_newgrf = RustVehicleCalendarService(v);
-	u->build_year = RustVehicleBuildYear(v);
+	u->SetDateOfLastService(v->GetDateOfLastService());
+	u->SetDateOfLastServiceNewGRF(v->GetDateOfLastServiceNewGRF());
+	u->SetBuildYear(v->GetBuildYear());
 	RustWriteVehicleSpriteSequence(u, SPR_IMG_QUERY);
 	return u;
 }
@@ -133,10 +123,8 @@ const OpenTTDRailConstructionServices &GetRustRailConstructionServices() noexcep
 		.train_if_valid = RustTrainGetIfValid,
 		.new_wagon = RailNewWagon,
 		.new_engine = RailNewEngine,
-		.engine_dates = RailEngineDates,
 		.new_rear = RailNewRear,
 		.invalidate_grf = RustOpaqueVehicleInvoke<RustVehicleInvalidateNewGRFCache>,
-		.unit = RustOpaqueVehicleRead<uint16_t, RustVehicleUnitNumber>,
 		.use_unit = RustOpaqueVehicleInvoke<RustVehicleUseUnitNumber, uint16_t>,
 		.release_unit = RustOpaqueVehicleInvoke<RustVehicleReleaseUnitNumber>,
 		.company_dirty = RailCompanyDirty,

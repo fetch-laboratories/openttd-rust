@@ -68,20 +68,10 @@ use std::collections::BTreeSet;
 pub struct Services {
     /// `HideFillingPercent(&v->fill_percent_te_id)`.
     pub hide_filling_percent: extern "C" fn(VehicleRef),
-    /// `v->last_loading_station`.
-    pub last_loading_station: extern "C" fn(VehicleRef) -> u16,
-    /// `v->last_loading_tick`.
-    pub last_loading_tick: extern "C" fn(VehicleRef) -> u64,
     pub links: &'static Links,
     pub loading: &'static Loading,
     pub refit: &'static refit::Services,
     pub(crate) schedule: &'static ScheduleServices,
-    /// `v->last_loading_station = station`.
-    pub set_last_loading_station: extern "C" fn(VehicleRef, u16),
-    /// `v->last_loading_tick = tick`.
-    pub set_last_loading_tick: extern "C" fn(VehicleRef, u64),
-    /// `v->trip_occupancy = occupancy`.
-    pub set_trip_occupancy: extern "C" fn(VehicleRef, i8),
     pub shared: &'static SharedServices,
     pub station: &'static World,
 }
@@ -250,7 +240,7 @@ fn increase_vehicle_stats(
                 s,
                 IncreaseStats {
                     st,
-                    cargo: v.cargo_type(r),
+                    cargo: v.cargo_type(),
                     next_station_id,
                     capacity: u32::from(v.refit_cap()),
                     usage: u32::from(v.refit_cap()).min(stored_count(v, r)),
@@ -316,8 +306,7 @@ struct Refresher {
 
 impl Refresher {
     /// `LinkRefresher::LinkRefresher`: constructor for link refreshing algorithm.
-    fn new(vehicle: VehicleRef, allow_merge: bool, is_full_loading: bool, s: &Services) -> Self {
-        let r = s.resolver();
+    fn new(vehicle: VehicleRef, allow_merge: bool, is_full_loading: bool) -> Self {
         let mut refresher = Self {
             vehicle,
             capacities: [0; CargoType::NUM_CARGO.base() as usize],
@@ -330,7 +319,7 @@ impl Refresher {
         let mut part = Some(vehicle);
         while let Some(v) = part {
             let desc = RefitDesc {
-                cargo: v.cargo_type(r),
+                cargo: v.cargo_type(),
                 capacity: v.cargo_cap(),
                 remaining: v.refit_cap(),
             };
@@ -370,7 +359,6 @@ impl Refresher {
     fn handle_refit(&mut self, refit_cargo: CargoType, s: &Services) -> bool {
         let r = s.refit;
         let vs = s.vehicles();
-        let resolver = s.resolver();
         self.cargo = refit_cargo;
         let mut refit_it = 0;
         let mut any_refit = false;
@@ -386,14 +374,14 @@ impl Refresher {
             witness::hit(witness::VISITS_REFIT);
 
             /* Back up the vehicle's cargo type */
-            let temp_cargo_type = v.cargo_type(resolver);
-            let temp_subtype = v.cargo_subtype(resolver);
-            v.set_cargo_type(vs, self.cargo);
+            let temp_cargo_type = v.cargo_type();
+            let temp_subtype = v.cargo_subtype();
+            v.set_cargo_type(self.cargo);
             // `GetBestFittingSubType(v, v, cargo)` changes and restores the cargo type and
             // subtype, invalidates NewGRF caches and runs cargo suffix callbacks, and no Rust
             // borrow of the vehicle spans the call.
             let subtype = (r.common.transactions.get_best_fitting_sub_type)(v, v, self.cargo);
-            v.set_cargo_subtype(vs, subtype);
+            v.set_cargo_subtype(subtype);
 
             let mut mail_capacity = 0_u16;
             let amount = crate::engine_capabilities::determine_capacity(
@@ -404,8 +392,8 @@ impl Refresher {
             );
 
             /* Restore the original cargo type */
-            v.set_cargo_type(vs, temp_cargo_type);
-            v.set_cargo_subtype(vs, temp_subtype);
+            v.set_cargo_type(temp_cargo_type);
+            v.set_cargo_subtype(temp_subtype);
 
             /* Skip on next refit. */
             let it = self.refit_capacities[refit_it];
@@ -610,7 +598,7 @@ impl Refresher {
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =
-                    cargo_quantity.wrapping_mul(u32::from(v.load_unload_ticks(s.resolver())));
+                    cargo_quantity.wrapping_mul(u32::from(v.load_unload_ticks()));
                 if effective_capacity > span.get_total_duration().cast_unsigned() {
                     witness::hit(witness::VISITS_FULL_LOAD_INCREASE);
                     increase_stats(
@@ -785,9 +773,9 @@ pub(crate) fn refresh_links(v: VehicleRef, allow_merge: bool, is_full_loading: b
     }
 
     let mut seen_hops = HopSet::new();
-    let mut refresher = Refresher::new(v, allow_merge, is_full_loading, s);
+    let mut refresher = Refresher::new(v, allow_merge, is_full_loading);
 
-    let flags = if v.last_loading_station(s) == StationID::Invalid {
+    let flags = if v.last_loading_station() == StationID::Invalid {
         RefreshFlags::default()
     } else {
         RefreshFlags::from(RefreshFlag::HasCargo)
@@ -822,7 +810,7 @@ pub(crate) fn cancel_reservation(
         if unsafe { (*cargo).action_count(MoveToAction::MTA_LOAD) } > 0 {
             witness::hit(witness::VISITS_RESERVATION);
             debug!(misc, 1, "cancelling cargo reservation");
-            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type(r).base());
+            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type().base());
             // SAFETY: The vehicle's and the station's live lists and the static cargo table.
             unsafe {
                 crate::cargo_storage::VehicleCargoList::return_(
@@ -882,7 +870,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
                 && (order_full_load
                     || has_rating(
                         *service.get_or_insert_with(|| (s.station.owner)(st)),
-                        v.cargo_type(r),
+                        v.cargo_type(),
                     ))
                 && !front.vehicle_flags().test(VehicleFlag::LoadingFinished)
                 && !front.vehicle_flags().test(VehicleFlag::StopLoading);
@@ -948,17 +936,17 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     );
     witness::hit(witness::VISITS_BEGIN_LOADING);
 
-    let travel_time = (s.shared.tick_counter)().wrapping_sub(v.last_loading_tick(s));
+    let travel_time = (s.shared.tick_counter)().wrapping_sub(v.last_loading_tick());
     let o = s.orders();
     crate::orders::begin_loading(v, o);
 
-    if v.last_loading_station(s) != StationID::Invalid
-        && v.last_loading_station(s) != v.last_station_visited()
+    if v.last_loading_station() != StationID::Invalid
+        && v.last_loading_station() != v.last_station_visited()
         && (v.current_order().load_type() != OrderLoadType::NoLoad
             || v.current_order().unload_type() != OrderUnloadType::NoUnload)
     {
         increase_vehicle_stats(
-            s.station_base(v.last_loading_station(s)),
+            s.station_base(v.last_loading_station()),
             v,
             v.last_station_visited(),
             travel_time as u32,
@@ -1013,7 +1001,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
         || v.current_order().unload_type() != OrderUnloadType::NoUnload
     {
         if v.current_order()
-            .can_leave_with_cargo(v.last_loading_station(s) != StationID::Invalid)
+            .can_leave_with_cargo(v.last_loading_station() != StationID::Invalid)
         {
             witness::hit(witness::VISITS_LEAVE_LOADED);
             /* Refresh next hop stats to make sure we've done that at least once
@@ -1023,13 +1011,13 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
             refresh_links(v, true, false, s);
 
             /* if the vehicle could load here or could stop with cargo loaded set the last loading station */
-            v.set_last_loading_station(s, v.last_station_visited());
-            v.set_last_loading_tick(s, (s.shared.tick_counter)());
+            v.set_last_loading_station(v.last_station_visited());
+            v.set_last_loading_tick((s.shared.tick_counter)());
         } else {
             /* if the vehicle couldn't load and had to unload or transfer everything
              * set the last loading station to invalid as it will leave empty. */
             witness::hit(witness::VISITS_LEAVE_EMPTY);
-            v.set_last_loading_station(s, StationID::Invalid);
+            v.set_last_loading_station(StationID::Invalid);
         }
     }
 
@@ -1040,7 +1028,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell()) };
 
     (s.hide_filling_percent)(v);
-    v.set_trip_occupancy(s, percent_filled(v, None, s) as i8);
+    v.set_trip_occupancy(percent_filled(v, None, s) as i8);
 
     let world = crate::map_func::World::new(s.shared);
     if v.r#type() == VehicleType::VEH_TRAIN && !v.vehstatus().test(VehState::Crashed) {
@@ -1300,7 +1288,7 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
     /* Invalidate last_loading_station. As the link from the station
      * before the stop to the station after the stop can't be predicted
      * we shouldn't construct it when the vehicle visits the next stop. */
-    v.set_last_loading_station(s, StationID::Invalid);
+    v.set_last_loading_station(StationID::Invalid);
 
     /* Clear unbunching data. */
     crate::orders::reset_depot_unbunching(v);
@@ -1381,11 +1369,7 @@ fn depot_refit_result(
         let cost = cost.get_cost();
         if cost != 0 {
             // `Money` subtraction saturates.
-            let vs = s.vehicles();
-            v.set_profit_this_year(
-                vs,
-                v.profit_this_year(vs).saturating_sub(cost.wrapping_shl(8)),
-            );
+            v.set_profit_this_year(v.profit_this_year().saturating_sub(cost.wrapping_shl(8)));
             if owner_is_local_company(v, s) {
                 (s.shared.cost_animation)(v.x_pos(), v.y_pos(), v.z_pos(), cost);
             }
@@ -1443,15 +1427,10 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleVisits" ["probe"] => Services {
         hide_filling_percent,
-        last_loading_station,
-        last_loading_tick,
         links,
         loading,
         refit,
         schedule,
-        set_last_loading_station,
-        set_last_loading_tick,
-        set_trip_occupancy,
         shared,
         station,
     };

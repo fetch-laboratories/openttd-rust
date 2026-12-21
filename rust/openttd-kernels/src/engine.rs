@@ -752,7 +752,6 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
         get_union_of_articulated_refit_masks(s.capabilities, index(s.capabilities, e), true)
     };
 
-    let r = s.capabilities.vehicles.newgrf();
     let mut best_hist: i32 = -1;
     companies(s, |c| {
         if read_field!(c.finances(), block_preview) == 0
@@ -765,7 +764,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
                     continue;
                 }
                 if !can_carry_cargo((s.capabilities.vehicles.engine)(v))
-                    || !cargomask.has_bit(v.cargo_type(r))
+                    || !cargomask.has_bit(v.cargo_type())
                 {
                     continue;
                 }

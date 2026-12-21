@@ -209,25 +209,12 @@ mod controller {
     extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLE_ID.base()
     }
-    /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
-    extern "C" fn service_interval(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
-        0
-    }
-    extern "C" fn last_service(_: *mut crate::vehicle_base::VehicleRecord) -> i32 {
-        0
-    }
-    extern "C" fn roadtype(_: *mut crate::vehicle_base::VehicleRecord) -> RoadType {
-        ROADTYPE.get()
-    }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
                 // The live entries, set in place.
                 let mut table = crate::newgrf_vehicle::TEST_TABLE;
                 table.index = id;
-                table.roadtype = roadtype;
-                table.get_service_interval = service_interval;
-                table.date_of_last_service = last_service;
                 Box::leak(Box::new(table))
             };
         }
@@ -299,6 +286,9 @@ mod controller {
                 crate::vehicle_type::VehicleType::VEH_ROAD,
             );
             let mut state = Box::<State>::default();
+            // A road vehicle of `ROADTYPE`, powered on road.
+            state.fields.roadtype = ROADTYPE.get();
+            state.fields.compatible_roadtypes = RoadTypes::from_base(1);
             // SAFETY: A fresh record; the fixture owns it and its road owner.
             unsafe {
                 (*record).road = &raw mut state.fields;
@@ -639,7 +629,6 @@ mod controller {
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             let mut table = crate::newgrf_vehicle::TEST_TABLE;
             table.index = id;
-            table.roadtype = roadtype;
             Box::leak(Box::new(table))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -768,9 +757,6 @@ mod controller {
     extern "C" fn set_loading_finished(v: VehicleRef, finished: bool) {
         assert_eq!((v.0.as_ptr(), finished), (RECORD.get().cast(), false));
     }
-    extern "C" fn set_load_ticks(v: VehicleRef, ticks: u16) {
-        assert_eq!((v.0.as_ptr(), ticks), (RECORD.get().cast(), 1));
-    }
     extern "C" fn create_payment(_: VehicleRef) -> *mut crate::cargo_payment::NativePayment {
         std::ptr::dangling_mut()
     }
@@ -791,7 +777,6 @@ mod controller {
         }
         crate::station_service::CargoCapacity {
             owner: crate::cargo_storage::VehicleCargoList::of(EMPTY.with(|list| *list)),
-            cargo: 0,
         }
     }
     extern "C" fn goods_entry(
@@ -800,14 +785,6 @@ mod controller {
     ) -> *const crate::station_base::GoodsEntry {
         assert_eq!((st, cargo), (STATION_HANDLE.base(), 0));
         std::ptr::null()
-    }
-    /// No last loading station (`INVALID_STATION`): no link statistics.
-    extern "C" fn last_loading_station(v: VehicleRef) -> u16 {
-        assert_eq!(v.0.as_ptr(), RECORD.get().cast());
-        u16::MAX
-    }
-    extern "C" fn last_loading_tick(_: VehicleRef) -> u64 {
-        0
     }
     extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         7
@@ -976,15 +953,12 @@ mod controller {
             vehicle_resolver: Box::leak(Box::new(crate::newgrf_vehicle::test_table_with_members(
                 vehicle_index,
                 crate::test_tables::unreachable1,
-                crate::test_tables::unreachable1,
-                crate::test_tables::unreachable1,
             ))),
             goods_entry,
             ..crate::test_tables::STATION_LINKS
         }));
         let loading = Box::leak(Box::new(crate::station_service::Loading {
             set_loading_finished,
-            set_load_ticks,
             create_payment,
             cargo_capacity,
             vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
@@ -1002,8 +976,6 @@ mod controller {
             station,
             loading,
             refit,
-            last_loading_station,
-            last_loading_tick,
             links,
             ..crate::test_tables::VISITS
         })));
@@ -1037,7 +1009,7 @@ mod controller {
         f.state.fields.state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
         f.state.fields.frame = 20;
         BUS.set(true);
-        ROADTYPE.set(RoadType::ROADTYPE_ROAD);
+        f.state.fields.roadtype = RoadType::ROADTYPE_ROAD;
         HAD.set(StationHadVehicleOfType::HVOT_BUS.to_underlying());
         LOADING_STATUS.set(None);
         take();
@@ -1098,6 +1070,11 @@ mod controller {
             );
             assert_eq!((*f.record).last_station_visited, STATION);
             assert_eq!(
+                (*f.record).load_unload_ticks,
+                1,
+                "PrepareUnload starts unloading at the first moment"
+            );
+            assert_eq!(
                 (*bay_owners.orders).current_order.assume_init_ref().r#type & 0x0F,
                 OrderType::OT_LOADING.to_underlying()
             );
@@ -1153,12 +1130,6 @@ mod controller {
     extern "C" fn service_depot_index(tile: u32) -> u16 {
         assert_eq!(tile, SERVICE_DEPOT.get().base());
         55
-    }
-    extern "C" fn service_road_kind(_: VehicleRef) -> crate::road_type::RoadTramType {
-        crate::road_type::RoadTramType::RTT_ROAD
-    }
-    extern "C" fn service_road_compatible(_: VehicleRef) -> u64 {
-        1
     }
     /// `GetRoadTypeInfo(rt)->max_speed` of a followed tile: counted, no limit.
     extern "C" fn service_road_type_speed(_: crate::road_type::RoadType) -> u16 {
@@ -1299,8 +1270,6 @@ mod controller {
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_kind: service_road_kind,
-            road_compatible: service_road_compatible,
             road_type_speed: service_road_type_speed,
             ..crate::test_tables::MOVEMENT
         }));
@@ -1363,7 +1332,7 @@ mod controller {
             (*f.record).consist = crate::orders::openttd_rust_consist_new();
         }
         BUS.set(true);
-        ROADTYPE.set(RoadType::ROADTYPE_ROAD);
+        f.state.fields.roadtype = RoadType::ROADTYPE_ROAD;
         let v = VehicleRef::of(f.record);
         SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).base() as i32)));
         crate::window_func::testing::take();

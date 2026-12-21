@@ -45,22 +45,19 @@ struct OpenTTDStationExclusivity {
  * Rust reads remaining counts directly; refresh after refit or reservation. */
 struct OpenTTDCargoCapacity {
 	const OpenTTDCargoList *owner;
-	uint8_t cargo;
 };
 struct OpenTTDLoadingWait {
 	int32_t lateness;
 	uint16_t wait;
 };
 /* Front order/settings stay unchanged during Reserve, refit and bounded
- * NewGRF/cargo callbacks. Captured after GetNextStoppingStation; StopLoading and
- * load_unload_ticks are written only after the part loop. */
+ * NewGRF/cargo callbacks. Captured after GetNextStoppingStation; StopLoading is
+ * written only after the part loop. */
 struct OpenTTDLoadingControl {
-	uint16_t ticks;
 	uint8_t unload_type, load_type, refit_cargo;
 	bool refit, full_load, stop, gradual, improved;
 };
 struct OpenTTDLoadingPart {
-	uint8_t cargo;
 	bool unloading;
 };
 /* Station lookup identities and canonical owner, resolved together before

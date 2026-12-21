@@ -28,13 +28,6 @@ struct OrderListLink {
 	inline OrderListLink &operator=(OrderList *list) noexcept;
 	inline OrderList *operator->() const noexcept;
 };
-struct OpenTTDConsistState {
-	int32_t current_order_time, lateness_counter;
-	uint64_t timetable_start, depot_unbunching_last_departure, depot_unbunching_next_departure;
-	int32_t round_trip_time;
-	uint8_t cur_real_order_index, cur_implicit_order_index;
-	uint16_t vehicle_flags;
-};
 struct OpenTTDVehicleOrderState {
 	OpenTTDOrder current_order;
 	OrderListLink orders;

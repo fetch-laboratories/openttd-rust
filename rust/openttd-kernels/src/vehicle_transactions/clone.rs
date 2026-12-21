@@ -54,7 +54,7 @@ unsafe fn copy_group(
     new: VehicleRef,
 ) {
     let b = s.build.refit.common.base;
-    let group_id = old.group_id(b.groups);
+    let group_id = old.group_id();
     let veh_id = new.index(b.groups.vehicles.newgrf());
     crate::command::command_do(
         b.commands,
@@ -319,7 +319,7 @@ unsafe fn cmd_clone_vehicle(
                 } else {
                     /* this is a front engine or not a train. */
                     w_front = Some(w);
-                    w.set_service_interval(newgrf, v.get_service_interval(newgrf));
+                    w.set_service_interval(v.get_service_interval());
                     w.set_service_interval_is_custom(v.service_interval_is_custom());
                     w.set_service_interval_is_percent(v.service_interval_is_percent());
                 }
@@ -362,13 +362,10 @@ unsafe fn cmd_clone_vehicle(
                 // The assertion above, or the original's dereference, guards `w`.
                 let cw = w.unwrap_or_else(|| crate::services_assert::not_reached());
                 /* Find out what's the best sub type */
-                let subtype =
-                    (c.transactions.get_best_fitting_sub_type)(v, cw, v.cargo_type(newgrf));
-                if cw.cargo_type(newgrf) != v.cargo_type(newgrf)
-                    || cw.cargo_subtype(newgrf) != subtype
-                {
+                let subtype = (c.transactions.get_best_fitting_sub_type)(v, cw, v.cargo_type());
+                if cw.cargo_type() != v.cargo_type() || cw.cargo_subtype() != subtype {
                     let id = cw.index(newgrf);
-                    let cargo = v.cargo_type(newgrf);
+                    let cargo = v.cargo_type();
                     crate::command::command_do(
                         b.commands,
                         Cost(part, b.cost),
@@ -408,7 +405,7 @@ unsafe fn cmd_clone_vehicle(
                 } else {
                     CargoType::INVALID_CARGO
                 };
-                if v.cargo_type(newgrf) != initial_cargo
+                if v.cargo_type() != initial_cargo
                     && crate::cargo_type::is_valid_cargo_type(initial_cargo)
                 {
                     unsafe {
@@ -417,8 +414,8 @@ unsafe fn cmd_clone_vehicle(
                             part,
                             None,
                             v.engine_type(),
-                            v.cargo_type(newgrf),
-                            v.cargo_subtype(newgrf),
+                            v.cargo_type(),
+                            v.cargo_subtype(),
                         )
                     };
                     total.add_cost_from(Cost(part, b.cost));

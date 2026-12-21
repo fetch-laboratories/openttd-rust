@@ -450,8 +450,12 @@ crate::abi::shared_records! {
         /// Animation counter when the vehicle has crashed. @see `RoadVehIsCrashed`
         pub crashed_ctr: u16,
         pub reverse_ctr: u8,
+        /// NOSAVE: Roadtype of this vehicle.
+        pub roadtype: RoadType,
         /// NOSAVE: Disaster vehicle targetting this vehicle.
         pub disaster_vehicle: VehicleID,
+        /// NOSAVE: Roadtypes this consist is powered on.
+        pub compatible_roadtypes: RoadTypes,
     }
 }
 
@@ -465,7 +469,9 @@ impl Default for OpenTTDRoadState {
             overtaking_ctr: 0,
             crashed_ctr: 0,
             reverse_ctr: 0,
+            roadtype: RoadType::INVALID_ROADTYPE,
             disaster_vehicle: VehicleID::Invalid,
+            compatible_roadtypes: RoadTypes::EMPTY,
         }
     }
 }
@@ -629,6 +635,50 @@ pub(crate) unsafe fn disaster_vehicle(s: *const State) -> VehicleID {
 /// As [`crashed_ctr`].
 pub(crate) unsafe fn set_disaster_vehicle(s: *mut State, disaster_vehicle: VehicleID) {
     write_field!(s, fields.disaster_vehicle, disaster_vehicle);
+}
+/// `RoadVehicle::roadtype`.
+/// # Safety
+/// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "reads the road owner's field in place")]
+pub(crate) unsafe fn roadtype(s: *const State) -> RoadType {
+    read_field!(s, fields.roadtype)
+}
+/// Store `RoadVehicle::roadtype`.
+/// # Safety
+/// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "writes the road owner's field in place")]
+pub(crate) unsafe fn set_roadtype(s: *mut State, roadtype: RoadType) {
+    write_field!(s, fields.roadtype, roadtype);
+}
+/// `RoadVehicle::compatible_roadtypes`.
+/// # Safety
+/// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "reads the road owner's field in place")]
+pub(crate) unsafe fn compatible_roadtypes(s: *const State) -> RoadTypes {
+    read_field!(s, fields.compatible_roadtypes)
+}
+/// Store `RoadVehicle::compatible_roadtypes`.
+/// # Safety
+/// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "writes the road owner's field in place")]
+pub(crate) unsafe fn set_compatible_roadtypes(s: *mut State, roadtypes: RoadTypes) {
+    write_field!(s, fields.compatible_roadtypes, roadtypes);
+}
+
+impl VehicleRef {
+    /// `RoadVehicle::roadtype` of a live road vehicle: roadtype of this vehicle.
+    #[expect(unsafe_code, reason = "reads the live road vehicle's owner")]
+    pub(crate) fn roadtype(self) -> RoadType {
+        // SAFETY: The road vehicle's live owner.
+        unsafe { roadtype(self.road()) }
+    }
+    /// `RoadVehicle::compatible_roadtypes` of a live road vehicle: roadtypes this consist is
+    /// powered on.
+    #[expect(unsafe_code, reason = "reads the live road vehicle's owner")]
+    pub(crate) fn compatible_roadtypes(self) -> RoadTypes {
+        // SAFETY: The road vehicle's live owner.
+        unsafe { compatible_roadtypes(self.road()) }
+    }
 }
 
 /// The services a road vehicle entry calls; the shared tables are borrowed through pointers.
@@ -905,21 +955,13 @@ impl<'a> Game<'a> {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
         unsafe { self.ss.settings().roadveh_queue.read() }
     }
-    /// `v->roadtype`.
-    fn roadtype(&self, v: VehicleRef) -> RoadType {
-        v.roadtype(self.vs.newgrf())
-    }
-    /// `v->compatible_roadtypes`.
-    fn compatible_roadtypes(&self, v: VehicleRef) -> RoadTypes {
-        RoadTypes::from_base((self.movement.get().road_compatible)(v))
-    }
     /// `v->index`.
     fn index(&self, v: VehicleRef) -> VehicleID {
         v.index(self.vs.newgrf())
     }
     /// `GetTileTrackStatus(tile, TRANSPORT_ROAD, GetRoadTramType(v->roadtype))`.
     fn get_road_vehicle_track_status(&self, v: VehicleRef, tile: TileIndex) -> TrackStatus {
-        let rtt = get_road_tram_type(self.roadtype(v));
+        let rtt = get_road_tram_type(v.roadtype());
         self.movement.get().get_tile_track_status_in_world(
             self.world(),
             tile,
@@ -1506,7 +1548,7 @@ impl<'a> Game<'a> {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_BUS);
                 add_vehicle_news_item(
                     &get_encoded_string(
-                        if road_type_is_road(self.roadtype(v.v)) {
+                        if road_type_is_road(v.v.roadtype()) {
                             STR_NEWS_FIRST_BUS_ARRIVAL
                         } else {
                             STR_NEWS_FIRST_PASSENGER_TRAM_ARRIVAL
@@ -1538,7 +1580,7 @@ impl<'a> Game<'a> {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_TRUCK);
                 add_vehicle_news_item(
                     &get_encoded_string(
-                        if road_type_is_road(self.roadtype(v.v)) {
+                        if road_type_is_road(v.v.roadtype()) {
                             STR_NEWS_FIRST_TRUCK_ARRIVAL
                         } else {
                             STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL
@@ -1651,7 +1693,7 @@ impl<'a> Game<'a> {
     fn check_road_blocked_for_overtaking(&self, od: &OvertakeData) -> bool {
         if !self
             .world()
-            .has_tile_any_road_type(od.tile, self.compatible_roadtypes(od.v.v))
+            .has_tile_any_road_type(od.tile, od.v.v.compatible_roadtypes())
         {
             return true;
         }
@@ -1678,7 +1720,7 @@ impl<'a> Game<'a> {
     #[inline]
     fn road_veh_check_overtake(&self, v: Part, u: Part) {
         /* Trams can't overtake other trams */
-        if road_type_is_tram(self.roadtype(v.v)) {
+        if road_type_is_tram(v.v.roadtype()) {
             return;
         }
 
@@ -1879,7 +1921,7 @@ impl<'a> Game<'a> {
 
             if v.reverse_ctr() != 0 {
                 let mut reverse = true;
-                if road_type_is_tram(self.roadtype(v.v)) {
+                if road_type_is_tram(v.v.roadtype()) {
                     /* Trams may only reverse on a tile if it contains at least the straight
                      * trackbits or when it is a valid turning tile (i.e. one roadbit) */
                     let rb = service!(crate::road_map::get_any_road_bits)(
@@ -1985,7 +2027,7 @@ impl<'a> Game<'a> {
 
         let tdir = diag_dir_to_diag_trackdir(dir);
         let rdp = Self::road_drive_entry(
-            get_road_tram_type(self.roadtype(v.v)),
+            get_road_tram_type(v.v.roadtype()),
             self.drive_side() + usize::from(tdir.to_underlying()),
             usize::from(RVC_DEPOT_START_FRAME),
         );
@@ -2143,7 +2185,7 @@ impl<'a> Game<'a> {
             & service!(crate::road_map::get_any_road_bits)(
                 self.ss,
                 tile,
-                get_road_tram_type(self.roadtype(v.v)),
+                get_road_tram_type(v.v.roadtype()),
                 true,
             ))
             == RoadBits::ROAD_NONE
@@ -2263,7 +2305,7 @@ impl<'a> Game<'a> {
          * For a drive-through road stop use 'straight road' move data.
          * In this case v->state is masked to give the road stop entry direction. */
         let rd = Self::road_drive_entry(
-            get_road_tram_type(self.roadtype(v.v)),
+            get_road_tram_type(v.v.roadtype()),
             (usize::from(
                 if crate::bitmath_func::has_bit(
                     v.state(),
@@ -2289,7 +2331,7 @@ impl<'a> Game<'a> {
                 /* If this is the front engine, look for the right path. */
                 if self
                     .world()
-                    .has_tile_any_road_type(tile, self.compatible_roadtypes(v.v))
+                    .has_tile_any_road_type(tile, v.v.compatible_roadtypes())
                 {
                     dir = self.road_find_path_to_dest(
                         v,
@@ -2325,7 +2367,7 @@ impl<'a> Game<'a> {
                     v.set_overtaking(0);
 
                     /* Turning around */
-                    if road_type_is_tram(self.roadtype(v.v)) {
+                    if road_type_is_tram(v.v.roadtype()) {
                         /* Determine the road bits the tram needs to be able to turn around
                          * using the 'big' corner loop. */
                         let needed = tram_turn_around_needed(dir);
@@ -2337,7 +2379,7 @@ impl<'a> Game<'a> {
                                 && !self.world().has_road_works(tile)
                                 && self
                                     .world()
-                                    .has_tile_any_road_type(tile, self.compatible_roadtypes(v.v))
+                                    .has_tile_any_road_type(tile, v.v.compatible_roadtypes())
                                 && (needed
                                     & self.world().get_road_bits(tile, RoadTramType::RTT_TRAM))
                                     != RoadBits::ROAD_NONE)
@@ -2356,7 +2398,7 @@ impl<'a> Game<'a> {
                             || !self.can_build_tram_track_on_tile(
                                 v.v.owner(),
                                 tile,
-                                self.roadtype(v.v),
+                                v.v.roadtype(),
                                 needed,
                             )
                             || ((!needed
@@ -2399,7 +2441,7 @@ impl<'a> Game<'a> {
 
                 /* Get position data for first frame on the new tile */
                 let rdp = Self::road_drive_entry(
-                    get_road_tram_type(self.roadtype(v.v)),
+                    get_road_tram_type(v.v.roadtype()),
                     (usize::from(dir.to_underlying()) + self.drive_side())
                         ^ usize::from(v.overtaking()),
                     usize::from(start_frame),
@@ -2486,7 +2528,7 @@ impl<'a> Game<'a> {
                     v.v.set_tile(tile);
                     v.set_state(dir.to_underlying());
                     v.set_frame(start_frame);
-                    let rtt = get_road_tram_type(self.roadtype(v.v));
+                    let rtt = get_road_tram_type(v.v.roadtype());
                     if self.world().get_road_type(old_tile, rtt)
                         != self.world().get_road_type(tile, rtt)
                     {
@@ -2517,7 +2559,7 @@ impl<'a> Game<'a> {
             let dir;
             let mut turn_around_start_frame = RVC_TURN_AROUND_START_FRAME;
 
-            if road_type_is_tram(self.roadtype(v.v))
+            if road_type_is_tram(v.v.roadtype())
                 && !self.world().is_road_depot_tile(v.v.tile())
                 && crate::bitmath_func::has_exactly_one_bit(
                     service!(crate::road_map::get_any_road_bits)(
@@ -2563,7 +2605,7 @@ impl<'a> Game<'a> {
             }
 
             let rdp = Self::road_drive_entry(
-                get_road_tram_type(self.roadtype(v.v)),
+                get_road_tram_type(v.v.roadtype()),
                 self.drive_side() + usize::from(dir.to_underlying()),
                 usize::from(turn_around_start_frame),
             );
@@ -2751,7 +2793,7 @@ impl<'a> Game<'a> {
                         next_tile,
                     ) && self
                         .world()
-                        .has_tile_any_road_type(next_tile, self.compatible_roadtypes(v.v))
+                        .has_tile_any_road_type(next_tile, v.v.compatible_roadtypes())
                     {
                         v.set_frame(v.frame().wrapping_add(1));
                         v.v.set_x_pos(x);
@@ -3106,7 +3148,7 @@ impl<'a> Game<'a> {
                     * crate::timer_game_tick::DAY_TICKS,
             );
 
-        service!(self.vs.write_profit)(v.v, service!(self.vs.profit)(v.v).saturating_sub(cost));
+        v.v.set_profit_this_year(v.v.profit_this_year().saturating_sub(cost));
         v.v.set_running_ticks(0);
 
         crate::company::subtract_money_from_company_fract(

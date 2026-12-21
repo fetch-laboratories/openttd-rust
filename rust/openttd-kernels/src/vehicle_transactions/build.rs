@@ -36,7 +36,6 @@ pub struct Services {
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
     pub new_ship: extern "C" fn() -> *mut (),
-    pub set_purchase: extern "C" fn(*mut (), u16, i64),
     pub presentation: extern "C" fn(*mut (), VehicleType),
     pub use_unit: extern "C" fn(*mut ()),
 }
@@ -233,8 +232,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
     // still follows the original accounting, temporary sale and restoration.
     if value.succeeded() {
         if subflags.test(DoCommandFlag::Execute) {
-            (s.set_purchase)(v, unit, value.get_cost());
-            result.id = record().index(b.groups.vehicles.newgrf()).base();
+            let built = record();
+            built.set_unitnumber(unit);
+            built.set_value(value.get_cost());
+            result.id = built.index(b.groups.vehicles.newgrf()).base();
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
@@ -379,7 +380,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
         refit, mass, random,
-        free_unit, construct, rail, new_ship, set_purchase,
+        free_unit, construct, rail, new_ship,
         presentation, use_unit,
     };
 }

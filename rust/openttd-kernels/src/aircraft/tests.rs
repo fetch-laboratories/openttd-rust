@@ -399,11 +399,9 @@ mod helipad_service {
     use std::cell::Cell;
     use std::ffi::c_void;
 
-    pub(super) type Log = (Option<i32>, Option<i32>, Option<u8>, Option<u16>);
     #[cfg(test)]
     thread_local! {
         pub(super) static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
-        pub(super) static LOG: Cell<Log> = const { Cell::new((None, None, None, None)) };
     }
     pub(super) extern "C" fn node(apc: *const c_void, _: u8) -> *const c_void {
         apc
@@ -416,22 +414,6 @@ mod helipad_service {
     }
     pub(super) extern "C" fn engine(_: VehicleRef) -> EngineRef {
         EngineRef::of(ENGINE.get())
-    }
-    pub(super) extern "C" fn write_economy(_: VehicleRef, date: i32) {
-        let (_, c, b, r) = LOG.get();
-        LOG.set((Some(date), c, b, r));
-    }
-    pub(super) extern "C" fn write_calendar(_: VehicleRef, date: i32) {
-        let (e, _, b, r) = LOG.get();
-        LOG.set((e, Some(date), b, r));
-    }
-    pub(super) extern "C" fn write_breakdowns(_: VehicleRef, count: u8) {
-        let (e, c, _, r) = LOG.get();
-        LOG.set((e, c, Some(count), r));
-    }
-    pub(super) extern "C" fn write_reliability(_: VehicleRef, rel: u16) {
-        let (e, c, b, _) = LOG.get();
-        LOG.set((e, c, b, Some(rel)));
     }
 }
 
@@ -449,10 +431,7 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     use crate::settings_type::SettingAddresses;
     use crate::window_func::testing::{Effect, take};
     use crate::window_type::{WindowClass, WindowNumber};
-    use helipad_service::{
-        ENGINE, LOG, engine, heading, node, one_helipad, write_breakdowns, write_calendar,
-        write_economy, write_reliability,
-    };
+    use helipad_service::{ENGINE, engine, heading, node, one_helipad};
 
     let mut engine_record = Lifecycle::default();
     engine_record.reliability = 0x1234;
@@ -466,10 +445,6 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     shared.settings = &raw const settings;
     let mut vehicle_services = crate::test_tables::VEHICLE;
     vehicle_services.engine = engine;
-    vehicle_services.write_economy_service = write_economy;
-    vehicle_services.write_calendar_service = write_calendar;
-    vehicle_services.write_breakdowns = write_breakdowns;
-    vehicle_services.write_reliability = write_reliability;
     let mut leaves = leaves(vehicle_services);
     leaves.shared = &raw const shared;
     leaves.node = node;
@@ -486,23 +461,37 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     let w = unsafe { World::<false>::new(&raw const leaves) };
     let apc = std::ptr::NonNull::<u8>::dangling().as_ptr().cast();
 
+    // The four service fields hold values the arrival can be told apart from.
+    let b = v.base();
+    b.set_date_of_last_service(crate::timer_game_economy::EconomyDate::from_base(-7));
+    b.set_date_of_last_service_newgrf(crate::timer_game_calendar::CalendarDate::from_base(-8));
+    b.set_breakdowns_since_last_service(9);
+    b.set_reliability(10);
+    let service = || {
+        (
+            b.date_of_last_service().base(),
+            b.date_of_last_service_newgrf().base(),
+            b.breakdowns_since_last_service(),
+            b.reliability(),
+        )
+    };
+
     // Setting off: arrival enters the terminal but leaves all service fields untouched.
-    LOG.set((None, None, None, None));
     take();
     w.aircraft_event_handler_at_terminal(v, apc);
-    assert_eq!(LOG.get(), (None, None, None, None));
+    assert_eq!(service(), (-7, -8, 9, 10));
     assert_eq!(take(), []);
 
     // Setting on: the same arrival writes all four service fields and dirties vehicle details.
     service_at_helipad.set(true);
     w.aircraft_event_handler_at_terminal(v, apc);
     assert_eq!(
-        LOG.get(),
+        service(),
         (
-            Some(crate::timer_game_common::economy_date().base()),
-            Some(crate::timer_game_common::calendar_date().base()),
-            Some(0),
-            Some(0x1234),
+            crate::timer_game_common::economy_date().base(),
+            crate::timer_game_common::calendar_date().base(),
+            0,
+            0x1234,
         )
     );
     assert_eq!(

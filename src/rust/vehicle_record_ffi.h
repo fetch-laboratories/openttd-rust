@@ -14,5 +14,7 @@ OpenTTDVehicle *OPENTTD_RUST_CALL openttd_rust_vehicle_record_new(OpenTTDVehicle
 void OPENTTD_RUST_CALL openttd_rust_vehicle_record_delete(OpenTTDVehicle *);
 /* Vehicle::SetNext after its self-link assertion. */
 void OPENTTD_RUST_CALL openttd_rust_vehicle_set_next(OpenTTDVehicle *, OpenTTDVehicle *);
+/* Vehicle::ShiftDates. */
+void OPENTTD_RUST_CALL openttd_rust_vehicle_shift_dates(OpenTTDVehicle *, int32_t);
 }
 #endif /* RUST_VEHICLE_RECORD_FFI_H */

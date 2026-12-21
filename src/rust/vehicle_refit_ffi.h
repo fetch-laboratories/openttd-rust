@@ -21,39 +21,29 @@ enum RoadType : uint8_t;
 struct OpenTTDVehicleRefitCapacity { uint32_t total; uint16_t mail; uint32_t cargo[64]; };
 #include "abi-table-vehicle_refit.h"
 struct OpenTTDVehicleArticulatedServices {
-	void (*build_year)(void *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(build_year);
 	const OpenTTDVehicleRefitServices *refit;
 	void *(*new_train)() noexcept OPENTTD_SERVICE_DEFAULT(new_train);
 	void *(*new_road)() noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	void (*copy_roadtype)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(copy_roadtype);
 	void (*mark_train)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_train);
 	void (*mark_road)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_road);
-	void (*random_bits)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
-	void (*flip_image)(void *) noexcept OPENTTD_SERVICE_DEFAULT(flip_image);
 };
 const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noexcept;
 struct OpenTTDVehicleBuildResult { uint32_t id; OpenTTDVehicleRefitCapacity capacity; };
 struct OpenTTDVehicleConstructServices {
 	const OpenTTDVehicleArticulatedServices *articulated;
 	void *(*new_road)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	void (*road_front)(void *, RoadType, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(road_front);
 	const OpenTTDStation *(*station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
 	void *(*new_aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(new_aircraft);
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);
-	void (*rotor)(void *, void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(rotor);
-	void (*service_dates)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(service_dates);
-	void (*build_stamp)(void *) noexcept OPENTTD_SERVICE_DEFAULT(build_stamp);
 	void (*service_flags)(void *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(service_flags);
 };
 struct OpenTTDRailConstructionServices {
 	Train *(*train_if_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(train_if_valid);
 	void *(*new_wagon)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_wagon);
 	void *(*new_engine)(uint32_t, const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(new_engine);
-	void (*engine_dates)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine_dates);
 	void *(*new_rear)(void *) noexcept OPENTTD_SERVICE_DEFAULT(new_rear);
 	void (*invalidate_grf)(void *) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_grf);
-	uint16_t (*unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(unit);
 	void (*use_unit)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
 	void (*release_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(release_unit);
 	void (*company_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(company_dirty);
@@ -68,7 +58,6 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDVehicleConstructServices *construct;
 	const OpenTTDRailConstructionServices *rail;
 	void *(*new_ship)() noexcept OPENTTD_SERVICE_DEFAULT(new_ship);
-	void (*set_purchase)(void *, uint16_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_purchase);
 	void (*presentation)(void *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
 	void (*use_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
 };

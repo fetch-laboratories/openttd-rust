@@ -15,9 +15,8 @@
 
 struct DisasterProbe {
 	OpenTTDVehicle record{};
-	DisasterProbe() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.tick_counter = 255; this->record.subtype = 13; this->record.type = VEH_DISASTER; }
+	DisasterProbe() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.tick_counter = 255; this->record.subtype = 13; this->record.type = VEH_DISASTER; this->record.age = 8880; }
 	uint32_t draws = 0, random = 0, viewports = 0, deletes = 0, news = 0;
-	int32_t age = 8880;
 	std::vector<uint32_t> script{};
 	size_t scripted = 0;
 };
@@ -49,9 +48,7 @@ static void Disasters()
 	settings.disasters = &disasters;
 	shared.settings = &settings;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.age = [](OpenTTDVehicle *v) noexcept { return reinterpret_cast<DisasterProbe *>(v->shell)->age; };
 	static OpenTTDVehicleMaintenanceServices maintenance{};
-	maintenance.set_age = [](OpenTTDVehicle *v, int32_t age) noexcept { reinterpret_cast<DisasterProbe *>(v->shell)->age = age; };
 	OpenTTDVehicleServices vehicles{};
 	vehicles.destroy = [](OpenTTDVehicle *v) noexcept { reinterpret_cast<DisasterProbe *>(v->shell)->deletes++; };
 	vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
@@ -69,7 +66,7 @@ static void Disasters()
 	probe.random = 0;
 	CHECK(delay == openttd_rust_disaster_delay() && state.get() == address && state->state == 65535 && state->flags == 0xAB && state->image_override == UINT32_MAX);
 	CHECK(!openttd_rust_disaster_tick(&services, &probe.record));
-	CHECK(probe.age == 8881 && probe.record.tick_counter == 0 && probe.deletes == 1 && probe.draws == 1);
+	CHECK(probe.record.age == 8881 && probe.record.tick_counter == 0 && probe.deletes == 1 && probe.draws == 1);
 
 	/* The tile index hashes the vehicle's tile with the 64-wide map's dimensions. */
 	static OpenTTDFixtureMap map{6, 4096};

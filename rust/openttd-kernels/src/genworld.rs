@@ -1165,7 +1165,7 @@ mod tests {
                 ..crate::test_tables::FINANCE
             }));
             let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {
-                reset_colourmap: nothing,
+                groups: crate::test_tables::groups_over_one_vehicle(0).0,
                 ..crate::test_tables::COMPANY_IDENTITY
             }));
             let company: &'static _ = Box::leak(Box::new(crate::company::Services {

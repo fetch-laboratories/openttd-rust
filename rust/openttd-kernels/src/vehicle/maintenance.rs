@@ -57,15 +57,8 @@ use crate::{fleet, newgrf_vehicle, services};
 pub struct Services {
     pub clock: *const crate::timer_game_common::ClockServices,
     pub company: *const crate::company_identity::Services,
-    pub economy_age: extern "C" fn(VehicleRef) -> i32,
     pub group: *const fleet::GroupServices,
     pub mark_dirty: extern "C" fn(VehicleRef),
-    pub set_age: extern "C" fn(VehicleRef, i32),
-    pub set_breakdown_chance: extern "C" fn(VehicleRef, u8),
-    pub set_breakdown_delay: extern "C" fn(VehicleRef, u8),
-    pub set_economy_age: extern "C" fn(VehicleRef, i32),
-    pub set_reliability_spd_dec: extern "C" fn(VehicleRef, u16),
-    pub set_value: extern "C" fn(VehicleRef, i64),
     pub shared: *const services::Services,
     pub transaction: *const fleet::transactions::Services,
 }
@@ -154,7 +147,6 @@ fn set_vehicle_window_dirty<const C: bool>(
 /// Returns true if the vehicle is old enough for replacement.
 fn needs_autorenewing<const C: bool>(
     v: VehicleRef,
-    r: &newgrf_vehicle::Services,
     companies: &crate::company_identity::Services,
     c: CompanyRef,
     use_renew_setting: bool,
@@ -169,9 +161,7 @@ fn needs_autorenewing<const C: bool>(
     if use_renew_setting && !c.engine_renew() {
         return false;
     }
-    if svc!(C, VehicleRef::age, v, r) - svc!(C, VehicleRef::max_age, v, r)
-        < i32::from(c.engine_renew_months()) * 30
-    {
+    if v.age() - v.max_age() < i32::from(c.engine_renew_months()) * 30 {
         return false;
     }
 
@@ -193,35 +183,17 @@ fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &Vehicl
     set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r);
 
     loop {
-        svc!(
-            C,
-            VehicleRef::set_date_of_last_service,
-            v,
-            base,
-            economy_date()
-        );
-        svc!(
-            C,
-            VehicleRef::set_date_of_last_service_newgrf,
-            v,
-            base,
-            calendar_date()
-        );
-        svc!(C, VehicleRef::set_breakdowns_since_last_service, v, base, 0);
+        v.set_date_of_last_service(economy_date());
+        v.set_date_of_last_service_newgrf(calendar_date());
+        v.set_breakdowns_since_last_service(0);
         let engine = svc!(C, base.engine, v);
-        svc!(
-            C,
-            VehicleRef::set_reliability,
-            v,
-            base,
-            engine.reliability()
-        );
+        v.set_reliability(engine.reliability());
         // Prevent vehicles from breaking down directly after exiting the depot.
-        let chance = svc!(C, VehicleRef::breakdown_chance, v, r) / 4;
-        svc!(C, VehicleRef::set_breakdown_chance, v, m, chance);
+        let chance = v.breakdown_chance() / 4;
+        v.set_breakdown_chance(chance);
         if m.shared().settings().vehicle_breakdowns() == 1 {
             // On reduced breakdown.
-            svc!(C, VehicleRef::set_breakdown_chance, v, m, 0);
+            v.set_breakdown_chance(0);
             branch!(C, VEHICLE_MAINT_RESET_REDUCED);
         }
         branch!(C, VEHICLE_MAINT_RESET);
@@ -254,23 +226,21 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     let c = CompanyRef::get(companies, v.owner());
     branch!(C, VEHICLE_MAINT_SERVICE);
 
-    let r = resolver::<C>(base);
     // Service intervals can be measured in different units, which we handle individually.
     if v.service_interval_is_percent() {
         // Service interval is in percents.
         branch!(C, VEHICLE_MAINT_PERCENT);
-        let reliability = i32::from(svc!(C, VehicleRef::reliability, v, r));
+        let reliability = i32::from(v.reliability());
         let engine = svc!(C, base.engine, v);
-        let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
+        let interval = i32::from(v.get_service_interval());
         if reliability >= i32::from(engine.reliability()).wrapping_mul(100 - interval) / 100 {
             return false;
         }
     } else if svc!(C, m.clock().using_wallclock_units, false) {
         // Service interval is in minutes.
         branch!(C, VEHICLE_MAINT_MINUTES);
-        let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
-        if svc!(C, VehicleRef::date_of_last_service, v, r)
-            + interval * EconomyTime::DAYS_IN_ECONOMY_MONTH
+        let interval = i32::from(v.get_service_interval());
+        if v.date_of_last_service() + interval * EconomyTime::DAYS_IN_ECONOMY_MONTH
             >= economy_date()
         {
             return false;
@@ -278,8 +248,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     } else {
         // Service interval is in days.
         branch!(C, VEHICLE_MAINT_DAYS);
-        let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
-        if svc!(C, VehicleRef::date_of_last_service, v, r) + interval >= economy_date() {
+        let interval = i32::from(v.get_service_interval());
+        if v.date_of_last_service() + interval >= economy_date() {
             return false;
         }
     }
@@ -305,7 +275,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     while let Some(v) = next {
         'check: {
             let mut replace_when_old = false;
-            let group_id = svc!(C, VehicleRef::group_id, v, m.group());
+            let group_id = v.group_id();
             let new_engine = engine_replacement_for_company(
                 companies,
                 c,
@@ -323,7 +293,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 break 'check;
             }
             // Is the vehicle old if we are not always replacing?
-            if replace_when_old && !needs_autorenewing::<C>(v, r, companies, c, false) {
+            if replace_when_old && !needs_autorenewing::<C>(v, companies, c, false) {
                 break 'check;
             }
 
@@ -415,16 +385,9 @@ fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleSe
 
 /// `DecreaseVehicleValue`: decrease the value of a vehicle; `v` is the vehicle to devaluate.
 fn decrease_vehicle_value_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
-    let m = Services::of(base);
     let r = resolver::<C>(base);
-    let value = svc!(C, VehicleRef::value, v, r);
-    svc!(
-        C,
-        VehicleRef::set_value,
-        v,
-        m,
-        value.saturating_sub(value >> 8)
-    );
+    let value = v.value();
+    v.set_value(value.saturating_sub(value >> 8));
     set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r);
     branch!(C, VEHICLE_MAINT_VALUE);
 }
@@ -455,9 +418,9 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
 
     // Decrease reliability.
     if !settings.no_servicing_if_no_breakdowns() || settings.vehicle_breakdowns() != 0 {
-        let rel_old = i32::from(svc!(C, VehicleRef::reliability, v, r()));
-        let rel = (rel_old - i32::from(svc!(C, VehicleRef::reliability_spd_dec, v, r()))).max(0);
-        svc!(C, VehicleRef::set_reliability, v, base, rel as u16);
+        let rel_old = i32::from(v.reliability());
+        let rel = (rel_old - i32::from(v.reliability_spd_dec())).max(0);
+        v.set_reliability(rel as u16);
         if rel_old >> 8 != rel >> 8 {
             set_vehicle_window_dirty::<C>(WindowClass::WC_VEHICLE_DETAILS, v, r());
         }
@@ -476,15 +439,15 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
     let random = svc!(C, shared.random, shared.context);
 
     // Increase chance of failure.
-    let mut chance = i32::from(svc!(C, VehicleRef::breakdown_chance, v, r())) + 1;
+    let mut chance = i32::from(v.breakdown_chance()) + 1;
     if chance16_i(1, 25, random) {
         chance += 25;
     }
     let chance = clamp_to_u8(i64::from(chance));
-    svc!(C, VehicleRef::set_breakdown_chance, v, m, chance);
+    v.set_breakdown_chance(chance);
 
     // Calculate reliability value to use in comparison.
-    let mut rel = i32::from(svc!(C, VehicleRef::reliability, v, r()));
+    let mut rel = i32::from(v.reliability());
     if v.r#type() == VehicleType::VEH_SHIP {
         rel += 0x6666;
     }
@@ -497,14 +460,8 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
     // Check if to break down; `chance` is the `breakdown_chance` just stored.
     if BREAKDOWN_CHANCE[usize::from(clamp_to_u16(i64::from(rel)) >> 10)] <= chance {
         v.set_breakdown_ctr(gb(random, 16, 6) as u8 + 0x3F);
-        svc!(
-            C,
-            VehicleRef::set_breakdown_delay,
-            v,
-            m,
-            gb(random, 24, 7) as u8 + 0x80
-        );
-        svc!(C, VehicleRef::set_breakdown_chance, v, m, 0);
+        v.set_breakdown_delay(gb(random, 24, 7) as u8 + 0x80);
+        v.set_breakdown_chance(0);
         branch!(C, VEHICLE_MAINT_TRIGGER);
     }
 }
@@ -528,15 +485,9 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
         2 => {
             v.set_breakdown_ctr(1);
 
-            let breakdowns = svc!(C, VehicleRef::breakdowns_since_last_service, v, r());
+            let breakdowns = v.breakdowns_since_last_service();
             if breakdowns != 255 {
-                svc!(
-                    C,
-                    VehicleRef::set_breakdowns_since_last_service,
-                    v,
-                    base,
-                    breakdowns + 1
-                );
+                v.set_breakdowns_since_last_service(breakdowns + 1);
             }
             branch!(C, VEHICLE_MAINT_STARTED);
 
@@ -579,7 +530,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                         EffectVehicleType::EV_BREAKDOWN_SMOKE,
                     );
                     if let Some(u) = u {
-                        let delay = svc!(C, VehicleRef::breakdown_delay, v, r());
+                        let delay = v.breakdown_delay();
                         u.set_animation_state(u16::from(delay) * 2);
                         branch!(C, VEHICLE_MAINT_SMOKE);
                     }
@@ -620,14 +571,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
         }
         == 0
     {
-        let delay = svc!(C, VehicleRef::breakdown_delay, v, r()).wrapping_sub(1);
-        svc!(
-            C,
-            VehicleRef::set_breakdown_delay,
-            v,
-            Services::of(base),
-            delay
-        );
+        let delay = v.breakdown_delay().wrapping_sub(1);
+        v.set_breakdown_delay(delay);
         branch!(C, VEHICLE_MAINT_DELAY);
         if delay == 0 {
             v.set_breakdown_ctr(0);
@@ -642,10 +587,10 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
 /// `EconomyAgeVehicle`: update economy age of a vehicle; `v` is the vehicle to update.
 fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
-    let economy_age = svc!(C, VehicleRef::economy_age, v, m);
+    let economy_age = v.economy_age();
     if economy_age < EconomyTime::MAX_DATE {
         let economy_age = economy_age + 1;
-        svc!(C, VehicleRef::set_economy_age, v, m, economy_age);
+        v.set_economy_age(economy_age);
         if v.is_primary_vehicle() && economy_age == VEHICLE_PROFIT_MIN_AGE + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
             branch!(C, VEHICLE_MAINT_PROFIT_AGE);
@@ -659,10 +604,10 @@ fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices
 fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let r = resolver::<C>(base);
-    let mut calendar_age = svc!(C, VehicleRef::age, v, r);
+    let mut calendar_age = v.age();
     if calendar_age < CalendarTime::MAX_DATE {
         calendar_age = calendar_age + 1;
-        svc!(C, VehicleRef::set_age, v, m, calendar_age);
+        v.set_age(calendar_age);
     } else {
         branch!(C, VEHICLE_MAINT_MAX_AGE);
     }
@@ -673,17 +618,11 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         return;
     }
 
-    let age = calendar_age - svc!(C, VehicleRef::max_age, v, r);
+    let age = calendar_age - v.max_age();
     for i in 0..=4 {
         if age == date_at_start_of_year(CalendarYear::from_base(i)) {
-            let decay = svc!(C, VehicleRef::reliability_spd_dec, v, r);
-            svc!(
-                C,
-                VehicleRef::set_reliability_spd_dec,
-                v,
-                m,
-                decay.wrapping_shl(1)
-            );
+            let decay = v.reliability_spd_dec();
+            v.set_reliability_spd_dec(decay.wrapping_shl(1));
             branch!(C, VEHICLE_MAINT_DECAY);
             break;
         }
@@ -718,7 +657,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         return;
     }
     // Don't warn if a replacement is active.
-    let group_id = svc!(C, VehicleRef::group_id, v, m.group());
+    let group_id = v.group_id();
     if engine_has_replacement_for_company(companies, c, v.engine_type(), group_id) {
         return;
     }
@@ -860,8 +799,7 @@ fn needs_autorenewing_entry<const C: bool>(
     c: CompanyRef,
     use_renew_setting: bool,
 ) -> bool {
-    let r = resolver::<C>(base);
-    needs_autorenewing::<C>(v, r, Services::of(base).company(), c, use_renew_setting)
+    needs_autorenewing::<C>(v, Services::of(base).company(), c, use_renew_setting)
 }
 /// `Vehicle::NeedsAutorenewing`; `company` is the record of the vehicle owner the caller
 /// passes.
@@ -915,15 +853,8 @@ crate::abi::layouts! {
     "OpenTTDVehicleMaintenanceServices" ["maintenance"] => Services {
         clock,
         company,
-        economy_age,
         group,
         mark_dirty,
-        set_age,
-        set_breakdown_chance,
-        set_breakdown_delay,
-        set_economy_age,
-        set_reliability_spd_dec,
-        set_value,
         shared,
         transaction,
     };
@@ -968,21 +899,10 @@ mod tests {
         reliability_spd_dec: u16,
         service_interval: u16,
     }
-    const NATIVE_DEFAULT: Native = Native {
-        age: 0,
-        max_age: 0,
-        economy_age: 0,
-        value: 0,
-        breakdown_delay: 0,
-        breakdowns_since_last_service: 0,
-        breakdown_chance: 0,
-        reliability: 0,
-        reliability_spd_dec: 0,
-        service_interval: 0,
-    };
     const INDEX: u32 = 41;
     thread_local! {
-        static NATIVE: Cell<Native> = const { Cell::new(NATIVE_DEFAULT) };
+        /// The fixture's record, which holds the members `Native` names.
+        static RECORD: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
         /// Whether the dirty callback makes the vehicle an aircraft.
         static REENTER: Cell<bool> = const { Cell::new(false) };
         /// The engine `GetEngine()` and `Engine::Get` return.
@@ -990,13 +910,41 @@ mod tests {
         /// The company, money and price reads in the order they happen.
         static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     }
+    /// The fixture record's members.
     fn native() -> Native {
-        NATIVE.get()
+        let v = VehicleRef::of(RECORD.get());
+        Native {
+            age: v.age().base(),
+            max_age: v.max_age().base(),
+            economy_age: v.economy_age().base(),
+            value: v.value(),
+            breakdown_delay: v.breakdown_delay(),
+            breakdowns_since_last_service: v.breakdowns_since_last_service(),
+            breakdown_chance: v.breakdown_chance(),
+            reliability: v.reliability(),
+            reliability_spd_dec: v.reliability_spd_dec(),
+            service_interval: v.get_service_interval(),
+        }
     }
+    /// Store the fixture record's members.
     fn set(f: impl FnOnce(&mut Native)) {
-        let mut n = NATIVE.get();
+        let mut n = native();
         f(&mut n);
-        NATIVE.set(n);
+        let v = VehicleRef::of(RECORD.get());
+        v.set_age(crate::timer_game_calendar::CalendarDate::from_base(n.age));
+        v.set_max_age(crate::timer_game_calendar::CalendarDate::from_base(
+            n.max_age,
+        ));
+        v.set_economy_age(crate::timer_game_economy::EconomyDate::from_base(
+            n.economy_age,
+        ));
+        v.set_value(n.value);
+        v.set_breakdown_delay(n.breakdown_delay);
+        v.set_breakdowns_since_last_service(n.breakdowns_since_last_service);
+        v.set_breakdown_chance(n.breakdown_chance);
+        v.set_reliability(n.reliability);
+        v.set_reliability_spd_dec(n.reliability_spd_dec);
+        v.set_service_interval(n.service_interval);
     }
     fn read(name: &'static str) {
         READS.with(|r| r.borrow_mut().push(name));
@@ -1008,39 +956,9 @@ mod tests {
         v.0.as_ptr()
     }
 
-    // The resolver's member slots.
-    unsafe extern "C" fn age(_: *mut VehicleRecord) -> i32 {
-        native().age
-    }
-    unsafe extern "C" fn max_age(_: *mut VehicleRecord) -> i32 {
-        native().max_age
-    }
-    unsafe extern "C" fn breakdowns(_: *mut VehicleRecord) -> u8 {
-        native().breakdowns_since_last_service
-    }
-    unsafe extern "C" fn breakdown_delay(_: *mut VehicleRecord) -> u8 {
-        native().breakdown_delay
-    }
-    unsafe extern "C" fn breakdown_chance(_: *mut VehicleRecord) -> u8 {
-        native().breakdown_chance
-    }
-    unsafe extern "C" fn reliability(_: *mut VehicleRecord) -> u16 {
-        native().reliability
-    }
-    unsafe extern "C" fn reliability_decay(_: *mut VehicleRecord) -> u16 {
-        native().reliability_spd_dec
-    }
-    unsafe extern "C" fn value(_: *mut VehicleRecord) -> i64 {
-        native().value
-    }
+    // The resolver's index slot.
     unsafe extern "C" fn id(_: *mut VehicleRecord) -> u32 {
         INDEX
-    }
-    unsafe extern "C" fn service_interval(_: *mut VehicleRecord) -> u16 {
-        native().service_interval
-    }
-    unsafe extern "C" fn date_of_last_service(_: *mut VehicleRecord) -> i32 {
-        0
     }
     /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then
     /// runs `PRICE.then`, as a `NewGRF` callback may change any state before the second budget
@@ -1086,33 +1004,8 @@ mod tests {
         static PRICE: Cell<Price> = const {
             Cell::new(Price { factor: crate::newgrf_callbacks::CALLBACK_FAILED, then: || {} })
         };
-        /// Each `breakdown_chance` store, in order.
-        static CHANCE_STORES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
-    // The maintenance table's member slots.
-    extern "C" fn set_age(_: VehicleRef, value: i32) {
-        set(|n| n.age = value);
-    }
-    extern "C" fn economy_age(_: VehicleRef) -> i32 {
-        native().economy_age
-    }
-    extern "C" fn set_economy_age(_: VehicleRef, value: i32) {
-        set(|n| n.economy_age = value);
-    }
-    extern "C" fn set_value(_: VehicleRef, value: i64) {
-        set(|n| n.value = value);
-    }
-    extern "C" fn set_breakdown_delay(_: VehicleRef, value: u8) {
-        set(|n| n.breakdown_delay = value);
-    }
-    extern "C" fn set_breakdown_chance(_: VehicleRef, value: u8) {
-        CHANCE_STORES.with_borrow_mut(|stores| stores.push(value));
-        set(|n| n.breakdown_chance = value);
-    }
-    extern "C" fn set_reliability_spd_dec(_: VehicleRef, value: u16) {
-        set(|n| n.reliability_spd_dec = value);
-    }
     /// `Vehicle::MarkDirty`; once `REENTER` is set it sees the hidden flag the breakdown
     /// sound set, then makes the vehicle an aircraft.
     extern "C" fn mark_dirty(v: VehicleRef) {
@@ -1123,14 +1016,6 @@ mod tests {
         }
     }
 
-    // The vehicle table's slots.
-    extern "C" fn write_breakdowns(_: VehicleRef, value: u8) {
-        set(|n| n.breakdowns_since_last_service = value);
-    }
-    extern "C" fn write_reliability(_: VehicleRef, value: u16) {
-        set(|n| n.reliability = value);
-    }
-    extern "C" fn write_service(_: VehicleRef, _: i32) {}
     /// Service intervals in days.
     extern "C" fn using_wallclock_units(_: bool) -> bool {
         false
@@ -1157,17 +1042,7 @@ mod tests {
         thread_local! {
             static TABLE: &'static newgrf_vehicle::Services = {
                 let mut t = newgrf_vehicle::TEST_TABLE.with_sprite_groups(resolver_common);
-                t.age = age;
-                t.max_age = max_age;
-                t.breakdowns_since_last_service = breakdowns;
-                t.breakdown_delay = breakdown_delay;
-                t.breakdown_chance = breakdown_chance;
-                t.reliability = reliability;
-                t.reliability_spd_dec = reliability_decay;
-                t.value = value;
                 t.index = id;
-                t.get_service_interval = service_interval;
-                t.date_of_last_service = date_of_last_service;
                 t.vehicle = resolver_vehicles();
                 t.capabilities = capabilities();
                 Box::leak(Box::new(t))
@@ -1176,10 +1051,7 @@ mod tests {
         TABLE.with(|t| ptr::from_ref(*t))
     }
 
-    // The vehicle's group and the group and renewal pools.
-    extern "C" fn vehicle_group(_: VehicleRef) -> GroupID {
-        GroupID::DEFAULT_GROUP
-    }
+    // The group and renewal pools.
     extern "C" fn renew_state(
         renew: *mut crate::fleet::OpenTTDEngineRenew,
     ) -> *mut crate::fleet::Renew {
@@ -1265,10 +1137,6 @@ mod tests {
             maintenance: leak(maintenance()),
             newgrf,
             play_vehicle_sound: breakdown_sound,
-            write_breakdowns,
-            write_calendar_service: write_service,
-            write_economy_service: write_service,
-            write_reliability,
             ..VEHICLE
         }
     }
@@ -1279,20 +1147,12 @@ mod tests {
                 ..CLOCK
             }),
             company: companies(),
-            economy_age,
             group: leak(fleet::GroupServices {
                 group_get_if_valid: no_group,
                 renew_state,
-                group_id: vehicle_group,
                 ..FLEET_GROUPS
             }),
             mark_dirty,
-            set_age,
-            set_breakdown_chance,
-            set_breakdown_delay,
-            set_economy_age,
-            set_reliability_spd_dec,
-            set_value,
             shared: shared(),
             transaction: leak(fleet::transactions::Services {
                 commands: leak(services::CommandServices {
@@ -1449,7 +1309,6 @@ mod tests {
             // Bind the recording window and news services.
             crate::window_func::testing::take();
             crate::news_func::testing::take();
-            NATIVE.set(NATIVE_DEFAULT);
             REENTER.set(false);
             let mut engine = Box::new(Lifecycle::default());
             engine.r#type = VehicleType::VEH_ROAD;
@@ -1484,9 +1343,11 @@ mod tests {
                     cur_real_order_index: 0,
                     cur_implicit_order_index: 0,
                     vehicle_flags: 0,
+                    service_interval: 0,
                 }));
                 (*record).orders = crate::orders::openttd_rust_vehicle_orders_new();
             }
+            RECORD.set(record);
             Self {
                 record,
                 engine,
@@ -1530,6 +1391,7 @@ mod tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             ENGINE.set(ptr::null());
+            RECORD.set(ptr::null_mut());
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {
                 drop(Box::from_raw((*self.record).consist));
@@ -1940,8 +1802,8 @@ mod tests {
         }
     }
 
-    /// `VehicleServiceInDepot` stores the dates, count and engine reliability and makes
-    /// both chance stores, the second only on reduced breakdowns.
+    /// `VehicleServiceInDepot` stores the dates, count and engine reliability, quarters the
+    /// chance, and clears it on reduced breakdowns.
     #[test]
     fn service_in_depot_quarters_then_clears_the_chance_on_reduced_breakdowns() {
         let f = Fixture::new();
@@ -1950,9 +1812,8 @@ mod tests {
         unsafe {
             (*f.engine).reliability = 0x9876;
         };
-        for (breakdowns, stores) in [(2, &[3][..]), (1, &[3, 0][..])] {
+        for (breakdowns, chance) in [(2, 3), (1, 0)] {
             settings(|s| store(s.vehicle_breakdowns, breakdowns));
-            CHANCE_STORES.with_borrow_mut(Vec::clear);
             set(|n| {
                 n.breakdown_chance = 12;
                 n.breakdowns_since_last_service = 9;
@@ -1966,10 +1827,8 @@ mod tests {
                     n.breakdowns_since_last_service,
                     n.reliability
                 ),
-                (*stores.last().unwrap(), 0, 0x9876)
+                (chance, 0, 0x9876)
             );
-            // The quartered chance is stored first, then cleared on reduced breakdowns.
-            assert_eq!(CHANCE_STORES.with_borrow(Vec::clone), stores);
             assert_eq!(crate::window_func::testing::take(), [details()]);
         }
     }

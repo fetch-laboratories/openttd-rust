@@ -118,7 +118,7 @@ impl<'a> CachedTable<'a> {
     ) -> TrackStatus {
         if self.audited {
             let s = self.observed();
-            let rtt = (s.road_kind)(v);
+            let rtt = crate::road::get_road_tram_type(v.roadtype());
             s.get_tile_track_status(
                 tile,
                 TransportType::TRANSPORT_ROAD,
@@ -127,7 +127,7 @@ impl<'a> CachedTable<'a> {
             )
         } else {
             let s = self.get();
-            let rtt = (s.road_kind)(v);
+            let rtt = crate::road::get_road_tram_type(v.roadtype());
             s.get_tile_track_status(
                 tile,
                 TransportType::TRANSPORT_ROAD,
@@ -183,9 +183,7 @@ pub struct MovementServices {
     pub train: *const crate::train::Leaves,
     pub vehicle: *const crate::vehicle::VehicleServices,
     pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
-    pub road_compatible: extern "C" fn(VehicleRef) -> u64,
     pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
-    pub road_kind: extern "C" fn(VehicleRef) -> crate::road_type::RoadTramType,
     pub resolve: extern "C" fn(crate::vehicle::VehicleRef) -> MovementVehicle,
     pub objects: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
@@ -1776,9 +1774,7 @@ crate::abi::layouts! {
         train,
         vehicle,
         tunnel_bridge,
-        road_compatible,
         road_type_speed,
-        road_kind,
         resolve,
         objects,
         town,

@@ -43,7 +43,6 @@ struct OpenTTDVehicleCommonServices {
 	const OpenTTDFleetTransactionServices *transactions;
 	const OpenTTDVehicleServices *vehicles;
 	const OpenTTDOrdersLeaves *orders;
-	int64_t (*value)(void *) noexcept OPENTTD_SERVICE_DEFAULT(value);
 };
 struct OpenTTDVehicleListId { uint8_t kind, vehicle_type, company; uint32_t index; bool valid; };
 struct OpenTTDVehicleMassServices {

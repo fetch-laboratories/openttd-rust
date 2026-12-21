@@ -8,15 +8,11 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
-    pub build_year: extern "C" fn(*mut (), i32),
     pub refit: &'static refit::Services,
     pub new_train: extern "C" fn() -> *mut (),
     pub new_road: extern "C" fn() -> *mut (),
-    pub copy_roadtype: extern "C" fn(*mut (), *mut ()),
     pub mark_train: extern "C" fn(*mut ()),
     pub mark_road: extern "C" fn(*mut ()),
-    pub random_bits: extern "C" fn(*mut (), u16),
-    pub flip_image: extern "C" fn(*mut ()),
 }
 impl Services {
     /// `Vehicle::UpdatePosition` of a live vehicle.
@@ -77,14 +73,14 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 let t = crate::train::Handle::from_record(v.0.as_ptr());
                 t.set_track(front.track());
                 t.set_railtypes(front.railtypes());
-                (c.vehicles.write_spritenum)(v, e_artic.rail_veh_info().image_index());
+                v.set_spritenum(e_artic.rail_veh_info().image_index());
                 if crate::engine_capabilities::can_carry_cargo(e_artic) {
-                    v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
+                    v.set_cargo_type(e_artic.get_default_cargo_type());
                     // Callback 36 is called when the consist is finished
                     v.set_cargo_cap(u16::from(e_artic.rail_veh_info().capacity()));
                 } else {
                     // Needed for livery selection
-                    v.set_cargo_type(c.vehicles, first.cargo_type(c.vehicles.newgrf()));
+                    v.set_cargo_type(first.cargo_type());
                     v.set_cargo_cap(0);
                 }
                 v.set_refit_cap(0);
@@ -107,16 +103,24 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                         crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
                     );
                 }
-                (s.copy_roadtype)(v.shell().cast(), first.shell().cast());
-                (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
+                let (road, first_road) = (v.road(), first.road());
+                // SAFETY: Both road vehicles' live owners.
+                unsafe {
+                    crate::road::set_roadtype(road, crate::road::roadtype(first_road));
+                    crate::road::set_compatible_roadtypes(
+                        road,
+                        crate::road::compatible_roadtypes(first_road),
+                    );
+                }
+                v.set_spritenum(e_artic.road_veh_info().image_index());
                 if crate::engine_capabilities::can_carry_cargo(e_artic) {
-                    v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
-                    native_assert!(is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf())));
+                    v.set_cargo_type(e_artic.get_default_cargo_type());
+                    native_assert!(is_valid_cargo_type(v.cargo_type()));
                     // Callback 36 is called when the consist is finished
                     v.set_cargo_cap(u16::from(e_artic.road_veh_info().capacity()));
                 } else {
                     // Needed for livery selection
-                    v.set_cargo_type(c.vehicles, first.cargo_type(c.vehicles.newgrf()));
+                    v.set_cargo_type(first.cargo_type());
                     v.set_cargo_cap(0);
                 }
                 v.set_refit_cap(0);
@@ -129,31 +133,29 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         }
         /* get common values from first engine */
         let vehicles = c.vehicles;
-        let newgrf = vehicles.newgrf();
         v.set_direction(first.direction());
         v.set_owner(first.owner());
         v.set_tile(first.tile());
         v.set_x_pos(first.x_pos());
         v.set_y_pos(first.y_pos());
         v.set_z_pos(first.z_pos());
-        v.set_date_of_last_service(vehicles, first.date_of_last_service(newgrf));
-        v.set_date_of_last_service_newgrf(vehicles, first.date_of_last_service_newgrf(newgrf));
-        (s.build_year)(v.shell().cast(), first.build_year(newgrf).base());
+        v.set_date_of_last_service(first.date_of_last_service());
+        v.set_date_of_last_service_newgrf(first.date_of_last_service_newgrf());
+        v.set_build_year(first.build_year());
         v.set_vehstatus(
             first
                 .vehstatus()
                 .reset(crate::vehicle_base::VehState::Stopped),
         );
 
-        v.set_cargo_subtype(vehicles, 0);
-        (vehicles.set_max_age)(v, crate::timer_game_calendar::CalendarTime::MIN_DATE.base());
+        v.set_cargo_subtype(0);
+        v.set_max_age(crate::timer_game_calendar::CalendarTime::MIN_DATE);
         v.set_engine_type(engine_type);
-        // SAFETY: The native maintenance table lives for the program.
-        v.set_value(unsafe { &*vehicles.maintenance }, 0);
+        v.set_value(0);
         (vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
-        (s.random_bits)(v.shell().cast(), c.base.shared.random() as u16);
+        v.set_random_bits(c.base.shared.random() as u16);
         if flip_image {
-            (s.flip_image)(v.shell().cast());
+            v.set_spritenum(v.spritenum().wrapping_add(1));
         }
         if v.r#type() == VehicleType::VEH_TRAIN {
             let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
@@ -212,12 +214,9 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
         if mask != 0 {
             real_intersection &= mask;
         }
-        native_assert!(v.cargo_type(c.vehicles.newgrf()) < CargoType::NUM_CARGO);
+        native_assert!(v.cargo_type() < CargoType::NUM_CARGO);
         if v.cargo_cap() > 0 {
-            crate::bitmath_func::set_bit64(
-                &mut real_cargo,
-                v.cargo_type(c.vehicles.newgrf()).base(),
-            );
+            crate::bitmath_func::set_bit64(&mut real_cargo, v.cargo_type().base());
         }
         part = if v.has_articulated_part() {
             v.get_next_articulated_part()
@@ -251,8 +250,6 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        build_year, refit,
-        new_train, new_road, copy_roadtype, mark_train,
-        mark_road, random_bits, flip_image,
+        refit, new_train, new_road, mark_train, mark_road,
     };
 }

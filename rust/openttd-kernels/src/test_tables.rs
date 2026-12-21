@@ -180,24 +180,12 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     play_leave_station_sound: unreachable1,
     play_sound: unreachable2,
     play_vehicle_sound: unreachable2,
-    profit: unreachable1,
-    profit_last_year: unreachable1,
     record_from_shell: unreachable1,
-    set_cargo_subtype: unreachable2,
-    set_cargo_type: unreachable2,
-    set_colourmap: unreachable2,
-    set_max_age: unreachable2,
     show_newgrf_vehicle_error: unreachable5,
     update_delta: unreachable1,
     visits: unreachable0,
-    write_breakdowns: unreachable2,
-    write_calendar_service: unreachable2,
-    write_economy_service: unreachable2,
     write_first_sprite: unreachable2,
-    write_profit: unreachable2,
-    write_reliability: unreachable2,
     write_sprite_seq: unreachable2,
-    write_spritenum: unreachable2,
 };
 
 /// `crate::road::Leaves` with every callback unreachable.
@@ -696,9 +684,7 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     train: ptr::null(),
     vehicle: ptr::null(),
     tunnel_bridge: ptr::null(),
-    road_compatible: unreachable1,
     road_type_speed: unreachable1,
-    road_kind: unreachable1,
     resolve: unreachable1,
     objects: ptr::null(),
     town: ptr::null(),
@@ -746,9 +732,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     renew_delete: unreachable1,
     renew_new: unreachable0,
     renew_state: unreachable1,
-    group_id: unreachable1,
     is_engine_countable: unreachable1,
-    set_group_id: unreachable2,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -756,15 +740,8 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
     crate::vehicle::maintenance::Services {
         clock: ptr::null(),
         company: ptr::null(),
-        economy_age: unreachable1,
         group: ptr::null(),
         mark_dirty: unreachable1,
-        set_age: unreachable2,
-        set_breakdown_chance: unreachable2,
-        set_breakdown_delay: unreachable2,
-        set_economy_age: unreachable2,
-        set_reliability_spd_dec: unreachable2,
-        set_value: unreachable2,
         shared: ptr::null(),
         transaction: ptr::null(),
     };
@@ -808,7 +785,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         is_freight: unreachable1,
         objects: unreachable0,
         pool: NO_COMPANIES,
-        reset_colourmap: unreachable0,
     };
 
 /// `crate::company::Services` with every callback unreachable.
@@ -849,7 +825,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     release_free_group: unreachable2,
     send_company_manager_face: unreachable1,
     set_default_company_settings: unreachable2,
-    set_unitnumber: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
     snd_play_fx: unreachable1,
@@ -961,7 +936,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         scheduler: ptr::null(),
         shared: ptr::null(),
         using_wallclock_units: unreachable1,
-        vehicle_shift_dates: unreachable2,
     };
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
@@ -1603,7 +1577,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         set_cargo_unloading: unreachable2,
         set_loading_finished: unreachable2,
         set_stop: unreachable2,
-        set_load_ticks: unreachable2,
         fill_percent_te_id: unreachable1,
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
@@ -1643,7 +1616,6 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         transactions: &FLEET_TRANSACTIONS,
         vehicles: &VEHICLE,
         orders: &ORDERS,
-        value: unreachable1,
     };
 
 /// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
@@ -1666,15 +1638,10 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 /// `crate::vehicle::visits::Services` with every callback unreachable.
 pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
     hide_filling_percent: unreachable1,
-    last_loading_station: unreachable1,
-    last_loading_tick: unreachable1,
     links: &STATION_LINKS,
     loading: &STATION_LOADING,
     refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
     schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    set_last_loading_station: unreachable2,
-    set_last_loading_tick: unreachable2,
-    set_trip_occupancy: unreachable2,
     shared: &SHARED,
     station: &STATION_WORLD,
 };
@@ -1741,3 +1708,57 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     dirty: unreachable0,
     assert_destination: unreachable1,
 };
+
+// The crate compiles this module only for tests; the attribute marks the state as test-only.
+#[cfg(test)]
+thread_local! {
+    /// The orders table [`groups_over_one_vehicle`] links, for its `orders` slot.
+    static ONE_VEHICLE_ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+        const { std::cell::Cell::new(ptr::null()) };
+}
+extern "C" fn one_vehicle_orders() -> *const crate::orders::Leaves {
+    ONE_VEHICLE_ORDERS.get()
+}
+/// [`FLEET_GROUPS`] whose vehicle table reaches, through its orders and scheduler tables, a
+/// vehicle pool holding one road vehicle of colour map `colourmap`: the pool the company
+/// tables walk for `ResetVehicleColourMap`. Returns the tables and the vehicle, which live
+/// for the test process.
+#[expect(unsafe_code, reason = "seeds the fresh record the fixture leaks")]
+pub(crate) fn groups_over_one_vehicle(
+    colourmap: crate::gfx_type::PaletteID,
+) -> (
+    &'static crate::fleet::GroupServices,
+    crate::vehicle::VehicleRef,
+) {
+    let record = crate::vehicle_base::VehicleRecord::new(
+        ptr::null_mut(),
+        crate::vehicle_type::VehicleType::VEH_ROAD,
+    );
+    // SAFETY: The fresh record, which nothing else holds yet.
+    unsafe { (*record).colourmap = colourmap };
+    let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
+        crate::vehicle_type::VehicleID,
+        crate::vehicle_base::VehicleRecord,
+        std::ffi::c_void,
+    >::new(1)));
+    pool.push(ptr::without_provenance_mut(1), record);
+    let orders = crate::test_kit::leak(crate::orders::Leaves {
+        scheduler: crate::test_kit::leak(crate::vehicle::scheduler::SchedulerServices {
+            pool: pool.descriptor_slot(),
+            ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+        }),
+        ..ORDERS
+    });
+    ONE_VEHICLE_ORDERS.set(orders);
+    let groups = crate::test_kit::leak(crate::fleet::GroupServices {
+        vehicles: crate::test_kit::leak(crate::vehicle::VehicleServices {
+            orders: one_vehicle_orders,
+            ..VEHICLE
+        }),
+        ..FLEET_GROUPS
+    });
+    (
+        groups,
+        crate::vehicle::VehicleRef(ptr::NonNull::new(record).unwrap()),
+    )
+}

@@ -168,20 +168,16 @@ impl CFollowTrackT {
 
     /// `GetRoadTramType(v->roadtype)`: the road context's road kind where the caller supplies
     /// one.
-    fn road_tram_type(
-        w: &World<'_>,
-        veh: Option<VehicleRef>,
-        road: Option<&RoadContext>,
-    ) -> RoadTramType {
+    fn road_tram_type(veh: Option<VehicleRef>, road: Option<&RoadContext>) -> RoadTramType {
         road.map_or_else(
-            || (crate::movement::table(w.shared).road_kind)(deref_veh(veh)),
+            || crate::road::get_road_tram_type(deref_veh(veh).roadtype()),
             |r| r.road_tram_type,
         )
     }
 
     /// `IsTram()`: the road context's road kind where the caller supplies one.
-    fn is_tram(&self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
-        self.mode == ROAD && Self::road_tram_type(w, self.veh, road) == RoadTramType::RTT_TRAM
+    fn is_tram(&self, road: Option<&RoadContext>) -> bool {
+        self.mode == ROAD && Self::road_tram_type(self.veh, road) == RoadTramType::RTT_TRAM
     }
 
     /// Tests if a tile is a road tile with a single tramtrack (tram can reverse)
@@ -191,7 +187,7 @@ impl CFollowTrackT {
         tile: TileIndex,
         road: Option<&RoadContext>,
     ) -> DiagDirection {
-        native_assert!(self.is_tram(w, road)); // this function shouldn't be called in other cases
+        native_assert!(self.is_tram(road)); // this function shouldn't be called in other cases
 
         if w.is_normal_road_tile(tile) {
             let rb = w.get_road_bits(tile, RoadTramType::RTT_TRAM);
@@ -231,12 +227,12 @@ impl CFollowTrackT {
         if w.types.assertions() {
             native_check!(
                 // Skip the check for single tram bits
-                (self.is_tram(&w, road)
+                (self.is_tram(road)
                     && self.get_single_tram_bit(&w, self.old_tile, road)
                         != DiagDirection::INVALID_DIAGDIR)
                     || {
                         let sub_mode = if self.mode == ROAD && self.veh.is_some() {
-                            u32::from(self.is_tram(&w, road))
+                            u32::from(self.is_tram(road))
                         } else {
                             0
                         };
@@ -280,7 +276,7 @@ impl CFollowTrackT {
              * that function failed can have to do with a
              * missing road bit, or inability to connect the
              * different bits due to slopes. */
-            if self.mode == ROAD && !self.is_tram(&w, road) && self.try_reverse(&w, road) {
+            if self.mode == ROAD && !self.is_tram(road) && self.try_reverse(&w, road) {
                 return true;
             }
 
@@ -401,7 +397,7 @@ impl CFollowTrackT {
                 crate::movement::table(w.shared),
                 w,
                 self.new_tile,
-                if self.is_tram(w, road) {
+                if self.is_tram(road) {
                     RoadTramType::RTT_TRAM
                 } else {
                     RoadTramType::RTT_ROAD
@@ -433,7 +429,7 @@ impl CFollowTrackT {
         }
 
         /* single tram bits can only be left in one direction */
-        if self.is_tram(w, road) {
+        if self.is_tram(road) {
             let single_tram = self.get_single_tram_bit(w, self.old_tile, road);
             if single_tram != DiagDirection::INVALID_DIAGDIR && single_tram != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
@@ -464,7 +460,7 @@ impl CFollowTrackT {
         }
 
         /* single tram bits can only be entered from one direction */
-        if self.is_tram(w, road) {
+        if self.is_tram(road) {
             let single_tram = self.get_single_tram_bit(w, self.new_tile, road);
             if single_tram != DiagDirection::INVALID_DIAGDIR
                 && single_tram != reverse_diag_dir(self.exitdir)
@@ -514,13 +510,9 @@ impl CFollowTrackT {
 
         /* road transport is possible only on compatible road types */
         if self.mode == ROAD {
-            let roadtype = w.get_road_type(self.new_tile, Self::road_tram_type(w, self.veh, road));
+            let roadtype = w.get_road_type(self.new_tile, Self::road_tram_type(self.veh, road));
             let compatible_roadtypes = road.map_or_else(
-                || {
-                    RoadTypes::from_base((crate::movement::table(w.shared).road_compatible)(
-                        deref_veh(self.veh),
-                    ))
-                },
+                || deref_veh(self.veh).compatible_roadtypes(),
                 |r| r.compatible,
             );
             if !compatible_roadtypes.test(roadtype) {
@@ -603,7 +595,7 @@ impl CFollowTrackT {
 
         /* Single tram bits and standard road stops cause reversing. */
         if self.mode == ROAD
-            && ((self.is_tram(w, road)
+            && ((self.is_tram(road)
                 && self.get_single_tram_bit(w, self.old_tile, road)
                     == reverse_diag_dir(self.exitdir))
                 || (w.is_bay_road_stop_tile(self.old_tile)
@@ -619,7 +611,7 @@ impl CFollowTrackT {
 
     /// return true if we successfully reversed at end of road/track
     fn try_reverse(&mut self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
-        if self.mode == ROAD && !self.is_tram(w, road) {
+        if self.mode == ROAD && !self.is_tram(road) {
             /* if we reached the end of road, we can reverse the RV and continue moving */
             self.exitdir = reverse_diag_dir(self.exitdir);
             /* new tile will be the same as old one */
@@ -686,7 +678,7 @@ pub(crate) fn get_speed_limit_with_road(
     }
     if mode == ROAD {
         /* max_speed is already in roadvehicle units, no need to further modify (divide by 2) */
-        let rtt = rtt.unwrap_or_else(|| (m.road_kind)(deref_veh(veh)));
+        let rtt = rtt.unwrap_or_else(|| crate::road::get_road_tram_type(deref_veh(veh).roadtype()));
         let road_speed = (m.road_type_speed)(w.get_road_type(old_tile, rtt));
         if road_speed > 0 {
             max_speed = max_speed.min(i32::from(road_speed));

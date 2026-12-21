@@ -575,12 +575,8 @@ pub struct GroupServices {
     pub(crate) renew_state: extern "C" fn(*mut OpenTTDEngineRenew) -> *mut Renew,
 
     // `Vehicle` members.
-    /// `Vehicle::group_id`.
-    pub(crate) group_id: extern "C" fn(VehicleRef) -> GroupID,
     /// `Vehicle::IsEngineCountable()`.
     pub(crate) is_engine_countable: extern "C" fn(VehicleRef) -> bool,
-    /// `v->group_id = id`.
-    pub(crate) set_group_id: extern "C" fn(VehicleRef, GroupID),
 }
 
 impl GroupServices {
@@ -616,10 +612,6 @@ impl GroupServices {
     /// The orders table, for the shared order chains, `Vehicle::GetIfValid` and the backups.
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.vehicles.orders()
-    }
-    /// The vehicle maintenance table, for `Vehicle::economy_age`.
-    fn maintenance(&self) -> &'static crate::vehicle::maintenance::Services {
-        crate::vehicle::maintenance::Services::of(self.vehicles)
     }
     /// The native `CommandCost` at `out`, written through the shared cost services.
     #[expect(unsafe_code, reason = "reads the process-lifetime cost table")]
@@ -751,7 +743,7 @@ pub(crate) fn group_statistics_get(
 
 /// `GroupStatistics::Get(const Vehicle *v)`: returns the statistic for the group of a vehicle.
 pub(crate) fn group_statistics_get_vehicle(w: &GroupServices, v: VehicleRef) -> GroupStatisticsRef {
-    group_statistics_get(w, v.owner(), v.group_id(w), v.r#type())
+    group_statistics_get(w, v.owner(), v.group_id(), v.r#type())
 }
 
 /// `GroupStatistics::GetAllGroup`: returns the statistic for the `ALL_GROUP` of a vehicle type.
@@ -813,14 +805,14 @@ pub(crate) fn count_vehicle(w: &GroupServices, v: VehicleRef, delta: i32) {
 
     // `Money * int` and `Money += Money` saturate as `OverflowSafeInt64` does.
     let profit = v
-        .get_display_profit_last_year(w.vehicles)
+        .get_display_profit_last_year()
         .saturating_mul(i64::from(delta));
     stats_all.set_num_vehicle(stats_all.num_vehicle().wrapping_add(delta as u16));
     stats_all.set_profit_last_year(stats_all.profit_last_year().saturating_add(profit));
     stats.set_num_vehicle(stats.num_vehicle().wrapping_add(delta as u16));
     stats.set_profit_last_year(stats.profit_last_year().saturating_add(profit));
 
-    if v.economy_age(w.maintenance()) > VEHICLE_PROFIT_MIN_AGE {
+    if v.economy_age() > VEHICLE_PROFIT_MIN_AGE {
         stats_all
             .set_num_vehicle_min_age(stats_all.num_vehicle_min_age().wrapping_add(delta as u16));
         stats_all.set_profit_last_year_min_age(
@@ -845,7 +837,7 @@ pub(crate) fn add_profit_last_year(w: &GroupServices, v: VehicleRef) {
     let stats_all = group_statistics_get_all_group(w, v);
     let stats = group_statistics_get_vehicle(w, v);
 
-    let profit = v.get_display_profit_last_year(w.vehicles);
+    let profit = v.get_display_profit_last_year();
     stats_all.set_profit_last_year(stats_all.profit_last_year().saturating_add(profit));
     stats.set_profit_last_year(stats.profit_last_year().saturating_add(profit));
 }
@@ -855,7 +847,7 @@ pub(crate) fn vehicle_reached_min_age(w: &GroupServices, v: VehicleRef) {
     let stats_all = group_statistics_get_all_group(w, v);
     let stats = group_statistics_get_vehicle(w, v);
 
-    let profit = v.get_display_profit_last_year(w.vehicles);
+    let profit = v.get_display_profit_last_year();
     stats_all.set_num_vehicle_min_age(stats_all.num_vehicle_min_age().wrapping_add(1));
     stats_all
         .set_profit_last_year_min_age(stats_all.profit_last_year_min_age().saturating_add(profit));
@@ -880,11 +872,10 @@ pub(crate) fn update_profits(w: &GroupServices) {
         g.statistics().clear_profits();
     }
 
-    let maintenance = w.maintenance();
     for v in vehicles(w) {
         if v.is_primary_vehicle() {
             add_profit_last_year(w, v);
-            if v.economy_age(maintenance) > VEHICLE_PROFIT_MIN_AGE {
+            if v.economy_age() > VEHICLE_PROFIT_MIN_AGE {
                 vehicle_reached_min_age(w, v);
             }
         }
@@ -962,11 +953,11 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
     if reset_cache {
         /* Company colour data is indirectly cached. */
         for v in vehicles(w) {
-            if v.group_id(w) == g.index() && (!is_ground_vehicle(v.r#type()) || v.is_front_engine())
+            if v.group_id() == g.index() && (!is_ground_vehicle(v.r#type()) || v.is_front_engine())
             {
                 let mut u = Some(v);
                 while let Some(part) = u {
-                    (w.vehicles.set_colourmap)(part, PAL_NONE);
+                    part.set_colourmap(PAL_NONE);
                     crate::newgrf_vehicle::invalidate_newgrf_cache(part);
                     u = part.next();
                 }
@@ -1352,12 +1343,12 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
 
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
             if v.is_engine_countable(w) {
-                update_num_engine_group(w, v, v.group_id(w), new_g);
+                update_num_engine_group(w, v, v.group_id(), new_g);
             }
-            v.set_group_id(w, new_g);
+            v.set_group_id(new_g);
             let mut u = Some(v);
             while let Some(part) = u {
-                (w.vehicles.set_colourmap)(part, PAL_NONE);
+                part.set_colourmap(PAL_NONE);
                 crate::newgrf_vehicle::invalidate_newgrf_cache(part);
                 (w.vehicles.base_viewport)(part);
                 u = part.next();
@@ -1488,7 +1479,7 @@ pub(crate) fn cmd_add_vehicle_group(
                 /* Add vehicles in the shared order list as well. */
                 let mut v2 = crate::orders::first_shared(v, orders);
                 while let Some(u) = v2 {
-                    if u.group_id(w) != new_g {
+                    if u.group_id() != new_g {
                         add_vehicle_to_group(w, u, new_g);
                     }
                     v2 = crate::orders::next_shared(u, orders);
@@ -1543,14 +1534,14 @@ pub(crate) fn cmd_add_shared_vehicle_group(
          * then add all shared vehicles of this front engine to the group id_g */
         for v in vehicles(w) {
             if v.r#type() == r#type && v.is_primary_vehicle() {
-                if v.group_id(w) != id_g {
+                if v.group_id() != id_g {
                     continue;
                 }
 
                 /* For each shared vehicles add it to the group */
                 let mut v2 = crate::orders::first_shared(v, orders);
                 while let Some(u) = v2 {
-                    if u.group_id(w) != id_g {
+                    if u.group_id() != id_g {
                         let veh_id = u.index(newgrf);
                         crate::command::command_do_discard(shared, flags, |cost, flags| {
                             cmd_add_vehicle_group(
@@ -1609,7 +1600,7 @@ pub(crate) fn cmd_remove_all_vehicles_group(
         /* Find each Vehicle that belongs to the group old_g and add it to the default group */
         for v in vehicles(w) {
             if v.is_primary_vehicle() {
-                if v.group_id(w) != group_id {
+                if v.group_id() != group_id {
                     continue;
                 }
 
@@ -1788,11 +1779,11 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
     let mut u = Some(v);
     while let Some(part) = u {
         if part.is_engine_countable(w) {
-            update_num_engine_group(w, part, part.group_id(w), new_g);
+            update_num_engine_group(w, part, part.group_id(), new_g);
         }
 
-        part.set_group_id(w, new_g);
-        (w.vehicles.set_colourmap)(part, PAL_NONE);
+        part.set_group_id(new_g);
+        part.set_colourmap(PAL_NONE);
         crate::newgrf_vehicle::invalidate_newgrf_cache(part);
         (w.vehicles.base_viewport)(part);
         u = part.next();
@@ -1815,18 +1806,18 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
     native_assert!(v.is_front_engine() || crate::ground_vehicle::is_free_wagon(v.subtype()));
 
     let new_g = if v.is_front_engine() {
-        v.group_id(w)
+        v.group_id()
     } else {
         GroupID::DEFAULT_GROUP
     };
     let mut u = Some(v);
     while let Some(part) = u {
         if part.is_engine_countable(w) {
-            update_num_engine_group(w, part, part.group_id(w), new_g);
+            update_num_engine_group(w, part, part.group_id(), new_g);
         }
 
-        part.set_group_id(w, new_g);
-        (w.vehicles.set_colourmap)(part, PAL_NONE);
+        part.set_group_id(new_g);
+        part.set_colourmap(PAL_NONE);
         crate::newgrf_vehicle::invalidate_newgrf_cache(part);
         u = part.next();
     }
@@ -2711,8 +2702,6 @@ crate::abi::layouts! {
         renew_delete,
         renew_new,
         renew_state,
-        group_id,
         is_engine_countable,
-        set_group_id,
     };
 }

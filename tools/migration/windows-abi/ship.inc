@@ -131,16 +131,11 @@ static void ShipBoundary()
 		CHECK(ship_probe.record.dest_tile == 17 && openttd_rust_ship_path_size(openttd_rust_ship_state_path(ship_probe.owner)) == 0);
 		openttd_rust_ship_set_rotation(ship_probe.owner, 3);
 	};
-	/* An active breakdown: HandleBreakdown reads the delay with the tick's counters already
-	 * advanced and before any order runs, and the broken-down ship's tick ends there. */
+	/* An active breakdown: HandleBreakdown counts the delay down after the tick's counters
+	 * advance, and the broken-down ship's tick ends there, before any order runs. */
 	static OpenTTDVehicleResolverServices ship_resolver{};
-	ship_resolver.breakdown_delay = [](OpenTTDVehicle *) noexcept -> uint8_t {
-		CHECK(ship_probe.stage == 0 && ship_probe.record.hash_tile_current == nullptr);
-		CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(ship_probe.owner)) == 1 && openttd_rust_ship_path_get(openttd_rust_ship_state_path(ship_probe.owner), 0) == TRACKDIR_X_NE);
-		CHECK(ship_probe.record.tick_counter == 0 && ship_probe.record.running_ticks == 0 && ship_probe.consist.current_order_time == 0);
-		return 5;
-	};
-	ship_resolver.unitnumber = [](OpenTTDVehicle *) noexcept -> uint16_t { return 1; };
+	ship_probe.record.breakdown_delay = 5;
+	ship_probe.record.unitnumber = 1;
 	/* Rust borrows the whole table, so its table references name the fixture's tables. */
 	static OpenTTDEngineCapabilitiesServices ship_capabilities{};
 	ship_capabilities.vehicles = &ship_vehicle;
@@ -149,16 +144,14 @@ static void ShipBoundary()
 	ship_resolver.shared = &ship_probe.services;
 	ship_resolver.vehicle = &ship_vehicle;
 	ship_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &ship_resolver; };
-	static uint8_t ship_delay;
-	ship_delay = 0;
-	ship_maintenance.set_breakdown_delay = [](OpenTTDVehicle *, uint8_t delay) noexcept { ship_delay = delay; };
 	ship_probe.record.breakdown_ctr = 1;
 	/* A cached path element, which the broken-down tick keeps and the reverse tick clears. */
 	openttd_rust_ship_path_push(openttd_rust_ship_state_path(state.get()), TRACKDIR_X_NE);
 	CHECK(openttd_rust_ship_tick(shell, &leaves, &ship_probe.services));
 	CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(state.get())) == 1 && openttd_rust_ship_path_get(openttd_rust_ship_state_path(state.get()), 0) == TRACKDIR_X_NE);
-	/* The broken-down ship's tick ends before any position update. */
-	CHECK(ship_delay == 4 && ship_probe.stage == 0 && ship_probe.record.hash_tile_current == nullptr);
+	/* The broken-down ship's tick ends before any position update, with its counters wrapped. */
+	CHECK(ship_probe.record.breakdown_delay == 4 && ship_probe.stage == 0 && ship_probe.record.hash_tile_current == nullptr);
+	CHECK(ship_probe.record.tick_counter == 0 && ship_probe.record.running_ticks == 0 && ship_probe.consist.current_order_time == 0);
 	/* The same tick state again, running normally: the reverse path, with the cached path. */
 	ship_probe.record.breakdown_ctr = 0;
 	ship_probe.record.tick_counter = 255;

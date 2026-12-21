@@ -2273,7 +2273,7 @@ impl CargoPart {
     fn of(v: VehicleRef, s: &crate::newgrf_vehicle::Services) -> Self {
         Self {
             cargo: v.cargo(s),
-            cargo_type: v.cargo_type(s),
+            cargo_type: v.cargo_type(),
             cargo_cap: v.cargo_cap(),
         }
     }
