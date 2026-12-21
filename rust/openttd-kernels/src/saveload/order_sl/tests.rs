@@ -11,7 +11,7 @@ use super::super::test_codec::{
 };
 use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion, Status};
 use super::{ORDL, ORDR, clear_old_orders, get_old_order};
-use crate::order_type::{OrderListID, OrderType};
+use crate::order_type::{DestinationID, OrderListID, OrderType};
 use crate::orders::{
     Leaves, NativeOrderList, OldOrderSaveLoadItem, Order, OrderList, OrderListRef,
     openttd_rust_order_list_delete, openttd_rust_order_list_new,
@@ -313,7 +313,7 @@ fn ordl_before_owned_orders_collects_the_old_order_chain() {
     assert_eq!(destinations(0), [10, 30, 20]);
     assert_eq!(destinations(1), Vec::<u16>::new());
     let first = live_list(0).unwrap().order(0).view();
-    assert!(first.equals(Order::new(1, 0, 10).view()));
+    assert!(first.equals(Order::new(1, 0, DestinationID::from_base(10)).view()));
     drop(lists);
     clear_old_orders();
 }
@@ -364,11 +364,15 @@ fn each_ordl_header_replaces_the_orders_load_description() {
         assert_eq!(loaded.status, Ok(()));
         assert_eq!(destinations(0), [dest, dest + 1]);
         let list = live_list(0).unwrap();
-        assert!(list.order(0).view().equals(Order::new(1, 0, dest).view()));
+        assert!(
+            list.order(0)
+                .view()
+                .equals(Order::new(1, 0, DestinationID::from_base(dest)).view())
+        );
         assert!(
             list.order(1)
                 .view()
-                .equals(Order::new(6, 0, dest + 1).view())
+                .equals(Order::new(6, 0, DestinationID::from_base(dest + 1)).view())
         );
     }
 }

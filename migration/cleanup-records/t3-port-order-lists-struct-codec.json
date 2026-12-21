@@ -12,7 +12,7 @@
     "existing_alternatives": "The old order pool and UnpackOldOrder are original C++ bodies that BKOR, AfterLoadVehiclesPhase1 and LoadOldOrder still call; leaving them in C++ keeps ORDR and ORDL in C++ (#906 open question 1, ruled). The list record's constructor and destructor replace openttd_rust_orderlist_new/delete one for one, as LinkGraph's record does.",
     "kind": "growth",
     "reason": "Net +2 exports: the three old order pool facades and UnpackOldOrder serve the C++ callers that stay (BKOR, AfterLoadVehiclesPhase1, LoadOldOrder), and the order list record's new/delete replace the List owner's pair; the vector's size/data exports and the construct/destroy hooks go.",
-    "retirement_condition": "When BKOR and LoadOldOrder move (#906 PR 2) and AfterLoadVehiclesPhase1's list construction moves (#656), the old order facades go; the record's new/delete go with the OrderList shell (phase 5, its last C++ reader).",
+    "retirement_condition": "When BKOR and LoadOldOrder move (#906 PR 2), AfterLoadVehiclesPhase1's list construction moves (#656) and the load-start and afterload ClearOldOrders calls in saveload.cpp and afterload.cpp move, the old order facades go; the record's new/delete go with the OrderList shell (phase 5, its last C++ reader).",
     "retiring_owner": "#906 PR 2 and #656 (old order facades); phase 5 order GUI (record new/delete)"
   },
   {
@@ -34,7 +34,7 @@
       "src/tests/orders.cpp": 1
     },
     "counter": "tests_cpp",
-    "existing_alternatives": "The kept native test of the order list shell's reused index (ADR 0023) already constructs the shell; Rust cannot construct the C++ shell to observe its record binding.",
+    "existing_alternatives": "The kept native test of the order list shell's reused index (ADR 0023; porting.md, Tests in Rust and C++; #736) already constructs the shell; Rust cannot construct the C++ shell to observe its record binding.",
     "kind": "growth",
     "reason": "The reused-index case checks that a list constructed at a reused index binds a record naming that shell, the C++ boundary of the record placement.",
     "retirement_condition": "When src/tests/orders.cpp retires with the order shells and command facades it drives.",

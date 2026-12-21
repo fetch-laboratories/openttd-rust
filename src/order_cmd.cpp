@@ -85,7 +85,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.backup_set_service_interval = [](NativeOrderBackup *backup, uint16_t interval) noexcept { BackupShell(backup)->service_interval = interval; },
 	.backup_vector = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->GetRustOrders(); },
 	.base = &GetRustVehicleServices(),
-	.base_station_get_if_valid = [](uint16_t index) noexcept { return BaseStation::GetIfValid(StationID(index)); },
 	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
 	.create_backup = [](OpenTTDVehicleShell *v, uint32_t user) noexcept { return reinterpret_cast<NativeOrderBackup *>(OrderBackup::CreateForRust(Shell(v), user)); },
 	.delete_backup = [](NativeOrderBackup *backup) noexcept { delete BackupShell(backup); },

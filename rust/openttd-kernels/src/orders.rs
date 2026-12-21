@@ -243,6 +243,13 @@ impl Vector {
         let capacity = required.max(self.capacity + self.capacity / 2);
         #[cfg(not(target_env = "msvc"))]
         let capacity = required.max(self.length + self.length.max(1));
+        // SAFETY: This vector is live and exclusively borrowed.
+        unsafe { self.reallocate(capacity) };
+    }
+    /// Move the stored orders to a new allocation of `capacity` slots, default orders past
+    /// them, and free the old one.
+    #[expect(unsafe_code, reason = "allocates order storage and frees the old one")]
+    unsafe fn reallocate(&mut self, capacity: usize) {
         let storage = Box::into_raw(vec![Order::default(); capacity].into_boxed_slice()).cast();
         // SAFETY: The new allocation holds `capacity >= length` orders, and the old one
         // `length` stored orders; the two are distinct.
@@ -254,6 +261,15 @@ impl Vector {
         }
         self.data = storage;
         self.capacity = capacity;
+    }
+    /// `std::vector::reserve` as the saveload handler calls it: an allocation of exactly
+    /// `required` orders, unless the vector already holds that many.
+    #[expect(unsafe_code, reason = "reallocates owned order storage")]
+    unsafe fn reserve_exact(&mut self, required: usize) {
+        if required > self.capacity {
+            // SAFETY: This vector is live and exclusively borrowed.
+            unsafe { self.reallocate(required) };
+        }
     }
     /// Free the allocation, which no order address outlives.
     #[expect(unsafe_code, reason = "frees the order storage this vector allocated")]
@@ -598,8 +614,6 @@ crate::abi::service_table! {
         pub backup_vector: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Vector,
         /// The base vehicle table.
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
-        /// `BaseStation::GetIfValid(index)`, null where invalid (#634).
-        pub base_station_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station_type::BaseStation,
         /// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(..)` from the GUI.
         pub clear_order_backup_unsafe: extern "C" fn(tile: u32, user: u32),
         /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
@@ -919,11 +933,11 @@ impl Default for Order {
 
 impl Order {
     /// `Order(type, flags, dest)`: the given members and the defaults of the others.
-    pub(crate) fn new(r#type: u8, flags: u8, dest: u16) -> Self {
+    pub(crate) fn new(r#type: u8, flags: u8, dest: DestinationID) -> Self {
         Self {
             r#type,
             flags,
-            dest,
+            dest: dest.base(),
             ..Self::default()
         }
     }
@@ -1548,13 +1562,12 @@ impl OrderListRef {
     #[expect(unsafe_code, reason = "indexes a live order vector within length")]
     pub(crate) fn order(self, index: usize) -> OrderRef {
         // SAFETY: An index below the length names a live stored order of the span.
-        unsafe { OrderRef::of((*self.vector()).data().add(index)) }
+        unsafe { OrderRef::of(self.data().add(index)) }
     }
     /// The address of the stored orders, null while the vector has no capacity.
     #[expect(unsafe_code, reason = "reads a live order vector's storage pointer")]
     fn data(self) -> *mut Order {
-        // SAFETY: The live vector; `data` reads its storage pointer.
-        unsafe { (*self.vector()).data() }
+        read_field!(self.vector(), data)
     }
     /// The address of `orders[index]`, for an index below [`Self::len`].
     pub(crate) fn order_address(self, index: usize) -> *mut Order {
@@ -1569,11 +1582,17 @@ impl OrderListRef {
         unsafe { (*self.vector()).resize(index + 1) };
         self.order_address(index)
     }
-    /// `orders = std::move(src)`: the list's orders become copies of `src`.
-    #[expect(unsafe_code, reason = "assigns a live order vector")]
-    pub(crate) fn assign_orders(self, src: &[Order]) {
-        // SAFETY: The live vector; `src` lies outside it.
-        unsafe { (*self.vector()).assign(src.as_ptr(), src.len()) };
+    /// `orders.reserve(count)`.
+    #[expect(unsafe_code, reason = "reserves a live order vector")]
+    pub(crate) fn reserve(self, count: usize) {
+        // SAFETY: The live vector; no order handle is used across the growth.
+        unsafe { (*self.vector()).reserve_exact(count) };
+    }
+    /// `orders.push_back(order)`.
+    #[expect(unsafe_code, reason = "appends to a live order vector")]
+    pub(crate) fn push_back(self, order: Order) {
+        // SAFETY: The live vector; `order` is a copy outside it.
+        unsafe { (*self.vector()).insert(self.len(), order) };
     }
     /// `old_order_index`.
     #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
@@ -1824,6 +1843,14 @@ fn for_each_backup(s: &Leaves, mut body: impl FnMut(OrderBackupRef)) {
     }
 }
 
+/// `BaseStation::GetIfValid(index)`, null where invalid.
+#[expect(unsafe_code, reason = "reads the process-lifetime station table")]
+fn base_station_get_if_valid(index: StationID, s: &Leaves) -> *mut crate::station::BaseStation {
+    // SAFETY: The station command table names the process-lifetime station table.
+    let station = unsafe { &*s.station_commands().station };
+    (station.get)(index.base())
+}
+
 /// `BaseStation::owner` of a station a lookup returned.
 #[expect(unsafe_code, reason = "reads the process-lifetime station table")]
 fn base_station_owner(st: *mut crate::station::BaseStation, s: &Leaves) -> Owner {
@@ -1906,8 +1933,7 @@ impl OrderListRef {
             if order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
-                let bs =
-                    (s.base_station_get_if_valid)(order.get_destination().to_station_id().base());
+                let bs = base_station_get_if_valid(order.get_destination().to_station_id(), s);
                 if !bs.is_null() && base_station_owner(bs, s) == Owner::OWNER_NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
@@ -2153,8 +2179,8 @@ impl OrderListRef {
     /// assertion if something is wrong. The original compiles it, and its one call, only
     /// under `WITH_ASSERT`.
     fn debug_check_sanity(self, s: &Leaves) {
-        let mut check_num_orders: u8 = 0;
-        let mut check_num_manual_orders: u8 = 0;
+        let mut check_num_orders = VehicleOrderID::from_base(0);
+        let mut check_num_manual_orders = VehicleOrderID::from_base(0);
         let mut check_num_vehicles: u32 = 0;
         let mut check_timetable_duration: i32 = 0;
         let mut check_total_duration: i32 = 0;
@@ -2168,17 +2194,18 @@ impl OrderListRef {
 
         for index in 0..self.len() {
             let o = self.order(index).view();
-            check_num_orders = check_num_orders.wrapping_add(1);
+            check_num_orders = VehicleOrderID::from_base(check_num_orders.base().wrapping_add(1));
             if !o.is_type(OrderType::OT_IMPLICIT) {
-                check_num_manual_orders = check_num_manual_orders.wrapping_add(1);
+                check_num_manual_orders =
+                    VehicleOrderID::from_base(check_num_manual_orders.base().wrapping_add(1));
             }
             check_timetable_duration = check_timetable_duration
                 .wrapping_add(i32::from(o.timetabled_wait()) + i32::from(o.timetabled_travel()));
             check_total_duration = check_total_duration
                 .wrapping_add(i32::from(o.wait_time()) + i32::from(o.travel_time()));
         }
-        native_assert!(self.get_num_orders().base() == check_num_orders);
-        native_assert!(self.get_num_manual_orders().base() == check_num_manual_orders);
+        native_assert!(self.get_num_orders() == check_num_orders);
+        native_assert!(self.get_num_manual_orders() == check_num_manual_orders);
         native_assert!(self.timetable_duration() == check_timetable_duration);
         native_assert!(self.get_total_duration() == check_total_duration);
 

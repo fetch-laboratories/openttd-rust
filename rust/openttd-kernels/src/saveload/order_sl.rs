@@ -24,7 +24,7 @@ use super::{
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
-use crate::order_type::{OrderListID, OrderType};
+use crate::order_type::{DestinationID, OrderListID, OrderType};
 use crate::orders::{Leaves, OldOrderSaveLoadItem, Order, OrderList, OrderListRef};
 use crate::pool::PoolId;
 use crate::services_assert::native_assert;
@@ -97,7 +97,7 @@ fn unpack_version4_order(packed: u16) -> Order {
     Order::new(
         gb(u32::from(packed), 0, 4) as u8,
         gb(u32::from(packed), 4, 4) as u8,
-        gb(u32::from(packed), 8, 8) as u16,
+        DestinationID::from_base(gb(u32::from(packed), 8, 8) as u16),
     )
 }
 
@@ -270,7 +270,7 @@ impl RustChunkHandler for Ordr {
                         (*item).order = Order::new(
                             gb(packed, 0, 8) as u8,
                             gb(packed, 8, 8) as u8,
-                            gb(packed, 16, 16) as u16,
+                            DestinationID::from_base(gb(packed, 16, 16) as u16),
                         );
                     }
                 }
@@ -363,6 +363,7 @@ impl StructHandler for SlOrders {
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
         let list = OrderListRef::of(object.cast());
         let mut count = get_struct_list_length(services, u32::MAX as usize)?;
+        list.reserve(count);
         while count > 0 {
             count -= 1;
             /* Growth returns before SlObject can fail; the orders loaded so far stay,
@@ -495,17 +496,18 @@ impl RustChunkHandler for Ordl {
             sl_object(services, list.cast(), &ORDERLIST_DESC)?;
 
             if migrate_orders {
+                // The original collects the chain in a vector it then moves into the list,
+                // whose orders are empty before this version; appending to them directly
+                // makes the same allocation.
                 let list = OrderListRef::of(list);
-                let mut orders = Vec::new();
                 let mut old_order = get_old_order(list.old_order_index() as usize);
                 while !old_order.is_null() {
                     // SAFETY: A staged order; nothing reaches the old order pool during the
                     // walk.
                     let (order, next) = unsafe { ((*old_order).order, (*old_order).next) };
-                    orders.push(order);
+                    list.push_back(order);
                     old_order = get_old_order(next as usize);
                 }
-                list.assign_orders(&orders);
             }
         }
         Ok(())
