@@ -108,9 +108,9 @@ struct HangarTileTable {
  * a slot never changes, and what it holds changes only while GRFs load. */
 #include "abi-record-airport_spec.h"
 
-extern "C" AirportSpec (*openttd_rust_airport_specs())[NUM_AIRPORTS];
+extern "C" AirportSpec *openttd_rust_airport_specs();
 /** Specs of the airports. */
-inline AirportSpec (&_airport_specs)[NUM_AIRPORTS] = *openttd_rust_airport_specs();
+inline const std::span<AirportSpec, NUM_AIRPORTS> _airport_specs{openttd_rust_airport_specs(), NUM_AIRPORTS};
 extern const AirportSpec _dummy_airport_spec; ///< The dummy airport.
 
 /**
@@ -144,8 +144,8 @@ inline bool IsAirportSpecWithinMapBounds(const AirportSpec *spec, uint8_t table,
 /** Get the index of this spec. */
 inline uint8_t GetAirportSpecIndex(const AirportSpec *spec)
 {
-	assert(spec >= std::begin(_airport_specs) && spec < std::end(_airport_specs));
-	return static_cast<uint8_t>(std::distance(std::cbegin(_airport_specs), spec));
+	assert(spec >= _airport_specs.data() && spec < _airport_specs.data() + _airport_specs.size());
+	return static_cast<uint8_t>(spec - _airport_specs.data());
 }
 
 /** Information related to airport classes. */

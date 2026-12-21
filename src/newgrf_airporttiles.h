@@ -56,9 +56,9 @@ struct AirportTileResolverObject : public ResolverObject {
 	uint32_t GetDebugID() const override;
 };
 
-extern "C" AirportTileSpec (*openttd_rust_airport_tile_specs())[NUM_AIRPORTTILES];
+extern "C" AirportTileSpec *openttd_rust_airport_tile_specs();
 /** Specs of the airport tiles. */
-inline AirportTileSpec (&_airport_tile_specs)[NUM_AIRPORTTILES] = *openttd_rust_airport_tile_specs();
+inline const std::span<AirportTileSpec, NUM_AIRPORTTILES> _airport_tile_specs{openttd_rust_airport_tile_specs(), NUM_AIRPORTTILES};
 
 /**
  * Retrieve airport tile spec for the given airport tile

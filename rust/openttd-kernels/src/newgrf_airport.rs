@@ -128,6 +128,32 @@ pub struct HangarTileTable {
     pub hangar_num: u8,
 }
 
+impl std::fmt::Debug for AirportTileTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AirportTileTable").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for HangarTileTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HangarTileTable").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for AirportTileLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AirportTileLayout").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for AirportSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AirportSpec").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for AirportTileSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AirportTileSpec").finish_non_exhaustive()
+    }
+}
+
 impl AirportSpec {
     /// `AirportSpec{}`: everything zero or empty, and `grf_prop` as
     /// `SubstituteGRFFileProps()`.
@@ -361,17 +387,15 @@ fn spec_slot(index: usize) -> *mut AirportSpec {
 /// `AirportSpec::specs`, for C++'s inline accessors (`newgrf_airport.h`).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_specs()
--> *mut [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize] {
-    SPECS.get()
+pub extern "C" fn openttd_rust_airport_specs() -> *mut AirportSpec {
+    SPECS.get().cast()
 }
 
 /// `AirportTileSpec::tiles`, for C++'s inline accessors (`newgrf_airporttiles.h`).
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_airport_tile_specs()
--> *mut [AirportTileSpec; NUM_AIRPORTTILES as usize] {
-    TILES.get()
+pub extern "C" fn openttd_rust_airport_tile_specs() -> *mut AirportTileSpec {
+    TILES.get().cast()
 }
 
 /// The airport table, which C++ fills.
