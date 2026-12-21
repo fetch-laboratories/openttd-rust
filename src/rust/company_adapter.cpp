@@ -32,6 +32,7 @@
 #include "../waypoint_base.h"
 #include "../window_func.h"
 #include "company_adapter.h"
+#include "company_table.h"
 #include "company_identity_ffi.h"
 #include "company_services.h"
 #include "services_cargo.h"

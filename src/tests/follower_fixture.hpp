@@ -8,6 +8,7 @@
 #include "../rust/ground_vehicle_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
+#include "../rust/orders_table.h"
 #include "../rust/train_ffi.h"
 #include "../rust/pbs_ffi.h"
 #include "../tile_storage_type.h"

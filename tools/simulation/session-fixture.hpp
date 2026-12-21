@@ -14,6 +14,10 @@
 #include "../../src/rust/linkgraph_schedule_table.h"
 #include "../../src/rust/shared_services_table.h"
 #include "../../src/rust/vehicle_services_table.h"
+#include "../../src/rust/company_table.h"
+#include "../../src/rust/industry_table.h"
+#include "../../src/rust/station_service_table.h"
+#include "../../src/rust/town_table.h"
 #include "abi-record-setting_addresses.h"
 #include "../../src/newgrf_storage.h"
 /* Narrow owner fixtures enter the production state loop. Unrelated phases use

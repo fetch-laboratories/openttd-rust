@@ -45,6 +45,7 @@ static_assert(sizeof(DestinationID) >= sizeof(StationID));
 #include "rust/settings_services.h"
 #include "rust/services_map.h"
 #include "rust/vehicle_services.h"
+#include "rust/orders_table.h"
 #include "rust/services_station.h"
 #include "rust/station_command_ffi.h"
 #include "rust/engine_services.h"

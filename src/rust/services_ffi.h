@@ -11,7 +11,6 @@
 #include "byte_span_ffi.h"
 #include "../tile_storage_type.h"
 #include "../newgrf_badge_type.h"
-#include "service_defaults.hpp"
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -50,10 +49,7 @@ enum Slope : uint8_t;
 struct OpenTTDKdtreeKey { uint16_t coordinate; uint16_t id; };
 struct OpenTTDCalendarYMD { int32_t year; uint8_t month, day; };
 struct OpenTTDFoundationSlope { int32_t z; Slope slope; };
-struct OpenTTDEnvironmentServices {
-	bool (*editor)() noexcept OPENTTD_SERVICE_DEFAULT(editor);
-	bool (*freeform_edges)() noexcept OPENTTD_SERVICE_DEFAULT(freeform_edges);
-};
+struct OpenTTDEnvironmentServices;
 const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept;
 /* The tables C++ fills for Rust are defined in shared_services_table.h, which only the C++ that fills or calls them includes. */
 struct OpenTTDSharedServices;
