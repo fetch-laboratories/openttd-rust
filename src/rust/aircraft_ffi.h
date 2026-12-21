@@ -11,7 +11,6 @@
 #include "services_ffi.h"
 #include "vehicle_ffi.h"
 #include "call_ffi.h"
-struct AirportSpec;
 struct OpenTTDAircraftLeaves;
 struct OpenTTDAircraftVehicle;
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept;
@@ -50,7 +49,6 @@ struct OpenTTDAircraftLeaves {
 	const void *(OPENTTD_RUST_CALL *fta_next)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_next);
 	uint8_t (OPENTTD_RUST_CALL *fta_next_position)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_next_position);
 	uint8_t (OPENTTD_RUST_CALL *fta_position)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
-	uint8_t (OPENTTD_RUST_CALL *hangar_exit)(const OpenTTDStation *, uint32_t, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(hangar_exit);
 	uint8_t (OPENTTD_RUST_CALL *helipads)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(helipads);
 	const OpenTTDVehicleMassServices *mass;
 	OpenTTDAircraftMoving (OPENTTD_RUST_CALL *moving)(const void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(moving);

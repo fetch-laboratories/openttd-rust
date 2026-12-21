@@ -156,16 +156,9 @@ pub(crate) fn get_custom_road_stop_spec_index(
     reason = "thin wrapper reading and translating airport m5 mirroring inline station_map.h helper"
 )]
 #[inline(always)]
-pub(crate) fn get_airport_gfx(
-    tile: TileIndex,
-    s: &Services,
-    airport: &crate::newgrf_airport::Services,
-) -> StationGfx {
+pub(crate) fn get_airport_gfx(tile: TileIndex, s: &Services) -> StationGfx {
     let world = crate::map_func::World::new(s);
-    crate::newgrf_airport::get_translated_airport_tile_id(
-        world.get_airport_station_gfx(tile),
-        airport,
-    )
+    crate::newgrf_airport::get_translated_airport_tile_id(world.get_airport_station_gfx(tile))
 }
 
 /// One tile that `IsAirportTile` (`station_map.h`) found to be an airport tile, for the
@@ -237,6 +230,7 @@ pub(crate) fn is_hangar(tile: TileIndex, s: &crate::newgrf_airport::Services) ->
 }
 /// [`is_hangar`] over an entry's `World`: the assertion and `IsAirport` read the tile in
 /// place, in the original's order.
+#[expect(unsafe_code, reason = "reads the airport's spec in place")]
 #[inline]
 pub(crate) fn is_hangar_in(
     world: &crate::map_func::World<'_>,
@@ -249,10 +243,12 @@ pub(crate) fn is_hangar_in(
         return false;
     }
     let st = station_get_by_tile(tile, s).cast();
-    let spec = crate::station_base::station_airport_get_spec(st, s);
-    for i in 0..(s.depot_count)(spec) {
-        let offset = (s.depot_offset)(spec, i);
-        if TileIndex::from_base((s.rotated_offset)(st, offset, spec)) == tile {
+    let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
+    // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
+    let r#as = unsafe { &*spec };
+    // SAFETY: `depots` views a constant table.
+    for depot in unsafe { r#as.depots.as_slice() } {
+        if airport.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
             return true;
         }
     }

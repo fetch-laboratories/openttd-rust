@@ -20,11 +20,12 @@
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, authority (`AuthorityServices`), `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
-//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `AirportSpec`, `TileIterator`,
-//! `AirportSize`, `AirportLayout`, and `AirportTile`. `StationSpec` (`crate::newgrf_station`),
-//! `RoadStopSpec` (`crate::newgrf_roadstop`), and `GRFFile` (`crate::newgrf`) records live in
-//! Rust and are viewed in place by C++; native C++ retains `BaseStation`/`Station` shells and
-//! pools, canonical tile map storage (read via `Map` and `read_field`), native `AirportSpec`
+//! `StationNaming`, `BridgeSpan`, `Industry`, `SpecIndex`, `TileIterator` and `AirportTile`, one
+//! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
+//! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
+//! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
+//! field by field from their static slots. Native C++ retains `BaseStation`/`Station` shells and
+//! pools, canonical tile map storage (read via `Map` and `read_field`), the default airport
 //! tables, and command result slots.
 //!
 //! The `extern "C"` exports (`openttd_rust_station_*`) have no module-level mutable statics.
@@ -59,6 +60,8 @@ use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
 use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::math::clamp_u;
 use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_airport::AirportSpec;
+use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
@@ -234,27 +237,13 @@ pub struct SpecIndex {
     pub valid: bool,
 }
 #[repr(C)]
-pub struct AirportSpec {
-    _private: [u8; 0],
-}
-#[repr(C)]
 pub struct TileIterator {
     _private: [u8; 0],
 }
-#[repr(C)]
-pub struct AirportSize {
-    pub w: u8,
-    pub h: u8,
-}
-#[repr(C)]
-pub struct AirportLayout {
-    pub size: usize,
-    pub rotation: u8,
-}
-#[repr(C)]
+/// One tile of `AirportTileTableIterator`: the tile, and its `StationGfx`.
 pub struct AirportTile {
-    pub tile: u32,
-    pub gfx: u8,
+    pub tile: TileIndex,
+    pub gfx: crate::station_map::StationGfx,
 }
 #[repr(C)]
 pub struct CommandServicesTable {
@@ -321,13 +310,8 @@ pub struct CommandServicesTable {
     pub order_station_location: extern "C" fn(crate::vehicle::VehicleRef, u16) -> u32,
     pub aircraft: *const crate::aircraft::Leaves,
     pub airport_runtime: *const crate::newgrf_airport::Services,
-    pub airport_layout_count: extern "C" fn(*const AirportSpec) -> usize,
-    pub airport_size: extern "C" fn(*const AirportSpec) -> AirportSize,
-    pub airport_layout: extern "C" fn(*const AirportSpec, u8) -> AirportLayout,
-    pub airport_layout_tile: extern "C" fn(*const AirportSpec, u8, u32, usize) -> AirportTile,
     pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
     pub iterator_next: extern "C" fn(*mut TileIterator),
-    pub airport_noise: extern "C" fn(*const AirportSpec) -> u8,
     pub town_max_noise: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
     pub station_town: extern "C" fn(*mut BaseStation) -> *const crate::town_type::TownHandle,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
@@ -339,12 +323,10 @@ pub struct CommandServicesTable {
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
     /// `&st->airport` of a station, in place.
     pub airport_area: extern "C" fn(*mut crate::station::Station) -> *mut TileArea,
-    pub airport_animated: extern "C" fn(*const crate::newgrf_airport::AirportTileSpec) -> bool,
 
     pub station_view_invalidate: extern "C" fn(*mut BaseStation, i32),
     pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
     pub aircraft_vehicle: extern "C" fn(crate::vehicle::VehicleRef) -> crate::aircraft::Vehicle,
-    pub hangar_count: extern "C" fn(*mut BaseStation, *const AirportSpec) -> u32,
     pub delete_airport_storage: extern "C" fn(*mut BaseStation),
     pub clear_airport: extern "C" fn(*mut BaseStation),
     pub clear: *const crate::ground::ClearServices,
@@ -4260,15 +4242,38 @@ struct CmdBuildAirport {
 }
 
 impl Ctx<'_> {
-    /// `AirportTileTableIterator` over a layout's tiles from `tile`.
+    /// `AirportTileTableIterator` over `spec->layouts[layout].tiles` from `tile`: each entry's
+    /// tile is the base tile plus `ToTileIndexDiff(ti)`. The layout's elements are read one at
+    /// a time through their address, which stays valid: a spec changes only while GRFs load.
     fn airport_tiles(
         &self,
         spec: *const AirportSpec,
         layout: u8,
         tile: TileIndex,
     ) -> impl Iterator<Item = AirportTile> + '_ {
-        let count = (self.s.airport_layout)(spec, layout).size;
-        (0..count).map(move |index| (self.s.airport_layout_tile)(spec, layout, tile.base(), index))
+        let map = self.map();
+        // SAFETY: A slot of the static array, whose layout the caller checked; the vector's
+        // header is read, not borrowed.
+        let (data, len) = unsafe {
+            let layouts = &(*spec).layouts;
+            let layout = &layouts[usize::from(layout)];
+            (layout.tiles.as_mut_ptr().cast_const(), layout.tiles.len())
+        };
+        (0..len).map(move |index| {
+            let att = data.wrapping_add(index);
+            // SAFETY: An element of the layout; `GetStationGfx` and the offset are read in
+            // place, field by field.
+            let (ti, gfx) = unsafe {
+                (
+                    (&raw const (*att).ti).read(),
+                    (&raw const (*att).gfx).read(),
+                )
+            };
+            AirportTile {
+                tile: tile + map.to_tile_index_diff(ti),
+                gfx,
+            }
+        })
     }
     /// `AirportGetNearestTown`: finds the town nearest to given airport. Based
     /// on minimal manhattan distance to any airport's tile. If two towns have
@@ -4286,11 +4291,12 @@ impl Ctx<'_> {
 
         let map = self.map();
         let mut nearest = std::ptr::null();
-        let size = (self.s.airport_size)(spec);
+        // SAFETY: A slot of the static array or the dummy constant; field-sized loads.
+        let (size_x, size_y) = unsafe { ((*spec).size_x, (*spec).size_y) };
         let (width, height) = if rotation == Direction::DIR_E || rotation == Direction::DIR_W {
-            (size.h, size.w)
+            (size_y, size_x)
         } else {
-            (size.w, size.h)
+            (size_x, size_y)
         };
         let perimeter_min_x = map.tile_x(tile);
         let perimeter_min_y = map.tile_y(tile);
@@ -4361,7 +4367,8 @@ impl Ctx<'_> {
     /// based on distance from town center. The further you get, the less noise
     /// you generate.
     fn get_airport_noise_level_for_distance(&self, spec: *const AirportSpec, distance: u32) -> u8 {
-        let noise_level = (self.s.airport_noise)(spec);
+        // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
+        let noise_level = unsafe { (*spec).noise_level };
         /* 0 cannot be accounted, and 1 is the lowest that can be reduced from town.
          * So no need to go any further*/
         if noise_level < 2 {
@@ -4487,33 +4494,28 @@ impl Ctx<'_> {
     ) {
         for iter in self.airport_tiles(spec, layout, tile) {
             (self.s.make_airport)(
-                iter.tile,
+                iter.tile.base(),
                 owner.base(),
                 index.base(),
-                iter.gfx,
+                iter.gfx.base(),
                 crate::water_map::WaterClass::Invalid.to_underlying(),
             );
             (self.s.set_random_bits)(
-                iter.tile,
+                iter.tile.base(),
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
-            self.area_add(self.s.airport_area_of(st), TileIndex::from_base(iter.tile));
-            let airports = unsafe { &*self.s.airport_runtime };
-            if (self.s.airport_animated)(crate::newgrf_airport::airport_tile_spec_get(
-                crate::newgrf_airport::get_translated_airport_tile_id(
-                    crate::station_map::StationGfx::from_base(iter.gfx),
-                    airports,
-                ),
-                airports,
-            )) {
-                crate::animated_tile::add_animated_tile(TileIndex::from_base(iter.tile), true);
+            self.area_add(self.s.airport_area_of(st), iter.tile);
+            let ats = crate::newgrf_airport::airport_tile_spec_get_translated(iter.gfx);
+            // SAFETY: A slot of the static array; a field-sized load.
+            if unsafe { (*ats).animation.status } != AnimationStatus::NoAnimation {
+                crate::animated_tile::add_animated_tile(iter.tile, true);
             }
         }
         /* Only call the animation trigger after all tiles have been built */
         for iter in self.airport_tiles(spec, layout, tile) {
             crate::newgrf_airport::trigger_airport_tile_animation(
                 (crate::newgrf_station::stations(self.shared).as_station)(st),
-                TileIndex::from_base(iter.tile),
+                iter.tile,
                 AirportAnimationTrigger::Built,
             );
         }
@@ -4553,21 +4555,29 @@ impl Ctx<'_> {
         }
         /* Check if a valid, buildable airport was chosen for construction */
         let runtime = unsafe { &*self.s.airport_runtime };
-        let spec = crate::newgrf_airport::airport_spec_get(airport_type, runtime);
-        if !crate::newgrf_airport::airport_spec_is_available(spec, runtime)
-            || usize::from(layout) >= (self.s.airport_layout_count)(spec)
-            || !crate::newgrf_airport::airport_spec_is_within_map_bounds(
-                spec, layout, tile, runtime,
-            )
-        {
-            return crate::command_func::cmd_error(cost);
+        let spec = AirportSpec::get(airport_type).cast_const();
+        // SAFETY: A slot of the static array; the reads below are field-sized loads, and the
+        // two methods read the slot alone.
+        unsafe {
+            if !AirportSpec::is_available(spec, runtime)
+                || usize::from(layout) >= (*spec).layouts.len()
+                || !AirportSpec::is_within_map_bounds(spec, layout, tile, runtime)
+            {
+                return crate::command_func::cmd_error(cost);
+            }
         }
-        let rotation = Direction::from_underlying((self.s.airport_layout)(spec, layout).rotation);
-        let size = (self.s.airport_size)(spec);
+        // SAFETY: As above.
+        let (rotation, size_x, size_y) = unsafe {
+            (
+                (&(*spec).layouts)[usize::from(layout)].rotation,
+                (*spec).size_x,
+                (*spec).size_y,
+            )
+        };
         let (w, h) = if rotation == Direction::DIR_E || rotation == Direction::DIR_W {
-            (size.h, size.w)
+            (size_y, size_x)
         } else {
-            (size.w, size.h)
+            (size_x, size_y)
         };
         let airport_area = TileArea {
             tile,
@@ -4585,7 +4595,7 @@ impl Ctx<'_> {
         for tile_iter in self.airport_tiles(spec, layout, tile) {
             self.check_buildable(
                 ret,
-                TileIndex::from_base(tile_iter.tile),
+                tile_iter.tile,
                 DiagDirections::EMPTY,
                 &mut allowed_z,
                 true,
@@ -4595,12 +4605,7 @@ impl Ctx<'_> {
                 return cost.take(ret);
             }
             cost.add_cost(ret.get_cost());
-            crate::landscape_cmd::clear_command(
-                self.command,
-                ret.0,
-                crate::tile_type::TileIndex::from_base(tile_iter.tile),
-                flags,
-            );
+            crate::landscape_cmd::clear_command(self.command, ret.0, tile_iter.tile, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -4611,8 +4616,7 @@ impl Ctx<'_> {
             spec,
             rotation,
             tile,
-            self.airport_tiles(spec, layout, tile)
-                .map(|t| TileIndex::from_base(t.tile)),
+            self.airport_tiles(spec, layout, tile).map(|t| t.tile),
         );
         let newnoise_level = u32::from(self.get_airport_noise_level_for_distance(spec, dist));
         let authority = unsafe { &*self.s.authority };
@@ -4740,9 +4744,12 @@ impl Ctx<'_> {
             // SAFETY: The table binds `airport_runtime` to the process-lifetime airport table
             // (`station_command_services.hpp`).
             let runtime = unsafe { &*self.s.airport_runtime };
-            let spec = || crate::station_base::station_airport_get_spec(st, runtime);
-            for i in 0..(self.s.hangar_count)(st, spec()) {
-                let tile_cur = TileIndex::from_base((runtime.hangar_tile)(st, i, spec()));
+            let (airport, spec) = crate::station_base::AirportHangars::of_station(st, runtime);
+            // SAFETY: A slot of the static array or the dummy constant, which no call in the
+            // loop changes.
+            let r#as = unsafe { &*spec };
+            for i in 0..crate::station_base::AirportHangars::get_num_hangars(r#as) {
+                let tile_cur = airport.get_hangar_tile(i, r#as);
                 crate::orders::order_backup_reset(
                     tile_cur,
                     false,
@@ -4759,7 +4766,7 @@ impl Ctx<'_> {
              * And as for construction, always remove it, even if the setting is not set, in order to avoid the
              * need of recalculation */
             let (nearest, dist) = self.airport_get_nearest_town_of(&world, st);
-            let noise = self.get_airport_noise_level_for_distance(spec(), dist);
+            let noise = self.get_airport_noise_level_for_distance(spec, dist);
             let noise_reached = self.noise_reached(nearest);
             unsafe {
                 noise_reached.write(noise_reached.read().wrapping_sub(u16::from(noise)));
@@ -6304,13 +6311,8 @@ crate::abi::layouts! {
         order_station_location,
         aircraft,
         airport_runtime,
-        airport_layout_count,
-        airport_size,
-        airport_layout,
-        airport_layout_tile,
         iterator_tile,
         iterator_next,
-        airport_noise,
         town_max_noise,
         station_town,
         airport_tile,
@@ -6320,12 +6322,10 @@ crate::abi::layouts! {
         set_airport_details,
         make_airport,
         airport_area,
-        airport_animated,
 
         station_view_invalidate,
         town_view_dirty,
         aircraft_vehicle,
-        hangar_count,
         delete_airport_storage,
         clear_airport,
         clear,
@@ -6375,18 +6375,6 @@ crate::abi::layouts! {
     "OpenTTDStationSpecIndex" ["probe"] => SpecIndex {
         value,
         valid,
-    };
-    "OpenTTDAirportSize" ["probe"] => AirportSize {
-        w,
-        h,
-    };
-    "OpenTTDAirportLayout" ["probe"] => AirportLayout {
-        size,
-        rotation,
-    };
-    "OpenTTDAirportLayoutTile" ["probe"] => AirportTile {
-        tile,
-        gfx,
     };
 }
 
@@ -6512,9 +6500,6 @@ mod docking_tests {
         TOWN_COUNT_READS.set(TOWN_COUNT_READS.get() + 1);
         0
     }
-    extern "C" fn airport_size(_: *const crate::station_cmd::AirportSpec) -> super::AirportSize {
-        super::AirportSize { w: 1, h: 1 }
-    }
 
     /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. Under the native
     /// assertion policy the count is read once and the failed check reaches the native
@@ -6532,11 +6517,15 @@ mod docking_tests {
         shared.movement = Box::leak(Box::new(movement));
         shared.town_count = no_towns;
         let mut table = crate::test_tables::STATION_COMMANDS;
-        table.airport_size = airport_size;
         table.authority = &crate::test_tables::TOWN_AUTHORITY;
         table.shared = Box::leak(Box::new(shared));
         table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
+        let spec = crate::newgrf_airport::AirportSpec {
+            size_x: 1,
+            size_y: 1,
+            ..crate::newgrf_airport::AirportSpec::DEFAULT
+        };
         for assertions in [true, false] {
             fixture::set(
                 TileTypeAllocation {
@@ -6552,7 +6541,7 @@ mod docking_tests {
             // SAFETY: Every table outlives the context; no map reset occurs.
             let ctx = unsafe { super::Ctx::new(&raw const table) };
             let (nearest, _) = ctx.airport_get_nearest_town(
-                std::ptr::null(),
+                &raw const spec,
                 crate::direction_type::Direction::DIR_N,
                 TileIndex::from_base(0),
                 std::iter::empty(),

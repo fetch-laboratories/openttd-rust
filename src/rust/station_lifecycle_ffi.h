@@ -8,7 +8,6 @@
 #include "vehicle_visits_ffi.h"
 #include "aircraft_ffi.h"
 struct OpenTTDStationCommandServices;
-struct AirportSpec;
 struct OpenTTDOrdersLeaves;
 #include "abi-table-station_lifecycle.h"
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept;

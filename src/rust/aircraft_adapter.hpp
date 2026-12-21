@@ -67,11 +67,6 @@ static uint8_t OPENTTD_RUST_CALL Aircraft_terminal_count(const void * ap, uint32
 	return static_cast<const AirportFTAClass *>(ap)->terminals[index];
 }
 
-static uint8_t OPENTTD_RUST_CALL Aircraft_hangar_exit(const OpenTTDStation *station, uint32_t tile, const AirportSpec *spec) noexcept
-{
-	return StationOf(station)->airport.GetHangarExitDirection(TileIndex{tile}, spec);
-}
-
 static OpenTTDAircraftVehicle OPENTTD_RUST_CALL Aircraft_next_aircraft(uint32_t last) noexcept
 {
 	for (Aircraft *v : Aircraft::Iterate(last == VehicleID::Invalid().base() ? 0 : last + 1)) return RustAircraftVehicle(v);
@@ -126,7 +121,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.fta_next = Aircraft_fta_next,
 	.fta_next_position = Aircraft_fta_next_position,
 	.fta_position = Aircraft_fta_position,
-	.hangar_exit = Aircraft_hangar_exit,
 	.helipads = Aircraft_helipads,
 	.mass = &GetVehicleMassServices(),
 	.moving = Aircraft_moving,

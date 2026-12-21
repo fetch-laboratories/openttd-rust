@@ -1,0 +1,37 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_airport_specs": 1,
+      "rust/expanded.rs | openttd_rust_airport_tile_specs": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "AirportSpec::RustRawSpec, AirportTileSpec::Get and the two definition-table and two resolver-table spec slots, which this PR deletes, reached the C++ arrays per call; HouseSpec's storage uses the same pair of exports (openttd_rust_house_specs).",
+    "kind": "growth",
+    "reason": "#1227 PR 3: AirportSpec::specs and AirportTileSpec::tiles are Rust statics; C++ names each array once as a fixed-extent std::span (_airport_specs, _airport_tile_specs) in newgrf_airport.h and newgrf_airporttiles.h, as house.h names _house_specs.",
+    "retirement_condition": "Retires when no C++ reads the airport spec arrays: the GUI, script and debug readers of the six inline accessors port.",
+    "retiring_owner": "phase 5 (airport GUI/script/debug readers) after #634"
+  },
+  {
+    "added": {
+      "abi-record-airport_spec.h": 36
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Hand-written C++ structs beside a Rust mirror would declare every member twice; the generated declaration is the single definition the storage-port rules require.",
+    "kind": "growth",
+    "reason": "#1227 PR 3: AirportSpec, AirportTileLayout and AirportTileSpec are defined once in Rust (shared_records!) and their C++ declarations generated, replacing the original structs of newgrf_airport.h and newgrf_airporttiles.h.",
+    "retirement_condition": "Retires when no C++ reads the records in place.",
+    "retiring_owner": "phase 5"
+  },
+  {
+    "added": {
+      "tools/migration/windows-abi/airport_spec.inc": 4,
+      "tools/simulation/airport-spec-fixture.hpp": 39
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "Each console converting its own airport reads and deep copies per role would repeat the role split in four files; the ABI layouts of a record holding SubstituteGRFFileProps need the -Winvalid-offsetof guard the generic probe lacks, as industry_spec.inc and house_definition.inc have.",
+    "kind": "growth",
+    "reason": "#1227 PR 3: one dual-role fixture header gives the consoles the accessor names, the writable slots and a deep-copying save of a Rust record, which a byte copy would not be; one ABI probe checks the airport_spec group's layouts.",
+    "retirement_condition": "Retires with the airport console fixtures (#736) and when the records' C++ declarations go.",
+    "retiring_owner": "#736 / phase 5"
+  }
+]

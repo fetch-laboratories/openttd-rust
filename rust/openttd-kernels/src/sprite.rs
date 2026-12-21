@@ -56,16 +56,8 @@ impl DrawTileSeqStruct {
     }
 }
 
-/// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`: its data pointer and
-/// its length, in the order the ABI probe checks.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct DrawTileSeqSpan {
-    /// `seq.data()`.
-    pub data: *const DrawTileSeqStruct,
-    /// `seq.size()`.
-    pub len: usize,
-}
+/// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
+pub type DrawTileSeqSpan = crate::industrytype::NativeSpan<DrawTileSeqStruct>;
 
 /// `DrawTileSpriteSpan`: ground palette sprite of a tile, together with its sprite layout,
 /// for static sprite layouts in the code. Its `DrawTileSprites` base has a virtual table.
@@ -88,11 +80,8 @@ impl DrawTileSpriteSpan {
     /// span names live elements for the borrow.
     #[expect(unsafe_code, reason = "views the native span's elements")]
     pub unsafe fn get_sequence(&self) -> &[DrawTileSeqStruct] {
-        if self.seq.len == 0 {
-            return &[];
-        }
         // SAFETY: The caller's contract.
-        unsafe { std::slice::from_raw_parts(self.seq.data, self.seq.len) }
+        unsafe { self.seq.as_slice() }
     }
 }
 

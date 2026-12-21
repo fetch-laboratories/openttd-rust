@@ -386,18 +386,6 @@ pub struct Services {
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
     // NewGRF files and callbacks.
-    /// `delete spec` of a `AirportSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub airport_spec_delete: extern "C" fn(*mut crate::station_cmd::AirportSpec),
-    /// `new AirportSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub airport_spec_new: extern "C" fn(
-        *const crate::station_cmd::AirportSpec,
-    ) -> *mut crate::station_cmd::AirportSpec,
-    /// `delete spec` of a `AirportTileSpec` a `GRFFile` owns (`~unique_ptr`).
-    pub airport_tile_spec_delete: extern "C" fn(*mut crate::newgrf_airport::AirportTileSpec),
-    /// `new AirportTileSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub airport_tile_spec_new: extern "C" fn(
-        *const crate::newgrf_airport::AirportTileSpec,
-    ) -> *mut crate::newgrf_airport::AirportTileSpec,
     /// `AllocateSound(num)` (`newgrf_sound.cpp`): the first of `num` new entries.
     pub allocate_sound: extern "C" fn(u32) -> *mut crate::sound_type::SoundEntry,
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
@@ -836,10 +824,6 @@ crate::abi::layouts! {
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
-        airport_spec_delete,
-        airport_spec_new,
-        airport_tile_spec_delete,
-        airport_tile_spec_new,
         allocate_sound,
         badge_list_assign,
         badge_list_push_back,
@@ -1082,10 +1066,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
-        airport_spec_delete: crate::test_tables::unreachable1,
-        airport_spec_new: crate::test_tables::unreachable1,
-        airport_tile_spec_delete: crate::test_tables::unreachable1,
-        airport_tile_spec_new: crate::test_tables::unreachable1,
         allocate_sound: crate::test_tables::unreachable1,
         badge_list_assign: crate::test_tables::unreachable3,
         badge_list_push_back: crate::test_tables::unreachable2,

@@ -141,7 +141,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);
 	openttd_rust_script_instance_bind(&instances);
-	AircraftTestAirportServices().fta = [](const AirportSpec *) noexcept -> const AirportFTAClass * { return reinterpret_cast<const AirportFTAClass *>(&fixture->blocks); };
+	AircraftTestAirportFsm(&fixture->blocks);
 	leaves.rotation = [](const OpenTTDStation *) noexcept { return uint8_t{0}; };
 	leaves.airport_width = leaves.airport_height = [](const OpenTTDStation *) noexcept { return uint8_t{7}; };
 	AircraftTestAirportServices().dummy_fta = reinterpret_cast<const AirportFTAClass *>(&fixture->blocks);

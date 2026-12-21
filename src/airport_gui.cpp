@@ -67,7 +67,7 @@ static void PlaceAirport(TileIndex tile)
 {
 	if (_selected_airport_index == -1) return;
 
-	uint8_t airport_type = AirportClass::Get(_selected_airport_class)->GetSpec(_selected_airport_index)->GetIndex();
+	uint8_t airport_type = GetAirportSpecIndex(AirportClass::Get(_selected_airport_class)->GetSpec(_selected_airport_index));
 	uint8_t layout = _selected_airport_layout;
 	bool adjacent = _ctrl_pressed;
 
@@ -282,7 +282,7 @@ public:
 		bool select_first_airport = true;
 		if (_selected_airport_index != -1) {
 			const AirportSpec *as = ac->GetSpec(_selected_airport_index);
-			if (as->IsAvailable()) {
+			if (IsAirportSpecAvailable(as)) {
 				/* Ensure the airport layout is valid. */
 				_selected_airport_layout = Clamp(_selected_airport_layout, 0, static_cast<uint8_t>(as->layouts.size() - 1));
 				select_first_airport = false;
@@ -338,7 +338,7 @@ public:
 
 			case WID_AP_AIRPORT_LIST: {
 				for (int i = 0; i < NUM_AIRPORTS; i++) {
-					const AirportSpec *as = AirportSpec::Get(i);
+					const AirportSpec *as = GetAirportSpec(i);
 					if (!as->enabled) continue;
 
 					size.width = std::max(size.width, GetStringBoundingBox(as->name).width + padding.width);
@@ -351,7 +351,7 @@ public:
 
 			case WID_AP_AIRPORT_SPRITE:
 				for (int i = 0; i < NUM_AIRPORTS; i++) {
-					const AirportSpec *as = AirportSpec::Get(i);
+					const AirportSpec *as = GetAirportSpec(i);
 					if (!as->enabled) continue;
 					for (uint8_t layout = 0; layout < static_cast<uint8_t>(as->layouts.size()); layout++) {
 						SpriteID sprite = GetCustomAirportSprite(as, layout);
@@ -367,7 +367,7 @@ public:
 
 			case WID_AP_EXTRA_TEXT:
 				for (int i = NEW_AIRPORT_OFFSET; i < NUM_AIRPORTS; i++) {
-					const AirportSpec *as = AirportSpec::Get(i);
+					const AirportSpec *as = GetAirportSpec(i);
 					if (!as->enabled) continue;
 					for (uint8_t layout = 0; layout < static_cast<uint8_t>(as->layouts.size()); layout++) {
 						StringID string = GetAirportTextCallback(as, layout, CBID_AIRPORT_ADDITIONAL_TEXT);
@@ -393,7 +393,7 @@ public:
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(specs);
 				for (auto it = first; it != last; ++it) {
 					const AirportSpec *as = *it;
-					if (!as->IsAvailable()) {
+					if (!IsAirportSpecAvailable(as)) {
 						GfxFillRect(row, PC_BLACK, FILLRECT_CHECKER);
 					}
 					DrawString(text, as->name, (static_cast<int>(as->index) == _selected_airport_index) ? TC_WHITE : TC_BLACK);
@@ -505,7 +505,7 @@ public:
 				int32_t num_clicked = this->vscroll->GetScrolledRowFromWidget(pt.y, this, widget, 0, this->line_height);
 				if (num_clicked == INT32_MAX) break;
 				const AirportSpec *as = AirportClass::Get(_selected_airport_class)->GetSpec(num_clicked);
-				if (as->IsAvailable()) this->SelectOtherAirport(num_clicked);
+				if (IsAirportSpecAvailable(as)) this->SelectOtherAirport(num_clicked);
 				break;
 			}
 
@@ -543,7 +543,7 @@ public:
 		/* First try to select an airport in the selected class. */
 		AirportClass *sel_apclass = AirportClass::Get(_selected_airport_class);
 		for (const AirportSpec *as : sel_apclass->Specs()) {
-			if (as->IsAvailable()) {
+			if (IsAirportSpecAvailable(as)) {
 				this->SelectOtherAirport(as->index);
 				return;
 			}
@@ -553,7 +553,7 @@ public:
 			 * from the first class where airports are available. */
 			for (const auto &cls : AirportClass::Classes()) {
 				for (const auto &as : cls.Specs()) {
-					if (as->IsAvailable()) {
+					if (IsAirportSpecAvailable(as)) {
 						_selected_airport_class = cls.Index();
 						this->vscroll->SetCount(cls.GetSpecCount());
 						this->SelectOtherAirport(as->index);

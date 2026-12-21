@@ -33,32 +33,18 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
 		.airport_psa = RustStationAirportPSA,
-		.animation_special_flags = [](const AirportTileSpec *ats) noexcept { return ats->animation_special_flags; },
-		.animation_triggers = [](const AirportTileSpec *ats) noexcept { return ats->animation.triggers.base(); },
-		.base_spec = RustAirportSpec<const AirportSpec *>,
 		.by_tile = RustStationByTile,
-		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },
-		.depot_count = [](const AirportSpec *spec) noexcept { return spec->depots.size(); },
-		.depot_offset = [](const AirportSpec *spec, size_t index) noexcept { return spec->depots[index].ti; },
 		.dummy_fta = RustDummyAirportFTA(),
-		.dummy_spec = &AirportSpec::dummy,
+		.dummy_spec = &_dummy_airport_spec,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<AirportResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.fta = RustAirportSpecFTA,
 		.fta_heading = RustAirportLayoutHeading,
 		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
 		.get_station = RustStationGet<Station *>,
-		.hangar_tile = RustSelectedHangarTile,
-		.has_hangar = RustSelectedAirportHasHangar,
 		.layout = RustStationAirportLayout,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.max_year = [](const AirportSpec *spec) noexcept { return spec->max_year.base(); },
-		.min_year = [](const AirportSpec *spec) noexcept { return spec->min_year.base(); },
-		.rotated_offset = [](const BaseStation *st, TileIndexDiffC offset, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetRotatedTileFromOffset(offset, spec).base(); },
 		.set_airport_psa = RustStationSetAirportPSA,
 		.shared = &GetRustSharedServices(),
 		.storage = &GetRustStorageServices(),
-		.tile_spec = RustAirportTileSpec<const AirportTileSpec *>,
-		.ttd_airport_type = RustAirportTTDType,
 		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;
@@ -71,39 +57,7 @@ template class NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 AirportOverrideManager _airport_mngr(NEW_AIRPORT_OFFSET, NUM_AIRPORTS, AT_INVALID);
 
-AirportSpec AirportSpec::specs[NUM_AIRPORTS]; ///< Airport specifications.
-AirportSpec *AirportSpec::RustRawSpec(uint16_t type) noexcept { return &AirportSpec::specs[type]; }
 static_assert(NUM_AIRPORTS == 128 && NEW_AIRPORT_OFFSET == 10 && AT_INVALID == 254 && INVALID_AIRPORTTILE == 256 && NEW_AIRPORTTILE_OFFSET == 74);
-
-/**
- * Retrieve airport spec for the given airport. If an override is available
- *  it is returned.
- * @param type index of airport
- * @return A pointer to the corresponding AirportSpec
- */
-/* static */ const AirportSpec *AirportSpec::Get(uint8_t type)
-{
-	return openttd_rust_airport_spec(type, &GetAirportResolverServices());
-}
-
-
-/** Check whether this airport is available to build. */
-bool AirportSpec::IsAvailable() const
-{
-	return openttd_rust_airport_available(this, &GetAirportResolverServices());
-}
-
-/**
- * Check if the airport would be within the map bounds at the given tile.
- * @param table Selected layout table. This affects airport rotation, and therefore dimensions.
- * @param tile Top corner of the airport.
- * @return true iff the airport would be within the map bounds at the given tile.
- */
-bool AirportSpec::IsWithinMapBounds(uint8_t table, TileIndex tile) const
-{
-	return openttd_rust_airport_in_bounds(this, table, tile.base(), &GetAirportResolverServices());
-}
-
 
 /* virtual */ uint32_t AirportScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
