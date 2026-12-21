@@ -477,7 +477,10 @@ pub(crate) fn close_question(uniqueid: i64, plan: &mut CommandPlan) -> bool {
 /// `ScriptGoal::IsValidGoal`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_is_valid_goal(s: &Services, goal_id: GoalID) -> u8 {
+pub(crate) extern "C" fn openttd_rust_script_goal_is_valid_goal(
+    s: &Services,
+    goal_id: GoalID,
+) -> u8 {
     u8::from(is_valid_goal(objectives(s), goal_id))
 }
 
@@ -591,7 +594,10 @@ pub(crate) extern "C" fn openttd_rust_script_goal_set_completed(
 /// `ScriptGoal::IsCompleted`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_is_completed(s: &Services, goal_id: GoalID) -> u8 {
+pub(crate) extern "C" fn openttd_rust_script_goal_is_completed(
+    s: &Services,
+    goal_id: GoalID,
+) -> u8 {
     u8::from(is_completed(s, goal_id))
 }
 
@@ -634,7 +640,10 @@ pub(crate) extern "C" fn openttd_rust_script_goal_question(s: &Services, company
 /// `ScriptGoal::QuestionClient`'s preconditions.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_question_client(s: &Services, client: ClientID) -> u8 {
+pub(crate) extern "C" fn openttd_rust_script_goal_question_client(
+    s: &Services,
+    client: ClientID,
+) -> u8 {
     u8::from(question_client(s, client))
 }
 
