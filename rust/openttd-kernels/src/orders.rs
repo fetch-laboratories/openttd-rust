@@ -6108,7 +6108,6 @@ pub(crate) fn cmd_set_vehicle_on_time(
 
 /// `VehicleTimetableSorter`: order vehicles based on their timetable. The vehicles will be
 /// sorted in order they would reach the first station. True where `a` sorts before `b`.
-#[expect(clippy::many_single_char_names, reason = "the original's names")]
 fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef) -> bool {
     let (ac, bc) = (consist(a), consist(b));
     let mut a_order = ac.cur_real_order_index();

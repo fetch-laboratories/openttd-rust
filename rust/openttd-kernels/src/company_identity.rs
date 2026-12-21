@@ -830,7 +830,7 @@ pub(crate) fn get_engine_livery_scheme(
         is_cargo_in_class(cargo, CargoClasses::from_element(CargoClass::Passengers))
     };
 
-    let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, |v| v.cargo_type());
+    let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, VehicleRef::cargo_type);
     let mut e = (s.capabilities().engine)(engine_type.base());
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => {

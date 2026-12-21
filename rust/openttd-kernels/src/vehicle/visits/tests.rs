@@ -210,7 +210,6 @@ fn visits(
         transactions,
         vehicles,
         orders,
-        ..crate::test_tables::VEHICLE_COMMON
     });
     let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
     capabilities.vehicles = vehicles;

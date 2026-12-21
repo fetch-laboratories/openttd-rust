@@ -300,10 +300,6 @@ impl Services {
             false,
         )
     }
-    /// `v->cargo_type`.
-    fn cargo_type(&self, v: VehicleRef) -> CargoType {
-        v.cargo_type()
-    }
     /// `v->cargo.StoredCount()`.
     fn stored_count(&self, v: VehicleRef) -> u32 {
         // SAFETY: the record's live canonical cargo list; no borrow survives this read.
@@ -430,7 +426,7 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        let mut weight = (s.train_cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
+        let mut weight = (s.train_cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -458,7 +454,7 @@ impl GroundVehicleType for Train {
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
         let mut weight =
-            (s.train_cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
+            (s.train_cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -633,7 +629,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
+        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -657,7 +653,7 @@ impl GroundVehicleType for RoadVehicle {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
+        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
