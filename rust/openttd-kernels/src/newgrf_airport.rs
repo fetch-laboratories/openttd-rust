@@ -2433,6 +2433,65 @@ mod tests {
         (origin, origin_tiles)
     }
 
+    /// The undefined slots after a reset hold the original's `AirportSpec{}` and
+    /// `AirportTileSpec{}`, written out member by member.
+    fn assert_undefined_slots(slot: &super::AirportSpec, tile: &AirportTileSpec) {
+        // `AirportSpec{}`: every member zero or empty, and `SubstituteGRFFileProps()`, both IDs 0.
+        assert_eq!(
+            (slot.class_index.to_underlying(), slot.index, slot.fsm),
+            (0, 0, ptr::null())
+        );
+        assert_eq!(
+            (slot.layouts.len(), slot.depots.len, slot.badges.len()),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            (
+                slot.size_x,
+                slot.size_y,
+                slot.noise_level,
+                slot.catchment,
+                slot.maintenance_cost
+            ),
+            (0, 0, 0, 0, 0)
+        );
+        assert_eq!(
+            (
+                slot.min_year.base(),
+                slot.max_year.base(),
+                slot.name.base(),
+                slot.preview_sprite
+            ),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            (slot.ttd_airport_type.to_underlying(), slot.enabled),
+            (0, false)
+        );
+        let undefined_props = |p: &crate::industrytype::SubstituteProps| {
+            assert_eq!((p.local_id, p.grfid, p.grffile), (0, 0, ptr::null()));
+            assert!(p.spritegroups.iter().all(|g| g.is_null()));
+            assert_eq!((p.subst_id, p.override_id), (0, 0));
+        };
+        undefined_props(&slot.grf_prop);
+        // `AirportTileSpec{}`: `AnimationInfo`'s defaults, and every other member zero or empty.
+        assert_eq!(
+            (tile.animation.frames, tile.animation.triggers),
+            (0, crate::station_type::AirportAnimationTriggers::EMPTY)
+        );
+        assert_eq!(
+            (
+                tile.name.base(),
+                tile.callback_mask,
+                tile.animation_special_flags,
+                tile.enabled
+            ),
+            (0, super::AirportTileCallbackMasks::from_base(0), 0, false)
+        );
+        assert_eq!(tile.badges.len(), 0);
+        undefined_props(&tile.grf_prop);
+    }
+
     /// `AirportSpec::ResetAirports` and `AirportTileSpec::ResetAirportTiles`
     /// (`newgrf_airport.cpp`, `newgrf_airporttiles.cpp`): `std::copy` of the default tables,
     /// `std::fill` of the rest with `AirportSpec{}` and `AirportTileSpec{}`, then
@@ -2509,60 +2568,7 @@ mod tests {
                 &*AirportTileSpec::get(defined_tile),
             )
         };
-        // `AirportSpec{}`: every member zero or empty, and `SubstituteGRFFileProps()`, both IDs 0.
-        assert_eq!(
-            (slot.class_index.to_underlying(), slot.index, slot.fsm),
-            (0, 0, ptr::null())
-        );
-        assert_eq!(
-            (slot.layouts.len(), slot.depots.len, slot.badges.len()),
-            (0, 0, 0)
-        );
-        assert_eq!(
-            (
-                slot.size_x,
-                slot.size_y,
-                slot.noise_level,
-                slot.catchment,
-                slot.maintenance_cost
-            ),
-            (0, 0, 0, 0, 0)
-        );
-        assert_eq!(
-            (
-                slot.min_year.base(),
-                slot.max_year.base(),
-                slot.name.base(),
-                slot.preview_sprite
-            ),
-            (0, 0, 0, 0)
-        );
-        assert_eq!(
-            (slot.ttd_airport_type.to_underlying(), slot.enabled),
-            (0, false)
-        );
-        let undefined_props = |p: &crate::industrytype::SubstituteProps| {
-            assert_eq!((p.local_id, p.grfid, p.grffile), (0, 0, ptr::null()));
-            assert!(p.spritegroups.iter().all(|g| g.is_null()));
-            assert_eq!((p.subst_id, p.override_id), (0, 0));
-        };
-        undefined_props(&slot.grf_prop);
-        // `AirportTileSpec{}`: `AnimationInfo`'s defaults, and every other member zero or empty.
-        assert_eq!(
-            (tile.animation.frames, tile.animation.triggers),
-            (0, crate::station_type::AirportAnimationTriggers::EMPTY)
-        );
-        assert_eq!(
-            (
-                tile.name.base(),
-                tile.callback_mask,
-                tile.animation_special_flags,
-                tile.enabled
-            ),
-            (0, super::AirportTileCallbackMasks::from_base(0), 0, false)
-        );
-        assert_eq!(tile.badges.len(), 0);
-        undefined_props(&tile.grf_prop);
+        assert_undefined_slots(slot, tile);
         assert_eq!(
             (tile.animation.speed, tile.animation.status),
             (2, AnimationStatus::NoAnimation)

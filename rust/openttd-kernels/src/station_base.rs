@@ -267,11 +267,7 @@ impl AirportHangars {
     /// @return The requested hangar information.
     /// @pre The \a tile must be at a hangar tile at an airport.
     #[expect(unsafe_code, reason = "views the spec's constant depot table")]
-    fn get_hangar_data_by_tile<'a>(
-        self,
-        tile: TileIndex,
-        r#as: &'a AirportSpec,
-    ) -> &'a HangarTileTable {
+    fn get_hangar_data_by_tile(self, tile: TileIndex, r#as: &AirportSpec) -> &HangarTileTable {
         // SAFETY: The module's contract: a constant table, which lives for the process.
         for depot in unsafe { r#as.depots.as_slice() } {
             if self.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
