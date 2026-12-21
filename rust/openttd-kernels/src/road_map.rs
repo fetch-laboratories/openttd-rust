@@ -99,7 +99,7 @@ impl Roadside {
 /// `GetRoadTileType`: get the type of the road tile. Requires `IsTileType(t, MP_ROAD)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> {
@@ -111,7 +111,7 @@ fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> 
 /// `IsTileType(t, MP_ROAD)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn is_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
@@ -137,7 +137,7 @@ pub(crate) fn get_all_road_bits_from_fields(fields: &crate::map_func::TileFields
 /// `GetDisallowedRoadDirections`, evaluated only where the native build asserts.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn require_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
@@ -152,7 +152,7 @@ fn require_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 /// `IsNormalRoad(t)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_road_bits(
@@ -170,7 +170,7 @@ pub(crate) fn get_road_bits(
 /// `GetDisallowedRoadDirections`: gets the disallowed directions. Requires `IsNormalRoad(t)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_disallowed_road_directions(
@@ -189,7 +189,7 @@ pub(crate) fn get_disallowed_road_directions(
 /// type and, for stations and tunnels or bridges, its kind.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
@@ -207,7 +207,7 @@ pub(crate) fn may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 /// `MayHaveRoad`, as the precondition of the road type and owner readers.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
@@ -221,7 +221,7 @@ fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 /// `GetRoadTypeRoad`. Requires `MayHaveRoad(t)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
@@ -232,7 +232,7 @@ fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
 /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 #[expect(
@@ -249,7 +249,7 @@ fn get_road_type_tram(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
 /// `GetRoadType`.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn get_road_type(m: &TileTypeAccess, t: TileIndex, rtt: RoadTramType) -> Option<RoadType> {
@@ -263,7 +263,7 @@ fn get_road_type(m: &TileTypeAccess, t: TileIndex, rtt: RoadTramType) -> Option<
 /// `HasTileRoadType`: check if a tile has a road or a tram road type.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn has_tile_road_type(
@@ -287,7 +287,7 @@ impl World<'_> {
     /// `GetRoadTileType`: get the type of the road tile. Requires `IsTileType(t, MP_ROAD)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_road_tile_type(&self, t: TileIndex) -> RoadTileType {
@@ -298,7 +298,7 @@ impl World<'_> {
     /// `IsTileType(t, MP_ROAD)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_normal_road(&self, t: TileIndex) -> bool {
@@ -308,7 +308,7 @@ impl World<'_> {
     /// `IsNormalRoadTile`: return whether a tile is a normal road tile.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_normal_road_tile(&self, t: TileIndex) -> bool {
@@ -319,7 +319,7 @@ impl World<'_> {
     /// `IsTileType(t, MP_ROAD)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_level_crossing(&self, t: TileIndex) -> bool {
@@ -329,7 +329,7 @@ impl World<'_> {
     /// `IsLevelCrossingTile`: return whether a tile is a level crossing tile.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_level_crossing_tile(&self, t: TileIndex) -> bool {
@@ -340,7 +340,7 @@ impl World<'_> {
     /// `IsTileType(t, MP_ROAD)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_road_depot(&self, t: TileIndex) -> bool {
@@ -350,7 +350,7 @@ impl World<'_> {
     /// `IsRoadDepotTile`: return whether a tile is a road depot tile.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_road_depot_tile(&self, t: TileIndex) -> bool {
@@ -361,7 +361,7 @@ impl World<'_> {
     /// `IsNormalRoad(t)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_road_bits(&self, t: TileIndex, rtt: RoadTramType) -> RoadBits {
@@ -371,7 +371,7 @@ impl World<'_> {
     /// `GetAllRoadBits`: get all set `RoadBits` on the given tile.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_all_road_bits(&self, tile: TileIndex) -> RoadBits {
@@ -400,7 +400,7 @@ impl World<'_> {
     /// `GetRoadType`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_road_type(&self, t: TileIndex, rtt: RoadTramType) -> RoadType {
@@ -431,7 +431,7 @@ impl World<'_> {
     /// `HasTileRoadType`: check if a tile has a road or a tram road type.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn has_tile_road_type(&self, t: TileIndex, rtt: RoadTramType) -> bool {
@@ -441,7 +441,7 @@ impl World<'_> {
     /// `HasTileAnyRoadType`: check if a tile has one of the specified road types.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn has_tile_any_road_type(&self, t: TileIndex, rts: RoadTypes) -> bool {
@@ -454,7 +454,7 @@ impl World<'_> {
     /// `GetRoadOwner`: get the owner of a specific road type.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_road_owner(&self, t: TileIndex, rtt: RoadTramType) -> Owner {
@@ -482,7 +482,7 @@ impl World<'_> {
     /// `HasTileRoadType(t, rtt)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn is_road_owner(&self, t: TileIndex, rtt: RoadTramType, o: Owner) -> bool {
@@ -524,7 +524,7 @@ impl World<'_> {
     /// `GetDisallowedRoadDirections`: gets the disallowed directions.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_disallowed_road_directions(&self, t: TileIndex) -> DisallowedRoadDirections {
@@ -696,7 +696,7 @@ impl World<'_> {
     /// `HasRoadWorks`: check if a tile has road works.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn has_road_works(&self, t: TileIndex) -> bool {
@@ -707,7 +707,7 @@ impl World<'_> {
     /// `IsRoadDepot(t)`.
     #[expect(
         clippy::inline_always,
-        reason = "hot road map helper mirroring inline C++ helper"
+        reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
@@ -765,7 +765,7 @@ pub(crate) fn increase_road_works_counter(m: &TileTypeAccess, t: TileIndex) -> O
 /// `GetRoadside` over `TileTypeAccess`, for the setters' reads.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn get_roadside(m: &TileTypeAccess, tile: TileIndex) -> Option<Roadside> {
@@ -775,7 +775,7 @@ fn get_roadside(m: &TileTypeAccess, tile: TileIndex) -> Option<Roadside> {
 /// `HasRoadWorks`: check if a tile has road works.
 #[expect(
     clippy::inline_always,
-    reason = "hot road map helper mirroring inline C++ helper"
+    reason = "hot per-tile road-map helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn has_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {

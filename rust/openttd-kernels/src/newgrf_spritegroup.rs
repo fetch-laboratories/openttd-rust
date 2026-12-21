@@ -2340,7 +2340,10 @@ pub(crate) struct ProductionGroup<'a> {
     group: *const SpriteGroup,
 }
 
-#[expect(unsafe_code, reason = "loads from a live group's members")]
+#[expect(
+    unsafe_code,
+    reason = "unchecked constructor plus raw-pointer reads and non-aliased writes of a live mutable IndustryProductionSpriteGroup's members"
+)]
 impl<'a> ProductionGroup<'a> {
     /// The production group `group`.
     ///

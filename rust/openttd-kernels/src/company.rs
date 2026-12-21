@@ -386,7 +386,7 @@ pub(crate) fn economy() -> *mut Economy {
 /// `_economy.fluct`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads a field of Rust-owned process-lifetime static mut ECONOMY, serialized by the game-state mutex"
 )]
 pub(crate) fn economy_fluct() -> i16 {
     read_field!(economy(), fluct)
@@ -395,7 +395,7 @@ pub(crate) fn economy_fluct() -> i16 {
 /// `_price[index]`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
 pub(crate) fn price(index: Price) -> i64 {
     // SAFETY: Process-lifetime storage the game-state mutex serializes; `index` is a `Price`
@@ -411,7 +411,7 @@ pub(crate) fn price(index: Price) -> i64 {
 /// `_price[index] = value`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "writes an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
 fn set_price(index: Price, value: i64) {
     // SAFETY: As `price`.
@@ -426,7 +426,7 @@ fn set_price(index: Price, value: i64) {
 /// `_score_part[owner][id] = value`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "writes an element of Rust-owned process-lifetime static mut SCORE_PART, serialized by the game-state mutex"
 )]
 fn set_score_part(owner: CompanyID, id: ScoreID, value: i64) {
     // SAFETY: Process-lifetime storage the game-state mutex serializes; `owner` is a company.
@@ -443,7 +443,7 @@ fn set_score_part(owner: CompanyID, id: ScoreID, value: i64) {
 /// `_score_part[owner][id]`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads an element of Rust-owned process-lifetime static mut SCORE_PART, serialized by the game-state mutex"
 )]
 fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
     // SAFETY: As `set_score_part`.
@@ -682,7 +682,7 @@ pub extern "C" fn openttd_rust_company_set_local(s: &Services, new_company: Comp
 /// if there is no such valid company.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 pub(crate) fn get_available_money(
     shared: &crate::services::Services,
@@ -774,7 +774,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
 /// valid. `shared` reads `_current_company`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"
 )]
 pub(crate) fn subtract_money_from_company(
     shared: &crate::services::Services,
@@ -794,7 +794,7 @@ pub(crate) fn subtract_money_from_company(
 /// `_current_company`, if the company is valid. `cost` is the money to pay.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "calls subtract_money_from_any_company with the live Finances record returned by the pool"
 )]
 pub(crate) fn subtract_money_from_company_cost(
     shared: &crate::services::Services,
@@ -832,7 +832,7 @@ pub(crate) fn get_available_money_for_command(
 /// if the company has enough money or infinite money is enabled, else `false`.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 #[expect(
     clippy::cast_sign_loss,
@@ -1162,7 +1162,7 @@ pub extern "C" fn openttd_rust_company_startup(
 /// asks the caller to send the command to all clients that starts up a new AI.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields under the module contract"
 )]
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     let settings = s.shared.settings();
@@ -1226,7 +1226,7 @@ pub(crate) unsafe fn num_vehicle(s: &Services, c: *mut OpenTTDCompany, kind: Veh
 /// `cbig` and `csmall` are the IDs of live companies, which `Company::Get` resolves.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "calls unsafe vehicle-count helper on live companies and reads live settings catalog fields"
 )]
 pub(crate) unsafe fn check_takeover_vehicle_limit(
     s: &Services,
@@ -1371,7 +1371,7 @@ pub(crate) struct Tick {
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads/writes Rust-owned static mut CUR_COMPANY_TICK_INDEX, reads live settings catalog fields, and reads live Finances fields"
 )]
 pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
     let settings = s.shared.settings();
@@ -1472,7 +1472,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
 /// data of all companies, and perhaps show the financial overview window of the local company.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 pub(crate) fn economy_companies_yearly(s: &Services) {
     // Copy statistics
@@ -1565,7 +1565,7 @@ pub(crate) fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl 
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "calls unsafe network client/company helpers with live pool records or null client"
 )]
 pub(crate) fn cmd_company_ctrl(
     s: &Services,
@@ -1954,7 +1954,7 @@ pub(crate) struct CmdGiveMoney {
 /// loan (either explicitly, or implicitly given the fact that you have more money than loan).
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 pub(crate) fn cmd_give_money(
     s: &Services,
@@ -2087,7 +2087,7 @@ pub extern "C" fn openttd_rust_company_first_playable(s: &Services) -> CompanyID
 /// The station command services the station members are read and written through.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "borrows the process-lifetime immutable station command service table as &'static"
 )]
 fn station_commands(s: &Services) -> &'static crate::station_cmd::CommandServicesTable {
     // SAFETY: The process-lifetime station command table.
@@ -2118,7 +2118,7 @@ fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
 /// `CalculateCompanyAssetValue`: calculate the value of the assets of a company.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "borrows the process-lifetime immutable station service table from commands.station"
 )]
 fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     let owner = c.index;
@@ -2254,7 +2254,7 @@ pub extern "C" fn openttd_rust_company_hostile_takeover_value(
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "borrows process-lifetime service tables, reads live station/HQ records, and accesses live Finances fields"
 )]
 pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, update: bool) -> i32 {
     let owner = c.index;
@@ -2462,7 +2462,7 @@ pub extern "C" fn openttd_rust_company_update_rating(
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "borrows process-lifetime service tables, accesses live company/town/sign/goal/story-page records, and passes stack-owned tile-ownership/cost storage"
 )]
 pub(crate) fn change_ownership_of_company_items(
     s: &Services,
@@ -2894,7 +2894,7 @@ pub extern "C" fn openttd_rust_company_change_ownership(
 /// `CompanyCheckBankrupt`: check for bankruptcy of a company. Called every three months.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 fn company_check_bankrupt(s: &Services, c: CompanyRef) {
     let f = c.finances;
@@ -2999,7 +2999,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
 /// update the history graph, update ratings and company values, and deal with bankruptcy.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses live Finances fields under the module contract"
 )]
 fn companies_gen_statistics(s: &Services) {
     // Check for bankruptcy each month
@@ -3127,7 +3127,7 @@ fn companies_gen_statistics(s: &Services) {
 /// 170 years? Returns true if inflation is maxed and nothing was changed.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads and writes fields of Rust-owned process-lifetime static mut ECONOMY, serialized by the game-state mutex"
 )]
 pub(crate) fn add_inflation(check_year: bool) -> bool {
     // The cargo payment inflation differs from the normal inflation, so the
@@ -3208,7 +3208,7 @@ pub extern "C" fn openttd_rust_economy_add_inflation_abi(check_year: bool) -> u8
 /// `RecomputePrices`: computes all prices, payments and maximum loan.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and accesses Rust-owned static mut ECONOMY and PRICE_BASE_MULTIPLIER"
 )]
 pub(crate) fn recompute_prices(s: &Services) {
     let settings = s.shared.settings();
@@ -3320,7 +3320,7 @@ pub extern "C" fn openttd_rust_economy_recompute_prices(s: &Services) {
 /// `CompaniesPayInterest`: let all companies pay the monthly interest on their loan.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads Rust-owned static mut ECONOMY and accesses live Finances fields under the module contract"
 )]
 fn companies_pay_interest(s: &Services) {
     let cur_company = (s.shared.current_company)();
@@ -3377,7 +3377,7 @@ fn companies_pay_interest(s: &Services) {
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and reads/writes Rust-owned static mut ECONOMY fields"
 )]
 fn handle_economy_fluctuations(s: &Services) {
     let e = economy();
@@ -3423,7 +3423,7 @@ fn handle_economy_fluctuations(s: &Services) {
 /// `ResetPriceBaseMultipliers`: reset changes to the price base multipliers.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "writes Rust-owned process-lifetime static mut PRICE_BASE_MULTIPLIER, serialized by the game-state mutex"
 )]
 pub(crate) fn reset_price_base_multipliers() {
     // SAFETY: Process-lifetime storage the game-state mutex serializes.
@@ -3441,7 +3441,7 @@ pub(crate) fn reset_price_base_multipliers() {
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "writes an element of Rust-owned process-lifetime static mut PRICE_BASE_MULTIPLIER, serialized by the game-state mutex"
 )]
 pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
     native_assert!(price < Price::PR_END);
@@ -3463,7 +3463,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
 )]
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields and writes Rust-owned static mut ECONOMY fields"
 )]
 pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::industry::Builder) {
     let settings = s.shared.settings();
@@ -3513,7 +3513,7 @@ pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::indust
 /// `InitializeEconomy`: resets economy to initial values.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "writes fields of Rust-owned process-lifetime static mut ECONOMY, serialized by the game-state mutex"
 )]
 pub(crate) fn initialize_economy() {
     let e = economy();
@@ -3537,7 +3537,7 @@ pub extern "C" fn openttd_rust_economy_initialize() {
 /// of inflation.
 #[expect(
     unsafe_code,
-    reason = "field-sized access to live native records, under the module contract"
+    reason = "reads live settings catalog fields under the module contract"
 )]
 pub(crate) fn calendar_inflation_monthly(s: &Services) {
     // SAFETY: The catalog's address of a live setting.

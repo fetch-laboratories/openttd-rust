@@ -16,7 +16,7 @@ use crate::tile_type::TropicZone;
 
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 /// `IsTileType`: whether `GetTileType` of the tile is `kind`.
@@ -34,7 +34,7 @@ impl crate::map_func::World<'_> {
 
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<TileType> {
@@ -44,7 +44,7 @@ pub(crate) fn get_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<TileType
 /// `GetTileType`'s bit extraction after the caller's original range assertion.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>) -> TileType {
@@ -52,7 +52,7 @@ pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<TropicZone> {
@@ -65,7 +65,7 @@ pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<Tropic
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn is_valid_tile(m: &TileTypeAccess, t: TileIndex, count: u32) -> Option<bool> {
@@ -74,7 +74,7 @@ pub(crate) fn is_valid_tile(m: &TileTypeAccess, t: TileIndex, count: u32) -> Opt
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn tile_height(m: &TileTypeAccess, t: TileIndex) -> Option<i32> {
@@ -83,7 +83,7 @@ fn tile_height(m: &TileTypeAccess, t: TileIndex) -> Option<i32> {
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]> {
@@ -106,7 +106,7 @@ fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]>
 /// `GetTileSlopeGivenHeight`, also called by `GetTileSlopeZ` in the original.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
@@ -135,7 +135,7 @@ fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_slope_z(
@@ -182,7 +182,7 @@ pub(crate) fn is_tile_flat_height(
 }
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_z(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<i32> {
@@ -198,7 +198,7 @@ pub(crate) fn get_tile_z(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Op
 /// `IsTileOwner`.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub fn is_tile_owner(
@@ -212,7 +212,7 @@ pub fn is_tile_owner(
 /// `TileHash`, preserving the source unsigned subtraction.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn tile_hash(x: u32, y: u32) -> u32 {
@@ -222,7 +222,7 @@ pub(crate) fn tile_hash(x: u32, y: u32) -> u32 {
 /// `TileHash2Bit` calls the canonical hash before extracting its low bits.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn tile_hash_2bit(x: u32, y: u32) -> u32 {
@@ -232,7 +232,7 @@ pub(crate) fn tile_hash_2bit(x: u32, y: u32) -> u32 {
 /// `GetTilePixelSlope`, preserving unsigned `TILE_HEIGHT` multiplication.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_pixel_slope(
@@ -253,7 +253,7 @@ pub(crate) fn get_tile_pixel_slope(
 /// `GetTileMaxZ`.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_max_z(map: &TileTypeAccess, tile: TileIndex, x: u32, y: u32) -> Option<i32> {
@@ -268,7 +268,7 @@ pub(crate) fn get_tile_max_z(map: &TileTypeAccess, tile: TileIndex, x: u32, y: u
 /// `GetTileMaxPixelZ`.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_max_pixel_z(
@@ -287,7 +287,7 @@ pub(crate) fn get_tile_max_pixel_z(
 /// `TileHeightOutsideMap`, including signed clamping after the caller's conversion.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn tile_height_outside_map(
@@ -313,7 +313,7 @@ pub(crate) fn tile_height_outside_map(
 /// `GetTilePixelSlopeOutsideMap`.
 #[expect(
     clippy::inline_always,
-    reason = "hot map helper mirroring inline C++ helper"
+    reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
 )]
 #[inline(always)]
 pub(crate) fn get_tile_pixel_slope_outside_map(
@@ -384,7 +384,7 @@ impl TileTypeAccess {
 impl crate::map_func::World<'_> {
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn owner(&self, t: TileIndex) -> crate::company_type::Owner {
@@ -437,7 +437,7 @@ impl crate::map_func::World<'_> {
     /// `Map::SizeX` and `Map::SizeY` of the acquired allocation.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn size(&self) -> (u32, u32) {
@@ -485,7 +485,7 @@ impl crate::map_func::World<'_> {
     /// `GetTilePixelSlope`.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope(&self, t: TileIndex) -> (Slope, i32) {
@@ -498,7 +498,7 @@ impl crate::map_func::World<'_> {
     /// `GetTilePixelSlopeOutsideMap`.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope_outside_map(&self, x: i32, y: i32) -> (Slope, i32) {
@@ -513,7 +513,7 @@ impl crate::map_func::World<'_> {
     /// `GetTileSlopeZ`.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_slope_z(&self, t: TileIndex) -> (Slope, i32) {
@@ -569,7 +569,7 @@ impl crate::map_func::World<'_> {
     /// `GetTileSlope`.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_slope(&self, t: TileIndex) -> Slope {
@@ -582,7 +582,7 @@ impl crate::map_func::World<'_> {
     /// `IsTileFlat` without the height output.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
@@ -605,7 +605,7 @@ impl crate::map_func::World<'_> {
     /// `GetTileMaxPixelZ`.
     #[expect(
         clippy::inline_always,
-        reason = "hot map helper mirroring inline C++ helper"
+        reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
     pub(crate) fn tile_max_pixel_z(&self, t: TileIndex) -> i32 {
