@@ -1,0 +1,24 @@
+[
+  {
+    "retires": [
+      "source:src/tests/linkgraph_schedule.cpp"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. Its subject was the fork's native LGRS staging (src/rust/linkgraph_schedule_staging.hpp): that the copied queues published partial state on unwind and that a recursive SlNullPointers pass inside a failed load left both queues empty. #717 deletes the staging: LGRS reads and writes the schedule's two queues in place through the Rust codec, as the original's SLE_REFLIST over LinkGraphSchedule::schedule and running does, and returns a status where the staging unwound. The surviving behaviour, read from the original's linkgraph_sl.cpp and saveload.cpp: a load that fails in running keeps the references read so far, and the null-pointers pass then clears both lists. Its two layout checks move to native cases that stay: the abi-layout-linkgraph_schedule.inc include into \"Station service - scalar ABI layouts\" and AbiServicesComplete(LinkGraphSchedule::services) into CheckAbi_services.",
+    "observations": {
+      "a load failing in running keeps schedule as read and running as far as it got; the null-pointers pass empties both queues; pointer fixing resolves both queues and refuses an index no record holds": [
+        "rust:lib:saveload::linkgraph_sl::tests::lgrs_works_on_the_queues_in_place"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Link graph - canonical scalars and independent job snapshot lifetime"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It called only Rust exports. Its expectations follow the original's LinkGraphJob(const LinkGraph &orig) (linkgraph/linkgraphjob.cpp), which copies the graph, including its index member on purpose, into a job-private snapshot: the snapshot keeps the high-bit supply 0xFEDCBA98 and the 64-bit travel time sum 0xFEDCBA9876543210 unchanged, holds its own edge storage, and does not see a later UpdateSupply of the live graph, whose result survives the job's destruction. The values are the native case's literals, carried unchanged; the Rust test also checks the snapshot's null shell and its copied index, which the case's null-shell check and #717's index move name.",
+    "observations": {
+      "the snapshot keeps the high-bit supply and the 64-bit travel time sum, holds edge storage distinct from the live graph's, has a null shell and the copied index, and does not see a live supply update, which survives the job's destruction": [
+        "rust:lib:linkgraph::job::tests::snapshot_is_an_independent_copy_of_the_live_graph"
+      ]
+    }
+  }
+]

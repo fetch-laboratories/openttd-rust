@@ -15,7 +15,6 @@ add_test_files(
     flatset_type.cpp
     industry.cpp
     landscape_partial_pixel_z.cpp
-    linkgraph_schedule.cpp
     landscape_tile_loop.cpp
     landscape_protocol.hpp
     math_func.cpp

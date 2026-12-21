@@ -32,7 +32,6 @@ public:
 
 
 	static const OpenTTDScheduleServices services;
-	void SpawnAll();
 	void ShiftDates(TimerGameEconomy::Date interval);
 
 	/**
@@ -41,7 +40,5 @@ public:
 	 */
 	void Queue(LinkGraph *lg);
 };
-
-void AfterLoad_LinkGraphPauseControl();
 
 #endif /* LINKGRAPHSCHEDULE_H */

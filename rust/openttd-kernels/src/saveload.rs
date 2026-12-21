@@ -48,6 +48,7 @@ pub(crate) mod game_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
+pub(crate) mod linkgraph_sl;
 pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
 pub(crate) mod object;
@@ -265,6 +266,10 @@ impl SaveLoadVersion {
     const SLV_172: Self = Self(172);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
+    /// 187   25899 Linkgraph - restricted flows
+    const SLV_187: Self = Self(187);
+    /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
+    const SLV_191: Self = Self(191);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
     /// 201  PR#6885 Extend `NewGRF` persistent storages.
@@ -280,8 +285,13 @@ impl SaveLoadVersion {
     pub(crate) const SLV_TABLE_CHUNKS: Self = Self(295);
     /// 296  PR#9415 `SQInteger` is 64bit but was saved as 32bit.
     pub(crate) const SLV_SCRIPT_INT64: Self = Self(296);
+    /// 297  PR#9457 v12.0-RC1  Store travel time in the linkgraph.
+    const SLV_LINKGRAPH_TRAVEL_TIME: Self = Self(297);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
     const SLV_U64_TICK_COUNTER: Self = Self(300);
+    /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
+    /// of `uint64_t` league rating
+    const SLV_LINKGRAPH_EDGES: Self = Self(304);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
     const SLV_AI_START_DATE: Self = Self(309);
     /// 311  PR#10672 Extend entity mapping range.
@@ -531,16 +541,15 @@ pub struct OpenTTDSaveLoadServices {
     pub cargo_packet_index: extern "C" fn(obj: *const c_void) -> u32,
     pub engine_renew_get: extern "C" fn(index: usize) -> *mut c_void,
     pub engine_renew_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub link_graph_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub link_graph_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub link_graph_job_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub link_graph_job_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it.
     pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
     pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
     pub road_stop_get: extern "C" fn(index: usize) -> *mut c_void,
     pub road_stop_index: extern "C" fn(obj: *const c_void) -> u32,
+    /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
+    /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
+    pub schedule: *const crate::linkgraph_schedule::Services,
     pub station_get: extern "C" fn(index: usize) -> *mut c_void,
     pub station_index: extern "C" fn(obj: *const c_void) -> u32,
     pub town_get: extern "C" fn(index: usize) -> *mut c_void,
@@ -1545,8 +1554,16 @@ fn reference_to_int(
         SLRefType::REF_ENGINE_RENEWS => services.engine_renew_index,
         SLRefType::REF_CARGO_PACKET => services.cargo_packet_index,
         SLRefType::REF_STORAGE => services.persistent_storage_index,
-        SLRefType::REF_LINK_GRAPH => services.link_graph_index,
-        SLRefType::REF_LINK_GRAPH_JOB => services.link_graph_job_index,
+        SLRefType::REF_LINK_GRAPH => {
+            // SAFETY: A non-null graph reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::linkgraph::live::LinkGraph>()).index };
+            return usize::from(index.base()) + 1;
+        }
+        SLRefType::REF_LINK_GRAPH_JOB => {
+            // SAFETY: A non-null job reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::linkgraph::job::LinkGraphJob>()).index };
+            return usize::from(index.base()) + 1;
+        }
         _ => not_reached(services),
     };
     index(obj) as usize + 1
@@ -1613,6 +1630,34 @@ fn int_to_reference(
             Err(_) => Err(corrupt("Referencing invalid OrderList")),
         };
     }
+    if rt == SLRefType::REF_LINK_GRAPH || rt == SLRefType::REF_LINK_GRAPH_JOB {
+        // `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width index, resolved
+        // to the record.
+        let schedule = linkgraph_sl::schedule(services);
+        // SAFETY: The schedule table's process-lifetime pool descriptors; nothing mutates the
+        // pools while the pointers are fixed.
+        let (record, kind) = unsafe {
+            if rt == SLRefType::REF_LINK_GRAPH {
+                (
+                    schedule
+                        .graphs()
+                        .pool()
+                        .resolve_saveload_record(index.wrapping_add(1))
+                        .map(<*mut crate::linkgraph::live::LinkGraph>::cast::<c_void>),
+                    "LinkGraph",
+                )
+            } else {
+                (
+                    schedule
+                        .job_pool()
+                        .resolve_saveload_record(index.wrapping_add(1))
+                        .map(<*mut crate::linkgraph::job::LinkGraphJob>::cast::<c_void>),
+                    "LinkGraphJob",
+                )
+            }
+        };
+        return record.map_err(|_index| corrupt(format!("Referencing invalid {kind}")));
+    }
     let (get, kind) = match rt {
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE if record => {
             (services.vehicle_record_get, "Vehicle")
@@ -1624,8 +1669,6 @@ fn int_to_reference(
         SLRefType::REF_ENGINE_RENEWS => (services.engine_renew_get, "EngineRenew"),
         SLRefType::REF_CARGO_PACKET => (services.cargo_packet_get, "CargoPacket"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
-        SLRefType::REF_LINK_GRAPH => (services.link_graph_get, "LinkGraph"),
-        SLRefType::REF_LINK_GRAPH_JOB => (services.link_graph_job_get, "LinkGraphJob"),
         _ => not_reached(services),
     };
     let obj = get(index);
@@ -2461,15 +2504,12 @@ crate::abi::layouts! {
         cargo_packet_index,
         engine_renew_get,
         engine_renew_index,
-        link_graph_get,
-        link_graph_index,
-        link_graph_job_get,
-        link_graph_job_index,
         orders,
         persistent_storage_get,
         persistent_storage_index,
         road_stop_get,
         road_stop_index,
+        schedule,
         station_get,
         station_index,
         town_get,
@@ -2605,15 +2645,12 @@ mod tests {
         cargo_packet_index: unused_index,
         engine_renew_get: unused_get,
         engine_renew_index: unused_index,
-        link_graph_get: unused_get,
-        link_graph_index: unused_index,
-        link_graph_job_get: unused_get,
-        link_graph_job_index: unused_index,
         orders: std::ptr::null(),
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
         road_stop_get: unused_get,
         road_stop_index: unused_index,
+        schedule: std::ptr::null(),
         station_get: unused_get,
         station_index: unused_index,
         town_get: unused_get,

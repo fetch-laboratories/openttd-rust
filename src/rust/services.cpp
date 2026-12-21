@@ -67,6 +67,7 @@
 #include "../linkgraph/linkgraph_type.h"
 #include "../linkgraph/linkgraphjob.h"
 #include "services_linkgraph.h"
+#include "linkgraph_schedule_table.h"
 #include "../company_base.h"
 #include "../network/network_base.h"
 #include "../company_func.h"
@@ -412,6 +413,7 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDSharedServices.hpp"
 #include "abi-visit-OpenTTDSnowLineSupport.hpp"
 #include "abi-visit-OpenTTDPbsServices.hpp"
+#include "abi-visit-OpenTTDScheduleServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
@@ -425,6 +427,7 @@ bool CheckAbi_services()
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
+		AbiServicesComplete(LinkGraphSchedule::services) &&
 		CheckAbi_command_services();
 }
 
@@ -435,14 +438,13 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 	static const OpenTTDLiveGraphServices services{
 		.pool = &_link_graph_pool.descriptor,
 		.station_id = RustBaseStationID<const BaseStation>,
-		.index = RustLinkGraphIndex,
 		.delete_graph = LiveGraphDelete,
 		.graph_id = RustStationLinkGraphIndex,
 		.node = RustStationLinkGraphNode,
 		.set_link_graph = RustStationSetLinkGraph,
 		.set_node = RustStationSetLinkGraphNode,
-		.available = RustLinkGraphAvailable,
 		.allocate = RustLinkGraphAllocate,
+		.allocate_at = RustLinkGraphAllocateAt,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

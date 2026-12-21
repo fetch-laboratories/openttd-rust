@@ -835,7 +835,7 @@ static void StationGraphs()
 #ifdef WITH_RUST
 	const auto *settings = reinterpret_cast<const OpenTTDLinkGraphJobSettings *>(&_settings_game.linkgraph);
 	std::unique_ptr<OpenTTDLinkGraphJobRecord, decltype(&openttd_rust_linkgraph_job_delete)> copy(
-		openttd_rust_linkgraph_job_new(second->RustState(), second->index.base(), settings), &openttd_rust_linkgraph_job_delete);
+		openttd_rust_linkgraph_job_new(second->RustState(), settings), &openttd_rust_linkgraph_job_delete);
 #else
 	LinkGraph copy(*second);
 #endif

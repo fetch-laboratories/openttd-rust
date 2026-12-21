@@ -576,6 +576,67 @@ pub(crate) const fn sleg_condstructlist(
     }
 }
 
+/// `SLEG_STRUCT`: a struct that `handler` saves and loads, saved in every version.
+pub(crate) const fn sleg_struct(
+    name: &'static [u8],
+    handler: &'static dyn StructHandler,
+) -> SaveLoad {
+    let mut sld = sleg_condstructlist(
+        name,
+        handler,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    );
+    sld.base.cmd = SaveLoadType::SL_STRUCT;
+    sld
+}
+
+/// `SLEG_STRUCTLIST`: a list of structs that `handler` saves and loads, saved in every
+/// version.
+pub(crate) const fn sleg_structlist(
+    name: &'static [u8],
+    handler: &'static dyn StructHandler,
+) -> SaveLoad {
+    sleg_condstructlist(
+        name,
+        handler,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLE_REFLIST`: a list of references of type `rt` at `offset` of its object, a
+/// `VecDeque` of record pointers, saved in every version.
+pub(super) const fn sle_reflist(
+    name: &'static [u8],
+    offset: usize,
+    rt: super::SLRefType,
+) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_REFLIST,
+        offset,
+        VarTypes(rt.0 as u16),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLE_GENERAL_NAME` of a variable whose address `address_proc` computes from the object
+/// and `extra`, saved between `from` and `to`.
+pub(crate) const fn sle_condvar_proc(
+    name: &'static [u8],
+    address_proc: SaveLoadAddrProc,
+    extra: usize,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = entry(name, SaveLoadType::SL_VAR, extra, conv, from, to);
+    sld.base.address_proc = Some(address_proc);
+    sld
+}
+
 /// `SLC_VAR`: the field `name` of the table, in its original position.
 pub(crate) const fn slc_var(name: &'static [u8]) -> SaveLoadCompat {
     SaveLoadCompat {
@@ -655,6 +716,30 @@ impl SaveLoad {
                 extra_data: 0,
             },
             name: std::borrow::Cow::Borrowed(b""),
+            handler: Handler::None,
+        }
+    }
+
+    /// A copy of the native table's member `member`, its scalars and name, whose address is
+    /// its extra data past `offset` into the object: `sl.address_proc = proc` of a row of the
+    /// settings tables, whose extra data is the setting's offset in its settings struct.
+    pub(super) fn relocated(
+        services: &OpenTTDSaveLoadServices,
+        member: Member<'_>,
+        offset: usize,
+    ) -> Self {
+        let sld = member.sld();
+        Self {
+            base: Descriptor {
+                cmd: sld.cmd(),
+                conv: sld.conv(),
+                length: sld.length(),
+                version_from: sld.version_from(),
+                version_to: sld.version_to(),
+                address_proc: Some(member_address),
+                extra_data: offset.wrapping_add(sld.extra_data()),
+            },
+            name: std::borrow::Cow::Owned(member.name_bytes(services)),
             handler: Handler::None,
         }
     }

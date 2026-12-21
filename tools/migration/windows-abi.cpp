@@ -19,6 +19,7 @@
 #include "rust/builder_ffi.h"
 #include "rust/byte_strings_ffi.h"
 #include "rust/cargo_flow_ffi.h"
+#include "rust/cargo_flow_table.h"
 #include "rust/cargo_payment_ffi.h"
 #include "rust/cargo_storage_ffi.h"
 #include "rust/command_cost_ffi.h"
