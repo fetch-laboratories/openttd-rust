@@ -27,7 +27,6 @@ pub(crate) fn find_vehicles_with_order(
     // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
     let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
     for orderlist in crate::orders::iterate_lists(orders) {
-
         /* We assume all vehicles sharing an order list match the condition. */
         // SAFETY: A live order list has a first shared vehicle, which the original passes on
         // unchecked.

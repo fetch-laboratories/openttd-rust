@@ -9,10 +9,10 @@
 //! its caller uses it, so no borrow of native memory outlives the load.
 
 #![deny(unsafe_code)]
+use super::Status;
 use super::{
     OpenTTDSaveLoadServices, SaveLoadType, SaveLoadVersion, VarType, VarTypes, mem_type, version,
 };
-use super::Status;
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;

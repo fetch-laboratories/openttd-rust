@@ -127,8 +127,7 @@ impl<'a> Game<'a> {
     }
     /// `v->GetOrder(index)`.
     fn get_order(&self, v: Handle, index: VehicleOrderID) -> Option<OrderView<'static>> {
-        crate::orders::get_order(v.vehicle(), index)
-            .map(crate::orders::OrderRef::view)
+        crate::orders::get_order(v.vehicle(), index).map(crate::orders::OrderRef::view)
     }
     /// `UpdateOrderDest(v, order, conditional_depth, pbs_look_ahead)`.
     fn update_order_dest(

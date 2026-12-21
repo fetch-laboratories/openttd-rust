@@ -5,6 +5,7 @@
 //! record from the production constructor, and the orders table over it; the old order pool
 //! is the production static, emptied by each test under the codec's lock.
 
+use super::super::chunks::RustChunkHandler;
 use super::super::test_codec::{
     CH_ARRAY, CH_TABLE, FILE_STRUCT, FILE_U8, FILE_U16, TestCodec, array, field, gamma, riff,
 };
@@ -15,7 +16,6 @@ use crate::orders::{
     Leaves, NativeOrderList, OldOrderSaveLoadItem, Order, OrderList, OrderListRef,
     openttd_rust_order_list_delete, openttd_rust_order_list_new,
 };
-use super::super::chunks::RustChunkHandler;
 use crate::test_kit::TestPool;
 use std::cell::RefCell;
 use std::ptr;
@@ -259,7 +259,12 @@ fn ordr_loads_its_three_forms_into_the_old_order_pool() {
     // SAFETY: As `old_order`.
     let order = unsafe { (*get_old_order(3)).order };
     assert_eq!(
-        (order.refit_cargo, order.wait_time, order.travel_time, order.max_speed),
+        (
+            order.refit_cargo,
+            order.wait_time,
+            order.travel_time,
+            order.max_speed
+        ),
         (0xFE, 7, 8, 9)
     );
     clear_old_orders();
@@ -359,6 +364,10 @@ fn each_ordl_header_replaces_the_orders_load_description() {
         assert_eq!(lists.destinations(0), [dest, dest + 1]);
         let list = lists.get(0).unwrap();
         assert!(list.order(0).view().equals(Order::new(1, 0, dest).view()));
-        assert!(list.order(1).view().equals(Order::new(6, 0, dest + 1).view()));
+        assert!(
+            list.order(1)
+                .view()
+                .equals(Order::new(6, 0, dest + 1).view())
+        );
     }
 }

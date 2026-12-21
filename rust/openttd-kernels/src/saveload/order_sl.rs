@@ -12,14 +12,14 @@
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{
-    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, sle_condvar, sle_var,
-    sleg_condstructlist, slc_null, slc_var,
+    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condvar,
+    sle_var, sleg_condstructlist,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy,
-    corrupt, get_field_length, get_struct_list_length, iterate_array, set_array_index,
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
+    get_field_length, get_struct_list_length, iterate_array, set_array_index,
     set_struct_list_length, version_before, version_before_minor,
 };
 use crate::bitmath_func::gb;
@@ -85,7 +85,10 @@ pub(crate) fn allocate_old_order(pool_index: usize) -> *mut OldOrderSaveLoadItem
 }
 
 /// `UnpackVersion4Order`: unpacks a order from savegames with version 4 and lower.
-#[expect(clippy::cast_possible_truncation, reason = "the original's GB to uint8_t")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's GB to uint8_t"
+)]
 fn unpack_version4_order(packed: u16) -> Order {
     Order::new(
         gb(u32::from(packed), 0, 4) as u8,
@@ -201,7 +204,10 @@ impl RustChunkHandler for Ordr {
         ChunkType::CH_READONLY
     }
 
-    #[expect(clippy::cast_possible_truncation, reason = "the original's GB to uint8_t")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the original's GB to uint8_t"
+    )]
     #[expect(
         unsafe_code,
         reason = "copies into local arrays and writes the staged old orders"

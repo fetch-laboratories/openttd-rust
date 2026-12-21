@@ -42,8 +42,8 @@ use crate::order_type::{
     CloneOptions, DestinationID, IMPLICIT_ORDER_ONLY_CAP, MAX_VEH_ORDER_ID, ModifyOrderFlags,
     ModifyTimetableFlags, OrderConditionComparator, OrderConditionVariable, OrderDepotAction,
     OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag, OrderDepotTypeFlags,
-    OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation,
-    OrderType, OrderUnloadType, VehicleOrderID,
+    OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
+    OrderUnloadType, VehicleOrderID,
 };
 use crate::pool::PoolDescriptor;
 use crate::raw_field::{read_field, write_field};
@@ -5454,7 +5454,9 @@ pub(crate) fn cmd_clone_order(
                 let list = new_order_list(
                     dst,
                     // SAFETY: The new list's live vector and the local copies outside it.
-                    |list| unsafe { (*list.vector()).assign(dst_orders.as_ptr(), dst_orders.len()) },
+                    |list| unsafe {
+                        (*list.vector()).assign(dst_orders.as_ptr(), dst_orders.len())
+                    },
                     s,
                 );
                 set_order_list(dst, Some(list));
@@ -6966,11 +6968,7 @@ pub extern "C" fn openttd_rust_order_distance(
 /// `OrderList::Initialize`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_init(
-    list: *mut OrderList,
-    v: VehicleRef,
-    s: &'static Leaves,
-) {
+pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef, s: &'static Leaves) {
     OrderListRef::of(list).initialize(v, s);
 }
 /// `OrderList::RecalculateTimetableDuration`.
