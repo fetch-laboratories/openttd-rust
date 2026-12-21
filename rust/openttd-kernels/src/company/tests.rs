@@ -1676,8 +1676,8 @@ mod evidence_tests {
     use crate::company::*;
     use crate::news_func::testing::{Effect, Param, company_news_name, encoded};
     use crate::test_tables::{
-        COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS,
-        SHARED, STATION_COMMANDS, STATION_WORLD, SUBSIDY, VEHICLE,
+        COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS, SHARED,
+        STATION_COMMANDS, STATION_WORLD, SUBSIDY, VEHICLE,
     };
     use std::cell::{Cell, RefCell};
 

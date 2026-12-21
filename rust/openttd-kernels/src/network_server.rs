@@ -4,7 +4,7 @@
 //! `GetClientName`, `NetworkServerSendChat` and `NetworkServerNewCompany`.
 
 use crate::command_type::Commands;
-use crate::company_type::{CompanyAllowListCtrlAction, CompanyID};
+use crate::company_type::CompanyAllowListCtrlAction;
 use crate::endian_buffer::EndianBufferWriter;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;

@@ -477,3 +477,6 @@ crate::abi::layouts! {
         rail, road, signal, water, station, airport,
     };
 }
+
+#[cfg(test)]
+mod tests;
