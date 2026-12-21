@@ -12,6 +12,7 @@
 #include "../rust/network_tcp_ffi.h"
 #include "../rust/network_connection_ffi.h"
 #include "../rust/company_services.h"
+#include "../rust/company_table.h"
 #include "../rust/session_native.hpp"
 
 /* Tests supply transport bytes, while production framing, dispatch and cleanup run. */

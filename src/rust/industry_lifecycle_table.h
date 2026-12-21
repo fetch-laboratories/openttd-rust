@@ -8,6 +8,7 @@
 /** @file industry_lifecycle_table.h The native leaves of the Rust industry lifecycle owner, for the files that fill them. */
 #ifndef RUST_INDUSTRY_LIFECYCLE_TABLE_H
 #define RUST_INDUSTRY_LIFECYCLE_TABLE_H
+#include "service_defaults.hpp"
 #include "industry_ffi.h"
 struct OpenTTDIndustryLifecycleServices {
 	OpenTTDIndustryStationHandle *(*neutral_station)(void *) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(neutral_station);

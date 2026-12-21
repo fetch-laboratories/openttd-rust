@@ -19,6 +19,7 @@
 #include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
 #include "rust/company_ffi.h"
+#include "rust/company_table.h"
 #include "rust/command_post_ffi.h"
 #include "rust/company_identity_ffi.h"
 #include "rust/script_core_ffi.h"

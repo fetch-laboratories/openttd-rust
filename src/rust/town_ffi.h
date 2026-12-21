@@ -8,7 +8,6 @@
 /** @file town_ffi.h Canonical town state and synchronous typed services. */
 #ifndef RUST_TOWN_FFI_H
 #define RUST_TOWN_FFI_H
-#include "service_defaults.hpp"
 #include "services_ffi.h"
 #include "byte_span_ffi.h"
 #include "station_activity_ffi.h"
@@ -44,27 +43,8 @@ struct OpenTTDTownSuppliedEntry { OpenTTDTownSupplied *entry; bool created; };
 struct OpenTTDTownSlots { void *data; size_t size; };
 using OpenTTDTownStationActivity = OpenTTDStationActivity;
 struct OpenTTDTownRoadChoice { int32_t introduction_date; uint16_t max_speed; bool town_build; };
-struct OpenTTDTownAuthorityServices {
-	uint16_t (*town_index)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_index);
-};
-struct OpenTTDTownLeaves {
-	const OpenTTDSharedServices *shared;
-	uint32_t (*map_log_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_log_x);
-	OpenTTDEnvironmentServices environment;
-	uint8_t (*climate)() noexcept OPENTTD_SERVICE_DEFAULT(climate);
-	OpenTTDTownRoadChoice (*road_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	void (*dirty_authority)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(dirty_authority);
-	void (*dirty_town)(uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(dirty_town);
-	int64_t (*terraform_price)() noexcept OPENTTD_SERVICE_DEFAULT(terraform_price);
-	void (*set_road_town)(uint32_t tile, uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(set_road_town);
-	uint32_t (*exchange_company)(uint32_t company) noexcept OPENTTD_SERVICE_DEFAULT(exchange_company);
-	void (*make_house)(uint32_t tile, uint32_t town, uint32_t house, uint32_t construction) noexcept OPENTTD_SERVICE_DEFAULT(make_house);
-
-	void (*update_virt)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(update_virt);
-	bool (*build_bridge)(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_bridge);
-	bool (*build_tunnel)(uint32_t tile, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_tunnel);
-	const OpenTTDHouseServices *houses;
-};
+struct OpenTTDTownAuthorityServices;
+struct OpenTTDTownLeaves;
 /* Services are synchronous noexcept calls. No owner reference spans one. Commands
  * and bounded NewGRF resolution may reenter; ordinary gameplay does not throw.
  * Environmental failures and Rust panics abort. Save/load staging stays native. */

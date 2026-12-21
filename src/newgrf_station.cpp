@@ -26,6 +26,7 @@
 #include "newgrf_animation_base.h"
 #include "rust/services_station.h"
 #include "rust/station_resolver_ffi.h"
+#include "rust/station_resolver_table.h"
 #include "rust/services_rail.h"
 #include "rust/services_map.h"
 #include "rust/services_cargo.h"

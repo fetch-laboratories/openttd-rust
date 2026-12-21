@@ -15,6 +15,7 @@
 #include "../economy_type.h"
 #include "abi_layout.hpp"
 #include "../rust/company_adapter.h"
+#include "../rust/company_table.h"
 #include "../rust/company_identity_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCompanyIdentityServices.hpp"

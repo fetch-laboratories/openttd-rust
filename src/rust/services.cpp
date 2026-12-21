@@ -10,6 +10,7 @@
 #include "command_post_ffi.h"
 #include "town_services.h"
 #include "services_ffi.h"
+#include "environment_table.h"
 #include "shared_services_table.h"
 #include "pbs_ffi.h"
 #include "movement_ffi.h"

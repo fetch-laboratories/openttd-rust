@@ -3,7 +3,9 @@
 #ifndef OPENTTD_CONTROLLER_ORDERS_HPP
 #define OPENTTD_CONTROLLER_ORDERS_HPP
 #include "rust/orders_ffi.h"
+#include "rust/orders_table.h"
 #include "rust/station_command_ffi.h"
+#include "rust/station_command_table.h"
 #include <memory>
 #include <new>
 

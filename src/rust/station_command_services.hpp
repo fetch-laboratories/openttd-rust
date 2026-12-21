@@ -12,6 +12,7 @@
 #include "services_industry.h"
 #include "services_rail.h"
 #include "company_services.h"
+#include "station_command_table.h"
 
 const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 {

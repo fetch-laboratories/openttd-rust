@@ -25,6 +25,7 @@
 #include "../road.h"
 #include "../core/backup_type.hpp"
 #include "../rust/shared_services_table.h"
+#include "../rust/environment_table.h"
 #include "../rust/vehicle_services_table.h"
 #include "../rust/newgrf_spritegroup_table.h"
 #include "../rust/newgrf_vehicle_table.h"
