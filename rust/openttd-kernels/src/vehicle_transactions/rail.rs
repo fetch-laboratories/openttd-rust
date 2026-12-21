@@ -43,9 +43,9 @@ pub struct Services {
     pub train_if_valid: extern "C" fn(u32) -> *mut (),
     pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
     pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
-    /// The new engine's rail types, service interval `servint_trains` (which Rust read from
+    /// The new engine's service interval `servint_trains` (which Rust read from
     /// `Company::Get(_current_company)->settings.vehicle`) and build dates.
-    pub engine_dates: extern "C" fn(*mut (), *const Lifecycle, u16),
+    pub engine_dates: extern "C" fn(*mut (), u16),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
     pub invalidate_grf: extern "C" fn(*mut ()),
     pub unit: extern "C" fn(*mut ()) -> u16,
@@ -441,6 +441,8 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
             )
             .base(),
         );
+        crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
+            .set_railtypes(railtypes);
         let servint_trains = crate::raw_field::read_field!(
             crate::company::CompanyRef::get(
                 x.t.shared,
@@ -449,7 +451,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
             .vehicle_defaults(),
             servint_trains
         );
-        (s.engine_dates)(Ctx::sh(v), e, servint_trains);
+        (s.engine_dates)(Ctx::sh(v), servint_trains);
         (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
         (k.service_flags)(
             Ctx::sh(v),

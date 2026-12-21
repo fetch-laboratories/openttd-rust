@@ -1100,7 +1100,7 @@ mod bodies {
                     train_if_valid,
                     new_wagon: crate::test_tables::unreachable2,
                     new_engine: crate::test_tables::unreachable2,
-                    engine_dates: crate::test_tables::unreachable3,
+                    engine_dates: crate::test_tables::unreachable2,
                     new_rear: crate::test_tables::unreachable1,
                     invalidate_grf: crate::test_tables::unreachable1,
                     unit: crate::test_tables::unreachable1,

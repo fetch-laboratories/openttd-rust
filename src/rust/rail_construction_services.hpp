@@ -81,12 +81,9 @@ static void *RailNewEngine(uint32_t tile_index, const OpenTTDEngine *engine) noe
 	v->reliability_spd_dec = e->Record().reliability_spd_dec;
 	return v;
 }
-static void RailEngineDates(void *shell, const OpenTTDEngine *engine, uint16_t servint_trains) noexcept
+static void RailEngineDates(void *shell, uint16_t servint_trains) noexcept
 {
 	Train *v = static_cast<Train *>(shell);
-	const Engine *e = EngineOf(engine);
-
-	v->SetRailTypes(RailTypes{RustEngineRailTypes(e)});
 
 	RustVehicleSetServiceInterval(v, servint_trains);
 	v->date_of_last_service = TimerGameEconomy::date;
