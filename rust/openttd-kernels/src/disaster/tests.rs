@@ -208,13 +208,11 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
 enum Event {
     /// `_current_company = company`.
     SetCompany(CompanyID),
-    /// The landscape command's clear, in the test (`false`) or execute (`true`) phase, with the
-    /// current company of that call.
-    Clear {
-        tile: TileIndex,
-        execute: bool,
-        company: CompanyID,
-    },
+    /// A run of the landscape command's clear, with the current company of that run.
+    Clear { tile: TileIndex, company: CompanyID },
+    /// `DoClearSquare`'s `MakeClear` of the tile: the executed clear's body, which the
+    /// clear-ground procedure reaches only under `DoCommandFlag::Execute`.
+    Cleared(TileIndex),
 }
 
 #[cfg(test)]
@@ -224,6 +222,7 @@ thread_local! {
     static SHARED_TABLE: Cell<*const Shared> = const { Cell::new(ptr::null()) };
     static AIRPLANE: Cell<Option<DisasterVehicle>> = const { Cell::new(None) };
     static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
+    static COMMAND_COST: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
     static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(ptr::null()) };
 }
 fn event(e: Event) {
@@ -244,47 +243,87 @@ extern "C" fn map_max_y() -> u32 {
 }
 extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *WATER.get_or_init(|| ptr::from_ref(leak(crate::water::fixture())) as usize)
-        as *const crate::water::WaterServices
+    *WATER.get_or_init(|| {
+        extern "C" fn unused1(_: u32) {
+            panic!("unexpected clear service");
+        }
+        extern "C" fn unused2(_: u32, _: u32) {
+            panic!("unexpected clear service");
+        }
+        let clear = leak(crate::ground::ClearServices {
+            set_counter: unused2,
+            clear_snow: unused1,
+            make_clear,
+            set_field: unused2,
+        });
+        ptr::from_ref(leak(crate::water::WaterServices {
+            clear,
+            ..crate::water::fixture()
+        })) as usize
+    }) as *const crate::water::WaterServices
 }
 /// The tile the test's landscape command clears.
 fn clearing() -> TileIndex {
     CLEARING.get()
 }
 /// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
-/// each run of `CmdLandscapeClear`. It records this run as a clear with the current company:
-/// a run that follows a test run of the same tile is the executed run, since the clears run as
-/// `OWNER_NONE` and `OWNER_WATER`, whose clear limit no company record holds. The executed
-/// run releases the disasters targeting industry 7, as an industry deletion nested in the
-/// executed clear would. Only the expected tile is then marked as one an object already
-/// cleared through another tile, so the command passes it without its tile procedure; a
-/// command on any other tile reaches the real map's house or rail procedure, which the
-/// fixture does not supply.
+/// each run of `CmdLandscapeClear`, and the tile procedure's own. The command's result, the
+/// first one of the clear, records the run with the current company and makes the tile clear
+/// grass: the fixture supplies no house or rail procedure, so the body reaches the real
+/// clear-ground procedure in their place, with the flags the command passes it.
 #[expect(
     unsafe_code,
     reason = "reads the shared table and writes the command cost"
 )]
 extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
+    if COMMAND_COST.get().is_null() {
+        COMMAND_COST.set(cost);
+    }
+    if cost != COMMAND_COST.get() {
+        (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
+        return;
+    }
     let tile = clearing();
-    let execute = EVENTS.with_borrow(|events| {
-        matches!(events.last(), Some(Event::Clear { tile: t, execute: false, .. }) if *t == tile)
-    });
     event(Event::Clear {
         tile,
-        execute,
         company: CompanyID::from_base(CURRENT.get()),
     });
-    if execute {
-        // SAFETY: The test's shared table outlives the command.
-        let shared = unsafe { &*SHARED_TABLE.get() };
-        super::release_disasters_targeting_industry(
-            shared,
-            crate::industry_type::IndustryID::from_base(7),
-        );
-    }
-    crate::objects::clear_areas();
-    crate::objects::emplace_cleared_object(tile + 1, crate::tilearea::TileArea::new(tile, 1, 1));
+    // SAFETY: The test's shared table outlives the command.
+    let shared = unsafe { &*SHARED_TABLE.get() };
+    crate::tile_map::set_tile_type(
+        &crate::map_func::World::new(shared),
+        tile,
+        TileType::MP_CLEAR,
+        || false,
+    );
     (crate::test_kit::FAKE_COMMAND_COSTS.expense_money)(cost, expense, 0);
+}
+/// `MakeClear` of the executed clear's `DoClearSquare`. It records the clear and releases the
+/// disasters targeting industry 7, as an industry deletion nested in the executed clear would.
+#[expect(unsafe_code, reason = "reads the shared table")]
+extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
+    event(Event::Cleared(TileIndex::from_base(tile)));
+    // SAFETY: The test's shared table outlives the command.
+    let shared = unsafe { &*SHARED_TABLE.get() };
+    super::release_disasters_targeting_industry(
+        shared,
+        crate::industry_type::IndustryID::from_base(7),
+    );
+}
+/// `MarkTileDirtyByTile`: no viewport.
+extern "C" fn nothing1(_: u32) {}
+/// The blocks queued in the signal buffer's global set.
+#[expect(
+    unsafe_code,
+    reason = "inspects the signal buffer into a zeroed snapshot"
+)]
+fn queued_signal_blocks() -> u32 {
+    let mut snapshot = Box::new(std::mem::MaybeUninit::<crate::signal::Snapshot>::zeroed());
+    // SAFETY: The snapshot is writable and the test holds the game-state lock.
+    unsafe {
+        crate::signal::openttd_rust_signal_inspect(snapshot.as_mut_ptr());
+        snapshot.assume_init_ref().global_count
+    }
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     if from == 0 {
@@ -323,6 +362,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;
+    shared.mark_dirty = nothing1;
     shared.vehicle_next = vehicle_next;
     let mut movement_world = crate::test_tables::SHARED;
     movement_world.map = fixture::statics();
@@ -377,7 +417,8 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
 /// its company handling. A house is cleared as `OWNER_NONE`, plain rail of a human company
 /// as `OWNER_WATER` with the signal buffer updated after the company is restored, and a rail
 /// depot or an AI's rail is left alone. A top-level command runs its procedure in a test
-/// phase and then an execute phase, so each expectation names its phase.
+/// phase and then an execute phase; only the execute phase's clear-ground procedure clears
+/// the square.
 #[test]
 #[allow(unsafe_code)]
 fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
@@ -422,26 +463,29 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         CompanyID::from_base(5),
     );
     let saved = CompanyID::from_base(3);
-    for (tile, company) in [(house, Owner::OWNER_NONE), (rail, Owner::OWNER_WATER)] {
+    // The track's two ends.
+    let block_ends = queued_signal_blocks();
+    assert_eq!(block_ends, 2);
+    for (tile, company, queued) in [
+        (house, Owner::OWNER_NONE, block_ends),
+        (rail, Owner::OWNER_WATER, 0),
+    ] {
         CURRENT.set(saved.base());
         airplane.set_state(1);
         CLEARING.set(tile);
+        COMMAND_COST.set(ptr::null_mut());
         super::disaster_clear_square(&t, tile);
         let expected = vec![
             Event::SetCompany(company),
-            Event::Clear {
-                tile,
-                execute: false,
-                company,
-            },
-            Event::Clear {
-                tile,
-                execute: true,
-                company,
-            },
+            Event::Clear { tile, company },
+            Event::Clear { tile, company },
+            Event::Cleared(tile),
             Event::SetCompany(saved),
         ];
         assert_eq!(take_events(), expected, "tile {}", tile.base());
+        // The house's clear leaves the block queued; the rail's updates it after the
+        // company is restored.
+        assert_eq!(queued_signal_blocks(), queued, "tile {}", tile.base());
         assert_eq!(
             airplane.state(),
             3,
