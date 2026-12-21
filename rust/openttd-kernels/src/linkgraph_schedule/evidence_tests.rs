@@ -955,10 +955,6 @@ const ENDED_MARKER: &str = "openttd-rust test: scheduler fatal path reached";
 const ENDED: i32 = 86;
 
 /// Both queue lengths.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
 fn queue_lengths() -> (usize, usize) {
     access(|q| (q.schedule.len(), q.running.len()))
 }
