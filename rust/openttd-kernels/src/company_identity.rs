@@ -8,8 +8,8 @@
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
 use crate::company::CompanyRef;
+use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
 use crate::company_type::{
     CompanyID, CompanyManagerFace, MAX_COMPANIES, MAX_LENGTH_COMPANY_NAME_CHARS,
     MAX_LENGTH_PRESIDENT_NAME_CHARS, OpenTTDCompany,
@@ -232,11 +232,8 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
         return;
     }
 
-    let t = crate::town::spatial::closest_town_from_tile(
-        s.shared,
-        c.last_build_coordinate(),
-        u32::MAX,
-    );
+    let t =
+        crate::town::spatial::closest_town_from_tile(s.shared, c.last_build_coordinate(), u32::MAX);
     let town = (s.shared.town_owner)(t);
     let simulation = crate::town::simulation(town);
 
@@ -324,20 +321,15 @@ pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
 
         // Reserve space for extra unicode character. We need to do this to be able
         // to detect too long president name.
-        let name = get_string(
-            STR_PRESIDENT_NAME,
-            [Integer(u64::from(c.index().base()))],
-        );
+        let name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
         if utf8_string_length(s, &name) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
             continue;
         }
 
         let unique = companies(s, |cc| {
             if c != cc {
-                let other_name = get_string(
-                    STR_PRESIDENT_NAME,
-                    [Integer(u64::from(cc.index().base()))],
-                );
+                let other_name =
+                    get_string(STR_PRESIDENT_NAME, [Integer(u64::from(cc.index().base()))]);
                 if name == other_name {
                     return false;
                 }
@@ -355,7 +347,7 @@ pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
 /// This is used on loading games without livery information and on new company start up.
 #[allow(unsafe_code)] // The group table's iteration and the field-sized livery stores.
 pub(crate) fn reset_company_livery(s: &Services, c: CompanyRef) {
-        for scheme in LiveryScheme::range(LiveryScheme::LS_BEGIN, LiveryScheme::LS_END) {
+    for scheme in LiveryScheme::range(LiveryScheme::LS_BEGIN, LiveryScheme::LS_END) {
         let l = c.livery(scheme);
         // `in_use.Reset()`, through one field-sized load and store.
         let mut in_use = read_field!(l, in_use);
@@ -382,7 +374,7 @@ pub(crate) fn reset_company_livery(s: &Services, c: CompanyRef) {
 /// update schemes with colours set to default.
 #[allow(unsafe_code)] // The field-sized livery accesses and the group table's update.
 pub(crate) fn update_company_liveries(s: &Services, c: CompanyRef) {
-        let default = c.livery(LiveryScheme::LS_DEFAULT);
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
     for i in 1..LiveryScheme::LS_END.to_underlying() {
         let l = c.livery(LiveryScheme::from_underlying(i));
         if !read_field!(l, in_use).test(LiveryFlag::Primary) {
@@ -481,7 +473,7 @@ pub(crate) fn cmd_set_company_colour(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-                let l = c.livery(scheme);
+        let l = c.livery(scheme);
         let default = c.livery(LiveryScheme::LS_DEFAULT);
         if primary {
             if scheme != LiveryScheme::LS_DEFAULT {
@@ -710,10 +702,7 @@ pub(crate) fn cmd_rename_president(
         (s.shared.screen_dirty)();
         (s.admin_update)(c.company());
 
-        let new_name = get_string(
-            STR_PRESIDENT_NAME,
-            [Integer(u64::from(c.index().base()))],
-        );
+        let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
         crate::ai::broadcast_new_text_event(
             &ScriptTextEvent::president_renamed(c.index(), &new_name),
             CompanyID::Invalid,

@@ -319,7 +319,12 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
 )]
 fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
     let current_company = (s.shared.current_company)();
-    if game_mode() != GameMode::GM_MENU && crate::company_base::is_valid_id(s.shared, crate::company_type::CompanyID::from_base(current_company)) {
+    if game_mode() != GameMode::GM_MENU
+        && crate::company_base::is_valid_id(
+            s.shared,
+            crate::company_type::CompanyID::from_base(current_company),
+        )
+    {
         let current_company = CompanyID::from_base(current_company);
         let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
@@ -894,7 +899,11 @@ pub(crate) fn cmd_change_company_setting(
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
         let current_company = CompanyID::from_base((s.shared.current_company)());
-        (s.change_company_setting)(sd, CompanyRef::get(s.company, current_company).settings(), value);
+        (s.change_company_setting)(
+            sd,
+            CompanyRef::get(s.company, current_company).settings(),
+            value,
+        );
     }
 }
 

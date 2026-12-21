@@ -1698,14 +1698,7 @@ pub(crate) fn cmd_set_auto_replace(
 
     if new_engine_type == EngineID::Invalid {
         // `RemoveEngineReplacementForCompany(c, ...)`.
-        remove_engine_replacement(
-            groups,
-            cost,
-            c.renewal_head(),
-            old_engine_type,
-            id_g,
-            flags,
-        );
+        remove_engine_replacement(groups, cost, c.renewal_head(), old_engine_type, id_g, flags);
     } else {
         if !is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);

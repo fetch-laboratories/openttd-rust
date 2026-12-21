@@ -23,6 +23,7 @@
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
+use crate::company_base::CompanyPoolSource;
 /// Opaque native `Company`, valid while its pool shell lives.
 pub use crate::company_type::OpenTTDCompany;
 use crate::company_type::{
@@ -38,7 +39,6 @@ use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};
 use crate::openttd::GameMode;
-use crate::company_base::CompanyPoolSource;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::script_instance::{ScriptUnwind, Unwound};
@@ -327,7 +327,10 @@ pub struct Services {
 #[repr(transparent)]
 pub(crate) struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
-#[expect(unsafe_code, reason = "field-sized access to the live record, under the module contract")]
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to the live record, under the module contract"
+)]
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
     pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> Self {
@@ -510,7 +513,10 @@ impl CompanyRef {
 }
 
 /// A span over a record's name bytes, live until the next assignment of that name.
-#[expect(unsafe_code, reason = "a momentary borrow of a live record's name vector")]
+#[expect(
+    unsafe_code,
+    reason = "a momentary borrow of a live record's name vector"
+)]
 fn bytes_span(bytes: *const crate::industrytype::NativeVec<u8>) -> ByteSpan {
     // SAFETY: The record is live under `company_base`'s contract; the borrow ends here.
     let bytes = unsafe { (*bytes).as_slice() };
@@ -1331,7 +1337,8 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     }
     // SAFETY: The catalog's addresses of live settings, here and below.
     if (s.finance.networking)()
-        && crate::company_base::get_num_items(s) >= usize::from(unsafe { settings.max_companies.read() })
+        && crate::company_base::get_num_items(s)
+            >= usize::from(unsafe { settings.max_companies.read() })
     {
         return false;
     }
@@ -1893,8 +1900,7 @@ pub(crate) fn cmd_company_ctrl(
                 }
 
                 // Show the bankrupt news
-                let cni =
-                    CompanyNewsInformation::new(STR_NEWS_COMPANY_BANKRUPT_TITLE, c, None);
+                let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_BANKRUPT_TITLE, c, None);
                 let headline = get_encoded_string(
                     STR_NEWS_COMPANY_BANKRUPT_DESCRIPTION,
                     &[StringParameterData::String(&cni.company_name())],
@@ -2093,7 +2099,11 @@ pub extern "C" fn openttd_rust_company_service_interval(
     c: *mut crate::company_base::Company,
     kind: VehicleType,
 ) -> i32 {
-    company_service_interval((s.settings)(), (!c.is_null()).then_some(CompanyRef(c)), kind)
+    company_service_interval(
+        (s.settings)(),
+        (!c.is_null()).then_some(CompanyRef(c)),
+        kind,
+    )
 }
 
 /// Arguments of `CmdGiveMoney`, in command order.
@@ -2812,8 +2822,7 @@ pub(crate) fn change_ownership_of_company_items(
                     // query the default value itself. However, do not rely on that behaviour.
                     let interval =
                         company_service_interval(settings, Some(new_company), v.r#type());
-                    let is_percent =
-                        read_field!(new_company.vehicle_defaults(), servint_ispercent);
+                    let is_percent = read_field!(new_company.vehicle_defaults(), servint_ispercent);
                     let transactions = settings.transactions;
                     // SAFETY: The nested result lives on this stack for the synchronous
                     // command; its result is dropped as the original drops it.
@@ -3066,8 +3075,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
 
         // Warn about bankruptcy after 3 months
         4 => {
-            let cni =
-                CompanyNewsInformation::new(STR_NEWS_COMPANY_IN_TROUBLE_TITLE, c, None);
+            let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_IN_TROUBLE_TITLE, c, None);
             let headline = get_encoded_string(
                 STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION,
                 &[StringParameterData::String(&cni.company_name())],
@@ -3152,7 +3160,8 @@ fn companies_gen_statistics(s: &Services) {
         companies(s, |c| {
             (s.finance.set_current_company)(c.index().base());
 
-            let infrastructure = crate::company_base::CompanyInfrastructure::get(s.shared, c.index());
+            let infrastructure =
+                crate::company_base::CompanyInfrastructure::get(s.shared, c.index());
             let mut cost = 0_i64;
             // SAFETY: The live company's infrastructure; the totals end before the callbacks.
             let rail_total = unsafe {

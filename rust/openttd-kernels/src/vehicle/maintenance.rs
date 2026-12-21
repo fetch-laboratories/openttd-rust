@@ -296,13 +296,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     // There are a lot more reasons for autoreplace to fail than we can test here reasonably.
     let mut pending_replace = false;
     let mut needed_money = i64::from(c.engine_renew_money());
-    if needed_money
-        > get_available_money(
-            m.commands().shared,
-            m.commands().finance,
-            c.index(),
-        )
-    {
+    if needed_money > get_available_money(m.commands().shared, m.commands().finance, c.index()) {
         return false;
     }
 
@@ -383,11 +377,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
             branch!(C, VEHICLE_MAINT_REPLACE);
             if needed_money
-                > get_available_money(
-                    m.commands().shared,
-                    m.commands().finance,
-                    c.index(),
-                )
+                > get_available_money(m.commands().shared, m.commands().finance, c.index())
             {
                 return false;
             }
@@ -1379,11 +1369,17 @@ mod tests {
     }
     /// The vehicle owner's record.
     fn company() -> crate::company::CompanyRef {
-        crate::company::CompanyRef(crate::test_kit::TestCompanies::record(identity_pool(), CompanyID::from_base(0)))
+        crate::company::CompanyRef(crate::test_kit::TestCompanies::record(
+            identity_pool(),
+            CompanyID::from_base(0),
+        ))
     }
     /// Write `OWNER` into the owner's record and place the record in the finance pool at its
     /// `id`.
-    #[expect(unsafe_code, reason = "field-sized stores into the fixture's live record")]
+    #[expect(
+        unsafe_code,
+        reason = "field-sized stores into the fixture's live record"
+    )]
     fn sync() {
         let o = OWNER.get();
         let c = company();
@@ -1430,7 +1426,10 @@ mod tests {
     }
     /// The price callback's change of the company's money: a later money read that reused
     /// the first read would see the old balance.
-    #[expect(unsafe_code, reason = "a field-sized store into the fixture's live record")]
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized store into the fixture's live record"
+    )]
     fn swap(money: i64) {
         // SAFETY: The fixture's leaked record.
         unsafe { (*company().finances()).money = money };

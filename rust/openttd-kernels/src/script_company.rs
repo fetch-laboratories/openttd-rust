@@ -65,7 +65,10 @@ pub(crate) fn resolve_company_id(shared: &Services, company: CompanyID) -> Compa
         return to_script_company_id(current);
     }
 
-    if crate::company_base::is_valid_id(shared, crate::company_type::CompanyID::from_base(from_script_company_id(company).base())) {
+    if crate::company_base::is_valid_id(
+        shared,
+        crate::company_type::CompanyID::from_base(from_script_company_id(company).base()),
+    ) {
         company
     } else {
         CompanyID::COMPANY_INVALID

@@ -172,7 +172,9 @@ extern "C" fn current_company() -> u8 {
 }
 /// This thread's leaked pool in `key`, made empty on first use.
 #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-fn pool(key: &'static std::thread::LocalKey<Cell<*mut crate::test_kit::TestCompanies>>) -> &'static mut crate::test_kit::TestCompanies {
+fn pool(
+    key: &'static std::thread::LocalKey<Cell<*mut crate::test_kit::TestCompanies>>,
+) -> &'static mut crate::test_kit::TestCompanies {
     if key.get().is_null() {
         key.set(crate::test_kit::TestCompanies::new().leak());
     }

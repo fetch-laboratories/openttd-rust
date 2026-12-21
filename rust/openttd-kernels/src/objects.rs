@@ -22,12 +22,12 @@
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::{CompanyInfrastructure, get_company_recolour_offset};
-use crate::livery::LiveryScheme;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
+use crate::livery::LiveryScheme;
 use crate::map_func::Map;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;

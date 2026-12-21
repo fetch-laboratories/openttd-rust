@@ -660,7 +660,11 @@ mod tests {
 /// member initialisers) with its `index` and a distinct dangling shell handle, `index + 1`,
 /// the handle `news_func::testing::company` names. Tables reach it through [`Self::slot`].
 pub(crate) struct TestCompanies {
-    pool: TestPool<crate::company_type::CompanyID, crate::company_base::Company, crate::company_type::OpenTTDCompany>,
+    pool: TestPool<
+        crate::company_type::CompanyID,
+        crate::company_base::Company,
+        crate::company_type::OpenTTDCompany,
+    >,
 }
 
 impl TestCompanies {
@@ -700,11 +704,15 @@ impl TestCompanies {
     /// Put company `c`, deleted earlier, back at its index.
     pub(crate) fn restore(&mut self, c: crate::company::CompanyRef) {
         let id = c.index();
-        self.pool.insert(usize::from(id.base()), Self::shell(id), c.record());
+        self.pool
+            .insert(usize::from(id.base()), Self::shell(id), c.record());
     }
 
     /// The record at `id`, held or deleted.
-    pub(crate) fn record(&self, id: crate::company_type::CompanyID) -> *mut crate::company_base::Company {
+    pub(crate) fn record(
+        &self,
+        id: crate::company_type::CompanyID,
+    ) -> *mut crate::company_base::Company {
         self.pool.slot(usize::from(id.base())).record.cast()
     }
 
@@ -714,7 +722,9 @@ impl TestCompanies {
     }
 
     /// The dangling shell handle of company `id`.
-    pub(crate) fn shell(id: crate::company_type::CompanyID) -> *mut crate::company_type::OpenTTDCompany {
+    pub(crate) fn shell(
+        id: crate::company_type::CompanyID,
+    ) -> *mut crate::company_type::OpenTTDCompany {
         std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
     }
 

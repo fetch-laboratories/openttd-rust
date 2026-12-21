@@ -676,7 +676,10 @@ pub(crate) fn map_loaded(
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
     if join_company(s) == CompanyID::COMPANY_NEW_COMPANY
-        || !crate::company_base::is_valid_id(f.command.company.shared, crate::company_type::CompanyID::from_base(join_company(s).base()))
+        || !crate::company_base::is_valid_id(
+            f.command.company.shared,
+            crate::company_type::CompanyID::from_base(join_company(s).base()),
+        )
     {
         crate::company::set_local_company(f.command.company, CompanyID::COMPANY_SPECTATOR);
 

@@ -471,7 +471,6 @@ impl CompanyInfrastructure {
     }
 }
 
-
 crate::abi::layouts! {
     fn abi_layout;
     "CompanyInfrastructure" ["company_economy"] => CompanyInfrastructure {

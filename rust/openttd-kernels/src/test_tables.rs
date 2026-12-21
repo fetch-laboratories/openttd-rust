@@ -493,7 +493,10 @@ static EMPTY_POOL: EmptyPool = EmptyPool(crate::pool::PoolDescriptor {
 /// The binding the tables hold: the address of a descriptor pointer.
 struct EmptyPoolBinding(*const crate::pool::PoolDescriptor);
 // SAFETY: The pointer is to the immutable `EMPTY_POOL`.
-#[expect(unsafe_code, reason = "shares the address of the never-written empty descriptor")]
+#[expect(
+    unsafe_code,
+    reason = "shares the address of the never-written empty descriptor"
+)]
 unsafe impl Sync for EmptyPoolBinding {}
 static EMPTY_POOL_BINDING: EmptyPoolBinding = EmptyPoolBinding(&raw const EMPTY_POOL.0);
 /// The tables' default company pool: no companies.

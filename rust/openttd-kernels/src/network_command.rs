@@ -807,7 +807,9 @@ pub(crate) fn receive_client(
         }
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
-        if crate::company_base::get_num_items(s.company) >= usize::from(s.company.shared.settings().max_companies()) {
+        if crate::company_base::get_num_items(s.company)
+            >= usize::from(s.company.shared.settings().max_companies())
+        {
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,

@@ -10,9 +10,8 @@
 use super::*;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals,
-    set_renewals,
-    group_all, group_default, run, table, vehicle,
+    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, group_all, group_default,
+    identity, renewals, run, set_renewals, table, vehicle,
 };
 use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
@@ -278,10 +277,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        [all.as_str(), "engine_if_valid 7"]
-    );
+    assert_eq!(calls(), [all.as_str(), "engine_if_valid 7"]);
 
     // A train group for an aircraft engine.
     assert_eq!(
@@ -294,14 +290,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert_eq!(
-        calls(),
-        [
-            "get_if_valid 3",
-            "engine_if_valid 1",
-            "engine 1"
-        ]
-    );
+    assert_eq!(calls(), ["get_if_valid 3", "engine_if_valid 1", "engine 1"]);
 
     // A new engine that names no engine: no validity check.
     assert_eq!(
@@ -418,13 +407,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
     LOCAL.set(CompanyID::from_base(0));
     assert_eq!(
         remove(DoCommandFlags::EMPTY),
-        (
-            None,
-            true,
-            false,
-            Vec::<String>::new(),
-            Vec::new()
-        )
+        (None, true, false, Vec::<String>::new(), Vec::new())
     );
     set_renewals(ptr::null_mut());
 }
@@ -443,7 +426,13 @@ fn get_new_engine_type_rear_head() {
     assert_eq!(
         run(|cost| {
             cost.error(crate::strings_type::StringID::from_base(1));
-            e = get_new_engine_type(&w, cost, rear, crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)), true);
+            e = get_new_engine_type(
+                &w,
+                cost,
+                rear,
+                crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
+                true,
+            );
         }),
         None
     );
@@ -469,7 +458,13 @@ fn get_new_engine_type_assertion() {
         ),
     );
     run(|cost| {
-        get_new_engine_type(&w, cost, part, crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)), true);
+        get_new_engine_type(
+            &w,
+            cost,
+            part,
+            crate::company::CompanyRef::get(identity(), CompanyID::from_base(0)),
+            true,
+        );
     });
     unreachable!("the assertion ends the child");
 }

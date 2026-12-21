@@ -745,7 +745,10 @@ fn livery_helper(
     match v {
         None => {
             let company = (shared.current_company)();
-            if !crate::company_base::is_valid_id(shared, crate::company_type::CompanyID::from_base(company)) {
+            if !crate::company_base::is_valid_id(
+                shared,
+                crate::company_type::CompanyID::from_base(company),
+            ) {
                 return ptr::null();
             }
             // SAFETY: The slot reads the engine and company the original passes.

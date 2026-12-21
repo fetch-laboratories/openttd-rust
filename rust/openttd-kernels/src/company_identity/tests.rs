@@ -560,9 +560,18 @@ fn set_company_colour_invalidates_in_order() {
     // The default scheme's primary colour; the colour of a scheme without its own follows.
     let c = record(1);
     assert_eq!(c.colour(), Colours::COLOUR_GREEN);
-    assert_eq!(read_field!(c.livery(LiveryScheme::LS_DEFAULT), colour1), Colours::COLOUR_GREEN);
-    assert_eq!(read_field!(c.livery(LiveryScheme::from_underlying(5)), colour1), Colours::COLOUR_GREEN);
-    assert_eq!(read_field!(c.livery(LiveryScheme::LS_DEFAULT), in_use), LiveryFlags::EMPTY);
+    assert_eq!(
+        read_field!(c.livery(LiveryScheme::LS_DEFAULT), colour1),
+        Colours::COLOUR_GREEN
+    );
+    assert_eq!(
+        read_field!(c.livery(LiveryScheme::from_underlying(5)), colour1),
+        Colours::COLOUR_GREEN
+    );
+    assert_eq!(
+        read_field!(c.livery(LiveryScheme::LS_DEFAULT), in_use),
+        LiveryFlags::EMPTY
+    );
     // Another company's colour is refused before any effect.
     let result = run(s, |out, flags| {
         cmd_set_company_colour(
@@ -663,7 +672,11 @@ fn generate_company_name_launches_an_ai_company() {
             ]);
         }
         assert_eq!(take_trace(), expected, "ai {ai}");
-        assert_eq!((record(0).name_1().base(), record(0).name_2()), (str, 85), "ai {ai}");
+        assert_eq!(
+            (record(0).name_1().base(), record(0).name_2()),
+            (str, 85),
+            "ai {ai}"
+        );
         let effects = finish();
         let news: Vec<_> = effects
             .into_iter()

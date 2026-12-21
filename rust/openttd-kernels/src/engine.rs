@@ -809,17 +809,15 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     hit(ENGINE_ENTRIES);
     companies(s, |c| {
         c.set_avail_railtypes(add_date_introduced_rail_types(
-                s.types,
-                c.avail_railtypes(),
-                calendar_date(),
-            ),
-        );
+            s.types,
+            c.avail_railtypes(),
+            calendar_date(),
+        ));
         c.set_avail_roadtypes(add_date_introduced_road_types(
-                s.types,
-                c.avail_roadtypes(),
-                calendar_date(),
-            ),
-        );
+            s.types,
+            c.avail_roadtypes(),
+            calendar_date(),
+        ));
     });
 
     if calendar_year() >= year_engine_aging_stops() {
@@ -957,7 +955,9 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
         return crate::command_func::cmd_error(out);
     }
 
-    if !is_valid_id(s.capabilities, engine_id) || !crate::company_base::is_valid_id(s.shared(), company_id) {
+    if !is_valid_id(s.capabilities, engine_id)
+        || !crate::company_base::is_valid_id(s.shared(), company_id)
+    {
         return crate::command_func::cmd_error(out);
     }
 
@@ -1024,24 +1024,22 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
         companies(s, |c| {
             c.set_avail_railtypes(add_date_introduced_rail_types(
-                    s.types,
-                    c.avail_railtypes() | introduced,
-                    calendar_date(),
-                ),
-            );
+                s.types,
+                c.avail_railtypes() | introduced,
+                calendar_date(),
+            ));
         });
     } else if e.r#type() == VehicleType::VEH_ROAD {
         /* maybe make another road type available */
         native_assert!(e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
         companies(s, |c| {
             c.set_avail_roadtypes(add_date_introduced_road_types(
-                    s.types,
-                    c.avail_roadtypes()
-                        | get_road_type_info(s.types, e.road_veh_info().roadtype())
-                            .introduces_roadtypes(),
-                    calendar_date(),
-                ),
-            );
+                s.types,
+                c.avail_roadtypes()
+                    | get_road_type_info(s.types, e.road_veh_info().roadtype())
+                        .introduces_roadtypes(),
+                calendar_date(),
+            ));
         });
     }
 

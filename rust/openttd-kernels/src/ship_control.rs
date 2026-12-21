@@ -479,7 +479,8 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
 #[allow(unsafe_code)]
 fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     let company = t.company();
-    let defaults = crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
+    let defaults =
+        crate::company::CompanyRef::get(company.identity, v.v.owner()).vehicle_defaults();
     if read_field!(defaults, servint_ships) == 0
         || !maintenance::needs_automatic_servicing(v.v, t.vs)
     {

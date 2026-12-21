@@ -891,7 +891,9 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         return;
     }
     let company = (s.current_company)();
-    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company)) || flags.test(DoCommandFlag::NoTestTownRating) {
+    if !crate::company_base::is_valid_id(s, crate::company_type::CompanyID::from_base(company))
+        || flags.test(DoCommandFlag::NoTestTownRating)
+    {
         (c.zero)(result);
         return;
     }
@@ -3298,7 +3300,10 @@ impl Engine<'_> {
             let commands = unsafe { &*(self.services.station_commands)() };
             let world = unsafe { &*commands.station };
             let owner = (world.station_owner)(st);
-            if !crate::company_base::is_valid_id(self.services, crate::company_type::CompanyID::from_base(owner)) {
+            if !crate::company_base::is_valid_id(
+                self.services,
+                crate::company_type::CompanyID::from_base(owner),
+            ) {
                 return;
             }
             unsafe {

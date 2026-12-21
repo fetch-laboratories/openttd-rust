@@ -453,7 +453,8 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // Engine 1 is offered to company 1, the only company running trains.
     let (s, settings) = fixture(vec![train(true), train(false)], 2);
     LOCAL.set(CompanyID::from_base(1));
-    let finances = crate::company::CompanyRef::get(s.identity(), CompanyID::from_base(1)).finances();
+    let finances =
+        crate::company::CompanyRef::get(s.identity(), CompanyID::from_base(1)).finances();
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
     let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_TRAIN);

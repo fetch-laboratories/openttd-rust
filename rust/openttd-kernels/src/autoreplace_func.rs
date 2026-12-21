@@ -124,11 +124,12 @@ mod tests {
         let mut companies = COMPANY_IDENTITY;
         companies.groups = groups;
         // The company record, whose renewal list head is the two rules.
-        let c = crate::test_kit::TestCompanies::new()
-            .leak()
-            .add(crate::company_type::CompanyID::from_base(0), |c| {
+        let c = crate::test_kit::TestCompanies::new().leak().add(
+            crate::company_type::CompanyID::from_base(0),
+            |c| {
                 c.renewal_head = RULES.with(|r| *r).cast();
-            });
+            },
+        );
         let mut when_old = false;
         let to = engine_replacement_for_company(&companies, c, engine, group, Some(&mut when_old));
         assert_eq!(

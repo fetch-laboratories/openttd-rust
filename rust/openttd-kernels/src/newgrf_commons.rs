@@ -548,7 +548,10 @@ pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
 /// `owner` is the owner of the entity, and `l` its livery, or null to use the owner's default
 /// livery.
-#[expect(unsafe_code, reason = "field-sized loads of the given or the company's livery")]
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of the given or the company's livery"
+)]
 pub(crate) fn get_company_info(
     shared: &crate::services::Services,
     owner: crate::company_type::CompanyID,

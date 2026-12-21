@@ -162,13 +162,19 @@ fn company() -> crate::company::CompanyRef {
     crate::company::CompanyRef::get(identity(), CompanyID::from_base(0))
 }
 /// The company's renewal list head.
-#[expect(unsafe_code, reason = "one pointer-sized load of the company's live record")]
+#[expect(
+    unsafe_code,
+    reason = "one pointer-sized load of the company's live record"
+)]
 pub(super) fn renewals() -> *mut () {
     // SAFETY: Company 0's leaked record.
     unsafe { company().renewal_head().read() }.cast()
 }
 /// Set the company's renewal list head.
-#[expect(unsafe_code, reason = "one pointer-sized store into the company's live record")]
+#[expect(
+    unsafe_code,
+    reason = "one pointer-sized store into the company's live record"
+)]
 pub(super) fn set_renewals(head: *mut ()) {
     // SAFETY: Company 0's leaked record.
     unsafe { company().renewal_head().write(head.cast()) };

@@ -262,10 +262,13 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
         if server::status(client.socket) != ClientStatus::STATUS_ACTIVE {
             continue;
         }
-        if !crate::company_base::is_valid_id(f.command.company.shared, crate::company_type::CompanyID::from_base(
-            // SAFETY: An active client's socket has its client info, as the original assumes.
-            unsafe { ClientInfo::get_info(s, client.socket).client_playas(s) }.base(),
-        )) {
+        if !crate::company_base::is_valid_id(
+            f.command.company.shared,
+            crate::company_type::CompanyID::from_base(
+                // SAFETY: An active client's socket has its client info, as the original assumes.
+                unsafe { ClientInfo::get_info(s, client.socket).client_playas(s) }.base(),
+            ),
+        ) {
             continue;
         }
         count += 1;

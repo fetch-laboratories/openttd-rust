@@ -817,7 +817,8 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         let company = t.company();
         crate::company_identity::companies(t.identity(), |c| {
             // SAFETY: The walk yields live companies, and `VEH_ROAD` is a company vehicle type.
-            let count = unsafe { crate::company::num_vehicle(company, c.company(), VehicleType::VEH_ROAD) };
+            let count =
+                unsafe { crate::company::num_vehicle(company, c.company(), VehicleType::VEH_ROAD) };
             n = n.wrapping_add(u32::from(count));
             true
         });

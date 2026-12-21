@@ -706,7 +706,11 @@ mod control_tests {
             let id = get_first_playable_company_id(&s).base();
             // SAFETY: As above.
             let checked = unsafe { (*descriptor).checked };
-            assert_eq!(u32::from(checked != 7), checks, "allocation checks for {id}");
+            assert_eq!(
+                u32::from(checked != 7),
+                checks,
+                "allocation checks for {id}"
+            );
             id
         };
         set(CompanyID::from_base(3), Some(false));
@@ -732,7 +736,6 @@ mod control_tests {
         // SAFETY: As above.
         unsafe { (*descriptor).max_size = usize::from(MAX_COMPANIES) };
     }
-
 
     /// Each vehicle type reads its own interval field of the company's or, with no company,
     /// the client's defaults, ignoring the percent flag.
@@ -2386,7 +2389,10 @@ mod evidence_tests {
         );
         assert_eq!(STATION_OWNER.get(), 0);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4 + 5);
-        assert_eq!(read_field!(record(1).vehicle_defaults(), servint_trains), 100);
+        assert_eq!(
+            read_field!(record(1).vehicle_defaults(), servint_trains),
+            100
+        );
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
         drop(world);
