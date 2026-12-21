@@ -193,7 +193,7 @@ pub unsafe fn finalise() {
             (
                 (*spec).enabled,
                 (*spec).grf_prop.has_grf_file(),
-                (*spec).grf_prop.grfid,
+                (*spec).grf_prop.props.grfid,
             )
         };
         if enabled && has_file {

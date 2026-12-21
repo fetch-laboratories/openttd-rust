@@ -449,6 +449,21 @@ pub(crate) const fn sle_vector(name: &'static [u8], offset: usize, conv: VarType
     )
 }
 
+/// `SLE_CONDARR`: an array of `length` elements at `offset` of its object, saved between
+/// `from` and `to`.
+pub(crate) const fn sle_condarr(
+    name: &'static [u8],
+    offset: usize,
+    conv: VarTypes,
+    length: u16,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = entry(name, SaveLoadType::SL_ARR, offset, conv, from, to);
+    sld.base.length = length;
+    sld
+}
+
 /// `SLE_ARR`: an array of `length` elements at `offset` of its object, saved in every
 /// version.
 pub(crate) const fn sle_arr(

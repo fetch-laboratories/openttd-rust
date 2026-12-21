@@ -28,7 +28,6 @@ add_files(
     settings_sl.cpp
     signs_sl.cpp
     station_sl.cpp
-    storage_sl.cpp
     story_sl.cpp
     subsidy_sl.cpp
     town_sl.cpp

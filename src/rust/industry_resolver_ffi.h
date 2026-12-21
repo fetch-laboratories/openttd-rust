@@ -40,8 +40,8 @@ struct OpenTTDIndustryResolverServices {
 	uint32_t (*water_distance)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(water_distance);
 	uint16_t (*town_id)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_id);
 	OpenTTDIndustryFounderInfo (*founder_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(founder_info);
-	OpenTTDStorage256 *(*psa)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(psa);
-	void (*set_psa)(Industry *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_psa);
+	OpenTTDPersistentStorage *(*psa)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(psa);
+	void (*set_psa)(Industry *, PersistentStorage *) noexcept OPENTTD_SERVICE_DEFAULT(set_psa);
 	void (*unhandled)(uint8_t, bool, bool, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(unhandled);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);

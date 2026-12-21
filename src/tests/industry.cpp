@@ -75,17 +75,15 @@ TEST_CASE("Industry - canonical native layouts")
 class TestOverrideManager : public OverrideManagerBase {
 public:
 	using OverrideManagerBase::OverrideManagerBase;
-	bool CheckValidNewID(uint16_t id) override { return id != 3; }
 	uint16_t GetID(uint16_t local, uint32_t grfid) const override { return local == 42 ? 1 : OverrideManagerBase::GetID(local, grfid); }
 	uint16_t Requested(uint16_t id) const { return this->entity_overrides[id]; }
 };
 TEST_CASE("NewGRF - canonical manager virtual dispatch and reset lifetimes")
 {
 	TestOverrideManager manager(2, 6, 99);
-	CHECK(manager.AddEntityID(5, 17, 1) == 2);
-	CHECK(manager.AddEntityID(6, 17, 0) == 4);
-	CHECK(manager.AddEntityID(5, 17, 0) == 2);
-	CHECK(manager.AddEntityID(42, 17, 0) == 1);
+	/* The mappings AddEntityID makes (override_manager.rs's tests observe it). */
+	manager.mappings[2] = {17, 5, 1};
+	manager.mappings[4] = {17, 6, 0};
 	CHECK(manager.GetGRFID(2) == 17);
 	CHECK(manager.GetSubstituteID(2) == 1);
 	TestOverrideManager copied = manager;
@@ -104,22 +102,6 @@ TEST_CASE("NewGRF - canonical manager virtual dispatch and reset lifetimes")
 	manager.ResetMapping();
 	CHECK(manager.GetID(5, 17) == 99);
 	CHECK(manager.Requested(0) == 5);
-}
-class TestIndustryTileOverrideManager : public IndustryTileOverrideManager {
-public:
-	using IndustryTileOverrideManager::IndustryTileOverrideManager;
-	bool CheckValidNewID(uint16_t id) override { return id != 3 && IndustryTileOverrideManager::CheckValidNewID(id); }
-	uint16_t GetID(uint16_t local, uint32_t grfid) const override { return local == 42 ? 1 : IndustryTileOverrideManager::GetID(local, grfid); }
-};
-TEST_CASE("NewGRF - industry tile manager retains virtual allocation")
-{
-	TestIndustryTileOverrideManager manager(2, 6, 99);
-	CHECK(manager.AddEntityID(5, 17, 1) == 2);
-	CHECK(manager.AddEntityID(6, 17, 0) == 4);
-	CHECK(manager.AddEntityID(42, 17, 0) == 1);
-	IndustryTileOverrideManager water(254, 257, 512);
-	CHECK(water.AddEntityID(1, 17, 0) == 254);
-	CHECK(water.AddEntityID(2, 17, 0) == 256);
 }
 static uint32_t IndustryMappingCount(uint8_t local, bool &available)
 {
@@ -571,42 +553,20 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 }
 
 #include "../newgrf_storage.h"
-TEST_CASE("NewGRF storage canonical aliases and complete transaction lifetime", "[industry][storage]")
+TEST_CASE("NewGRF storage canonical aliases", "[industry][storage]")
 {
-	using Modern = PersistentStorageArray<int32_t, 256>;
 	OldPersistentStorage legacy;
-	Modern modern;
-	CHECK(modern.storage.data() == RustStorageData(modern.rust_storage));
-	CHECK(legacy.storage.data() == RustStorageData(legacy.rust_storage));
+	CHECK(legacy.storage.data() == openttd_rust_storage16_data(legacy.rust_storage));
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-storage.inc"
 #include "abi-layout-spritegroup.inc"
 	legacy.storage[15] = -7;
-	std::copy(legacy.storage.begin(), legacy.storage.end(), modern.storage.begin());
-	CHECK(modern.GetValue(15) == -7);
-	CHECK(modern.GetValue(16) == 0);
-	modern.StoreValue(15, -8);
-	modern.StoreValue(15, -9);
-	modern.StoreValue(256, 99);
-	legacy.StoreValue(15, 4);
-	BasePersistentStorageArray::SwitchMode(PSM_ENTER_GAMELOOP);
-	CHECK(modern.GetValue(15) == -7);
 	CHECK(legacy.GetValue(15) == -7);
-	modern.StoreValue(255, INT32_MIN);
-	BasePersistentStorageArray::SwitchMode(PSM_ENTER_COMMAND);
-	modern.StoreValue(1, INT32_MAX);
-	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_COMMAND);
-	BasePersistentStorageArray::SwitchMode(PSM_ENTER_TESTMODE);
-	modern.StoreValue(255, 7);
-	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_TESTMODE);
-	CHECK(modern.GetValue(255) == INT32_MIN);
-	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP);
-	modern.StoreValue(1, -3);
-	modern.ClearChanges(); // Same operation the PSAC saver uses.
-	CHECK(modern.GetValue(1) == INT32_MAX);
+	CHECK(legacy.GetValue(16) == 0);
+	legacy.StoreValue(15, 4);
+	CHECK(legacy.GetValue(15) == 4);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
-	{ auto pending = std::make_unique<Modern>(); pending->StoreValue(0, 1); }
-	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP, true);
+	CHECK(legacy.GetValue(15) == -7);
 }
 
 TEST_CASE("Industry - specification price widths and saturation")

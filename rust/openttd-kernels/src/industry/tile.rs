@@ -762,7 +762,10 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
                     gb(u32::from(res), (i * 5) as u8, 5) as u8,
                     // SAFETY: A spec's file is live until the loader's next reset.
                     unsafe {
-                        crate::newgrf::GRFFileRef::of(&*t.shared, (*itspec).grf_prop.grffile.cast())
+                        crate::newgrf::GRFFileRef::of(
+                            &*t.shared,
+                            (*itspec).grf_prop.props.grffile.cast(),
+                        )
                     },
                     false,
                 )
@@ -912,7 +915,10 @@ pub(crate) fn get_foundation_industry(
                 && !crate::newgrf_commons::convert_boolean_callback(
                     // SAFETY: As above; the original dereferences the file untested.
                     unsafe {
-                        crate::newgrf::GRFFileRef::of(shared, (*indts).grf_prop.grffile.cast())
+                        crate::newgrf::GRFFileRef::of(
+                            shared,
+                            (*indts).grf_prop.props.grffile.cast(),
+                        )
                     },
                     CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
                     callback_res,
@@ -965,7 +971,10 @@ pub(crate) unsafe fn terraform_tile_industry(
                         // SAFETY: The spec's file is live, and the original dereferences it
                         // untested.
                         unsafe {
-                            crate::newgrf::GRFFileRef::of(shared, (*itspec).grf_prop.grffile.cast())
+                            crate::newgrf::GRFFileRef::of(
+                                shared,
+                                (*itspec).grf_prop.props.grffile.cast(),
+                            )
                         },
                         CallbackID::CBID_INDTILE_AUTOSLOPE,
                         res,

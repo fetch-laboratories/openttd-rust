@@ -216,7 +216,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::object_sl::OBID),
     native_entry(*b"OBJS"),
     // _persistent_storage_chunk_handlers
-    native_entry(*b"PSAC"),
+    Entry::Rust(&super::storage_sl::PSAC),
     // _water_region_chunk_handlers
     Entry::Rust(&super::water_regions_sl::WRGN),
     // _randomizer_chunk_handlers

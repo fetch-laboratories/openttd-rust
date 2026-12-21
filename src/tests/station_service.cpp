@@ -180,7 +180,6 @@ static void CheckClassDefaults(Reset reset, std::initializer_list<std::pair<uint
 
 TEST_CASE("NewGRF classes - direct loader resets preserve original defaults")
 {
-	const auto &loading = GetRustGrfLoadingServices();
 	StationClass::Reset();
 	RoadStopClass::Reset();
 	AirportClass::Reset();
@@ -191,7 +190,7 @@ TEST_CASE("NewGRF classes - direct loader resets preserve original defaults")
 		{{ROADSTOP_CLASS_LABEL_DEFAULT, STR_STATION_CLASS_DFLT}, {ROADSTOP_CLASS_LABEL_WAYPOINT, STR_STATION_CLASS_WAYP}}, true);
 	CheckClassDefaults<AirportClass>(openttd_rust_airport_class_reset,
 		{{'SMAL', STR_AIRPORT_CLASS_SMALL}, {'LARG', STR_AIRPORT_CLASS_LARGE}, {'HUB_', STR_AIRPORT_CLASS_HUB}, {'HELI', STR_AIRPORT_CLASS_HELIPORTS}}, false);
-	CheckClassDefaults<ObjectClass>([&] { openttd_rust_object_class_reset(loading.object_classes); },
+	CheckClassDefaults<ObjectClass>(openttd_rust_object_class_reset,
 		{{'LTHS', STR_OBJECT_CLASS_LTHS}, {'TRNS', STR_OBJECT_CLASS_TRNS}}, false);
 }
 

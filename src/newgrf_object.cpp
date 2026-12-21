@@ -41,113 +41,45 @@
 /** The override manager for our objects. */
 ObjectOverrideManager _object_mngr(NEW_OBJECT_OFFSET, NUM_OBJECTS, INVALID_OBJECT_TYPE);
 
-extern const ObjectSpec _original_objects[NEW_OBJECT_OFFSET];
-/** All the object specifications. */
-std::vector<ObjectSpec> _object_specs;
-
-const std::vector<ObjectSpec> &ObjectSpec::Specs()
-{
-	return _object_specs;
-}
-
-size_t ObjectSpec::Count()
-{
-	return _object_specs.size();
-}
-
 /**
- * Get the specification associated with a specific ObjectType.
- * @param index The object type to fetch.
- * @return The specification.
- */
-/* static */ const ObjectSpec *ObjectSpec::Get(ObjectType index)
-{
-	/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
-	static ObjectSpec empty = {};
-
-	assert(index < NUM_OBJECTS);
-	if (index >= _object_specs.size()) return &empty;
-	return &_object_specs[index];
-}
-
-/**
- * Get the specification associated with a tile.
+ * Get the specification associated with a tile (ObjectSpec::GetByTile).
  * @param tile The tile to fetch the data for.
  * @return The specification.
  */
-/* static */ const ObjectSpec *ObjectSpec::GetByTile(TileIndex tile)
+const ObjectSpec *GetObjectSpecByTile(TileIndex tile)
 {
-	return ObjectSpec::Get(GetObjectType(tile));
+	return GetObjectSpec(GetObjectType(tile));
 }
 
 /**
- * Check whether the object might be available at some point in this game with the current game mode.
+ * Check whether the object might be available at some point in this game with the current game mode (ObjectSpec::IsEverAvailable).
+ * @param spec The object.
  * @return true if it might be available.
  */
-bool ObjectSpec::IsEverAvailable() const
+bool IsObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_ever_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_ever_available(&GetRustObjectServices(), spec);
 }
 
 /**
- * Check whether the object was available at some point in the past or present in this game with the current game mode.
+ * Check whether the object was available at some point in the past or present in this game with the current game mode (ObjectSpec::WasEverAvailable).
+ * @param spec The object.
  * @return true if it was ever or is available.
  */
-bool ObjectSpec::WasEverAvailable() const
+bool WasObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_was_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_was_available(&GetRustObjectServices(), spec);
 }
 
 /**
- * Check whether the object is available at this time.
+ * Check whether the object is available at this time (ObjectSpec::IsAvailable).
+ * @param spec The object.
  * @return true if it is available.
  */
-bool ObjectSpec::IsAvailable() const
+bool IsObjectSpecAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_available(&GetRustObjectServices(), spec);
 }
-
-/**
- * Gets the index of this spec.
- * @return The index.
- */
-uint ObjectSpec::Index() const
-{
-	return this - _object_specs.data();
-}
-
-/**
- * Tie all ObjectSpecs to their class.
- */
-/* static */ void ObjectSpec::BindToClasses()
-{
-	for (auto &spec : _object_specs) {
-		if (spec.IsEnabled() && spec.class_index != INVALID_OBJECT_CLASS) {
-			ObjectClass::Assign(&spec);
-		}
-	}
-}
-
-/** This function initialize the spec arrays of objects. */
-void ResetObjects()
-{
-	InstallRustObjectServices();
-	/* Clean the pool. */
-	_object_specs.clear();
-
-	/* And add our originals. */
-	_object_specs.reserve(lengthof(_original_objects));
-
-	for (uint16_t i = 0; i < lengthof(_original_objects); i++) {
-		ObjectSpec &spec = _object_specs.emplace_back(_original_objects[i]);
-		spec.grf_prop.local_id = i;
-	}
-
-	/* Set class for originals. */
-	_object_specs[OBJECT_LIGHTHOUSE].class_index = ObjectClass::Allocate('LTHS');
-	_object_specs[OBJECT_TRANSMITTER].class_index = ObjectClass::Allocate('TRNS');
-}
-
 
 /* Instantiate ObjectClass. */
 template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;

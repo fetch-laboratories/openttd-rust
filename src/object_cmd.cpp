@@ -184,10 +184,10 @@ static Foundation GetFoundation_Object(TileIndex tile, Slope tileh)
 static void DrawTile_Object(TileInfo *ti)
 {
 	ObjectType type = GetObjectType(ti->tile);
-	const ObjectSpec *spec = ObjectSpec::Get(type);
+	const ObjectSpec *spec = GetObjectSpec(type);
 
 	/* Fall back for when the object doesn't exist anymore. */
-	if (!spec->IsEnabled()) type = OBJECT_TRANSMITTER;
+	if (!IsObjectSpecEnabled(spec)) type = OBJECT_TRANSMITTER;
 
 	DrawFoundation(ti, GetFoundation_Object(ti->tile, ti->tileh));
 
@@ -243,7 +243,7 @@ static void AddProducedCargo_Object(TileIndex tile, CargoArray &produced)
 
 static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 {
-	const ObjectSpec *spec = ObjectSpec::GetByTile(tile);
+	const ObjectSpec *spec = GetObjectSpecByTile(tile);
 	td.str = spec->name;
 	td.owner[0] = GetTileOwner(tile);
 	td.build_date = Object::GetByTile(tile)->build_date;
@@ -311,12 +311,6 @@ extern const TileTypeProcs _tile_type_object_procs = {
 	CheckBuildAbove_Object, // check_build_above_proc
 };
 
-/** Install the object table for the Rust entries that take none. */
-void InstallRustObjectServices()
-{
-	openttd_rust_object_services_exchange(&GetRustObjectServices());
-}
-
 const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {
 	static_assert(to_underlying(ObjectAnimationTrigger::Built) == 0 && to_underlying(ObjectAnimationTrigger::TileLoop) == 1 && to_underlying(ObjectAnimationTrigger::TileLoopNorth) == 2);
@@ -324,30 +318,21 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static_assert(sizeof(ObjectFlags) == sizeof(uint16_t) && sizeof(ObjectCallbackMasks) == sizeof(uint8_t) && sizeof(ObjectAnimationTriggers) == sizeof(uint16_t) && sizeof(LandscapeTypes) == sizeof(uint8_t));
 	static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t) && sizeof(ObjectID) == sizeof(uint32_t) && sizeof(ObjectType) == sizeof(uint16_t));
 	static const OpenTTDObjectServices services{
-		.animation_triggers = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint16_t *>(&spec->animation.triggers); },
 		.authority = &GetRustTownAuthorityServices(),
-		.build_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->build_cost_multiplier; },
 		.build_date = [](Object *o) noexcept { return reinterpret_cast<int32_t *>(&o->build_date); },
 		.can_allocate_item = []() noexcept { return Object::CanAllocateItem(); },
 		.cargo = CargoStorageServices(),
-		.clear_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->clear_cost_multiplier; },
-		.climate = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint8_t *>(&spec->climate); },
 		.colour = [](Object *o) noexcept { return &o->colour; },
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
 		.delete_object = [](Object *o) noexcept { delete o; },
-		.end_of_life_date = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const int32_t *>(&spec->end_of_life_date); },
-		.flags = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint16_t *>(&spec->flags); },
-		.generate_amount = [](const ObjectSpec *spec) noexcept { return &spec->generate_amount; },
 		.get_by_tile = [](uint32_t tile) noexcept { return Object::GetByTile(TileIndex{tile}); },
 		.get_company_recolour_offset = RustCompanyRecolour,
 		.get_object_index = [](uint32_t tile) noexcept { return GetObjectIndex(TileIndex{tile}).base(); },
 		.get_object_random_bits = [](uint32_t tile) noexcept { return GetObjectRandomBits(TileIndex{tile}); },
 		.get_object_type = [](uint32_t tile) noexcept -> uint16_t { return GetObjectType(TileIndex{tile}); },
-		.height = [](const ObjectSpec *spec) noexcept { return &spec->height; },
 		.index = [](Object *o) noexcept { return reinterpret_cast<const uint32_t *>(&o->index); },
-		.introduction_date = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const int32_t *>(&spec->introduction_date); },
 		.location = [](Object *o) noexcept { return &o->location; },
 		.make_object = [](uint32_t tile, uint8_t owner, uint32_t index, WaterClass wc, uint8_t random) noexcept { MakeObject(TileIndex{tile}, Owner{owner}, ObjectID{index}, wc, random); },
 		.new_object = [](uint16_t type, Town *town, const OrthogonalTileArea *location, int32_t build_date, uint8_t view) noexcept { return new Object(type, town, *location, TimerGameCalendar::Date{build_date}, view); },
@@ -355,15 +340,10 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.resolver = &GetObjectResolverServices(),
 		.restoration = &GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),
-		.size = [](const ObjectSpec *spec) noexcept { return &spec->size; },
-		.spec_get = [](uint16_t type) noexcept { return ObjectSpec::Get(type); },
-		.spec_get_by_tile = [](uint32_t tile) noexcept { return ObjectSpec::GetByTile(TileIndex{tile}); },
-		.specs_count = []() noexcept { return ObjectSpec::Count(); },
 		.town = [](Object *o) noexcept { return &o->town; },
 		.towns = &GetRustTownServices(),
 		.type = [](Object *o) noexcept { return &o->type; },
 		.view = [](Object *o) noexcept { return &o->view; },
-		.views = [](const ObjectSpec *spec) noexcept { return &spec->views; },
 	};
 	return services;
 }
