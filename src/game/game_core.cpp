@@ -64,11 +64,6 @@
 	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_rescan(unwind); });
 }
 
-/* static */ void Game::Save()
-{
-	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_save(unwind); });
-}
-
 /* static */ void Game::GetConsoleList(std::string &output, bool newest_only)
 {
 	Game::GetScannerInfo()->GetConsoleList(output, newest_only);

@@ -37,6 +37,7 @@
 #include "../rust/command_cost_services.h"
 #include "../rust/command_services_ffi.h"
 #include "../rust/script_host_table.h"
+#include "../rust/script_info_ffi.h"
 #include "../rust/script_instance_table.h"
 #include "../ai/ai_info.hpp"
 #include "../ai/ai_instance.hpp"
@@ -106,8 +107,6 @@ struct RustScriptInstanceFrames {
 
 /* Each frame is the original's own statement over the VM or the script save stream, which no Rust port has. */
 static const OpenTTDScriptInstanceServices _rust_script_instance_services{
-	.scanner = GetRustScriptScannerServices,
-
 	.ai_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(instance)->Initialize(static_cast<AIInfo *>(info)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
 	.collect_garbage = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->CollectGarbage(); }); },
@@ -117,9 +116,9 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 	.game_loop = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->GameLoop(); }); },
 	.game_new = RustNewInstance<GameInstance>,
 	.instance_delete = [](ScriptInstance *instance) noexcept { delete instance; },
-	.load_on_stack = [](ScriptUnwind *unwind, ScriptInstance *instance, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { instance->LoadOnStack(reinterpret_cast<ScriptInstance::ScriptData *>(data)); }); },
+	.load_on_stack = [](ScriptUnwind *unwind, ScriptInstance *instance, OpenTTDScriptData *data) noexcept { return RustScriptLeaf(unwind, [=] { instance->LoadOnStack(data); }); },
 	.save = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->Save(); }); },
-	.save_empty = [](ScriptUnwind *unwind) noexcept { return RustScriptLeaf(unwind, [] { ScriptInstance::SaveEmpty(); }); },
+	.scanner = []() noexcept { return &GetRustScriptScannerServices(); },
 };
 [[maybe_unused]] static const bool _rust_script_instance_bound = (openttd_rust_script_instance_bind(&_rust_script_instance_services), true);
 
@@ -599,19 +598,13 @@ static const SaveLoad _script_byte[] = {
 	}
 }
 
-/* static */ void ScriptInstance::SaveEmpty()
-{
-	_script_sl_byte = 0;
-	SlObject(nullptr, _script_byte);
-}
-
 void ScriptInstance::Save()
 {
 	ScriptObject::ActiveInstance active(*this);
 
 	/* Don't save data if the script didn't start yet or if it crashed. */
 	if (this->engine == nullptr || this->engine->HasScriptCrashed()) {
-		SaveEmpty();
+		SlScriptSaveEmpty();
 		return;
 	}
 
@@ -622,7 +615,7 @@ void ScriptInstance::Save()
 		/* Save the data that was just loaded. */
 		SaveObject(vm, -1, SQUIRREL_MAX_DEPTH, false);
 	} else if (!this->host->is_started) {
-		SaveEmpty();
+		SlScriptSaveEmpty();
 		return;
 	} else if (this->engine->MethodExists(*this->instance, "Save")) {
 		HSQOBJECT savedata;
@@ -632,7 +625,7 @@ void ScriptInstance::Save()
 			if (!this->engine->CallMethod(*this->instance, "Save", &savedata, MAX_SL_OPS)) {
 				/* The script crashed in the Save function. We can't kill
 				 * it here, but do so in the next script tick. */
-				SaveEmpty();
+				SlScriptSaveEmpty();
 				this->engine->CrashOccurred();
 				return;
 			}
@@ -642,7 +635,7 @@ void ScriptInstance::Save()
 			this->host->is_dead = true;
 			this->engine->ThrowError(e.GetErrorMessage());
 			this->engine->ResumeError();
-			SaveEmpty();
+			SlScriptSaveEmpty();
 			/* We can't kill the script here, so mark it as crashed (not dead) and
 			 * kill it in the next script tick. */
 			this->host->is_dead = false;
@@ -652,7 +645,7 @@ void ScriptInstance::Save()
 
 		if (!sq_istable(savedata)) {
 			ScriptLog::Error(this->GetOpsTillSuspend() <= 0 ? "This script took too long to Save." : "Save function should return a table.");
-			SaveEmpty();
+			SlScriptSaveEmpty();
 			this->engine->CrashOccurred();
 			return;
 		}
@@ -663,7 +656,7 @@ void ScriptInstance::Save()
 			SaveObject(vm, -1, SQUIRREL_MAX_DEPTH, false);
 			this->host->is_save_data_on_stack = true;
 		} else {
-			SaveEmpty();
+			SlScriptSaveEmpty();
 			this->engine->CrashOccurred();
 		}
 	} else {
@@ -687,153 +680,67 @@ bool ScriptInstance::IsPaused()
 	return this->host->is_paused;
 }
 
-/* static */ bool ScriptInstance::LoadObjects(ScriptData *data)
-{
-	SlObject(nullptr, _script_byte);
-	switch (_script_sl_byte) {
-		case SQSL_INT: {
-			int64_t value;
-			SlCopy(&value, 1, IsSavegameVersionBefore(SLV_SCRIPT_INT64) ? SLE_FILE_I32 | SLE_VAR_I64 : SLE_INT64);
-			if (data != nullptr) data->push_back(static_cast<SQInteger>(value));
-			return true;
-		}
-
-		case SQSL_STRING: {
-			SlObject(nullptr, _script_byte);
-			static char buf[std::numeric_limits<decltype(_script_sl_byte)>::max()];
-			SlCopy(buf, _script_sl_byte, SLE_CHAR);
-			if (data != nullptr) data->push_back(StrMakeValid(std::string_view(buf, _script_sl_byte)));
-			return true;
-		}
-
-		case SQSL_ARRAY:
-		case SQSL_TABLE: {
-			if (data != nullptr) data->push_back(static_cast<SQSaveLoadType>(_script_sl_byte));
-			while (LoadObjects(data));
-			return true;
-		}
-
-		case SQSL_BOOL: {
-			SlObject(nullptr, _script_byte);
-			if (data != nullptr) data->push_back(static_cast<SQBool>(_script_sl_byte != 0));
-			return true;
-		}
-
-		case SQSL_NULL: {
-			if (data != nullptr) data->push_back(static_cast<SQSaveLoadType>(_script_sl_byte));
-			return true;
-		}
-
-		case SQSL_INSTANCE: {
-			if (data != nullptr) data->push_back(static_cast<SQSaveLoadType>(_script_sl_byte));
-			return true;
-		}
-
-		case SQSL_ARRAY_TABLE_END: {
-			if (data != nullptr) data->push_back(static_cast<SQSaveLoadType>(_script_sl_byte));
-			return false;
-		}
-
-		default: SlErrorCorrupt("Invalid script data type");
-	}
-}
-
 /* static */ bool ScriptInstance::LoadObjects(HSQUIRRELVM vm, ScriptData *data)
 {
-	ScriptDataVariant value = data->front();
-	data->pop_front();
+	const OpenTTDScriptDataItem &value = data->items[data->front];
+	data->front++;
 
-	struct visitor {
-		HSQUIRRELVM vm;
-		ScriptData *data;
+	switch (static_cast<SQSaveLoadType>(value.kind)) {
+		case SQSL_INT: sq_pushinteger(vm, value.value); return true;
+		case SQSL_STRING: sq_pushstring(vm, RustBytesView(value.string)); return true;
+		case SQSL_BOOL: sq_pushbool(vm, static_cast<SQBool>(value.value)); return true;
 
-		bool operator()(const SQInteger &value) { sq_pushinteger(this->vm, value); return true; }
-		bool operator()(const std::string &value) { sq_pushstring(this->vm, value); return true; }
-		bool operator()(const SQBool &value) { sq_pushbool(this->vm, value); return true; }
-		bool operator()(const SQSaveLoadType &type)
-		{
-			switch (type) {
-				case SQSL_ARRAY:
-					sq_newarray(this->vm, 0);
-					while (LoadObjects(this->vm, this->data)) {
-						sq_arrayappend(this->vm, -2);
-						/* The value is popped from the stack by squirrel. */
-					}
-					return true;
-
-				case SQSL_TABLE:
-					sq_newtable(this->vm);
-					while (LoadObjects(this->vm, this->data)) {
-						LoadObjects(this->vm, this->data);
-						sq_rawset(this->vm, -3);
-						/* The key (-2) and value (-1) are popped from the stack by squirrel. */
-					}
-					return true;
-
-				case SQSL_NULL:
-					sq_pushnull(this->vm);
-					return true;
-
-				case SQSL_INSTANCE: {
-					SQInteger top = sq_gettop(this->vm);
-					LoadObjects(this->vm, this->data);
-					std::string_view view;
-					sq_getstring(this->vm, -1, view);
-					Squirrel *engine = static_cast<Squirrel *>(sq_getforeignptr(this->vm));
-					std::string class_name = fmt::format("{}{}", engine->GetAPIName(), view);
-					sq_pushroottable(this->vm);
-					sq_pushstring(this->vm, class_name);
-					if (SQ_FAILED(sq_get(this->vm, -2))) throw Script_FatalError(fmt::format("'{}' doesn't exist", class_name));
-					sq_pushroottable(vm);
-					if (SQ_FAILED(sq_call(this->vm, 1, SQTrue, SQFalse))) throw Script_FatalError(fmt::format("Failed to instantiate '{}'", class_name));
-					HSQOBJECT res;
-					sq_getstackobj(vm, -1, &res);
-					sq_addref(vm, &res);
-					sq_settop(this->vm, top);
-					sq_pushobject(vm, res);
-					sq_release(vm, &res);
-					ScriptObject *obj = static_cast<ScriptObject *>(Squirrel::GetRealInstance(vm, -1, "Object"));
-					LoadObjects(this->vm, this->data);
-					if (!obj->LoadObject(vm)) throw Script_FatalError(fmt::format("Failed to load '{}'", class_name));
-					sq_pop(this->vm, 1);
-					return true;
-				}
-
-				case SQSL_ARRAY_TABLE_END:
-					return false;
-
-				default: NOT_REACHED();
+		case SQSL_ARRAY:
+			sq_newarray(vm, 0);
+			while (LoadObjects(vm, data)) {
+				sq_arrayappend(vm, -2);
+				/* The value is popped from the stack by squirrel. */
 			}
+			return true;
+
+		case SQSL_TABLE:
+			sq_newtable(vm);
+			while (LoadObjects(vm, data)) {
+				LoadObjects(vm, data);
+				sq_rawset(vm, -3);
+				/* The key (-2) and value (-1) are popped from the stack by squirrel. */
+			}
+			return true;
+
+		case SQSL_NULL:
+			sq_pushnull(vm);
+			return true;
+
+		case SQSL_INSTANCE: {
+			SQInteger top = sq_gettop(vm);
+			LoadObjects(vm, data);
+			std::string_view view;
+			sq_getstring(vm, -1, view);
+			Squirrel *engine = static_cast<Squirrel *>(sq_getforeignptr(vm));
+			std::string class_name = fmt::format("{}{}", engine->GetAPIName(), view);
+			sq_pushroottable(vm);
+			sq_pushstring(vm, class_name);
+			if (SQ_FAILED(sq_get(vm, -2))) throw Script_FatalError(fmt::format("'{}' doesn't exist", class_name));
+			sq_pushroottable(vm);
+			if (SQ_FAILED(sq_call(vm, 1, SQTrue, SQFalse))) throw Script_FatalError(fmt::format("Failed to instantiate '{}'", class_name));
+			HSQOBJECT res;
+			sq_getstackobj(vm, -1, &res);
+			sq_addref(vm, &res);
+			sq_settop(vm, top);
+			sq_pushobject(vm, res);
+			sq_release(vm, &res);
+			ScriptObject *obj = static_cast<ScriptObject *>(Squirrel::GetRealInstance(vm, -1, "Object"));
+			LoadObjects(vm, data);
+			if (!obj->LoadObject(vm)) throw Script_FatalError(fmt::format("Failed to load '{}'", class_name));
+			sq_pop(vm, 1);
+			return true;
 		}
-	};
 
-	return std::visit(visitor{vm, data}, value);
-}
+		case SQSL_ARRAY_TABLE_END:
+			return false;
 
-/* static */ void ScriptInstance::LoadEmpty()
-{
-	SlObject(nullptr, _script_byte);
-	/* Check if there was anything saved at all. */
-	if (_script_sl_byte == 0) return;
-
-	LoadObjects(nullptr);
-}
-
-/* static */ ScriptInstance::ScriptData *ScriptInstance::Load(int version)
-{
-	if (version == -1) {
-		LoadEmpty();
-		return nullptr;
+		default: NOT_REACHED();
 	}
-
-	SlObject(nullptr, _script_byte);
-	/* Check if there was anything saved at all. */
-	if (_script_sl_byte == 0) return nullptr;
-
-	ScriptData *data = new ScriptData();
-	data->push_back((SQInteger)version);
-	LoadObjects(data);
-	return data;
 }
 
 void ScriptInstance::LoadOnStack(ScriptData *data)
@@ -844,11 +751,11 @@ void ScriptInstance::LoadOnStack(ScriptData *data)
 
 	HSQUIRRELVM vm = this->engine->GetVM();
 
-	ScriptDataVariant version = data->front();
-	data->pop_front();
+	const OpenTTDScriptDataItem &version = data->items[data->front];
+	data->front++;
 	SQInteger top = sq_gettop(vm);
 	try {
-		sq_pushinteger(vm, std::get<SQInteger>(version));
+		sq_pushinteger(vm, version.value);
 		LoadObjects(vm, data);
 		this->host->is_save_data_on_stack = true;
 	} catch (Script_FatalError &e) {

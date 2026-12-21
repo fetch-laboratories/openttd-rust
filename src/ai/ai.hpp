@@ -74,11 +74,6 @@ public:
 	static void NewEvent(CompanyID company, ScriptEvent *event);
 
 	/**
-	 * Save data from an AI to a savegame.
-	 */
-	static void Save(CompanyID company);
-
-	/**
 	 * The instance of a company's running AI: `Company::ai_instance` of the original.
 	 * @param company The company.
 	 * @return The instance, or nullptr.

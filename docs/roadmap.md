@@ -25,7 +25,7 @@ Snapshot at merge 255 (`1335042631`, 2026-12-21). Zero rollbacks since merge 32.
 
 ### Speed
 
-Anchored at merge 235 (`674fbd1dbc`, #1274); no scenario is in its band or rose >3% since merge 227 ([speed](speed.md)).
+Anchored at merge 235 (`674fbd1dbc`, #1274). The merge-255 tip profile counts every scenario within −0.22% to +0.50% of its anchor (TGP +0.50%, P2000 +0.29%, the rest under +0.05%), so no projection rose >3% and none is in its band ([speed](speed.md)). The anchors' identity is stale: the host's `libcurl4t64` package updated, so `simulate --instructions` rejects them until a quiet speed pass re-anchors. That pass waits for a quiet host (none while four implementers build); base/head `--pass-count` comparisons need no anchor and go on.
 
 | Scenario | Anchor Ir (m235) | Wall ratio | Pass mean | Band starts |
 | --- | ---: | ---: | ---: | ---: |
@@ -78,25 +78,25 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned, reviewed and ready now (dispatched entries are in the [resume checkpoint](#resume-checkpoint)):
-1. **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180).
+1. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; first because #1227 PR 4, phase 3's last PR, waits on its #498; also unblocks #635; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)).
 2. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
-3. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; unblocks #635 and #1227 PR 4).
+3. **#725 PR 2** (YAPF fixtures: seven Catch2 files and `road_yapf_ffi.h` go, eleven native cases become fourteen Rust tests; about 540 net; closes #725; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/725#issuecomment-7907924225)).
+4. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; waits on #1312, which edits the same old-loader files; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
+5. **#907 PR 1** (company record and `CompanyPool`; 100–170; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907); PR 2 waits on #637 PR 1 and PR 3 on #906 PR 1).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
 Ready to plan (in order):
-- **#637/#497** (engines; unblocked by #1270).
-- **#725 PR 2** (~900 lines of YAPF fixtures).
+- **#717** (link graphs) and **#656/#598/#599** (vehicles, which also takes `pbs-console.cpp`, `follower_probe.hpp` and `train.cpp`'s kept cases from #725), once #906 PR 1 is dispatched.
 - **#638 PRs 4–5** (depot/sign and goal/story/league pools; #1243 PR 2 goes before both).
 
 Queued behind in-flight PRs (plan when predecessor is in review):
-- **#717** (link graphs) and **#656/#598/#599** (vehicles) after #906 PR 1.
-- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, and **#1227 PR 4** (after #498 in #638 PR 1).
-- **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#907** (companies/groups, unblocked by #1264); **#565** (map remainder, last in #716).
+- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch), and **#1227 PR 4** (after #498 in #638 PR 1).
+- **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Tools batch:** #1278's batch merged as #1283 (closed #1077 and #940). None opened at the merge-255 stocktake: its window held no port, so no item has a measured cost. The next opens at the merge-263 stocktake, seeded by the four merged [cleanup records](rust-migration.md#cleanup-records) files to retire and the `graphics_new` comment row (`newgrf_act5.rs`, 2 to 3 missing lines since m237).
+- **Tools batch:** #1278's batch merged as #1283 (closed #1077 and #940). None opened at the merge-255 stocktake: its window held no port, so no item has a measured cost. The next opens at the merge-263 stocktake, seeded by the four merged [cleanup records](rust-migration.md#cleanup-records) files to retire, the `graphics_new` comment row (`newgrf_act5.rs`, 2 to 3 missing lines since m237), and a stale-anchor check before `simulate --instructions` runs its games (the merge-227 and merge-255 stocktake profiles each ran 25 to 44 minutes before reporting an identity mismatch).
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions
@@ -133,11 +133,12 @@ Running since 2026-12-21 08:13Z at merge 255 with the implementer limit lifted t
 | --- | --- | --- |
 | **#1201 PR 3** (`NGRF`, `AIPL`, `GSDT`, script save stream; 320–380; closes #1201) | Dispatched at merge 255 | Implementer carries it to merge |
 | **#1227 PR 3** (airport/airport-tile definitions; 90–135; unblocks #634) | Dispatched at merge 255 | Implementer reports to root if net removal is under 100 |
-| **#1192 PR 6** (sprite-group records and pool; 150–220; closes #1192) | Planner running | Dispatch when planned and a slot frees |
-| Planned queue (3 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free |
-| Ready to plan (3 entries) | Queued | One planner each in queue order as agent slots free |
+| **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180) | Dispatched at merge 255 | Implementer carries it to merge |
+| **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; recounted to 40–100 net, dispatched as the owner's last PR by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192) | Dispatched at merge 255 | Implementer asks root only if fork C++ would rise |
+| Planned queue (5 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
+| Ready to plan | #717 and #656 once #906 PR 1 is dispatched; #638 PRs 4–5 once #1243 PR 2 is planned | No planner runs while five planned entries wait on four held slots; plan the next when the queue falls to three |
 | Platform cadence | Passed at merge 255 (run 50758472274); the five earlier reds were macOS jobs, retired by #1282 | Next at merge 260 |
-| Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) | Record the tip profile's projections; next stocktake after merge 263 |
+| Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor when the host is quiet; next stocktake after merge 263 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.

@@ -30,20 +30,6 @@ std::optional<std::string> ScriptConfig::GetTextfile(TextfileType type, CompanyI
 }
 
 /**
- * Free the data a configuration held for its script: the `delete` of its `std::unique_ptr`.
- * @param data The data.
- */
-static void OPENTTD_RUST_CALL DeleteScriptData(OpenTTDScriptData *data) noexcept
-{
-	delete reinterpret_cast<ScriptInstance::ScriptData *>(data);
-}
-
-void ScriptConfig::SetToLoadData(ScriptInstance::ScriptData *data)
-{
-	openttd_rust_script_config_set_to_load_data(this, reinterpret_cast<OpenTTDScriptData *>(data), DeleteScriptData);
-}
-
-/**
  * Find the label of a value of a setting: `labels.find(value)` of the original's map.
  * @param config_item The setting.
  * @param value The value.

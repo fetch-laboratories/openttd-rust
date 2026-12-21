@@ -372,6 +372,26 @@ pub(crate) const fn sle_vector(name: &'static [u8], offset: usize, conv: VarType
     )
 }
 
+/// `SLE_ARR`: an array of `length` elements at `offset` of its object, saved in every
+/// version.
+pub(crate) const fn sle_arr(
+    name: &'static [u8],
+    offset: usize,
+    conv: VarTypes,
+    length: u16,
+) -> SaveLoad {
+    let mut sld = entry(
+        name,
+        SaveLoadType::SL_ARR,
+        offset,
+        conv,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    );
+    sld.base.length = length;
+    sld
+}
+
 /// `SLEG_CONDVAR`: the global variable at `address`, saved between `from` and `to`.
 pub(crate) fn sleg_condvar(
     name: &'static [u8],
@@ -395,6 +415,30 @@ pub(crate) fn sleg_condvar(
 /// `SLEG_VAR`: the global variable at `address`, saved in every version.
 pub(crate) fn sleg_var(name: &'static [u8], address: *mut c_void, conv: VarTypes) -> SaveLoad {
     sleg_condvar(
+        name,
+        address,
+        conv,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLEG_ARR`: the global array of `length` elements at `address`, saved in every version.
+pub(crate) fn sleg_arr(
+    name: &'static [u8],
+    address: *mut c_void,
+    conv: VarTypes,
+    length: u16,
+) -> SaveLoad {
+    let mut sld = sleg_var(name, address, conv);
+    sld.base.cmd = SaveLoadType::SL_ARR;
+    sld.base.length = length;
+    sld
+}
+
+/// `SLEG_SSTR`: the global string at `address`, a `Vec<u8>`, saved in every version.
+pub(crate) fn sleg_sstr(name: &'static [u8], address: *mut Vec<u8>, conv: VarTypes) -> SaveLoad {
+    sleg_condsstr(
         name,
         address,
         conv,

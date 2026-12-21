@@ -1173,26 +1173,6 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 	return true;
 }
 
-/**
- * Read a single string from the savegame.
- * @param ls The state for loading this save game.
- * @param index The index of the loaded custom string.
- * @return Always true.
- */
-bool LoadOldCustomString(LoadgameState &ls, int index)
-{
-	/*
-	 * Data is stored in fixed size "cells"; read these completely.
-	 * Validation and conversion to UTF-8 are happening at a later stage.
-	 */
-	std::array<uint8_t, 32> str;
-	size_t length = _savegame_type == SGT_TTO ? 24 : 32;
-	for (size_t i = 0; i < length; i++) str[i] = ReadByte(ls);
-	openttd_rust_old_name_store(index, str.data(), length);
-
-	return true;
-}
-
 static const OldChunks sign_chunk[] = {
 	OCL_VAR ( OC_UINT16, 1, &_old_string_id ),
 	OCL_SVAR( OC_FILE_U16 | OC_VAR_I32, Sign, x ),
@@ -1305,62 +1285,6 @@ static bool LoadOldGameDifficulty(LoadgameState &ls, int)
 	return ret;
 }
 
-static bool LoadTTDPatchExtraChunks(LoadgameState &ls, int)
-{
-	openttd_rust_oldloader_read_ttdpatch_flags(&ls);
-
-	Debug(oldloader, 2, "Found {} extra chunk(s)", ls.old_extra_chunk_nums);
-
-	for (int i = 0; i != ls.old_extra_chunk_nums; i++) {
-		uint16_t id = ReadUint16(ls);
-		uint32_t len = ReadUint32(ls);
-
-		switch (id) {
-			/* List of GRFIDs, used in the savegame. 0x8004 is the new ID
-			 * They are saved in a 'GRFID:4 active:1' format, 5 bytes for each entry */
-			case 0x2:
-			case 0x8004: {
-				/* Skip the first element: TTDP hack for the Action D special variables (FFFF0000 01) */
-				ReadUint32(ls); ReadByte(ls); len -= 5;
-
-				ClearGRFConfigList(_grfconfig);
-				while (len != 0) {
-					uint32_t grfid = ReadUint32(ls);
-
-					if (ReadByte(ls) == 1) {
-						auto c = MakeGRFConfig("TTDP game, no information");
-						c->ident.grfid = grfid;
-
-						Debug(oldloader, 3, "TTDPatch game using GRF file with GRFID {:08X}", std::byteswap(c->ident.grfid));
-						AppendToGRFConfigList(_grfconfig, std::move(c));
-					}
-					len -= 5;
-				}
-
-				/* Append static NewGRF configuration */
-				AppendStaticGRFConfigs(_grfconfig);
-				break;
-			}
-
-			/* TTDPatch version and configuration */
-			case 0x3:
-				_ttdp_version = ReadUint32(ls);
-				Debug(oldloader, 3, "Game saved with TTDPatch version {}.{}.{} r{}",
-					GB(_ttdp_version, 24, 8), GB(_ttdp_version, 20, 4), GB(_ttdp_version, 16, 4), GB(_ttdp_version, 0, 16));
-				len -= 4;
-				while (len-- != 0) ReadByte(ls); // skip the configuration
-				break;
-
-			default:
-				Debug(oldloader, 4, "Skipping unknown extra chunk {}", id);
-				while (len-- != 0) ReadByte(ls);
-				break;
-		}
-	}
-
-	return true;
-}
-
 extern uint8_t _old_diff_level;
 extern uint8_t _old_units;
 static const OldChunks main_chunk[] = {
@@ -1444,8 +1368,8 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTD, 0x6F0F2 ),
 	OCL_ASSERT( OC_TTO, 0x45746 ),
 
-	OCL_CCHUNK( OC_TTD, 500, LoadOldCustomString ),
-	OCL_CCHUNK( OC_TTO, 200, LoadOldCustomString ),
+	OCL_RUST_CCHUNK( OC_TTD, 500, openttd_rust_oldloader_load_old_custom_string ),
+	OCL_RUST_CCHUNK( OC_TTO, 200, openttd_rust_oldloader_load_old_custom_string ),
 
 	OCL_ASSERT( OC_TTO, 0x46A06 ),
 
@@ -1528,7 +1452,7 @@ static const OldChunks main_chunk[] = {
 	OCL_ASSERT( OC_TTO, 0x6971D ),
 
 	/* Below any (if available) extra chunks from TTDPatch can follow */
-	OCL_CHUNK(1, LoadTTDPatchExtraChunks),
+	OCL_RUST_CHUNK(1, openttd_rust_oldloader_load_ttdpatch_extra_chunks),
 
 	OCL_END()
 };

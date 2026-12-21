@@ -461,7 +461,6 @@ void DoAutoOrNetsave(FiosNumberedSaveName &counter);
 SaveOrLoadResult SaveWithFilter(std::shared_ptr<struct SaveFilter> writer, bool threaded);
 SaveOrLoadResult LoadWithFilter(std::shared_ptr<struct LoadFilter> reader);
 
-typedef void AutolengthProc(int);
 
 /** Type of a chunk. */
 enum ChunkType : uint8_t {
@@ -1315,7 +1314,7 @@ int SlIterateArray();
 void SlSetStructListLength(size_t length);
 size_t SlGetStructListLength(size_t limit);
 
-void SlAutolength(AutolengthProc *proc, int arg);
+void SlScriptSaveEmpty();
 size_t SlGetFieldLength();
 void SlSetLength(size_t length);
 

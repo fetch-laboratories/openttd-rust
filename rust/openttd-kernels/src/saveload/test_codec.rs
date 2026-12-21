@@ -42,7 +42,7 @@ extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services
 }
 
 /// The serialized test codec, with the version of the file it reads or writes.
-pub(super) struct TestCodec {
+pub(crate) struct TestCodec {
     _lock: MutexGuard<'static, ()>,
     version: Box<u16>,
     minor_version: Box<u8>,
@@ -50,15 +50,15 @@ pub(super) struct TestCodec {
 }
 
 /// The outcome of a load: its status, the corruption message and the bytes left unread.
-pub(super) struct Loaded {
-    pub(super) status: Status,
-    pub(super) error: Vec<u8>,
-    pub(super) unread: usize,
+pub(crate) struct Loaded {
+    pub(crate) status: Status,
+    pub(crate) error: Vec<u8>,
+    pub(crate) unread: usize,
 }
 
 impl TestCodec {
     /// Take the codec for a file of `version`.
-    pub(super) fn new(version: SaveLoadVersion) -> Self {
+    pub(crate) fn new(version: SaveLoadVersion) -> Self {
         extern "C" fn unused_random(_: *mut c_void) -> u32 {
             unreachable!()
         }
@@ -90,7 +90,7 @@ impl TestCodec {
 
     /// The services the chunks run with: memory input that ends, the shared test table and
     /// the test industry builder.
-    pub(super) fn services(&self) -> OpenTTDSaveLoadServices {
+    pub(crate) fn services(&self) -> OpenTTDSaveLoadServices {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,
             read: end_of_input,
@@ -128,6 +128,15 @@ impl TestCodec {
             bytes,
             |services| chunks::load_check_chunk(services, Registered::Rust(handler)),
         )
+    }
+
+    /// Run `f` loading `bytes` from memory.
+    pub(crate) fn read_load(
+        &self,
+        bytes: &[u8],
+        f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
+    ) -> Loaded {
+        self.read(SaveLoadAction::SLA_LOAD, bytes, f)
     }
 
     /// Run `f` reading `bytes` from memory with `action`.
@@ -174,6 +183,37 @@ impl TestCodec {
             error,
             unread,
         }
+    }
+
+    /// Run `f` saving into the dumper: its status and the bytes written.
+    pub(crate) fn write(
+        &self,
+        f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
+    ) -> (Status, Vec<u8>) {
+        Self::write_with(&self.services(), f)
+    }
+
+    /// Run `f` with `services` saving into the dumper: its status and the bytes written.
+    pub(crate) fn write_with(
+        services: &OpenTTDSaveLoadServices,
+        f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
+    ) -> (Status, Vec<u8>) {
+        dumper_open();
+        shared(|s| {
+            s.action = SaveLoadAction::SLA_SAVE.0;
+            s.need_length = super::NeedLength::NL_NONE.0;
+        });
+        let status = f(services);
+        let size = dumper_size();
+        let bytes = codec(|c| {
+            c.blocks
+                .iter()
+                .flat_map(|b| b.iter().copied())
+                .take(size)
+                .collect()
+        });
+        dumper_close();
+        (status, bytes)
     }
 
     /// `SlSaveChunk` of `handler`: its status and the bytes written, from the chunk's ID.

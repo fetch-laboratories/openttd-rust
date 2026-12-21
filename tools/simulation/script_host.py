@@ -82,7 +82,18 @@ RUN = (
 # The game script's news and scroll commands, as the snapshots run's command log records
 # their packed arguments: four referenced texts, a raw text, and the two scrolls.
 COMMANDS = {"CmdCustomNewsItem": 5, "CmdScrollViewport": 2}
-RELOAD = ("ai load", "ai start loaded=", "ai idle", "gs load", "gs start loaded=")
+# The reloaded data holds an array, a string, an empty string, a boolean, a null, a nested table and a list
+# instance; each script prints what its Load received.
+LOADED_DATA = "load data items=1,two,3,[] flag=true none=true nested=2 list= 3=30 1=10"
+RELOAD = (
+    "ai load",
+    f"ai {LOADED_DATA}",
+    "ai start loaded=",
+    "ai idle",
+    "gs load",
+    f"gs {LOADED_DATA}",
+    "gs start loaded=",
+)
 ABSENT = (
     "ai unreachable",
     "ai cut after",
