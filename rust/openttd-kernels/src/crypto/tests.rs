@@ -1,3 +1,9 @@
+//! Known-answer vector checks for `OpenTTD`'s Monocypher cryptographic primitives.
+//!
+//! Reads `vectors.txt` (captured from pinned `3rdparty/monocypher`) and verifies
+//! `x25519`, `public_key`, chunked `BLAKE2b`, `exchange`, incremental `Aead`,
+//! `sha512`, and `ed25519_check` through the `openttd-kernels` adapter.
+
 use super::*;
 
 fn bytes(hex: &str) -> Vec<u8> {
@@ -109,7 +115,7 @@ fn monocypher_known_answers() {
                 ));
                 assert_eq!(text, bytes(p[3]));
             }
-            "sha512" => assert_eq!(Sha512::digest(bytes(p[1])).as_slice(), bytes(p[2])),
+            "sha512" => assert_eq!(openttd_crypto::sha512(&bytes(p[1])).as_slice(), bytes(p[2])),
             "ed" => assert_eq!(
                 ed25519_check(&array(p[2]), &array(p[3]), &bytes(p[4])),
                 p[1] == "1",
