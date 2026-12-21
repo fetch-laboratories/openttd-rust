@@ -103,20 +103,23 @@ fn services() -> &'static Services {
 /// when a game script registers its translation, never during a call, so the views it gives
 /// live as long as it does and no longer.
 pub(crate) struct GameStrings {
-    _call: (),
+    /// The bound table the views come through.
+    services: &'static Services,
 }
 
 impl GameStrings {
     /// The current game strings, for the calling entry.
     pub(crate) fn current() -> Self {
-        Self { _call: () }
+        Self {
+            services: services(),
+        }
     }
 
     /// `GetGameStringName`: get the name of a particular game string; `STR_UNDEFINED` for an
     /// unknown one.
     #[expect(unsafe_code, reason = "a view of the native game strings")]
     pub(crate) fn name(&self, id: StringIndexInTab) -> &[u8] {
-        let name = (services().string_name)(id.base());
+        let name = (self.services.string_name)(id.base());
         // SAFETY: The type's contract: the name lives until the game strings are replaced,
         // which no call holding this view does.
         unsafe { crate::game_state::ffi_slice(name.data, name.size) }
@@ -127,7 +130,7 @@ impl GameStrings {
     #[expect(unsafe_code, reason = "a view of the native game strings")]
     pub(crate) fn params(&self, id: StringIndexInTab) -> &[StringParam] {
         let mut count = 0;
-        let params = (services().string_params)(id.base(), &raw mut count);
+        let params = (self.services.string_params)(id.base(), &raw mut count);
         // SAFETY: As in `name`.
         unsafe { crate::game_state::ffi_slice(params, count) }
     }
