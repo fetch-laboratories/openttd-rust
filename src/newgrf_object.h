@@ -54,66 +54,49 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(ObjectClassID)
 
 #include "rust/rust_vector.h"
 #include "abi-record-object_spec.h"
+/* ObjectSpec, an object that isn't use for transport, industries or houses, is defined in Rust
+ * (newgrf_object.rs); its member functions of the original are the functions below. */
+
 /** Every object spec, and ObjectSpec::Get's empty one: Rust's, read in place. */
-extern "C" const RustVector<OpenTTDObjectSpec> *openttd_rust_object_specs();
-extern "C" const OpenTTDObjectSpec *openttd_rust_object_spec_empty();
+extern "C" const OpenTTDObjectSpecs *openttd_rust_object_specs();
 
-/** An object that isn't use for transport, industries or houses.
- * The record is defined in Rust (newgrf_object.rs); this adds the original's members and no data.
+/**
+ * Test if this object is enabled (ObjectSpec::IsEnabled).
+ * @param spec The object.
+ * @return True iff this object is enabled.
  */
-struct ObjectSpec : OpenTTDObjectSpec {
-	/**
-	 * Test if this object is enabled.
-	 * @return True iff this object is enabled.
-	 */
-	bool IsEnabled() const { return this->views > 0; }
+inline bool IsObjectSpecEnabled(const ObjectSpec *spec) { return spec->views > 0; }
 
-	/**
-	 * Get the cost for building a structure of this type.
-	 * @return The cost for building.
-	 */
-	Money GetBuildCost() const { return GetPrice(PR_BUILD_OBJECT, this->build_cost_multiplier, this->grf_prop.grffile, 0); }
+bool IsObjectSpecEverAvailable(const ObjectSpec *spec);
+bool WasObjectSpecEverAvailable(const ObjectSpec *spec);
+bool IsObjectSpecAvailable(const ObjectSpec *spec);
 
-	/**
-	 * Get the cost for clearing a structure of this type.
-	 * @return The cost for clearing.
-	 */
-	Money GetClearCost() const { return GetPrice(PR_CLEAR_OBJECT, this->clear_cost_multiplier, this->grf_prop.grffile, 0); }
+/** All the object specifications (ObjectSpec::Specs). */
+inline std::span<const ObjectSpec> GetObjectSpecs() { return openttd_rust_object_specs()->specs; }
+/** The number of object specifications (ObjectSpec::Count). */
+inline size_t GetObjectSpecCount() { return openttd_rust_object_specs()->specs.size(); }
 
-	bool IsEverAvailable() const;
-	bool WasEverAvailable() const;
-	bool IsAvailable() const;
+/**
+ * Get the specification associated with a specific ObjectType (ObjectSpec::Get).
+ * @param index The object type to fetch.
+ * @return The specification.
+ */
+inline const ObjectSpec *GetObjectSpec(ObjectType index)
+{
+	/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
+	const OpenTTDObjectSpecs *storage = openttd_rust_object_specs();
+	assert(index < NUM_OBJECTS);
+	if (index >= storage->specs.size()) return &storage->empty;
+	return &storage->specs.begin()[index];
+}
+const ObjectSpec *GetObjectSpecByTile(TileIndex tile);
 
-	/** All the object specifications. */
-	static std::span<const ObjectSpec> Specs()
-	{
-		const auto &specs = *openttd_rust_object_specs();
-		return {static_cast<const ObjectSpec *>(specs.begin()), specs.size()};
-	}
-	static size_t Count() { return openttd_rust_object_specs()->size(); }
-
-	/**
-	 * Get the specification associated with a specific ObjectType.
-	 * @param index The object type to fetch.
-	 * @return The specification.
-	 */
-	static const ObjectSpec *Get(ObjectType index)
-	{
-		/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
-		const auto &specs = *openttd_rust_object_specs();
-		assert(index < NUM_OBJECTS);
-		if (index >= specs.size()) return static_cast<const ObjectSpec *>(openttd_rust_object_spec_empty());
-		return static_cast<const ObjectSpec *>(&specs.begin()[index]);
-	}
-	static const ObjectSpec *GetByTile(TileIndex tile);
-
-	/**
-	 * Gets the index of this spec.
-	 * @return The index.
-	 */
-	uint Index() const { return this - Specs().data(); }
-};
-static_assert(sizeof(ObjectSpec) == sizeof(OpenTTDObjectSpec));
+/**
+ * Gets the index of this spec (ObjectSpec::Index).
+ * @param spec The object.
+ * @return The index.
+ */
+inline uint GetObjectSpecIndex(const ObjectSpec *spec) { return spec - GetObjectSpecs().data(); }
 
 /** Object scope resolver. */
 struct ObjectScopeResolver : public ScopeResolver {

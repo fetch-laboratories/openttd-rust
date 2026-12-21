@@ -73,6 +73,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "currency.h"
 #include "economy_func.h"
 #include "grf-file-fixture.hpp"
+#include "object-spec-fixture.hpp"
 #include "grf-config-fixture.hpp"
 
 static uint32_t ID(const char *text)
@@ -158,7 +159,7 @@ static void GrfBindings(const char *phase)
 	standard(9, GetIndustryTileSpec(_industile_mngr.GetID(0, file->grfid)));
 	standard(10, GetIndustrySpec(_industry_mngr.GetID(0, file->grfid)));
 	standard(13, GetAirportSpec(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));
-	standard(15, ObjectSpec::Get(_object_mngr.GetID(0, file->grfid)));
+	standard(15, GetObjectSpec(_object_mngr.GetID(0, file->grfid)));
 	standard(17, GetAirportTileSpec(_airporttile_mngr.GetID(0, file->grfid)));
 	auto cargo_groups = [&](uint8_t feature, const auto *spec) {
 		const auto &p = spec->grf_prop;
@@ -522,7 +523,7 @@ static void Action0Records(const char *phase)
 	for (uint16_t local = 0; local < 2; local++) {
 		const ObjectSpec *spec = nullptr;
 		for (ObjectType type = 0; type < NUM_OBJECTS; type++) {
-			const ObjectSpec *candidate = ObjectSpec::Get(type);
+			const ObjectSpec *candidate = GetObjectSpec(type);
 			if (candidate->grf_prop.grfid == ID("A0OJ") && candidate->grf_prop.local_id == local && candidate->grf_prop.HasGrfFile()) spec = candidate;
 		}
 		Require(spec != nullptr, "act0-object-published");
@@ -557,7 +558,7 @@ static void Action0Records(const char *phase)
 			print("roadstop", file->roadstops);
 			/* The file's object, airport and airport tile specs are published, and their vectors emptied, after loading. */
 			for (ObjectType type = 0; type < NUM_OBJECTS; type++) {
-				const ObjectSpec *spec = ObjectSpec::Get(type);
+				const ObjectSpec *spec = GetObjectSpec(type);
 				if (spec->grf_prop.grfid == file->grfid && spec->grf_prop.local_id == 0 && spec->grf_prop.HasGrfFile()) fmt::print(stderr, "LOADING badge-spec {} {} object 0 {}\n", phase, id, BadgeIDs(spec->badges));
 			}
 			if (std::string_view{id} == "BD52") {

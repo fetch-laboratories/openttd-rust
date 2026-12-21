@@ -749,20 +749,6 @@ pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) 
     )
     .index()
 }
-/// `NewGRFClass::Assign`.
-/// # Safety
-/// `spec` is a live native spec.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and forwards a caller-checked pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_assign(
-    spec: *mut crate::newgrf_object::ObjectSpec,
-) {
-    // SAFETY: The caller's spec contract.
-    unsafe { NewGRFClass::assign(spec) };
-}
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

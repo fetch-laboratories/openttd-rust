@@ -184,10 +184,10 @@ static Foundation GetFoundation_Object(TileIndex tile, Slope tileh)
 static void DrawTile_Object(TileInfo *ti)
 {
 	ObjectType type = GetObjectType(ti->tile);
-	const ObjectSpec *spec = ObjectSpec::Get(type);
+	const ObjectSpec *spec = GetObjectSpec(type);
 
 	/* Fall back for when the object doesn't exist anymore. */
-	if (!spec->IsEnabled()) type = OBJECT_TRANSMITTER;
+	if (!IsObjectSpecEnabled(spec)) type = OBJECT_TRANSMITTER;
 
 	DrawFoundation(ti, GetFoundation_Object(ti->tile, ti->tileh));
 
@@ -243,7 +243,7 @@ static void AddProducedCargo_Object(TileIndex tile, CargoArray &produced)
 
 static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 {
-	const ObjectSpec *spec = ObjectSpec::GetByTile(tile);
+	const ObjectSpec *spec = GetObjectSpecByTile(tile);
 	td.str = spec->name;
 	td.owner[0] = GetTileOwner(tile);
 	td.build_date = Object::GetByTile(tile)->build_date;

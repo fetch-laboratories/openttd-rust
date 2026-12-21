@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /* Real resolver facades and native associations, without an external GRF program. */
+#include "saveload-codec-console.hpp"
 #include "newgrf_town.h"
 #include "newgrf_industries.h"
 #include "newgrf_airport.h"
@@ -215,6 +216,31 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 static bool StorageScenario(std::span<std::string_view> args)
 {
 	auto Require = [](bool good) { if (!good) std::abort(); };
+	if (args[1] == "storage-load") {
+		Require(PersistentStorage::GetNumItems() == 0);
+		auto file = FileHandle::Open(args[2], "rb"); Require(file.has_value());
+#ifdef WITH_RUST
+		ConsoleOpenReader(std::make_shared<FileReader>(std::move(*file))); _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION;
+#else
+		_sl.reader = std::make_unique<ReadBuffer>(std::make_shared<FileReader>(std::move(*file)));
+		_sl.action = SLA_LOAD; _sl_version = args[3] == "legacy16" ? SLV_EXTEND_RAILTYPES : SAVEGAME_VERSION; _next_offs = 0;
+#endif
+		bool failed = false;
+		try { SlLoadChunk(*SlFindChunkHandler('PSAC')); } catch (const std::exception &) { failed = true; }
+		if (args[3] == "header") {
+			Require(failed && PersistentStorage::GetNumItems() == 0);
+		} else if (args[3] == "partial") {
+			Require(failed && PersistentStorage::GetNumItems() == 2);
+			auto *first = PersistentStorage::Get(PersistentStorageID{0}), *partial = PersistentStorage::Get(PersistentStorageID{1});
+			Require(Members(first).grfid == 0x39312345 && first->GetValue(0) == INT32_MIN && first->GetValue(255) == INT32_MAX);
+			Require(Members(partial).grfid == 0xAABBCCDD && partial->GetValue(0) == -7 && partial->GetValue(1) == 0);
+		} else {
+			Require(!failed && PersistentStorage::GetNumItems() == 1);
+			auto *legacy = PersistentStorage::Get(PersistentStorageID{0});
+			Require(Members(legacy).grfid == 0x39312345 && legacy->GetValue(0) == INT32_MIN && legacy->GetValue(15) == -393 && legacy->GetValue(16) == 0 && legacy->GetValue(255) == 0);
+		}
+		fmt::print(stderr, "STORAGE load {} true\n", args[3]); std::fflush(stderr); std::_Exit(0);
+	}
 	Town *town = *Town::Iterate().begin();
 	Industry *industry = *Industry::Iterate().begin();
 	Station *station = nullptr;

@@ -19,6 +19,7 @@
 extern std::vector<TileIndex> _animated_tiles;
 #endif
 #include "grf-file-fixture.hpp"
+#include "object-spec-fixture.hpp"
 #include "grf-config-fixture.hpp"
 #include "house-spec-fixture.hpp"
 #include "station-spec-fixture.hpp"
@@ -418,7 +419,7 @@ static void AnimationBindingsProbe()
 	fmt::print(stderr, " {} {} {}\n", rs->custom_roadstop_tile_data.size(), rs->GetRoadStopAnimationFrame(tiles[4]), GetAnimatedTileState(tiles[4]) == AnimatedTileState::Deleted);
 	RestoreAnimationQueue(zero_queue); SetAnimatedTileState(tiles[4], zero_state);
 	SetCustomRoadStopSpecIndex(tiles[4], road_index);
-	auto *o = const_cast<ObjectSpec *>(ObjectSpec::GetByTile(tiles[5]));
+	auto *o = const_cast<ObjectSpec *>(GetObjectSpecByTile(tiles[5]));
 	Backup<ObjectFlags> flags(o->flags); o->flags.Set(ObjectFlag::Animation);
 	AnimationBindingProbe("object", tiles[5], o, ObjectCallbackMask::AnimationSpeed, ObjectCallbackMask::AnimationNextFrame, AnimateNewObjectTile, frame(tiles[5]), [o](bool bits) { o->flags.Set(ObjectFlag::AnimRandomBits, bits); });
 }

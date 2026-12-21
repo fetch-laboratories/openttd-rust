@@ -9,6 +9,7 @@
 #include "tunnelbridge_cmd.h"
 #ifdef WITH_RUST
 #include "session-fixture.hpp"
+#include "object-spec-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
 #endif
 static void GenericRunTileLoop()
@@ -169,7 +170,7 @@ static bool LandscapeScenario(std::span<std::string_view> args)
 	{ AutoRestoreBackup<Money> money(finance.money, 0); MakeClear(tile, CLEAR_GRASS, 3); ResetScratch(); RecursiveCommandCounter nested;
 		LandscapeResult("clear-cash", CmdClearArea(DoCommandFlag::Execute, tile + 1, tile, false));
 		LandscapeResult("level-cash", CmdLevelLand(DoCommandFlag::Execute, tile + 1, tile, false, LM_RAISE)); }
-	ObjectSpec *spec = const_cast<ObjectSpec *>(ObjectSpec::Get(OBJECT_TRANSMITTER)); Backup<ObjectSpec> original(*spec);
+	ObjectSpec *spec = const_cast<ObjectSpec *>(GetObjectSpec(OBJECT_TRANSMITTER)); Backup<ObjectSpec> original(*spec);
 	TileIndex object = tile + TileDiffXY(5, 5); spec->flags = {ObjectFlag::Autoremove}; spec->size = 0x22;
 	Object::CanAllocateItem(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
 	terraform("object-two-pass", object, SLOPE_ELEVATED, true, DoCommandFlag::Execute);

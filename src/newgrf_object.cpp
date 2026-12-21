@@ -42,40 +42,43 @@
 ObjectOverrideManager _object_mngr(NEW_OBJECT_OFFSET, NUM_OBJECTS, INVALID_OBJECT_TYPE);
 
 /**
- * Get the specification associated with a tile.
+ * Get the specification associated with a tile (ObjectSpec::GetByTile).
  * @param tile The tile to fetch the data for.
  * @return The specification.
  */
-/* static */ const ObjectSpec *ObjectSpec::GetByTile(TileIndex tile)
+const ObjectSpec *GetObjectSpecByTile(TileIndex tile)
 {
-	return ObjectSpec::Get(GetObjectType(tile));
+	return GetObjectSpec(GetObjectType(tile));
 }
 
 /**
- * Check whether the object might be available at some point in this game with the current game mode.
+ * Check whether the object might be available at some point in this game with the current game mode (ObjectSpec::IsEverAvailable).
+ * @param spec The object.
  * @return true if it might be available.
  */
-bool ObjectSpec::IsEverAvailable() const
+bool IsObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_ever_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_ever_available(&GetRustObjectServices(), spec);
 }
 
 /**
- * Check whether the object was available at some point in the past or present in this game with the current game mode.
+ * Check whether the object was available at some point in the past or present in this game with the current game mode (ObjectSpec::WasEverAvailable).
+ * @param spec The object.
  * @return true if it was ever or is available.
  */
-bool ObjectSpec::WasEverAvailable() const
+bool WasObjectSpecEverAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_was_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_was_available(&GetRustObjectServices(), spec);
 }
 
 /**
- * Check whether the object is available at this time.
+ * Check whether the object is available at this time (ObjectSpec::IsAvailable).
+ * @param spec The object.
  * @return true if it is available.
  */
-bool ObjectSpec::IsAvailable() const
+bool IsObjectSpecAvailable(const ObjectSpec *spec)
 {
-	return openttd_rust_object_available(&GetRustObjectServices(), this);
+	return openttd_rust_object_available(&GetRustObjectServices(), spec);
 }
 
 /* Instantiate ObjectClass. */

@@ -801,6 +801,7 @@
   "tools/simulation/linkgraph-schedule-reference.cpp",
   "tools/simulation/network_protocol-console.cpp",
   "tools/simulation/newgrf-loading-console.cpp",
+  "tools/simulation/object-spec-fixture.hpp",
   "tools/simulation/objectives-console.cpp",
   "tools/simulation/objects-console.cpp",
   "tools/simulation/orders-console.cpp",
