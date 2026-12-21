@@ -408,10 +408,10 @@ impl<T> RawBox<T> {
 impl<T> Drop for RawBox<T> {
     #[expect(
         unsafe_code,
-        reason = "reclaims the fixture table allocated via Box::into_raw after TLS unpublication"
+        reason = "reclaims the fixture table allocated via Box::into_non_null after TLS unpublication"
     )]
     fn drop(&mut self) {
-        // SAFETY: `self.0` was created by `Box::into_raw` and is dropped once after all TLS
+        // SAFETY: `self.0` was created by `Box::into_non_null` and is dropped once after all TLS
         // references to it are cleared.
         unsafe { drop(Box::from_raw(self.0.as_ptr())) };
     }

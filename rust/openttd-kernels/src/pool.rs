@@ -178,6 +178,7 @@ impl PoolCore {
         reason = "takes the address of the live PoolCore descriptor"
     )]
     pub unsafe fn descriptor(pool: *mut Self) -> *mut PoolDescriptor {
+        // SAFETY: Under the module safety contract, `pool` points to a live `PoolCore` owner.
         unsafe { &raw mut (*pool).view }
     }
 
@@ -198,6 +199,10 @@ impl PoolCore {
         reason = "resizes slot and bitmap vectors in place on the live PoolCore"
     )]
     unsafe fn resize_for(pool: *mut Self, index: usize) {
+        // SAFETY: Under the module safety contract, `pool` is uniquely accessible with no
+        // surviving borrows; `old_size / BITMAP_SIZE` and `new_size / BITMAP_SIZE` are strictly
+        // below `used_bitmap.len()` (`align(new_size, BITMAP_SIZE) / BITMAP_SIZE`) whenever the
+        // corresponding size is not a multiple of `BITMAP_SIZE`.
         unsafe {
             let old_size = (*pool).view.slots.len();
             native_assert!((*pool).view.assertions => index >= old_size);
@@ -235,6 +240,8 @@ impl PoolCore {
         reason = "scans the occupancy bitmap and grows PoolCore in place"
     )]
     unsafe fn find_first_free(pool: *mut Self) -> usize {
+        // SAFETY: Under the module safety contract, `pool` is uniquely accessible; `word` stays
+        // below `used_bitmap.len()`, and `resize_for` is called only when `first_unused < max_size`.
         unsafe {
             let bits = BITMAP_SIZE;
             for word in ((*pool).view.first_free / bits)..(*pool).view.used_bitmap.len() {
@@ -262,6 +269,8 @@ impl PoolCore {
         reason = "allocates a shell slot in the live PoolCore through native callbacks"
     )]
     pub unsafe fn allocate(pool: *mut Self, size: usize) -> Result<*mut c_void, AllocationError> {
+        // SAFETY: Under the module safety contract, `pool` is uniquely accessible; `find_first_free`
+        // returns either `NO_FREE_ITEM` or a free index below `slots.len()`.
         unsafe {
             let index = Self::find_first_free(pool);
             if (*pool).view.assertions {
@@ -289,6 +298,8 @@ impl PoolCore {
         size: usize,
         index: usize,
     ) -> Result<*mut c_void, AllocationError> {
+        // SAFETY: Under the module safety contract, `pool` is uniquely accessible; `resize_for`
+        // guarantees `index < slots.len()` before dereferencing slot `index`.
         unsafe {
             if index >= (*pool).view.max_size {
                 return Err(AllocationError::OutOfRange);
@@ -317,6 +328,10 @@ impl PoolCore {
         reason = "publishes the allocated shell pointer and updates bitmap and native index"
     )]
     unsafe fn allocate_item(pool: *mut Self, size: usize, index: usize) -> *mut c_void {
+        // SAFETY: Under the module safety contract, `pool` is uniquely accessible, `index` is
+        // below `slots.len()` and `used_bitmap.len() * BITMAP_SIZE`, every non-null `alloc_cache`
+        // node stores a valid `PoolCacheLink` written by `free_item`, `ops` is copied before
+        // calling non-reentrant `allocate`/`set_index`, and no Rust reference spans those calls.
         unsafe {
             native_assert!((*pool).view.assertions => (*(*pool).view.slots.as_mut_ptr().add(index))
                     .shell
@@ -352,6 +367,7 @@ impl PoolCore {
         reason = "publishes the Rust record pointer into an occupied PoolCore slot"
     )]
     pub unsafe fn bind_record(pool: *mut Self, index: usize, record: *mut c_void) {
+        // SAFETY: Under the module safety contract, `pool` is live and `index < slots.len()`.
         unsafe {
             (*(*pool).view.slots.as_mut_ptr().add(index)).record = record;
         }
@@ -363,6 +379,7 @@ impl PoolCore {
         reason = "clears the Rust record pointer from an occupied PoolCore slot"
     )]
     pub unsafe fn retire_record(pool: *mut Self, index: usize) {
+        // SAFETY: Under the module safety contract, `pool` is live and `index < slots.len()`.
         unsafe {
             (*(*pool).view.slots.as_mut_ptr().add(index)).record = null_mut();
         }
@@ -378,6 +395,10 @@ impl PoolCore {
         reason = "deallocates or caches a freed shell and updates PoolCore metadata"
     )]
     pub unsafe fn free_item(pool: *mut Self, size: usize, index: usize) {
+        // SAFETY: Under the module safety contract, `pool` is live and uniquely accessible,
+        // `index < slots.len()`, the shell at `index` was allocated with size/alignment able to
+        // hold `PoolCacheLink` when `cache` is enabled, `ops` is copied before `deallocate` and
+        // potentially reentrant `post_destructor`, and no Rust borrow spans either callback.
         unsafe {
             native_assert!((*pool).view.assertions => index < (*pool).view.slots.len());
             let shell = (*(*pool).view.slots.as_mut_ptr().add(index)).shell;
@@ -413,6 +434,10 @@ impl PoolCore {
         reason = "destroys all live shells and drains cached allocations in PoolCore"
     )]
     pub unsafe fn clean(pool: *mut Self) {
+        // SAFETY: Under the module safety contract, `pool` is live, `ops` is copied before
+        // reentrant `destroy` calls, `first_unused` and `slots.as_mut_ptr()` are reread every
+        // iteration with no surviving borrows, and cached shell nodes are valid `PoolCacheLink`s
+        // allocated with `item_size`.
         unsafe {
             (*pool).view.cleaning = true;
             let ops = (*pool).ops;
@@ -482,6 +507,8 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     /// Resolve the current record directly, with one slot pointer load; a hole returns null.
     #[expect(unsafe_code, reason = "reads the live pool descriptor slot in place")]
     pub unsafe fn record(&self, id: I) -> *mut R {
+        // SAFETY: Under the module safety contract, `self.view` is live with no concurrent
+        // mutation, and `index < first_unused <= slots.len()`.
         unsafe {
             let index = id.index();
             if index < (*self.view).first_unused {
@@ -509,6 +536,8 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     /// Native shell identity remains distinct from the typed Rust record.
     #[expect(unsafe_code, reason = "reads the live pool descriptor slot in place")]
     pub unsafe fn shell(&self, id: I) -> *mut S {
+        // SAFETY: Under the module safety contract, `self.view` is live with no concurrent
+        // mutation, and `index < first_unused <= slots.len()`.
         unsafe {
             let index = id.index();
             if index < (*self.view).first_unused {
@@ -542,6 +571,8 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     #[must_use]
     #[expect(unsafe_code, reason = "scans live slots in the pool descriptor")]
     pub unsafe fn next_item(&self, mut index: usize) -> Option<(usize, *mut S, *mut R)> {
+        // SAFETY: Under the module safety contract, `self.view` is live with no concurrent
+        // mutation, and `index < first_unused <= slots.len()` on every slot load.
         unsafe {
             while index < (*self.view).first_unused {
                 let slot = *(*self.view).slots.as_mut_ptr().add(index);
@@ -1218,6 +1249,7 @@ pub unsafe extern "C" fn openttd_rust_pool_new(
     config: *const PoolConfig,
     ops: *const NativeOps,
 ) -> *mut PoolCore {
+    // SAFETY: Native caller passes valid `PoolConfig` and `NativeOps` pointers per module contract.
     unsafe { Box::into_raw(PoolCore::new(*config, *ops)) }
 }
 /// Release buffers after the native facade's final use; shells are cleaned explicitly.
@@ -1227,6 +1259,7 @@ pub unsafe extern "C" fn openttd_rust_pool_new(
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_drop(pool: *mut PoolCore) {
+    // SAFETY: `pool` was returned by `openttd_rust_pool_new` and is reclaimed once after final use.
     unsafe {
         drop(Box::from_raw(pool));
     }
@@ -1238,12 +1271,14 @@ pub unsafe extern "C" fn openttd_rust_pool_drop(pool: *mut PoolCore) {
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_descriptor(pool: *mut PoolCore) -> *mut PoolDescriptor {
+    // SAFETY: Caller passes a live `PoolCore` owner per the module safety contract.
     unsafe { PoolCore::descriptor(pool) }
 }
 /// Source `CanAllocate` with native assertion-credit behavior.
 #[expect(unsafe_code, reason = "C ABI export invoking PoolCore::can_allocate")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_can_allocate(pool: *mut PoolCore, count: usize) -> u8 {
+    // SAFETY: Caller passes a live, serialized `PoolCore` owner per the module safety contract.
     u8::from(unsafe { PoolCore::can_allocate(pool, count) })
 }
 /// Null means `Exhausted`; the native caller formats `FatalError` after return.
@@ -1253,6 +1288,7 @@ pub unsafe extern "C" fn openttd_rust_pool_allocate(
     pool: *mut PoolCore,
     size: usize,
 ) -> *mut c_void {
+    // SAFETY: Caller passes a live, serialized `PoolCore` owner per the module safety contract.
     unsafe { PoolCore::allocate(pool, size).unwrap_or(null_mut()) }
 }
 /// Null means `OutOfRange` or `AlreadyUsed`; index distinguishes the native error text.
@@ -1263,6 +1299,7 @@ pub unsafe extern "C" fn openttd_rust_pool_allocate_at(
     size: usize,
     index: usize,
 ) -> *mut c_void {
+    // SAFETY: Caller passes a live, serialized `PoolCore` owner per the module safety contract.
     unsafe { PoolCore::allocate_at(pool, size, index).unwrap_or(null_mut()) }
 }
 /// Publish at record-owner initialization, after native shell publication.
@@ -1273,6 +1310,7 @@ pub unsafe extern "C" fn openttd_rust_pool_bind_record(
     index: usize,
     record: *mut c_void,
 ) {
+    // SAFETY: Caller passes a live `PoolCore` and in-bounds occupied `index` per module contract.
     unsafe {
         PoolCore::bind_record(pool, index, record);
     }
@@ -1281,6 +1319,7 @@ pub unsafe extern "C" fn openttd_rust_pool_bind_record(
 #[expect(unsafe_code, reason = "C ABI export invoking PoolCore::retire_record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_retire_record(pool: *mut PoolCore, index: usize) {
+    // SAFETY: Caller passes a live `PoolCore` and in-bounds occupied `index` per module contract.
     unsafe {
         PoolCore::retire_record(pool, index);
     }
@@ -1289,6 +1328,7 @@ pub unsafe extern "C" fn openttd_rust_pool_retire_record(pool: *mut PoolCore, in
 #[expect(unsafe_code, reason = "C ABI export invoking PoolCore::free_item")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_free(pool: *mut PoolCore, size: usize, index: usize) {
+    // SAFETY: Caller passes a live `PoolCore`, matching allocation `size`, and occupied `index`.
     unsafe {
         PoolCore::free_item(pool, size, index);
     }
@@ -1297,6 +1337,7 @@ pub unsafe extern "C" fn openttd_rust_pool_free(pool: *mut PoolCore, size: usize
 #[expect(unsafe_code, reason = "C ABI export invoking PoolCore::clean")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pool_clean(pool: *mut PoolCore) {
+    // SAFETY: Caller passes a live, serialized `PoolCore` owner per the module safety contract.
     unsafe {
         PoolCore::clean(pool);
     }
