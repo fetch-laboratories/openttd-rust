@@ -245,9 +245,16 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	fmt::print(stderr, "OBJECT invocation-parent-callback {} {} {} {} {}\n", writable_result, readonly_result, townless_result, written, read);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, live_root); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, purchase_root);
 	Backup<bool> autosloping(_settings_game.construction.autoslope, true);
-	auto allowed = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope", allowed);
-	autoslope->result = 1; auto disabled = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope-disabled", disabled);
-	ObjectNeed(allowed.Succeeded() && disabled.Succeeded() && allowed.GetCost() != disabled.GetCost(), __LINE__); autoslope->result = 0;
+	/* TerraformTile_Object skips the autoslope callback of transmitters and lighthouses: the object
+	 * stands as a statue, whose published spec takes the dressed one, for these two terraforms. */
+	{
+		Backup<ObjectType> retyped(object->type, OBJECT_STATUE);
+		ObjectSpec *statue = const_cast<ObjectSpec *>(ObjectSpec::Get(OBJECT_STATUE)); Backup<ObjectSpec> statue_spec(*statue); *statue = *spec;
+		auto allowed = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope", allowed);
+		autoslope->result = 1; auto disabled = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope-disabled", disabled);
+		ObjectNeed(allowed.Succeeded() && disabled.Succeeded() && allowed.GetCost() != disabled.GetCost(), __LINE__); autoslope->result = 0;
+		statue_spec.Restore(); retyped.Restore();
+	}
 	spec->flags.Set(ObjectFlag::Animation); spec->animation.frames = 3; spec->animation.status = AnimationStatus::Looping; spec->animation.speed = 0;
 	spec->animation.triggers = {ObjectAnimationTrigger::Built};
 	ObjectNeed(TriggerObjectAnimation(object, ObjectAnimationTrigger::Built, spec) && GetAnimationFrame(tile) == 1, __LINE__);
