@@ -1084,10 +1084,16 @@ def _lower_service_table(
             continue
         ref = STATIC_REF.fullmatch(rust_type)
         pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust_type, re.S)
-        if ref or pointer:
-            target = ref[2] if ref else pointer[2]
-            is_const = (ref[1] is None) if ref else (pointer[1] == "const")
-            cpp_type, _ = lowerer.pointer_target(target, module, is_const, pointee_tag)
+        if ref is not None:
+            cpp_type, _ = lowerer.pointer_target(
+                ref[2], module, ref[1] is None, pointee_tag
+            )
+            fields.append(TableField(name, cpp_type, False))
+            continue
+        if pointer is not None:
+            cpp_type, _ = lowerer.pointer_target(
+                pointer[2], module, pointer[1] == "const", pointee_tag
+            )
             fields.append(TableField(name, cpp_type, False))
             continue
         if pointee_tag is not None:

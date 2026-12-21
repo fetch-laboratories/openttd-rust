@@ -172,6 +172,11 @@ macro_rules! service_table {
             pub struct $name {
                 $($(#[$field_meta])* pub $field: $type,)*
             }
+            impl std::fmt::Debug for $name {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.debug_struct(stringify!($name)).finish_non_exhaustive()
+                }
+            }
             #[cfg(test)]
             impl $name {
                 /// This table with every field at its explicit default or `service_table_default!`.
