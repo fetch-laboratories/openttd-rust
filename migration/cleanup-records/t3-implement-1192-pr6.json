@@ -13,10 +13,10 @@
   },
   {
     "added": {
-      "tools/simulation/house-resolver-console.inc": 4,
-      "tools/simulation/industries-console.cpp": 2,
-      "tools/simulation/newgrf-loading-console.cpp": 10,
-      "tools/simulation/sprite-group-fixture.hpp": 116,
+      "tools/simulation/house-resolver-console.inc": 5,
+      "tools/simulation/industries-console.cpp": 3,
+      "tools/simulation/newgrf-loading-console.cpp": 12,
+      "tools/simulation/sprite-group-fixture.hpp": 120,
       "tools/simulation/station-spec-fixture.hpp": 1
     },
     "counter": "tools_cpp",
