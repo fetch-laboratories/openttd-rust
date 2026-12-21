@@ -44,11 +44,6 @@ crate::abi::layouts! {
     "OpenTTDAirportDefinitionServices" ["airport_spec"] => Services { origin, origin_tiles };
 }
 
-/// `NEW_AIRPORT_OFFSET`.
-const NEW_AIRPORT_OFFSET: u8 = AirportTypes::NEW_AIRPORT_OFFSET.to_underlying();
-/// `NUM_AIRPORTS`.
-const NUM_AIRPORTS: u8 = AirportTypes::NUM_AIRPORTS.to_underlying();
-
 /// `AirportChangeInfo`: define properties for airports.
 /// @param first Local ID of the first airport.
 /// @param last Local ID of the last airport.
@@ -118,7 +113,7 @@ pub(crate) unsafe fn airport_change_info(
                     // SAFETY: A slot of the static array; a field-sized store.
                     unsafe { (*AirportSpec::get_without_override(id as u8)).enabled = false };
                     continue;
-                } else if subs_id >= NEW_AIRPORT_OFFSET {
+                } else if subs_id >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() {
                     /* The substitute id must be one of the original airports. */
                     grf_msg!(
                         2,
@@ -490,12 +485,12 @@ pub(crate) unsafe fn reset_airports(s: *const Services) {
     // SAFETY: The caller's contract.
     let origin = unsafe { (*s).origin };
     /* std::copy of the defaults, then std::fill of the rest with AirportSpec{}. */
-    for id in 0..NUM_AIRPORTS {
+    for id in 0..AirportTypes::NUM_AIRPORTS.to_underlying() {
         let slot = AirportSpec::get_without_override(id);
         // SAFETY: A slot of the static array and an entry of the default table; the default
         // entry is a C++ constant, which the clone only reads.
         unsafe {
-            if id < NEW_AIRPORT_OFFSET {
+            if id < AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() {
                 (*slot).clone_from(&*origin.add(usize::from(id)));
             } else {
                 *slot = AirportSpec::DEFAULT;
@@ -698,7 +693,7 @@ pub(crate) unsafe fn finalise_airports_array(shared: &crate::services::Services)
     reason = "reads the spec slots and assigns them to their classes"
 )]
 pub(crate) fn bind_airport_specs() {
-    for i in 0..NUM_AIRPORTS {
+    for i in 0..AirportTypes::NUM_AIRPORTS.to_underlying() {
         let r#as = AirportSpec::get_without_override(i);
         // SAFETY: A slot of the static array; a field-sized load.
         if unsafe { (*r#as).enabled } {

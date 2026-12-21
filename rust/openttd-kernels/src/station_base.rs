@@ -163,12 +163,12 @@ pub(crate) struct AirportHangars {
     pub map: crate::map_func::Map,
 }
 
-#[expect(
-    unsafe_code,
-    reason = "the command table and the spec's constant depot table"
-)]
 impl AirportHangars {
     /// `st->airport`'s tile and rotation.
+    #[expect(
+        unsafe_code,
+        reason = "the process-lifetime shared table the command table names"
+    )]
     pub(crate) fn of(
         st: *const crate::station::BaseStation,
         c: &crate::station_cmd::CommandServicesTable,
@@ -210,6 +210,7 @@ impl AirportHangars {
     /// @param `hangar_num` The hangar to get the location of.
     /// @pre `hangar_num < GetNumHangars()`.
     /// @return A tile with the given hangar.
+    #[expect(unsafe_code, reason = "views the spec's constant depot table")]
     pub(crate) fn get_hangar_tile(self, hangar_num: u32, r#as: &AirportSpec) -> TileIndex {
         // SAFETY: The module's contract: a constant table.
         for depot in unsafe { r#as.depots.as_slice() } {
@@ -247,6 +248,7 @@ impl AirportHangars {
     }
 
     /// `Airport::GetNumHangars`: get the number of hangars on this airport.
+    #[expect(unsafe_code, reason = "views the spec's constant depot table")]
     pub(crate) fn get_num_hangars(r#as: &AirportSpec) -> u32 {
         let mut num = 0;
         let mut counted = 0u32;
@@ -265,6 +267,7 @@ impl AirportHangars {
     /// @param tile %Tile containing the hangar.
     /// @return The requested hangar information.
     /// @pre The \a tile must be at a hangar tile at an airport.
+    #[expect(unsafe_code, reason = "views the spec's constant depot table")]
     fn get_hangar_data_by_tile(self, tile: TileIndex, r#as: &AirportSpec) -> HangarTileTable {
         // SAFETY: The module's contract: a constant table.
         for depot in unsafe { r#as.depots.as_slice() } {
