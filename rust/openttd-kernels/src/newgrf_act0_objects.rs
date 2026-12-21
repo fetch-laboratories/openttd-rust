@@ -3,8 +3,9 @@
 //!
 //! The body runs under the loader's contract (`newgrf_loading.rs`'s module comment). An
 //! `ObjectSpec` is a Rust record the file's `objectspec` owns as a box; a spec's address is
-//! used before the file's specs are freed, and no other reference to it is live while the
-//! body writes it.
+//! used before the file's specs are freed. Each property is a field-sized load or store
+//! through the raw spec pointer, which creates no reference to the spec; the address the
+//! deferred name mapping keeps is derived from that pointer too.
 use crate::bitmath_func::gb;
 use crate::debug::grf_msg;
 use crate::industrytype::NativeVec;
@@ -22,13 +23,23 @@ use crate::newgrf_stringmapping::add_string_for_mapping;
 use crate::newgrf_text_type::GRFStringID;
 use crate::object_type::ObjectAnimationTriggers;
 use crate::object_type::ObjectType;
+use crate::raw_field::{read_field, write_field};
 use crate::timer_game_calendar::CalendarDate;
 
-/// The file's spec at `spec`, which the body reads and writes in place.
-#[expect(unsafe_code, reason = "a live spec the file owns")]
-fn spec_mut<'a>(spec: *mut ObjectSpec) -> &'a mut ObjectSpec {
-    // SAFETY: The module's contract: the spec is live and no other reference reaches it.
-    unsafe { &mut *spec }
+/// `&spec->name`, which the deferred string mapping writes after the file's actions. It is
+/// derived from the raw spec pointer and creates no reference to the spec.
+#[expect(unsafe_code, reason = "the address of a live spec's member")]
+fn spec_name(spec: *mut ObjectSpec) -> *mut crate::strings_type::StringID {
+    // SAFETY: The module's contract: the spec is live; no reference is created.
+    unsafe { &raw mut (*spec).name }
+}
+
+/// `spec->badges = badges`, which drops the spec's old list.
+#[expect(unsafe_code, reason = "a store to a live spec's badge vector alone")]
+fn set_badges(spec: *mut ObjectSpec, badges: NativeVec<crate::newgrf_badge_type::BadgeID>) {
+    // SAFETY: The module's contract: the spec is live; the place assignment borrows the vector
+    // field alone, for the drop of its old value.
+    unsafe { (*spec).badges = badges };
 }
 
 /// `IgnoreObjectProperty`: ignore an object property.
@@ -83,6 +94,10 @@ fn ignore_object_property(
     clippy::cast_possible_wrap,
     reason = "TimerGameCalendar::Date(buf.ReadDWord()), the int32_t from the uint32_t"
 )]
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn object_change_info(
     grffile: GRFFileRef<'_>,
     first: u32,
@@ -125,15 +140,15 @@ pub(crate) fn object_change_info(
                 // Allocate space for this object.
                 if spec.is_null() {
                     spec = grffile.objectspec_make_unique(id as usize);
-                    spec_mut(spec).views = 1; // Default for NewGRFs that don't set it.
-                    spec_mut(spec).size = OBJECT_SIZE_1X1; // Default for NewGRFs that manage to not set it (1x1)
+                    write_field!(spec, views, 1); // Default for NewGRFs that don't set it.
+                    write_field!(spec, size, OBJECT_SIZE_1X1); // Default for NewGRFs that manage to not set it (1x1)
                 }
 
                 // Swap classid because we read it in BE.
                 let classid = buf.read_dword()?;
                 let class_index =
                     ObjectClass::allocate(classid.swap_bytes(), ObjectClassID::OBJECT_CLASS_MAX);
-                spec_mut(spec).class_index = class_index;
+                write_field!(spec, class_index, class_index);
             }
 
             // Class name
@@ -147,16 +162,16 @@ pub(crate) fn object_change_info(
             0x0A => add_string_for_mapping(
                 grffile,
                 GRFStringID::from_base(u32::from(buf.read_word()?)),
-                (&raw mut spec_mut(spec).name).cast(),
+                spec_name(spec).cast(),
             ),
 
             // Climate mask
-            0x0B => spec_mut(spec).climate = LandscapeTypes::from_base(buf.read_byte()?),
+            0x0B => write_field!(spec, climate, LandscapeTypes::from_base(buf.read_byte()?)),
 
             // Size
             0x0C => {
-                spec_mut(spec).size = buf.read_byte()?;
-                let size = spec_mut(spec).size;
+                write_field!(spec, size, buf.read_byte()?);
+                let size = read_field!(spec, size);
                 if gb(u32::from(size), 0, 4) == 0 || gb(u32::from(size), 4, 4) == 0 {
                     grf_msg!(
                         0,
@@ -164,68 +179,88 @@ pub(crate) fn object_change_info(
                         size,
                         id
                     );
-                    spec_mut(spec).size = OBJECT_SIZE_1X1;
+                    write_field!(spec, size, OBJECT_SIZE_1X1);
                 }
             }
 
             // Build cost multiplier
             0x0D => {
-                spec_mut(spec).build_cost_multiplier = buf.read_byte()?;
-                spec_mut(spec).clear_cost_multiplier = spec_mut(spec).build_cost_multiplier;
+                write_field!(spec, build_cost_multiplier, buf.read_byte()?);
+                write_field!(
+                    spec,
+                    clear_cost_multiplier,
+                    read_field!(spec, build_cost_multiplier)
+                );
             }
 
             // Introduction date
             0x0E => {
-                spec_mut(spec).introduction_date =
-                    CalendarDate::from_base(buf.read_dword()? as i32);
+                write_field!(
+                    spec,
+                    introduction_date,
+                    CalendarDate::from_base(buf.read_dword()? as i32)
+                );
             }
 
             // End of life
             0x0F => {
-                spec_mut(spec).end_of_life_date = CalendarDate::from_base(buf.read_dword()? as i32);
+                write_field!(
+                    spec,
+                    end_of_life_date,
+                    CalendarDate::from_base(buf.read_dword()? as i32)
+                );
             }
 
             // Flags
             0x10 => {
-                spec_mut(spec).flags = ObjectFlags::from_base(buf.read_word()?);
+                write_field!(spec, flags, ObjectFlags::from_base(buf.read_word()?));
                 crate::newgrf::set_has_2cc(
-                    crate::newgrf::has_2cc() | spec_mut(spec).flags.test(ObjectFlag::Uses2CC),
+                    crate::newgrf::has_2cc() | read_field!(spec, flags).test(ObjectFlag::Uses2CC),
                 );
             }
 
             // Animation info
             0x11 => {
-                spec_mut(spec).animation.frames = buf.read_byte()?;
-                spec_mut(spec).animation.status =
-                    AnimationStatus::from_underlying(buf.read_byte()?);
+                write_field!(spec, animation.frames, buf.read_byte()?);
+                write_field!(
+                    spec,
+                    animation.status,
+                    AnimationStatus::from_underlying(buf.read_byte()?)
+                );
             }
 
             // Animation speed
-            0x12 => spec_mut(spec).animation.speed = buf.read_byte()?,
+            0x12 => write_field!(spec, animation.speed, buf.read_byte()?),
 
             // Animation triggers
             0x13 => {
-                spec_mut(spec).animation.triggers =
-                    ObjectAnimationTriggers::from_base(buf.read_word()?);
+                write_field!(
+                    spec,
+                    animation.triggers,
+                    ObjectAnimationTriggers::from_base(buf.read_word()?)
+                );
             }
 
             // Removal cost multiplier
-            0x14 => spec_mut(spec).clear_cost_multiplier = buf.read_byte()?,
+            0x14 => write_field!(spec, clear_cost_multiplier, buf.read_byte()?),
 
             // Callback mask
             0x15 => {
                 // `static_cast<ObjectCallbackMasks>`, which truncates to the set's byte.
-                spec_mut(spec).callback_mask =
-                    ObjectCallbackMasks::from_base(buf.read_word()? as u8);
+                write_field!(
+                    spec,
+                    callback_mask,
+                    ObjectCallbackMasks::from_base(buf.read_word()? as u8)
+                );
             }
 
             // Building height
-            0x16 => spec_mut(spec).height = buf.read_byte()?,
+            0x16 => write_field!(spec, height, buf.read_byte()?),
 
             // Views
             0x17 => {
-                spec_mut(spec).views = buf.read_byte()?;
-                let views = spec_mut(spec).views;
+                write_field!(spec, views, buf.read_byte()?);
+                let views = read_field!(spec, views);
                 if views != 1 && views != 2 && views != 4 {
                     grf_msg!(
                         2,
@@ -233,17 +268,17 @@ pub(crate) fn object_change_info(
                         views,
                         id
                     );
-                    spec_mut(spec).views = 1;
+                    write_field!(spec, views, 1);
                 }
             }
 
             // Amount placed on 256^2 map on map creation
-            0x18 => spec_mut(spec).generate_amount = buf.read_byte()?,
+            0x18 => write_field!(spec, generate_amount, buf.read_byte()?),
 
             // Badge list
             0x19 => {
                 let ids = read_badge_list(grffile, buf, GrfSpecFeature::GSF_OBJECTS)?;
-                spec_mut(spec).badges = NativeVec::from_vec(ids);
+                set_badges(spec, NativeVec::from_vec(ids));
             }
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,

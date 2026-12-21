@@ -734,10 +734,9 @@ fn finalise_objects_array(s: &Services) {
         let file = unsafe { GRFFileRef::of(s.shared(), crate::newgrf::grf_file_at(index)) };
         for id in 0..file.objectspec_size() {
             let objectspec = file.objectspec_get(id);
-            // SAFETY: A non-null slot holds the file's live spec, which only this loop reaches.
-            if let Some(objectspec) = unsafe { objectspec.as_mut() }
-                && objectspec.grf_prop.has_grf_file()
-                && objectspec.is_enabled()
+            if !objectspec.is_null()
+                && !crate::raw_field::read_field!(objectspec, grf_prop.grffile).is_null()
+                && crate::newgrf_object::is_enabled(objectspec)
             {
                 crate::newgrf_object::set_entity_spec(objectspec);
             }

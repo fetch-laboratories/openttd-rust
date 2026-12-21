@@ -42,6 +42,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
+use crate::raw_field::read_field;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, native_check};
 use crate::slope_type::{Foundation, Slope};
@@ -78,12 +79,23 @@ fn load<T: Copy>(member: *const T) -> T {
     unsafe { member.read() }
 }
 
-/// The spec at `spec`, read in place.
-#[expect(unsafe_code, reason = "a live spec, read in place")]
-fn spec_ref<'a>(spec: *const ObjectSpec) -> &'a ObjectSpec {
+/// `spec->badges`, borrowed for one synchronous read.
+#[expect(unsafe_code, reason = "a borrow of a live spec's badge vector alone")]
+fn object_spec_badges(spec: *const ObjectSpec) -> crate::newgrf_specs::BadgeSpan {
     // SAFETY: The module contract: a spec address is live until the next reset or growth of
-    // the specs, which no object body makes, and nothing writes a spec while one reads it.
-    unsafe { &*spec }
+    // the specs, which no object body makes, and nothing writes a spec while one reads it;
+    // the borrow covers the vector field alone and ends with the view's construction.
+    unsafe { (*spec).badges.badge_view() }
+}
+
+/// `spec->grf_prop.GetSpriteGroup(entity_exists)`.
+#[expect(unsafe_code, reason = "a borrow of a live spec's GRF properties alone")]
+fn object_spec_sprite_group(
+    spec: *const ObjectSpec,
+    entity_exists: bool,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
+    // SAFETY: As for `object_spec_badges`; the borrow covers the properties alone.
+    unsafe { (*spec).grf_prop.sprite_group(entity_exists) }
 }
 
 /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
@@ -490,22 +502,30 @@ fn object_area(tile: TileIndex, size: u8, view: u8) -> TileArea {
 }
 
 /// `ObjectSpec::GetBuildCost`: get the cost for building a structure of this type.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn get_build_cost(c: Ctx<'_>, spec: *const ObjectSpec) -> i64 {
     get_spec_price(
         c,
         spec,
         Price::PR_BUILD_OBJECT,
-        spec_ref(spec).build_cost_multiplier,
+        read_field!(spec, build_cost_multiplier),
     )
 }
 
 /// `ObjectSpec::GetClearCost`: get the cost for clearing a structure of this type.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn get_clear_cost(c: Ctx<'_>, spec: *const ObjectSpec) -> i64 {
     get_spec_price(
         c,
         spec,
         Price::PR_CLEAR_OBJECT,
-        spec_ref(spec).clear_cost_multiplier,
+        read_field!(spec, clear_cost_multiplier),
     )
 }
 
@@ -513,7 +533,7 @@ fn get_clear_cost(c: Ctx<'_>, spec: *const ObjectSpec) -> i64 {
 #[expect(unsafe_code, reason = "a spec's file, which is live or null")]
 fn get_spec_price(c: Ctx<'_>, spec: *const ObjectSpec, price: Price, multiplier: u8) -> i64 {
     let cost_factor = u32::from(multiplier);
-    let grffile = spec_ref(spec).grf_prop.grffile.cast();
+    let grffile = read_field!(spec, grf_prop.grffile).cast();
     // SAFETY: A spec's file is a live record or null.
     let grffile = unsafe { GRFFileRef::new(c.shared, grffile) };
     crate::economy_func::get_price(c.shared, price, cost_factor, grffile, 0)
@@ -521,11 +541,15 @@ fn get_spec_price(c: Ctx<'_>, spec: *const ObjectSpec, price: Price, multiplier:
 
 /// `ObjectSpec::IsEverAvailable`: check whether the object might be available at some point
 /// in this game with the current game mode.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn is_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
     let shared = table(s.shared);
-    spec_ref(spec).is_enabled()
-        && spec_ref(spec).climate.test(shared.settings().landscape())
-        && !spec_ref(spec).flags.test(
+    crate::newgrf_object::is_enabled(spec)
+        && read_field!(spec, climate).test(shared.settings().landscape())
+        && !read_field!(spec, flags).test(
             if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating()
             {
                 ObjectFlag::OnlyInScenedit
@@ -537,16 +561,24 @@ pub(crate) fn is_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> 
 
 /// `ObjectSpec::WasEverAvailable`: check whether the object was available at some point in
 /// the past or present in this game with the current game mode.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn was_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
     is_ever_available(s, spec)
-        && crate::timer_game_common::calendar_date() > spec_ref(spec).introduction_date
+        && crate::timer_game_common::calendar_date() > read_field!(spec, introduction_date)
 }
 
 /// `ObjectSpec::IsAvailable`: check whether the object is available at this time.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn is_available(s: &ObjectServices, spec: *const ObjectSpec) -> bool {
     was_ever_available(s, spec)
-        && (crate::timer_game_common::calendar_date() < spec_ref(spec).end_of_life_date
-            || spec_ref(spec).end_of_life_date < spec_ref(spec).introduction_date + 365)
+        && (crate::timer_game_common::calendar_date() < read_field!(spec, end_of_life_date)
+            || read_field!(spec, end_of_life_date) < read_field!(spec, introduction_date) + 365)
 }
 
 /// `ObjectSpec::IsEverAvailable`, for the native member.
@@ -611,7 +643,7 @@ pub(crate) fn build_object(
     let c = Ctx::new(s);
     let spec = ObjectSpec::get(r#type);
 
-    let ta = object_area(tile, spec_ref(spec).size, view);
+    let ta = object_area(tile, read_field!(spec, size), view);
     let town = if town.is_null() {
         crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
     } else {
@@ -638,14 +670,11 @@ pub(crate) fn build_object(
     }
 
     // If the object wants only one colour, then give it that colour.
-    if !spec_ref(spec).flags.test(ObjectFlag::Uses2CC) {
+    if !read_field!(spec, flags).test(ObjectFlag::Uses2CC) {
         store((s.colour)(o), load((s.colour)(o)) & 0xF);
     }
 
-    if spec_ref(spec)
-        .callback_mask
-        .test(ObjectCallbackMask::Colour)
-    {
+    if read_field!(spec, callback_mask).test(ObjectCallbackMask::Colour) {
         let res = get_object_callback(
             &ObjectResolverArgs {
                 callback: CallbackID::CBID_OBJECT_COLOUR,
@@ -657,7 +686,7 @@ pub(crate) fn build_object(
         if res != CALLBACK_FAILED {
             if res >= 0x100 {
                 crate::newgrf_commons::error_unknown_callback_result(
-                    spec_ref(spec).grf_prop.grfid,
+                    read_field!(spec, grf_prop.grfid),
                     CallbackID::CBID_OBJECT_COLOUR,
                     res,
                 );
@@ -708,7 +737,7 @@ pub(crate) fn build_object(
     }
 
     inc_type_count(r#type);
-    if spec_ref(spec).flags.test(ObjectFlag::Animation) {
+    if read_field!(spec, flags).test(ObjectFlag::Animation) {
         trigger_object_animation(c, o, ObjectAnimationTrigger::Built, spec);
     }
     crate::witness::hit(crate::witness::OBJECT_BUILD);
@@ -796,6 +825,10 @@ pub unsafe extern "C" fn openttd_rust_object_update_hq(
 
 /// `UpdateObjectColours`: updates the colour of the object whenever a company changes. `c` is
 /// the company the company colour changed of, and `index` its `c->index`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn update_object_colours(
     s: &ObjectServices,
     c: *const crate::company_type::OpenTTDCompany,
@@ -813,14 +846,11 @@ pub(crate) fn update_object_colours(
 
         let spec = spec_get_by_tile(s, location);
         // Using the object colour callback, so not using company colour.
-        if spec_ref(spec)
-            .callback_mask
-            .test(ObjectCallbackMask::Colour)
-        {
+        if read_field!(spec, callback_mask).test(ObjectCallbackMask::Colour) {
             return;
         }
 
-        let use_secondary = spec_ref(spec).flags.test(ObjectFlag::Uses2CC);
+        let use_secondary = read_field!(spec, flags).test(ObjectFlag::Uses2CC);
         store(
             (s.colour)(obj),
             (s.get_company_recolour_offset)(c, use_secondary),
@@ -991,20 +1021,20 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
-    if spec_ref(spec).flags.test(ObjectFlag::OnlyInScenedit)
+    if read_field!(spec, flags).test(ObjectFlag::OnlyInScenedit)
         && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
             || c.current_company() != Owner::OWNER_NONE)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
-    if spec_ref(spec).flags.test(ObjectFlag::OnlyInGame)
+    if read_field!(spec, flags).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
             || c.current_company() > MAX_COMPANIES)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
-    if view >= spec_ref(spec).views {
+    if view >= read_field!(spec, views) {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
@@ -1015,7 +1045,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         return cost.error(STR_ERROR_MUST_FOUND_TOWN_FIRST);
     }
 
-    let ta = object_area(tile, spec_ref(spec).size, view);
+    let ta = object_area(tile, read_field!(spec, size), view);
     for t in ta.tiles(map.dimensions) {
         if !map.is_valid_tile(t) {
             // Might be off the map
@@ -1031,10 +1061,9 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         // Check the surface to build on. At this time we can't actually execute the
         // the CLEAR_TILE commands since the newgrf callback later on can check
         // some information about the tiles.
-        let allow_water = spec_ref(spec)
-            .flags
+        let allow_water = read_field!(spec, flags)
             .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand));
-        let allow_ground = !spec_ref(spec).flags.test(ObjectFlag::NotOnLand);
+        let allow_ground = !read_field!(spec, flags).test(ObjectFlag::NotOnLand);
         for t in ta.tiles(map.dimensions) {
             if map.has_tile_water_ground(t) {
                 if !allow_water {
@@ -1102,10 +1131,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         for t in ta.tiles(map.dimensions) {
             let mut callback = CALLBACK_FAILED;
             let mut regs100 = [0_i32; 16];
-            if spec_ref(spec)
-                .callback_mask
-                .test(ObjectCallbackMask::SlopeCheck)
-            {
+            if read_field!(spec, callback_mask).test(ObjectCallbackMask::SlopeCheck) {
                 let diff = t - tile;
                 callback = get_object_callback(
                     &ObjectResolverArgs {
@@ -1136,7 +1162,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 cost.add_cost_from(tmp);
             } else {
                 // The meaning of bit 10 is inverted for a grf version < 8.
-                let grffile = spec_ref(spec).grf_prop.grffile.cast();
+                let grffile = read_field!(spec, grf_prop.grffile).cast();
                 // SAFETY: The callback resolved, so the spec has its live file.
                 let file = unsafe { GRFFileRef::of(c.shared, grffile) };
                 if file.grf_version() < 8 {
@@ -1177,8 +1203,8 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     // Finally do a check for bridges.
     for t in ta.tiles(map.dimensions) {
         if map.is_bridge_above(t)
-            && (!spec_ref(spec).flags.test(ObjectFlag::AllowUnderBridge)
-                || map.tile_max_z(t) + i32::from(spec_ref(spec).height)
+            && (!read_field!(spec, flags).test(ObjectFlag::AllowUnderBridge)
+                || map.tile_max_z(t) + i32::from(read_field!(spec, height))
                     >= map.get_bridge_height(map.get_southern_bridge_end(t)))
         {
             return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
@@ -1314,6 +1340,10 @@ fn build_object_do(
 
 /// `CmdBuildObjectArea`: construct multiple objects in an area. `flags` is the operation to
 /// conduct; the result is the cost of this operation or an error.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn cmd_build_object_area(
     c: Ctx<'_>,
     costs: &BuildObjectAreaCosts,
@@ -1344,11 +1374,11 @@ fn cmd_build_object_area(
         return cost.error(StringID::INVALID_STRING_ID);
     }
     let spec = ObjectSpec::get(r#type);
-    if view >= spec_ref(spec).views {
+    if view >= read_field!(spec, views) {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
-    if spec_ref(spec).size != crate::newgrf_object::OBJECT_SIZE_1X1 {
+    if read_field!(spec, size) != crate::newgrf_object::OBJECT_SIZE_1X1 {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
@@ -1435,13 +1465,19 @@ pub unsafe extern "C" fn openttd_rust_object_build_area(
 }
 
 /// `GetFoundation_Object`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn get_foundation_object(
     s: &ObjectServices,
     tile: TileIndex,
     tileh: Slope,
 ) -> Foundation {
     let spec = ObjectSpec::get((s.get_object_type)(tile));
-    if spec_ref(spec).is_enabled() && spec_ref(spec).flags.test(ObjectFlag::HasNoFoundation) {
+    if crate::newgrf_object::is_enabled(spec)
+        && read_field!(spec, flags).test(ObjectFlag::HasNoFoundation)
+    {
         Foundation::FOUNDATION_NONE
     } else {
         crate::slope_func::flattening_foundation(tileh)
@@ -1500,7 +1536,7 @@ fn clear_tile_object(
             .saturating_mul(i64::from(ta.h))
             / 5,
     );
-    if spec_ref(spec).flags.test(ObjectFlag::ClearIncome) {
+    if read_field!(spec, flags).test(ObjectFlag::ClearIncome) {
         // They get an income!
         cost.set(crate::company::neg(cost.get_cost()));
     }
@@ -1515,7 +1551,7 @@ fn clear_tile_object(
         if flags.test(DoCommandFlag::NoWater) && map.is_tile_on_water(tile) {
             // There is water under the object, treat it as water tile.
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
-        } else if !spec_ref(spec).flags.test(ObjectFlag::Autoremove)
+        } else if !read_field!(spec, flags).test(ObjectFlag::Autoremove)
             && flags.test(DoCommandFlag::Auto)
         {
             // No automatic removal by overbuilding stuff.
@@ -1529,7 +1565,7 @@ fn clear_tile_object(
         } else if map.owner(tile) == Owner::OWNER_NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!
             if !crate::cheat::magic_bulldozer()
-                && spec_ref(spec).flags.test(ObjectFlag::CannotRemove)
+                && read_field!(spec, flags).test(ObjectFlag::CannotRemove)
             {
                 return cost.error(StringID::INVALID_STRING_ID);
             }
@@ -1538,8 +1574,8 @@ fn clear_tile_object(
             if ret.failed() {
                 // We don't own it!.
                 return cost.take(ret);
-            } else if spec_ref(spec).flags.test(ObjectFlag::CannotRemove)
-                && !spec_ref(spec).flags.test(ObjectFlag::Autoremove)
+            } else if read_field!(spec, flags).test(ObjectFlag::CannotRemove)
+                && !read_field!(spec, flags).test(ObjectFlag::Autoremove)
             {
                 // In the game editor or with cheats we can remove, otherwise we can't.
                 if !crate::cheat::magic_bulldozer() {
@@ -1553,8 +1589,7 @@ fn clear_tile_object(
                 cost.set(cost.get_cost().saturating_mul(25));
             }
         }
-    } else if spec_ref(spec)
-        .flags
+    } else if read_field!(spec, flags)
         .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand))
     {
         // Water can't remove objects that are buildable on water.
@@ -1737,7 +1772,7 @@ pub unsafe extern "C" fn openttd_rust_object_produced_cargo(
 pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let c = Ctx::new(s);
     let spec = spec_get_by_tile(s, tile);
-    if spec_ref(spec).flags.test(ObjectFlag::Animation) {
+    if read_field!(spec, flags).test(ObjectFlag::Animation) {
         let o = (s.get_by_tile)(tile);
         trigger_object_tile_animation(c, o, tile, ObjectAnimationTrigger::TileLoop, spec);
         if location_tile(s, o) == tile {
@@ -2034,14 +2069,14 @@ pub(crate) unsafe fn generate_objects(
         let spec = ObjectSpec::get(index);
 
         // Continue, if the object was never available till now or shall not be placed
-        if !was_ever_available(s, spec) || spec_ref(spec).generate_amount == 0 {
+        if !was_ever_available(s, spec) || read_field!(spec, generate_amount) == 0 {
             continue;
         }
 
-        let mut amount = u16::from(spec_ref(spec).generate_amount);
+        let mut amount = u16::from(read_field!(spec, generate_amount));
 
         // Scale by map size
-        let flags = spec_ref(spec).flags;
+        let flags = read_field!(spec, flags);
         if flags.test(ObjectFlag::ScaleByWater) && c.shared.settings().freeform_edges() {
             // Scale the amount of lighthouses with the amount of land at the borders.
             // The -6 is because the top borders are MP_VOID (-2) and all corners
@@ -2077,7 +2112,7 @@ pub(crate) unsafe fn generate_objects(
                 }
 
                 _ => {
-                    let view = c.shared.random_range(u32::from(spec_ref(spec).views)) as u8;
+                    let view = c.shared.random_range(u32::from(read_field!(spec, views))) as u8;
                     let tile = map
                         .dimensions
                         .random_tile_seed(map.size_y(), c.shared.random());
@@ -2217,10 +2252,7 @@ fn terraform_tile_object(
             let spec = ObjectSpec::get(r#type);
 
             // Call callback 'disable autosloping for objects'.
-            if spec_ref(spec)
-                .callback_mask
-                .test(ObjectCallbackMask::Autoslope)
-            {
+            if read_field!(spec, callback_mask).test(ObjectCallbackMask::Autoslope) {
                 // If the callback fails, allow autoslope.
                 let res = get_object_callback(
                     &ObjectResolverArgs {
@@ -2229,16 +2261,12 @@ fn terraform_tile_object(
                     },
                     RegisterSpan::EMPTY,
                 );
+                let grffile = read_field!(spec, grf_prop.grffile).cast();
                 if res == CALLBACK_FAILED
                     || !crate::newgrf_commons::convert_boolean_callback(
                         // SAFETY: The spec's file is live, and the original dereferences it
                         // untested.
-                        unsafe {
-                            crate::newgrf::GRFFileRef::of(
-                                c.shared,
-                                spec_ref(spec).grf_prop.grffile.cast(),
-                            )
-                        },
+                        unsafe { crate::newgrf::GRFFileRef::of(c.shared, grffile) },
                         CallbackID::CBID_OBJECT_AUTOSLOPE,
                         res,
                     )
@@ -2247,7 +2275,7 @@ fn terraform_tile_object(
                     crate::witness::hit(crate::witness::OBJECT_AUTOSLOPE);
                     return;
                 }
-            } else if spec_ref(spec).is_enabled() {
+            } else if crate::newgrf_object::is_enabled(spec) {
                 // allow autoslope
                 out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 crate::witness::hit(crate::witness::OBJECT_AUTOSLOPE);
@@ -2299,6 +2327,10 @@ pub(crate) fn terraform_tile_object_entry(
 }
 
 /// `CheckBuildAbove_Object`, into `out`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn check_build_above_object(
     s: &ObjectServices,
     out: *mut CommandCost,
@@ -2310,8 +2342,8 @@ pub(crate) fn check_build_above_object(
     let c = Ctx::new(s);
     let out = c.cost(out);
     let spec = spec_get_by_tile(s, tile);
-    if spec_ref(spec).flags.test(ObjectFlag::AllowUnderBridge)
-        && c.map().tile_max_z(tile) + i32::from(spec_ref(spec).height) <= height
+    if read_field!(spec, flags).test(ObjectFlag::AllowUnderBridge)
+        && c.map().tile_max_z(tile) + i32::from(read_field!(spec, height)) <= height
     {
         return out.zero();
     }
@@ -2343,6 +2375,10 @@ pub unsafe extern "C" fn openttd_rust_object_build_above(
 }
 
 /// `DoTriggerObjectTileAnimation`, with no extra `var18` bits.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn do_trigger_object_tile_animation(
     o: *mut Object,
     tile: TileIndex,
@@ -2350,7 +2386,7 @@ fn do_trigger_object_tile_animation(
     spec: *const ObjectSpec,
     random: u32,
 ) -> bool {
-    if !spec_ref(spec).animation.triggers.test(trigger) {
+    if !read_field!(spec, animation.triggers).test(trigger) {
         return false;
     }
 
@@ -2382,13 +2418,17 @@ fn trigger_object_tile_animation(
 /// `TriggerObjectAnimation`: trigger the update of animation on a whole object. `o` is the
 /// object that got triggered, `trigger` the trigger that is triggered and `spec` the spec
 /// associated with the object.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn trigger_object_animation(
     c: Ctx<'_>,
     o: *mut Object,
     trigger: ObjectAnimationTrigger,
     spec: *const ObjectSpec,
 ) -> bool {
-    if !spec_ref(spec).animation.triggers.test(trigger) {
+    if !read_field!(spec, animation.triggers).test(trigger) {
         return false;
     }
 
@@ -2450,9 +2490,13 @@ pub(crate) fn install(s: *const ObjectServices) -> *const ObjectServices {
 }
 
 /// `AnimateNewObjectTile`: handle the animation of the object tile `tile`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn animate_new_object_tile(s: &ObjectServices, tile: TileIndex) {
     let spec = spec_get_by_tile(s, tile);
-    if spec.is_null() || !spec_ref(spec).flags.test(ObjectFlag::Animation) {
+    if spec.is_null() || !read_field!(spec, flags).test(ObjectFlag::Animation) {
         return;
     }
 
@@ -2460,7 +2504,7 @@ fn animate_new_object_tile(s: &ObjectServices, tile: TileIndex) {
         spec,
         (s.get_by_tile)(tile),
         tile,
-        spec_ref(spec).flags.test(ObjectFlag::AnimRandomBits),
+        read_field!(spec, flags).test(ObjectFlag::AnimRandomBits),
         0,
     );
 }
@@ -2554,6 +2598,10 @@ pub unsafe extern "C" fn openttd_rust_object_random_bits(scope: *const ObjectSco
 /// `GetObjectIDAtOffset`: make an analysis of a tile and get the object type. `tile` is the
 /// tile to query and `cur_grfid` the GRFID of the current callback chain. Returns the value
 /// encoded as per NFO specs.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
     if !c.map().is_tile_type(tile, TileType::MP_OBJECT) {
         return 0xFFFF;
@@ -2563,13 +2611,14 @@ fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
     let spec = ObjectSpec::get(load((c.s.r#type)(o)));
 
     // Default objects have no associated NewGRF file
-    if !spec_ref(spec).grf_prop.has_grf_file() {
+    if read_field!(spec, grf_prop.grffile).is_null() {
         return 0xFFFE; // Defined in another grf file
     }
 
-    if spec_ref(spec).grf_prop.grfid == cur_grfid {
+    if read_field!(spec, grf_prop.grfid) == cur_grfid {
         // same object, same grf ?
-        return u32::from(spec_ref(spec).grf_prop.local_id) | u32::from(load((c.s.view)(o))) << 16;
+        return u32::from(read_field!(spec, grf_prop.local_id))
+            | u32::from(load((c.s.view)(o))) << 16;
     }
 
     0xFFFE // Defined in another grf file
@@ -2697,7 +2746,7 @@ pub(crate) unsafe fn get_variable(
     let map = c.map();
     // SAFETY: The caller's contract: a resolving object's file is live.
     let grffile = || unsafe { GRFFileRef::of(c.shared, (*ro).grffile) };
-    let badges = || spec_ref(scope.spec).badges.badge_view();
+    let badges = || object_spec_badges(scope.spec);
 
     // We get the town from the object, or we calculate the closest
     // town if we need to when there's no object.
@@ -3030,8 +3079,12 @@ pub(crate) unsafe fn evaluating_town(
 }
 
 /// `ObjectResolverObject::GetDebugID`: the object's local ID.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
 pub(crate) fn get_debug_id(scope: &ObjectScope) -> u32 {
-    u32::from(spec_ref(scope.spec).grf_prop.local_id)
+    u32::from(read_field!(scope.spec, grf_prop.local_id))
 }
 
 /// `ObjectResolverObject::GetDebugID`, for the C++ object's override.
@@ -3047,7 +3100,7 @@ pub unsafe extern "C" fn openttd_rust_object_debug_id(scope: *const ObjectScope)
 
 /// The body of `ObjectResolverObject`'s constructor: the root group of `ro`.
 fn object_resolver_object_body(ro: &mut ResolverObject, spec: *const ObjectSpec, obj: *mut Object) {
-    let group = spec_ref(spec).grf_prop.sprite_group(!obj.is_null());
+    let group = object_spec_sprite_group(spec, !obj.is_null());
     ro.root_spritegroup = group;
 }
 
@@ -3078,10 +3131,14 @@ pub(crate) struct ObjectResolverObject {
 
 impl ObjectResolverObject {
     /// `ObjectResolverObject::ObjectResolverObject`: constructor of the object resolver.
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn new(args: &ObjectResolverArgs) -> Self {
         let mut object = Self {
             base: ResolverObject::new(
-                spec_ref(args.spec).grf_prop.grffile.cast(),
+                read_field!(args.spec, grf_prop.grffile).cast(),
                 args.callback,
                 args.param1,
                 args.param2,
@@ -3182,23 +3239,47 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn animation_speed(spec: *const ObjectSpec) -> u8 {
-        spec_ref(spec).animation.speed
+        read_field!(spec, animation.speed)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn animation_frames(spec: *const ObjectSpec) -> u8 {
-        spec_ref(spec).animation.frames
+        read_field!(spec, animation.frames)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn animation_status(spec: *const ObjectSpec) -> crate::newgrf_animation_type::AnimationStatus {
-        spec_ref(spec).animation.status
+        read_field!(spec, animation.status)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn callback_mask(spec: *const ObjectSpec) -> ObjectCallbackMasks {
-        spec_ref(spec).callback_mask
+        read_field!(spec, callback_mask)
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn grffile(spec: *const ObjectSpec) -> *const crate::newgrf::GRFFile {
-        spec_ref(spec).grf_prop.grffile.cast()
+        read_field!(spec, grf_prop.grffile).cast()
     }
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads and stores of a live spec (the module contract)"
+    )]
     fn grfid(spec: *const ObjectSpec) -> u32 {
-        spec_ref(spec).grf_prop.grfid
+        read_field!(spec, grf_prop.grfid)
     }
 }
 

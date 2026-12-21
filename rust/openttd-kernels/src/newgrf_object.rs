@@ -170,10 +170,10 @@ crate::abi::shared_records! {
     fn abi_record;
     /// `ObjectSpec`: an object that isn't use for transport, industries or houses.
     ///
-    /// The members of its `NewGRFSpecBase` base come first. C++ declares `ObjectSpec` as a
-    /// struct deriving from this record, which adds the original's member functions and no data.
+    /// The members of its `NewGRFSpecBase` base come first. The generated declaration is C++'s
+    /// `ObjectSpec`; the original's member functions are free functions of `newgrf_object.h`.
     #[derive(Clone)]
-    "OpenTTDObjectSpec" ["object_spec"] => pub struct ObjectSpec {
+    "ObjectSpec" ["object_spec"] => pub struct ObjectSpec {
         /// Class index of this spec, invalid until class is allocated.
         pub class_index: ObjectClassID => "ObjectClassID",
         /// Index within class of this spec, invalid until inserted into class.
@@ -210,15 +210,15 @@ crate::abi::shared_records! {
         /// The badges of this object.
         pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
     }
-}
-
-/// `_object_specs` and `ObjectSpec::Get`'s `empty`, which C++ reads in place.
-struct ObjectSpecs {
-    /// All the object specifications.
-    specs: NativeVec<ObjectSpec>,
-    /// Empty object, for an index out of range -- this might happen if `NewGRFs` are changed.
-    /// Nothing writes it.
-    empty: ObjectSpec,
+    /// `_object_specs` and `ObjectSpec::Get`'s `empty`, which C++ reads in place through one
+    /// stable view.
+    "OpenTTDObjectSpecs" ["object_spec"] => pub struct ObjectSpecs {
+        /// All the object specifications.
+        pub specs: NativeVec<ObjectSpec> => "RustVector<ObjectSpec>",
+        /// Empty object, for an index out of range -- this might happen if `NewGRFs` are
+        /// changed. Nothing writes it.
+        pub empty: ObjectSpec,
+    }
 }
 
 impl ObjectSpec {
@@ -248,11 +248,6 @@ impl ObjectSpec {
         badges: NativeVec::new(),
     };
 
-    /// `ObjectSpec::IsEnabled`: test if this object is enabled.
-    pub(crate) fn is_enabled(&self) -> bool {
-        self.views > 0
-    }
-
     /// `_object_specs`.
     fn storage() -> *mut ObjectSpecs {
         OBJECT_SPECS.get()
@@ -281,6 +276,15 @@ impl ObjectSpec {
     }
 }
 
+/// `ObjectSpec::IsEnabled`: test if the object `spec` is enabled.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
+pub(crate) fn is_enabled(spec: *const ObjectSpec) -> bool {
+    crate::raw_field::read_field!(spec, views) > 0
+}
+
 /// Every object spec, and `ObjectSpec::Get`'s fallback. Process-wide game state: read and
 /// written only under the game-state mutex, between the entries that hold element addresses.
 static OBJECT_SPECS: GameState<ObjectSpecs> = GameState::new(ObjectSpecs {
@@ -288,27 +292,12 @@ static OBJECT_SPECS: GameState<ObjectSpecs> = GameState::new(ObjectSpecs {
     empty: ObjectSpec::DEFAULT,
 });
 
-/// The address of `_object_specs`, stable for the process, which C++ reads in place between the
-/// entries that change the specs.
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the address of the static's member"
-)]
+/// The address of `_object_specs` and `empty`, stable for the process, which C++ reads in place
+/// between the entries that change the specs.
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_specs() -> *const NativeVec<ObjectSpec> {
-    // SAFETY: The address of the process-lifetime static's member; nothing is read.
-    unsafe { &raw const (*ObjectSpec::storage()).specs }
-}
-
-/// The address of `ObjectSpec::Get`'s `empty`, stable for the process.
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the address of the static's member"
-)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_spec_empty() -> *const ObjectSpec {
-    // SAFETY: As above.
-    unsafe { &raw const (*ObjectSpec::storage()).empty }
+pub extern "C" fn openttd_rust_object_specs() -> *const ObjectSpecs {
+    ObjectSpec::storage()
 }
 
 /// `ObjectSpec::BindToClasses`: tie all `ObjectSpecs` to their class.
@@ -319,7 +308,7 @@ pub(crate) fn bind_to_classes() {
         // valid, and no borrow spans the call.
         unsafe {
             let spec = (*ObjectSpec::storage()).specs.as_mut_ptr().add(index);
-            if (*spec).is_enabled() && (*spec).class_index != ObjectClassID::INVALID_OBJECT_CLASS {
+            if is_enabled(spec) && (*spec).class_index != ObjectClassID::INVALID_OBJECT_CLASS {
                 ObjectClass::assign(spec);
             }
         }
@@ -367,15 +356,18 @@ pub(crate) fn reset_objects() {
 
 /// `ObjectOverrideManager::SetEntitySpec`: method to install the new object data in its proper
 /// slot. The slot assignment is internal of this method, since it requires checking what is
-/// available. `spec` is the `ObjectSpec` that comes from the grf decoding process; it moves
-/// into the slot, or stays as it is when there is none.
+/// available. `spec` is the live `ObjectSpec` that comes from the grf decoding process, which
+/// nothing else reaches during the call; it moves into the slot, or stays as it is when there
+/// is none.
 #[expect(unsafe_code, reason = "the object override manager and the specs")]
-pub(crate) fn set_entity_spec(spec: &mut ObjectSpec) {
+pub(crate) fn set_entity_spec(spec: *mut ObjectSpec) {
+    let local_id = crate::raw_field::read_field!(spec, grf_prop.local_id);
+    let grfid = crate::raw_field::read_field!(spec, grf_prop.grfid);
     let manager = crate::override_manager::object_mngr();
     /* First step : We need to find if this object is already specified in the savegame data. */
     // SAFETY: The module's contract: the manager lives for the process, and no reference to
     // it is live.
-    let mut r#type = unsafe { (*manager).get_id(spec.grf_prop.local_id, spec.grf_prop.grfid) };
+    let mut r#type = unsafe { (*manager).get_id(local_id, grfid) };
     // SAFETY: As above.
     let invalid_id = unsafe { (*manager).invalid_id() };
 
@@ -388,8 +380,8 @@ pub(crate) fn set_entity_spec(spec: &mut ObjectSpec) {
         r#type = unsafe {
             crate::override_manager::object_add_entity_id(
                 manager,
-                spec.grf_prop.local_id,
-                spec.grf_prop.grfid,
+                local_id,
+                grfid,
                 ObjectType::OBJECT_TRANSMITTER.base(),
             )
         };
@@ -410,7 +402,7 @@ pub(crate) fn set_entity_spec(spec: &mut ObjectSpec) {
         if usize::from(r#type) >= specs.len() {
             specs.resize_with(usize::from(r#type) + 1, || ObjectSpec::DEFAULT);
         }
-        specs[usize::from(r#type)] = std::mem::replace(spec, ObjectSpec::DEFAULT);
+        specs[usize::from(r#type)] = std::ptr::replace(spec, ObjectSpec::DEFAULT);
     }
 }
 

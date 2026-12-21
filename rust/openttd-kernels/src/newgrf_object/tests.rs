@@ -42,9 +42,9 @@ fn rows() -> Vec<Row> {
 }
 
 /// `ResetObjects` replaces the specs with the five originals of `object_land.h`'s `M` rows,
-/// each with its index as `local_id`, then allocates the lighthouse's class `LTHS` before the
-/// transmitter's `TRNS`, so the lighthouse's class has the lower index; the others keep the
-/// invalid class.
+/// each with its index as `local_id`, then gives the lighthouse the class `LTHS` and the
+/// transmitter `TRNS` (the default classes `InsertDefaults` allocated, 0 and 1); the others
+/// keep the invalid class.
 #[test]
 #[expect(unsafe_code, reason = "a write of the specs between entries")]
 fn reset_objects_yields_the_originals_and_their_classes() {
@@ -62,7 +62,6 @@ fn reset_objects_yields_the_originals_and_their_classes() {
     }
     reset_objects();
     let eol = crate::timer_game_calendar::CalendarTime::MAX_DATE.base() + 1;
-    // ObjectClass::InsertDefaults allocates LTHS then TRNS: 0 and 1.
     assert_eq!(
         rows(),
         [
