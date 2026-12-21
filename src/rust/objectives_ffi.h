@@ -28,6 +28,7 @@ struct OpenTTDObjectivesServices {
 	OpenTTDCompanyPoolCursor (*element_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(element_next);
 	uint16_t * (*element_page)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_page);
 	uint32_t * (*element_referenced_id)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_referenced_id);
+	uint32_t * (*element_sort_value)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_sort_value);
 	EncodedString * (*element_text)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_text);
 	uint8_t * (*element_type)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_type);
 	LeagueTableElement * (*entry)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(entry);
@@ -47,6 +48,7 @@ struct OpenTTDObjectivesServices {
 	bool * (*goal_completed)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_completed);
 	uint32_t (*goal_count)() noexcept OPENTTD_SERVICE_DEFAULT(goal_count);
 	uint32_t * (*goal_dst)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_dst);
+	Goal * (*goal_get)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(goal_get);
 	EncodedString * (*goal_progress)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_progress);
 	EncodedString * (*goal_text)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_text);
 	uint8_t * (*goal_type)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_type);
@@ -58,11 +60,13 @@ struct OpenTTDObjectivesServices {
 	uint32_t (*page_count)() noexcept OPENTTD_SERVICE_DEFAULT(page_count);
 	int32_t * (*page_date)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_date);
 	StoryPage * (*page_get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(page_get);
+	uint32_t * (*page_sort_value)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_sort_value);
 	EncodedString * (*page_title)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_title);
 	void (*question_show)(uint16_t, uint8_t, uint32_t, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(question_show);
 	void (*story_show)(uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(story_show);
 	uint8_t (*table_allocate)(const EncodedString *, const EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(table_allocate);
 	bool (*table_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(table_can_allocate);
+	bool (*table_valid)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(table_valid);
 	void (*text_assign)(EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_assign);
 	bool (*text_empty)(const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_empty);
 };

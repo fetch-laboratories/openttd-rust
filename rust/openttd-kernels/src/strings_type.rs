@@ -210,6 +210,13 @@ impl EncodedString {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         self.string.as_slice()
     }
+    /// `EncodedString::GetDecodedString` (`strings.cpp`): decode the encoded string.
+    pub(crate) fn get_decoded_string(&self) -> Vec<u8> {
+        crate::strings_func::get_string(
+            crate::table::strings::STR_JUST_RAW_STRING,
+            [StringParameterData::String(self.as_bytes())],
+        )
+    }
     /// The encoded bytes, borrowed as a span for a synchronous native call.
     pub(crate) fn span(&self) -> crate::services::ByteSpan {
         let bytes = self.as_bytes();

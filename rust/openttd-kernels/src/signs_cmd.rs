@@ -10,7 +10,9 @@
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::PoolCursor;
 use crate::company_type::{CompanyID, Owner};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::openttd::GameMode;
+use crate::script_object::PackCommand;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost, Services as Shared};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, Sign, SignID};
 use crate::table::strings::STR_ERROR_TOO_MANY_SIGNS;
@@ -58,7 +60,7 @@ crate::abi::service_table! {
 
 /// The value at a member address a leaf returned.
 #[allow(unsafe_code, reason = "a field-sized load of a live native member")]
-fn load<T: Copy>(member: *const T) -> T {
+pub(crate) fn load<T: Copy>(member: *const T) -> T {
     // SAFETY: The module contract: the leaf returned the address of a live sign's member.
     unsafe { member.read() }
 }
@@ -76,7 +78,7 @@ fn current_company(s: &Services) -> CompanyID {
 }
 
 /// `Utf8StringLength(text)`.
-fn utf8_string_length(s: &Services, text: ByteSpan) -> usize {
+pub(crate) fn utf8_string_length(s: &Services, text: ByteSpan) -> usize {
     (s.shared.utf8_length)(text.data, text.size)
 }
 
@@ -102,11 +104,19 @@ pub(crate) fn company_can_edit_sign(s: &Services, si: *const Sign) -> bool {
 
 /// Arguments of `CmdPlaceSign`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdPlaceSign {
+pub(crate) struct CmdPlaceSign<T = ByteSpan> {
     /// tile to place sign at
     pub tile: TileIndex,
     /// contents of the sign
-    pub text: ByteSpan,
+    pub text: T,
+}
+
+impl PackCommand for CmdPlaceSign<&[u8]> {
+    const PACKED_SIZE: usize = 5;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base()).write_string(self.text);
+    }
 }
 
 /// `CmdPlaceSign`: place a sign at the given coordinates. Ownership of sign has no effect
@@ -163,11 +173,19 @@ pub(crate) fn cmd_place_sign(
 
 /// Arguments of `CmdRenameSign`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdRenameSign {
+pub(crate) struct CmdRenameSign<T = ByteSpan> {
     /// index of the sign to be renamed/removed
     pub sign_id: SignID,
     /// the new name or an empty string when resetting to the default
-    pub text: ByteSpan,
+    pub text: T,
+}
+
+impl PackCommand for CmdRenameSign<&[u8]> {
+    const PACKED_SIZE: usize = 3;
+    const HAS_STRINGS: bool = true;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u16(self.sign_id.base()).write_string(self.text);
+    }
 }
 
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user

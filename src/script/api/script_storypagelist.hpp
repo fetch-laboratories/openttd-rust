@@ -12,6 +12,7 @@
 
 #include "script_list.hpp"
 #include "script_company.hpp"
+#include "../../rust/script_story_page_ffi.h"
 
 /**
  * Create a list of all story pages.
@@ -23,7 +24,7 @@ public:
 	/**
 	 * @param company The company to list story pages for, or ScriptCompany::COMPANY_INVALID to only show global pages. Global pages are always included independent of this parameter.
 	 */
-	ScriptStoryPageList(ScriptCompany::CompanyID company);
+	ScriptStoryPageList(ScriptCompany::CompanyID company) { openttd_rust_script_story_page_list(&GetRustScriptHostServices(), this->GetRustListOwner(), company); }
 };
 
 #endif /* SCRIPT_STORYPAGELIST_HPP */
