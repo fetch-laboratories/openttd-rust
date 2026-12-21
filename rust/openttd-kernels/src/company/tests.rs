@@ -3270,7 +3270,6 @@ mod cash_error_tests {
     /// the string ID in lowercase hexadecimal, a record separator, `SCC_ENCODED_NUMERIC` and
     /// the cost in hexadecimal. Another local company gets no message.
     #[test]
-    #[allow(unsafe_code, reason = "the zeroed finance record")]
     fn cash_error_encodes_only_for_the_local_company() {
         static FINITE: bool = false;
         let shared: &'static _ = Box::leak(Box::new(crate::services::Services {

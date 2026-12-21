@@ -327,10 +327,6 @@ pub struct Services {
 #[repr(transparent)]
 pub(crate) struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized access to the live record, under the module contract"
-)]
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
     pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> Self {
@@ -347,6 +343,13 @@ impl CompanyRef {
     pub(crate) fn record(self) -> *mut crate::company_base::Company {
         self.0
     }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to the live record, under the module contract"
+)]
+impl CompanyRef {
     /// The native shell, which the native operations over a company take.
     pub(crate) fn company(self) -> *mut OpenTTDCompany {
         read_field!(self.0, shell)
