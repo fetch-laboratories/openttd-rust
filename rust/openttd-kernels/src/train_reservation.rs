@@ -1965,7 +1965,7 @@ mod tests {
         let shared = unreachable_services(&catalog);
         check_next_train_tile(&Game::new(&TRAIN_LEAVES, &shared), h);
         assert_eq!(h.track(), TrackBits::TRACK_BIT_NONE);
-        assert!(m.log.is_empty());
+        assert_eq!(m.log, []);
     }
 
     /// `TryPathReserve` asserts `v->IsFrontEngine()` first: a wagon ends the child there,

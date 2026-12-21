@@ -1459,7 +1459,9 @@ mod tests {
     fn low_limit_timing_and_exit_key_replacement_match_the_unchanged_base() {
         const START: u32 = 32 + 32 * 64;
         #[rustfmt::skip]
-        const ROWS: [(i32, u32, i32, bool, Option<u32>, i32, i32, i32, i32, i32); 32] = [
+        /// Limit, distance, max cost, found, tile, cost, `num_steps`, open, closed, calcs.
+        type Row = (i32, u32, i32, bool, Option<u32>, i32, i32, i32, i32, i32);
+        const ROWS: [Row; 32] = [
             (0, 2, 0, true, Some(2078), 200, 10, 19, 9, 27),
             (0, 2, 70, false, None, 0, 2, 0, 1, 3),
             (0, 2, 71, false, None, 0, 4, 0, 3, 9),
@@ -1588,10 +1590,10 @@ mod tests {
         // reversal.
         const ROW: u32 = 2 * 64 + 31;
         // ROAD_X with its one-way bits.
-        const ONE_WAY_X: u8 = 10 | 0x20;
+        const ONE_WAY_X: u8 = 0b1010 | 0x20;
         for mode in [Rejected, Junction, Destination, MaxCost, Accepted, Startup] {
             let s = road_services(counted_road_limit, |s| {
-                s.apply_foundation = apply_foundation
+                s.apply_foundation = apply_foundation;
             });
             let mut map = TestMap::new(6, 6);
             for t in [ROW + 3, ROW + 2, ROW + 1, ROW] {

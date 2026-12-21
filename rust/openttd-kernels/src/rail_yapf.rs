@@ -3513,9 +3513,19 @@ mod tests {
         reserve: bool,
         /// 3 runs `FindNearestSafeTile` from the start, else `ChooseRailTrack`.
         kind: u8,
-        hill: bool,
-        rollback: bool,
-        follow_fail: bool,
+        layout: Layout,
+    }
+    /// The native namespace's three map switches, each used alone.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Layout {
+        /// Plain rail with every track.
+        Plain,
+        /// `hill`: start - 2 rises to the north-east.
+        Hill,
+        /// `rollback`: green path signals against the path, and a failed try.
+        Rollback,
+        /// `follow_fail`: start - 1 has no track.
+        FollowFail,
     }
     impl Probe {
         const fn new(goal: u32, limit: u32) -> Self {
@@ -3526,9 +3536,7 @@ mod tests {
                 cache: false,
                 reserve: false,
                 kind: 0,
-                hill: false,
-                rollback: false,
-                follow_fail: false,
+                layout: Layout::Plain,
             }
         }
     }
@@ -3637,9 +3645,31 @@ mod tests {
     /// [`STATICS`]; the witness counts are the differences around the search.
     #[allow(clippy::too_many_lines, reason = "one fixture field per line")]
     fn probe(p: Probe) -> Search {
+        fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
+            Search {
+                found,
+                td,
+                num_steps: pf.base.num_steps,
+                open: pf.base.nodes.open_count(),
+                closed: pf.base.nodes.closed_count(),
+                cache_hits: pf.base.stats_cache_hits,
+                cost_calcs: pf.base.stats_cost_calcs,
+                cost: pf.base.best_dest_node.map(|n| pf.base.nodes.items[n].cost),
+                flushes: 0,
+                limits: 0,
+                red: 0,
+                restored: 0,
+            }
+        }
+        const COUNTED: [usize; 4] = [
+            witness::RAIL_CACHE_FLUSHES,
+            witness::RAIL_LIMIT_STOPS,
+            witness::RAIL_SIGNALS_RED,
+            witness::RAIL_SIGNALS_RESTORED,
+        ];
         PROBE_READS.with_borrow_mut(String::clear);
         PROBE_WRITES.with_borrow_mut(Vec::clear);
-        PROBE_ROLLBACK.set(p.rollback);
+        PROBE_ROLLBACK.set(p.layout == Layout::Rollback);
         let mut map = crate::map_func::fixture::TestMap::new(PROBE_LOG, PROBE_LOG);
         for y in 1..127 {
             for x in 1..127 {
@@ -3648,18 +3678,18 @@ mod tests {
                 map.set_m5(t, TRACK_BIT_ALL);
             }
         }
-        if p.follow_fail {
+        if p.layout == Layout::FollowFail {
             map.set_m5(TileIndex::from_base(PROBE_START - 1), 0);
         }
         // Raising the north and east corners of start - 2 gives it SLOPE_NE,
         // uphill for TRACKDIR_X_NE.
-        if p.hill {
+        if p.layout == Layout::Hill {
             map.set_height(TileIndex::from_base(PROBE_START - 2), 1);
             map.set_height(TileIndex::from_base(PROBE_START - 2 + 128), 1);
         }
         // Green path signals face the reversed trackdir TRACKDIR_X_SW on the
         // path's tiles.
-        if p.rollback {
+        if p.layout == Layout::Rollback {
             let along = crate::signal_func::signal_along_trackdir(Trackdir::TRACKDIR_X_SW);
             for t in [PROBE_START - 1, PROBE_START - 2, PROBE_START - 3] {
                 let t = TileIndex::from_base(t);
@@ -3779,28 +3809,6 @@ mod tests {
         }
         let v = crate::train::Handle::from_record(record);
 
-        fn statistics<T: Types>(pf: &CYapfRailT<'_, T>, found: bool, td: Trackdir) -> Search {
-            Search {
-                found,
-                td,
-                num_steps: pf.base.num_steps,
-                open: pf.base.nodes.open_count(),
-                closed: pf.base.nodes.closed_count(),
-                cache_hits: pf.base.stats_cache_hits,
-                cost_calcs: pf.base.stats_cost_calcs,
-                cost: pf.base.best_dest_node.map(|n| pf.base.nodes.items[n].cost),
-                flushes: 0,
-                limits: 0,
-                red: 0,
-                restored: 0,
-            }
-        }
-        const COUNTED: [usize; 4] = [
-            witness::RAIL_CACHE_FLUSHES,
-            witness::RAIL_LIMIT_STOPS,
-            witness::RAIL_SIGNALS_RED,
-            witness::RAIL_SIGNALS_RESTORED,
-        ];
         witness::openttd_rust_witness_enable();
         let before = COUNTED.map(|i| witness::openttd_rust_witness_count(i));
         // Each search is one pathfinder instance as `st*` builds it below the
@@ -3929,7 +3937,7 @@ mod tests {
         // Same bank and settings, but the map now holds an uphill tile.
         invalidate();
         let hill = probe(Probe {
-            hill: true,
+            layout: Layout::Hill,
             ..cached
         });
         assert!(hill.found);
@@ -3951,7 +3959,7 @@ mod tests {
             curve: 100,
             cache: true,
             reserve: true,
-            rollback: true,
+            layout: Layout::Rollback,
             ..Probe::new(3, 0)
         });
         assert!(r.found);
@@ -3978,7 +3986,11 @@ mod tests {
                 // The native case kept the goal of the case before it, 3.
                 let r = probe(Probe {
                     kind,
-                    follow_fail: fail,
+                    layout: if fail {
+                        Layout::FollowFail
+                    } else {
+                        Layout::Plain
+                    },
                     ..Probe::new(3, 1)
                 });
                 // After FindPath, SetReservationTarget's safe-position probes
