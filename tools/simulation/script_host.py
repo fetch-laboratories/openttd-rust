@@ -79,7 +79,7 @@ RUN = (
     "gs text order flags",
     "gs text order conditions",
     *(
-        f"gs wrappers {name} "
+        f"gs wrappers {name}:"
         for name in (
             "goal close",
             "goal completed",
@@ -137,6 +137,7 @@ RUN = (
             "sign name long",
             "sign name null",
             "sign name short",
+            "sign other company",
             "sign remove",
             "story company",
             "story company mode",
@@ -168,6 +169,7 @@ RUN = (
             "story update null text",
             "story update push",
             "story update text",
+            "story update stale goal",
             "story update tile",
             "story update vehicle",
         )

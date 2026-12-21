@@ -22,7 +22,7 @@ class MigrationHostGS extends GSController {
 		print("HOST gs load data items=" + data.items[0] + "," + data.items[1] + "," + data.items[2][0] + ",[" + data.items[3] + "]" + " flag=" + data.flag + " none=" + (("none" in data) && data.none == null) + " nested=" + data.nested.depth + " list=" + list);
 	}
 	function Record(name, value) {
-		this.Log("wrappers " + name + " " + value + " " + GSError.GetLastError());
+		this.Log("wrappers " + name + ": " + value + " " + GSError.GetLastError());
 	}
 	function Events() {
 		local text = "";
@@ -229,14 +229,15 @@ class MigrationHostGS extends GSController {
 			["location", tile + 1, plain],
 			["goal", company_goal, null],
 			["push", push, long],
-			["tile", 0, "tile"],
-			["vehicle", 0, "vehicle"],
+			["tile", GSStoryPage.MakeTileButtonReference(GSStoryPage.SPBC_RED, GSStoryPage.SPBF_FLOAT_RIGHT, GSStoryPage.SPBC_HQ), "tile"],
+			["vehicle", GSStoryPage.MakeVehicleButtonReference(GSStoryPage.SPBC_YELLOW, GSStoryPage.SPBF_FLOAT_LEFT, GSStoryPage.SPBC_BUOY, GSVehicle.VT_RAIL), "vehicle"],
+			["stale goal", ids["industry"], null],
 			["company goal", goal, null],
 			["null text", 0, null],
 			["bad tile", -1, plain],
 		];
 		foreach (item in updates) {
-			local element = item[0] == "null text" ? element_ids["text"] : item[0] == "bad tile" ? element_ids["location"] : element_ids[item[0]];
+			local element = item[0] == "null text" ? element_ids["text"] : item[0] == "bad tile" ? element_ids["location"] : item[0] == "stale goal" ? element_ids["goal"] : element_ids[item[0]];
 			this.Record("story update " + item[0], GSStoryPage.UpdateElement(element, item[1], item[2]));
 		}
 		this.Record("story update bad element", GSStoryPage.UpdateElement(65000, 0, plain));
@@ -246,11 +247,11 @@ class MigrationHostGS extends GSController {
 		this.Record("story date", GSStoryPage.SetDate(company_page, GSDate.GetDate(1990, 2, 3)) + " " + GSStoryPage.GetDate(company_page) + " " + GSStoryPage.SetDate(65000, 0) + " " + GSStoryPage.GetDate(65000));
 		this.Record("story show", GSStoryPage.Show(global_page) + " " + GSStoryPage.Show(65000));
 		local lists = "";
-		foreach (page, _ in GSStoryPageList(company)) lists += " " + page;
+		foreach (page, value in GSStoryPageList(company)) lists += " " + page + "=" + value;
 		lists += " |";
-		foreach (page, _ in GSStoryPageList(GSCompany.COMPANY_INVALID)) lists += " " + page;
+		foreach (page, value in GSStoryPageList(GSCompany.COMPANY_INVALID)) lists += " " + page + "=" + value;
 		lists += " |";
-		foreach (element, _ in GSStoryPageElementList(company_page)) lists += " " + element;
+		foreach (element, value in GSStoryPageElementList(company_page)) lists += " " + element + "=" + value;
 		lists += " | " + GSStoryPageElementList(65000).Count();
 		this.Record("story lists", lists);
 		{
@@ -294,6 +295,14 @@ class MigrationHostGS extends GSController {
 			local mode = GSCompanyMode(company);
 			company_sign = GSSign.BuildSign(tile, "company sign");
 			this.Record("sign company", company_sign + " " + GSSign.IsValidSign(company_sign) + " " + GSSign.IsValidSign(sign) + " " + GSSign.GetOwner(company_sign));
+		}
+		local other = GSCompany.COMPANY_INVALID;
+		foreach (c in this.companies) {
+			if (c != company && GSCompany.ResolveCompanyID(c) != GSCompany.COMPANY_INVALID) other = c;
+		}
+		{
+			local mode = GSCompanyMode(other);
+			this.Record("sign other company", other + " " + GSCompanyMode.IsValid() + " " + GSSign.IsValidSign(company_sign) + " " + GSSign.GetOwner(company_sign) + " " + GSSign.SetName(company_sign, "x") + " " + GSSign.RemoveSign(company_sign));
 		}
 		this.Record("sign deity", GSSign.IsValidSign(company_sign) + " " + GSSign.GetOwner(company_sign) + " " + GSSign.SetName(company_sign, "x") + " " + GSSign.RemoveSign(company_sign));
 		{
