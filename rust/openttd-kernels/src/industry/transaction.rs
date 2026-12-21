@@ -101,52 +101,28 @@ struct IndustryCandidate {
     founder: Owner,
     creation_type: IndustryAvailabilityCallType,
 }
-enum CostOps<'a> {
-    Industry(&'a IndustryCostServices),
-    Shared(&'a crate::services::CommandCostServices),
-}
 struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
     s: &'a Services,
     c: &'a ConstructionServices,
     m: &'a IndustryCommandServices,
-    cost: CostOps<'a>,
+    cost: crate::services::Cost<'a>,
     x: &'a TransactionServices,
     /// The entry's map view, for the height reads of the platform and terraform checks.
     world: crate::map_func::World<'a>,
-    out: *mut IndustryCost,
 }
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
-        match self.cost {
-            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
-            CostOps::Industry(c) => unsafe { (c.error)(self.out, message.base()) },
-            CostOps::Shared(c) => (c.error)(self.out.cast(), message.base()),
-        }
+        self.cost.error(message);
         false
     }
     fn success(&self) -> bool {
-        match self.cost {
-            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
-            CostOps::Industry(c) => unsafe { (c.zero)(self.out) },
-            CostOps::Shared(c) => (c.zero)(self.out.cast()),
-        }
+        self.cost.zero();
         true
     }
     fn succeeded(&self) -> bool {
-        match self.cost {
-            // SAFETY: `self.out` is a live native `CommandCost` for this transaction.
-            CostOps::Industry(c) => unsafe { (c.success)(self.out) },
-            CostOps::Shared(c) => (c.success)(self.out.cast()),
-        }
-    }
-    fn expense_money(&self, out: *mut IndustryCost, expense: u8, money: i64) {
-        match self.cost {
-            // SAFETY: `out` is a live native `CommandCost` for this transaction.
-            CostOps::Industry(c) => unsafe { (c.expense_money)(out, expense, money) },
-            CostOps::Shared(c) => (c.expense_money)(out.cast(), expense, money),
-        }
+        self.cost.succeeded()
     }
     fn company(&self) -> Owner {
         CompanyID::from_base((self.s.shared().current_company)())
@@ -415,7 +391,8 @@ impl Engine<'_> {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
             } else {
-                unsafe { (*self.context.command_checks).no_vehicle(self.out.cast(), cur_tile) };
+                self.cost
+                    .no_vehicle(unsafe { &*self.context.command_checks }, cur_tile);
                 if !self.succeeded() {
                     return false;
                 }
@@ -447,7 +424,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             cur_tile,
                             DoCommandFlags::EMPTY,
                         );
@@ -461,7 +438,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             cur_tile,
                             crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Auto)
                                 .with(crate::command_type::DoCommandFlags::from_element(
@@ -651,7 +628,7 @@ impl Engine<'_> {
                 unsafe {
                     crate::landscape_cmd::terraform_command(
                         &*self.context.command_checks,
-                        self.out.cast(),
+                        self.cost.0,
                         tile_walk,
                         Slope::SLOPE_N,
                         curh <= h,
@@ -675,7 +652,7 @@ impl Engine<'_> {
                     unsafe {
                         crate::landscape_cmd::terraform_command(
                             &*self.context.command_checks,
-                            self.out.cast(),
+                            self.cost.0,
                             tile_walk,
                             Slope::SLOPE_N,
                             curh <= h,
@@ -881,7 +858,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
     } else {
         let shared = e.s.shared();
         (shared.get_error_message_from_location_callback_result)(
-            e.out.cast(),
+            e.cost.0,
             result,
             regs100.as_ptr(),
             regs100.len(),
@@ -948,7 +925,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     } else {
         let shared = e.s.shared();
         (shared.get_error_message_from_location_callback_result)(
-            e.out.cast(),
+            e.cost.0,
             callback_res,
             regs100.as_ptr(),
             regs100.len(),
@@ -991,16 +968,16 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
     let context = unsafe { &*context };
     unsafe {
         let s: &Services = &*context.production;
+        let cost = crate::services::Cost(out.cast(), ((s.shared().command_post)().command)().cost);
         Engine {
             context,
             coordinates: OnceCell::new(),
             s,
             c: &*context.construction,
             m: &*context.commands,
-            cost: CostOps::Industry(&*context.costs),
+            cost,
             x: &*context.transaction,
             world: crate::map_func::World::new(s.shared()),
-            out,
         }
     }
 }
@@ -1046,7 +1023,10 @@ pub(crate) unsafe fn cmd_build_industry(
         seed,
     } = args;
     if it >= IndustryType::NUM_INDUSTRYTYPES {
-        unsafe { ((*context.costs).error)(out, StringID::INVALID_STRING_ID.base()) };
+        // SAFETY: `context.command_checks` is live for the command and `out` is a live native
+        // `CommandCost`.
+        crate::services::Cost(out.cast(), unsafe { (*context.command_checks).cost })
+            .error(StringID::INVALID_STRING_ID);
         return;
     }
     let e = unsafe { engine(context, out) };
@@ -1216,11 +1196,8 @@ pub(crate) unsafe fn cmd_build_industry(
             e.s.raw_industry_construction(),
         )
     };
-    e.expense_money(
-        out,
-        ExpensesType::EXPENSES_OTHER.to_underlying(),
-        construction,
-    );
+    e.cost
+        .expense_money(ExpensesType::EXPENSES_OTHER, construction);
 }
 /// # Safety
 /// As `cmd_build_industry`; the transaction tables are live.
@@ -1295,11 +1272,10 @@ pub(super) unsafe fn create_new_industry_with_services(
                 c: &*s.construction,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 m: &*s.commands,
-                cost: CostOps::Shared(cmd.cost),
+                cost,
                 // SAFETY: Process-lifetime tables supplied through `Services`.
                 x: &*s.transaction,
                 world: crate::map_func::World::new(shared),
-                out: cost.0.cast(),
             };
             // SAFETY: `industry` is live stack output and `e` borrows live stack/process state.
             create_new_industry(&e, &raw mut industry, tile, kind, creation_type);
@@ -1412,14 +1388,9 @@ mod tests {
 
     #[test]
     fn invalid_industry_type_returns_error_without_map_metadata() {
-        unsafe extern "C" fn error(out: *mut IndustryCost, message: u32) {
-            unsafe { out.cast::<u32>().write(message) };
-        }
-        let costs = IndustryCostServices {
-            zero: crate::test_tables::unreachable1,
-            error,
-            expense_money: crate::test_tables::unreachable3,
-            success: crate::test_tables::unreachable1,
+        let command_checks = crate::services::CommandServices {
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
+            ..crate::test_tables::COMMANDS
         };
         let context = TransactionContext {
             map: super::super::Map {
@@ -1433,15 +1404,15 @@ mod tests {
             construction: ptr::null(),
             tiles: ptr::null(),
             commands: ptr::null(),
-            command_checks: ptr::null(),
-            costs: &raw const costs,
+            command_checks: &raw const command_checks,
+            costs: ptr::null(),
             transaction: ptr::null(),
         };
-        let mut message = 0;
+        let out = crate::test_kit::FakeCost::new();
         // Original CmdBuildIndustry rejects the type before any world observation.
         unsafe {
             cmd_build_industry(
-                ptr::from_mut(&mut message).cast(),
+                out.as_ptr().cast(),
                 DoCommandFlags::from_base(0),
                 CmdBuildIndustry {
                     tile: TileIndex::from_base(0),
@@ -1453,6 +1424,7 @@ mod tests {
                 &context,
             );
         }
-        assert_eq!(message, StringID::INVALID_STRING_ID.base());
+        assert!(!out.state().succeeded());
+        assert_eq!(out.state().error, StringID::INVALID_STRING_ID);
     }
 }
