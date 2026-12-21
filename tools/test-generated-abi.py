@@ -4,7 +4,9 @@
 import os
 import re
 import runpy
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -1593,14 +1595,72 @@ class GeneratedAbiTests(unittest.TestCase):
                     GENERATOR["generate"](bad)
 
     def test_cmake_abi_inputs_track_native_header_tags(self) -> None:
-        rust_cmake = (ROOT / "cmake/Rust.cmake").read_text(encoding="utf-8")
-        self.assertIn('"${CMAKE_SOURCE_DIR}/src/*.h"', rust_cmake)
-        self.assertIn('"${CMAKE_SOURCE_DIR}/src/*.hpp"', rust_cmake)
-        self.assertIn('"${CMAKE_SOURCE_DIR}/src/tests/*.h"', rust_cmake)
-        self.assertIn('"${CMAKE_SOURCE_DIR}/src/tests/*.hpp"', rust_cmake)
-        self.assertIn(
-            "list(APPEND RUST_ABI_INPUTS ${RUST_ABI_SRC_HEADERS})", rust_cmake
+        cmake = shutil.which("cmake")
+        self.assertIsNotNone(cmake, "cmake is required to verify ABI dependency rules")
+        assert cmake is not None
+        root = self._write_tree(
+            {
+                "CMakeLists.txt": (
+                    "cmake_minimum_required(VERSION 3.16)\n"
+                    "project(abi_dep_test LANGUAGES NONE)\n"
+                    'include("${CMAKE_SOURCE_DIR}/cmake/RustAbi.cmake")\n'
+                ),
+                "cmake/RustAbi.cmake": (ROOT / "cmake/RustAbi.cmake").read_text(
+                    encoding="utf-8"
+                ),
+                "tools/generate-abi.py": (ROOT / "tools/generate-abi.py").read_text(
+                    encoding="utf-8"
+                ),
+                "src/script/script_instance.hpp": "#pragma once\nclass ScriptInstance {};\n",
+                "rust/openttd-kernels/src/script_instance.rs": (
+                    "pub struct ScriptInstance { _private: [u8; 0] }\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDScriptServices" ["script"] => pub struct Services {\n'
+                    '        pub instance_delete: extern "C" fn(*mut ScriptInstance),\n'
+                    "    }\n}\n"
+                ),
+            }
         )
+        build = root / "build"
+        generator = ["-G", "Ninja"] if shutil.which("ninja") else []
+        subprocess.run(
+            [
+                cmake,
+                "-S",
+                str(root),
+                "-B",
+                str(build),
+                *generator,
+                f"-DPython3_EXECUTABLE={sys.executable}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            [cmake, "--build", str(build), "--target", "openttd_rust_abi_gen"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        generated = build / "generated-abi/abi-table-script.h"
+        self.assertIn("class ScriptInstance;\n", generated.read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "struct ScriptInstance;\n", generated.read_text(encoding="utf-8")
+        )
+        native_header = root / "src/script/script_instance.hpp"
+        native_header.write_text("#pragma once\nstruct ScriptInstance {};\n")
+        future = (build / "generated-abi.stamp").stat().st_mtime + 2.0
+        os.utime(native_header, (future, future))
+        subprocess.run(
+            [cmake, "--build", str(build), "--target", "openttd_rust_abi_gen"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        updated = generated.read_text(encoding="utf-8")
+        self.assertIn("struct ScriptInstance;\n", updated)
+        self.assertNotIn("class ScriptInstance;\n", updated)
 
 
 if __name__ == "__main__":
