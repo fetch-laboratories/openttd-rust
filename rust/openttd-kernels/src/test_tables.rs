@@ -80,6 +80,20 @@ pub(crate) extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
     unreachable!("unexpected 7-argument service call")
 }
 
+/// The stub for unused callbacks of 8 arguments; any call is a test error.
+pub(crate) extern "C" fn unreachable8<A, B, C, D, E, F, G, H, R>(
+    _: A,
+    _: B,
+    _: C,
+    _: D,
+    _: E,
+    _: F,
+    _: G,
+    _: H,
+) -> R {
+    unreachable!("unexpected 8-argument service call")
+}
+
 /// The stub for unused callbacks of 9 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     _: A,
@@ -1274,25 +1288,6 @@ pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_st
     payment: ptr::null(),
     payment_state: unreachable1,
     shared: ptr::null(),
-};
-
-/// `crate::signs_cmd::Services` with every callback unreachable.
-pub(crate) const SIGN_COMMANDS: crate::signs_cmd::Services = crate::signs_cmd::Services {
-    costs: &COMMAND_COSTS,
-    shared: &SHARED,
-    can_allocate: unreachable0,
-    delete_sign: unreachable1,
-    kdtree_remove: unreachable1,
-    kdtree_valid: unreachable1,
-    mark_dirty: unreachable1,
-    new_sign: unreachable5,
-    owner: unreachable1,
-    set_name: unreachable2,
-    sign: unreachable1,
-    update_virt_coord: unreachable1,
-    x: unreachable1,
-    y: unreachable1,
-    z: unreachable1,
 };
 
 /// `crate::session::Services` with every callback unreachable.

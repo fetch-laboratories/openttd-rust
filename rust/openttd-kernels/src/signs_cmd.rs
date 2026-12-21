@@ -18,61 +18,42 @@ use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// The native operations and `Sign` members the sign commands use.
-#[repr(C)]
-pub struct Services {
-    /// The command cost table.
-    pub costs: &'static CommandCostServices,
-    /// The shared table.
-    pub shared: &'static Shared,
-    /// `Sign::CanAllocateItem()`.
-    pub can_allocate: extern "C" fn() -> bool,
-    /// `delete si`.
-    pub delete_sign: extern "C" fn(*mut Sign),
-    /// `_viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(index))`.
-    pub kdtree_remove: extern "C" fn(SignID),
-    /// `&si->sign.kdtree_valid`.
-    pub kdtree_valid: extern "C" fn(*mut Sign) -> *mut bool,
-    /// `si->sign.MarkDirty()`.
-    pub mark_dirty: extern "C" fn(*mut Sign),
-    /// `new Sign(owner, x, y, z, text)`: the sign and its index.
-    pub new_sign: extern "C" fn(Owner, i32, i32, i32, ByteSpan) -> PoolCursor,
-    /// `&si->owner`, of a sign that may be `const`; a writer derives write access from it only
-    /// where it holds a mutable sign.
-    pub owner: extern "C" fn(*const Sign) -> *const Owner,
-    /// `si->name = text`.
-    pub set_name: extern "C" fn(*mut Sign, ByteSpan),
-    /// `Sign::GetIfValid(index)`.
-    pub sign: extern "C" fn(SignID) -> *mut Sign,
-    /// `si->UpdateVirtCoord()`.
-    pub update_virt_coord: extern "C" fn(*mut Sign),
-    /// `&si->x`.
-    pub x: extern "C" fn(*mut Sign) -> *mut i32,
-    /// `&si->y`.
-    pub y: extern "C" fn(*mut Sign) -> *mut i32,
-    /// `&si->z`.
-    pub z: extern "C" fn(*mut Sign) -> *mut i32,
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDSignServices" ["probe"] => Services {
-        costs,
-        shared,
-        can_allocate,
-        delete_sign,
-        kdtree_remove,
-        kdtree_valid,
-        mark_dirty,
-        new_sign,
-        owner,
-        set_name,
-        sign,
-        update_virt_coord,
-        x,
-        y,
-        z,
-    };
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The native operations and `Sign` members the sign commands use.
+    "OpenTTDSignServices" ["signs"] => pub struct Services {
+        /// `Sign::CanAllocateItem()`.
+        pub can_allocate: extern "C" fn() -> bool,
+        /// The command cost table.
+        pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        /// `delete si`.
+        pub delete_sign: extern "C" fn(*mut Sign),
+        /// `_viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(index))`.
+        pub kdtree_remove: extern "C" fn(SignID),
+        /// `&si->sign.kdtree_valid`.
+        pub kdtree_valid: extern "C" fn(*mut Sign) -> *mut bool,
+        /// `si->sign.MarkDirty()`.
+        pub mark_dirty: extern "C" fn(*mut Sign),
+        /// `new Sign(owner, x, y, z, text)`: the sign and its index.
+        pub new_sign: extern "C" fn(Owner, i32, i32, i32, ByteSpan) -> PoolCursor,
+        /// `&si->owner`, of a sign that may be `const`; a writer derives write access from it only
+        /// where it holds a mutable sign.
+        pub owner: extern "C" fn(*const Sign) -> *const Owner,
+        /// `si->name = text`.
+        pub set_name: extern "C" fn(*mut Sign, ByteSpan),
+        /// The shared table.
+        pub shared: &'static Shared = &crate::test_tables::SHARED,
+        /// `Sign::GetIfValid(index)`.
+        pub sign: extern "C" fn(SignID) -> *mut Sign,
+        /// `si->UpdateVirtCoord()`.
+        pub update_virt_coord: extern "C" fn(*mut Sign),
+        /// `&si->x`.
+        pub x: extern "C" fn(*mut Sign) -> *mut i32,
+        /// `&si->y`.
+        pub y: extern "C" fn(*mut Sign) -> *mut i32,
+        /// `&si->z`.
+        pub z: extern "C" fn(*mut Sign) -> *mut i32,
+    }
 }
 
 /// The value at a member address a leaf returned.

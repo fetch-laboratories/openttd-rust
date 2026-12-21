@@ -1,4 +1,4 @@
-//! List every module that invokes `layouts!` or `shared_records!`, so `abi::layout` needs no registry file,
+//! List every module that invokes `layouts!`, `shared_records!` or `service_table!`, so `abi::layout` needs no registry file,
 //! and generate `table::strings` from the master language file as strgen assigns its IDs.
 
 use std::fmt::Write as _;
@@ -37,6 +37,10 @@ fn collect(dir: &Path, module: &str, found: &mut Vec<String>) -> io::Result<()> 
             for (marker, function) in [
                 ("layouts! {\n    fn abi_layout;", "abi_layout"),
                 ("shared_records! {\n    fn abi_record;", "abi_record"),
+                (
+                    "service_table! {\n    fn abi_service_table;",
+                    "abi_service_table",
+                ),
             ] {
                 if source.contains(marker) {
                     found.push(format!("crate::{name}::{function}"));

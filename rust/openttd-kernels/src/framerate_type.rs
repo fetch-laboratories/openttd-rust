@@ -71,36 +71,29 @@ pub struct PerformanceAccumulatorStorage {
     pub storage: [MaybeUninit<u8>; 16],
 }
 
-/// Native performance entry points.
-#[repr(C)]
-pub struct Services {
-    /// `new (storage) PerformanceAccumulator(elem)`.
-    pub accumulator_begin: extern "C" fn(*mut PerformanceAccumulatorStorage, u8),
-    /// `~PerformanceAccumulator()` on the object in `storage`.
-    pub accumulator_end: extern "C" fn(*mut PerformanceAccumulatorStorage),
-    /// `PerformanceAccumulator::Reset(elem)`.
-    pub accumulator_reset: extern "C" fn(u8),
-    /// `new (storage) PerformanceMeasurer(elem)`.
-    pub measurer_begin: extern "C" fn(*mut PerformanceMeasurerStorage, u8),
-    /// `~PerformanceMeasurer()` on the object in `storage`.
-    pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),
-    /// `PerformanceMeasurer::Paused(elem)`.
-    pub measurer_paused: extern "C" fn(u8),
-    /// `PerformanceMeasurer::SetInactive(elem)`.
-    pub measurer_set_inactive: extern "C" fn(u8),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Native performance entry points.
+    "OpenTTDFramerateServices" ["framerate"] => pub struct Services {
+        /// `new (storage) PerformanceAccumulator(elem)`.
+        pub accumulator_begin: extern "C" fn(*mut PerformanceAccumulatorStorage, u8),
+        /// `~PerformanceAccumulator()` on the object in `storage`.
+        pub accumulator_end: extern "C" fn(*mut PerformanceAccumulatorStorage),
+        /// `PerformanceAccumulator::Reset(elem)`.
+        pub accumulator_reset: extern "C" fn(u8),
+        /// `new (storage) PerformanceMeasurer(elem)`.
+        pub measurer_begin: extern "C" fn(*mut PerformanceMeasurerStorage, u8),
+        /// `~PerformanceMeasurer()` on the object in `storage`.
+        pub measurer_end: extern "C" fn(*mut PerformanceMeasurerStorage),
+        /// `PerformanceMeasurer::Paused(elem)`.
+        pub measurer_paused: extern "C" fn(u8),
+        /// `PerformanceMeasurer::SetInactive(elem)`.
+        pub measurer_set_inactive: extern "C" fn(u8),
+    }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDFramerateServices" ["framerate"] => Services {
-        accumulator_begin,
-        accumulator_end,
-        accumulator_reset,
-        measurer_begin,
-        measurer_end,
-        measurer_paused,
-        measurer_set_inactive,
-    };
     "OpenTTDPerformanceAccumulator" ["framerate"] => PerformanceAccumulatorStorage { storage, };
     "OpenTTDPerformanceMeasurer" ["framerate"] => PerformanceMeasurerStorage { storage, };
 }
@@ -496,6 +489,24 @@ mod tests {
                 Effect::MeasurerBegin(E::PFE_GL_ECONOMY),
                 Effect::MeasurerEnd(E::PFE_GL_ECONOMY),
             ]
+        );
+    }
+
+    #[test]
+    fn test_table_supports_partial_override() {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        static CALLED: AtomicU8 = AtomicU8::new(u8::MAX);
+        extern "C" fn custom_paused(elem: u8) {
+            CALLED.store(elem, Ordering::Relaxed);
+        }
+        let table = super::Services {
+            measurer_paused: custom_paused,
+            ..super::Services::TEST_TABLE
+        };
+        (table.measurer_paused)(E::PFE_GL_SHIPS.to_underlying());
+        assert_eq!(
+            CALLED.load(Ordering::Relaxed),
+            E::PFE_GL_SHIPS.to_underlying()
         );
     }
 }
