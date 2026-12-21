@@ -61,9 +61,7 @@ fn record(call: Call) {
 fn calls() -> Vec<Call> {
     CALLS.take()
 }
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
+use crate::test_kit::leak;
 
 // The vehicle resolver's member readers.
 unsafe extern "C" fn index(_: *mut VehicleRecord) -> u32 {

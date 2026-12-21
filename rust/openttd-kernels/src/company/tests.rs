@@ -174,9 +174,7 @@ mod financial_command_tests {
         index,
         ..crate::test_tables::COMPANY_IDENTITY
     };
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     /// The company table whose settings catalog holds `give_money` and `infinite_money`.
     fn services(give_money: &'static bool, infinite_money: &'static bool) -> Services {
         let shared = leak(crate::services::Services {
@@ -606,9 +604,7 @@ mod control_tests {
         FAILED.lock().unwrap().push(false);
     }
 
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn identity() -> crate::company_identity::Services {
         crate::company_identity::Services {
             company,
@@ -929,9 +925,7 @@ mod competitor_tests {
     extern "C" fn reset_timeout(ticks: u32) {
         TRACE.with(|t| t.borrow_mut().push(format!("timeout {ticks}")));
     }
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn services() -> Services {
         let shared = leak(crate::services::Services {
             settings: leak(crate::settings_type::SettingAddresses {
@@ -1314,9 +1308,7 @@ mod startup_tests {
         trace("construction");
     }
 
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
             random: no_draw,
@@ -1750,9 +1742,7 @@ mod bankruptcy_tests {
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
         TRACE.with(|t| t.borrow_mut().push(format!("admin {}", index(c).base())));
     }
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn owner(money: i64, loan: i64, months: u8) -> *mut Finances {
         // SAFETY: Plain integer record; freed at the end of the test.
         let mut p: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
@@ -2123,9 +2113,7 @@ mod evidence_tests {
         trace(format!("{effect:?}"));
     }
 
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         static MAX: u16 = 500;
         static FINITE: bool = false;
@@ -2812,73 +2800,6 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
-    /// The command result of the offline deletion's `Command::Post`, held in its native
-    /// storage: its error message (0 for success), cost and expense type.
-    #[derive(Clone, Copy)]
-    struct Posted {
-        error: u32,
-        cost: i64,
-        expense: ExpensesType,
-    }
-    fn posted(out: *const crate::services::CommandCost) -> Posted {
-        // SAFETY: Every result is a `Posted` that `construct` wrote into its storage.
-        unsafe { out.cast::<Posted>().read() }
-    }
-    fn store(out: *mut crate::services::CommandCost, value: Posted) {
-        // SAFETY: As `posted`.
-        unsafe { out.cast::<Posted>().write(value) };
-    }
-    const SUCCESS: Posted = Posted {
-        error: 0,
-        cost: 0,
-        expense: ExpensesType::INVALID_EXPENSES,
-    };
-    unsafe extern "C" fn construct(
-        storage: *mut crate::services::CommandCostStorage,
-    ) -> *mut crate::services::CommandCost {
-        let out = storage.cast::<crate::services::CommandCost>();
-        store(out, SUCCESS);
-        out
-    }
-    unsafe extern "C" fn destroy(_: *mut crate::services::CommandCost) {}
-    extern "C" fn zero(out: *mut crate::services::CommandCost) {
-        store(out, SUCCESS);
-    }
-    extern "C" fn error(out: *mut crate::services::CommandCost, message: u32) {
-        store(
-            out,
-            Posted {
-                error: message,
-                ..SUCCESS
-            },
-        );
-    }
-    extern "C" fn move_cost(
-        to: *mut crate::services::CommandCost,
-        from: *mut crate::services::CommandCost,
-    ) {
-        store(to, posted(from));
-    }
-    extern "C" fn success(out: *const crate::services::CommandCost) -> bool {
-        posted(out).error == 0
-    }
-    extern "C" fn money(out: *const crate::services::CommandCost) -> i64 {
-        posted(out).cost
-    }
-    extern "C" fn expense(out: *const crate::services::CommandCost) -> ExpensesType {
-        posted(out).expense
-    }
-    const POST_COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-        construct,
-        destroy,
-        error,
-        expense,
-        money,
-        move_cost,
-        success,
-        zero,
-        ..crate::test_tables::COMMAND_COSTS
-    };
     extern "C" fn count() -> usize {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
     }
@@ -2993,7 +2914,7 @@ mod evidence_tests {
             finance: s.finance,
             company: post_company,
             shared,
-            cost: &POST_COSTS,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             signals: leak(crate::signal::SignalServices {
                 ..crate::test_tables::SIGNALS
             }),
@@ -3241,7 +3162,7 @@ mod evidence_tests {
             shared,
             finance: base.finance,
             company: takeover_company,
-            cost: &POST_COSTS,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             signals: leak(crate::signal::SignalServices {
                 ..crate::test_tables::SIGNALS
             }),
@@ -3250,7 +3171,7 @@ mod evidence_tests {
         let transactions = leak(crate::vehicle_transactions::TransactionServices {
             shared,
             commands,
-            cost: &POST_COSTS,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             groups,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
@@ -3263,7 +3184,7 @@ mod evidence_tests {
         );
         let s = leak(Services {
             shared,
-            cost: &POST_COSTS,
+            cost: &crate::test_kit::FAKE_COMMAND_COSTS,
             identity: leak(crate::company_identity::Services {
                 groups,
                 shared,
@@ -3359,12 +3280,12 @@ mod evidence_tests {
         CURRENT.set(1);
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(flags_at_details));
-        let mut result = SUCCESS;
+        let result = crate::test_kit::FakeCost::new();
         // SAFETY: The test's live tables and result storage.
         unsafe {
             crate::vehicle_transactions::cmd_change_service_int(
                 transactions,
-                (&raw mut result).cast(),
+                result.as_ptr(),
                 crate::command_type::DoCommandFlags::from_element(
                     crate::command_type::DoCommandFlag::Execute,
                 ),
@@ -3377,7 +3298,7 @@ mod evidence_tests {
             );
         }
         crate::window_func::testing::observe(None);
-        assert_eq!(result.error, 0);
+        assert!(result.state().succeeded());
         let calls: Vec<String> = traced()
             .into_iter()
             .filter(|t| t.starts_with("interval") || t.starts_with("details"))

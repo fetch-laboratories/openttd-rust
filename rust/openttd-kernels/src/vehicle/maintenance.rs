@@ -1205,9 +1205,7 @@ mod tests {
         }
     }
 
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     fn capabilities() -> &'static crate::engine_capabilities::Services {
         extern "C" fn engine_of(_: u16) -> *const Lifecycle {
             ENGINE.get()

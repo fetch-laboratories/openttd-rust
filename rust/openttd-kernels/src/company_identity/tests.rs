@@ -70,9 +70,7 @@ fn span(bytes: &[u8]) -> ByteSpan {
         size: bytes.len(),
     }
 }
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
+use crate::test_kit::leak;
 
 extern "C" fn company(company: CompanyID) -> *mut OpenTTDCompany {
     handle(usize::from(company.base()))

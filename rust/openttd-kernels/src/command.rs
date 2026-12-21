@@ -1194,9 +1194,7 @@ mod money_tests {
     }
     extern "C" fn invalidate(_: u8) {}
 
-    fn leak<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
+    use crate::test_kit::leak;
     /// Commands whose finance and infinite-money entries are never read.
     fn unread(costs: &'static CommandCostServices) -> CommandServices {
         let mut command = COMMANDS;
