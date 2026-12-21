@@ -2192,18 +2192,17 @@ impl VehicleResolverObject {
 )]
 pub(crate) unsafe fn resolve_real(
     s: &Services,
-    common: &crate::newgrf_spritegroup::Services,
     self_scope: *const VehicleScopeResolver,
     group: *const SpriteGroup,
 ) -> *const SpriteGroup {
     use crate::newgrf_spritegroup::{loaded, loading};
     let Some(v) = scope_vehicle(self_scope) else {
-        let loading = loading(common, group);
+        let loading = loading(group);
         if loading.len != 0 {
             // SAFETY: The group's vector holds `len` groups.
             return unsafe { *loading.data };
         }
-        let loaded = loaded(common, group);
+        let loaded = loaded(group);
         if loaded.len != 0 {
             // SAFETY: As above.
             return unsafe { *loaded.data };
@@ -2217,9 +2216,9 @@ pub(crate) unsafe fn resolve_real(
     let in_motion = !order.is_type(OrderType::OT_LOADING) || not_loading;
 
     let groups = if in_motion {
-        loaded(common, group)
+        loaded(group)
     } else {
-        loading(common, group)
+        loading(group)
     };
     let totalsets = groups.len as u32;
 
@@ -3174,12 +3173,6 @@ pub(crate) const fn test_table_with_members(
     }
 }
 
-/// The address a test engine's default sprite group stands at: a `native_table`'s groups are
-/// native groups whatever their address, and the evaluator only reads them through the
-/// table.
-#[cfg(test)]
-static TEST_GROUP: u8 = 0;
-
 /// Give the test engine `engine` the stand-in default sprite group, so its vehicle callbacks
 /// resolve through the table's `common`, a `newgrf_spritegroup::native_table`.
 #[cfg(test)]
@@ -3188,7 +3181,7 @@ pub(crate) fn give_test_group(engine: *const crate::engine::Lifecycle) {
         .grf_prop()
         .set_sprite_group(
             CargoGRFFileProps::SG_DEFAULT,
-            (&raw const TEST_GROUP).cast(),
+            crate::newgrf_spritegroup::native_group(),
         );
 }
 

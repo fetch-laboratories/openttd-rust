@@ -32,54 +32,54 @@ static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile 
 static void CommonAction2(Industry *industry, GRFFile &grf)
 {
 	auto Require = [](bool good, const std::source_location line = std::source_location::current()) { if (!good) { fmt::print(stderr, "STORAGE assertion {}\n", line.line()); std::abort(); } };
-	Require(SpriteGroup::CanAllocateItem(32));
+	Require(FixtureCanAllocateGroups(32));
 	std::array<int32_t, 256> saved;
 	for (uint i = 0; i < saved.size(); ++i) saved[i] = industry->psa->GetValue(i);
-	std::vector<std::unique_ptr<SpriteGroup>> nodes;
-	auto Keep = [&]<typename T>(T *g) { nodes.emplace_back(g); return g; };
+	std::vector<FixtureGroupPtr<const SpriteGroup>> nodes;
+	auto Keep = [&]<typename T>(T *g) { nodes.emplace_back(FixtureBase(g)); return g; };
 	auto Adjust = [](uint8_t variable, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST, uint32_t mask = UINT32_MAX, uint8_t parameter = 0) {
-		DeterministicSpriteGroupAdjust a; a.variable = variable; a.operation = operation; a.and_mask = mask; a.parameter = parameter; return a;
+		DeterministicSpriteGroupAdjust a{}; a.variable = variable; a.operation = operation; a.and_mask = mask; a.parameter = parameter; return a;
 	};
 	auto Det = [&](DeterministicSpriteGroupSize size = DSG_SIZE_DWORD, VarSpriteGroupScope scope = VSG_SCOPE_SELF) {
-		auto *g = Keep(new DeterministicSpriteGroup()); g->size = size; g->var_scope = scope; g->default_result.calculated_result = true; return g;
+		auto *g = Keep(FixtureNew<DeterministicSpriteGroup>()); g->size = size; g->var_scope = scope; g->default_result.calculated_result = true; return g;
 	};
 	IndustriesResolverObject ro(industry->location.tile, industry, industry->type);
 	ro.grffile = &grf;
 	int32_t saved_register100 = ro.GetRegister(0x100);
 	ro.callback_param1 = 0x8005; ro.callback_param2 = 9;
 	auto *procedure = Det();
-	procedure->adjusts = {Adjust(0x10), Adjust(0x1A, DSGA_OP_STO, 14), Adjust(0x1A, DSGA_OP_STOP, 15)};
+	FixtureAssign(procedure->adjusts, {Adjust(0x10), Adjust(0x1A, DSGA_OP_STO, 14), Adjust(0x1A, DSGA_OP_STOP, 15)});
 	auto *outer = Det();
-	auto call = Adjust(0x7E, DSGA_OP_ADD); call.subroutine = procedure;
-	outer->adjusts = {Adjust(0x18), call, Adjust(0x7B, DSGA_OP_RST, UINT32_MAX, 0x7D), Adjust(0x1C, DSGA_OP_ADD), Adjust(0x1A, DSGA_OP_STO, 0x100)};
-	ro.root_spritegroup = outer;
+	auto call = Adjust(0x7E, DSGA_OP_ADD); call.subroutine = FixtureBase(procedure);
+	FixtureAssign(outer->adjusts, {Adjust(0x18), call, Adjust(0x7B, DSGA_OP_RST, UINT32_MAX, 0x7D), Adjust(0x1C, DSGA_OP_ADD), Adjust(0x1A, DSGA_OP_STO, 0x100)});
+	ro.root_spritegroup = FixtureBase(outer);
 	std::array<int32_t, 1> regs{-7};
-	outer->nfo_line = 417;
+	FixtureNfoLine(outer) = 417;
 	_newgrf_profilers.emplace_back(&grf); _newgrf_profilers.back().Start();
 	Require(ro.ResolveCallback(regs) == 10 && regs[0] == 0x1000A && ro.last_value == 0x1000A && ro.GetRegister(14) == 0x8005 && industry->psa->GetValue(15) == 0x8005);
 	const auto &profile = _newgrf_profilers.back();
 	Require(profile.calls.size() == 1 && profile.calls[0].root_sprite == 417 && profile.calls[0].result == 10 && profile.calls[0].subs == 1);
 	_newgrf_profilers.back().Abort(); _newgrf_profilers.pop_back();
 	/* Nested static Resolve shares registers/last; DoResolve alone clears them. */
-	auto *read = Det(); read->adjusts = {Adjust(0x7D, DSGA_OP_RST, UINT32_MAX, 14)};
-	Require(std::get<CallbackResult>(SpriteGroup::Resolve(read, ro, false)) == 5 && ro.last_value == 0x8005);
-	ro.root_spritegroup = read; Require(ro.ResolveCallback({}) == 0 && ro.GetRegister(14) == 0);
+	auto *read = Det(); FixtureAssign(read->adjusts, {Adjust(0x7D, DSGA_OP_RST, UINT32_MAX, 14)});
+	Require(std::get<CallbackResult>(FixtureResolve(FixtureBase(read), ro, false)) == 5 && ro.last_value == 0x8005);
+	ro.root_spritegroup = FixtureBase(read); Require(ro.ResolveCallback({}) == 0 && ro.GetRegister(14) == 0);
 	/* Unavailable variable uses error_group, including the null alternative. */
-	auto *error = Keep(new CallbackResultSpriteGroup(417));
-	auto *missing = Det(); missing->adjusts = {Adjust(0xFF)}; missing->error_group = error;
-	ro.root_spritegroup = missing; Require(ro.ResolveCallback({}) == 417);
+	auto *error = Keep(FixtureNew<CallbackResultSpriteGroup>(417));
+	auto *missing = Det(); FixtureAssign(missing->adjusts, {Adjust(0xFF)}); missing->error_group = FixtureBase(error);
+	ro.root_spritegroup = FixtureBase(missing); Require(ro.ResolveCallback({}) == 417);
 	missing->error_group = nullptr; Require(ro.ResolveCallback({}) == CALLBACK_FAILED);
-	auto *town_storage = Det(); town_storage->adjusts = {Adjust(0x7C)}; town_storage->error_group = error;
-	TownResolverObject absent_town(&grf, nullptr, true); absent_town.root_spritegroup = town_storage;
+	auto *town_storage = Det(); FixtureAssign(town_storage->adjusts, {Adjust(0x7C)}); town_storage->error_group = FixtureBase(error);
+	TownResolverObject absent_town(&grf, nullptr, true); absent_town.root_spritegroup = FixtureBase(town_storage);
 	Require(absent_town.ResolveCallback({}) == 417);
 	/* Linear and >4 lower_bound paths: inclusive ends, gaps and default. */
-	auto *ranges = Det(); ranges->adjusts = {Adjust(0x10)}; ranges->default_result = {false, error};
+	auto *ranges = Det(); FixtureAssign(ranges->adjusts, {Adjust(0x10)}); ranges->default_result = {false, FixtureBase(error)};
 	uint64_t digest = 0;
 	for (uint count : {4U, 5U}) {
-		ranges->ranges.clear();
-		for (uint i = 0; i < count; ++i) ranges->ranges.push_back({{false, Keep(new CallbackResultSpriteGroup(100 + i))}, i * 3, i * 3 + 1});
+		FixtureClear(ranges->ranges);
+		for (uint i = 0; i < count; ++i) FixturePush(ranges->ranges, {{false, FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(100 + i)))}, i * 3, i * 3 + 1});
 		for (uint value = 0; value <= count * 3; ++value) {
-			ro.callback_param1 = value; ro.root_spritegroup = ranges;
+			ro.callback_param1 = value; ro.root_spritegroup = FixtureBase(ranges);
 			uint16_t result = ro.ResolveCallback({});
 			Require(result == (value / 3 < count && value % 3 <= 1 ? 100 + value / 3 : 417));
 			digest = digest * 31337 + result;
@@ -98,31 +98,31 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 					ro.callback_param1 = value; ro.callback_param2 = last;
 					auto a = Adjust(0x10, static_cast<DeterministicSpriteGroupAdjustOperation>(op), mask);
 					a.type = static_cast<DeterministicSpriteGroupAdjustType>(type); a.add_val = 127; a.divmod_val = 3;
-					arithmetic->adjusts = {Adjust(0x18), a}; ro.root_spritegroup = arithmetic;
+					FixtureAssign(arithmetic->adjusts, {Adjust(0x18), a}); ro.root_spritegroup = FixtureBase(arithmetic);
 					digest = digest * 31337 + ro.ResolveCallback({}) + ro.last_value;
 				}
 			}
 		}
 	}
 	ro.callback_param1 = UINT32_MAX; auto shifted = Adjust(0x10); shifted.shift_num = 31;
-	arithmetic->size = DSG_SIZE_DWORD; arithmetic->adjusts = {shifted}; ro.root_spritegroup = arithmetic; Require(ro.ResolveCallback({}) == 1);
+	arithmetic->size = DSG_SIZE_DWORD; FixtureAssign(arithmetic->adjusts, {shifted}); ro.root_spritegroup = FixtureBase(arithmetic); Require(ro.ResolveCallback({}) == 1);
 	/* Callback-only register copying and all terminal alternatives, including
 	 * real loaded/loading fallback and null. */
-	auto *sprite = Keep(new ResultSpriteGroup(17, 1));
-	auto *layout = Keep(new TileLayoutSpriteGroup());
-	auto *production = Keep(new IndustryProductionSpriteGroup());
-	auto *real = Keep(new RealSpriteGroup());
-	ResolverObject base(&grf); base.root_spritegroup = real;
+	auto *sprite = Keep(FixtureNew<ResultSpriteGroup>(17, 1));
+	auto *layout = Keep(FixtureNew<TileLayoutSpriteGroup>());
+	auto *production = Keep(FixtureNew<IndustryProductionSpriteGroup>());
+	auto *real = Keep(FixtureNew<RealSpriteGroup>());
+	ResolverObject base(&grf); base.root_spritegroup = FixtureBase(real);
 	Require(base.Resolve<ResultSpriteGroup>() == nullptr);
-	real->loading = {sprite}; Require(base.Resolve<ResultSpriteGroup>() == sprite);
-	real->loaded = {layout}; Require(base.Resolve<TileLayoutSpriteGroup>() == layout);
-	real->loaded = {production}; Require(base.Resolve<IndustryProductionSpriteGroup>() == production);
-	base.root_spritegroup = sprite; regs[0] = -77;
+	FixtureAssign(real->loading, {FixtureBase(sprite)}); Require(base.Resolve<ResultSpriteGroup>() == sprite);
+	FixtureAssign(real->loaded, {FixtureBase(layout)}); Require(base.Resolve<TileLayoutSpriteGroup>() == layout);
+	FixtureAssign(real->loaded, {FixtureBase(production)}); Require(base.Resolve<IndustryProductionSpriteGroup>() == production);
+	base.root_spritegroup = FixtureBase(sprite); regs[0] = -77;
 	Require(base.ResolveCallback(regs) == CALLBACK_FAILED && regs[0] == -77);
 	/* ANY/ALL, zero-trigger ALL, scope OR masks, result indexing and no
 	 * RNG draws. Town parent scopes have no random bits; industry SELF does. */
-	auto *random = Keep(new RandomizedSpriteGroup()); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 2; random->triggers = 3;
-	random->groups = {Keep(new CallbackResultSpriteGroup(200)), Keep(new CallbackResultSpriteGroup(201)), Keep(new CallbackResultSpriteGroup(202)), Keep(new CallbackResultSpriteGroup(203))};
+	auto *random = Keep(FixtureNew<RandomizedSpriteGroup>()); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 2; random->triggers = 3;
+	FixtureAssign(random->groups, {FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(200))), FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(201))), FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(202))), FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(203)))});
 	/* Use an actual industry resolver for defined self/parent scopes even if
 	 * the industry's rectangular origin is not one of its industry tiles. */
 	struct TriggerResolver : IndustriesResolverObject {
@@ -130,7 +130,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 		void Waiting(uint32_t v) { this->waiting_random_triggers = v; }
 		uint32_t Used() const { return this->used_random_triggers; }
 	} trigger(industry->location.tile, industry, industry->type, 0, CBID_RANDOM_TRIGGER);
-	trigger.grffile = &grf; trigger.root_spritegroup = random;
+	trigger.grffile = &grf; trigger.root_spritegroup = FixtureBase(random);
 	Backup<uint16_t> random_bits(industry->random);
 	for (uint16_t bits : {0, 4, 8, 12, 0xFFFF}) {
 		industry->random = bits;
@@ -148,23 +148,23 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	random->cmp_mode = RSG_CMP_ALL; random->triggers = 0; trigger.Waiting(0);
 	trigger.ResolveRerandomisation(); Require(trigger.Used() == 0 && trigger.reseed[VSG_SCOPE_SELF] == 12);
 	random->lowest_randbit = 6;
-	SpriteGroup::Resolve(random, trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204);
+	FixtureResolve(FixtureBase(random), trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204);
 	random->var_scope = VSG_SCOPE_PARENT; random->lowest_randbit = 8;
-	SpriteGroup::Resolve(random, trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204 && trigger.reseed[VSG_SCOPE_PARENT] == 768 && trigger.GetReseedSum() == 972);
-	auto *seed_procedure = Det(); auto seed_call = Adjust(0x7E); seed_call.subroutine = random; seed_procedure->adjusts = {seed_call};
-	trigger.root_spritegroup = seed_procedure;
+	FixtureResolve(FixtureBase(random), trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204 && trigger.reseed[VSG_SCOPE_PARENT] == 768 && trigger.GetReseedSum() == 972);
+	auto *seed_procedure = Det(); auto seed_call = Adjust(0x7E); seed_call.subroutine = FixtureBase(random); FixtureAssign(seed_procedure->adjusts, {seed_call});
+	trigger.root_spritegroup = FixtureBase(seed_procedure);
 	Require(trigger.ResolveCallback({}) == 200 && trigger.reseed[VSG_SCOPE_SELF] == 0 && trigger.reseed[VSG_SCOPE_PARENT] == 768);
 	Require(_random.state[0] == rng[0] && _random.state[1] == rng[1] && _interactive_random.state[0] == rng[2] && _interactive_random.state[1] == rng[3]);
 	/* Procedure alternatives and callback failure are distinct from monostate. */
-	auto non_callback = Adjust(0x7E); non_callback.subroutine = sprite;
-	arithmetic->size = DSG_SIZE_DWORD; arithmetic->adjusts = {non_callback}; base.root_spritegroup = arithmetic;
+	auto non_callback = Adjust(0x7E); non_callback.subroutine = FixtureBase(sprite);
+	arithmetic->size = DSG_SIZE_DWORD; FixtureAssign(arithmetic->adjusts, {non_callback}); base.root_spritegroup = FixtureBase(arithmetic);
 	Require(base.ResolveCallback({}) == 0x7FFF && base.last_value == UINT16_MAX);
-	non_callback.subroutine = nullptr; arithmetic->adjusts = {non_callback}; Require(base.ResolveCallback({}) == 0x7FFF);
-	base.root_spritegroup = Keep(new CallbackResultSpriteGroup(CALLBACK_FAILED)); regs[0] = -77;
+	non_callback.subroutine = nullptr; FixtureAssign(arithmetic->adjusts, {non_callback}); Require(base.ResolveCallback({}) == 0x7FFF);
+	base.root_spritegroup = FixtureBase(Keep(FixtureNew<CallbackResultSpriteGroup>(CALLBACK_FAILED))); regs[0] = -77;
 	Require(base.ResolveCallback(regs) == CALLBACK_FAILED && regs[0] == 0);
-	FixtureAssign(grf.param, {uint32_t{0xFEDCBA98}}); arithmetic->adjusts = {Adjust(0x7F)}; base.root_spritegroup = arithmetic;
+	FixtureAssign(grf.param, {uint32_t{0xFEDCBA98}}); FixtureAssign(arithmetic->adjusts, {Adjust(0x7F)}); base.root_spritegroup = FixtureBase(arithmetic);
 	Require(base.ResolveCallback({}) == 0x3A98 && base.last_value == 0xFEDCBA98);
-	ResolverObject no_file(nullptr); no_file.root_spritegroup = arithmetic; Require(no_file.ResolveCallback({}) == 0);
+	ResolverObject no_file(nullptr); no_file.root_spritegroup = FixtureBase(arithmetic); Require(no_file.ResolveCallback({}) == 0);
 	/* Complete globals, including Action7/9's public shared entry, all dates,
 	 * old/new snow scaling, rail-cost selection and native palette preconditions. */
 	extern RailTypeInfo _railtypes[RAILTYPE_END];
@@ -184,7 +184,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 				Backup<TimerGameCalendar::Date> date(TimerGameCalendar::date, TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 1, 28));
 				for (uint8_t variable : {0x00, 0x01, 0x02, 0x03, 0x06, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x11, 0x12, 0x1A, 0x1B, 0x1D, 0x1E, 0x20, 0x22, 0x23, 0x24}) {
 					uint32_t value = 0; Require(StorageGlobalVariable(variable, &value, &grf));
-					arithmetic->size = DSG_SIZE_DWORD; arithmetic->adjusts = {Adjust(variable)}; base.root_spritegroup = arithmetic;
+					arithmetic->size = DSG_SIZE_DWORD; FixtureAssign(arithmetic->adjusts, {Adjust(variable)}); base.root_spritegroup = FixtureBase(arithmetic);
 					Require(base.ResolveCallback({}) == (value & 0x7FFF) && base.last_value == value);
 					digest = digest * 31337 + value;
 				}
@@ -195,7 +195,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	}
 	FixturePopBack(_grfconfig);
 	uint32_t version; Require(StorageGlobalVariable(0x21, &version, &grf) && version == _openttd_newgrf_version);
-	arithmetic->adjusts = {Adjust(0x21)}; Require(base.ResolveCallback({}) == (version & 0x7FFF) && base.last_value == version);
+	FixtureAssign(arithmetic->adjusts, {Adjust(0x21)}); Require(base.ResolveCallback({}) == (version & 0x7FFF) && base.last_value == version);
 	uint32_t unknown = 417; Require(!StorageGlobalVariable(0xFF, &unknown, &grf) && unknown == 417);
 	for (uint i = 0; i < saved.size(); ++i) industry->psa->StoreValue(i, saved[i]);
 	ro.SetRegister(0x100, saved_register100);

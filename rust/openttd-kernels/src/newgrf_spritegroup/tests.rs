@@ -1,76 +1,27 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `DeterministicSpriteGroup::Resolve` over one stand-in group whose members the table's leaves
-//! read.
+//! `DeterministicSpriteGroup::Resolve` over one unpooled group record.
 use super::{
-    DeterministicSpriteGroupAdjust, DeterministicSpriteGroupAdjustOperation,
-    DeterministicSpriteGroupAdjustType, DeterministicSpriteGroupRange,
+    DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
+    DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
     DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, ResolverObject, ResolverResult,
-    Services, SpriteGroup, SpriteGroupKind,
+    Services, SpriteGroup, SpriteGroupID,
 };
+use crate::industrytype::NativeVec;
 use crate::newgrf_callbacks::CallbackID;
 use std::ptr;
 
-/// The members of one deterministic group with one adjust and no range.
-struct Group {
-    size: DeterministicSpriteGroupSize,
-    adjust: DeterministicSpriteGroupAdjust,
-    default_result: DeterministicSpriteGroupResult,
-}
+/// A deterministic group of the base class's scope, resolved with no profiler.
+type Group = DeterministicSpriteGroup;
 
-#[allow(unsafe_code, reason = "a load of the test's live group")]
-fn group<'a>(g: *const SpriteGroup) -> &'a Group {
-    // SAFETY: Each group the tests pass is a live `Group`.
-    unsafe { &*g.cast::<Group>() }
-}
-extern "C" fn kind(_: *const SpriteGroup) -> u8 {
-    SpriteGroupKind::DETERMINISTIC.0
-}
-extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
-    0
-}
-extern "C" fn size(g: *const SpriteGroup) -> u8 {
-    group(g).size.to_underlying()
-}
-#[allow(unsafe_code, reason = "a store to the evaluator's length")]
-extern "C" fn adjusts(
-    g: *const SpriteGroup,
-    len: *mut usize,
-) -> *const DeterministicSpriteGroupAdjust {
-    // SAFETY: The evaluator passes its own length.
-    unsafe { len.write(1) };
-    &raw const group(g).adjust
-}
-extern "C" fn default_result(g: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
-    &raw const group(g).default_result
-}
-#[allow(unsafe_code, reason = "a store to the evaluator's length")]
-extern "C" fn ranges(
-    _: *const SpriteGroup,
-    len: *mut usize,
-) -> *const DeterministicSpriteGroupRange {
-    // SAFETY: The evaluator passes its own length.
-    unsafe { len.write(0) };
-    ptr::NonNull::dangling().as_ptr()
-}
-
-/// The table of a group whose scope is the base class's: only the leaves of a deterministic
-/// group, and no profiler.
-const TABLE: Services = Services {
-    adjusts,
-    default_result,
-    deterministic_var_scope: var_scope,
-    kind,
-    ranges,
-    size,
-    ..super::TEST_TABLE
-};
+/// The table of a group whose scope is the base class's: no profiler.
+const TABLE: Services = super::TEST_TABLE;
 
 /// A group of `size` whose one adjust adds `callback_param1` (variable 0x10), halved by a
 /// division, to the last value, and whose default result is the calculated value.
 fn halving_group(size: DeterministicSpriteGroupSize) -> Group {
     Group {
         size,
-        adjust: DeterministicSpriteGroupAdjust {
+        adjusts: NativeVec::from_vec(vec![DeterministicSpriteGroupAdjust {
             operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD,
             r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_DIV,
             variable: 0x10,
@@ -80,11 +31,14 @@ fn halving_group(size: DeterministicSpriteGroupSize) -> Group {
             add_val: 0,
             divmod_val: 2,
             subroutine: ptr::null(),
-        },
+        }]),
         default_result: DeterministicSpriteGroupResult {
             calculated_result: true,
             group: ptr::null(),
         },
+        ..DeterministicSpriteGroup::new(SpriteGroup::of::<DeterministicSpriteGroup>(
+            SpriteGroupID::Invalid,
+        ))
     }
 }
 
@@ -92,7 +46,7 @@ fn halving_group(size: DeterministicSpriteGroupSize) -> Group {
 #[allow(unsafe_code, reason = "resolves a live stack record")]
 fn resolve(group: &Group, param1: u32) -> (ResolverResult, u32) {
     let mut ro = ResolverObject::new(ptr::null(), CallbackID::from_underlying(0x123), param1, 0);
-    ro.root_spritegroup = ptr::from_ref(group).cast();
+    ro.root_spritegroup = &raw const group.base;
     // SAFETY: The record, its base scopes and its group are live for the call.
     let result = unsafe { ResolverObject::do_resolve(&TABLE, &raw mut ro) };
     (result, ro.last_value)

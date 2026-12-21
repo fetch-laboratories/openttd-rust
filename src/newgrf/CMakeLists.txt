@@ -1,5 +1,4 @@
 add_files(
-    newgrf_act2.cpp
     newgrf_act6.cpp
     newgrf_act7_9.cpp
     newgrf_act8.cpp

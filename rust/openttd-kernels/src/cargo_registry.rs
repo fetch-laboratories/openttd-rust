@@ -831,11 +831,11 @@ pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef<'_>) -> SpriteID {
     let s = cs.services().shared().sprite_groups();
     // SAFETY: The record is this frame's, and the spec's file and groups are live.
     let group = unsafe { ResolverObject::resolve_result_sprite_group(s, ro) };
-    if group.is_null() || crate::newgrf_spritegroup::result_num_sprites(s, group) == 0 {
+    if group.is_null() || crate::newgrf_spritegroup::result_num_sprites(group) == 0 {
         return 0;
     }
 
-    crate::newgrf_spritegroup::result_sprite(s, group)
+    crate::newgrf_spritegroup::result_sprite(group)
 }
 
 #[allow(unsafe_code, reason = "export")]

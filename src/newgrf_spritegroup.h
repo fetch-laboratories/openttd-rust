@@ -10,7 +10,6 @@
 #ifndef NEWGRF_SPRITEGROUP_H
 #define NEWGRF_SPRITEGROUP_H
 
-#include "core/pool_type.hpp"
 #include "town_type.h"
 #include "engine_type.h"
 #include "house_type.h"
@@ -36,53 +35,6 @@ using CallbackResult = uint16_t;
  * - SpriteGroup: ResultSpriteGroup, TileLayoutSpriteGroup, IndustryProductionSpriteGroup
  */
 using ResolverResult = std::variant<std::monostate, CallbackResult, const ResultSpriteGroup *, const TileLayoutSpriteGroup *, const IndustryProductionSpriteGroup *>;
-
-/* SPRITE_WIDTH is 24. ECS has roughly 30 sprite groups per real sprite.
- * Adding an 'extra' margin would be assuming 64 sprite groups per real
- * sprite. 64 = 2^6, so 2^30 should be enough (for now) */
-using SpriteGroupID = PoolID<uint32_t, struct SpriteGroupIDTag, 1U << 30, 0xFFFFFFFF>;
-using SpriteGroupPool = Pool<SpriteGroup, SpriteGroupID, 1024, PoolType::Data>;
-extern SpriteGroupPool _spritegroup_pool;
-
-/* Common wrapper for all the different sprite group types */
-struct SpriteGroup : SpriteGroupPool::PoolItem<&_spritegroup_pool> {
-public:
-	enum class Kind : uint8_t { Real, Deterministic, Randomized, Callback, Result, Layout, Production, Native };
-	const Kind kind;
-protected:
-	explicit SpriteGroup(Kind kind = Kind::Native) : kind(kind) {}
-	virtual ResolverResult Resolve(ResolverObject &object) const = 0;
-	friend ResolverResult RustNativeSpriteGroup(const SpriteGroup *, ResolverObject &);
-
-public:
-	virtual ~SpriteGroup() = default;
-
-	uint32_t nfo_line = 0;
-
-	static ResolverResult Resolve(const SpriteGroup *group, ResolverObject &object, bool top_level = true);
-};
-
-
-#define SPRITEGROUP_KIND(kind) Kind::kind
-
-/* 'Real' sprite groups contain a list of other result or callback sprite
- * groups. */
-struct RealSpriteGroup : SpriteGroup {
-	RealSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Real)) {}
-
-	/* Loaded = in motion, loading = not moving
-	 * Each group contains several spritesets, for various loading stages */
-
-	/* XXX: For stations the meaning is different - loaded is for stations
-	 * with small amount of cargo whilst loading is for stations with a lot
-	 * of da stuff. */
-
-	std::vector<const SpriteGroup *> loaded{};  ///< List of loaded groups (can be SpriteIDs or Callback results)
-	std::vector<const SpriteGroup *> loading{}; ///< List of loading groups (can be SpriteIDs or Callback results)
-
-protected:
-	ResolverResult Resolve(ResolverObject &object) const override { return SpriteGroup::Resolve(this, object, false); }
-};
 
 /* Shared by deterministic and random groups. */
 enum VarSpriteGroupScope : uint8_t {
@@ -134,138 +86,29 @@ enum DeterministicSpriteGroupAdjustOperation : uint8_t {
 	DSGA_OP_SAR,  ///< (signed) a >> b
 };
 
-
-struct DeterministicSpriteGroupAdjust {
-	DeterministicSpriteGroupAdjustOperation operation{};
-	DeterministicSpriteGroupAdjustType type{};
-	uint8_t variable = 0;
-	uint8_t parameter = 0; ///< Used for variables between 0x60 and 0x7F inclusive.
-	uint8_t shift_num = 0;
-	uint32_t and_mask = 0;
-	uint32_t add_val = 0;
-	uint32_t divmod_val = 0;
-	const SpriteGroup *subroutine = nullptr;
-};
-
-
-struct DeterministicSpriteGroupResult {
-	bool calculated_result = false;
-	const SpriteGroup *group = nullptr;
-
-	bool operator==(const DeterministicSpriteGroupResult &) const = default;
-};
-
-struct DeterministicSpriteGroupRange {
-	DeterministicSpriteGroupResult result;
-	uint32_t low = 0;
-	uint32_t high = 0;
-};
-
-
-struct DeterministicSpriteGroup : SpriteGroup {
-	DeterministicSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Deterministic)) {}
-
-	VarSpriteGroupScope var_scope{};
-	DeterministicSpriteGroupSize size{};
-	std::vector<DeterministicSpriteGroupAdjust> adjusts{};
-	std::vector<DeterministicSpriteGroupRange> ranges{}; // Dynamically allocated
-
-	/* Dynamically allocated, this is the sole owner */
-	DeterministicSpriteGroupResult default_result;
-
-	const SpriteGroup *error_group = nullptr; // was first range, before sorting ranges
-
-protected:
-	ResolverResult Resolve(ResolverObject &object) const override { return SpriteGroup::Resolve(this, object, false); }
-};
-
 enum RandomizedSpriteGroupCompareMode : uint8_t {
 	RSG_CMP_ANY,
 	RSG_CMP_ALL,
 };
 
-struct RandomizedSpriteGroup : SpriteGroup {
-	RandomizedSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Randomized)) {}
-
-	VarSpriteGroupScope var_scope{};  ///< Take this object:
-
-	RandomizedSpriteGroupCompareMode cmp_mode{}; ///< Check for these triggers:
-	uint8_t triggers = 0;
-	uint8_t count = 0;
-
-	uint8_t lowest_randbit = 0; ///< Look for this in the per-object randomized bitmask:
-
-	std::vector<const SpriteGroup *> groups{}; ///< Take the group with appropriate index:
-
-protected:
-	ResolverResult Resolve(ResolverObject &object) const override { return SpriteGroup::Resolve(this, object, false); }
-};
-
-
-/* This contains a callback result. A failed callback has a value of
- * CALLBACK_FAILED */
-struct CallbackResultSpriteGroup : SpriteGroup {
-	/**
-	 * Creates a spritegroup representing a callback result
-	 * @param value The value that was used to represent this callback result
-	 */
-	explicit CallbackResultSpriteGroup(CallbackResult value) : SpriteGroup(SPRITEGROUP_KIND(Callback)), result(value) {}
-
-	CallbackResult result = 0;
-
-protected:
-	ResolverResult Resolve(ResolverObject &object) const override { return SpriteGroup::Resolve(this, object, false); }
-};
-
-
-/* A result sprite group returns the first SpriteID and the number of
- * sprites in the set */
-struct ResultSpriteGroup : SpriteGroup {
-	/**
-	 * Creates a spritegroup representing a sprite number result.
-	 * @param sprite The sprite number.
-	 * @param num_sprites The number of sprites per set.
-	 * @return A spritegroup representing the sprite number result.
-	 */
-	ResultSpriteGroup(SpriteID sprite, uint8_t num_sprites) : SpriteGroup(SPRITEGROUP_KIND(Result)), num_sprites(num_sprites), sprite(sprite) {}
-
-	uint8_t num_sprites = 0;
-	SpriteID sprite = 0;
-
-protected:
-	ResolverResult Resolve(ResolverObject &) const override { return this; }
-};
+/* The sprite groups, each kind a record that starts with the SpriteGroup header, defined once in
+ * Rust (newgrf_spritegroup.rs), whose sprite-group pool allocates them. */
+#include "abi-record-sprite_group.h"
 
 /**
- * Action 2 sprite layout for houses, industry tiles, objects and airport tiles.
+ * A fixture's C++ group, which resolves through its own virtual Resolve; it is not pooled.
+ * The sprite-group table's native slot dispatches to it.
  */
-struct TileLayoutSpriteGroup : SpriteGroup {
-	TileLayoutSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Layout)) {}
-	~TileLayoutSpriteGroup() { openttd_rust_sprite_layout_drop(&this->dts); }
-
-	NewGRFSpriteLayout dts{};
-
-	SpriteLayoutProcessor ProcessRegisters(const ResolverObject &object, uint8_t *stage) const;
-
-protected:
-	ResolverResult Resolve(ResolverObject &) const override { return this; }
+struct NativeSpriteGroup : SpriteGroup {
+	NativeSpriteGroup() : SpriteGroup{UINT32_MAX, SpriteGroupKind::Native, 0} {}
+	virtual ~NativeSpriteGroup() = default;
+	virtual ResolverResult Resolve(ResolverObject &object) const = 0;
 };
 
-struct IndustryProductionSpriteGroup : SpriteGroup {
-	IndustryProductionSpriteGroup() : SpriteGroup(SPRITEGROUP_KIND(Production)) {}
+/** SpriteGroup::Resolve: the (re)entry of a resolution of `group`, for a NativeSpriteGroup that forwards to a program. */
+ResolverResult ResolveSpriteGroup(const SpriteGroup *group, ResolverObject &object, bool top_level = true);
 
-	uint8_t version = 0; ///< Production callback version used, or 0xFF if marked invalid
-	uint8_t num_input = 0; ///< How many subtract_input values are valid
-	std::array<int16_t, INDUSTRY_NUM_INPUTS> subtract_input{}; ///< Take this much of the input cargo (can be negative, is indirect in cb version 1+)
-	std::array<CargoType, INDUSTRY_NUM_INPUTS> cargo_input{}; ///< Which input cargoes to take from (only cb version 2)
-	uint8_t num_output = 0; ///< How many add_output values are valid
-	std::array<uint16_t, INDUSTRY_NUM_OUTPUTS> add_output{}; ///< Add this much output cargo when successful (unsigned, is indirect in cb version 1+)
-	std::array<CargoType, INDUSTRY_NUM_OUTPUTS> cargo_output{}; ///< Which output cargoes to add to (only cb version 2)
-	uint8_t again = 0;
-
-protected:
-	ResolverResult Resolve(ResolverObject &) const override { return this; }
-};
+SpriteLayoutProcessor ProcessRegisters(const TileLayoutSpriteGroup &group, const ResolverObject &object, uint8_t *stage);
 
 /**
  * Interface to query and set values specific to a single #VarSpriteGroupScope (action 2 scope).
@@ -451,5 +294,4 @@ struct SpecializedResolverObject : public ResolverObject {
 	}
 };
 
-#undef SPRITEGROUP_KIND
 #endif /* NEWGRF_SPRITEGROUP_H */

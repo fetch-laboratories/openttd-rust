@@ -113,9 +113,6 @@ static const uint TLR_MAX_VAR10 = 7; ///< Maximum value for var 10.
 #include "rust/rust_vector.h"
 #include "abi-record-newgrf_sprite_layout.h"
 
-/** Free the two vectors of a layout whose owner is being destroyed (newgrf_commons.rs). */
-extern "C" void openttd_rust_sprite_layout_drop(NewGRFSpriteLayout *layout);
-
 /**
  * Tests whether this spritelayout needs preprocessing by SpriteLayoutProcessor,
  * or whether it can be used directly.

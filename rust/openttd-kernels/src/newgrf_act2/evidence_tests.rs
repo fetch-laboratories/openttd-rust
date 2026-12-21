@@ -4,246 +4,49 @@
 //! Moved from `Action2PartialRead` of `tools/simulation/newgrf-loading-console.cpp` and the
 //! Catch2 interner case of `src/tests/newgrf_loading.cpp`. The inputs and literal
 //! expectations are that fixture's, which passed on the unchanged original's
-//! `NewSpriteGroup` (the reference role runs the fixture). The real Rust parser drives
-//! recording leaves in place of the native pool, through the loader table's route to Action
-//! 2's table and the sprite-group table, so these tests prove its decisions and stores, not
-//! the pool or `SpriteGroup` internals. The file-loaded graph and resolver consumers stay
-//! native; `install_test_labels` stands in for the cargo table, and the fixture's file is a
-//! real record.
+//! `NewSpriteGroup` (the reference role runs the fixture). The real Rust parser builds its
+//! groups in the real sprite-group pool, which each test cleans before and after its parses,
+//! so a group's pool index is its order of allocation. The file-loaded graph and resolver
+//! consumers stay native; `install_test_labels` stands in for the cargo table, and the
+//! fixture's file is a real record.
 use super::*;
 use crate::cargo_type::CargoType;
 use crate::newgrf_config::{GRFConfig, GRFStatus};
 use crate::newgrf_loading::TEST_TABLE as LOADING_TEST_TABLE;
-use crate::newgrf_spritegroup::{
-    DeterministicSpriteGroupAdjust, TestProductionGroup, construction_table,
-};
-use crate::test_tables::{SHARED, unreachable2};
+use crate::test_tables::SHARED;
 use std::cell::RefCell;
-use std::rc::Rc;
 
-/// A test's `DeterministicSpriteGroup`: the members Action 2 builds, each in its own cell, so
-/// that a leaf's borrow of one leaves the address of another valid, as the members of the C++
-/// group are.
-struct Deterministic {
-    adjusts: RefCell<Vec<DeterministicSpriteGroupAdjust>>,
-    ranges: RefCell<Vec<DeterministicSpriteGroupRange>>,
-    default_result: RefCell<DeterministicSpriteGroupResult>,
-}
-/// A test's `TileLayoutSpriteGroup`, which is its own `dts`.
-type LayoutNode = NewGRFSpriteLayout;
-/// A group of the test's pool. Its address is its cell's (`RefCell::as_ptr`), through which
-/// Action 2 writes the members while no Rust borrow of the cell is live; every Rust access is
-/// a checked borrow.
-#[derive(Clone)]
-enum Node {
-    Callback(Rc<RefCell<u16>>),
-    Deterministic(Rc<Deterministic>),
-    Layout(Rc<RefCell<LayoutNode>>),
-    Production(Rc<RefCell<TestProductionGroup>>),
-}
-impl Node {
-    fn address(&self) -> *const SpriteGroup {
-        match self {
-            Node::Callback(node) => node.as_ptr().cast_const().cast(),
-            Node::Deterministic(node) => Rc::as_ptr(node).cast(),
-            Node::Layout(node) => node.as_ptr().cast_const().cast(),
-            Node::Production(node) => node.as_ptr().cast_const().cast(),
-        }
-    }
-}
-struct World {
-    nodes: Vec<Node>,
-}
-static WORLD: GameState<RefCell<World>> = GameState::new(RefCell::new(World { nodes: Vec::new() }));
-
-/// The test's pool, borrowed through its `RefCell`, which refuses a second live borrow.
-#[allow(unsafe_code, reason = "the test's serialized pool")]
-fn world() -> std::cell::RefMut<'static, World> {
-    // SAFETY: Each test holds GLOBAL_LOCK; every access goes through the `RefCell`.
-    unsafe { &*WORLD.get() }.borrow_mut()
-}
 /// The group of pool index `index`.
 fn handle(index: usize) -> *const SpriteGroup {
-    world().nodes[index].address()
+    newgrf_spritegroup::get(SpriteGroupID::from_base(u32::try_from(index).unwrap()))
 }
-/// The pool index of `group`.
-fn index(group: *const SpriteGroup) -> usize {
-    world()
-        .nodes
-        .iter()
-        .position(|node| node.address() == group)
-        .expect("group is in the pool")
+/// The record of kind `T` that `group` starts, after checking its kind.
+#[expect(unsafe_code, reason = "a borrow of a live pooled group between parses")]
+fn record<'a, T: SpriteGroupRecord>(group: *const SpriteGroup) -> &'a T {
+    assert!(!group.is_null());
+    // SAFETY: The test holds GLOBAL_LOCK and no parse runs while the borrow lives; the group
+    // is live until the fixture cleans the pool, and its kind is `T`'s.
+    unsafe {
+        assert_eq!((*group).kind, T::KIND);
+        &*group.cast::<T>()
+    }
 }
-fn push(node: Node) -> *const SpriteGroup {
-    let group = node.address();
-    world().nodes.push(node);
-    group
+fn deterministic_of<'a>(group: *const SpriteGroup) -> &'a DeterministicSpriteGroup {
+    record(group)
 }
-/// The pool node of `group`.
-fn node_of(group: *const SpriteGroup) -> Node {
-    let index = index(group);
-    world().nodes[index].clone()
-}
-fn deterministic_of(group: *const SpriteGroup) -> Rc<Deterministic> {
-    let Node::Deterministic(node) = node_of(group) else {
-        panic!("group is not deterministic")
-    };
-    node
-}
-fn layout_of(group: *const SpriteGroup) -> Rc<RefCell<LayoutNode>> {
-    let Node::Layout(node) = node_of(group) else {
-        panic!("group is not a layout")
-    };
-    node
+fn layout_of<'a>(group: *const SpriteGroup) -> &'a TileLayoutSpriteGroup {
+    record(group)
 }
 fn callback_of(group: *const SpriteGroup) -> u16 {
-    let Node::Callback(value) = node_of(group) else {
-        panic!("group is not a callback result")
-    };
-    *value.borrow()
+    record::<CallbackResultSpriteGroup>(group).result
 }
-fn production_of(group: *const SpriteGroup) -> Rc<RefCell<TestProductionGroup>> {
-    let Node::Production(node) = node_of(group) else {
-        panic!("group is not a production")
-    };
-    node
+fn production_of<'a>(group: *const SpriteGroup) -> &'a IndustryProductionSpriteGroup {
+    record(group)
 }
-
-extern "C" fn callback_result_sprite_group_new(value: u16) -> *const SpriteGroup {
-    push(Node::Callback(Rc::new(RefCell::new(value))))
-}
-extern "C" fn index_of(group: *const SpriteGroup) -> u32 {
-    u32::try_from(index(group)).unwrap()
-}
-extern "C" fn get(index: u32) -> *const SpriteGroup {
-    handle(index as usize)
-}
-extern "C" fn set_nfo_line(_: *const SpriteGroup, _: u32) {}
-extern "C" fn set_byte(_: *const SpriteGroup, _: u8) {}
-extern "C" fn deterministic_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Deterministic(Rc::new(Deterministic {
-        adjusts: RefCell::new(Vec::new()),
-        ranges: RefCell::new(Vec::new()),
-        default_result: RefCell::new(DeterministicSpriteGroupResult {
-            calculated_result: false,
-            group: ptr::null(),
-        }),
-    })))
-}
-extern "C" fn deterministic_adjusts_emplace_back(
-    group: *const SpriteGroup,
-) -> *mut DeterministicSpriteGroupAdjust {
-    let group = deterministic_of(group);
-    let mut adjusts = group.adjusts.borrow_mut();
-    {
-        adjusts.push(DeterministicSpriteGroupAdjust {
-            operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD,
-            r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
-            variable: 0,
-            parameter: 0,
-            shift_num: 0,
-            and_mask: 0,
-            add_val: 0,
-            divmod_val: 0,
-            subroutine: ptr::null(),
-        });
-        ptr::from_mut(adjusts.last_mut().unwrap())
-    }
-}
-extern "C" fn deterministic_ranges_emplace_back(
-    group: *const SpriteGroup,
-) -> *mut DeterministicSpriteGroupRange {
-    let group = deterministic_of(group);
-    let mut ranges = group.ranges.borrow_mut();
-    {
-        ranges.push(DeterministicSpriteGroupRange {
-            result: DeterministicSpriteGroupResult {
-                calculated_result: false,
-                group: ptr::null(),
-            },
-            low: 0,
-            high: 0,
-        });
-        ptr::from_mut(ranges.last_mut().unwrap())
-    }
-}
-extern "C" fn deterministic_set_error_group(_: *const SpriteGroup, _: *const SpriteGroup) {}
-extern "C" fn tile_layout_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Layout(Rc::new(RefCell::new(LayoutNode::default()))))
-}
-extern "C" fn dts(group: *const SpriteGroup) -> *mut NewGRFSpriteLayout {
-    layout_of(group).as_ptr().cast()
-}
-extern "C" fn industry_production_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Production(Rc::new(RefCell::new(
-        TestProductionGroup {
-            version: 0,
-            num_input: 0,
-            subtract_input: [0; crate::industry_type::INDUSTRY_NUM_INPUTS],
-            cargo_input: [CargoType::from_base(0); crate::industry_type::INDUSTRY_NUM_INPUTS],
-            num_output: 0,
-            add_output: [0; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
-            cargo_output: [CargoType::from_base(0); crate::industry_type::INDUSTRY_NUM_OUTPUTS],
-            again: 0,
-        },
-    ))))
-}
-
-/// `DeterministicSpriteGroup::adjusts` of a test group.
-#[allow(
-    unsafe_code,
-    reason = "the size output of the sprite-group table's leaf"
-)]
-extern "C" fn adjusts(
-    group: *const SpriteGroup,
-    size: *mut usize,
-) -> *const DeterministicSpriteGroupAdjust {
-    let group = deterministic_of(group);
-    let adjusts = group.adjusts.borrow();
-    let (len, data) = (adjusts.len(), adjusts.as_ptr());
-    // SAFETY: The caller passes a writable size.
-    unsafe { size.write(len) };
-    data
-}
-/// `&DeterministicSpriteGroup::default_result` of a test group.
-extern "C" fn default_result(group: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
-    deterministic_of(group).default_result.as_ptr()
-}
-/// The sprite-group table over the test's groups, through the shared table.
-const COMMON: newgrf_spritegroup::Services = construction_table(adjusts, default_result);
+/// The sprite-group table the shared table names; Action 2 reaches none of it.
 extern "C" fn common() -> *const newgrf_spritegroup::Services {
-    &COMMON
+    &newgrf_spritegroup::TEST_TABLE
 }
-
-const SERVICES: Services = Services {
-    callback_result_sprite_group_new,
-    deterministic_adjusts_emplace_back,
-    deterministic_ranges_emplace_back,
-    deterministic_set_error_group,
-    deterministic_set_size: set_byte,
-    deterministic_set_var_scope: set_byte,
-    deterministic_sprite_group_new,
-    dts,
-    get,
-    index: index_of,
-    industry_production_sprite_group_new,
-    randomized_groups_push_back: unreachable2,
-    randomized_groups_reserve: unreachable2,
-    randomized_set_cmp_mode: unreachable2,
-    randomized_set_count: unreachable2,
-    randomized_set_lowest_randbit: unreachable2,
-    randomized_set_triggers: unreachable2,
-    randomized_set_var_scope: unreachable2,
-    randomized_sprite_group_new: crate::test_tables::unreachable0,
-    real_loaded_push_back: unreachable2,
-    real_loaded_reserve: unreachable2,
-    real_loading_push_back: unreachable2,
-    real_loading_reserve: unreachable2,
-    real_sprite_group_new: crate::test_tables::unreachable0,
-    result_sprite_group_new: unreachable2,
-    set_nfo_line,
-    tile_layout_sprite_group_new,
-};
 
 /// The loader table and the tables its route to Action 2 reaches, with the current file a
 /// stand-in that only stubs receive.
@@ -277,10 +80,9 @@ impl Fixture {
         });
         f.global.shared = &raw const f.shared;
         f.engine.shared = &raw const f.shared;
-        f.loading.action2 = &SERVICES;
         f.loading.engine = &raw const f.engine;
         f.loading.global = &raw const f.global;
-        world().nodes.clear();
+        newgrf_spritegroup::clean_pool();
         // SAFETY: The test holds GLOBAL_LOCK; the borrow ends before any parse.
         unsafe {
             let state = &mut *cur_gps();
@@ -329,7 +131,7 @@ impl Drop for Fixture {
             state.skip_sprites = 0;
             state.spritegroups.fill(ptr::null());
         }
-        world().nodes.clear();
+        newgrf_spritegroup::clean_pool();
     }
 }
 #[allow(
@@ -356,8 +158,10 @@ fn clear_skip_sprites() {
     // SAFETY: As `slot`.
     unsafe { (*cur_gps()).skip_sprites = 0 };
 }
+#[expect(unsafe_code, reason = "reads the live pool between parses")]
 fn count() -> usize {
-    world().nodes.len()
+    // SAFETY: As `slot`.
+    unsafe { newgrf_spritegroup::sprite_groups().num_items() }
 }
 
 #[test]
@@ -371,8 +175,8 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     let published = slot(200);
-    assert_eq!(deterministic_of(published).ranges.borrow().len(), 1);
-    let first_callback = deterministic_of(published).ranges.borrow()[0].result.group;
+    assert_eq!(deterministic_of(published).ranges.len(), 1);
+    let first_callback = deterministic_of(published).ranges[0].result.group;
     assert_eq!(callback_of(first_callback), 3);
 
     // A truncated group allocates its node and interned callback, yet never publishes.
@@ -384,9 +188,9 @@ fn partial_reads_publication_and_interner() {
     assert_eq!(count(), before + 2);
     let partial = handle(before);
     let partial = deterministic_of(partial);
-    assert_eq!(partial.adjusts.borrow().len(), 1);
-    assert_eq!(partial.adjusts.borrow()[0].and_mask, 255);
-    assert!(partial.ranges.borrow().is_empty());
+    assert_eq!(partial.adjusts.len(), 1);
+    assert_eq!(partial.adjusts[0].and_mask, 255);
+    assert!(partial.ranges.is_empty());
     assert_eq!(callback_of(handle(before + 1)), 4);
 
     // A repeated callback result is interned, within one load.
@@ -396,7 +200,7 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        deterministic_of(slot(201)).ranges.borrow()[0].result.group,
+        deterministic_of(slot(201)).ranges[0].result.group,
         first_callback
     );
     assert_eq!(count(), before + 1);
@@ -421,7 +225,7 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        callback_of(deterministic_of(slot(203)).ranges.borrow()[0].result.group),
+        callback_of(deterministic_of(slot(203)).ranges[0].result.group),
         3
     );
     f.file.grf_version = 8;
@@ -430,7 +234,7 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        callback_of(deterministic_of(slot(204)).ranges.borrow()[0].result.group),
+        callback_of(deterministic_of(slot(204)).ranges[0].result.group),
         0x7F03
     );
 
@@ -441,9 +245,9 @@ fn partial_reads_publication_and_interner() {
     assert_eq!(left, 1);
     assert_eq!(count(), before + 1);
     let layout = layout_of(handle(before));
-    assert_eq!(layout.borrow().seq.len(), 1);
+    assert_eq!(layout.dts.seq.len(), 1);
     assert_eq!(
-        layout.borrow().ground,
+        layout.dts.ground,
         crate::gfx_type::PalSpriteID { sprite: 1, pal: 0 }
     );
     assert!(slot(205).is_null());
@@ -508,9 +312,9 @@ fn production_duplicate_and_invalid_cargo() {
     clear_skip_sprites();
     assert!(f.parse(&[10, 208, 2, 1, 255, 9, 0, 0]).0);
     let invalid = production_of(slot(208));
-    assert_eq!(invalid.borrow().version, 255);
-    assert_eq!(invalid.borrow().cargo_input[0], CargoType::INVALID_CARGO);
-    assert_eq!(invalid.borrow().subtract_input[0], 9);
+    assert_eq!(invalid.version, 255);
+    assert_eq!(invalid.cargo_input[0], CargoType::INVALID_CARGO);
+    assert_eq!(invalid.subtract_input[0], 9);
     assert_eq!(skip_sprites(), 0);
 
     crate::cargo_registry::clear_test_labels();
@@ -533,10 +337,10 @@ fn callback_interner_crosses_serialized_threads() {
         .unwrap()
     };
     assert!(parse(251));
-    let first = deterministic_of(slot(251)).ranges.borrow()[0].result.group;
+    let first = deterministic_of(slot(251)).ranges[0].result.group;
     let before = count();
     assert!(parse(252));
-    let second = deterministic_of(slot(252)).ranges.borrow()[0].result.group;
+    let second = deterministic_of(slot(252)).ranges[0].result.group;
     assert_eq!(first, second);
     assert_eq!(count(), before + 1);
 }
@@ -558,7 +362,7 @@ extern "C" fn record_remainder(a: i32, b: i32) -> i32 {
     REMAINDER
 }
 const DIVISION_TABLE: newgrf_spritegroup::Services =
-    construction_table(adjusts, default_result).with_divisions(record_divide, record_remainder);
+    newgrf_spritegroup::TEST_TABLE.with_divisions(record_divide, record_remainder);
 extern "C" fn division_table() -> *const newgrf_spritegroup::Services {
     &DIVISION_TABLE
 }

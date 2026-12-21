@@ -748,23 +748,91 @@ pub unsafe extern "C" fn openttd_test_engine_overrides_clear(
 ) {
     *destination = crate::industrytype::NativeVec::new();
 }
-/// Replaces a vector of 32-bit values, such as an engine's badges or a fixture file's labels,
-/// with `count` values from `items`.
+/// Replaces a vector of plain elements of `size` bytes aligned to `align`, such as an engine's
+/// badges, a fixture file's labels or a sprite group's groups, adjusts or ranges, with `count`
+/// elements from `items`.
 /// # Safety
-/// `items` is readable for `count` values and may alias `destination`.
+/// `destination` is a `RustVector` of such elements, which have no destructor, and `items` is
+/// readable for `count` of them and may alias `destination`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_u32_vector_assign(
-    destination: &mut crate::industrytype::NativeVec<u32>,
-    items: *const u32,
+pub unsafe extern "C" fn openttd_test_vector_assign(
+    destination: *mut crate::industrytype::NativeVec<u8>,
+    items: *const u8,
     count: usize,
+    size: usize,
+    align: usize,
 ) {
-    let items = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: The caller's contract: `items` is readable for `count` values.
-        unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
+    // SAFETY: The caller's contract; every `NativeVec` has the same header whatever its
+    // element, and the element layout is the caller's.
+    unsafe {
+        crate::industrytype::NativeVec::assign_bytes(destination, items, count, size, align);
+    }
+}
+/// `new T()` of the group kind `kind`: a group with the original's default members, in the
+/// sprite-group pool. The caller sets a constructor's arguments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_new(
+    shared: &Services,
+    kind: crate::newgrf_spritegroup::SpriteGroupKind,
+) -> *mut crate::newgrf_spritegroup::SpriteGroup {
+    use crate::newgrf_spritegroup::{
+        CallbackResultSpriteGroup, DeterministicSpriteGroup, IndustryProductionSpriteGroup,
+        RandomizedSpriteGroup, RealSpriteGroup, ResultSpriteGroup, SpriteGroupKind,
+        TileLayoutSpriteGroup, allocate_group,
     };
-    *destination = crate::industrytype::NativeVec::from_vec(items);
+    // SAFETY: Fixtures run serialized.
+    unsafe {
+        match kind {
+            SpriteGroupKind::REAL => allocate_group(shared, RealSpriteGroup::new).cast(),
+            SpriteGroupKind::DETERMINISTIC => {
+                allocate_group(shared, DeterministicSpriteGroup::new).cast()
+            }
+            SpriteGroupKind::RANDOMIZED => {
+                allocate_group(shared, RandomizedSpriteGroup::new).cast()
+            }
+            SpriteGroupKind::CALLBACK => {
+                allocate_group(shared, |base| CallbackResultSpriteGroup { base, result: 0 }).cast()
+            }
+            SpriteGroupKind::RESULT => allocate_group(shared, |base| ResultSpriteGroup {
+                base,
+                num_sprites: 0,
+                sprite: 0,
+            })
+            .cast(),
+            SpriteGroupKind::LAYOUT => allocate_group(shared, TileLayoutSpriteGroup::new).cast(),
+            SpriteGroupKind::PRODUCTION => {
+                allocate_group(shared, IndustryProductionSpriteGroup::new).cast()
+            }
+            _ => crate::services_assert::not_reached(),
+        }
+    }
+}
+/// `delete group` of a group of the sprite-group pool.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_delete(
+    group: *mut crate::newgrf_spritegroup::SpriteGroup,
+) {
+    // SAFETY: The fixture's live pooled group, not read after.
+    unsafe { crate::newgrf_spritegroup::destroy_group(group) };
+}
+/// The destructor of an unpooled group's members (a fixture's stack group): its vectors or its
+/// layout, freed in place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_sprite_group_drop(
+    group: *mut crate::newgrf_spritegroup::SpriteGroup,
+) {
+    // SAFETY: The fixture's live unpooled group, not read after.
+    unsafe { crate::newgrf_spritegroup::drop_group_in_place(group) };
+}
+/// `SpriteGroup::CanAllocateItem(n)`, which grants the next `n` allocations' assertion credit.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_sprite_group_can_allocate(n: usize) -> u8 {
+    u8::from(crate::newgrf_spritegroup::can_allocate_item(n))
+}
+/// The sprite-group pool's descriptor, for the fixtures' pool reads.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_test_sprite_group_pool() -> *const crate::pool::PoolDescriptor {
+    crate::newgrf_spritegroup::pool_descriptor()
 }
 /// `e->grf_prop.SetSpriteGroup(cargo, group)` of the live engine record `engine`.
 #[unsafe(no_mangle)]

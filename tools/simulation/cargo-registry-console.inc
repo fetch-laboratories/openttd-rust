@@ -116,7 +116,7 @@ static bool CargoRegistryScenario(std::span<std::string_view> args)
 	fmt::print(stderr, "CARGO registry-controls true\n");
 	return true;
 }
-struct CargoNullSpriteResult final : SpriteGroup {
+struct CargoNullSpriteResult final : FixtureNativeSpriteGroup {
 	ResolverResult Resolve(ResolverObject &) const override { return static_cast<const ResultSpriteGroup *>(nullptr); }
 };
 static void CargoProfitFixture()
@@ -126,13 +126,13 @@ static void CargoProfitFixture()
 	CargoSpec *cs = CargoSpec::Get(cargo);
 	CargoSpec saved = *cs;
 	FixtureGRFFile file; file.grf_version = 8;
-	CallbackResultSpriteGroup result(0x4001);
-	DeterministicSpriteGroup program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
+	FixtureStack<CallbackResultSpriteGroup> result(0x4001);
+	FixtureStack<DeterministicSpriteGroup> program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
 	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };
-	program.adjusts = {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)};
-	program.default_result = {false, &result};
-	cs->grffile = &file; cs->group = &program; cs->callback_mask.Set(CargoCallbackMask::ProfitCalc);
-	program.nfo_line = 467;
+	FixtureAssign(program.adjusts, {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)});
+	program.default_result = {false, FixtureBase(&result)};
+	cs->grffile = &file; cs->group = FixtureBase(&program); cs->callback_mask.Set(CargoCallbackMask::ProfitCalc);
+	FixtureNfoLine(&program) = 467;
 	_newgrf_profilers.emplace_back(&file); _newgrf_profilers.back().Start();
 	Randomizer before = _random;
 	Money income = GetTransportedGoodsIncome(31, 17, 5, cargo);
@@ -170,7 +170,7 @@ static void CargoProfitFixture()
 	CARGO_REQUIRE(GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == CALLBACK_FAILED && regs[0] == -7 && GetCustomCargoSprite(cs) == 0);
 	CargoNullSpriteResult null_sprite; cs->group = &null_sprite;
 	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0 && GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == CALLBACK_FAILED && regs[0] == -7);
-	ResultSpriteGroup sprite(17, 0); cs->group = &sprite;
+	FixtureStack<ResultSpriteGroup> sprite(17, 0); cs->group = FixtureBase(&sprite);
 	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 0); sprite.num_sprites = 1;
 	CARGO_REQUIRE(GetCustomCargoSprite(cs) == 17);
 	*cs = saved;
@@ -187,12 +187,12 @@ static void CargoRatingFixture()
 	CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
 	CargoSpec *cs = CargoSpec::Get(cargo); CargoSpec saved = *cs;
 	FixtureGRFFile file; file.grf_version = 8;
-	CallbackResultSpriteGroup result(255);
-	DeterministicSpriteGroup program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
+	FixtureStack<CallbackResultSpriteGroup> result(255);
+	FixtureStack<DeterministicSpriteGroup> program; program.size = DSG_SIZE_DWORD; program.var_scope = VSG_SCOPE_SELF;
 	auto read = [](uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation op = DSGA_OP_RST) { return DeterministicSpriteGroupAdjust{.operation = op, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask}; };
-	program.adjusts = {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)};
-	program.default_result = {false, &result};
-	cs->grffile = &file; cs->group = &program; cs->callback_mask.Set(CargoCallbackMask::StationRatingCalc);
+	FixtureAssign(program.adjusts, {read(0x18), read(0x1A, 0x100, DSGA_OP_STO), read(0x10), read(0x1A, 0x101, DSGA_OP_STO), read(0x0C), read(0x1A, 0x102, DSGA_OP_STO)});
+	program.default_result = {false, FixtureBase(&result)};
+	cs->grffile = &file; cs->group = FixtureBase(&program); cs->callback_mask.Set(CargoCallbackMask::StationRatingCalc);
 	Station *station = nullptr;
 	for (Station *st : Station::Iterate()) if (st->IsInUse() && !st->facilities.Test(StationFacility::Waypoint)) { station = st; break; }
 	CARGO_REQUIRE(station != nullptr);
