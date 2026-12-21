@@ -217,14 +217,17 @@ static void GrfBindings(const char *phase)
 /** Native style lookup, display and loader state; parsing and name bytes moved to newgrf_townname::evidence_tests. */
 /**
  * The sprite-group pool after a load, while no fixture group lives: its item count and extent,
- * and the indices of the main file's engine root group and of the group its first range names.
+ * and the indices of the main file's engine root group and of the first group its graph
+ * allocated, the randomized set the root's range of value 1 names.
  */
 static void GrfPool(const char *phase)
 {
 	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);
 	const auto *root = FixtureAs<DeterministicSpriteGroup>(FixtureEngineSprite(Engine::Get(id), CargoGRFFileProps::SG_DEFAULT));
-	Require(root != nullptr && !root->ranges.empty() && root->ranges[0].result.group != nullptr, "pool-graph");
-	fmt::print(stderr, "LOADING pool {} {} {} {} {}\n", phase, FixtureGroupCount(), FixtureGroupPoolSize(), FixtureGroupIndex(FixtureBase(root)), FixtureGroupIndex(root->ranges[0].result.group));
+	Require(root != nullptr, "pool-graph");
+	auto range = std::ranges::find_if(root->ranges, [](const auto &r) { return r.low <= 1 && 1 <= r.high; });
+	Require(range != std::end(root->ranges) && FixtureAs<RandomizedSpriteGroup>(range->result.group) != nullptr, "pool-graph-first");
+	fmt::print(stderr, "LOADING pool {} {} {} {} {}\n", phase, FixtureGroupCount(), FixtureGroupPoolSize(), FixtureGroupIndex(FixtureBase(root)), FixtureGroupIndex(range->result.group));
 }
 static void GrfTownStyles(const char *phase, bool loaded)
 {
