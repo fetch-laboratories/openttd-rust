@@ -1,0 +1,42 @@
+[
+  {
+    "added": {
+      "abi-table-depot.h": 17,
+      "abi-table-environment.h": 4,
+      "abi-table-house.h": 30,
+      "abi-table-industry.h": 27,
+      "abi-table-road_command.h": 15,
+      "abi-table-scheduler.h": 18,
+      "abi-table-station_lifecycle.h": 14,
+      "abi-table-tile_owner.h": 16,
+      "abi-table-vehicle_refit.h": 20,
+      "abi-table-window.h": 11
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/{house_table,industry_table,depot_ffi,window_ffi,road_command_ffi,vehicle_refit_ffi,vehicle_scheduler_table,station_lifecycle_ffi,tile_owner_ffi,environment_table}.h duplicates 107 callback signatures across Rust, handwritten C++ headers, and handwritten Rust test tables in test_tables.rs and station_lifecycle.rs.",
+    "kind": "growth",
+    "reason": "Replaces 10 handwritten non-core C++ service table structs with Rust-generated abi-table-*.h headers via crate::abi::service_table! (0 callback_slots, 0 exports, and 0 tests_cpp growth; retires 6 shared test_tables.rs tables, station_lifecycle::TEST_TABLE, and ~127 handwritten C++ header code lines).",
+    "retirement_condition": "As each table's remaining C++ storage/command/GUI leaves move to Rust and the service table retires.",
+    "retiring_owner": "Phase 2 storage ports (#635 towns/industries, #638 depots, #634 stations, #656 vehicles, #565 map/tiles) and Phase 4/5 GUI & environment leaves"
+  },
+  {
+    "added": {
+      "generated/abi-layout-depot.inc": 1,
+      "generated/abi-layout-environment.inc": 1,
+      "generated/abi-layout-house.inc": 1,
+      "generated/abi-layout-road_command.inc": 1,
+      "generated/abi-layout-station_lifecycle.inc": 1,
+      "generated/abi-layout-tile_owner.inc": 1,
+      "generated/abi-layout-vehicle_refit.inc": 1,
+      "generated/abi-visit-OpenTTDTileOwnerServices.hpp": 11,
+      "generated/abi-visit-OpenTTDVehicleRefitServices.hpp": 13,
+      "generated/abi-visit-OpenTTDVehicleSchedulerServices.hpp": 12
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "Keeping OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, and OpenTTDVehicleSchedulerServices as handwritten structs without generated visitors or layout assertions leaves field-order and slot-completeness checks ungenerated for those tables.",
+    "kind": "growth",
+    "reason": "Rust ABI codegen emits per-group layout assertion fragments (abi-layout-*.inc) and generated slot-completeness visitor headers for the three tables that lacked them (OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, OpenTTDVehicleSchedulerServices) when converted to crate::abi::service_table!.",
+    "retirement_condition": "As OpenTTDTileOwnerServices, OpenTTDVehicleRefitServices, OpenTTDVehicleSchedulerServices, and the other 7 converted tables retire when their Phase 2 storage and Phase 4/5 leaves move to Rust.",
+    "retiring_owner": "Phase 2 storage ports (#565 map/tiles, #656 vehicles, #635 towns/industries, #638 depots, #634 stations) and Phase 4/5 GUI & environment leaves"
+  }
+]
