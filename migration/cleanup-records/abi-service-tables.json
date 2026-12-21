@@ -5,10 +5,10 @@
       "abi-table-signs.h": 20
     },
     "counter": "generated_records",
-    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/framerate_ffi.h and src/rust/signs_ffi.h duplicates every callback signature across Rust, C++ headers, and test_tables.rs.",
+    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/framerate_ffi.h and src/rust/signs_ffi.h duplicates every callback signature across Rust, C++ headers, and handwritten Rust test tables (local in framerate_type.rs and SIGN_COMMANDS in test_tables.rs).",
     "kind": "growth",
     "reason": "Replaces handwritten struct OpenTTDFramerateServices and struct OpenTTDSignServices in src/rust/{framerate,signs}_ffi.h with Rust-generated abi-table-{framerate,signs}.h headers (0 callback_slots, 0 outside_cpp, and 0 tests_cpp growth).",
-    "retirement_condition": "When sign storage (#638) and framerate GUI (Phase 5) move to Rust and OpenTTDSignServices and OpenTTDFramerateServices retire.",
-    "retiring_owner": "#638 (depot/sign pool) and Phase 5 GUI (framerate_gui.cpp)"
+    "retirement_condition": "When sign storage (#638), sign drawing/viewport leaves (Phase 5), and framerate GUI (Phase 5) move to Rust and OpenTTDSignServices and OpenTTDFramerateServices retire.",
+    "retiring_owner": "#638 (depot/sign pool) and Phase 5 GUI/drawing (framerate_gui.cpp, sign viewport leaves)"
   }
 ]

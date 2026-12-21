@@ -31,8 +31,14 @@ HEADER_STRUCT = re.compile(
 CALLBACK = re.compile(
     r'(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*?)\)(?:\s*->\s*(.+))?', re.S
 )
-OPTION = re.compile(r"Option\s*<\s*(.+)\s*>", re.S)
+OPTION = re.compile(r"(?:(?:std|core)::option::)?Option\s*<\s*(.+)\s*>", re.S)
+PARAM_NAME = re.compile(r"^(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*:(?!:)\s*")
 STATIC_REF = re.compile(r"&'static\s+(mut\s+)?(.+)", re.S)
+NATIVE_TYPE_DEF = re.compile(
+    r"(?:^|\n)\s*(class|struct)\s+(?:alignas\s*\([^)]*\)\s+)?([A-Za-z_]\w*)"
+    r"\s*(?:final\s*)?(?::[^{;]+)?\{"
+)
+NATIVE_TYPE_FWD = re.compile(r"(?:^|\n)\s*(class|struct)\s+([A-Za-z_]\w*)\s*;")
 PRIMITIVES = {
     "bool": "bool",
     "c_void": "void",
@@ -95,6 +101,7 @@ class TableField(NamedTuple):
     cpp_type: str
     is_callback: bool
     callback_sig: tuple[str, str] | None = None
+    is_optional: bool = False
 
 
 class ServiceTable(NamedTuple):
@@ -116,6 +123,7 @@ class _AbiIndex(NamedTuple):
     ambiguous: set[tuple[str, str]]
     opaque_names: set[str]
     opaque_defs: dict[tuple[str, str], str]
+    native_tags: dict[str, str]
 
 
 class SharedRecord(NamedTuple):
@@ -704,9 +712,59 @@ def _service_field_bounds(code: str, start: int) -> tuple[int | None, int | None
     return arrow, eq
 
 
+def _read_native_tags(root: Path) -> dict[str, str]:
+    """Map unambiguous C++ `class`/`struct` keys found in `src/**/*.h*` (excluding tests)."""
+    src_dir = root / "src"
+    if not src_dir.is_dir():
+        return {}
+    defs: dict[str, str] = {}
+    def_conflicts: set[str] = set()
+    fwds: dict[str, set[str]] = defaultdict(set)
+    for header in sorted(src_dir.rglob("*.h*")):
+        if header.suffix not in (".h", ".hpp") or "tests" in header.parts:
+            continue
+        source = header.read_text(encoding="utf-8", errors="ignore")
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
+        for tag, name in NATIVE_TYPE_DEF.findall(text):
+            if name in defs and defs[name] != tag:
+                def_conflicts.add(name)
+            else:
+                defs[name] = tag
+        for tag, name in NATIVE_TYPE_FWD.findall(text):
+            fwds[name].add(tag)
+    tags = {name: tag for name, tag in defs.items() if name not in def_conflicts}
+    for name, seen in fwds.items():
+        if name not in defs and name not in def_conflicts and len(seen) == 1:
+            tags[name] = next(iter(seen))
+    return tags
+
+
+def _strip_param_name(arg: str) -> str:
+    """Drop an optional Rust parameter name (`name: Type`) from a callback parameter."""
+    return PARAM_NAME.sub("", arg.strip(), count=1)
+
+
+def _parse_pointee_tag_map(tag_raw: str, cpp: str, name: str) -> dict[str, str]:
+    inner = tag_raw[1:-1].strip()
+    entries = split_fields(inner) if inner else []
+    if not entries:
+        raise ValueError(
+            f"invalid service table field annotation: {cpp}.{name}: {tag_raw}"
+        )
+    parsed: dict[str, str] = {}
+    for item in entries:
+        pair = re.fullmatch(r"(\w+)\s*:\s*(\w+)", item.strip())
+        if not pair or pair[1] in parsed:
+            raise ValueError(
+                f"invalid service table field annotation: {cpp}.{name}: {tag_raw}"
+            )
+        parsed[pair[1]] = pair[2]
+    return parsed
+
+
 def _parse_service_field(
     field_text: str, field_code: str, cpp: str
-) -> tuple[str, str, str | None, str | None]:
+) -> tuple[str, str, str | dict[str, str] | None, str | None]:
     pos = _skip_attrs(field_text, field_code, 0)
     match = re.match(r"pub\s+(?:r#)?(\w+)\s*:", field_code[pos:])
     if not match:
@@ -715,7 +773,8 @@ def _parse_service_field(
     rest = pos + match.end()
     arrow, eq = _service_field_bounds(field_code, rest)
     end = eq if eq is not None else len(field_code)
-    native_override = pointee_tag = None
+    native_override: str | None = None
+    pointee_tag: str | dict[str, str] | None = None
     if arrow is not None:
         rust_type = field_text[rest:arrow].strip()
         tag_raw = field_text[arrow + 2 : end].strip()
@@ -724,6 +783,8 @@ def _parse_service_field(
             native_override = quoted[1]
         elif re.fullmatch(r"\w+", tag_raw):
             pointee_tag = tag_raw
+        elif tag_raw.startswith("(") and tag_raw.endswith(")"):
+            pointee_tag = _parse_pointee_tag_map(tag_raw, cpp, name)
         else:
             raise ValueError(
                 f"invalid service table field annotation: {cpp}.{name}: {tag_raw}"
@@ -878,12 +939,18 @@ def _build_abi_index(
             TypeInfo(cpp, "table", f"abi-table-{group}.h"),
         )
     primary = set(type_map)
+    native_tags = _read_native_tags(root)
     for decl in declared:
         header = headers[decl.cpp][0] if decl.cpp in headers else ""
         key = _resolve_decl_key(scalars, decl_modules.get(decl.cpp, ""), decl.rust)
         if key in primary:
             continue
-        _register_type(type_map, ambiguous, key, TypeInfo(decl.cpp, "layout", header))
+        _register_type(
+            type_map,
+            ambiguous,
+            key,
+            TypeInfo(decl.cpp, "layout", header, native_tags.get(decl.cpp, "struct")),
+        )
     opaque_names, opaque_defs = _opaque_types(module_entries)
     return _AbiIndex(
         scalars,
@@ -895,6 +962,7 @@ def _build_abi_index(
         ambiguous,
         opaque_names,
         opaque_defs,
+        native_tags,
     )
 
 
@@ -907,12 +975,16 @@ class _TypeLowerer:
         self.ambiguous = index.ambiguous
         self.opaque_names = index.opaque_names
         self.opaque_defs = index.opaque_defs
+        self.native_tags = index.native_tags
         self.opaque_tags = opaque_tags
         self._name_candidates: defaultdict[str, list[TypeInfo]] = defaultdict(list)
         for (_, rust), info in index.type_map.items():
             self._name_candidates[rust].append(info)
         self.includes: set[str] = set()
         self.forward_decls: dict[str, str] = {}
+        self._defer_opaque: list[str] | None = None
+        self._tag_overrides: dict[str, str] = {}
+        self._matched_overrides: set[str] = set()
 
     def _lookup_chain(self, module: str, name: str) -> TypeInfo | None:
         seen: set[tuple[str, str]] = set()
@@ -978,26 +1050,104 @@ class _TypeLowerer:
         return name if name in self.opaque_names else None
 
     def _record_opaque_tag(self, target: str, explicit_tag: str | None) -> str:
-        tag = explicit_tag or "struct"
-        if tag not in ("class", "struct"):
-            raise ValueError(f"unsupported pointee tag: {tag}")
+        if self._defer_opaque is not None and explicit_tag is None:
+            self._defer_opaque.append(target)
+            return ""
+        if explicit_tag is None and target in self._tag_overrides:
+            explicit_tag = self._tag_overrides[target]
+            self._matched_overrides.add(target)
+        native_tag = self.native_tags.get(target)
+        if explicit_tag is not None:
+            if explicit_tag not in ("class", "struct"):
+                raise ValueError(f"unsupported pointee tag: {explicit_tag}")
+            if native_tag is not None and native_tag != explicit_tag:
+                raise ValueError(
+                    f"conflicting pointee tags: {target} ({explicit_tag} vs native {native_tag})"
+                )
+            tag = explicit_tag
+        else:
+            tag = native_tag or "struct"
         if self.opaque_tags.setdefault(target, tag) != tag:
             raise ValueError(f"conflicting pointee tags: {target}")
         self.forward_decls[target] = tag
         return tag
 
-    def callback_parts(self, rust: str, module: str) -> tuple[str, str] | None:
+    def callback_parts(self, rust: str, module: str) -> tuple[str, str, bool] | None:
         rust = rust.strip()
         option = OPTION.fullmatch(rust)
-        if option:
+        is_optional = option is not None
+        if option is not None:
             rust = option[1].strip()
         match = CALLBACK.fullmatch(rust)
         if not match:
             return None
-        args = ", ".join(self.native(arg, module) for arg in split_fields(match[1]))
+        args = ", ".join(
+            self.native(_strip_param_name(arg), module)
+            for arg in split_fields(match[1])
+        )
         ret = match[2].strip() if match[2] else ""
         result = self.native(ret, module) if ret and ret != "()" else "void"
-        return result, args
+        return result, args, is_optional
+
+    def _lower_single_tag_callback(
+        self, rust: str, module: str, pointee_tag: str, cpp: str, name: str
+    ) -> tuple[str, str, bool] | None:
+        if pointee_tag not in ("class", "struct"):
+            raise ValueError(f"unsupported pointee tag: {pointee_tag}")
+        deferred: list[str] = []
+        self._defer_opaque = deferred
+        try:
+            callback = self.callback_parts(rust, module)
+        finally:
+            self._defer_opaque = None
+        if callback is None:
+            return None
+        distinct = list(dict.fromkeys(deferred))
+        if not distinct:
+            raise ValueError(f"pointee tag requires an opaque pointer: {cpp}.{name}")
+        if len(distinct) > 1:
+            raise ValueError(
+                f"ambiguous pointee tag for {cpp}.{name}: {', '.join(distinct)}"
+            )
+        self._record_opaque_tag(distinct[0], pointee_tag)
+        return callback
+
+    def _lower_map_tag_callback(
+        self, rust: str, module: str, pointee_tag: dict[str, str], cpp: str, name: str
+    ) -> tuple[str, str, bool] | None:
+        for tag in pointee_tag.values():
+            if tag not in ("class", "struct"):
+                raise ValueError(f"unsupported pointee tag: {tag}")
+        self._tag_overrides = pointee_tag
+        self._matched_overrides = set()
+        try:
+            callback = self.callback_parts(rust, module)
+            matched = set(self._matched_overrides)
+        finally:
+            self._tag_overrides = {}
+            self._matched_overrides = set()
+        if callback is None:
+            return None
+        unused = sorted(set(pointee_tag) - matched)
+        if unused:
+            raise ValueError(
+                f"pointee tag requires an opaque pointer: {cpp}.{name} ({', '.join(unused)})"
+            )
+        return callback
+
+    def lower_callback_field(
+        self,
+        rust: str,
+        module: str,
+        pointee_tag: str | dict[str, str] | None,
+        cpp: str,
+        name: str,
+    ) -> tuple[str, str, bool] | None:
+        if pointee_tag is None:
+            return self.callback_parts(rust, module)
+        if isinstance(pointee_tag, str):
+            return self._lower_single_tag_callback(rust, module, pointee_tag, cpp, name)
+        return self._lower_map_tag_callback(rust, module, pointee_tag, cpp, name)
 
     def pointer_target(
         self, written: str, module: str, is_const: bool, explicit_tag: str | None = None
@@ -1015,7 +1165,11 @@ class _TypeLowerer:
             return f"{prefix}{opaque} *", tag
         if explicit_tag is not None:
             raise ValueError(f"pointee tag requires an opaque pointer: {written}")
-        return f"{prefix}{self.native(written, module)} *", None
+        inner = self.native(written, module)
+        if inner.endswith("*"):
+            suffix = "const *" if is_const else "*"
+            return f"{inner}{suffix}", None
+        return f"{prefix}{inner} *", None
 
     def native(self, rust: str, module: str) -> str:
         rust = rust.strip()
@@ -1066,22 +1220,23 @@ def _lower_service_table(
         if native_override is not None:
             fields.append(TableField(name, native_override, False))
             continue
-        callback = lowerer.callback_parts(rust_type, module)
+        callback = lowerer.lower_callback_field(
+            rust_type, module, pointee_tag, cpp, name
+        )
         if callback is not None:
-            if pointee_tag is not None:
-                raise ValueError(
-                    f"pointee tag requires an opaque pointer: {cpp}.{name}"
-                )
             sep = "" if callback[0].endswith("*") else " "
             fields.append(
                 TableField(
                     name,
                     f"{callback[0]}{sep}(*)({callback[1]}) noexcept",
                     True,
-                    callback,
+                    (callback[0], callback[1]),
+                    callback[2],
                 )
             )
             continue
+        if isinstance(pointee_tag, dict):
+            raise ValueError(f"pointee tag map requires a callback: {cpp}.{name}")
         ref = STATIC_REF.fullmatch(rust_type)
         pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust_type, re.S)
         if ref is not None:
@@ -1192,10 +1347,12 @@ def table_header(group: str, entries: list[ServiceTable]) -> list[str]:
             if field.is_callback and field.callback_sig is not None:
                 ret, args = field.callback_sig
                 sep = "" if ret.endswith("*") else " "
-                lines.append(
-                    f"\t{ret}{sep}(*{field.name})({args}) noexcept "
-                    f"OPENTTD_SERVICE_DEFAULT({field.name});"
+                default = (
+                    "= nullptr"
+                    if field.is_optional
+                    else f"OPENTTD_SERVICE_DEFAULT({field.name})"
                 )
+                lines.append(f"\t{ret}{sep}(*{field.name})({args}) noexcept {default};")
             else:
                 sep = "" if field.cpp_type.endswith("*") else " "
                 lines.append(f"\t{field.cpp_type}{sep}{field.name};")
@@ -1224,7 +1381,9 @@ def _emit_table_fragments(
             "{",
         ]
         visitor += [
-            f'\tvisit("{field.name}", table.{field.name});' for field in table.fields
+            f'\tvisit("{field.name}", table.{field.name});'
+            for field in table.fields
+            if not field.is_optional
         ]
         visitor.append("}")
         output[f"abi-visit-{table.cpp}.hpp"].extend(visitor)
@@ -1258,7 +1417,8 @@ def shared_records(
         )
         if callback:
             arguments = ", ".join(
-                native(argument, module) for argument in split_fields(callback[1])
+                native(_strip_param_name(argument), module)
+                for argument in split_fields(callback[1])
             )
             result = native(callback[2], module) if callback[2] else "void"
             return f"{result} (OPENTTD_RUST_CALL *)({arguments}) noexcept"

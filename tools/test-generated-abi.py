@@ -967,6 +967,29 @@ class GeneratedAbiTests(unittest.TestCase):
         args.append("-")
         subprocess.run(args, input=source, text=True, check=True)
 
+    def _run_cxx(
+        self,
+        source: str,
+        include_dirs: list[Path],
+        extra_flags: tuple[str, ...] = (),
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "probe"
+            args = [
+                os.environ.get("CXX", "c++"),
+                "-std=c++20",
+                *extra_flags,
+                "-x",
+                "c++",
+                "-",
+                "-o",
+                str(exe),
+            ]
+            for inc in include_dirs:
+                args += ["-I", str(inc)]
+            subprocess.run(args, input=source, text=True, check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_service_table_emits_bare_includes_and_service_defaults(self) -> None:
         root = self._write_tree(
             {
@@ -1005,19 +1028,45 @@ class GeneratedAbiTests(unittest.TestCase):
             "\tbool (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);\n",
             header,
         )
-        self.assertIn(
-            "\tvoid (*move)(int32_t) noexcept OPENTTD_SERVICE_DEFAULT(move);\n",
-            header,
-        )
+        self.assertIn("\tvoid (*move)(int32_t) noexcept = nullptr;\n", header)
+        self.assertNotIn("OPENTTD_SERVICE_DEFAULT(move)", header)
         self.assertIn(
             "\tOpenTTDCompanyPoolCursor (*new_item)(OpenTTDByteSpan) noexcept "
             "OPENTTD_SERVICE_DEFAULT(new_item);\n",
             header,
         )
+        visitor = fragments["abi-visit-OpenTTDPilotServices.hpp"]
+        self.assertEqual(
+            re.findall(r'visit\("(\w+)", table\.(\w+)\);', visitor),
+            [("can_allocate", "can_allocate"), ("new_item", "new_item")],
+        )
+        self.assertIn(
+            "offsetof(OpenTTDPilotServices, move)",
+            fragments["abi-layout-pilot.inc"],
+        )
         out = root / "generated-abi"
         GENERATOR["write_fragments"](out, fragments)
-        self._compile_cxx(
-            '#include "abi-table-pilot.h"\nOpenTTDPilotServices defaults{};\n',
+        self._run_cxx(
+            '#include "abi-table-pilot.h"\n'
+            '#include "abi-visit-OpenTTDPilotServices.hpp"\n'
+            '#include "service_table_check.hpp"\n'
+            "static bool CanAlloc() noexcept { return true; }\n"
+            "static OpenTTDCompanyPoolCursor NewItem(OpenTTDByteSpan) noexcept { return {nullptr, 0}; }\n"
+            "static void Move(int32_t) noexcept {}\n"
+            "int main() {\n"
+            "\tconstexpr OpenTTDPilotServices defaults{};\n"
+            "\tstatic_assert(defaults.move == nullptr);\n"
+            "\tif (AbiServicesComplete(defaults)) return 1;\n"
+            "\tOpenTTDPilotServices omitted_opt{ .can_allocate = &CanAlloc, .new_item = &NewItem };\n"
+            "\tif (omitted_opt.move != nullptr || !AbiServicesComplete(omitted_opt)) return 2;\n"
+            "\tOpenTTDPilotServices null_opt{ .can_allocate = &CanAlloc, .move = nullptr, .new_item = &NewItem };\n"
+            "\tif (!AbiServicesComplete(null_opt)) return 3;\n"
+            "\tOpenTTDPilotServices set_opt{ .can_allocate = &CanAlloc, .move = &Move, .new_item = &NewItem };\n"
+            "\tif (!AbiServicesComplete(set_opt)) return 4;\n"
+            "\tOpenTTDPilotServices missing_req{ .can_allocate = &CanAlloc, .move = &Move };\n"
+            "\tif (AbiServicesComplete(missing_req)) return 5;\n"
+            "\treturn 0;\n"
+            "}\n",
             [out, root / "src/rust", ROOT / "src/rust"],
         )
 
@@ -1383,6 +1432,165 @@ class GeneratedAbiTests(unittest.TestCase):
             "OpenTTDAlphaServices alpha{};\nOpenTTDBetaServices beta{};\n",
             [out, root / "src/rust", ROOT / "src/rust"],
         )
+
+    def test_service_table_named_callback_parameters_compile(self) -> None:
+        root = self._write_tree(
+            {
+                "rust/openttd-kernels/src/oldloader.rs": (
+                    "use std::ffi::c_void;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDNamedServices" ["named"] => pub struct Services {\n'
+                    '        pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,\n'
+                    '        pub string_data: extern "C" fn(ptr: *const c_void, r#type: u8, _: usize) -> *const u8,\n'
+                    "    }\n}\n"
+                )
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-named.h"]
+        self.assertIn(
+            "\tbool (*map_allocate)(uint32_t, uint32_t) noexcept "
+            "OPENTTD_SERVICE_DEFAULT(map_allocate);\n",
+            header,
+        )
+        self.assertIn(
+            "\tconst uint8_t *(*string_data)(const void *, uint8_t, std::size_t) noexcept "
+            "OPENTTD_SERVICE_DEFAULT(string_data);\n",
+            header,
+        )
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            "#include <type_traits>\n"
+            '#include "abi-table-named.h"\n'
+            "static_assert(std::is_same_v<decltype(OpenTTDNamedServices::map_allocate), "
+            "bool (*)(uint32_t, uint32_t) noexcept>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDNamedServices::string_data), "
+            "const uint8_t *(*)(const void *, uint8_t, std::size_t) noexcept>);\n",
+            [out, ROOT / "src/rust"],
+        )
+
+    def test_service_table_nested_pointer_constness_compiles(self) -> None:
+        root = self._write_tree(
+            {
+                "src/rust/pool.hpp": "#pragma once\nstruct RustPoolDescriptor {};\n",
+                "rust/openttd-kernels/src/pool.rs": (
+                    "pub struct PoolDescriptor {}\n"
+                    'layouts! { fn abi_layout; "RustPoolDescriptor" ["pool"] => PoolDescriptor {}; }\n'
+                ),
+                "rust/openttd-kernels/src/scheduler.rs": (
+                    "use crate::pool::PoolDescriptor;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDPtrServices" ["ptrs"] => pub struct Services {\n'
+                    "        pub cc_byte: *const *const u8,\n"
+                    "        pub cm_byte: *const *mut u8,\n"
+                    "        pub mc_byte: *mut *const u8,\n"
+                    "        pub mm_byte: *mut *mut u8,\n"
+                    "        pub pool: *const *const PoolDescriptor,\n"
+                    '        pub read_pool: extern "C" fn(slot: *const *const PoolDescriptor),\n'
+                    "    }\n}\n"
+                ),
+            }
+        )
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-ptrs.h"]
+        self.assertIn("\tconst uint8_t *const *cc_byte;\n", header)
+        self.assertIn("\tuint8_t *const *cm_byte;\n", header)
+        self.assertIn("\tconst uint8_t **mc_byte;\n", header)
+        self.assertIn("\tuint8_t **mm_byte;\n", header)
+        self.assertIn("\tconst RustPoolDescriptor *const *pool;\n", header)
+        self.assertIn(
+            "\tvoid (*read_pool)(const RustPoolDescriptor *const *) noexcept "
+            "OPENTTD_SERVICE_DEFAULT(read_pool);\n",
+            header,
+        )
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            "#include <type_traits>\n"
+            '#include "abi-table-ptrs.h"\n'
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::cc_byte), const uint8_t *const *>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::cm_byte), uint8_t *const *>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::mc_byte), const uint8_t **>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::mm_byte), uint8_t **>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::pool), const RustPoolDescriptor *const *>);\n"
+            "static_assert(std::is_same_v<decltype(OpenTTDPtrServices::read_pool), void (*)(const RustPoolDescriptor *const *) noexcept>);\n",
+            [out, ROOT / "src/rust"],
+        )
+
+    def test_service_table_callback_class_pointees_and_annotations(self) -> None:
+        base_files = {
+            "src/script/script_instance.hpp": "#pragma once\nclass ScriptInstance {};\n",
+            "src/script/script_info.hpp": "#pragma once\nclass ScriptInfo {};\n",
+            "src/rust/script_instance_ffi.h": "#pragma once\nstruct ScriptUnwind {};\n",
+            "rust/openttd-kernels/src/script_host.rs": (
+                "pub struct ScriptInstance { _private: [u8; 0] }\n"
+                "pub struct ScriptInfo { _private: [u8; 0] }\n"
+                "pub struct ScriptUnwind { _private: [u8; 0] }\n"
+                "pub struct OpaqueBox { _private: [u8; 0] }\n"
+                "pub struct OpaqueRecord { _private: [u8; 0] }\n"
+            ),
+            "rust/openttd-kernels/src/script_instance.rs": (
+                "use crate::script_host::{OpaqueBox, OpaqueRecord, ScriptInfo, ScriptInstance, ScriptUnwind};\n"
+                "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                '    "OpenTTDScriptServices" ["script"] => pub struct Services {\n'
+                '        pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptInfo) -> bool,\n'
+                '        pub box_delete: extern "C" fn(*mut OpaqueBox) => class,\n'
+                '        pub instance_delete: extern "C" fn(*mut ScriptInstance),\n'
+                '        pub pair_op: extern "C" fn(*mut OpaqueBox, *const OpaqueRecord) => (OpaqueBox: class, OpaqueRecord: struct),\n'
+                "    }\n}\n"
+            ),
+        }
+        root = self._write_tree(base_files)
+        fragments = GENERATOR["generate"](root)
+        header = fragments["abi-table-script.h"]
+        self.assertIn("class OpaqueBox;\n", header)
+        self.assertIn("struct OpaqueRecord;\n", header)
+        self.assertIn("class ScriptInfo;\n", header)
+        self.assertIn("class ScriptInstance;\n", header)
+        self.assertIn("struct ScriptUnwind;\n", header)
+        out = root / "generated-abi"
+        GENERATOR["write_fragments"](out, fragments)
+        self._compile_cxx(
+            '#include "abi-table-script.h"\n'
+            "class OpaqueBox {};\nstruct OpaqueRecord {};\n"
+            "class ScriptInfo {};\nclass ScriptInstance {};\nstruct ScriptUnwind {};\n"
+            "OpenTTDScriptServices s{};\n",
+            [out, ROOT / "src/rust"],
+            ("-Werror=mismatched-tags",),
+        )
+        for field_line, error in (
+            (
+                'pub bad: extern "C" fn(*mut ScriptInstance) => struct,',
+                "conflicting pointee tags",
+            ),
+            (
+                'pub bad: extern "C" fn(u32) => class,',
+                "pointee tag requires an opaque pointer",
+            ),
+            (
+                'pub bad: extern "C" fn(*mut OpaqueBox, *mut OpaqueRecord) => class,',
+                "ambiguous pointee tag",
+            ),
+            (
+                'pub bad: extern "C" fn(*mut OpaqueBox) => (OpaqueRecord: struct),',
+                "pointee tag requires an opaque pointer",
+            ),
+        ):
+            with self.subTest(error=error):
+                bad = self._write_tree(
+                    {
+                        **base_files,
+                        "rust/openttd-kernels/src/script_instance.rs": (
+                            "use crate::script_host::{OpaqueBox, OpaqueRecord, ScriptInstance};\n"
+                            "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                            '    "OpenTTDBadScriptServices" ["script"] => pub struct Services {\n'
+                            f"        {field_line}\n    }}\n}}\n"
+                        ),
+                    }
+                )
+                with self.assertRaisesRegex(ValueError, error):
+                    GENERATOR["generate"](bad)
 
 
 if __name__ == "__main__":

@@ -1187,6 +1187,137 @@ class Services:
     )
 
 
+SERVICE_TABLE_STRUCT = re.compile(r"\bpub\s+struct\s+\w+\s*\{")
+SERVICE_TABLE_FIELD = re.compile(r"\s*pub\s+((?:r#)?\w+)\s*:")
+
+
+def _mask_rust_comments(body: str) -> str:
+    """Replace `//` and `/* ... */` comments with spaces, preserving line numbers."""
+
+    def blank(match: re.Match[str]) -> str:
+        return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+    return re.sub(r"//[^\n]*|/\*.*?\*/", blank, body, flags=re.S)
+
+
+def _split_macro_fields(body: str) -> list[tuple[str, int]]:
+    """Split a `service_table!` struct body at top-level commas, preserving start offsets."""
+    items: list[tuple[str, int]] = []
+    delim = angle = start = 0
+    for idx, ch in enumerate(body):
+        if ch in "{[(":
+            delim += 1
+        elif ch in "}])":
+            delim -= 1
+        elif delim != 0:
+            continue
+        elif ch == "<":
+            angle += 1
+        elif ch == ">" and (idx == 0 or body[idx - 1 : idx + 1] not in ("=>", "->")):
+            angle -= 1
+        elif angle == 0 and ch == ",":
+            items.append((body[start:idx], start))
+            start = idx + 1
+    items.append((body[start:], start))
+    return items
+
+
+def _strip_macro_field_tail(text_after_colon: str) -> str:
+    """Drop trailing `=> <tag>` annotation or `= <default>` initializer from a field type."""
+    delim = angle = 0
+    for idx, ch in enumerate(text_after_colon):
+        if ch in "{[(":
+            delim += 1
+        elif ch in "}])":
+            delim -= 1
+        elif delim != 0:
+            continue
+        elif ch == "<":
+            angle += 1
+        elif ch == ">" and (
+            idx == 0 or text_after_colon[idx - 1 : idx + 1] not in ("=>", "->")
+        ):
+            angle -= 1
+        elif angle == 0 and text_after_colon[idx : idx + 2] == "=>":
+            return text_after_colon[:idx].strip()
+        elif angle == 0 and ch == "=":
+            prev = text_after_colon[idx - 1] if idx > 0 else ""
+            nxt = text_after_colon[idx + 1] if idx + 1 < len(text_after_colon) else ""
+            if prev not in "=!<>" and nxt not in "=>":
+                return text_after_colon[:idx].strip()
+    return text_after_colon.strip()
+
+
+def _skip_macro_attrs(text_chunk: str) -> int:
+    pos = 0
+    while True:
+        while pos < len(text_chunk) and text_chunk[pos].isspace():
+            pos += 1
+        if not text_chunk.startswith("#[", pos):
+            return pos
+        depth = 0
+        for idx in range(pos + 1, len(text_chunk)):
+            if text_chunk[idx] == "[":
+                depth += 1
+            elif text_chunk[idx] == "]":
+                depth -= 1
+                if depth == 0:
+                    pos = idx + 1
+                    break
+        else:
+            return pos
+
+
+def _closing_brace(raw: str, brace: int) -> int:
+    depth = 0
+    for idx in range(brace, len(raw)):
+        if raw[idx] == "{":
+            depth += 1
+        elif raw[idx] == "}":
+            depth -= 1
+            if depth == 0:
+                return idx
+    return len(raw)
+
+
+def _fields_from_body(body: str, body_line: int) -> Iterator[tuple[str, str, int]]:
+    for chunk, offset in _split_macro_fields(body):
+        start = _skip_macro_attrs(chunk)
+        field = SERVICE_TABLE_FIELD.match(chunk, start)
+        if not field:
+            continue
+        kind = _strip_macro_field_tail(chunk[field.end() :])
+        if kind:
+            line = body_line + body.count("\n", 0, offset + start)
+            yield field[1], kind, line
+
+
+def service_table_fields(
+    root: Node, data: bytes
+) -> Iterator[tuple[str, str, int, Node]]:
+    """Yield `(field_name, field_type, line, macro_node)` for fields in `service_table!`."""
+    for node in walk(root):
+        if node.type != "macro_invocation":
+            continue
+        macro = text(node.child_by_field_name("macro"), data)
+        if macro != "service_table" and not macro.endswith("::service_table"):
+            continue
+        tree = next((c for c in node.children if c.type == "token_tree"), None)
+        if tree is None:
+            continue
+        raw = _mask_rust_comments(text(tree, data))
+        base_line = tree.start_point[0] + 1
+        pos = 0
+        while match := SERVICE_TABLE_STRUCT.search(raw, pos):
+            brace = match.end() - 1
+            close = _closing_brace(raw, brace)
+            body = raw[brace + 1 : close]
+            body_line = base_line + raw.count("\n", 0, brace + 1)
+            for name, kind, line in _fields_from_body(body, body_line):
+                yield name, kind, line, node
+            pos = close + 1
+
+
 def services(rust: dict[str, str], tests: set[str]) -> Services:
     found = Services()
     for path, source in sorted(rust.items()):
@@ -1196,6 +1327,10 @@ def services(rust: dict[str, str], tests: set[str]) -> Services:
             kind = text(node.child_by_field_name("type"), data)
             if SERVICE.search(kind):
                 name = text(node.child_by_field_name("name"), data)
+                found.signatures[name].add(" ".join(kind.split()))
+                found.tables[name] += 1
+        for name, kind, _, _ in service_table_fields(root, data):
+            if SERVICE.search(kind):
                 found.signatures[name].add(" ".join(kind.split()))
                 found.tables[name] += 1
         if path in tests:
@@ -1343,11 +1478,22 @@ def hand_built_bit(node: Node, data: bytes) -> bool:
     )
 
 
+def _macro_flag_rows(path: str, root: Node, data: bytes) -> list[Site]:
+    return [
+        Site(path, line, "integer flag set", name)
+        for name, kind, line, macro_node in service_table_fields(root, data)
+        if "flags" in name
+        and PRIMITIVE.fullmatch(kind)
+        and not in_test(macro_node, data, path)
+    ]
+
+
 def flag_rows(path: str, source: str) -> list[Site]:
     """Unsuffixed adapters, hand-built flag bits and integer flag sets of one file."""
     data = source.encode()
+    root = PARSERS["rust"].parse(data).root_node
     rows = []
-    for node in walk(PARSERS["rust"].parse(data).root_node):
+    for node in walk(root):
         line = node.start_point[0] + 1
         if node.type == "function_item":
             if not in_test(node, data, path):
@@ -1361,6 +1507,7 @@ def flag_rows(path: str, source: str) -> list[Site]:
         elif node.type == "binary_expression" and hand_built_bit(node, data):
             if not in_test(node, data, path):
                 rows.append(Site(path, line, "hand-built flag bit", text(node, data)))
+    rows += _macro_flag_rows(path, root, data)
     return rows
 
 
