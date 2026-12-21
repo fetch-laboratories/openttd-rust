@@ -84,13 +84,13 @@ fn string(name: &'static [u8], params: Vec<StringParam>) -> GameString {
     GameString { name, params }
 }
 
-/// `STR_A` .. `STR_H`: the fixture's game strings, by index.
+/// `GS_A` .. `GS_H`: the fixture's game strings, by index.
 fn strings() -> Vec<GameString> {
     let other = |cmd| param(ParamType::OTHER, 1, cmd);
     vec![
         // 0: an integer, a raw string and a two-parameter nested string.
         string(
-            b"STR_A",
+            b"GS_A",
             vec![
                 other(b"NUM"),
                 param(ParamType::RAW_STRING, 1, b"RAW_STRING"),
@@ -98,15 +98,15 @@ fn strings() -> Vec<GameString> {
             ],
         ),
         // 1: one integer.
-        string(b"STR_B", vec![other(b"NUM")]),
+        string(b"GS_B", vec![other(b"NUM")]),
         // 2: an unused parameter, then an integer.
         string(
-            b"STR_C",
+            b"GS_C",
             vec![param(ParamType::UNUSED, 1, b""), other(b"NUM")],
         ),
         // 3: each kind once.
         string(
-            b"STR_D",
+            b"GS_D",
             vec![
                 param(ParamType::RAW_STRING, 1, b"RAW_STRING"),
                 param(ParamType::STRING, 1, b"STRING"),
@@ -114,19 +114,19 @@ fn strings() -> Vec<GameString> {
             ],
         ),
         // 4: none.
-        string(b"STR_E", vec![]),
+        string(b"GS_E", vec![]),
         // 5: a one-parameter nested string, then an integer.
         string(
-            b"STR_F",
+            b"GS_F",
             vec![param(ParamType::STRING, 1, b"STRING"), other(b"COMMA")],
         ),
         // 6: a three-parameter nested string.
-        string(b"STR_G", vec![param(ParamType::STRING, 3, b"STRING2")]),
+        string(b"GS_G", vec![param(ParamType::STRING, 3, b"STRING2")]),
         // 7: two integers.
-        string(b"STR_H", vec![other(b"COMMA"), other(b"NUM")]),
+        string(b"GS_H", vec![other(b"COMMA"), other(b"NUM")]),
         // 8: a raw string.
         string(
-            b"STR_I",
+            b"GS_I",
             vec![param(ParamType::RAW_STRING, 1, b"RAW_STRING")],
         ),
     ]
@@ -295,11 +295,11 @@ fn each_parameter_kind_and_padding_encode_as_the_original() {
             [
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_C(2): Consumes STR_UNDEFINED(2)".to_owned()
+                    "GS_C(2): Consumes STR_UNDEFINED(2)".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_ERROR,
-                    "STR_C(2): {NUM} expects an integer".to_owned()
+                    "GS_C(2): {NUM} expects an integer".to_owned()
                 ),
             ]
         );
@@ -330,15 +330,15 @@ fn each_log_line_has_the_original_text_and_level() {
             [
                 (
                     ScriptLogType::LOG_ERROR,
-                    "STR_D(1): {RAW_STRING} expects a raw string".to_owned()
+                    "GS_D(1): {RAW_STRING} expects a raw string".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_ERROR,
-                    "STR_D(2): {STRING} expects a GSText".to_owned()
+                    "GS_D(2): {STRING} expects a GSText".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_ERROR,
-                    "STR_D(3): {COMMA} expects an integer".to_owned()
+                    "GS_D(3): {COMMA} expects an integer".to_owned()
                 ),
             ]
         );
@@ -369,19 +369,19 @@ fn each_log_line_has_the_original_text_and_level() {
             [
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_F(1): {STRING} expects 0 to be consumed, but STR_B consumes 1".to_owned()
+                    "GS_F(1): {STRING} expects 0 to be consumed, but GS_B consumes 1".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_F(2): Consumes STR_B(1)".to_owned()
+                    "GS_F(2): Consumes GS_B(1)".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_F(2): Invalid parameter".to_owned()
+                    "GS_F(2): Invalid parameter".to_owned()
                 ),
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_G(1): {STRING2} expects 2 to be consumed, but STR_B consumes 1".to_owned()
+                    "GS_G(1): {STRING2} expects 2 to be consumed, but GS_B consumes 1".to_owned()
                 ),
             ]
         );
@@ -403,20 +403,20 @@ fn the_two_fatal_errors_keep_the_lines_logged_before_them() {
         set_text(circular, 0, 1, circular);
         assert_eq!(
             encoded(circular),
-            Err(FatalError(b"STR_B: Circular reference detected".to_vec()))
+            Err(FatalError(b"GS_B: Circular reference detected".to_vec()))
         );
 
         let short = text(7);
         set_string(short, 0, b"s");
         assert_eq!(
             encoded(short),
-            Err(FatalError(b"STR_H(2): Not enough parameters".to_vec()))
+            Err(FatalError(b"GS_H(2): Not enough parameters".to_vec()))
         );
         assert_eq!(
             log(),
             [(
                 ScriptLogType::LOG_ERROR,
-                "STR_H(1): {COMMA} expects an integer".to_owned()
+                "GS_H(1): {COMMA} expects an integer".to_owned()
             )]
         );
         free(&[short]);
@@ -466,10 +466,10 @@ fn a_stored_text_is_counted_before_the_store_and_the_old_released_after() {
     });
 }
 
-/// A raw text encodes as `GetEncodedString(STR_JUST_RAW_STRING, text)` would, and a null
-/// input has neither part.
+/// `text == nullptr` holds only for an input with neither part: a `RawText`'s bytes are never
+/// null, even when the text is empty.
 #[test]
-fn a_text_input_dispatches_on_its_kind() {
+fn only_an_input_with_neither_part_is_null() {
     let null = TextInput {
         raw: ByteSpan::EMPTY,
         owner: std::ptr::null(),
