@@ -127,7 +127,7 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Running since 2026-12-21 08:13Z with the implementer limit lifted to four for the session; at merge 261 (`0c28147b6f`). Merged this session: #1312 (#1201 PR 3, closed #1201), #1314 and #1318 (#1243 PRs 1–2, closed #1243), #1313 (#1227 PR 3), #1317 (#906 PR 1) and #1315 (#1192 PR 6, closed #1192). Zero rollbacks pending. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
+Running since 2026-12-21 08:13Z with the implementer limit lifted to four for the session; at merge 261 (`0c28147b6f`). Merged this session: #1312 (#1201 PR 3, closed #1201), #1314 and #1318 (#1243 PRs 1–2, closed #1243), #1313 (#1227 PR 3), #1317 (#906 PR 1) and #1315 (#1192 PR 6, closed #1192). Zero rollbacks pending. **The user asked at 18:05Z on 2026-12-21 to launch no more implementers and let the slots clear:** the PRs in flight run to merge and nothing in the ready queue is dispatched until the user says so. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
 
 | Work | State | Next action |
 | --- | --- | --- |
