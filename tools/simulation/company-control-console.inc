@@ -19,7 +19,6 @@ static void CompanyControlEvent(std::string_view name, int cls = 0, int number =
 	extern "C" void __wrap_##symbol() { CompanyControlEvent(name); __real_##symbol(); }
 COMPANY_CONTROL_WRAP0(_Z24CloseConstructionWindowsv, "construction")
 COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
-COMPANY_CONTROL_WRAP0(_Z21ResetVehicleColourMapv, "colourmap")
 #undef COMPANY_CONTROL_WRAP0
 extern "C" void __real__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass, WindowNumber, int, bool);
 extern "C" void __wrap__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass cls, WindowNumber number, int data, bool gui)
@@ -59,10 +58,18 @@ static void CompanyControlProbe()
 {
 	AutoRestoreBackup<CompanyID> current(_current_company, CompanyID(0)), local(_local_company, CompanyID(0));
 	SavedRandomSeeds before, after; SaveRandomSeeds(&before);
+	/* `SetLocalCompany` ends with `ResetVehicleColourMap`, which the candidate runs in Rust
+	 * over the pool: a vehicle seeded with a colour map and found reset after the call
+	 * observes it in both roles. */
+	Vehicle *coloured = nullptr;
+	for (Vehicle *v : Vehicle::Iterate()) { coloured = v; break; }
+	if (coloured == nullptr) FixtureAbort(__LINE__);
 	for (CompanyID target : {CompanyID(0), CompanyID(1), COMPANY_SPECTATOR, COMPANY_SPECTATOR, OWNER_NONE, CompanyID(0)}) {
 		bool switching = _local_company != target;
+		FIXTURE_FIELD(coloured, colourmap) = 0x305;
 		_company_control_events.clear(); _company_control_capture = true;
 		SetLocalCompany(target);
+		if (FIXTURE_FIELD(coloured, colourmap) == PAL_NONE) CompanyControlEvent("colourmap");
 		_company_control_capture = false;
 		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "classes", "construction", "screen", "classes", "classes", "classes", "colourmap"} : std::vector<std::string_view>{"screen", "classes", "classes", "classes", "colourmap"};
 		if (_company_control_events != expected || _current_company != target || _local_company != target) FixtureAbort(__LINE__);
