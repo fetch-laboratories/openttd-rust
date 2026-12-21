@@ -24,7 +24,6 @@ use crate::map_func::World;
 use crate::newgrf_properties::PropertyID;
 use crate::rail_type::RailType;
 use crate::raw_field::{read_field, write_field};
-use crate::road_type::RoadType;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
 use crate::track_func::track_status_to_track_bits;
@@ -578,12 +577,6 @@ impl GroundVehicleType for Train {
 
 /// `RoadVehicle`'s acceleration methods (`roadveh.h`, `roadveh_cmd.cpp`).
 pub(crate) struct RoadVehicle;
-impl RoadVehicle {
-    /// `this->roadtype`.
-    fn roadtype(_: &Services, v: VehicleRef) -> RoadType {
-        v.roadtype()
-    }
-}
 impl GroundVehicleType for RoadVehicle {
     const TRANSPORT: TransportType = TransportType::TRANSPORT_ROAD;
     /// Allows to know the power value that this vehicle will use. Returns the power value from
@@ -709,10 +702,10 @@ impl GroundVehicleType for RoadVehicle {
     }
     /// Returns the rolling friction coefficient of this vehicle, in [1e-4].
     #[inline]
-    fn get_rolling_friction(s: &Services, v: VehicleRef) -> u32 {
+    fn get_rolling_friction(_: &Services, v: VehicleRef) -> u32 {
         /* Trams have a slightly greater friction coefficient than trains.
          * The rest of road vehicles have bigger values. */
-        let coeff = if crate::road::availability::road_type_is_tram(Self::roadtype(s, v)) {
+        let coeff = if crate::road::availability::road_type_is_tram(v.roadtype()) {
             40
         } else {
             75
@@ -743,7 +736,7 @@ impl GroundVehicleType for RoadVehicle {
     /// Gets the maximum speed allowed by the road type of the tile for this vehicle.
     #[inline]
     fn get_max_track_speed(s: &Services, w: &World<'_>, v: VehicleRef) -> u16 {
-        let rtt = crate::road::availability::get_road_tram_type(Self::roadtype(s, v));
+        let rtt = crate::road::availability::get_road_tram_type(v.roadtype());
         let roadtype = w.get_road_type(v.tile(), rtt);
         (crate::movement::table(s.shared()).road_type_speed)(roadtype)
     }
