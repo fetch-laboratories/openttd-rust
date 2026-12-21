@@ -46,6 +46,7 @@ fn rows() -> Vec<Row> {
 /// transmitter's `TRNS`, so the lighthouse's class has the lower index; the others keep the
 /// invalid class.
 #[test]
+#[expect(unsafe_code, reason = "a write of the specs between entries")]
 fn reset_objects_yields_the_originals_and_their_classes() {
     if crate::services_assert::isolate_test_check(
         "newgrf_object::tests::reset_objects_yields_the_originals_and_their_classes",
@@ -56,7 +57,6 @@ fn reset_objects_yields_the_originals_and_their_classes() {
     ObjectClass::reset();
     // A stale spec, which the reset clears.
     // SAFETY: The module's contract; no entry runs during the write.
-    #[expect(unsafe_code, reason = "a write of the specs between entries")]
     unsafe {
         (*ObjectSpec::storage()).specs.push(ObjectSpec::DEFAULT);
     }

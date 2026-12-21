@@ -693,7 +693,7 @@ impl StandardSpriteGroup {
 /// `StandardGRFFileProps`, viewed in place: the GRF identity of an entity and its default
 /// and purchase sprite groups.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct StandardProps {
     /// id defined by the grf file for this entity
     pub local_id: u16,
@@ -733,7 +733,7 @@ impl StandardProps {
         }
     }
     /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
-    #[allow(
+    #[expect(
         clippy::cast_sign_loss,
         reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
     )]

@@ -54,8 +54,9 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(ObjectClassID)
 
 #include "rust/rust_vector.h"
 #include "abi-record-object_spec.h"
-/** Every object spec and ObjectSpec::Get's empty one, Rust's, read in place. */
-extern "C" const OpenTTDObjectSpecs *openttd_rust_object_specs();
+/** Every object spec, and ObjectSpec::Get's empty one: Rust's, read in place. */
+extern "C" const RustVector<OpenTTDObjectSpec> *openttd_rust_object_specs();
+extern "C" const OpenTTDObjectSpec *openttd_rust_object_spec_empty();
 
 /** An object that isn't use for transport, industries or houses.
  * The record is defined in Rust (newgrf_object.rs); this adds the original's members and no data.
@@ -86,10 +87,10 @@ struct ObjectSpec : OpenTTDObjectSpec {
 	/** All the object specifications. */
 	static std::span<const ObjectSpec> Specs()
 	{
-		const auto &specs = openttd_rust_object_specs()->specs;
+		const auto &specs = *openttd_rust_object_specs();
 		return {static_cast<const ObjectSpec *>(specs.begin()), specs.size()};
 	}
-	static size_t Count() { return openttd_rust_object_specs()->specs.size(); }
+	static size_t Count() { return openttd_rust_object_specs()->size(); }
 
 	/**
 	 * Get the specification associated with a specific ObjectType.
@@ -99,10 +100,10 @@ struct ObjectSpec : OpenTTDObjectSpec {
 	static const ObjectSpec *Get(ObjectType index)
 	{
 		/* Empty object if index is out of range -- this might happen if NewGRFs are changed. */
-		const OpenTTDObjectSpecs *storage = openttd_rust_object_specs();
+		const auto &specs = *openttd_rust_object_specs();
 		assert(index < NUM_OBJECTS);
-		if (index >= storage->specs.size()) return static_cast<const ObjectSpec *>(&storage->empty);
-		return static_cast<const ObjectSpec *>(&storage->specs.begin()[index]);
+		if (index >= specs.size()) return static_cast<const ObjectSpec *>(openttd_rust_object_spec_empty());
+		return static_cast<const ObjectSpec *>(&specs.begin()[index]);
 	}
 	static const ObjectSpec *GetByTile(TileIndex tile);
 

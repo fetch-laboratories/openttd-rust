@@ -150,7 +150,7 @@ impl ClassSpec for ObjectSpec {
 
 /// `AnimationInfo<ObjectAnimationTriggers>`: information about the animation of an object.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ObjectAnimationInfo {
     /// The number of frames.
     pub frames: u8,
@@ -210,14 +210,15 @@ crate::abi::shared_records! {
         /// The badges of this object.
         pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
     }
-    /// `_object_specs` and `ObjectSpec::Get`'s `empty`, which C++ reads in place.
-    "OpenTTDObjectSpecs" ["object_spec"] => pub struct ObjectSpecs {
-        /// All the object specifications.
-        pub specs: NativeVec<ObjectSpec> => "RustVector<OpenTTDObjectSpec>",
-        /// Empty object, for an index out of range -- this might happen if `NewGRFs` are
-        /// changed. Nothing writes it.
-        pub empty: ObjectSpec,
-    }
+}
+
+/// `_object_specs` and `ObjectSpec::Get`'s `empty`, which C++ reads in place.
+struct ObjectSpecs {
+    /// All the object specifications.
+    specs: NativeVec<ObjectSpec>,
+    /// Empty object, for an index out of range -- this might happen if `NewGRFs` are changed.
+    /// Nothing writes it.
+    empty: ObjectSpec,
 }
 
 impl ObjectSpec {
@@ -287,12 +288,27 @@ static OBJECT_SPECS: GameState<ObjectSpecs> = GameState::new(ObjectSpecs {
     empty: ObjectSpec::DEFAULT,
 });
 
-/// The address of `_object_specs` and `empty`, stable for the process, which C++ reads in place
-/// between the entries that change the specs.
-#[expect(unsafe_code, reason = "the exported symbol")]
+/// The address of `_object_specs`, stable for the process, which C++ reads in place between the
+/// entries that change the specs.
+#[expect(
+    unsafe_code,
+    reason = "the exported symbol and the address of the static's member"
+)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_specs() -> *const ObjectSpecs {
-    ObjectSpec::storage()
+pub extern "C" fn openttd_rust_object_specs() -> *const NativeVec<ObjectSpec> {
+    // SAFETY: The address of the process-lifetime static's member; nothing is read.
+    unsafe { &raw const (*ObjectSpec::storage()).specs }
+}
+
+/// The address of `ObjectSpec::Get`'s `empty`, stable for the process.
+#[expect(
+    unsafe_code,
+    reason = "the exported symbol and the address of the static's member"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_object_spec_empty() -> *const ObjectSpec {
+    // SAFETY: As above.
+    unsafe { &raw const (*ObjectSpec::storage()).empty }
 }
 
 /// `ObjectSpec::BindToClasses`: tie all `ObjectSpecs` to their class.

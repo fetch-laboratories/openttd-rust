@@ -69,6 +69,11 @@ impl RustChunkHandler for PsacChunkHandler {
         ChunkType::CH_TABLE
     }
 
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "PersistentStorageID(index) converts the int to uint32_t"
+    )]
+    #[expect(unsafe_code, reason = "a slot load of the live storage pool")]
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &STORAGE_DESC, &STORAGE_SL_COMPAT)?;
         let storage = storage(services);
@@ -82,10 +87,6 @@ impl RustChunkHandler for PsacChunkHandler {
             // `new (PersistentStorageID(index)) PersistentStorage(0, GSF_INVALID, TileIndex{})`:
             // the index converts to the ID's `uint32_t`, and the pool's indexed allocation
             // rejects an index out of range, then one in use, before constructing.
-            #[expect(
-                clippy::cast_sign_loss,
-                reason = "PersistentStorageID(index) converts the int to uint32_t"
-            )]
             let id = PersistentStorageID::from_base(index as u32);
             if id >= PersistentStorageID::End {
                 return Err(corrupt(format!(
@@ -96,7 +97,6 @@ impl RustChunkHandler for PsacChunkHandler {
             }
             // SAFETY: the pool's descriptor lives for the process; nothing changes the pool
             // during the load.
-            #[expect(unsafe_code, reason = "a slot load of the live storage pool")]
             let in_use = !unsafe { storage.pool().shell(id) }.is_null();
             if in_use {
                 return Err(corrupt(format!(
@@ -110,6 +110,14 @@ impl RustChunkHandler for PsacChunkHandler {
         Ok(())
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "SlSetArrayIndex(ps->index), whose index is below PersistentStorageID::End"
+    )]
+    #[expect(
+        unsafe_code,
+        reason = "iteration of the live storage pool and its records"
+    )]
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &STORAGE_DESC)?;
         let storage = storage(services);
@@ -117,16 +125,10 @@ impl RustChunkHandler for PsacChunkHandler {
         /* Write the industries */
         // SAFETY: the pool's descriptor lives for the process; nothing changes the pool
         // during the save.
-        #[expect(unsafe_code, reason = "iteration of the live storage pool")]
         for (index, _, record) in unsafe { storage.pool().iter() } {
             // SAFETY: a live slot's record is a live storage.
-            #[expect(unsafe_code, reason = "the record of a live slot")]
             let ps = unsafe { PersistentStorageRef::of_live(record) };
             ps.clear_changes();
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "a pool index is below PersistentStorageID::End"
-            )]
             set_array_index(index as u32);
             sl_object(services, ps.record().cast(), &STORAGE_DESC)?;
         }
