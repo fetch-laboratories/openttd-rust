@@ -11,7 +11,7 @@
 #define ORDER_BASE_H
 
 #include "order_type.h"
-#include "core/pool_type.hpp"
+#include "rust/pool.hpp"
 #include "core/bitmath_func.hpp"
 #include "cargo_type.h"
 #include "depot_type.h"
@@ -21,7 +21,7 @@
 #include "saveload/saveload.h"
 #include "rust/orders_ffi.h"
 
-using OrderListPool = Pool<OrderList, OrderListID, 128>;
+using OrderListPool = RustPool<OrderList, OrderListID, 128>;
 extern OrderListPool _orderlist_pool;
 
 template <typename, typename>
@@ -30,34 +30,12 @@ class EndianBufferWriter;
 /* If you change this, keep in mind that it is saved on 3 places:
  * - Load_ORDR, all the global orders
  * - Vehicle -> current_order
+ *
+ * The members are the Rust record's (OpenTTDOrder); this adds no data.
  */
-struct Order {
-private:
-	friend struct VEHSChunkHandler;                             ///< Loading of ancient vehicles.
-	friend SaveLoadTable GetOrderDescription();                 ///< Saving and loading of orders.
-	/* So we can use private/protected variables in the saveload code */
-	friend class SlVehicleCommon;
-	friend class SlVehicleDisaster;
-	template <typename T>
-	friend class SlOrders;
-
-	template <typename Tcont, typename Titer>
-	friend EndianBufferWriter<Tcont, Titer> &operator <<(EndianBufferWriter<Tcont, Titer> &buffer, const Order &data);
-	friend class EndianBufferReader &operator >>(class EndianBufferReader &buffer, Order &order);
-
-	uint8_t type = 0; ///< The type of order + non-stop flags
-	uint8_t flags = 0; ///< Load/unload types, depot order/action types.
-	DestinationID dest{}; ///< The destination of the order.
-
-	CargoType refit_cargo = CARGO_NO_REFIT; ///< Refit CargoType
-
-	uint16_t wait_time = 0; ///< How long in ticks to wait at the destination.
-	uint16_t travel_time = 0; ///< How long in ticks the journey to this destination should take.
-	uint16_t max_speed = UINT16_MAX; ///< How fast the vehicle may go on the way to the destination.
-
-public:
-	Order() {}
-	Order(uint8_t type, uint8_t flags, DestinationID dest) : type(type), flags(flags), dest(dest) {}
+struct Order : OpenTTDOrder {
+	Order() : OpenTTDOrder{0, 0, 0, CARGO_NO_REFIT, 0, 0, UINT16_MAX} {}
+	Order(uint8_t type, uint8_t flags, DestinationID dest) : OpenTTDOrder{type, flags, dest.base(), CARGO_NO_REFIT, 0, 0, UINT16_MAX} {}
 
 	/**
 	 * Check whether this order is of the given type.
@@ -96,14 +74,14 @@ public:
 	 * @pre IsType(OT_GOTO_WAYPOINT) || IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
 	 * @return the destination of the order.
 	 */
-	inline DestinationID GetDestination() const { return this->dest; }
+	inline DestinationID GetDestination() const { return DestinationID{this->dest}; }
 
 	/**
 	 * Sets the destination of this order.
 	 * @param destination the new destination of the order.
 	 * @pre IsType(OT_GOTO_WAYPOINT) || IsType(OT_GOTO_DEPOT) || IsType(OT_GOTO_STATION).
 	 */
-	inline void SetDestination(DestinationID destination) { this->dest = destination; }
+	inline void SetDestination(DestinationID destination) { this->dest = destination.base(); }
 
 	/**
 	 * Is this order a refit order.
@@ -151,13 +129,13 @@ public:
 	/** What are we going to do when in the depot. */
 	inline OrderDepotActionFlags GetDepotActionType() const { return static_cast<OrderDepotActionFlags>(GB(this->flags, 3, 4)); }
 	/** What variable do we have to compare? */
-	inline OrderConditionVariable GetConditionVariable() const { return static_cast<OrderConditionVariable>(GB(this->dest.value, 11, 5)); }
+	inline OrderConditionVariable GetConditionVariable() const { return static_cast<OrderConditionVariable>(GB(this->dest, 11, 5)); }
 	/** What is the comparator to use? */
 	inline OrderConditionComparator GetConditionComparator() const { return static_cast<OrderConditionComparator>(GB(this->type, 5, 3)); }
 	/** Get the order to skip to. */
 	inline VehicleOrderID GetConditionSkipToOrder() const { return this->flags; }
 	/** Get the value to base the skip on. */
-	inline uint16_t GetConditionValue() const { return GB(this->dest.value, 0, 11); }
+	inline uint16_t GetConditionValue() const { return GB(this->dest, 0, 11); }
 
 	/** Set how the consist must be loaded. */
 	inline void SetLoadType(OrderLoadType load_type) { SB(this->flags, 4, 3, to_underlying(load_type)); }
@@ -172,13 +150,13 @@ public:
 	/** Set what we are going to do in the depot. */
 	inline void SetDepotActionType(OrderDepotActionFlags depot_service_type) { SB(this->flags, 3, 4, depot_service_type.base()); }
 	/** Set variable we have to compare. */
-	inline void SetConditionVariable(OrderConditionVariable condition_variable) { SB(this->dest.value, 11, 5, to_underlying(condition_variable)); }
+	inline void SetConditionVariable(OrderConditionVariable condition_variable) { SB(this->dest, 11, 5, to_underlying(condition_variable)); }
 	/** Set the comparator to use. */
 	inline void SetConditionComparator(OrderConditionComparator condition_comparator) { SB(this->type, 5, 3, to_underlying(condition_comparator)); }
 	/** Get the order to skip to. */
 	inline void SetConditionSkipToOrder(VehicleOrderID order_id) { this->flags = order_id; }
 	/** Set the value to base the skip on. */
-	inline void SetConditionValue(uint16_t value) { SB(this->dest.value, 0, 11, value); }
+	inline void SetConditionValue(uint16_t value) { SB(this->dest, 0, 11, value); }
 
 	/* As conditional orders write their "skip to" order all over the flags, we cannot check the
 	 * flags to find out if timetabling is enabled. However, as conditional orders are never
@@ -249,10 +227,15 @@ public:
 	void ConvertFromOldSavegame();
 };
 
-/** Thin scoped view of the canonical contiguous Rust order allocation. Structural
+static_assert(sizeof(Order) == sizeof(OpenTTDOrder) && alignof(Order) == alignof(OpenTTDOrder));
+static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructible_v<Order>);
+
+#include "abi-record-old_order.h"
+
+/** Thin scoped view of an order backup's Rust order allocation. Structural
  * writes invalidate pointers at the same logical operations as std::vector. */
 class RustOrderVector {
-	std::unique_ptr<OpenTTDOrderVector, decltype(&openttd_rust_order_vector_delete)> owner{openttd_rust_order_vector_new(openttd_orders_construct, openttd_orders_destroy), openttd_rust_order_vector_delete};
+	std::unique_ptr<OpenTTDOrderVector, decltype(&openttd_rust_order_vector_delete)> owner{openttd_rust_order_vector_new(), openttd_rust_order_vector_delete};
 public:
 	RustOrderVector() = default;
 	RustOrderVector(const RustOrderVector &) = delete;
@@ -265,9 +248,9 @@ public:
 		src.owner = std::move(empty.owner);
 		return *this;
 	}
-	size_t size() const { return openttd_rust_order_vector_size(this->owner.get()); }
+	size_t size() const { return this->owner->length; }
 	bool empty() const { return this->size() == 0; }
-	Order *data() const { return reinterpret_cast<Order *>(openttd_rust_order_vector_data(this->owner.get())); }
+	Order *data() const { return static_cast<Order *>(this->owner->data); }
 	Order *begin() { return this->data(); }
 	Order *end() { return this->empty() ? this->data() : this->data() + this->size(); }
 	const Order *begin() const { return this->data(); }
@@ -286,13 +269,6 @@ public:
 	OpenTTDOrderVector *GetRustOwner() const { return this->owner.get(); }
 };
 
-/** Compatibility struct to allow saveload of pool-based orders. */
-struct OldOrderSaveLoadItem {
-	uint32_t index = 0; ///< This order's index (1-based).
-	uint32_t next = 0; ///< The next order index (1-based).
-	Order order{}; ///< The order data.
-};
-
 OldOrderSaveLoadItem *GetOldOrder(size_t pool_index);
 OldOrderSaveLoadItem &AllocateOldOrder(size_t pool_index);
 
@@ -303,45 +279,30 @@ void InsertOrder(Vehicle *v, Order &&new_o, VehicleOrderID sel_ord);
  *  of vehicles sharing this order list.
  */
 struct OrderList : OrderListPool::PoolItem<&_orderlist_pool> {
-private:
-	friend void AfterLoadVehiclesPhase1(bool part_of_load); ///< For instantiating the shared vehicle chain
-	friend SaveLoadTable GetOrderListDescription(); ///< Saving and loading of order lists.
-	friend struct ORDLChunkHandler;
-	template <typename T>
-	friend class SlOrders;
+	RustPoolRecord<OrderListPool, OrderList, OpenTTDOrderListRecord, &openttd_rust_order_list_delete> record; ///< The members and orders, Rust's record.
 
-	std::unique_ptr<OpenTTDOrderListState, decltype(&openttd_rust_orderlist_delete)> rust_state{openttd_rust_orderlist_new(), openttd_rust_orderlist_delete};
-	VehicleOrderID &num_manual_orders = this->rust_state->num_manual_orders;
-	uint &num_vehicles = this->rust_state->num_vehicles;
-	Vehicle *&first_shared = *new (std::addressof(this->rust_state->first_shared)) Vehicle *{nullptr};
-	RustOrderVector orders;
-	uint32_t old_order_index = 0;
-
-	TimerGameTick::Ticks &timetable_duration = this->rust_state->timetable_duration;
-	TimerGameTick::Ticks &total_duration = this->rust_state->total_duration;
-
-public:
 	/** Default constructor producing an invalid order list. */
-	OrderList() {}
+	OrderList() : record(_orderlist_pool, this->index.base(), this, openttd_rust_order_list_new()) {}
 
 	/**
 	 * Create an order list with the given order chain for the given vehicle.
 	 *  @param chain pointer to the first order of the order chain
 	 *  @param v any vehicle using this orderlist
 	 */
-	OrderList(Order &&order, Vehicle *v)
+	OrderList(Order &&order, Vehicle *v) : OrderList()
 	{
-		this->orders.emplace_back(std::move(order));
+		openttd_rust_order_vector_insert(&this->record->orders, this->record->orders.length, &order);
 		this->Initialize(v);
 	}
 
-	OrderList(std::vector<Order> &&orders, Vehicle *v)
+	OrderList(std::vector<Order> &&orders, Vehicle *v) : OrderList()
 	{
-		this->orders = std::move(orders);
+		openttd_rust_order_vector_assign(&this->record->orders, orders.data(), orders.size());
+		orders.clear();
 		this->Initialize(v);
 	}
 
-	OrderList(Vehicle *v)
+	OrderList(Vehicle *v) : OrderList()
 	{
 		this->Initialize(v);
 	}
@@ -349,9 +310,8 @@ public:
 	/** Destructor. Invalidates OrderList for re-usage by the pool. */
 	~OrderList() {}
 
-	OrderList(RustOrderVector &&orders, Vehicle *v) : orders(std::move(orders)) { this->Initialize(v); }
-	OpenTTDOrderListState *GetRustState() const { return this->rust_state.get(); }
-	OpenTTDOrderVector *GetRustOrders() const { return this->orders.GetRustOwner(); }
+	/** The list's members and orders, read and written in place. */
+	OpenTTDOrderListRecord &Record() const { return *this->record; }
 	void Initialize(Vehicle *v);
 
 	void RecalculateTimetableDuration();
@@ -360,10 +320,10 @@ public:
 	 * Get the first order of the order chain.
 	 * @return the first order of the chain.
 	 */
-	inline VehicleOrderID GetFirstOrder() const { return this->orders.empty() ? INVALID_VEH_ORDER_ID : 0; }
+	inline VehicleOrderID GetFirstOrder() const { return this->record->orders.length == 0 ? INVALID_VEH_ORDER_ID : 0; }
 
-	inline std::span<const Order> GetOrders() const { return {this->orders.data(), this->orders.size()}; }
-	inline std::span<Order> GetOrders() { return {this->orders.data(), this->orders.size()}; }
+	inline std::span<const Order> GetOrders() const { return {static_cast<const Order *>(this->record->orders.data), this->record->orders.length}; }
+	inline std::span<Order> GetOrders() { return {static_cast<Order *>(this->record->orders.data), this->record->orders.length}; }
 
 	/**
 	 * Get a certain order of the order chain.
@@ -373,20 +333,20 @@ public:
 	const Order *GetOrderAt(VehicleOrderID index) const
 	{
 		if (index >= this->GetNumOrders()) return nullptr;
-		return &this->orders[index];
+		return &this->GetOrders()[index];
 	}
 
 	Order *GetOrderAt(VehicleOrderID index)
 	{
 		if (index >= this->GetNumOrders()) return nullptr;
-		return &this->orders[index];
+		return &this->GetOrders()[index];
 	}
 
 	/**
 	 * Get the last order of the order chain.
 	 * @return the last order of the chain.
 	 */
-	inline VehicleOrderID GetLastOrder() const { return this->orders.empty() ? INVALID_VEH_ORDER_ID : (this->GetNumOrders() - 1); }
+	inline VehicleOrderID GetLastOrder() const { return this->record->orders.length == 0 ? INVALID_VEH_ORDER_ID : (this->GetNumOrders() - 1); }
 
 	/**
 	 * Get the order after the given one or the first one, if the given one is the
@@ -396,7 +356,7 @@ public:
 	 */
 	inline VehicleOrderID GetNext(VehicleOrderID cur) const
 	{
-		if (this->orders.empty()) return INVALID_VEH_ORDER_ID;
+		if (this->record->orders.length == 0) return INVALID_VEH_ORDER_ID;
 		return static_cast<VehicleOrderID>((cur + 1) % this->GetNumOrders());
 	}
 
@@ -404,13 +364,13 @@ public:
 	 * Get number of orders in the order list.
 	 * @return number of orders in the chain.
 	 */
-	inline VehicleOrderID GetNumOrders() const { return static_cast<VehicleOrderID>(std::size(this->orders)); }
+	inline VehicleOrderID GetNumOrders() const { return static_cast<VehicleOrderID>(this->record->orders.length); }
 
 	/**
 	 * Get number of manually added orders in the order list.
 	 * @return number of manual orders in the chain.
 	 */
-	inline VehicleOrderID GetNumManualOrders() const { return this->num_manual_orders; }
+	inline VehicleOrderID GetNumManualOrders() const { return this->record->num_manual_orders; }
 
 	void GetNextStoppingStation(std::vector<StationID> &next_station, const Vehicle *v, VehicleOrderID first = INVALID_VEH_ORDER_ID, uint hops = 0) const;
 
@@ -420,19 +380,19 @@ public:
 	 * Is this a shared order list?
 	 * @return whether this order list is shared among multiple vehicles
 	 */
-	inline bool IsShared() const { return this->num_vehicles > 1; };
+	inline bool IsShared() const { return this->record->num_vehicles > 1; };
 
 	/**
 	 * Get the first vehicle of this vehicle chain.
 	 * @return the first vehicle of the chain.
 	 */
-	inline Vehicle *GetFirstSharedVehicle() const { return this->first_shared; }
+	inline Vehicle *GetFirstSharedVehicle() const { return this->record->first_shared; }
 
 	/**
 	 * Return the number of vehicles that share this orders list
 	 * @return the count of vehicles that use this shared orders list
 	 */
-	inline uint GetNumVehicles() const { return this->num_vehicles; }
+	inline uint GetNumVehicles() const { return this->record->num_vehicles; }
 
 	/**
 	 * Adds the given vehicle to this shared order list.
@@ -440,7 +400,7 @@ public:
 	 *       into the shared vehicle chain.
 	 * @param v vehicle to add to the list
 	 */
-	inline void AddVehicle([[maybe_unused]] Vehicle *v) { ++this->num_vehicles; }
+	inline void AddVehicle([[maybe_unused]] Vehicle *v) { ++this->record->num_vehicles; }
 
 	bool IsCompleteTimetable() const;
 
@@ -448,35 +408,37 @@ public:
 	 * Gets the total duration of the vehicles timetable or Ticks::INVALID_TICKS is the timetable is not complete.
 	 * @return total timetable duration or Ticks::INVALID_TICKS for incomplete timetables
 	 */
-	inline TimerGameTick::Ticks GetTimetableTotalDuration() const { return this->IsCompleteTimetable() ? this->timetable_duration : Ticks::INVALID_TICKS; }
+	inline TimerGameTick::Ticks GetTimetableTotalDuration() const { return this->IsCompleteTimetable() ? this->record->timetable_duration : Ticks::INVALID_TICKS; }
 
 	/**
 	 * Gets the known duration of the vehicles timetable even if the timetable is not complete.
 	 * @return known timetable duration
 	 */
-	inline TimerGameTick::Ticks GetTimetableDurationIncomplete() const { return this->timetable_duration; }
+	inline TimerGameTick::Ticks GetTimetableDurationIncomplete() const { return this->record->timetable_duration; }
 
 	/**
 	 * Gets the known duration of the vehicles orders, timetabled or not.
 	 * @return  known order duration.
 	 */
-	inline TimerGameTick::Ticks GetTotalDuration() const { return this->total_duration; }
+	inline TimerGameTick::Ticks GetTotalDuration() const { return this->record->total_duration; }
 
 	/**
 	 * Must be called if an order's timetable is changed to update internal book keeping.
 	 * @param delta By how many ticks has the timetable duration changed
 	 */
-	void UpdateTimetableDuration(TimerGameTick::Ticks delta) { this->timetable_duration += delta; }
+	void UpdateTimetableDuration(TimerGameTick::Ticks delta) { this->record->timetable_duration += delta; }
 
 	/**
 	 * Must be called if an order's timetable is changed to update internal book keeping.
 	 * @param delta By how many ticks has the total duration changed
 	 */
-	void UpdateTotalDuration(TimerGameTick::Ticks delta) { this->total_duration += delta; }
+	void UpdateTotalDuration(TimerGameTick::Ticks delta) { this->record->total_duration += delta; }
 
 	void FreeChain(bool keep_orderlist = false);
-
-	void DebugCheckSanity() const;
 };
+
+inline OrderListLink::operator OrderList *() const noexcept { return this->record == nullptr ? nullptr : this->record->shell; }
+inline OrderListLink &OrderListLink::operator=(OrderList *list) noexcept { this->record = list == nullptr ? nullptr : list->record.get(); return *this; }
+inline OrderList *OrderListLink::operator->() const noexcept { return this->record->shell; }
 
 #endif /* ORDER_BASE_H */

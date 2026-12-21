@@ -41,11 +41,19 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - **If inside placement is ever chosen:** allocate in the pool slot immediately before the shell, never as a C++ member or base class (base-class tail padding differs between Itanium and MSVC).
 - **Revisit trigger:** record↔shell hops reach 0.5% of loop Ir (#275) or cache profiling shows record-line misses.
 
+## Order lists (#906)
+
+- `OrderListPool` is a `RustPool`. Each `OrderList` shell binds one `OpenTTDOrderListRecord` (the NOSAVE members, the orders and `old_order_index`) at its index from its constructor to its destructor; the record keeps its address while the list lives, pool growth included, and a reused ID is a new list.
+- The orders are a `Vector` (`data`, `length`, `capacity`) C++ reads in place. Every slot below `capacity` holds a live order: an erased slot keeps its bytes until a resize exposes it again with the default order. `insert` clamps to the length; growth follows the target's standard library.
+- `Vehicle::orders` holds the list's record (`OrderListLink`): Rust loads it directly and C++ reaches the shell inline. During a load it holds the reference number until pointer fixing resolves `REF_ORDERLIST` through the pool; the NOSAVE members are zero until `AfterLoadVehiclesPhase1` calls `Initialize`. `first_shared`, `next_shared` and `previous_shared` hold vehicle shells until #656.
+- `ORDR`, `ORDL` and the old order pool are Rust; the C++ facades of the old pool serve `BKOR`, `AfterLoadVehiclesPhase1` and `LoadOldOrder` until their owners move. `OrderBackup`, its pool and `BKOR` stay C++ until #906's second PR.
+- A Rust table's struct member runs a Rust `StructHandler`, which keeps one process-wide load description that each completed header read replaces.
+
 ## Shared pool policy (#716)
 
 - Reuse `#716`'s shared Rust pool primitives (`src/rust/pool.hpp`, `rust/openttd-kernels/src/pool.rs`, shared-record generator) with no second metadata authority or stored field references.
 - Keep typed native allocation/deallocation, pool-index access and shell destruction while C++ shells exist. Preserve publication before construction, live shell slot throughout destruction, record binding/retirement at original owner-member points and free-before-post-hook order. Return indexed load errors to C++ before `SlErrorCorruptFmt` throws; keep borrowed resolver shells nonpooled.
-- All-pools-before-map includes `SpriteGroupPool` (transfers with GRF publication/lifetime) and excludes the three phase-5 network pools (`NetworkClientInfoPool`, `NetworkClientSocketPool` in #730; `NetworkAdminSocketPool` in #1199; [ADR 0057](../adr/0057-networking-moves-to-phase-5.md)). Read-only native iterator wrappers may stay with later consumers.
+- All-pools-before-map includes `SpriteGroupPool`, which moved with #1192: a Rust `PoolCore` owner of the group records, with no C++ shell, and a C++ `PoolBase` facade for `PoolBase::Clean`. It excludes the three phase-5 network pools (`NetworkClientInfoPool`, `NetworkClientSocketPool` in #730; `NetworkAdminSocketPool` in #1199; [ADR 0057](../adr/0057-networking-moves-to-phase-5.md)). Read-only native iterator wrappers may stay with later consumers.
 - **Nonpooled vs pooled shell binding:** pooled production shells bind/retire by index — never infer membership from an uninitialized/copied index or retire a caller-owned record from a borrowed shell. The O(extent) shell-identity scan is quadratic on LGRP/`CleanPool`/`CargoPacket` and serves nonpooled shells only: delete fixture-only stack/copy shells rather than keeping the scan alive for them.
 
 ## Readers and pool briefs

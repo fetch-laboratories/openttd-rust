@@ -511,7 +511,7 @@ pub(crate) fn get_badge_sprite(
     let ro = object.bind();
     // SAFETY: The record is this frame's, and the badge's file and groups are live.
     let group = unsafe { ResolverObject::resolve_result_sprite_group(s, ro) };
-    if group.is_null() || crate::newgrf_spritegroup::result_num_sprites(s, group) == 0 {
+    if group.is_null() || crate::newgrf_spritegroup::result_num_sprites(group) == 0 {
         return BadgeSprite {
             sprite: 0,
             pal: crate::sprites::PAL_NONE,
@@ -525,7 +525,7 @@ pub(crate) fn get_badge_sprite(
     };
 
     BadgeSprite {
-        sprite: crate::newgrf_spritegroup::result_sprite(s, group),
+        sprite: crate::newgrf_spritegroup::result_sprite(group),
         pal,
     }
 }

@@ -190,10 +190,10 @@ extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
 extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {
     ptr::null()
 }
-/// The root groups of the tile specs the fixture uses, one per gfx: any distinct non-null
-/// addresses, since every group of its sprite-group table is a native one answered by
-/// `resolver_group`, which tells the specs apart by them.
-static ROOTS: [u8; 7] = [0; 7];
+/// The root groups of the tile specs the fixture uses, one native header per gfx, which
+/// `resolver_group`, the answer of every native group, tells apart by their addresses.
+static ROOTS: [crate::newgrf_spritegroup::SpriteGroup; 7] =
+    [crate::newgrf_spritegroup::NATIVE_GROUP; 7];
 /// The probe's resolver, as the root group of a Rust-built industry tile object: for the
 /// rerandomisation, reseed masks from the case mask and a live tile write before the
 /// caller reads the bits back; for a tile callback, the case's results and the acceptance
@@ -269,7 +269,7 @@ const RESOLVER_TABLE: crate::newgrf_spritegroup::Services =
     crate::newgrf_spritegroup::native_table(resolver_group);
 /// The root group of tile spec `gfx`, distinct for each spec `install_roots` binds.
 fn root(gfx: u16) -> *const crate::newgrf_spritegroup::SpriteGroup {
-    (&raw const ROOTS[usize::from(gfx)]).cast()
+    &raw const ROOTS[usize::from(gfx)]
 }
 extern "C" fn resolver_table() -> *const crate::newgrf_spritegroup::Services {
     &RESOLVER_TABLE

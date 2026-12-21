@@ -10,6 +10,7 @@
 #ifdef WITH_RUST
 #include "session-fixture.hpp"
 #include "object-spec-fixture.hpp"
+#include "sprite-group-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
 #endif
 static void GenericRunTileLoop()
@@ -230,7 +231,7 @@ static void GenericResetCallbacks()
 static void GenericNeed(bool ok) { if (!ok) std::abort(); }
 /* This is a native observation terminal, not a parsed callback node: the common
  * evaluator must invoke its virtual method so duplicate-attempt counts are real. */
-struct GenericObservedResult : SpriteGroup {
+struct GenericObservedResult : FixtureNativeSpriteGroup {
 	uint16_t result;
 	mutable uint attempts = 0;
 	TileIndex tree_mutation = INVALID_TILE;
@@ -251,39 +252,39 @@ static void GenericPrograms()
 	const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS); GenericNeed(IsValidCargoType(cargo));
 	first.cargo_map[cargo] = 11; second.cargo_map[cargo] = 22;
 	GenericObservedResult yes(0x1234), no(CALLBACK_FAILED), error(0x4567);
-	DeterministicSpriteGroup program, failure, procedure;
+	FixtureStack<DeterministicSpriteGroup> program, failure, procedure;
 	for (auto *p : {&program, &failure, &procedure}) { p->size = DSG_SIZE_DWORD; p->var_scope = VSG_SCOPE_SELF; }
 	procedure.default_result.calculated_result = true;
-	procedure.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x0F, .and_mask = UINT32_MAX}};
-	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = &procedure}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x10E}};
+	FixtureAssign(procedure.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x0F, .and_mask = UINT32_MAX}});
+	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = FixtureBase(&procedure)}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x10E}});
 	for (uint8_t variable : {0x40, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88}) {
-		program.adjusts.push_back({.operation = DSGA_OP_RST, .variable = variable, .and_mask = UINT32_MAX});
-		program.adjusts.push_back({.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = uint32_t(0x100 + (variable == 0x40 ? 0 : variable - 0x7F))});
+		FixturePush(program.adjusts, {.operation = DSGA_OP_RST, .variable = variable, .and_mask = UINT32_MAX});
+		FixturePush(program.adjusts, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = uint32_t(0x100 + (variable == 0x40 ? 0 : variable - 0x7F))});
 	}
-	program.default_result.group = &yes; program.error_group = &error;
-	failure.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 77}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x0F}};
-	failure.default_result.group = &no;
+	program.default_result.group = FixtureBase(&yes); program.error_group = FixtureBase(&error);
+	FixtureAssign(failure.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 77}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x0F}});
+	failure.default_result.group = FixtureBase(&no);
 	ResolverObject registers(nullptr);
 	auto ai = [&](uint8_t source = IT_AI_UNKNOWN, uint8_t destination = IT_AI_TOWN) { return GetAiPurchaseCallbackResult(GSF_STATIONS, cargo, 13, source, destination, 55, AICE_STATION_GET_STATION_ID, 17, 19); };
 	GenericResetCallbacks(); GenericNeed(ai() == std::pair<const GRFFile *, uint16_t>{nullptr, CALLBACK_FAILED});
-	AddGenericCallback(GSF_INVALID, &first, &program); GenericNeed(ai().second == CALLBACK_FAILED);
-	AddGenericCallback(GSF_STATIONS, &first, &program); AddGenericCallback(GSF_STATIONS, &second, &failure); AddGenericCallback(GSF_STATIONS, &second, &failure);
+	AddGenericCallback(GSF_INVALID, &first, FixtureBase(&program)); GenericNeed(ai().second == CALLBACK_FAILED);
+	AddGenericCallback(GSF_STATIONS, &first, FixtureBase(&program)); AddGenericCallback(GSF_STATIONS, &second, FixtureBase(&failure)); AddGenericCallback(GSF_STATIONS, &second, FixtureBase(&failure));
 	auto answer = ai(); GenericNeed(answer.first == &first && answer.second == 0x34 && no.attempts == 2 && yes.attempts == 1 && registers.GetRegister(0x10E) == 0);
 	std::array<int32_t, 10> expected{11, cargo, CargoSpec::Get(cargo)->bitnum, 13, IT_AI_UNKNOWN, IT_AI_TOWN, 55, AICE_STATION_GET_STATION_ID, 17, 19};
 	for (uint i = 0; i < expected.size(); ++i) GenericNeed(registers.GetRegister(0x100 + i) == expected[i]);
 	fmt::print(stderr, "GENERIC fallback-duplicates-registers true\n");
-	AddGenericCallback(GSF_STATIONS, &second, &program); answer = ai(); GenericNeed(answer.first == &second && answer.second == 0x1234 && registers.GetRegister(0x100) == 22 && no.attempts == 2);
+	AddGenericCallback(GSF_STATIONS, &second, FixtureBase(&program)); answer = ai(); GenericNeed(answer.first == &second && answer.second == 0x1234 && registers.GetRegister(0x100) == 22 && no.attempts == 2);
 	fmt::print(stderr, "GENERIC priority-v7-v8 true\n");
 	IndustrySpec *spec = const_cast<IndustrySpec *>(GetIndustrySpec(0));
 	{ AutoRestoreBackup<uint16_t> subst(spec->grf_prop.subst_id, 0x123); ai(0, IT_AI_UNKNOWN); GenericNeed(registers.GetRegister(0x104) == 0x23 && registers.GetRegister(0x105) == IT_AI_UNKNOWN); ai(0, 0); GenericNeed(registers.GetRegister(0x104) == 0x23 && registers.GetRegister(0x105) == 0x23); }
 	{ AutoRestoreBackup<uint16_t> subst(spec->grf_prop.subst_id, IT_INVALID); ai(IT_AI_TOWN, 0); GenericNeed(registers.GetRegister(0x104) == IT_AI_TOWN && registers.GetRegister(0x105) == 0); }
 	fmt::print(stderr, "GENERIC industry-sentinels-narrowing true\n");
-	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x89, .and_mask = UINT32_MAX}};
+	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x89, .and_mask = UINT32_MAX}});
 	GenericNeed(ai().second == 0x4567); program.var_scope = VSG_SCOPE_PARENT; GenericNeed(ai().second == 0x4567); program.var_scope = VSG_SCOPE_SELF;
-	GenericResetCallbacks(); AddGenericCallback(GSF_STATIONS, &first, &failure); AddGenericCallback(GSF_STATIONS, &second, &failure); GenericNeed(ai().first == nullptr && ai().second == CALLBACK_FAILED);
+	GenericResetCallbacks(); AddGenericCallback(GSF_STATIONS, &first, FixtureBase(&failure)); AddGenericCallback(GSF_STATIONS, &second, FixtureBase(&failure)); GenericNeed(ai().first == nullptr && ai().second == CALLBACK_FAILED);
 	fmt::print(stderr, "GENERIC unavailable-all-fail-reset true\n");
 	GenericResetCallbacks(); yes.result = 4;
-	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}, {.operation = DSGA_OP_RST, .variable = 0x18, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x102}};
+	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}, {.operation = DSGA_OP_RST, .variable = 0x18, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x102}});
 	const TileIndex tile = TileXY(4, 4); Tile t(tile);
 	std::array<TileIndex, 3> corner_tiles{tile + 1, tile + TileDiffXY(0, 1), tile + TileDiffXY(1, 1)};
 	std::array<uint8_t, 3> corner_heights; for (uint i = 0; i < 3; ++i) { corner_heights[i] = TileHeight(corner_tiles[i]); SetTileHeight(corner_tiles[i], 19); }
@@ -301,7 +302,7 @@ static void GenericPrograms()
 	const auto saved_cursor = cursor;
 	for (const TileType kind : {MP_CLEAR, MP_TREES, MP_WATER}) for (uint version : {7U, 8U}) for (uint mode = 0; mode < 4; ++mode) {
 		GenericResetCallbacks(); first.grf_version = version;
-		AddGenericCallback(GSF_SOUNDFX, &first, &program); AddGenericCallback(GSF_SOUNDFX, &second, &failure);
+		AddGenericCallback(GSF_SOUNDFX, &first, FixtureBase(&program)); AddGenericCallback(GSF_SOUNDFX, &second, FixtureBase(&failure));
 		if (kind == MP_CLEAR) MakeClear(tile, CLEAR_GRASS, 3);
 		if (kind == MP_TREES) MakeTree(tile, TREE_TEMPERATE, 1, TreeGrowthStage::Grown, TREE_GROUND_GRASS, 3);
 		if (kind == MP_WATER) { MakeCanal(tile, OWNER_NONE, 0); SetNonFloodingWaterTile(tile, true); }
@@ -346,8 +347,8 @@ static void GenericPrograms()
 	}
 	TimerGameTick::counter = 1;
 	MakeCanal(tile, OWNER_NONE, 0); SetNonFloodingWaterTile(tile, true);
-	GenericResetCallbacks(); AddGenericCallback(GSF_SOUNDFX, &first, &program); AddGenericCallback(GSF_SOUNDFX, &second, &failure);
-	program.adjusts = {{.operation = DSGA_OP_RST, .variable = 0x80, .and_mask = UINT32_MAX}}; program.error_group = &no;
+	GenericResetCallbacks(); AddGenericCallback(GSF_SOUNDFX, &first, FixtureBase(&program)); AddGenericCallback(GSF_SOUNDFX, &second, FixtureBase(&failure));
+	FixtureAssign(program.adjusts, {{.operation = DSGA_OP_RST, .variable = 0x80, .and_mask = UINT32_MAX}}); program.error_group = FixtureBase(&no);
 	for (uint seed = 1;; ++seed) { _random.SetSeed(seed); auto next = _random; if (Chance16I(1, 200, next.Next())) break; }
 	auto expected_rng = _random; expected_rng.Next(); generic_sound_calls = 0;
 #ifdef WITH_RUST

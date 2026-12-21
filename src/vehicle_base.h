@@ -325,7 +325,7 @@ public:
 	/* Order construction also starts DestinationID's lifetime and all original
 	 * defaults, before controllers or loaders can obtain the facade reference. */
 	Order &current_order = *new (std::addressof(this->rust_order_state->current_order)) Order{};
-	OrderList *&orders = *new (std::addressof(this->rust_order_state->orders)) OrderList *{nullptr};
+	OrderListLink &orders = this->rust_order_state->orders; ///< Pointer to the order list for this vehicle; its record, read inline.
 	uint32_t old_orders = 0; ///< Legacy load staging, committed by AfterLoadVehicles.
 	OpenTTDVehicleOrderState *GetRustOrderState() const { return this->rust_order_state.get(); }
 
@@ -819,7 +819,7 @@ public:
 	 */
 	void UpdateRealOrderIndex()
 	{
-	openttd_rust_update_real(this->record, &GetRustOrdersLeaves());
+	openttd_rust_update_real(this->record);
 }
 
 	/**

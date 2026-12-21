@@ -94,7 +94,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	/* Matching current/list station orders take the ordinary unchanged-order
 	 * path. This preserves the range reference's deliberate no-op orders; the
 	 * current order equals the reference's (OT_GOTO_STATION to station 1). */
-	range_orders->vehicle->current_order = openttd_rust_order_vector_data(range_orders->vector.get())[0];
+	range_orders->vehicle->current_order = range_orders->OrderAt(0);
 	vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &range_orders->services; };
 	vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
 	/* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) reaches the window

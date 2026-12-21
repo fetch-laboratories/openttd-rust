@@ -9,12 +9,12 @@
 
 #include "../../stdafx.h"
 #include "script_sign.hpp"
+#include "script_text.hpp"
 #include "../script_instance.hpp"
-#include "../../signs_base.h"
 #include "../../string_func.h"
 #include "../../strings_func.h"
-#include "../../tile_map.h"
 #include "../../signs_cmd.h"
+#include "../../rust/script_sign_ffi.h"
 
 #include "table/strings.h"
 
@@ -22,30 +22,18 @@
 
 /* static */ bool ScriptSign::IsValidSign(SignID sign_id)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	const Sign *si = ::Sign::GetIfValid(sign_id);
-	return si != nullptr && (si->owner == ScriptObject::GetCompany() || si->owner == OWNER_DEITY);
+	return openttd_rust_script_sign_is_valid_sign(&GetRustScriptHostServices(), sign_id.base()) != 0;
 }
 
 /* static */ ScriptCompany::CompanyID ScriptSign::GetOwner(SignID sign_id)
 {
-	if (!IsValidSign(sign_id)) return ScriptCompany::COMPANY_INVALID;
-
-	return ScriptCompany::ToScriptCompanyID(::Sign::Get(sign_id)->owner);
+	return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_sign_get_owner(&GetRustScriptHostServices(), sign_id.base()));
 }
 
 /* static */ bool ScriptSign::SetName(SignID sign_id, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidSign(sign_id));
-	EnforcePrecondition(false, name != nullptr);
-	const std::string &text = name->GetDecodedText();
-	EnforcePreconditionEncodedText(false, text);
-	EnforcePreconditionCustomError(false, ::Utf8StringLength(text) < MAX_LENGTH_SIGN_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-
-	return ScriptObject::Command<CMD_RENAME_SIGN>::Do(sign_id, text);
+	ScriptTextHolder counter(name);
+	return ScriptObject::DoPlanned<CMD_RENAME_SIGN>(nullptr, &openttd_rust_script_sign_set_name, sign_id.base(), &counter.input);
 }
 
 /* static */ std::optional<std::string> ScriptSign::GetName(SignID sign_id)
@@ -57,31 +45,18 @@
 
 /* static */ TileIndex ScriptSign::GetLocation(SignID sign_id)
 {
-	if (!IsValidSign(sign_id)) return INVALID_TILE;
-
-	const Sign *sign = ::Sign::Get(sign_id);
-	return ::TileVirtXY(sign->x, sign->y);
+	return TileIndex{openttd_rust_script_sign_get_location(&GetRustScriptHostServices(), sign_id.base())};
 }
 
 /* static */ bool ScriptSign::RemoveSign(SignID sign_id)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, IsValidSign(sign_id));
-	return ScriptObject::Command<CMD_RENAME_SIGN>::Do(sign_id, "");
+	return ScriptObject::DoPlanned<CMD_RENAME_SIGN>(nullptr, &openttd_rust_script_sign_remove_sign, sign_id.base());
 }
 
 /* static */ SignID ScriptSign::BuildSign(TileIndex location, Text *name)
 {
-	ScriptObjectRef counter(name);
-
-	EnforceDeityOrCompanyModeValid(SignID::Invalid());
-	EnforcePrecondition(SignID::Invalid(), ::IsValidTile(location));
-	EnforcePrecondition(SignID::Invalid(), name != nullptr);
-	const std::string &text = name->GetDecodedText();
-	EnforcePreconditionEncodedText(SignID::Invalid(), text);
-	EnforcePreconditionCustomError(SignID::Invalid(), ::Utf8StringLength(text) < MAX_LENGTH_SIGN_NAME_CHARS, ScriptError::ERR_PRECONDITION_STRING_TOO_LONG);
-
-	if (!ScriptObject::Command<CMD_PLACE_SIGN>::Do(&ScriptInstance::DoCommandReturnSignID, location, text)) return SignID::Invalid();
+	ScriptTextHolder counter(name);
+	if (!ScriptObject::DoPlanned<CMD_PLACE_SIGN>(&ScriptInstance::DoCommandReturnSignID, &openttd_rust_script_sign_build_sign, location.base(), &counter.input)) return SignID::Invalid();
 
 	/* In case of test-mode, we return SignID 0 */
 	return SignID::Begin();

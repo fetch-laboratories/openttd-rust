@@ -1315,7 +1315,6 @@ void SlSetStructListLength(size_t length);
 size_t SlGetStructListLength(size_t limit);
 
 void SlScriptSaveEmpty();
-size_t SlGetFieldLength();
 void SlSetLength(size_t length);
 
 uint8_t SlReadByte();

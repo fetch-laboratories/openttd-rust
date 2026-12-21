@@ -1130,6 +1130,7 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     element_next: unreachable1,
     element_page: unreachable1,
     element_referenced_id: unreachable1,
+    element_sort_value: unreachable1,
     element_text: unreachable1,
     element_type: unreachable1,
     entry: unreachable1,
@@ -1149,6 +1150,7 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     goal_completed: unreachable1,
     goal_count: unreachable0,
     goal_dst: unreachable1,
+    goal_get: unreachable1,
     goal_progress: unreachable1,
     goal_text: unreachable1,
     goal_type: unreachable1,
@@ -1160,11 +1162,13 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     page_count: unreachable0,
     page_date: unreachable1,
     page_get: unreachable1,
+    page_sort_value: unreachable1,
     page_title: unreachable1,
     question_show: unreachable4,
     story_show: unreachable2,
     table_allocate: unreachable3,
     table_can_allocate: unreachable0,
+    table_valid: unreachable1,
     text_assign: unreachable2,
     text_empty: unreachable1,
 };
@@ -1559,38 +1563,7 @@ pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     };
 
 /// `crate::orders::Leaves` with every callback unreachable.
-pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
-    allocate_list: unreachable0,
-    backup: unreachable1,
-    backup_can_allocate_item: unreachable0,
-    backup_consist: unreachable1,
-    backup_vector: unreachable1,
-    create_backup: unreachable2,
-    delete_backup: unreachable1,
-    delete_list: unreachable1,
-    list: unreachable1,
-    list_can_allocate_item: unreachable0,
-    next_backup: unreachable1,
-    vector: unreachable1,
-    backup_clear_name: unreachable1,
-    backup_name: unreachable1,
-    backup_service_interval: unreachable1,
-    backup_set_name: unreachable2,
-    backup_set_service_interval: unreachable2,
-    vehicle_set_name: unreachable2,
-    base_station_get_if_valid: unreachable1,
-    waypoint_get_if_valid: unreachable1,
-    debug_check_sanity: unreachable1,
-    get_vehicle_cannot_use_station_reason: unreachable2,
-    invalidate_vehicle_order: unreachable2,
-    append_station: unreachable2,
-    clear_order_backup_unsafe: unreachable2,
-    base: &VEHICLE,
-    depots: ptr::null(),
-    scheduler: ptr::null(),
-    station_commands: ptr::null(),
-    vehicle_transactions: ptr::null(),
-};
+pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves::TEST_TABLE;
 
 /// `crate::linkgraph::live::Services` with every callback unreachable.
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
@@ -1658,8 +1631,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
     automatic_distribution: unreachable1,
-    order_list: unreachable1,
-    order_pool_size: unreachable0,
     goods_entry: unreachable2,
     get_or_create_data_cargo: unreachable2,
     station_resolver: ptr::null(),

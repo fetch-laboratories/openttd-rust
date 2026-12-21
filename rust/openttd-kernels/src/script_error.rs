@@ -35,6 +35,8 @@ impl ScriptErrorType {
     pub const ERR_UNKNOWN: Self = Self::from_base(1);
     /// If a precondition is not met.
     pub const ERR_PRECONDITION_FAILED: Self = Self::from_base(2);
+    /// A string supplied was too long.
+    pub const ERR_PRECONDITION_STRING_TOO_LONG: Self = Self::from_base(3);
     /// The company you use is invalid.
     pub const ERR_PRECONDITION_INVALID_COMPANY: Self = Self::from_base(4);
     /// An error returned by a `NewGRF`. No possibility to get the exact error in an script

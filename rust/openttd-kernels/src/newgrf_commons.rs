@@ -195,18 +195,6 @@ impl NewGRFSpriteLayout {
     }
 }
 
-/// `TileLayoutSpriteGroup::~TileLayoutSpriteGroup`'s destruction of its `dts`: free the
-/// layout's two vectors. The group stays a C++ pool item, so its deletion crosses as this call.
-///
-/// # Safety
-/// `layout` is the live layout of a group being destroyed, dropped once and not read after.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that drops the record in place")]
-pub unsafe extern "C" fn openttd_rust_sprite_layout_drop(layout: *mut NewGRFSpriteLayout) {
-    // SAFETY: The caller's contract.
-    unsafe { std::ptr::drop_in_place(layout) };
-}
-
 /// `IndustryTileOverrideManager::CheckValidNewID`.
 pub(crate) fn industry_tile_check_valid_new_id(testid: u16) -> bool {
     testid != 0xFF

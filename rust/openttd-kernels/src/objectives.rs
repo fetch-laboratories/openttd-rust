@@ -70,6 +70,8 @@ pub struct Services {
     pub element_page: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageID,
     /// `&pe->referenced_id`.
     pub element_referenced_id: extern "C" fn(*mut StoryPageElement) -> *mut u32,
+    /// `&pe->sort_value`.
+    pub element_sort_value: extern "C" fn(*mut StoryPageElement) -> *mut u32,
     /// `&pe->text`.
     pub element_text: extern "C" fn(*mut StoryPageElement) -> *mut EncodedString,
     /// `&pe->type`.
@@ -116,6 +118,8 @@ pub struct Services {
     pub goal_count: extern "C" fn() -> u32,
     /// `&g->dst`.
     pub goal_dst: extern "C" fn(*mut Goal) -> *mut GoalTypeID,
+    /// `Goal::Get(index)`, with the `size_t` index and the pool's native assertion.
+    pub goal_get: extern "C" fn(usize) -> *mut Goal,
     /// `&g->progress`.
     pub goal_progress: extern "C" fn(*mut Goal) -> *mut EncodedString,
     /// `&g->text`.
@@ -139,6 +143,8 @@ pub struct Services {
     pub page_date: extern "C" fn(*mut StoryPage) -> *mut CalendarDate,
     /// `StoryPage::Get(index)`, with the pool's native assertion.
     pub page_get: extern "C" fn(StoryPageID) -> *mut StoryPage,
+    /// `&p->sort_value`.
+    pub page_sort_value: extern "C" fn(*mut StoryPage) -> *mut u32,
     /// `&p->title`.
     pub page_title: extern "C" fn(*mut StoryPage) -> *mut EncodedString,
     /// `ShowGoalQuestion(id, type, button_mask, question)`.
@@ -153,6 +159,8 @@ pub struct Services {
     ) -> LeagueTableID,
     /// `LeagueTable::CanAllocateItem()`.
     pub table_can_allocate: extern "C" fn() -> bool,
+    /// `LeagueTable::IsValidID(index)`.
+    pub table_valid: extern "C" fn(LeagueTableID) -> bool,
     /// `*member = text`.
     pub text_assign: extern "C" fn(*mut EncodedString, *const EncodedString),
     /// `text.empty()`.
@@ -178,6 +186,7 @@ crate::abi::layouts! {
         element_next,
         element_page,
         element_referenced_id,
+        element_sort_value,
         element_text,
         element_type,
         entry,
@@ -197,6 +206,7 @@ crate::abi::layouts! {
         goal_completed,
         goal_count,
         goal_dst,
+        goal_get,
         goal_progress,
         goal_text,
         goal_type,
@@ -208,11 +218,13 @@ crate::abi::layouts! {
         page_count,
         page_date,
         page_get,
+        page_sort_value,
         page_title,
         question_show,
         story_show,
         table_allocate,
         table_can_allocate,
+        table_valid,
         text_assign,
         text_empty,
     };
@@ -222,7 +234,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Arguments of `CmdGoalQuestion`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdGoalQuestion" ["objectives"] => pub struct CmdGoalQuestion {
+    "OpenTTDCmdGoalQuestion" ["objectives"] => pub struct CmdGoalQuestion<T = *const EncodedString> {
         /// Unique ID to use for this question.
         pub uniqueid: u16,
         /// Company or client for which this question is.
@@ -234,11 +246,11 @@ crate::abi::shared_records! {
         /// Question type.
         pub r#type: GoalQuestionType,
         /// Text of the question.
-        pub text: *const EncodedString => class,
+        pub text: T => class,
     }
     /// Arguments of `CmdCreateStoryPageElement`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateStoryPageElement" ["objectives"] => pub struct CmdCreateStoryPageElement {
+    "OpenTTDCmdCreateStoryPageElement" ["objectives"] => pub struct CmdCreateStoryPageElement<T = *const EncodedString> {
         /// Tile location if it is a location page element, otherwise unused.
         pub tile: TileIndex,
         /// The page which the element belongs to.
@@ -248,11 +260,11 @@ crate::abi::shared_records! {
         /// Id of referenced object
         pub reference: u32,
         /// Text content in case it is a text or location page element
-        pub text: *const EncodedString => class,
+        pub text: T => class,
     }
     /// Arguments of `CmdCreateLeagueTableElement`, in command order.
     #[derive(Clone, Copy)]
-    "OpenTTDCmdCreateLeagueTableElement" ["objectives"] => pub struct CmdCreateLeagueTableElement {
+    "OpenTTDCmdCreateLeagueTableElement" ["objectives"] => pub struct CmdCreateLeagueTableElement<T = *const EncodedString> {
         /// Id of the league table this element belongs to
         pub table: LeagueTableID,
         /// Value that elements are ordered by
@@ -260,9 +272,9 @@ crate::abi::shared_records! {
         /// Company to show the colour blob for or `CompanyID::Invalid()`
         pub company: CompanyID,
         /// Text of the element
-        pub text: *const EncodedString => class,
+        pub text: T => class,
         /// String representation of the score associated with the element
-        pub score: *const EncodedString => class,
+        pub score: T => class,
         /// Type of the referenced object
         pub link_type: LinkType,
         /// Id of the referenced object (`LinkTargetID`)
@@ -272,7 +284,7 @@ crate::abi::shared_records! {
 
 /// The value at a member address a leaf returned.
 #[allow(unsafe_code, reason = "a field-sized load of a live native member")]
-fn load<T: Copy>(member: *mut T) -> T {
+pub(crate) fn load<T: Copy>(member: *mut T) -> T {
     // SAFETY: The module contract: the leaf returned the address of a live record's member.
     unsafe { member.read() }
 }
@@ -429,7 +441,7 @@ pub(crate) fn is_valid_goal_destination(
 
 /// Arguments of `CmdCreateGoal`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateGoal {
+pub(crate) struct CmdCreateGoal<T = *const EncodedString> {
     /// Company for which this goal is.
     pub company: CompanyID,
     /// `GoalType` of destination.
@@ -437,7 +449,7 @@ pub(crate) struct CmdCreateGoal {
     /// `GoalTypeID` of destination.
     pub dest: GoalTypeID,
     /// Text of the goal.
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdCreateGoal`: create a new goal. Returns whether it succeeded and the new goal.
@@ -567,11 +579,11 @@ pub(crate) fn cmd_set_goal_destination(
 
 /// Arguments of `CmdSetGoalText`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetGoalText {
+pub(crate) struct CmdSetGoalText<T = *const EncodedString> {
     /// `GoalID` to update.
     pub goal: GoalID,
     /// Text of the goal.
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdSetGoalText`: update goal text of a goal.
@@ -599,11 +611,11 @@ pub(crate) fn cmd_set_goal_text(s: &Services, flags: DoCommandFlags, cmd: CmdSet
 
 /// Arguments of `CmdSetGoalProgress`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetGoalProgress {
+pub(crate) struct CmdSetGoalProgress<T = *const EncodedString> {
     /// `GoalID` to update.
     pub goal: GoalID,
     /// Progress text of the goal.
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdSetGoalProgress`: update progress text of a goal.
@@ -921,12 +933,12 @@ fn update_element(
 
 /// Arguments of `CmdCreateStoryPage`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateStoryPage {
+pub(crate) struct CmdCreateStoryPage<T = *const EncodedString> {
     /// Company for which this story page belongs to.
     pub company: CompanyID,
     /// Title of the story page. Null is allowed in which case a generic page title is
     /// provided by `OpenTTD`.
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdCreateStoryPage`: create a new story page.
@@ -1049,7 +1061,7 @@ pub(crate) fn cmd_create_story_page_element(
 
 /// Arguments of `CmdUpdateStoryPageElement`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateStoryPageElement {
+pub(crate) struct CmdUpdateStoryPageElement<T = *const EncodedString> {
     /// Tile location if it is a location page element, otherwise unused.
     pub tile: TileIndex,
     /// The page element to update.
@@ -1057,7 +1069,7 @@ pub(crate) struct CmdUpdateStoryPageElement {
     /// Id of referenced object
     pub reference: u32,
     /// Text content in case it is a text or location page element
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdUpdateStoryPageElement`: update a new story page element.
@@ -1101,11 +1113,11 @@ pub(crate) fn cmd_update_story_page_element(
 
 /// Arguments of `CmdSetStoryPageTitle`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetStoryPageTitle {
+pub(crate) struct CmdSetStoryPageTitle<T = *const EncodedString> {
     /// `StoryPageID` to update.
     pub page_id: StoryPageID,
     /// title text of the story page.
-    pub text: *const EncodedString,
+    pub text: T,
 }
 
 /// `CmdSetStoryPageTitle`: update title of a story page.
@@ -1392,13 +1404,13 @@ pub(crate) fn is_valid_link(s: &Services, link: Link) -> bool {
 
 /// Arguments of `CmdCreateLeagueTable`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdCreateLeagueTable {
+pub(crate) struct CmdCreateLeagueTable<T = *const EncodedString> {
     /// Title of the league table
-    pub title: *const EncodedString,
+    pub title: T,
     /// Text to show above the table
-    pub header: *const EncodedString,
+    pub header: T,
     /// Text to show below the table
-    pub footer: *const EncodedString,
+    pub footer: T,
 }
 
 /// `CmdCreateLeagueTable`: create a new league table.
@@ -1477,13 +1489,13 @@ pub(crate) fn cmd_create_league_table_element(
 
 /// Arguments of `CmdUpdateLeagueTableElementData`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateLeagueTableElementData {
+pub(crate) struct CmdUpdateLeagueTableElementData<T = *const EncodedString> {
     /// Id of the element to update
     pub element: LeagueTableElementID,
     /// Company to show the colour blob for or `CompanyID::Invalid()`
     pub company: CompanyID,
     /// Text of the element
-    pub text: *const EncodedString,
+    pub text: T,
     /// Type of the referenced object
     pub link_type: LinkType,
     /// Id of the referenced object
@@ -1537,13 +1549,13 @@ pub(crate) fn cmd_update_league_table_element_data(
 
 /// Arguments of `CmdUpdateLeagueTableElementScore`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdUpdateLeagueTableElementScore {
+pub(crate) struct CmdUpdateLeagueTableElementScore<T = *const EncodedString> {
     /// Id of the element to update
     pub element: LeagueTableElementID,
     /// Value that elements are ordered by
     pub rating: i64,
     /// String representation of the score associated with the element
-    pub score: *const EncodedString,
+    pub score: T,
 }
 
 /// `CmdUpdateLeagueTableElementScore`: update the score of a league table element.
@@ -2020,6 +2032,215 @@ pub extern "C" fn openttd_rust_remove_league_table_element_abi(
         DoCommandFlags::from_base(flags),
         CmdRemoveLeagueTableElement { element },
     ))
+}
+
+/// The packing of each command a script wraps, as `EndianBufferWriter::FromValue` gives the
+/// command's argument tuple: each parameter at its native width, in the command's order, and
+/// each `EncodedString` as its bytes and a `'\0'`. A command with a text packs its `&[u8]`
+/// form, which the script wrapper builds from its own encoding.
+mod packing {
+    use super::{
+        CmdCreateGoal, CmdCreateLeagueTable, CmdCreateLeagueTableElement, CmdCreateStoryPage,
+        CmdCreateStoryPageElement, CmdGoalQuestion, CmdGoalQuestionAnswer, CmdRemoveGoal,
+        CmdRemoveLeagueTableElement, CmdRemoveStoryPage, CmdRemoveStoryPageElement,
+        CmdSetGoalCompleted, CmdSetGoalDestination, CmdSetGoalProgress, CmdSetGoalText,
+        CmdSetStoryPageDate, CmdSetStoryPageTitle, CmdShowStoryPage,
+        CmdUpdateLeagueTableElementData, CmdUpdateLeagueTableElementScore,
+        CmdUpdateStoryPageElement,
+    };
+    use crate::endian_buffer::{Destination, EndianBufferWriter};
+    use crate::script_object::PackCommand;
+
+    impl PackCommand for CmdCreateGoal<&[u8]> {
+        const PACKED_SIZE: usize = 7;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u8(self.company.base())
+                .write_u8(self.r#type.to_underlying())
+                .write_u32(self.dest)
+                .write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdRemoveGoal {
+        const PACKED_SIZE: usize = 2;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.goal.base());
+        }
+    }
+
+    impl PackCommand for CmdSetGoalDestination {
+        const PACKED_SIZE: usize = 7;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.goal.base())
+                .write_u8(self.r#type.to_underlying())
+                .write_u32(self.dest);
+        }
+    }
+
+    impl PackCommand for CmdSetGoalText<&[u8]> {
+        const PACKED_SIZE: usize = 3;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.goal.base()).write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdSetGoalProgress<&[u8]> {
+        const PACKED_SIZE: usize = 3;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.goal.base()).write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdSetGoalCompleted {
+        const PACKED_SIZE: usize = 3;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.goal.base()).write_bool(self.completed);
+        }
+    }
+
+    impl PackCommand for CmdGoalQuestion<&[u8]> {
+        const PACKED_SIZE: usize = 13;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.uniqueid)
+                .write_u32(self.target)
+                .write_bool(self.is_client)
+                .write_u32(self.button_mask)
+                .write_u8(self.r#type.to_underlying())
+                .write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdGoalQuestionAnswer {
+        const PACKED_SIZE: usize = 3;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.uniqueid).write_u8(self.button);
+        }
+    }
+
+    impl PackCommand for CmdCreateStoryPage<&[u8]> {
+        const PACKED_SIZE: usize = 2;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u8(self.company.base()).write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdCreateStoryPageElement<&[u8]> {
+        const PACKED_SIZE: usize = 12;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u32(self.tile.base())
+                .write_u16(self.page_id.base())
+                .write_u8(self.r#type.to_underlying())
+                .write_u32(self.reference)
+                .write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdUpdateStoryPageElement<&[u8]> {
+        const PACKED_SIZE: usize = 11;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u32(self.tile.base())
+                .write_u16(self.page_element_id.base())
+                .write_u32(self.reference)
+                .write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdSetStoryPageTitle<&[u8]> {
+        const PACKED_SIZE: usize = 3;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.page_id.base()).write_string(self.text);
+        }
+    }
+
+    impl PackCommand for CmdSetStoryPageDate {
+        const PACKED_SIZE: usize = 6;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.page_id.base())
+                .write_u32(self.date.base().cast_unsigned());
+        }
+    }
+
+    impl PackCommand for CmdShowStoryPage {
+        const PACKED_SIZE: usize = 2;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.page_id.base());
+        }
+    }
+
+    impl PackCommand for CmdRemoveStoryPage {
+        const PACKED_SIZE: usize = 2;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.page_id.base());
+        }
+    }
+
+    impl PackCommand for CmdRemoveStoryPageElement {
+        const PACKED_SIZE: usize = 2;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.page_element_id.base());
+        }
+    }
+
+    impl PackCommand for CmdCreateLeagueTable<&[u8]> {
+        const PACKED_SIZE: usize = 3;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_string(self.title)
+                .write_string(self.header)
+                .write_string(self.footer);
+        }
+    }
+
+    impl PackCommand for CmdCreateLeagueTableElement<&[u8]> {
+        const PACKED_SIZE: usize = 17;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u8(self.table.base())
+                .write_u64(self.rating.cast_unsigned())
+                .write_u8(self.company.base())
+                .write_string(self.text)
+                .write_string(self.score)
+                .write_u8(self.link_type.to_underlying())
+                .write_u32(self.link_target);
+        }
+    }
+
+    impl PackCommand for CmdUpdateLeagueTableElementData<&[u8]> {
+        const PACKED_SIZE: usize = 9;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.element.base())
+                .write_u8(self.company.base())
+                .write_string(self.text)
+                .write_u8(self.link_type.to_underlying())
+                .write_u32(self.link_target);
+        }
+    }
+
+    impl PackCommand for CmdUpdateLeagueTableElementScore<&[u8]> {
+        const PACKED_SIZE: usize = 11;
+        const HAS_STRINGS: bool = true;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.element.base())
+                .write_u64(self.rating.cast_unsigned())
+                .write_string(self.score);
+        }
+    }
+
+    impl PackCommand for CmdRemoveLeagueTableElement {
+        const PACKED_SIZE: usize = 2;
+        fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+            w.write_u16(self.element.base());
+        }
+    }
 }
 
 #[cfg(test)]

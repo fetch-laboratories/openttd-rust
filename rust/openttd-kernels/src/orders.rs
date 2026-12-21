@@ -10,10 +10,17 @@
 //! The file holds the bodies of `order_cmd.cpp` and the members of `order_base.h` (orders,
 //! order lists, the seven order commands, `ProcessOrders` and `UpdateOrderDest`),
 //! `order_backup.cpp`, `timetable_cmd.cpp`, the order and unbunching members of
-//! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the Rust records
-//! the C++ shells alias: `Order`, `BaseConsist`'s members (`Consist`), the vehicle's order
-//! members (`VehicleOrders`), an `OrderList`'s members (`List`) and its orders (`Vector`),
-//! and an `OrderBackup`'s members (`Backup`).
+//! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the records the
+//! C++ shells read in place: `Order`, an `OrderList`'s record (`OrderList`, with its orders
+//! in a `Vector`), the record of the old order pool (`OldOrderSaveLoadItem`), and the owners
+//! of `BaseConsist`'s members (`Consist`), the vehicle's order members (`VehicleOrders`) and
+//! an `OrderBackup`'s members (`Backup`) and orders.
+//!
+//! The order list pool is a `RustPool` whose slots hold each list's shell and record; the
+//! record is bound by the shell's constructor and retired by its destructor, and does not
+//! move while the list lives. A vehicle's `orders` link holds the record. Lists are made and
+//! freed by the native shell's operations (`allocate_list`, `allocate_list_at`,
+//! `delete_list`). `saveload/order_sl.rs` holds the list's chunks.
 //!
 //! Lifetime contract: every record, owner and shell a body reaches is live and serialized
 //! by the game-state mutex for the synchronous entry. Each access to an aliased field is a
@@ -35,9 +42,10 @@ use crate::order_type::{
     CloneOptions, DestinationID, IMPLICIT_ORDER_ONLY_CAP, MAX_VEH_ORDER_ID, ModifyOrderFlags,
     ModifyTimetableFlags, OrderConditionComparator, OrderConditionVariable, OrderDepotAction,
     OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag, OrderDepotTypeFlags,
-    OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
+    OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
     OrderUnloadType, VehicleOrderID,
 };
+use crate::pool::PoolDescriptor;
 use crate::raw_field::{read_field, write_field};
 use crate::services::{CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
@@ -87,24 +95,75 @@ pub struct NativeOrderBackup {
     _private: [u8; 0],
 }
 
-/// `Order`: the members of one order, in `order_base.h`'s layout.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Order {
-    /// The type of order + non-stop flags.
-    pub r#type: u8,
-    /// Load/unload types, depot order/action types.
-    pub flags: u8,
-    /// The destination of the order.
-    pub dest: u16,
-    /// Refit `CargoType`.
-    pub refit_cargo: u8,
-    /// How long in ticks to wait at the destination.
-    pub wait_time: u16,
-    /// How long in ticks the journey to this destination should take.
-    pub travel_time: u16,
-    /// How fast the vehicle may go on the way to the destination.
-    pub max_speed: u16,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `Order`: the members of one order, in `order_base.h`'s layout. The native `Order`
+    /// derives from it, adds no data and keeps its member functions.
+    #[derive(Clone, Copy)]
+    "OpenTTDOrder" ["order"] => pub struct Order {
+        /// The type of order + non-stop flags.
+        pub r#type: u8,
+        /// Load/unload types, depot order/action types.
+        pub flags: u8,
+        /// The destination of the order: a `DestinationID`'s base integer.
+        pub dest: u16,
+        /// Refit `CargoType`.
+        pub refit_cargo: u8,
+        /// How long in ticks to wait at the destination.
+        pub wait_time: u16,
+        /// How long in ticks the journey to this destination should take.
+        pub travel_time: u16,
+        /// How fast the vehicle may go on the way to the destination.
+        pub max_speed: u16,
+    }
+    /// `std::vector<Order>`: an order list's or backup's orders. C++ reads `data` and
+    /// `length` in place; every operation that changes them is a Rust body.
+    ///
+    /// Each of the `capacity` slots holds a live order for as long as the allocation lives:
+    /// a slot past `length` keeps the order an erase or a shrinking resize left there, and is
+    /// readable below `capacity`, because `DeleteUnreachedImplicitOrders` reads the former
+    /// last order through a span it took before erasing. A slot a later resize exposes again
+    /// holds the default order.
+    "OpenTTDOrderVector" ["order"] => pub struct Vector {
+        /// The first slot of the allocation; null while the vector has no capacity.
+        pub data: *mut Order,
+        /// `size()`: the number of stored orders.
+        pub length: usize,
+        /// `capacity()`: the number of allocated slots.
+        pub capacity: usize,
+    }
+    /// `OrderList`'s members: the record beside a native `OrderList` shell, which binds it
+    /// at its pool index from its constructor until its destructor. It stays at its address
+    /// while the list lives, pool growth included.
+    "OpenTTDOrderListRecord" ["order_list"] => pub struct OrderList {
+        /// The native shell, which holds the pool identity.
+        pub shell: *mut NativeOrderList => "OrderList *",
+        /// NOSAVE: How many manually added orders are there in the list.
+        pub num_manual_orders: u8,
+        /// NOSAVE: Number of vehicles that share this order list.
+        pub num_vehicles: u32,
+        /// NOSAVE: Pointer to the first vehicle in the shared order chain, a native shell.
+        pub first_shared: *mut OpenTTDVehicleShell => "Vehicle *",
+        /// NOSAVE: Total timetabled duration of the order list.
+        pub timetable_duration: i32,
+        /// NOSAVE: Total (timetabled or not) duration of the order list.
+        pub total_duration: i32,
+        /// Orders of the order list.
+        pub orders: Vector,
+        /// The first order's one-based index in the old order pool, loaded before
+        /// `SLV_ORDERS_OWNED_BY_ORDERLIST` and read once by `ORDL`'s pointer fixing.
+        pub old_order_index: u32,
+    }
+    /// `OldOrderSaveLoadItem`: compatibility struct to allow saveload of pool-based orders.
+    #[derive(Clone, Copy)]
+    "OldOrderSaveLoadItem" ["old_order"] => pub struct OldOrderSaveLoadItem {
+        /// This order's index (1-based).
+        pub index: u32,
+        /// The next order index (1-based).
+        pub next: u32,
+        /// The order data.
+        pub order: Order => "Order",
+    }
 }
 
 /// `BaseConsist`'s members that Rust reads and writes: the various front vehicle properties
@@ -137,27 +196,13 @@ pub struct Consist {
 pub struct VehicleOrders {
     /// The current order (+ status, like: loading).
     pub current_order: MaybeUninit<Order>,
-    /// Pointer to the order list for this vehicle: a native `OrderList` shell or null.
-    pub orders: *mut NativeOrderList,
+    /// Pointer to the order list for this vehicle: the record of a live `OrderList`, or null.
+    /// While a save loads it holds the reference number until pointer fixing.
+    pub orders: *mut OrderList,
     /// Pointer to the next vehicle that shares the order: a native `Vehicle` shell or null.
     pub next_shared: *mut OpenTTDVehicleShell,
     /// Pointer to the previous vehicle that shares the order: a native `Vehicle` shell or null.
     pub previous_shared: *mut OpenTTDVehicleShell,
-}
-
-/// `OrderList`'s members, besides its orders.
-#[repr(C)]
-pub struct List {
-    /// NOSAVE: How many manually added orders are there in the list.
-    pub num_manual_orders: u8,
-    /// NOSAVE: Number of vehicles that share this order list.
-    pub num_vehicles: u32,
-    /// NOSAVE: Pointer to the first vehicle in the shared order chain, a native shell.
-    pub first_shared: *mut OpenTTDVehicleShell,
-    /// NOSAVE: Total timetabled duration of the order list.
-    pub timetable_duration: i32,
-    /// NOSAVE: Total (timetabled or not) duration of the order list.
-    pub total_duration: i32,
 }
 
 /// `OrderBackup`'s members, besides its orders and its `BaseConsist`.
@@ -173,82 +218,144 @@ pub struct Backup {
     pub clone: *const OpenTTDVehicleShell,
 }
 
-/// `std::vector<Order>`: an order list's or backup's orders, in storage C++ constructs and
-/// destroys through the two hooks.
-pub struct Vector {
-    storage: Box<[MaybeUninit<Order>]>,
-    length: usize,
-    construct: unsafe extern "C" fn(*mut c_void, usize),
-    destroy: unsafe extern "C" fn(*mut c_void, usize),
+/// Storage C++ reads as arrays of live native objects: the C library's `realloc` and `free`,
+/// which implicitly create the implicit-lifetime objects (`Order` and the records holding
+/// it) their storage holds, as `std::vector`'s allocator does, on every target.
+pub(crate) mod native_storage {
+    use std::ffi::c_void;
+
+    /// The layout of `count` values of `T`. A count whose size the target cannot address
+    /// takes the allocator's failure path, as `std::vector`'s length check throws.
+    fn layout<T>(count: usize) -> std::alloc::Layout {
+        std::alloc::Layout::array::<T>(count)
+            .unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<T>()))
+    }
+
+    /// Storage for `count` values of `T`, uninitialised; null for no values. An allocation
+    /// failure takes the allocator's failure path, as `std::vector`'s throw does.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) fn allocate<T>(count: usize) -> *mut T {
+        // SAFETY: A null input makes `realloc` allocate.
+        unsafe { reallocate(std::ptr::null_mut(), count) }
+    }
+
+    /// `realloc` of `ptr`, null or an allocation of this module, to `count` values of `T`,
+    /// keeping the values that fit; null for no values.
+    ///
+    /// # Safety
+    /// `ptr` is null or a live allocation of this module, which no address outlives.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) unsafe fn reallocate<T>(ptr: *mut T, count: usize) -> *mut T {
+        unsafe extern "C" {
+            #[link_name = "realloc"]
+            fn c_realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+            #[link_name = "free"]
+            fn c_free(ptr: *mut c_void);
+        }
+        if count == 0 {
+            // SAFETY: The caller's live allocation or null.
+            unsafe { c_free(ptr.cast()) };
+            return std::ptr::null_mut();
+        }
+        let layout = layout::<T>(count);
+        // `malloc`'s alignment serves every fundamental alignment, which `T`'s is.
+        // SAFETY: The caller's live allocation or null.
+        let storage = unsafe { c_realloc(ptr.cast(), layout.size()) }.cast::<T>();
+        if storage.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        storage
+    }
+
+    /// `free`.
+    ///
+    /// # Safety
+    /// `ptr` is null or a live allocation of this module, which no address outlives.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) unsafe fn free<T>(ptr: *mut T) {
+        unsafe extern "C" {
+            #[link_name = "free"]
+            fn c_free(ptr: *mut c_void);
+        }
+        // SAFETY: The caller's live allocation or null.
+        unsafe { c_free(ptr.cast()) };
+    }
 }
+
 impl Vector {
-    fn new(
-        construct: unsafe extern "C" fn(*mut c_void, usize),
-        destroy: unsafe extern "C" fn(*mut c_void, usize),
-    ) -> Self {
+    /// An empty vector, with no allocation.
+    const fn new() -> Self {
         Self {
-            storage: Box::new([]),
+            data: ptr::null_mut(),
             length: 0,
-            construct,
-            destroy,
+            capacity: 0,
         }
     }
+    /// `std::vector::data`: the first slot, null while the vector has no capacity.
     fn data(&self) -> *mut Order {
-        if self.storage.is_empty() {
-            ptr::null_mut()
-        } else {
-            self.storage.as_ptr().cast_mut().cast()
-        }
+        self.data
     }
-    #[expect(
-        unsafe_code,
-        reason = "allocates, copies and destroys order storage via C++ hooks"
-    )]
+    /// `std::vector::reserve`: grow the allocation to hold `required` orders. A new
+    /// allocation holds the stored orders followed by default orders; the old one is freed.
+    #[expect(unsafe_code, reason = "allocates order storage and frees the old one")]
     unsafe fn reserve(&mut self, required: usize) {
-        if required <= self.storage.len() {
+        if required <= self.capacity {
             return;
         }
         // Match the original standard-library growth policy on supported targets.
         #[cfg(target_env = "msvc")]
-        let capacity = required.max(self.storage.len() + self.storage.len() / 2);
+        let capacity = required.max(self.capacity + self.capacity / 2);
         #[cfg(not(target_env = "msvc"))]
         let capacity = required.max(self.length + self.length.max(1));
-        let mut storage = Box::<[Order]>::new_uninit_slice(capacity);
-        // SAFETY: New aligned storage is exclusive; the leaf begins C++ Order
-        // lifetimes, including each DestinationID, without running simulation.
-        unsafe {
-            (self.construct)(storage.as_mut_ptr().cast(), capacity);
-        }
-        // SAFETY: Both ranges contain live trivially copyable C++ Order objects.
-        // Existing values are copied before their source lifetimes end.
-        unsafe {
-            if self.length != 0 {
-                ptr::copy_nonoverlapping(self.data(), storage.as_mut_ptr().cast(), self.length);
-            }
-            (self.destroy)(self.data().cast(), self.storage.len());
-        }
-        self.storage = storage;
+        // SAFETY: This vector is live and exclusively borrowed.
+        unsafe { self.reallocate(capacity) };
     }
-    #[expect(unsafe_code, reason = "resizes owned order storage via C++ hooks")]
+    /// Move the stored orders to a new allocation of `capacity` slots, default orders past
+    /// them, and free the old one.
+    #[expect(unsafe_code, reason = "allocates order storage and frees the old one")]
+    unsafe fn reallocate(&mut self, capacity: usize) {
+        let storage = native_storage::allocate::<Order>(capacity);
+        // SAFETY: The new allocation holds `capacity >= length` slots, and the old one
+        // `length` stored orders; the two are distinct.
+        unsafe {
+            for index in 0..capacity {
+                storage.add(index).write(Order::default());
+            }
+            if self.length != 0 {
+                ptr::copy_nonoverlapping(self.data, storage, self.length);
+            }
+            self.free();
+        }
+        self.data = storage;
+        self.capacity = capacity;
+    }
+    /// `std::vector::reserve` as the saveload handler calls it: an allocation of exactly
+    /// `required` orders, unless the vector already holds that many.
+    #[expect(unsafe_code, reason = "reallocates owned order storage")]
+    unsafe fn reserve_exact(&mut self, required: usize) {
+        if required > self.capacity {
+            // SAFETY: This vector is live and exclusively borrowed.
+            unsafe { self.reallocate(required) };
+        }
+    }
+    /// Free the allocation, which no order address outlives.
+    #[expect(unsafe_code, reason = "frees the order storage this vector allocated")]
+    unsafe fn free(&mut self) {
+        // SAFETY: `data` is null or the allocation `reallocate` made.
+        unsafe { native_storage::free(self.data) };
+    }
+    /// `std::vector::resize`: a slot the vector grows over holds the default order.
+    #[expect(unsafe_code, reason = "resizes owned order storage")]
     unsafe fn resize(&mut self, size: usize) {
         // SAFETY: This vector is live and exclusively borrowed for the resize.
         unsafe {
             self.reserve(size);
         }
-        if size > self.length {
-            // Capacity slots stay live after logical erasure. The original's
-            // DeleteUnreachedImplicitOrders keeps a span across erase and reads
-            // the retained last slot on wraparound; preserve those bytes until
-            // a subsequent resize exposes the slot with its default value.
-            // Order destruction/construction is trivial and cannot reenter.
-            // SAFETY: The C++ hooks construct/destroy trivial Orders in owned storage and cannot reenter.
-            unsafe {
-                (self.destroy)(self.data().add(self.length).cast(), size - self.length);
-            }
-            // SAFETY: The C++ hooks construct/destroy trivial Orders in owned storage and cannot reenter.
-            unsafe {
-                (self.construct)(self.data().add(self.length).cast(), size - self.length);
-            }
+        // Capacity slots keep their orders after a logical erasure until a later resize
+        // exposes them again with the default value (the type's contract).
+        for index in self.length..size {
+            // SAFETY: `index` is below the capacity `reserve` guaranteed.
+            unsafe { self.data.add(index).write(Order::default()) };
         }
         self.length = size;
     }
@@ -320,21 +427,20 @@ impl Vector {
     #[expect(unsafe_code, reason = "swaps owned storage with another live vector")]
     unsafe fn take(&mut self, other: *mut Self) {
         // Both owners are live and distinct, and no typed order address is used during the
-        // move. Existing C++ Order lifetimes move with the allocation.
+        // move. Existing order lifetimes move with the allocation.
         // SAFETY: `other` is a distinct live vector; the swaps exchange its owned storage.
         unsafe {
-            std::mem::swap(&mut self.storage, &mut (*other).storage);
+            std::mem::swap(&mut self.data, &mut (*other).data);
             std::mem::swap(&mut self.length, &mut (*other).length);
+            std::mem::swap(&mut self.capacity, &mut (*other).capacity);
         }
     }
 }
 impl Drop for Vector {
-    #[expect(unsafe_code, reason = "destroys owned order storage via the C++ hook")]
+    #[expect(unsafe_code, reason = "frees the owned order storage")]
     fn drop(&mut self) {
-        // SAFETY: No access remains when the shell destroys its unique owner.
-        unsafe {
-            (self.destroy)(self.data().cast(), self.storage.len());
-        }
+        // SAFETY: No access remains when the owner of this vector is dropped.
+        unsafe { self.free() };
     }
 }
 
@@ -406,25 +512,29 @@ pub unsafe extern "C" fn openttd_rust_vehicle_orders_delete(p: *mut VehicleOrder
         drop(Box::from_raw(p));
     }
 }
-/// An `OrderList`'s members, with their defaults.
+/// An `OrderList`'s record, with the members' defaults and no shell: the shell's
+/// constructor publishes itself and binds the record.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orderlist_new() -> *mut List {
-    Box::into_raw(Box::new(List {
+pub extern "C" fn openttd_rust_order_list_new() -> *mut OrderList {
+    Box::into_raw(Box::new(OrderList {
+        shell: ptr::null_mut(),
         num_manual_orders: 0,
         num_vehicles: 0,
         first_shared: ptr::null_mut(),
         timetable_duration: 0,
         total_duration: 0,
+        orders: Vector::new(),
+        old_order_index: 0,
     }))
 }
-/// Delete an `OrderList`'s members.
+/// Delete an `OrderList`'s record and its orders, after the shell retired it.
 #[expect(
     unsafe_code,
     reason = "exports an unmangled C ABI symbol and frees a Rust owner"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_orderlist_delete(p: *mut List) {
+pub unsafe extern "C" fn openttd_rust_order_list_delete(p: *mut OrderList) {
     // SAFETY: C++ deletes each Rust-allocated owner exactly once, after its last access.
     unsafe {
         drop(Box::from_raw(p));
@@ -453,14 +563,11 @@ pub unsafe extern "C" fn openttd_rust_orderbackup_delete(p: *mut Backup) {
         drop(Box::from_raw(p));
     }
 }
-/// An empty `std::vector<Order>` over C++'s construction and destruction hooks.
+/// An empty `std::vector<Order>`, the orders of an `OrderBackup`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_vector_new(
-    construct: unsafe extern "C" fn(*mut c_void, usize),
-    destroy: unsafe extern "C" fn(*mut c_void, usize),
-) -> *mut Vector {
-    Box::into_raw(Box::new(Vector::new(construct, destroy)))
+pub extern "C" fn openttd_rust_order_vector_new() -> *mut Vector {
+    Box::into_raw(Box::new(Vector::new()))
 }
 /// Delete a `std::vector<Order>`.
 #[expect(
@@ -473,25 +580,6 @@ pub unsafe extern "C" fn openttd_rust_order_vector_delete(p: *mut Vector) {
     unsafe {
         drop(Box::from_raw(p));
     }
-}
-/// `std::vector::size`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads the vector length"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_order_vector_size(p: *const Vector) -> usize {
-    read_field!(p, length)
-}
-/// `std::vector::data`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and reads the vector pointer"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_order_vector_data(p: *const Vector) -> *mut Order {
-    // SAFETY: C++ passes a live owner; `data` reads its storage pointer.
-    unsafe { (*p).data() }
 }
 /// `std::vector::resize`.
 #[expect(
@@ -547,96 +635,96 @@ pub unsafe extern "C" fn openttd_rust_order_vector_assign(
     unsafe { (*p).assign(src, length) };
 }
 
-/// The orders table: the C++ bindings the bodies call, typed `noexcept` functions over IDs
-/// and shells. Owner slots return the Rust owner a live shell holds; pool slots allocate,
-/// delete or iterate a pool still stored in C++. No Rust owner borrow spans a call, and a
-/// call that deletes a shell consumes it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Leaves {
-    // Pool operations and the owners of C++ shells, until the order pools move (#906).
-    /// `new OrderList()`.
-    pub allocate_list: extern "C" fn() -> *mut NativeOrderList,
-    /// The `Backup` owner of a live `OrderBackup` shell.
-    pub backup: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Backup,
-    /// `OrderBackup::CanAllocateItem()`.
-    pub backup_can_allocate_item: extern "C" fn() -> u8,
-    /// The `Consist` owner of a live `OrderBackup` shell.
-    pub backup_consist: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Consist,
-    /// The `Vector` owner of a live `OrderBackup` shell.
-    pub backup_vector: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Vector,
-    /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
-    pub create_backup:
-        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
-    /// `delete ob`.
-    pub delete_backup: unsafe extern "C" fn(*mut NativeOrderBackup),
-    /// `delete list`.
-    pub delete_list: unsafe extern "C" fn(*mut NativeOrderList),
-    /// The `List` owner of a live `OrderList` shell.
-    pub list: unsafe extern "C" fn(*mut NativeOrderList) -> *mut List,
-    /// `OrderList::CanAllocateItem()`.
-    pub list_can_allocate_item: extern "C" fn() -> u8,
-    /// `OrderBackup::Iterate()`'s next backup at or after `*cursor`, advancing it, or null.
-    pub next_backup: unsafe extern "C" fn(cursor: *mut u32) -> *mut NativeOrderBackup,
-    /// The `Vector` owner of a live `OrderList` shell.
-    pub vector: unsafe extern "C" fn(*mut NativeOrderList) -> *mut Vector,
-
-    // Members still stored in C++ shells: one reader or writer each.
-    /// `ob->name.clear()`.
-    pub backup_clear_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
-    /// `ob->name`'s bytes.
-    pub backup_name:
-        unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
-    /// `ob->service_interval`.
-    pub backup_service_interval: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> u16,
-    /// `ob->name = v->name`.
-    pub backup_set_name:
-        unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
-    /// `ob->service_interval = interval`.
-    pub backup_set_service_interval:
-        unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
-    /// `v->name = ob->name`.
-    pub vehicle_set_name:
-        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
-
-    // Lookups still stored in C++ pools (#634, #638).
-    /// `BaseStation::GetIfValid(index)`, null where invalid.
-    pub base_station_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station::BaseStation,
-    /// `Waypoint::GetIfValid(index)`, null where invalid.
-    pub waypoint_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station::BaseStation,
-
-    // Unported bodies.
-    /// `OrderList::DebugCheckSanity()`, under `WITH_ASSERT`.
-    pub debug_check_sanity: unsafe extern "C" fn(list: *mut NativeOrderList),
-    /// `GetVehicleCannotUseStationReason(v, st)`.
-    pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
-        v: *mut OpenTTDVehicleShell,
-        st: *const crate::station::BaseStation,
-    ) -> u32,
-    /// `InvalidateVehicleOrder(v, data)`.
-    pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
-
-    // Commands and the C++ vector the export of `GetNextStoppingStation` fills.
-    /// `next_station.push_back(station)` on the export's output vector.
-    pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
-    /// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(..)` from the GUI.
-    pub clear_order_backup_unsafe: extern "C" fn(tile: u32, user: u32),
-
-    // Tables.
-    /// The base vehicle table.
-    pub base: &'static VehicleServices,
-    /// The depot table, for `Depot::GetIfValid`.
-    pub depots: *const crate::depot_cmd::Services,
-    /// The vehicle scheduler's table: the controllers' tables and the vehicle pool.
-    pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
-    /// The station command table, for its station members and command services.
-    pub station_commands: *const crate::station_cmd::CommandServicesTable,
-    /// The vehicle transaction table, for `IsUniqueVehicleName`.
-    pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The orders table: the C++ bindings the bodies call, typed `noexcept` functions over IDs
+    /// and shells. Pool operations allocate, delete or iterate a pool whose shells C++ still
+    /// constructs; backup slots return the Rust owner a live backup shell holds. No Rust
+    /// owner borrow spans a call, and a call that deletes a shell consumes it.
+    "OpenTTDOrdersLeaves" ["orders"] => pub struct Leaves {
+        /// `new OrderList()`: the new list's record.
+        pub allocate_list: extern "C" fn() -> *mut OrderList,
+        /// `new (OrderListID(index)) OrderList()`: the new list's record. The caller has
+        /// tested the index against the pool's range and its free slot, so the allocation
+        /// cannot fail.
+        pub allocate_list_at: extern "C" fn(index: u16) -> *mut OrderList,
+        /// `next_station.push_back(station)` on the output vector of the export of
+        /// `GetNextStoppingStation`.
+        pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
+        /// The `Backup` owner of a live `OrderBackup` shell.
+        pub backup: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Backup,
+        /// `OrderBackup::CanAllocateItem()`.
+        pub backup_can_allocate_item: extern "C" fn() -> u8,
+        /// `ob->name.clear()`: a member still stored in the C++ shell (PR 2 of #906).
+        pub backup_clear_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
+        /// The `Consist` owner of a live `OrderBackup` shell.
+        pub backup_consist: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Consist,
+        /// `ob->name`'s bytes.
+        pub backup_name:
+            unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
+        /// `ob->service_interval`.
+        pub backup_service_interval: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> u16,
+        /// `ob->name = v->name`.
+        pub backup_set_name:
+            unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
+        /// `ob->service_interval = interval`.
+        pub backup_set_service_interval:
+            unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
+        /// The `Vector` owner of a live `OrderBackup` shell.
+        pub backup_vector: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Vector,
+        /// The base vehicle table.
+        pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
+        /// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(..)` from the GUI.
+        pub clear_order_backup_unsafe: extern "C" fn(tile: u32, user: u32),
+        /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
+        pub create_backup:
+            unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
+        /// `delete ob`.
+        pub delete_backup: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
+        /// `delete list`, given the list's shell.
+        pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
+        /// The depot table, for `Depot::GetIfValid`.
+        pub depots: *const crate::depot_cmd::Services,
+        /// `GetVehicleCannotUseStationReason(v, st)`.
+        pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
+            v: *mut OpenTTDVehicleShell,
+            st: *const crate::station_type::BaseStation,
+        ) -> u32,
+        /// `InvalidateVehicleOrder(v, data)`.
+        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
+        /// `OrderList::CanAllocateItem()`.
+        pub list_can_allocate_item: extern "C" fn() -> u8,
+        /// `list->index` of a live list's shell.
+        pub list_index: unsafe extern "C" fn(list: *const NativeOrderList) -> u16,
+        /// `OrderBackup::Iterate()`'s next backup at or after `*cursor`, advancing it, or null.
+        pub next_backup: unsafe extern "C" fn(cursor: *mut u32) -> *mut NativeOrderBackup,
+        /// `&_orderlist_pool.descriptor`: the order list pool's descriptor, Rust's own record.
+        pub pool: *const *const PoolDescriptor,
+        /// The vehicle scheduler's table: the controllers' tables and the vehicle pool.
+        pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
+        /// The station command table, for its station members and command services.
+        pub station_commands: *const crate::station_cmd::CommandServicesTable,
+        /// `v->name = ob->name`.
+        pub vehicle_set_name:
+            unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
+        /// The vehicle transaction table, for `IsUniqueVehicleName`.
+        pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
+        /// `Waypoint::GetIfValid(index)`, null where invalid (#634).
+        pub waypoint_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station_type::BaseStation,
+    }
 }
+
+/// Typed view of the order list pool: its slots hold each list's shell and record.
+pub(crate) type Pool = crate::pool::TypedPool<OrderListID, OrderList, NativeOrderList>;
 
 /// The process-wide tables a body reads through `Leaves`.
 impl Leaves {
+    /// The order list pool, read in place.
+    #[expect(unsafe_code, reason = "the table's stable native descriptor member")]
+    pub(crate) fn pool(&self) -> Pool {
+        // SAFETY: The table binds the address of the pool's process-lifetime descriptor.
+        unsafe { Pool::from_descriptor(*self.pool) }
+    }
     /// The shared table.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
     pub(crate) fn shared(&self) -> &'static crate::services::Services {
@@ -904,9 +992,24 @@ impl Default for Order {
 }
 
 impl Order {
+    /// `Order(type, flags, dest)`: the given members and the defaults of the others.
+    pub(crate) fn new(r#type: u8, flags: u8, dest: DestinationID) -> Self {
+        Self {
+            r#type,
+            flags,
+            dest: dest.base(),
+            ..Self::default()
+        }
+    }
     /// This order, written in place for as long as it is borrowed.
     pub(crate) fn edit(&mut self) -> OrderRef {
         OrderRef(ptr::from_mut(self))
+    }
+    /// This order, read in place for as long as it is borrowed.
+    #[expect(unsafe_code, reason = "views a borrowed order")]
+    pub(crate) fn view(&self) -> OrderView<'_> {
+        // SAFETY: The borrow keeps the order live and unchanged for the view's lifetime.
+        unsafe { OrderView::of(ptr::from_ref(self)) }
     }
 }
 
@@ -1484,48 +1587,77 @@ pub(crate) fn current_order(v: VehicleRef) -> OrderRef {
     unsafe { OrderRef::of(v.current_order_pointer()) }
 }
 
-/// An `OrderList` shell with its two Rust owners, resolved once by an entry and again only
-/// after a call that can replace the vehicle's list.
-#[derive(Clone, Copy)]
-pub(crate) struct OrderListRef {
-    shell: *mut NativeOrderList,
-    list: *mut List,
-    vector: *mut Vector,
-}
+/// A live `OrderList`'s record, read and written in place. A vehicle's list is resolved once
+/// by an entry and again only after a call that can replace the vehicle's list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrderListRef(*mut OrderList);
 
 impl OrderListRef {
-    /// The live `OrderList` shell `shell` and its owners.
-    #[expect(unsafe_code, reason = "resolves a live order list shell's owners")]
-    pub(crate) fn of(shell: *mut NativeOrderList, s: &Leaves) -> Self {
-        // SAFETY: Each caller passes a live non-null `OrderList` shell.
-        let (list, vector) = unsafe { ((s.list)(shell), (s.vector)(shell)) };
-        Self {
-            shell,
-            list,
-            vector,
-        }
+    /// The live list whose record is `list`.
+    pub(crate) fn of(list: *mut OrderList) -> Self {
+        Self(list)
     }
-    /// The native shell.
+    /// The record.
+    pub(crate) fn record(self) -> *mut OrderList {
+        self.0
+    }
+    /// The native shell, for the C++ services that take a list.
+    #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
     pub(crate) fn shell(self) -> *mut NativeOrderList {
-        self.shell
+        read_field!(self.0, shell)
+    }
+    /// The list's orders, addressed in place.
+    #[expect(unsafe_code, reason = "addresses a field of a live order list record")]
+    fn vector(self) -> *mut Vector {
+        // SAFETY: The live record; the address takes no reference.
+        unsafe { &raw mut (*self.0).orders }
     }
     /// The number of stored orders: `GetOrders().size()`, without the `VehicleOrderID`
     /// narrowing of `GetNumOrders`.
     #[expect(unsafe_code, reason = "field-sized read of a live order vector")]
     pub(crate) fn len(self) -> usize {
-        read_field!(self.vector, length)
+        read_field!(self.vector(), length)
     }
     /// `orders[index]` for an index below [`Self::len`], read and written in place.
     #[expect(unsafe_code, reason = "indexes a live order vector within length")]
     pub(crate) fn order(self, index: usize) -> OrderRef {
         // SAFETY: An index below the length names a live stored order of the span.
-        unsafe { OrderRef::of((*self.vector).data().add(index)) }
+        unsafe { OrderRef::of(self.data().add(index)) }
     }
     /// The address of the stored orders, null while the vector has no capacity.
     #[expect(unsafe_code, reason = "reads a live order vector's storage pointer")]
     fn data(self) -> *mut Order {
-        // SAFETY: The live vector; `data` reads its storage pointer.
-        unsafe { (*self.vector).data() }
+        read_field!(self.vector(), data)
+    }
+    /// The address of `orders[index]`, for an index below [`Self::len`].
+    pub(crate) fn order_address(self, index: usize) -> *mut Order {
+        self.data().wrapping_add(index)
+    }
+    /// `orders.emplace_back()`: the address of a new default order at the end, valid until
+    /// the orders next change.
+    #[expect(unsafe_code, reason = "grows a live order vector")]
+    pub(crate) fn emplace_back(self) -> *mut Order {
+        let index = self.len();
+        // SAFETY: The live vector; no order handle is used across the growth.
+        unsafe { (*self.vector()).resize(index + 1) };
+        self.order_address(index)
+    }
+    /// `orders.reserve(count)`.
+    #[expect(unsafe_code, reason = "reserves a live order vector")]
+    pub(crate) fn reserve(self, count: usize) {
+        // SAFETY: The live vector; no order handle is used across the growth.
+        unsafe { (*self.vector()).reserve_exact(count) };
+    }
+    /// `orders.push_back(order)`.
+    #[expect(unsafe_code, reason = "appends to a live order vector")]
+    pub(crate) fn push_back(self, order: Order) {
+        // SAFETY: The live vector; `order` is a copy outside it.
+        unsafe { (*self.vector()).insert(self.len(), order) };
+    }
+    /// `old_order_index`.
+    #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
+    pub(crate) fn old_order_index(self) -> u32 {
+        read_field!(self.0, old_order_index)
     }
     /// `OrderList::GetFirstOrder`: get the first order of the order chain.
     pub(crate) fn get_first_order(self) -> VehicleOrderID {
@@ -1579,38 +1711,38 @@ impl OrderListRef {
     /// `OrderList::GetNumManualOrders`: get number of manually added orders in the order list.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_num_manual_orders(self) -> VehicleOrderID {
-        VehicleOrderID::from_base(read_field!(self.list, num_manual_orders))
+        VehicleOrderID::from_base(read_field!(self.0, num_manual_orders))
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn set_num_manual_orders(self, value: VehicleOrderID) {
-        write_field!(self.list, num_manual_orders, value.base());
+        write_field!(self.0, num_manual_orders, value.base());
     }
     /// `OrderList::IsShared`: is this a shared order list?
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn is_shared(self) -> bool {
-        read_field!(self.list, num_vehicles) > 1
+        read_field!(self.0, num_vehicles) > 1
     }
     /// `OrderList::GetFirstSharedVehicle`: get the first vehicle of this vehicle chain.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_first_shared_vehicle(self, s: &Leaves) -> Option<VehicleRef> {
-        record_if(read_field!(self.list, first_shared), s)
+        record_if(read_field!(self.0, first_shared), s)
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn first_shared_shell(self) -> *mut OpenTTDVehicleShell {
-        read_field!(self.list, first_shared)
+        read_field!(self.0, first_shared)
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn set_first_shared(self, v: *mut OpenTTDVehicleShell) {
-        write_field!(self.list, first_shared, v);
+        write_field!(self.0, first_shared, v);
     }
     /// `OrderList::GetNumVehicles`: return the number of vehicles that share this orders list.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_num_vehicles(self) -> u32 {
-        read_field!(self.list, num_vehicles)
+        read_field!(self.0, num_vehicles)
     }
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn set_num_vehicles(self, value: u32) {
-        write_field!(self.list, num_vehicles, value);
+        write_field!(self.0, num_vehicles, value);
     }
     /// `OrderList::AddVehicle`: adds the given vehicle to this shared order list. This is
     /// supposed to be called after the vehicle has been inserted into the shared vehicle chain.
@@ -1634,25 +1766,37 @@ impl OrderListRef {
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_timetable_total_duration(self) -> i32 {
         if self.is_complete_timetable() {
-            read_field!(self.list, timetable_duration)
+            read_field!(self.0, timetable_duration)
         } else {
             INVALID_TICKS
         }
+    }
+    /// `OrderList::GetTimetableDurationIncomplete`: gets the known duration of the vehicles
+    /// timetable even if the timetable is not complete.
+    #[expect(unsafe_code, reason = "field-sized access to a live order list record")]
+    fn timetable_duration(self) -> i32 {
+        read_field!(self.0, timetable_duration)
+    }
+    /// `list->index`: the list's pool index, which its shell holds.
+    #[expect(unsafe_code, reason = "calls the native shell index leaf")]
+    pub(crate) fn index(self, s: &Leaves) -> OrderListID {
+        // SAFETY: The live list's shell.
+        OrderListID::from_base(unsafe { (s.list_index)(self.shell()) })
     }
     /// `OrderList::GetTotalDuration`: gets the known duration of the vehicles orders,
     /// timetabled or not.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     pub(crate) fn get_total_duration(self) -> i32 {
-        read_field!(self.list, total_duration)
+        read_field!(self.0, total_duration)
     }
     /// `OrderList::UpdateTimetableDuration`: must be called if an order's timetable is changed
     /// to update internal book keeping.
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn update_timetable_duration(self, delta: i32) {
         write_field!(
-            self.list,
+            self.0,
             timetable_duration,
-            read_field!(self.list, timetable_duration).wrapping_add(delta)
+            read_field!(self.0, timetable_duration).wrapping_add(delta)
         );
     }
     /// `OrderList::UpdateTotalDuration`: must be called if an order's timetable is changed to
@@ -1660,9 +1804,9 @@ impl OrderListRef {
     #[expect(unsafe_code, reason = "field-sized access to a live order list owner")]
     fn update_total_duration(self, delta: i32) {
         write_field!(
-            self.list,
+            self.0,
             total_duration,
-            read_field!(self.list, total_duration).wrapping_add(delta)
+            read_field!(self.0, total_duration).wrapping_add(delta)
         );
     }
 }
@@ -1759,6 +1903,14 @@ fn for_each_backup(s: &Leaves, mut body: impl FnMut(OrderBackupRef)) {
     }
 }
 
+/// `BaseStation::GetIfValid(index)`, null where invalid.
+#[expect(unsafe_code, reason = "reads the process-lifetime station table")]
+fn base_station_get_if_valid(index: StationID, s: &Leaves) -> *mut crate::station::BaseStation {
+    // SAFETY: The station command table names the process-lifetime station table.
+    let station = unsafe { &*s.station_commands().station };
+    (station.get)(index.base())
+}
+
 /// `BaseStation::owner` of a station a lookup returned.
 #[expect(unsafe_code, reason = "reads the process-lifetime station table")]
 fn base_station_owner(st: *mut crate::station::BaseStation, s: &Leaves) -> Owner {
@@ -1770,7 +1922,7 @@ fn base_station_owner(st: *mut crate::station::BaseStation, s: &Leaves) -> Owner
 /// `new OrderList()` followed by the constructor's body: `orders` in place and
 /// `Initialize(v)`.
 fn new_order_list(v: VehicleRef, orders: impl FnOnce(OrderListRef), s: &Leaves) -> OrderListRef {
-    let list = OrderListRef::of((s.allocate_list)(), s);
+    let list = OrderListRef::of((s.allocate_list)());
     orders(list);
     list.initialize(v, s);
     list
@@ -1785,7 +1937,7 @@ impl OrderListRef {
 
         self.set_num_manual_orders(VehicleOrderID::from_base(0));
         self.set_num_vehicles(1);
-        write_field!(self.list, timetable_duration, 0);
+        write_field!(self.0, timetable_duration, 0);
 
         for index in 0..self.len() {
             let o = self.order(index).view();
@@ -1817,7 +1969,7 @@ impl OrderListRef {
     /// into a separate function so it can be used by afterload.
     #[expect(unsafe_code, reason = "field-sized write to a live order list owner")]
     pub(crate) fn recalculate_timetable_duration(self) {
-        write_field!(self.list, timetable_duration, 0);
+        write_field!(self.0, timetable_duration, 0);
         for index in 0..self.len() {
             let o = self.order(index).view();
             self.update_timetable_duration(
@@ -1841,8 +1993,7 @@ impl OrderListRef {
             if order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
-                let bs =
-                    (s.base_station_get_if_valid)(order.get_destination().to_station_id().base());
+                let bs = base_station_get_if_valid(order.get_destination().to_station_id(), s);
                 if !bs.is_null() && base_station_owner(bs, s) == Owner::OWNER_NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
@@ -1852,12 +2003,12 @@ impl OrderListRef {
 
         if keep_orderlist {
             // SAFETY: The live vector; no order handle is used across the clear.
-            unsafe { (*self.vector).resize(0) };
+            unsafe { (*self.vector()).resize(0) };
             self.set_num_manual_orders(VehicleOrderID::from_base(0));
-            write_field!(self.list, timetable_duration, 0);
+            write_field!(self.0, timetable_duration, 0);
         } else {
-            // SAFETY: The live shell, whose owners no handle uses after this call.
-            unsafe { (s.delete_list)(self.shell) };
+            // SAFETY: The live shell, whose record no handle uses after this call.
+            unsafe { (s.delete_list)(self.shell()) };
         }
     }
 
@@ -1995,7 +2146,7 @@ impl OrderListRef {
     pub(crate) fn insert_order_at(self, order: Order, index: VehicleOrderID, s: &Leaves) {
         let index = usize::from(index.base()).min(self.len());
         // SAFETY: The live vector; no order handle is used across the insertion.
-        unsafe { (*self.vector).insert(index, order) };
+        unsafe { (*self.vector()).insert(index, order) };
         let new_order = self.order(index).view();
 
         if !new_order.is_type(OrderType::OT_IMPLICIT) {
@@ -2046,7 +2197,7 @@ impl OrderListRef {
         );
 
         // SAFETY: The live vector; `to_remove` is not used after the erasure.
-        unsafe { (*self.vector).erase(index) };
+        unsafe { (*self.vector()).erase(index) };
     }
 
     /// `OrderList::MoveOrder`: move an order to another position within the order list.
@@ -2065,7 +2216,7 @@ impl OrderListRef {
         }
 
         // SAFETY: The live vector; both positions are below its length.
-        unsafe { (*self.vector).rotate(usize::from(from.base()), usize::from(to.base())) };
+        unsafe { (*self.vector()).rotate(usize::from(from.base()), usize::from(to.base())) };
     }
 
     /// `OrderList::IsCompleteTimetable`: checks whether all orders of the list have a filled
@@ -2083,12 +2234,74 @@ impl OrderListRef {
         }
         true
     }
+
+    /// `OrderList::DebugCheckSanity`: checks for internal consistency of order list. Triggers
+    /// assertion if something is wrong. The original compiles it, and its one call, only
+    /// under `WITH_ASSERT`.
+    fn debug_check_sanity(self, s: &Leaves) {
+        let mut check_num_orders = VehicleOrderID::from_base(0);
+        let mut check_num_manual_orders = VehicleOrderID::from_base(0);
+        let mut check_num_vehicles: u32 = 0;
+        let mut check_timetable_duration: i32 = 0;
+        let mut check_total_duration: i32 = 0;
+
+        crate::debug::debug!(
+            misc,
+            6,
+            "Checking OrderList {} for sanity...",
+            self.index(s).base()
+        );
+
+        for index in 0..self.len() {
+            let o = self.order(index).view();
+            check_num_orders = VehicleOrderID::from_base(check_num_orders.base().wrapping_add(1));
+            if !o.is_type(OrderType::OT_IMPLICIT) {
+                check_num_manual_orders =
+                    VehicleOrderID::from_base(check_num_manual_orders.base().wrapping_add(1));
+            }
+            check_timetable_duration = check_timetable_duration
+                .wrapping_add(i32::from(o.timetabled_wait()) + i32::from(o.timetabled_travel()));
+            check_total_duration = check_total_duration
+                .wrapping_add(i32::from(o.wait_time()) + i32::from(o.travel_time()));
+        }
+        native_assert!(self.get_num_orders() == check_num_orders);
+        native_assert!(self.get_num_manual_orders() == check_num_manual_orders);
+        native_assert!(self.timetable_duration() == check_timetable_duration);
+        native_assert!(self.get_total_duration() == check_total_duration);
+
+        let mut v = self.get_first_shared_vehicle(s);
+        while let Some(u) = v {
+            check_num_vehicles = check_num_vehicles.wrapping_add(1);
+            native_assert!(crate::vehicle_base::orders(u.0.as_ptr()) == self.0);
+            v = next_shared(u, s);
+        }
+        native_assert!(self.get_num_vehicles() == check_num_vehicles);
+        crate::debug::debug!(
+            misc,
+            6,
+            "... detected {} orders ({} manual), {} vehicles, {} timetabled, {} total",
+            u32::from(self.get_num_orders().base()),
+            u32::from(self.get_num_manual_orders().base()),
+            self.get_num_vehicles(),
+            self.timetable_duration(),
+            self.get_total_duration()
+        );
+    }
 }
 
 /// `Vehicle::orders`: the vehicle's order list, `None` where it has none.
-pub(crate) fn order_list(v: VehicleRef, s: &Leaves) -> Option<OrderListRef> {
-    let shell = crate::vehicle_base::orders(v.0.as_ptr());
-    (!shell.is_null()).then(|| OrderListRef::of(shell, s))
+pub(crate) fn order_list(v: VehicleRef) -> Option<OrderListRef> {
+    let list = crate::vehicle_base::orders(v.0.as_ptr());
+    (!list.is_null()).then(|| OrderListRef::of(list))
+}
+
+/// `OrderList::Iterate()`: each live list in ascending pool order, the pool's live extent
+/// reread at each step.
+#[expect(unsafe_code, reason = "iterates the live order list pool")]
+pub(crate) fn iterate_lists(s: &Leaves) -> impl Iterator<Item = OrderListRef> {
+    // SAFETY: The table's process-lifetime pool descriptor; each step's reads end before the
+    // caller's body runs.
+    unsafe { s.pool().iter() }.map(|(_, _, record)| OrderListRef::of(record))
 }
 
 /// `GetNumOrders()` of a vehicle whose resolved list is `list`: 0 without one.
@@ -2132,19 +2345,19 @@ fn first_shared_in(list: Option<OrderListRef>, v: VehicleRef, s: &Leaves) -> Opt
 
 /// `v->orders` of the resolved list `list`, dereferenced unchecked where the original reads
 /// it without a test.
-fn deref_list(list: Option<OrderListRef>, v: VehicleRef, s: &Leaves) -> OrderListRef {
-    list.unwrap_or_else(|| list_of(v, s))
+fn deref_list(list: Option<OrderListRef>, v: VehicleRef) -> OrderListRef {
+    list.unwrap_or_else(|| list_of(v))
 }
 
 /// `v->GetOrder(index)`, dereferenced unchecked where the original reads the order without a
 /// test: the stored order `index` of the vehicle's list.
-pub(crate) fn get_order_unchecked(v: VehicleRef, index: VehicleOrderID, s: &Leaves) -> OrderRef {
-    list_of(v, s).order(usize::from(index.base()))
+pub(crate) fn get_order_unchecked(v: VehicleRef, index: VehicleOrderID) -> OrderRef {
+    list_of(v).order(usize::from(index.base()))
 }
 
 /// `v->orders`, dereferenced unchecked where the original reads it without a test.
-fn list_of(v: VehicleRef, s: &Leaves) -> OrderListRef {
-    OrderListRef::of(crate::vehicle_base::orders(v.0.as_ptr()), s)
+fn list_of(v: VehicleRef) -> OrderListRef {
+    OrderListRef::of(crate::vehicle_base::orders(v.0.as_ptr()))
 }
 
 /// `v->PreviousShared()`, dereferenced unchecked where the original reads it without a test.
@@ -2165,7 +2378,7 @@ fn set_order_list(v: VehicleRef, list: Option<OrderListRef>) {
     write_field!(
         vehicle_orders(v),
         orders,
-        list.map_or(ptr::null_mut(), OrderListRef::shell)
+        list.map_or(ptr::null_mut(), OrderListRef::record)
     );
 }
 
@@ -2189,27 +2402,27 @@ pub(crate) fn previous_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
 
 /// `Vehicle::FirstShared`: get the first vehicle of this vehicle chain.
 pub(crate) fn first_shared(v: VehicleRef, s: &Leaves) -> Option<VehicleRef> {
-    first_shared_in(order_list(v, s), v, s)
+    first_shared_in(order_list(v), v, s)
 }
 
 /// `Vehicle::GetNumOrders`: get the number of orders this vehicle has.
-pub(crate) fn get_num_orders(v: VehicleRef, s: &Leaves) -> VehicleOrderID {
-    num_orders(order_list(v, s))
+pub(crate) fn get_num_orders(v: VehicleRef) -> VehicleOrderID {
+    num_orders(order_list(v))
 }
 
 /// `Vehicle::GetOrder`: returns order `index` of a vehicle or `None` when it doesn't exists.
-pub(crate) fn get_order(v: VehicleRef, index: VehicleOrderID, s: &Leaves) -> Option<OrderRef> {
-    order_list(v, s)?.get_order_at(index)
+pub(crate) fn get_order(v: VehicleRef, index: VehicleOrderID) -> Option<OrderRef> {
+    order_list(v)?.get_order_at(index)
 }
 
 /// `Vehicle::Orders`: the vehicle's orders, `None` for an empty span.
-pub(crate) fn orders(v: VehicleRef, s: &Leaves) -> Option<OrderListRef> {
-    order_list(v, s)
+pub(crate) fn orders(v: VehicleRef) -> Option<OrderListRef> {
+    order_list(v)
 }
 
 /// `std::ranges::any_of(v->Orders(), predicate)`.
-fn any_order(v: VehicleRef, s: &Leaves, predicate: impl Fn(OrderView<'_>) -> bool) -> bool {
-    any_order_in(order_list(v, s), predicate)
+fn any_order(v: VehicleRef, predicate: impl Fn(OrderView<'_>) -> bool) -> bool {
+    any_order_in(order_list(v), predicate)
 }
 
 /// `std::ranges::any_of(v->Orders(), predicate)` over the vehicle's resolved list `list`.
@@ -2219,12 +2432,8 @@ fn any_order_in(list: Option<OrderListRef>, predicate: impl Fn(OrderView<'_>) ->
 
 /// `Vehicle::GetNextStoppingStation`: get the next station the vehicle will stop at, passing
 /// each to `next_station`.
-pub(crate) fn get_next_stopping_station(
-    v: VehicleRef,
-    next_station: &mut impl FnMut(StationID),
-    s: &Leaves,
-) {
-    let Some(list) = order_list(v, s) else {
+pub(crate) fn get_next_stopping_station(v: VehicleRef, next_station: &mut impl FnMut(StationID)) {
+    let Some(list) = order_list(v) else {
         return;
     };
     list.get_next_stopping_station(next_station, v, VehicleOrderID::INVALID_VEH_ORDER_ID, 0);
@@ -2249,10 +2458,10 @@ fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
 /// `Vehicle::SkipToNextRealOrderIndex`: advance `cur_real_order_index` to the next real
 /// order. `cur_implicit_order_index` is not touched.
 /// `list` is the vehicle's `orders`, resolved by the caller.
-fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>, s: &Leaves) {
+fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>) {
     let c = consist(v);
     if num_manual_orders(list).base() > 0 {
-        let list = deref_list(list, v, s);
+        let list = deref_list(list, v);
         /* Advance to next real order */
         loop {
             c.set_cur_real_order_index(VehicleOrderID::from_base(
@@ -2280,10 +2489,10 @@ fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>, s: &
 pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
     let c = consist(v);
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
     if c.cur_implicit_order_index() == c.cur_real_order_index() {
         /* Increment real order index as well */
-        skip_to_next_real_order_index(v, list, s);
+        skip_to_next_real_order_index(v, list);
     }
 
     native_assert!(
@@ -2299,7 +2508,7 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
             c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
         }
         if c.cur_implicit_order_index() == c.cur_real_order_index()
-            || deref_list(list, v, s)
+            || deref_list(list, v)
                 .order(usize::from(c.cur_implicit_order_index().base()))
                 .view()
                 .is_type(OrderType::OT_IMPLICIT)
@@ -2323,15 +2532,15 @@ pub(crate) fn increment_real_order_index(v: VehicleRef, s: &Leaves) {
         increment_implicit_order_index(v, s);
     } else {
         /* Increment real order only */
-        skip_to_next_real_order_index(v, order_list(v, s), s);
+        skip_to_next_real_order_index(v, order_list(v));
         invalidate_vehicle_order(v, 0, s);
     }
 }
 
 /// `Vehicle::UpdateRealOrderIndex`: skip implicit orders until `cur_real_order_index` is a
 /// non-implicit order.
-pub(crate) fn update_real_order_index(v: VehicleRef, s: &Leaves) {
-    update_real_order_index_in(v, order_list(v, s));
+pub(crate) fn update_real_order_index(v: VehicleRef) {
+    update_real_order_index_in(v, order_list(v));
 }
 
 /// `Vehicle::UpdateRealOrderIndex` over the vehicle's `orders` `list`, resolved by the caller:
@@ -2373,8 +2582,8 @@ fn invalidate_vehicle_order(v: VehicleRef, data: i32, s: &Leaves) {
 
 /// `Vehicle::HasDepotOrder`: checks if a vehicle has a depot in its order list. True iff at
 /// least one order is a depot order.
-pub(crate) fn has_depot_order(v: VehicleRef, s: &Leaves) -> bool {
-    any_order(v, s, |order| order.is_type(OrderType::OT_GOTO_DEPOT))
+pub(crate) fn has_depot_order(v: VehicleRef) -> bool {
+    any_order(v, |order| order.is_type(OrderType::OT_GOTO_DEPOT))
 }
 
 /// `Vehicle::HasFullLoadOrder`: check if the current vehicle has a full load order. `list`
@@ -2436,7 +2645,7 @@ fn previous_order_is_unbunching(v: VehicleRef, list: Option<OrderListRef>) -> bo
 )]
 pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
     /* Don't do anything if this is not our unbunching order. */
     if !previous_order_is_unbunching(v, list) {
         return;
@@ -2507,7 +2716,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
 /// to leave the depot.
 pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
     // `this->orders` is resolved once for the two tests and `PreviousOrderIsUnbunching`.
-    let list = order_list(v, s);
+    let list = order_list(v);
     /* Don't bother if there are no vehicles sharing orders. */
     if !list.is_some_and(OrderListRef::is_shared) {
         return false;
@@ -2571,7 +2780,7 @@ pub(crate) fn add_to_shared(v: VehicleRef, shared_chain: VehicleRef, s: &Leaves)
     );
 
     // `shared_chain->orders`, created here where the chain has none.
-    let list = if let Some(list) = order_list(shared_chain, s) {
+    let list = if let Some(list) = order_list(shared_chain) {
         list
     } else {
         native_assert!(read_field!(chain, previous_shared).is_null());
@@ -2607,7 +2816,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
     let orders = vehicle_orders(v);
     // `this->orders` is resolved once: removing the vehicle keeps the list, whose first
     // shared vehicle each `FirstShared()` below rereads.
-    let list = list_of(v, s);
+    let list = list_of(v);
     let first = || record(list.first_shared_shell(), s);
     /* Remember if we were first and the old window number before RemoveVehicle()
      * as this changes first if needed. */
@@ -2692,8 +2901,8 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
 
     // `this->Orders()`: the span holds the list's storage, which DeleteOrder's erasure keeps
     // in place, so its slots stay live, including the retained former last order.
-    let list = order_list(v, s);
-    let order = |cur: VehicleOrderID| deref_list(list, v, s).order(usize::from(cur.base())).view();
+    let list = order_list(v);
+    let order = |cur: VehicleOrderID| deref_list(list, v).order(usize::from(cur.base())).view();
     let mut cur = c.cur_implicit_order_index();
     while cur != VehicleOrderID::INVALID_VEH_ORDER_ID {
         if c.cur_implicit_order_index() == c.cur_real_order_index() {
@@ -2704,7 +2913,7 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
             delete_order(v, c.cur_implicit_order_index(), s);
             /* DeleteOrder does various magic with order_indices, so resync 'order' with 'cur_implicit_order_index' */
         } else {
-            let list = deref_list(list, v, s);
+            let list = deref_list(list, v);
             /* Skip non-implicit orders, e.g. service-orders */
             if cur < list.get_next(cur) {
                 c.set_cur_implicit_order_index(VehicleOrderID::from_base(
@@ -2755,7 +2964,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
          * the 'wrong' terminal when skipping orders etc. */
         // `this->orders` is resolved once: nothing below replaces the vehicle's list until
         // `InsertOrder`, after its last read.
-        let list = order_list(v, s);
+        let list = order_list(v);
         let in_list = order_in(list, c.cur_implicit_order_index()).map(OrderRef::view);
         if is_ground_vehicle(v)
             && (in_list.is_none_or(|in_list| {
@@ -2807,7 +3016,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                         break;
                     }
                     target_index = target_index.wrapping_add(1);
-                    if target_index >= i32::from(deref_list(list, v, s).get_num_orders().base()) {
+                    if target_index >= i32::from(deref_list(list, v).get_num_orders().base()) {
                         if num_manual_orders(list).base() == 0
                             && u32::from(num_orders(list).base()) < IMPLICIT_ORDER_ONLY_CAP
                         {
@@ -2830,7 +3039,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                         invalidate_vehicle_order(v, 0, s);
                     } else {
                         /* Delete all implicit orders up to the station we just reached */
-                        let list = deref_list(list, v, s);
+                        let list = deref_list(list, v);
                         let mut order = list
                             .order(usize::from(c.cur_implicit_order_index().base()))
                             .view();
@@ -2894,7 +3103,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
 #[expect(unsafe_code, reason = "calls the native station usability check")]
 fn get_vehicle_cannot_use_station_reason(
     v: VehicleRef,
-    st: *const crate::station::BaseStation,
+    st: *const crate::station_type::BaseStation,
     s: &Leaves,
 ) -> StringID {
     // SAFETY: The live vehicle shell and the station the caller resolved for
@@ -2989,7 +3198,7 @@ pub(crate) fn get_order_distance(
     s: &Leaves,
 ) -> u32 {
     native_assert!(list.is_some());
-    let orderlist = deref_list(list, v, s);
+    let orderlist = deref_list(list, v);
     // `orderlist.GetOrders()` indexes the full stored span, not `GetOrderAt`'s narrowed count.
     let orders = |index: VehicleOrderID| orderlist.order(usize::from(index.base())).view();
 
@@ -3041,12 +3250,12 @@ pub(crate) fn get_order_distance(
 pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID, s: &Leaves) {
     /* Create new order and link in list */
     // `v->orders` afterwards: it holds the order, and every shared vehicle holds the same list.
-    let list = match order_list(v, s) {
+    let list = match order_list(v) {
         None => {
             let list = new_order_list(
                 v,
                 // SAFETY: The new list's live vector; no handle addresses its orders yet.
-                |list| unsafe { (*list.vector).insert(0, new_o) },
+                |list| unsafe { (*list.vector()).insert(0, new_o) },
                 s,
             );
             set_order_list(v, Some(list));
@@ -3171,7 +3380,7 @@ fn cancel_loading_due_to_deleted_order(v: VehicleRef) {
 )]
 pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
     // `v->orders`, which every shared vehicle holds; deleting an order keeps the list.
-    let list = list_of(v, s);
+    let list = list_of(v);
     list.delete_order_at(sel_ord);
 
     let first = record(list.first_shared_shell(), s);
@@ -3272,7 +3481,7 @@ pub(crate) fn delete_vehicle_orders(
 ) {
     delete_order_warnings(v, s);
 
-    let list = order_list(v, s);
+    let list = order_list(v);
     if list.is_some_and(OrderListRef::is_shared) {
         /* Remove ourself from the shared order list. */
         remove_from_shared(v, s);
@@ -3307,12 +3516,12 @@ fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Lea
         return true;
     }
     // `v_order->orders` is resolved once: nothing below replaces it.
-    let list = order_list(v_order, s);
+    let list = order_list(v_order);
     if num_orders(list).base() == 0 {
         return true;
     }
 
-    let orderlist = deref_list(list, v_order, s);
+    let orderlist = deref_list(list, v_order);
 
     /* Iterate over all orders to check the distance between all
      * 'goto' orders and their respective next order (of any type). */
@@ -3356,7 +3565,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
     }
 
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     /* do nothing we we're not the first vehicle in a share-chain */
     if first_shared_in(list, v, s) != Some(v) {
@@ -3413,7 +3622,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
 
         /* Check if the last and the first order are the same */
         if num_orders(list).base() > 1 {
-            let list = deref_list(list, v, s);
+            let list = deref_list(list, v);
 
             if list
                 .order(0)
@@ -3429,9 +3638,10 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
             message = STR_NEWS_VEHICLE_HAS_TOO_FEW_ORDERS;
         }
 
-        if let Some(list) = list {
-            // SAFETY: The live list shell; the C++ body checks it under `WITH_ASSERT`.
-            unsafe { (s.debug_check_sanity)(list.shell()) };
+        if crate::services_assert::asserting()
+            && let Some(list) = list
+        {
+            list.debug_check_sanity(s);
         }
 
         /* We don't have a problem */
@@ -3488,7 +3698,7 @@ pub(crate) fn remove_order_from_all_vehicles(
             );
         }
 
-        let Some(list) = order_list(v, s) else {
+        let Some(list) = order_list(v) else {
             continue;
         };
 
@@ -3795,7 +4005,7 @@ pub(crate) fn update_order_dest(
                 update_real_order_index_in(v, list);
                 con.set_current_order_time(
                     con.current_order_time().wrapping_add(i32::from(
-                        deref_list(list, v, s)
+                        deref_list(list, v)
                             .order(usize::from(con.cur_real_order_index().base()))
                             .view()
                             .timetabled_travel(),
@@ -3940,7 +4150,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     /* Get the current order */
     let c = consist(v);
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
     native_assert!(
         c.cur_implicit_order_index().base() == 0
             || c.cur_implicit_order_index()
@@ -4058,7 +4268,7 @@ pub(crate) fn cmd_insert_order(
     }
     // `v->orders` is resolved once: nothing below replaces the vehicle's list until
     // `InsertOrder`, after its last read.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     /* Validate properties we don't want to have different from default as they are set by other commands. */
     if new_order.refit_cargo() != CargoType::CARGO_NO_REFIT
@@ -4446,7 +4656,7 @@ pub(crate) fn cmd_delete_order(
 
     /* If we did not select an order, we maybe want to de-clone the orders */
     // `v->orders` is resolved once for the two tests.
-    let list = order_list(v, s);
+    let list = order_list(v);
     if sel_ord >= num_orders(list) {
         return declone_order(v, flags, s);
     }
@@ -4479,7 +4689,7 @@ pub(crate) fn cmd_skip_to_order(
     let CmdSkipToOrder { veh_id, sel_ord } = args;
     let Some(v) = vehicle_get_if_valid(veh_id, s).filter(|v| {
         v.is_primary_vehicle() && sel_ord != consist(*v).cur_implicit_order_index() && {
-            let num_orders = get_num_orders(*v, s);
+            let num_orders = get_num_orders(*v);
             sel_ord < num_orders && num_orders.base() >= 2
         }
     }) else {
@@ -4499,7 +4709,7 @@ pub(crate) fn cmd_skip_to_order(
         let c = consist(v);
         c.set_cur_real_order_index(sel_ord);
         c.set_cur_implicit_order_index(sel_ord);
-        update_real_order_index(v, s);
+        update_real_order_index(v);
 
         /* Unbunching data is no longer valid. */
         c.reset_depot_unbunching();
@@ -4554,7 +4764,7 @@ pub(crate) fn cmd_move_order(
     }
 
     // `v->orders` is resolved once: moving an order keeps the list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     /* Don't make senseless movements */
     if moving_order >= num_orders(list)
@@ -4571,7 +4781,7 @@ pub(crate) fn cmd_move_order(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let list = deref_list(list, v, s);
+        let list = deref_list(list, v);
         list.move_order(moving_order, target_order);
 
         /* Update shared list */
@@ -4692,7 +4902,7 @@ pub(crate) fn cmd_modify_order(
     }
 
     // `v->orders` is resolved once: modifying an order keeps the list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     /* Is it a valid order? */
     if sel_ord >= num_orders(list) {
@@ -4700,7 +4910,7 @@ pub(crate) fn cmd_modify_order(
     }
 
     native_assert!(order_in(list, sel_ord).is_some());
-    let order = deref_list(list, v, s).order(usize::from(sel_ord.base()));
+    let order = deref_list(list, v).order(usize::from(sel_ord.base()));
     match order.view().get_type() {
         OrderType::OT_GOTO_STATION => {
             if mof != ModifyOrderFlags::MOF_NON_STOP
@@ -5072,7 +5282,7 @@ pub(crate) fn cmd_modify_order(
         }
 
         /* Update the windows and full load flags, also for vehicles that share the same order list */
-        let list = deref_list(list, v, s);
+        let list = deref_list(list, v);
         let first = record(list.first_shared_shell(), s);
         let mut u = Some(first);
         delete_order_warnings(first, s);
@@ -5174,8 +5384,8 @@ pub(crate) fn cmd_clone_order(
 
             // Each vehicle's `orders` is resolved once: nothing before the deletion below
             // replaces either list.
-            let src_list = order_list(src, s);
-            let dst_list = order_list(dst, s);
+            let src_list = order_list(src);
+            let dst_list = order_list(dst);
 
             /* Is the vehicle already in the shared list? */
             if first_shared_in(src_list, src, s) == first_shared_in(dst_list, dst, s) {
@@ -5265,8 +5475,8 @@ pub(crate) fn cmd_clone_order(
 
             // Each vehicle's `orders` is resolved once: nothing before the deletion below
             // replaces either list.
-            let src_list = order_list(src, s);
-            let dst_list = order_list(dst, s);
+            let src_list = order_list(src);
+            let dst_list = order_list(dst);
 
             /* Trucks can't copy all the orders from busses (and visa versa),
              * and neither can helicopters and aircraft. */
@@ -5314,7 +5524,7 @@ pub(crate) fn cmd_clone_order(
                     }
                 }
 
-                if let Some(list) = order_list(dst, s) {
+                if let Some(list) = order_list(dst) {
                     native_assert!(list.get_num_orders().base() == 0);
                     native_assert!(!list.is_shared());
                     // SAFETY: The emptied, unshared list's live shell, deleted once.
@@ -5327,7 +5537,9 @@ pub(crate) fn cmd_clone_order(
                 let list = new_order_list(
                     dst,
                     // SAFETY: The new list's live vector and the local copies outside it.
-                    |list| unsafe { (*list.vector).assign(dst_orders.as_ptr(), dst_orders.len()) },
+                    |list| unsafe {
+                        (*list.vector()).assign(dst_orders.as_ptr(), dst_orders.len());
+                    },
                     s,
                 );
                 set_order_list(dst, Some(list));
@@ -5390,7 +5602,7 @@ pub(crate) fn cmd_order_refit(
         return;
     }
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     let Some(order) = order_in(list, order_number) else {
         return crate::command_func::cmd_error(cost);
@@ -5514,9 +5726,9 @@ fn change_timetable(
     s: &Leaves,
 ) {
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
     native_assert!(order_in(list, order_number).is_some());
-    let order = deref_list(list, v, s).order(usize::from(order_number.base()));
+    let order = deref_list(list, v).order(usize::from(order_number.base()));
     let mut total_delta = 0i32;
     let mut timetable_delta = 0i32;
 
@@ -5543,7 +5755,7 @@ fn change_timetable(
 
         _ => not_reached(),
     }
-    let list = deref_list(list, v, s);
+    let list = deref_list(list, v);
     list.update_total_duration(total_delta);
     list.update_timetable_duration(timetable_delta);
 
@@ -5621,7 +5833,7 @@ pub(crate) fn cmd_change_timetable(
         return;
     }
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     let Some(order) =
         order_in(list, order_number).filter(|order| !order.view().is_type(OrderType::OT_IMPLICIT))
@@ -5774,7 +5986,7 @@ pub(crate) fn cmd_bulk_change_timetable(
         return crate::command_func::cmd_error(cost);
     }
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     if num_orders(list).base() == 0 {
         return crate::command_func::cmd_error(cost);
@@ -5830,7 +6042,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
     } = args;
     let v = vehicle_get_if_valid(veh, s).filter(|v| v.is_primary_vehicle());
     // `v->orders` is resolved once, in the lookup's own test.
-    let (Some(v), Some(list)) = (v, v.and_then(|v| order_list(v, s))) else {
+    let (Some(v), Some(list)) = (v, v.and_then(order_list)) else {
         return crate::command_func::cmd_error(cost);
     };
     let c = consist(v);
@@ -5972,7 +6184,7 @@ pub(crate) fn cmd_set_timetable_start(
     } = args;
     let v = vehicle_get_if_valid(veh_id, s).filter(|v| v.is_primary_vehicle());
     // `v->orders` is resolved once, in the lookup's own test.
-    let (Some(v), Some(list)) = (v, v.and_then(|v| order_list(v, s))) else {
+    let (Some(v), Some(list)) = (v, v.and_then(order_list)) else {
         return crate::command_func::cmd_error(cost);
     };
 
@@ -6096,7 +6308,7 @@ pub(crate) fn cmd_autofill_timetable(
     } = args;
     let v = vehicle_get_if_valid(veh, s).filter(|v| v.is_primary_vehicle());
     // `v->orders` is resolved once, in the lookup's own test.
-    let (Some(v), Some(list)) = (v, v.and_then(|v| order_list(v, s))) else {
+    let (Some(v), Some(list)) = (v, v.and_then(order_list)) else {
         return crate::command_func::cmd_error(cost);
     };
 
@@ -6161,7 +6373,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
     let c = consist(v);
     let time_taken = c.current_order_time();
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     c.set_current_order_time(0);
 
@@ -6174,7 +6386,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
     }
     native_assert!(order_in(list, c.cur_real_order_index()).is_some());
     let real_current_order =
-        deref_list(list, v, s).order(usize::from(c.cur_real_order_index().base()));
+        deref_list(list, v).order(usize::from(c.cur_real_order_index().base()));
 
     let mut first_manual_order = VehicleOrderID::from_base(0);
     if let Some(list) = list {
@@ -6312,7 +6524,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
      * length of a full cycle till lateness is less than the length of a timetable
      * cycle. When the timetable isn't fully filled the cycle will be Ticks::INVALID_TICKS. */
     if c.lateness_counter() > timetabled {
-        let cycle = deref_list(list, v, s).get_timetable_total_duration();
+        let cycle = deref_list(list, v).get_timetable_total_duration();
         if cycle != INVALID_TICKS && c.lateness_counter() > cycle {
             c.set_lateness_counter(c.lateness_counter() % cycle);
         }
@@ -6338,7 +6550,7 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 
     copy_consist_properties_to_backup(ob, v, s);
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
-    let list = order_list(v, s);
+    let list = order_list(v);
 
     /* If we have shared orders, store the vehicle we share the order with. */
     if list.is_some_and(OrderListRef::is_shared) {
@@ -6419,7 +6631,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
         let list = new_order_list(
             v,
             // SAFETY: The new list's live vector and the backup's distinct live vector.
-            |list| unsafe { (*list.vector).take(ob.vector) },
+            |list| unsafe { (*list.vector()).take(ob.vector) },
             s,
         );
         set_order_list(v, Some(list));
@@ -6443,9 +6655,9 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     copy_consist_properties_from_backup(v, ob, s);
 
     /* Make sure orders are in range */
-    update_real_order_index(v, s);
+    update_real_order_index(v);
     let c = consist(v);
-    if c.cur_implicit_order_index() >= get_num_orders(v, s) {
+    if c.cur_implicit_order_index() >= get_num_orders(v) {
         c.set_cur_implicit_order_index(c.cur_real_order_index());
     }
 
@@ -6830,7 +7042,7 @@ pub extern "C" fn openttd_rust_order_distance(
         VehicleOrderID::from_base(prev),
         VehicleOrderID::from_base(cur),
         v,
-        order_list(v, s),
+        order_list(v),
         conditional_depth,
         s,
     )
@@ -6839,41 +7051,37 @@ pub extern "C" fn openttd_rust_order_distance(
 /// `OrderList::Initialize`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_init(
-    list: *mut NativeOrderList,
-    v: VehicleRef,
-    s: &'static Leaves,
-) {
-    OrderListRef::of(list, s).initialize(v, s);
+pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef, s: &'static Leaves) {
+    OrderListRef::of(list).initialize(v, s);
 }
 /// `OrderList::RecalculateTimetableDuration`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_recalculate(list: *mut NativeOrderList, s: &'static Leaves) {
-    OrderListRef::of(list, s).recalculate_timetable_duration();
+pub extern "C" fn openttd_rust_list_recalculate(list: *mut OrderList) {
+    OrderListRef::of(list).recalculate_timetable_duration();
 }
 /// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_free(
-    list: *mut NativeOrderList,
+    list: *mut OrderList,
     keep_orderlist: u8,
     s: &'static Leaves,
 ) {
-    OrderListRef::of(list, s).free_chain(keep_orderlist != 0, s);
+    OrderListRef::of(list).free_chain(keep_orderlist != 0, s);
 }
 /// `OrderList::GetNextStoppingStation`, appending to the C++ vector `next_station`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_stopping(
-    list: *mut NativeOrderList,
+    list: *mut OrderList,
     next_station: *mut c_void,
     v: VehicleRef,
     first: u8,
     hops: u32,
     s: &'static Leaves,
 ) {
-    OrderListRef::of(list, s).get_next_stopping_station(
+    OrderListRef::of(list).get_next_stopping_station(
         // SAFETY: The facade's live output vector.
         &mut |station| unsafe { (s.append_station)(next_station, station.base()) },
         v,
@@ -6885,12 +7093,12 @@ pub extern "C" fn openttd_rust_list_stopping(
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_insert(
-    list: *mut NativeOrderList,
+    list: *mut OrderList,
     order: *const Order,
     index: u8,
     s: &'static Leaves,
 ) {
-    OrderListRef::of(list, s).insert_order_at(
+    OrderListRef::of(list).insert_order_at(
         order_arg(order).copied(),
         VehicleOrderID::from_base(index),
         s,
@@ -6899,8 +7107,8 @@ pub extern "C" fn openttd_rust_list_insert(
 /// `OrderList::IsCompleteTimetable`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_complete(list: *mut NativeOrderList, s: &'static Leaves) -> u8 {
-    u8::from(OrderListRef::of(list, s).is_complete_timetable())
+pub extern "C" fn openttd_rust_list_complete(list: *mut OrderList) -> u8 {
+    u8::from(OrderListRef::of(list).is_complete_timetable())
 }
 
 /// `Vehicle::AddToShared`.
@@ -6946,8 +7154,8 @@ pub extern "C" fn openttd_rust_increment_real(v: VehicleRef, s: &'static Leaves)
 /// `Vehicle::UpdateRealOrderIndex`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_update_real(v: VehicleRef, s: &'static Leaves) {
-    update_real_order_index(v, s);
+pub extern "C" fn openttd_rust_update_real(v: VehicleRef) {
+    update_real_order_index(v);
 }
 /// `InsertOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7335,15 +7543,6 @@ pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef, s: &'static L
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDOrderFields" ["probe"] => Order {
-        r#type => type,
-        flags,
-        dest,
-        refit_cargo,
-        wait_time,
-        travel_time,
-        max_speed,
-    };
     "OpenTTDConsistState" ["probe"] => Consist {
         current_order_time,
         lateness_counter,
@@ -7361,50 +7560,11 @@ crate::abi::layouts! {
         next_shared,
         previous_shared,
     };
-    "OpenTTDOrderListState" ["probe"] => List {
-        num_manual_orders,
-        num_vehicles,
-        first_shared,
-        timetable_duration,
-        total_duration,
-    };
     "OpenTTDOrderBackupState" ["probe"] => Backup {
         user,
         tile,
         group,
         clone,
-    };
-    "OpenTTDOrdersLeaves" ["probe"] => Leaves {
-        allocate_list,
-        backup,
-        backup_can_allocate_item,
-        backup_consist,
-        backup_vector,
-        create_backup,
-        delete_backup,
-        delete_list,
-        list,
-        list_can_allocate_item,
-        next_backup,
-        vector,
-        backup_clear_name,
-        backup_name,
-        backup_service_interval,
-        backup_set_name,
-        backup_set_service_interval,
-        vehicle_set_name,
-        base_station_get_if_valid,
-        waypoint_get_if_valid,
-        debug_check_sanity,
-        get_vehicle_cannot_use_station_reason,
-        invalidate_vehicle_order,
-        append_station,
-        clear_order_backup_unsafe,
-        base,
-        depots,
-        scheduler,
-        station_commands,
-        vehicle_transactions,
     };
 }
 

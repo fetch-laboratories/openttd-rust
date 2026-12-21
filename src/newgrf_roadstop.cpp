@@ -94,7 +94,7 @@ void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec,
 	RoadStopResolverObject object(spec, nullptr, INVALID_TILE, roadtype, type, view);
 	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
 	if (group == nullptr) return;
-	auto processor = group->ProcessRegisters(object, nullptr);
+	auto processor = ProcessRegisters(*group, object, nullptr);
 	auto dts = processor.GetLayout();
 
 	PaletteID palette = GetCompanyPalette(_local_company);
@@ -153,7 +153,7 @@ std::optional<SpriteLayoutProcessor> GetRoadStopLayout(TileInfo *ti, const RoadS
 	for (uint i = 0; i < regs100.size(); ++i) {
 		regs100[i] = object.GetRegister(0x100 + i);
 	}
-	return group->ProcessRegisters(object, nullptr);
+	return ProcessRegisters(*group, object, nullptr);
 }
 
 

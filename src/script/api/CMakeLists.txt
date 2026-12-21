@@ -268,8 +268,6 @@ add_files(
     script_station.cpp
     script_stationlist.cpp
     script_story_page.cpp
-    script_storypagelist.cpp
-    script_storypageelementlist.cpp
     script_subsidy.cpp
     script_subsidylist.cpp
     script_testmode.cpp

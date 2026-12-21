@@ -582,6 +582,16 @@ pub(crate) fn encode(text: &TextInput) -> Result<EncodedString, FatalError> {
     get_encoded_text(unsafe { &*text.owner.cast::<ScriptTextOwner>() })
 }
 
+/// `text != nullptr ? text->GetEncodedText() : EncodedString{}`: an optional text's
+/// encoding, empty for a null pointer.
+pub(crate) fn encode_optional(text: &TextInput) -> Result<EncodedString, FatalError> {
+    if text.is_null() {
+        Ok(EncodedString::default())
+    } else {
+        encode(text)
+    }
+}
+
 /// `new ScriptText`'s owner, in the constructor where the string is set.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]

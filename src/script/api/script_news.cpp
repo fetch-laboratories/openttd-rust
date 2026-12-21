@@ -17,8 +17,6 @@
 
 /* static */ bool ScriptNews::Create(NewsType type, Text *text, ScriptCompany::CompanyID company, NewsReferenceType ref_type, SQInteger reference)
 {
-	ScriptObjectRef counter(text);
-
-	OpenTTDScriptTextInput input = text == nullptr ? OpenTTDScriptTextInput{} : text->GetTextInput();
-	return ScriptObject::DoPlanned<CMD_CUSTOM_NEWS_ITEM>(nullptr, &openttd_rust_script_news_create, &input, type, company, ref_type, reference);
+	ScriptTextHolder counter(text);
+	return ScriptObject::DoPlanned<CMD_CUSTOM_NEWS_ITEM>(nullptr, &openttd_rust_script_news_create, &counter.input, type, company, ref_type, reference);
 }

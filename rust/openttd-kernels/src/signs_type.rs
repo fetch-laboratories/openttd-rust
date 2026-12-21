@@ -5,7 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignID(u16);
-crate::strong_typedef_type::impl_base!(SignID, u16; #[cfg(test)] base, from_base);
+crate::strong_typedef_type::impl_base!(SignID, u16);
 #[allow(
     non_upper_case_globals,
     reason = "`PoolID::Begin`, `End` and `Invalid` (signs_type.h)"

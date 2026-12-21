@@ -6,7 +6,6 @@
 #include "clock_ffi.h"
 #include "engine_ffi.h"
 #include "company_adapter.h"
-#include "newgrf_act2_table.h"
 #include "house_definition_table.h"
 #include "station_definition_table.h"
 #include "industry_definition_ffi.h"
@@ -30,7 +29,6 @@ static_assert(sizeof(std::optional<SpriteFile>) <= sizeof(TemporarySpriteFile) &
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
-		.action2 = &GetRustAction2Services(),
 		.airports = &GetAirportDefinitionServices(),
 		.cargo = &GetRustCargoRegistryServices(),
 		.clocks = &GetRustClockServices(),
@@ -75,7 +73,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.set_tick_counter = RustSetTickCounter,
 
 		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
-		.clean_spritegroups = []() noexcept { _spritegroup_pool.CleanPool(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.initialize_sounds = []() noexcept { InitializeSoundPool(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
@@ -88,9 +85,8 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 }
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
-#include "abi-visit-OpenTTDAction2Services.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text);
+	return AbiServicesComplete(s) && AbiServicesComplete(*s.text);
 }

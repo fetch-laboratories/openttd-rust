@@ -80,11 +80,11 @@ void NewGRFProfiler::EndResolve(const ResolverResult &result)
 		}
 		uint32_t operator()(const TileLayoutSpriteGroup *group)
 		{
-			return group == nullptr ? 0 : group->nfo_line;
+			return group == nullptr ? 0 : group->base.nfo_line;
 		}
 		uint32_t operator()(const IndustryProductionSpriteGroup *group)
 		{
-			return group == nullptr ? 0 : group->nfo_line;
+			return group == nullptr ? 0 : group->base.nfo_line;
 		}
 	};
 	this->cur_call.result = std::visit(visitor{}, result);

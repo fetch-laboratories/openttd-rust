@@ -43,25 +43,30 @@ pub(crate) use layouts;
 /// untagged opaque pointers declare native structs. `=> "Type"` names a native
 /// field type the includer declares, such as a typed bitset or a `std::array`
 /// from `<array>`, which every record header includes, with any C array bounds
-/// as a `[N]` suffix.
+/// as a `[N]` suffix. A record may take one type parameter with a default
+/// (`Name<T = Default>`), which fields name as their type; the declaration and the layout are
+/// those of the default.
 macro_rules! shared_records {
-    (fn $function:ident; $( $(#[$meta:meta])* $cpp:literal [$group:literal] => pub $kind:ident $name:ident {
+    (fn $function:ident; $( $(#[$meta:meta])* $cpp:literal [$group:literal] => pub $kind:ident $name:ident $(<$param:ident = $default:ty>)? {
         $($(#[$field_meta:meta])* pub $field:ident : $type:ty $(=> $pointee_tag:tt)?),* $(,)?
     } )*) => {
         $(
             $(#[$meta])*
             #[repr(C)]
-            pub $kind $name {
+            pub $kind $name $(<$param = $default>)? {
                 $($(#[$field_meta])* pub $field: $type,)*
             }
         )*
         pub(crate) fn $function(name: &str, item: usize) -> usize {
             match name {
-                $($cpp => [
-                    std::mem::size_of::<$name>(),
-                    std::mem::align_of::<$name>(),
-                    $(std::mem::offset_of!($name, $field), std::mem::size_of::<$type>(),)*
-                ].get(item).copied().unwrap_or(usize::MAX),)*
+                $($cpp => {
+                    $(type $param = $default;)?
+                    [
+                        std::mem::size_of::<$name>(),
+                        std::mem::align_of::<$name>(),
+                        $(std::mem::offset_of!($name, $field), std::mem::size_of::<$type>(),)*
+                    ]
+                }.get(item).copied().unwrap_or(usize::MAX),)*
                 _ => usize::MAX,
             }
         }

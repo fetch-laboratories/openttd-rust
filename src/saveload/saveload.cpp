@@ -277,8 +277,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.link_graph_index = &RustSaveReferenceIndex<LinkGraph>,
 	.link_graph_job_get = &RustSaveReferenceGet<LinkGraphJob>,
 	.link_graph_job_index = &RustSaveReferenceIndex<LinkGraphJob>,
-	.order_list_get = &RustSaveReferenceGet<OrderList>,
-	.order_list_index = &RustSaveReferenceIndex<OrderList>,
+	.orders = &GetRustOrdersLeaves(),
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
 	.road_stop_get = &RustSaveReferenceGet<RoadStop>,
@@ -587,12 +586,6 @@ int SlIterateArray()
 void SlSetLength(size_t length)
 {
 	openttd_rust_saveload_set_length(&_sl_services, length);
-}
-
-/** Get the length of the current object */
-size_t SlGetFieldLength()
-{
-	return _codec.obj_len;
 }
 
 /**

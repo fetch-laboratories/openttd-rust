@@ -2494,7 +2494,6 @@ pub(crate) fn industry_production_callback(
     }
     object.base.callback_param2 = reason as u32;
 
-    let common = s.shared().sprite_groups();
     for loop_ in 0u32.. {
         // limit the number of calls to break infinite loops.
         // 'loop' is provided as 16 bits to the newgrf, so abort when those are exceeded.
@@ -2511,7 +2510,7 @@ pub(crate) fn industry_production_callback(
             break;
         }
         // SAFETY: The group the resolution returned, which lives until the loader's next reset.
-        let group = unsafe { crate::newgrf_spritegroup::ProductionGroup::new(common, group) };
+        let group = unsafe { crate::newgrf_spritegroup::ProductionGroup::new(group) };
 
         if group.version() == 0xFF {
             // Result was marked invalid on load, display error message; abort the function
@@ -3663,7 +3662,7 @@ mod production_policy_tests {
         limit: usize,
         amount: i32,
         again: i32,
-        group: Box<newgrf_spritegroup::TestProductionGroup>,
+        group: Box<newgrf_spritegroup::IndustryProductionSpriteGroup>,
     }
     thread_local! {
         static CASE: std::cell::RefCell<Option<Case>> = const { std::cell::RefCell::new(None) };
@@ -3673,8 +3672,8 @@ mod production_policy_tests {
     /// The default group of the borrowed spec: any non-null address, since every group of the
     /// test's table is a native one answered by `production_group`, which checks that a live
     /// industry resolves this one and not `PURCHASE`.
-    static ROOT: u8 = 0;
-    static PURCHASE: u8 = 0;
+    static ROOT: newgrf_spritegroup::SpriteGroup = newgrf_spritegroup::NATIVE_GROUP;
+    static PURCHASE: newgrf_spritegroup::SpriteGroup = newgrf_spritegroup::NATIVE_GROUP;
     /// The live stand-in shell and the industry it stands for.
     static SHELL: u8 = 0;
     const CORPUS_ID: IndustryID = IndustryID::from_base(9);
@@ -3746,7 +3745,7 @@ mod production_policy_tests {
         })
     }
     const PRODUCTION_TABLE: newgrf_spritegroup::Services =
-        newgrf_spritegroup::production_table(production_group);
+        newgrf_spritegroup::native_table(production_group);
     extern "C" fn production_table() -> *const newgrf_spritegroup::Services {
         &PRODUCTION_TABLE
     }
@@ -3882,7 +3881,7 @@ mod production_policy_tests {
             limit,
             amount,
             again: if limit == 1 { 0 } else { 0x123 },
-            group: Box::new(newgrf_spritegroup::TestProductionGroup {
+            group: Box::new(newgrf_spritegroup::IndustryProductionSpriteGroup {
                 version,
                 num_input: 3,
                 subtract_input,
@@ -3891,6 +3890,7 @@ mod production_policy_tests {
                 add_output,
                 cargo_output,
                 again: 6,
+                ..newgrf_spritegroup::production_group()
             }),
         }
     }

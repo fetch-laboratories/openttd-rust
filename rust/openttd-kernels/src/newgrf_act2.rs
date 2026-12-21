@@ -1,20 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf/newgrf_act2.cpp`: `NewGRF` Action 0x02 handler.
 //!
-//! The sprite groups stay C++ pool items with virtual tables, so Rust builds them through
-//! [`Services`]: one leaf per constructor, member or container operation of the original,
-//! until their storage moves (#1192). The members the sprite-group table already reads are
-//! written through [`newgrf_spritegroup`]'s typed accessors. A group's `NewGRFSpriteLayout` is
-//! the Rust record of `newgrf_commons.rs`, which the readers here fill in place.
+//! Action 2 allocates the sprite groups in the sprite-group pool and builds them in place
+//! (`newgrf_spritegroup.rs`); a group's `NewGRFSpriteLayout` is the Rust record of
+//! `newgrf_commons.rs`, which the readers here fill in place.
 //!
 //! # Contract
 //!
 //! The loader runs Action 2 under the game-state mutex, with `_cur_gps` naming a live file.
-//! A group or layout a leaf returns is live for the rest of the action. The address of a
-//! vector element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's
-//! next growth, and every member is written by a field-sized store through its address; a
-//! layout is borrowed only for one `Allocate` or `AllocateRegisters`, so no Rust reference
-//! outlives a store or aliases C++ storage. `_cached_callback_groups` is borrowed only between
+//! A group the pool allocates is live until the pool is cleaned. The address of a vector
+//! element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's next
+//! growth, and every member is written by a field-sized store through its address; a vector or
+//! layout is borrowed only for one push, `reserve`, `Allocate` or `AllocateRegisters`, so no
+//! Rust reference outlives a store. `_cached_callback_groups` is borrowed only between
 //! leaf calls that do not reach it.
 use crate::bitmath_func::{clr_bit, gb, has_bit, has_exactly_one_bit, sb, set_bit};
 use crate::cargo_registry::get_cargo_translation;
@@ -26,6 +24,7 @@ use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS,
 };
+use crate::industrytype::NativeVec;
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
@@ -35,10 +34,12 @@ use crate::newgrf_loading::{
     GrfProcessingState, Services as LoadingServices, cur_gps, cur_grffile, disable_grf,
 };
 use crate::newgrf_spritegroup::{
-    self, DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
+    self, CallbackResultSpriteGroup, DeterministicSpriteGroup, DeterministicSpriteGroupAdjust,
+    DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
     DeterministicSpriteGroupRange, DeterministicSpriteGroupResult, DeterministicSpriteGroupSize,
-    ProductionGroup, RandomizedSpriteGroupCompareMode, SpriteGroup, SpriteGroupID,
-    VarSpriteGroupScope,
+    IndustryProductionSpriteGroup, ProductionGroup, RandomizedSpriteGroup,
+    RandomizedSpriteGroupCompareMode, RealSpriteGroup, ResultSpriteGroup, SpriteGroup,
+    SpriteGroupID, SpriteGroupRecord, TileLayoutSpriteGroup, VarSpriteGroupScope,
 };
 use crate::services_assert;
 use crate::services_assert::native_assert;
@@ -51,101 +52,33 @@ use crate::table::strings::{
 };
 use std::ptr;
 
-/// Action 2's table: the sprite groups' constructors, members and container operations, and
-/// the layouts'.
-#[repr(C)]
-pub struct Services {
-    /// `new CallbackResultSpriteGroup(value)`.
-    callback_result_sprite_group_new: unsafe extern "C" fn(u16) -> *const SpriteGroup,
-    /// `DeterministicSpriteGroup::adjusts.emplace_back()`: the new element.
-    deterministic_adjusts_emplace_back:
-        unsafe extern "C" fn(
-            *const SpriteGroup,
-        ) -> *mut newgrf_spritegroup::DeterministicSpriteGroupAdjust,
-    /// `DeterministicSpriteGroup::ranges.emplace_back()`: the new element.
-    deterministic_ranges_emplace_back:
-        unsafe extern "C" fn(*const SpriteGroup) -> *mut DeterministicSpriteGroupRange,
-    /// Store `DeterministicSpriteGroup::error_group`.
-    deterministic_set_error_group: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
-    /// Store `DeterministicSpriteGroup::size`.
-    deterministic_set_size: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// Store `DeterministicSpriteGroup::var_scope`.
-    deterministic_set_var_scope: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// `new DeterministicSpriteGroup()`.
-    deterministic_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `&TileLayoutSpriteGroup::dts`.
-    dts: unsafe extern "C" fn(*const SpriteGroup) -> *mut NewGRFSpriteLayout,
-    /// `SpriteGroup::Get(index)`.
-    get: unsafe extern "C" fn(u32) -> *const SpriteGroup,
-    /// `SpriteGroup::index`.
-    index: unsafe extern "C" fn(*const SpriteGroup) -> u32,
-    /// `new IndustryProductionSpriteGroup()`.
-    industry_production_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `RandomizedSpriteGroup::groups.push_back(group)`.
-    randomized_groups_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
-    /// `RandomizedSpriteGroup::groups.reserve(count)`.
-    randomized_groups_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
-    /// Store `RandomizedSpriteGroup::cmp_mode`.
-    randomized_set_cmp_mode: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// Store `RandomizedSpriteGroup::count`.
-    randomized_set_count: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// Store `RandomizedSpriteGroup::lowest_randbit`.
-    randomized_set_lowest_randbit: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// Store `RandomizedSpriteGroup::triggers`.
-    randomized_set_triggers: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// Store `RandomizedSpriteGroup::var_scope`.
-    randomized_set_var_scope: unsafe extern "C" fn(*const SpriteGroup, u8),
-    /// `new RandomizedSpriteGroup()`.
-    randomized_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `RealSpriteGroup::loaded.push_back(group)`.
-    real_loaded_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
-    /// `RealSpriteGroup::loaded.reserve(count)`.
-    real_loaded_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
-    /// `RealSpriteGroup::loading.push_back(group)`.
-    real_loading_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
-    /// `RealSpriteGroup::loading.reserve(count)`.
-    real_loading_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
-    /// `new RealSpriteGroup()`.
-    real_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
-    /// `new ResultSpriteGroup(sprite, num_sprites)`.
-    result_sprite_group_new: unsafe extern "C" fn(SpriteID, u8) -> *const SpriteGroup,
-    /// Store `SpriteGroup::nfo_line`.
-    set_nfo_line: unsafe extern "C" fn(*const SpriteGroup, u32),
-    /// `new TileLayoutSpriteGroup()`.
-    tile_layout_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
+/// `assert(T::CanAllocateItem()); new T(...)`: a new group of kind `T`, whose value `init`
+/// builds from its header.
+///
+/// # Safety
+/// The module's contract.
+#[expect(unsafe_code, reason = "the sprite-group pool's allocation")]
+unsafe fn new_group<T: SpriteGroupRecord>(
+    s: &LoadingServices,
+    init: impl FnOnce(SpriteGroup) -> T,
+) -> *mut T {
+    native_assert!(newgrf_spritegroup::can_allocate_item(1));
+    // SAFETY: The caller's contract.
+    unsafe { newgrf_spritegroup::allocate_group(s.shared(), init) }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDAction2Services" ["act2"] => Services {
-        callback_result_sprite_group_new,
-        deterministic_adjusts_emplace_back,
-        deterministic_ranges_emplace_back,
-        deterministic_set_error_group,
-        deterministic_set_size,
-        deterministic_set_var_scope,
-        deterministic_sprite_group_new,
-        dts,
-        get,
-        index,
-        industry_production_sprite_group_new,
-        randomized_groups_push_back,
-        randomized_groups_reserve,
-        randomized_set_cmp_mode,
-        randomized_set_count,
-        randomized_set_lowest_randbit,
-        randomized_set_triggers,
-        randomized_set_var_scope,
-        randomized_sprite_group_new,
-        real_loaded_push_back,
-        real_loaded_reserve,
-        real_loading_push_back,
-        real_loading_reserve,
-        real_sprite_group_new,
-        result_sprite_group_new,
-        set_nfo_line,
-        tile_layout_sprite_group_new,
-    };
+/// `vector.emplace_back(value)`: the new element's address, used until the vector next grows.
+///
+/// # Safety
+/// `vector` is a live group's member, of which no reference is live.
+#[expect(unsafe_code, reason = "a push to a live group's vector")]
+unsafe fn emplace_back<T>(vector: *mut NativeVec<T>, value: T) -> *mut T {
+    // SAFETY: The caller's contract; the borrow ends with the push.
+    unsafe {
+        let vector = &mut *vector;
+        vector.push(value);
+        vector.as_mut_ptr().add(vector.len() - 1)
+    }
 }
 
 #[cfg(test)]
@@ -662,7 +595,6 @@ pub(crate) fn reset_callbacks(r#final: bool) {
     reason = "the pool's constructor and lookup leaves, and the serialized loader's static"
 )]
 fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const SpriteGroup {
-    let a2 = s.action2();
     // Old style callback results (only valid for version < 8) have the highest byte 0xFF to
     // signify it is a callback result.
     // New style ones only have the highest bit set (allows 15-bit results, instead of just 8)
@@ -683,18 +615,22 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     if let Some((first, second)) = found
         && first == value
     {
-        // SAFETY: The module's contract: the index is of a live group.
-        return unsafe { (a2.get)(second.base()) };
+        return newgrf_spritegroup::get(second);
     }
 
     // Result value is not present, so make it and add to cache.
-    // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
-    let group = unsafe { (a2.callback_result_sprite_group_new)(value) };
     // SAFETY: The module's contract.
-    let index = SpriteGroupID::from_base(unsafe { (a2.index)(group) });
+    let group = unsafe {
+        new_group(s, |base| CallbackResultSpriteGroup {
+            base,
+            result: value,
+        })
+    };
+    // SAFETY: The module's contract: the new group is live.
+    let index = unsafe { (*group).base.index };
     // SAFETY: As above; no borrow of the static is live across the leaves.
     unsafe { (*CACHED_CALLBACK_GROUPS.get()).insert(it, (value, index)) };
-    group
+    group.cast()
 }
 
 /// `GetGroupFromGroupID`: helper function to either create a callback or link to a
@@ -770,8 +706,15 @@ fn create_group_from_group_id(
     // SAFETY: The module's contract; the read ends with the expression.
     native_assert!(spriteset_start.wrapping_add(num_sprites) <= unsafe { (*cur_gps()).spriteid });
 
-    // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
-    unsafe { (s.action2().result_sprite_group_new)(spriteset_start, num_sprites as u8) }
+    // SAFETY: The module's contract.
+    unsafe {
+        new_group(s, |base| ResultSpriteGroup {
+            base,
+            num_sprites: num_sprites as u8,
+            sprite: spriteset_start,
+        })
+    }
+    .cast()
 }
 
 /// `NewSpriteGroup`: Action 0x02.
@@ -803,8 +746,6 @@ pub(crate) fn new_sprite_group(
     //                 otherwise it specifies a number of entries, the exact
     //                 meaning depends on the feature
     // V feature-specific-data (huge mess, don't even look it up --pasky)
-    let a2 = s.action2();
-    let common = s.shared().sprite_groups();
     let mut act_group: *const SpriteGroup = ptr::null();
 
     let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
@@ -837,30 +778,26 @@ pub(crate) fn new_sprite_group(
             | 0x89 // Self scope, dword
             | 0x8A // Parent scope, dword
             => {
-                let group = (a2.deterministic_sprite_group_new)();
-                (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
-                act_group = group;
-                (a2.deterministic_set_var_scope)(
-                    group,
-                    if has_bit(r#type, 1) {
-                        VarSpriteGroupScope::VSG_SCOPE_PARENT
-                    } else {
-                        VarSpriteGroupScope::VSG_SCOPE_SELF
-                    }
-                    .to_underlying(),
-                );
+                let group = new_group(s, DeterministicSpriteGroup::new);
+                (*group).base.nfo_line = (*cur_gps()).nfo_line;
+                act_group = group.cast();
+                (*group).var_scope = if has_bit(r#type, 1) {
+                    VarSpriteGroupScope::VSG_SCOPE_PARENT
+                } else {
+                    VarSpriteGroupScope::VSG_SCOPE_SELF
+                };
 
                 let varsize: u8 = match gb(u32::from(r#type), 2, 2) {
                     0 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_BYTE.to_underlying());
+                        (*group).size = DeterministicSpriteGroupSize::DSG_SIZE_BYTE;
                         1
                     }
                     1 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_WORD.to_underlying());
+                        (*group).size = DeterministicSpriteGroupSize::DSG_SIZE_WORD;
                         2
                     }
                     2 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_DWORD.to_underlying());
+                        (*group).size = DeterministicSpriteGroupSize::DSG_SIZE_DWORD;
                         4
                     }
                     _ => services_assert::not_reached(),
@@ -869,10 +806,13 @@ pub(crate) fn new_sprite_group(
                 // Loop through the var adjusts. Unfortunately we don't know how many we have
                 // from the outset, so we shall have to keep reallocing.
                 loop {
-                    let adjust = (a2.deterministic_adjusts_emplace_back)(group);
+                    let adjust = emplace_back(
+                        &raw mut (*group).adjusts,
+                        DeterministicSpriteGroupAdjust::DEFAULT,
+                    );
 
                     // The first var adjust doesn't have an operation specified, so we set it to add.
-                    (*adjust).operation = if newgrf_spritegroup::adjusts_size(common, group) == 1 {
+                    (*adjust).operation = if (*group).adjusts.len() == 1 {
                         DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD
                     } else {
                         DeterministicSpriteGroupAdjustOperation::from_underlying(buf.read_byte()?)
@@ -936,7 +876,7 @@ pub(crate) fn new_sprite_group(
                     range.high = buf.read_var_size(varsize)?;
                 }
 
-                let default_result = newgrf_spritegroup::default_result(common, group);
+                let default_result = &raw mut (*group).default_result;
                 let defgroupid = buf.read_word()?;
                 if defgroupid == GROUPID_CALCULATED_RESULT {
                     (*default_result).calculated_result = true;
@@ -945,14 +885,11 @@ pub(crate) fn new_sprite_group(
                 }
                 // 'calculated_result' makes no sense for the 'error' case. Use callback failure
                 // (nullptr) instead
-                (a2.deterministic_set_error_group)(
-                    group,
-                    if ranges.is_empty() {
-                        (*default_result).group
-                    } else {
-                        ranges[0].result.group
-                    },
-                );
+                (*group).error_group = if ranges.is_empty() {
+                    (*default_result).group
+                } else {
+                    ranges[0].result.group
+                };
                 // nvar == 0 is a special case:
                 // - set "default_result" to "calculated_result".
                 // - the old value specifies the "error_group".
@@ -990,7 +927,10 @@ pub(crate) fn new_sprite_group(
                 let mut j = 0;
                 while j < bounds.len() {
                     if target[j] != *default_result {
-                        let r = (a2.deterministic_ranges_emplace_back)(group);
+                        let r = emplace_back(
+                            &raw mut (*group).ranges,
+                            DeterministicSpriteGroupRange::DEFAULT,
+                        );
                         (*r).result = target[j];
                         (*r).low = bounds[j];
                         while j < bounds.len() && target[j] == (*r).result {
@@ -1012,41 +952,30 @@ pub(crate) fn new_sprite_group(
             | 0x83 // Parent scope
             | 0x84 // Relative scope
             => {
-                let group = (a2.randomized_sprite_group_new)();
-                (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
-                act_group = group;
-                (a2.randomized_set_var_scope)(
-                    group,
-                    if has_bit(r#type, 1) {
-                        VarSpriteGroupScope::VSG_SCOPE_PARENT
-                    } else {
-                        VarSpriteGroupScope::VSG_SCOPE_SELF
-                    }
-                    .to_underlying(),
-                );
+                let group = new_group(s, RandomizedSpriteGroup::new);
+                (*group).base.nfo_line = (*cur_gps()).nfo_line;
+                act_group = group.cast();
+                (*group).var_scope = if has_bit(r#type, 1) {
+                    VarSpriteGroupScope::VSG_SCOPE_PARENT
+                } else {
+                    VarSpriteGroupScope::VSG_SCOPE_SELF
+                };
 
                 if has_bit(r#type, 2) {
                     if feature <= GrfSpecFeature::GSF_AIRCRAFT {
-                        (a2.randomized_set_var_scope)(
-                            group,
-                            VarSpriteGroupScope::VSG_SCOPE_RELATIVE.to_underlying(),
-                        );
+                        (*group).var_scope = VarSpriteGroupScope::VSG_SCOPE_RELATIVE;
                     }
-                    (a2.randomized_set_count)(group, buf.read_byte()?);
+                    (*group).count = buf.read_byte()?;
                 }
 
                 let triggers = buf.read_byte()?;
-                (a2.randomized_set_triggers)(group, gb(u32::from(triggers), 0, 7) as u8);
-                (a2.randomized_set_cmp_mode)(
-                    group,
-                    if has_bit(triggers, 7) {
-                        RandomizedSpriteGroupCompareMode::RSG_CMP_ALL
-                    } else {
-                        RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
-                    }
-                    .to_underlying(),
-                );
-                (a2.randomized_set_lowest_randbit)(group, buf.read_byte()?);
+                (*group).triggers = gb(u32::from(triggers), 0, 7) as u8;
+                (*group).cmp_mode = if has_bit(triggers, 7) {
+                    RandomizedSpriteGroupCompareMode::RSG_CMP_ALL
+                } else {
+                    RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
+                };
+                (*group).lowest_randbit = buf.read_byte()?;
 
                 let num_groups = buf.read_byte()?;
                 if !has_exactly_one_bit(num_groups) {
@@ -1056,10 +985,10 @@ pub(crate) fn new_sprite_group(
                     );
                 }
 
-                (a2.randomized_groups_reserve)(group, usize::from(num_groups));
+                (*group).groups.reserve(usize::from(num_groups));
                 for _ in 0..num_groups {
                     let result = get_group_from_group_id(s, setid, r#type, buf.read_word()?);
-                    (a2.randomized_groups_push_back)(group, result);
+                    (*group).groups.push(result);
                 }
             }
 
@@ -1163,26 +1092,26 @@ pub(crate) fn new_sprite_group(
                             break 'real;
                         }
 
-                        let group = (a2.real_sprite_group_new)();
-                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
-                        act_group = group;
+                        let group = new_group(s, RealSpriteGroup::new);
+                        (*group).base.nfo_line = (*cur_gps()).nfo_line;
+                        act_group = group.cast();
 
                         if loaded_same && loaded.len() > 1 {
                             loaded.truncate(1);
                         }
-                        (a2.real_loaded_reserve)(group, loaded.len());
+                        (*group).loaded.reserve(loaded.len());
                         for &spriteid in &loaded {
                             let t = create_group_from_group_id(s, feature, setid, r#type, spriteid);
-                            (a2.real_loaded_push_back)(group, t);
+                            (*group).loaded.push(t);
                         }
 
                         if loading_same && loading.len() > 1 {
                             loading.truncate(1);
                         }
-                        (a2.real_loading_reserve)(group, loading.len());
+                        (*group).loading.reserve(loading.len());
                         for &spriteid in &loading {
                             let t = create_group_from_group_id(s, feature, setid, r#type, spriteid);
-                            (a2.real_loading_push_back)(group, t);
+                            (*group).loading.push(t);
                         }
                     }
 
@@ -1193,9 +1122,9 @@ pub(crate) fn new_sprite_group(
                     | GrfSpecFeature::GSF_ROADSTOPS => {
                         let num_building_sprites = r#type.max(1);
 
-                        let group = (a2.tile_layout_sprite_group_new)();
-                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
-                        act_group = group;
+                        let group = new_group(s, TileLayoutSpriteGroup::new);
+                        (*group).base.nfo_line = (*cur_gps()).nfo_line;
+                        act_group = group.cast();
 
                         // On error, bail out immediately. Temporary GRF data was already freed
                         if read_sprite_layout(
@@ -1206,7 +1135,7 @@ pub(crate) fn new_sprite_group(
                                 feature,
                                 allow_var10: false,
                                 no_z_position: r#type == 0,
-                                dts: (a2.dts)(group),
+                                dts: &raw mut (*group).dts,
                             },
                         )? {
                             return Ok(());
@@ -1223,10 +1152,10 @@ pub(crate) fn new_sprite_group(
                             break 'production;
                         }
 
-                        let group = (a2.industry_production_sprite_group_new)();
-                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
-                        act_group = group;
-                        let production = ProductionGroup::new(common, group);
+                        let group = new_group(s, IndustryProductionSpriteGroup::new);
+                        (*group).base.nfo_line = (*cur_gps()).nfo_line;
+                        act_group = group.cast();
+                        let production = ProductionGroup::new(group.cast());
                         production.set_version(r#type);
                         // `std::size(group->subtract_input)` and `std::size(group->add_output)`
                         // are the arrays' declared sizes, `INDUSTRY_NUM_INPUTS` and

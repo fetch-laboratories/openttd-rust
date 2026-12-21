@@ -121,15 +121,6 @@ impl<'a> Game<'a> {
     fn process_orders(&self, v: Handle) -> bool {
         crate::orders::process_orders(v.vehicle(), self.vs.orders())
     }
-    /// `v->GetNumOrders()`.
-    fn get_num_orders(&self, v: Handle) -> VehicleOrderID {
-        crate::orders::get_num_orders(v.vehicle(), self.vs.orders())
-    }
-    /// `v->GetOrder(index)`.
-    fn get_order(&self, v: Handle, index: VehicleOrderID) -> Option<OrderView<'static>> {
-        crate::orders::get_order(v.vehicle(), index, self.vs.orders())
-            .map(crate::orders::OrderRef::view)
-    }
     /// `UpdateOrderDest(v, order, conditional_depth, pbs_look_ahead)`.
     fn update_order_dest(
         &self,
@@ -140,7 +131,7 @@ impl<'a> Game<'a> {
     ) -> bool {
         crate::orders::update_order_dest(
             v.vehicle(),
-            crate::orders::order_list(v.vehicle(), self.vs.orders()),
+            crate::orders::order_list(v.vehicle()),
             order,
             conditional_depth,
             pbs_look_ahead,
@@ -464,7 +455,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
 
         /* Exit if the current order doesn't have a destination, but the train has orders. */
         OrderType::OT_NOTHING | OrderType::OT_LEAVESTATION | OrderType::OT_LOADING
-            if g.get_num_orders(v).base() > 0 =>
+            if crate::orders::get_num_orders(v.vehicle()).base() > 0 =>
         {
             return;
         }
@@ -871,7 +862,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
         crate::witness::hit(crate::witness::TRAIN_ORDER_LOOKAHEAD);
         let g = self.g;
         let v = self.v;
-        if g.get_num_orders(v).base() == 0 {
+        if crate::orders::get_num_orders(v.vehicle()).base() == 0 {
             return false;
         }
 
@@ -883,18 +874,19 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
 
         loop {
             /* Wrap around. */
-            if self.index >= g.get_num_orders(v) {
+            if self.index >= crate::orders::get_num_orders(v.vehicle()) {
                 self.index = VehicleOrderID::from_base(0);
             }
 
-            let order = g.get_order(v, self.index);
+            let order = crate::orders::get_order(v.vehicle(), self.index)
+                .map(crate::orders::OrderRef::view);
             native_assert!(order.is_some());
 
             // The list has orders and the index is below their count, so `order` names one
             // of them, read in place until the list changes; past a failed assertion it is
             // read unchecked, as the original dereferences it.
             let view = order.unwrap_or_else(|| {
-                crate::orders::get_order_unchecked(v.vehicle(), self.index, g.vs.orders()).view()
+                crate::orders::get_order_unchecked(v.vehicle(), self.index).view()
             });
             let goto = match view.get_type() {
                 /* Skip service in depot orders when the train doesn't need service. */
@@ -916,7 +908,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
                         self.index = next;
                         /* Don't increment next, so no break here. */
                         if self.index != v.vehicle().cur_real_order_index()
-                            && depth < i32::from(g.get_num_orders(v).base())
+                            && depth < i32::from(crate::orders::get_num_orders(v.vehicle()).base())
                         {
                             continue;
                         }
@@ -936,7 +928,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             self.index = VehicleOrderID::from_base(self.index.base().wrapping_add(1));
             depth += 1;
             if !(self.index != v.vehicle().cur_real_order_index()
-                && depth < i32::from(g.get_num_orders(v).base()))
+                && depth < i32::from(crate::orders::get_num_orders(v.vehicle()).base()))
             {
                 return false;
             }

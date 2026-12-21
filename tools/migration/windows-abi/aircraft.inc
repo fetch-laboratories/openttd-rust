@@ -59,8 +59,8 @@ static void AircraftDirectBoundary()
 	p.refit.common = &p.common;
 	p.visits.refit = &p.refit;
 	vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
-	p.order_owner->services.invalidate_vehicle_order = [](void *shell, int32_t reason) noexcept {
-		CHECK(shell == aircraft_probe.vehicle.handle && reason == -2);
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *shell, int32_t reason) noexcept {
+		CHECK(static_cast<void *>(shell) == aircraft_probe.vehicle.handle && reason == -2);
 		auto v = aircraft_probe.vehicle;
 		CHECK(aircraft_probe.live);
 		aircraft_probe.orders++;
@@ -113,10 +113,10 @@ static void AircraftDirectBoundary()
 	CHECK(p.record.cached_max_speed == 2560);
 	/* A ProcessOrders callback replaces the order with OT_DUMMY. HandleLoading
 	 * advances both indices even on the second call of a tick. */
-	auto second = openttd_rust_order_vector_data(p.order_owner->vector.get())[0];
-	openttd_rust_order_vector_insert(p.order_owner->vector.get(), 1, &second);
+	auto second = p.order_owner->OrderAt(0);
+	openttd_rust_order_vector_insert(&p.order_owner->list->orders, 1, &second);
 	p.order_owner->vehicle->current_order.type = 0;
-	p.order_owner->services.invalidate_vehicle_order = [](void *, int32_t reason) noexcept {
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *, int32_t reason) noexcept {
 		CHECK(reason == -2 || reason == 0);
 		if (reason == -2) aircraft_probe.order_owner->vehicle->current_order.type = 5;
 		if (reason == 0) {
@@ -200,7 +200,7 @@ static void AircraftPhaseBoundary()
 	p.order_owner = std::make_unique<ControllerOrders>(&v);
 	p.record.orders = p.order_owner->vehicle.get();
 	v.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
-	p.order_owner->services.invalidate_vehicle_order = [](void *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.type = 4; };
+	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *, int32_t reason) noexcept { CHECK(reason == -2); aircraft_probe.orders++; aircraft_probe.order_owner->vehicle->current_order.type = 4; };
 	v.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
 	CHECK(openttd_rust_aircraft_tick(&leaves, p.vehicle));
 	CHECK(p.record.tick_counter == 8 && p.record.running_ticks == 1 && p.orders == 2 && p.consist.current_order_time == 41);
@@ -209,7 +209,7 @@ static void AircraftPhaseBoundary()
 	 * read. Their mutation yields exactly one move; a stale snapshot yields none. */
 
 	p.record.subtype = 2;
-	p.order_owner->vehicle->current_order = openttd_rust_order_vector_data(p.order_owner->vector.get())[0];
+	p.order_owner->vehicle->current_order = p.order_owner->OrderAt(0);
 	p.vehicle.state->state = 14; p.vehicle.state->targetairport = 7;
 	leaves.station = [](uint16_t station) noexcept { CHECK(station == 7); return reinterpret_cast<const OpenTTDStation *>(&aircraft_probe); };
 	leaves.airport_tile = [](const OpenTTDStation *) noexcept { return uint32_t{0}; }; leaves.rotation = [](const OpenTTDStation *) noexcept { return uint8_t{0}; }; leaves.airport_width = leaves.airport_height = [](const OpenTTDStation *) noexcept { return uint8_t{8}; };

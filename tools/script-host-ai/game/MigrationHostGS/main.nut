@@ -21,6 +21,9 @@ class MigrationHostGS extends GSController {
 		foreach (item, value in data.list) list += " " + item + "=" + value;
 		print("HOST gs load data items=" + data.items[0] + "," + data.items[1] + "," + data.items[2][0] + ",[" + data.items[3] + "]" + " flag=" + data.flag + " none=" + (("none" in data) && data.none == null) + " nested=" + data.nested.depth + " list=" + list);
 	}
+	function Record(name, value) {
+		this.Log("wrappers " + name + ": " + value + " " + GSError.GetLastError());
+	}
 	function Events() {
 		local text = "";
 		while (GSEventController.IsEventWaiting()) {
@@ -137,6 +140,176 @@ class MigrationHostGS extends GSController {
 			}
 		}
 		this.Log("text order conditions " + conditions);
+
+		/* The goal, story, league and sign wrappers run in Rust. */
+		this.phase = "wrappers";
+		local company = this.companies[0];
+		local plain = GSText(GSText.STR_HOST_PLAIN);
+		local town = towns.Begin();
+		local industry = industries.Begin();
+		local long = "a text long enough to leave the plan's own bytes";
+		local global_page = GSStoryPage.New(GSCompany.COMPANY_INVALID, plain);
+		local company_page = GSStoryPage.New(company, null);
+		this.Record("story new", global_page + " " + company_page + " " + GSStoryPage.New(9, plain));
+		local goals = [
+			["none", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_NONE, 0],
+			["bad none", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_NONE, 1],
+			["tile", company, "tile goal", GSGoal.GT_TILE, tile],
+			["bad tile", company, "tile goal", GSGoal.GT_TILE, -1],
+			["industry", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_INDUSTRY, industry],
+			["bad industry", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_INDUSTRY, 65535],
+			["town", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_TOWN, town],
+			["bad town", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_TOWN, 65535],
+			["company", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_COMPANY, company],
+			["bad company", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_COMPANY, 9],
+			["global page", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_STORY_PAGE, global_page],
+			["company page", company, plain, GSGoal.GT_STORY_PAGE, company_page],
+			["bad company page", GSCompany.COMPANY_INVALID, plain, GSGoal.GT_STORY_PAGE, company_page],
+			["bad type", GSCompany.COMPANY_INVALID, plain, 7, 0],
+			["null", GSCompany.COMPANY_INVALID, null, GSGoal.GT_NONE, 0],
+			["invalid company", 9, plain, GSGoal.GT_NONE, 0],
+		];
+		local ids = {};
+		foreach (item in goals) {
+			ids[item[0]] <- GSGoal.New(item[1], item[2], item[3], item[4]);
+			this.Record("goal new " + item[0], ids[item[0]]);
+		}
+		{
+			local mode = GSCompanyMode(company);
+			this.Record("goal new company mode", GSGoal.New(GSCompany.COMPANY_INVALID, plain, GSGoal.GT_NONE, 0));
+		}
+		local goal = ids["none"];
+		local company_goal = ids["tile"];
+		this.Record("goal valid", GSGoal.IsValidGoal(goal) + " " + GSGoal.IsValidGoal(65000) + " " + GSGoal.IsValidGoalDestination(company, GSGoal.GT_STORY_PAGE, company_page));
+		this.Record("goal destination", GSGoal.SetDestination(goal, GSGoal.GT_TOWN, town) + " " + GSGoal.SetDestination(company_goal, GSGoal.GT_STORY_PAGE, global_page));
+		this.Record("goal destination refused", GSGoal.SetDestination(65000, GSGoal.GT_NONE, 0) + " " + GSGoal.SetDestination(goal, GSGoal.GT_TILE, -1));
+		this.Record("goal text", GSGoal.SetText(goal, "goal text") + " " + GSGoal.SetText(goal, null) + " " + GSGoal.SetText(65000, plain));
+		this.Record("goal progress", GSGoal.SetProgress(goal, "half") + " " + GSGoal.SetProgress(company_goal, null) + " " + GSGoal.SetProgress(65000, null));
+		this.Record("goal completed", GSGoal.SetCompleted(goal, true) + " " + GSGoal.IsCompleted(goal) + " " + GSGoal.IsCompleted(company_goal) + " " + GSGoal.IsCompleted(65000));
+		local questions = [
+			["accepted", 1, GSGoal.QT_QUESTION, GSGoal.BUTTON_OK | GSGoal.BUTTON_CANCEL],
+			["no button", 2, GSGoal.QT_QUESTION, 0],
+			["information", 3, GSGoal.QT_INFORMATION, 0],
+			["four buttons", 4, GSGoal.QT_WARNING, GSGoal.BUTTON_OK | GSGoal.BUTTON_YES | GSGoal.BUTTON_NO | GSGoal.BUTTON_CANCEL],
+			["mask", 5, GSGoal.QT_ERROR, 1 << 18],
+			["type", 6, 4, GSGoal.BUTTON_OK],
+			["uniqueid", 65536, GSGoal.QT_QUESTION, GSGoal.BUTTON_OK],
+		];
+		foreach (item in questions) {
+			this.Record("goal question " + item[0], GSGoal.Question(item[1], GSCompany.COMPANY_INVALID, long, item[2], item[3]));
+		}
+		this.Record("goal question company", GSGoal.Question(7, company, plain, GSGoal.QT_QUESTION, GSGoal.BUTTON_YES) + " " + GSGoal.Question(8, 9, plain, GSGoal.QT_QUESTION, GSGoal.BUTTON_YES) + " " + GSGoal.Question(9, GSCompany.COMPANY_INVALID, null, GSGoal.QT_QUESTION, GSGoal.BUTTON_YES));
+		this.Record("goal question client", GSGoal.QuestionClient(10, 1, plain, GSGoal.QT_QUESTION, GSGoal.BUTTON_OK));
+		this.Record("goal remove", GSGoal.Remove(ids["industry"]) + " " + GSGoal.Remove(ids["industry"]) + " " + GSGoal.Remove(65000));
+		this.Record("goal close", GSGoal.CloseQuestion(1) + " " + GSGoal.CloseQuestion(3) + " " + GSGoal.CloseQuestion(65536));
+
+		local push = GSStoryPage.MakePushButtonReference(GSStoryPage.SPBC_RED, GSStoryPage.SPBF_FLOAT_LEFT);
+		local elements = [
+			["text", global_page, GSStoryPage.SPET_TEXT, 0, plain],
+			["location", global_page, GSStoryPage.SPET_LOCATION, tile, "location"],
+			["goal", global_page, GSStoryPage.SPET_GOAL, goal, null],
+			["push", global_page, GSStoryPage.SPET_BUTTON_PUSH, push, "push"],
+			["tile", company_page, GSStoryPage.SPET_BUTTON_TILE, GSStoryPage.MakeTileButtonReference(GSStoryPage.SPBC_YELLOW, 0, GSStoryPage.SPBC_BUOY), "tile"],
+			["vehicle", company_page, GSStoryPage.SPET_BUTTON_VEHICLE, GSStoryPage.MakeVehicleButtonReference(GSStoryPage.SPBC_PINK, 0, GSStoryPage.SPBC_HQ, GSVehicle.VT_ROAD), long],
+			["company goal", company_page, GSStoryPage.SPET_GOAL, company_goal, null],
+			["bad page", 65000, GSStoryPage.SPET_TEXT, 0, plain],
+			["bad type", global_page, 6, 0, plain],
+			["null text", global_page, GSStoryPage.SPET_TEXT, 0, null],
+			["bad tile", global_page, GSStoryPage.SPET_LOCATION, -1, plain],
+			["bad goal", global_page, GSStoryPage.SPET_GOAL, 65000, null],
+			["global company goal", global_page, GSStoryPage.SPET_GOAL, company_goal, null],
+		];
+		local element_ids = {};
+		foreach (item in elements) {
+			element_ids[item[0]] <- GSStoryPage.NewElement(item[1], item[2], item[3], item[4]);
+			this.Record("story element " + item[0], element_ids[item[0]]);
+		}
+		local updates = [
+			["text", 0, "updated"],
+			["location", tile + 1, plain],
+			["goal", company_goal, null],
+			["push", push, long],
+			["tile", GSStoryPage.MakeTileButtonReference(GSStoryPage.SPBC_RED, GSStoryPage.SPBF_FLOAT_RIGHT, GSStoryPage.SPBC_HQ), "tile"],
+			["vehicle", GSStoryPage.MakeVehicleButtonReference(GSStoryPage.SPBC_YELLOW, GSStoryPage.SPBF_FLOAT_LEFT, GSStoryPage.SPBC_BUOY, GSVehicle.VT_RAIL), "vehicle"],
+			["stale goal", ids["industry"], null],
+			["company goal", goal, null],
+			["null text", 0, null],
+			["bad tile", -1, plain],
+		];
+		foreach (item in updates) {
+			local element = item[0] == "null text" ? element_ids["text"] : item[0] == "bad tile" ? element_ids["location"] : item[0] == "stale goal" ? element_ids["goal"] : element_ids[item[0]];
+			this.Record("story update " + item[0], GSStoryPage.UpdateElement(element, item[1], item[2]));
+		}
+		this.Record("story update bad element", GSStoryPage.UpdateElement(65000, 0, plain));
+		this.Record("story sort", GSStoryPage.GetPageSortValue(company_page) + " " + GSStoryPage.GetPageSortValue(65000) + " " + GSStoryPage.GetPageElementSortValue(element_ids["push"]) + " " + GSStoryPage.GetPageElementSortValue(65000));
+		this.Record("story title", GSStoryPage.SetTitle(global_page, long) + " " + GSStoryPage.SetTitle(company_page, null) + " " + GSStoryPage.SetTitle(65000, plain));
+		this.Record("story company", GSStoryPage.GetCompany(global_page) + " " + GSStoryPage.GetCompany(company_page) + " " + GSStoryPage.GetCompany(65000));
+		this.Record("story date", GSStoryPage.SetDate(company_page, GSDate.GetDate(1990, 2, 3)) + " " + GSStoryPage.GetDate(company_page) + " " + GSStoryPage.SetDate(65000, 0) + " " + GSStoryPage.GetDate(65000));
+		this.Record("story show", GSStoryPage.Show(global_page) + " " + GSStoryPage.Show(65000));
+		local lists = "";
+		foreach (page, value in GSStoryPageList(company)) lists += " " + page + "=" + value;
+		lists += " |";
+		foreach (page, value in GSStoryPageList(GSCompany.COMPANY_INVALID)) lists += " " + page + "=" + value;
+		lists += " |";
+		foreach (element, value in GSStoryPageElementList(company_page)) lists += " " + element + "=" + value;
+		lists += " | " + GSStoryPageElementList(65000).Count();
+		this.Record("story lists", lists);
+		{
+			local mode = GSCompanyMode(company);
+			this.Record("story company mode", GSStoryPage.GetDate(company_page) + " " + GSStoryPage.Remove(company_page) + " " + GSStoryPage.RemoveElement(element_ids["text"]));
+		}
+		this.Record("story remove", GSStoryPage.RemoveElement(element_ids["text"]) + " " + GSStoryPage.RemoveElement(element_ids["text"]) + " " + GSStoryPage.Remove(company_page) + " " + GSStoryPage.Remove(company_page));
+
+		local table = GSLeagueTable.New("league", "header", "footer");
+		this.Record("league new", table + " " + GSLeagueTable.New(plain, null, null) + " " + GSLeagueTable.New(long, long, long) + " " + GSLeagueTable.New(null, plain, plain));
+		local rows = [
+			["accepted", table, 0x123456789, company, "row", "score", GSLeagueTable.LINK_COMPANY, company],
+			["negative", table, -0x123456789, GSCompany.COMPANY_INVALID, long, long, GSLeagueTable.LINK_TILE, tile],
+			["bad table", 200, 1, GSCompany.COMPANY_INVALID, "row", "score", GSLeagueTable.LINK_NONE, 0],
+			["bad company", table, 1, 9, "row", "score", GSLeagueTable.LINK_NONE, 0],
+			["null text", table, 1, GSCompany.COMPANY_INVALID, null, "score", GSLeagueTable.LINK_NONE, 0],
+			["null score", table, 1, GSCompany.COMPANY_INVALID, "row", null, GSLeagueTable.LINK_NONE, 0],
+			["bad link", table, 1, GSCompany.COMPANY_INVALID, "row", "score", GSLeagueTable.LINK_TILE, -1],
+		];
+		local row_ids = {};
+		foreach (item in rows) {
+			row_ids[item[0]] <- GSLeagueTable.NewElement(item[1], item[2], item[3], item[4], item[5], item[6], item[7]);
+			this.Record("league element " + item[0], row_ids[item[0]]);
+		}
+		local row = row_ids["accepted"];
+		this.Record("league data", GSLeagueTable.UpdateElementData(row, GSCompany.COMPANY_INVALID, "data", GSLeagueTable.LINK_TOWN, town) + " " + GSLeagueTable.UpdateElementData(row, 9, "data", GSLeagueTable.LINK_NONE, 0) + " " + GSLeagueTable.UpdateElementData(row, company, null, GSLeagueTable.LINK_NONE, 0) + " " + GSLeagueTable.UpdateElementData(65000, company, plain, GSLeagueTable.LINK_NONE, 0));
+		this.Record("league score", GSLeagueTable.UpdateElementScore(row, 0x7123456789A, "big") + " " + GSLeagueTable.UpdateElementScore(row_ids["negative"], -0x7123456789A, long) + " " + GSLeagueTable.UpdateElementScore(row, 1, null) + " " + GSLeagueTable.UpdateElementScore(65000, 1, plain));
+		this.Record("league valid", GSLeagueTable.IsValidLeagueTable(table) + " " + GSLeagueTable.IsValidLeagueTable(200) + " " + GSLeagueTable.IsValidLeagueTableElement(row) + " " + GSLeagueTable.IsValidLeagueTableElement(65000));
+		this.Record("league remove", GSLeagueTable.RemoveElement(row) + " " + GSLeagueTable.RemoveElement(row) + " " + GSLeagueTable.IsValidLeagueTableElement(row));
+
+		local sign = GSSign.BuildSign(tile, "sign");
+		this.Record("sign build", sign + " " + GSSign.BuildSign(-1, "sign") + " " + GSSign.BuildSign(tile, null) + " " + GSSign.BuildSign(tile, "") + " " + GSSign.BuildSign(tile, "0123456789012345678901234567890123"));
+		this.Record("sign name", GSSign.SetName(sign, GSText(GSText.STR_HOST_RAW, "renamed")) + " " + GSSign.GetName(sign));
+		this.Record("sign name long", GSSign.SetName(sign, "01234567890123456789012345678901"));
+		this.Record("sign name short", GSSign.SetName(sign, "0123456789012345678901234567890"));
+		this.Record("sign name null", GSSign.SetName(sign, null));
+		this.Record("sign name empty", GSSign.SetName(sign, ""));
+		this.Record("sign location", GSSign.GetLocation(sign) + " " + GSSign.GetOwner(sign) + " " + GSSign.GetLocation(65000) + " " + GSSign.GetOwner(65000));
+		local company_sign;
+		{
+			local mode = GSCompanyMode(company);
+			company_sign = GSSign.BuildSign(tile, "company sign");
+			this.Record("sign company", company_sign + " " + GSSign.IsValidSign(company_sign) + " " + GSSign.IsValidSign(sign) + " " + GSSign.GetOwner(company_sign));
+		}
+		local other = GSCompany.COMPANY_INVALID;
+		foreach (c in this.companies) {
+			if (c != company && GSCompany.ResolveCompanyID(c) != GSCompany.COMPANY_INVALID) other = c;
+		}
+		{
+			local mode = GSCompanyMode(other);
+			this.Record("sign other company", other + " " + GSCompanyMode.IsValid() + " " + GSSign.IsValidSign(company_sign) + " " + GSSign.GetOwner(company_sign) + " " + GSSign.SetName(company_sign, "x") + " " + GSSign.RemoveSign(company_sign));
+		}
+		this.Record("sign deity", GSSign.IsValidSign(company_sign) + " " + GSSign.GetOwner(company_sign) + " " + GSSign.SetName(company_sign, "x") + " " + GSSign.RemoveSign(company_sign));
+		{
+			local mode = GSCompanyMode(GSCompany.COMPANY_INVALID);
+			this.Record("sign invalid mode", GSSign.IsValidSign(sign) + " " + GSSign.RemoveSign(sign));
+		}
+		this.Record("sign remove", GSSign.RemoveSign(sign) + " " + GSSign.RemoveSign(sign) + " " + GSSignList().Count());
 
 		this.phase = "idle";
 		while (this.GetTick() < 2600) { this.Sleep(100); this.Events(); }

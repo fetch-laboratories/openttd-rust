@@ -6,8 +6,7 @@
  */
 
 //! Functions from `vehiclelist_func.h` for generating vehicle lists.
-use crate::order_type::OrderListID;
-use crate::orders::{OrderListRef, OrderView};
+use crate::orders::OrderView;
 use crate::station_service::Links;
 use crate::vehicle::VehicleRef;
 
@@ -27,17 +26,7 @@ pub(crate) fn find_vehicles_with_order(
 ) {
     // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
     let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
-    // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
-    for id in (OrderListID::Begin.base()..OrderListID::End.base())
-        .take((links.order_pool_size)())
-        .map(OrderListID::from_base)
-    {
-        let shell = (links.order_list)(id.base());
-        if shell.is_null() {
-            continue;
-        }
-        let orderlist = OrderListRef::of(shell, orders);
-
+    for orderlist in crate::orders::iterate_lists(orders) {
         /* We assume all vehicles sharing an order list match the condition. */
         // SAFETY: A live order list has a first shared vehicle, which the original passes on
         // unchecked.

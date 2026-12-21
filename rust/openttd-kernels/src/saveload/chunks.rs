@@ -146,8 +146,8 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     native_entry(*b"DEPT"),
     // _order_chunk_handlers
     native_entry(*b"BKOR"),
-    native_entry(*b"ORDR"),
-    native_entry(*b"ORDL"),
+    Entry::Rust(&super::order_sl::ORDR),
+    Entry::Rust(&super::order_sl::ORDL),
     // _industry_chunk_handlers
     native_entry(*b"INDY"),
     Entry::Rust(&super::industry_sl::IIDS),

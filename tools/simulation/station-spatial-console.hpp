@@ -110,13 +110,13 @@ static void Station602Triggers(Station *st, Axis axis)
 {
 	FixtureGRFFile file; file.grfid = 0x602; file.grf_version = 8;
 	FixtureStationSpec spec{}; spec.grf_prop.grffile = &file; spec.cargo_triggers = 1;
-	StationNeed(SpriteGroup::CanAllocateItem(3), __LINE__);
-	auto *result = new CallbackResultSpriteGroup(0);
-	auto *animation = new DeterministicSpriteGroup(); animation->var_scope = VSG_SCOPE_SELF; animation->size = DSG_SIZE_DWORD;
+	StationNeed(FixtureCanAllocateGroups(3), __LINE__);
+	auto *result = FixtureNew<CallbackResultSpriteGroup>(0);
+	auto *animation = FixtureNew<DeterministicSpriteGroup>(); animation->var_scope = VSG_SCOPE_SELF; animation->size = DSG_SIZE_DWORD;
 	animation->default_result = {true, nullptr};
 	/* TriggerStationAnimation passes random bits in var10; var18 is the trigger. */
-	animation->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}};
-	auto *random = new RandomizedSpriteGroup(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; random->groups = {result, result};
+	FixtureAssign(animation->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = 0x7F}});
+	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; random->lowest_randbit = 16; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
 	st->speclist.resize(2); st->speclist[1] = {&spec, file.grfid, 0};
 	TileIndex start = st->train_station.tile, middle = start + TileOffsByAxis(axis), end = start + 2 * TileOffsByAxis(axis);
 	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 1);
@@ -132,7 +132,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, animation);
 		StationNeed(GetStationSpec(middle) == &spec, __LINE__);
 		StationResolverObject program(&spec, st, middle, CBID_STATION_ANIMATION_TRIGGER, 0x12345678, 7);
-		StationNeed(program.root_spritegroup == animation && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
+		StationNeed(program.root_spritegroup == FixtureBase(animation) && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
 		for (TileIndex t : st->train_station) SetAnimationFrame(t, 0x80);
 		auto expected = _random; expected.Next();
 		TriggerStationAnimation(st, middle, trigger);
@@ -151,7 +151,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		random->triggers = 1U << to_underlying(rt); st->cached_cargo_triggers = 1;
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random);
 		StationResolverObject reseed(&spec, st, middle, CBID_RANDOM_TRIGGER);
-		StationNeed(reseed.root_spritegroup == random && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
+		StationNeed(reseed.root_spritegroup == FixtureBase(random) && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
 		reseed.SetWaitingRandomTriggers(StationRandomTriggers{rt}); reseed.ResolveRerandomisation();
 		StationNeed(reseed.GetReseedSum() == (1U << 16) && reseed.GetUsedRandomTriggers().base() == random->triggers, __LINE__);
 		for (TileIndex t : st->train_station) SetStationTileRandomBits(t, 0);
@@ -168,7 +168,7 @@ static void Station602Triggers(Station *st, Axis axis)
 	SetStationTileBlocked(end, false);
 	for (TileIndex t : st->train_station) SetCustomStationSpecIndex(t, 0);
 	st->speclist.clear(); StationUpdateCachedTriggers(st);
-	delete random; delete animation; delete result;
+	FixtureDelete(random); FixtureDelete(animation); FixtureDelete(result);
 }
 static void Station602Rail(TileIndex tile, DoCommandFlags exec)
 {

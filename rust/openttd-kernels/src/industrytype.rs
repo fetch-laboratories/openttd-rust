@@ -48,6 +48,60 @@ impl<T> NativeVec<T> {
     pub(crate) const fn as_mut_ptr(&self) -> *mut T {
         self.items
     }
+    /// `data()` and `size()` of the vector at `this`, read by two field-sized loads with no
+    /// reference to it, for readers of a vector shared with C++.
+    ///
+    /// # Safety
+    /// `this` is a live vector.
+    pub(crate) const unsafe fn raw_parts(this: *const Self) -> (*const T, usize) {
+        // SAFETY: The caller's contract.
+        unsafe { ((*this).items.cast_const(), (*this).count) }
+    }
+    /// Replace the vector at `this`, whose elements are plain data of `size` bytes aligned to
+    /// `align`, the layout of the element type of the vector's real owner, with `count` elements
+    /// copied from `items`, allocated as that owner's `from_vec` would, so that its drop frees
+    /// them. `this` may be any `NativeVec` view of the vector, as every element type shares the
+    /// header.
+    ///
+    /// # Safety
+    /// `this` is a live vector of such elements, which have no destructor, and `items` is
+    /// readable for `count` of them; it may alias the vector.
+    #[cfg(feature = "native-test-support")]
+    pub(crate) unsafe fn assign_bytes(
+        this: *mut Self,
+        items: *const u8,
+        count: usize,
+        size: usize,
+        align: usize,
+    ) {
+        let layout = |capacity: usize| {
+            std::alloc::Layout::from_size_align(size * capacity, align).expect("an element layout")
+        };
+        let bytes = if count == 0 || size == 0 {
+            std::ptr::without_provenance_mut::<u8>(align)
+        } else {
+            // SAFETY: A nonzero layout; `items` is readable for the copy, which ends before the
+            // old storage is freed.
+            unsafe {
+                let bytes = std::alloc::alloc(layout(count));
+                if bytes.is_null() {
+                    std::alloc::handle_alloc_error(layout(count));
+                }
+                std::ptr::copy_nonoverlapping(items, bytes, size * count);
+                bytes
+            }
+        };
+        // SAFETY: The caller's contract; a nonzero capacity marks an allocation of `capacity`
+        // elements of this layout.
+        unsafe {
+            if (*this).capacity != 0 && size != 0 {
+                std::alloc::dealloc((*this).items.cast(), layout((*this).capacity));
+            }
+            (*this).items = bytes.cast();
+            (*this).count = count;
+            (*this).capacity = if size == 0 { 0 } else { count };
+        }
+    }
     pub(crate) fn resize(&mut self, count: usize, value: T)
     where
         T: Clone,

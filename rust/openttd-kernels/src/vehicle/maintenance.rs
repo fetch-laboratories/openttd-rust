@@ -406,9 +406,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
 /// service-in-depot order. See
 /// `needs_servicing`. Returns true if the current order should be interrupted.
 fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
-    getter::<C>();
-    let orders = base.orders();
-    if crate::orders::has_depot_order(v, orders) {
+    if crate::orders::has_depot_order(v) {
         return false;
     }
     let current_order = v.current_order();
