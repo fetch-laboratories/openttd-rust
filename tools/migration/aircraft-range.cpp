@@ -18,7 +18,7 @@
 #include "rust/newgrf_vehicle_ffi.h"
 #include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
-#include "company_base.h"
+#include "rust/abi_ffi.h"
 #include "rust/company_ffi.h"
 #include "rust/company_table.h"
 #include "rust/command_post_ffi.h"
@@ -30,6 +30,10 @@
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
+
+/* The company record stays opaque here: `company_base.h` needs the game's headers. */
+struct OpenTTDCompanyRecord;
+extern "C" OpenTTDCompanyRecord *openttd_rust_company_record_new();
 
 static constexpr uint32_t INVALID_TILE = UINT32_MAX;
 static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18, VAF_DEST_TOO_FAR = 0, _local_company = 0, _plane_speed = 1;
@@ -119,8 +123,10 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	static uint8_t current_company = 0;
 	/* Company 0, an AI, alone in the company pool. */
 	static OpenTTDCompanyRecord *owner_record = openttd_rust_company_record_new();
-	owner_record->index = CompanyID(0);
-	owner_record->is_ai = true;
+	/* `index` is the record's second member and `is_ai` its fifteenth; item 2 + 2n is member n's offset. */
+	auto *owner_bytes = reinterpret_cast<std::byte *>(owner_record);
+	owner_bytes[openttd_rust_abi_layout_named("OpenTTDCompanyRecord", 2 + 2 * 1)] = std::byte{0};
+	owner_bytes[openttd_rust_abi_layout_named("OpenTTDCompanyRecord", 2 + 2 * 14)] = std::byte{1};
 	static RustPoolSlot owner_slot{owner_record, owner_record};
 	static RustPoolDescriptor owner_pool{};
 	owner_pool.slots = {&owner_slot, 1, 0};

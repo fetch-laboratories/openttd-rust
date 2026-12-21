@@ -31,17 +31,17 @@
 #include "settings_type.h"
 #include "order_func.h"
 #include "vehicle_type.h"
-#ifdef WITH_RUST
-#include "rust/clock_native.hpp"
-#include "rust/script_core_ffi.h"
-#include "rust/script_host_ffi.h"
-#include "rust/script_instance_table.h"
 /** A company's members: the candidate's record, the reference's company. */
 #ifdef WITH_RUST
 template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
 #else
 template <class T> static auto &CompanyMembers(T *c) { return *c; }
 #endif
+#ifdef WITH_RUST
+#include "rust/clock_native.hpp"
+#include "rust/script_core_ffi.h"
+#include "rust/script_host_ffi.h"
+#include "rust/script_instance_table.h"
 #endif
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
