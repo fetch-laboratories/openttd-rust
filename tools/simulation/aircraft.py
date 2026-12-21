@@ -429,6 +429,8 @@ def build_range_probe(
         "-I",
         str(candidate_build / "generated-abi"),
         "-I",
+        str(ROOT / "src/rust"),
+        "-I",
         str(folder),
         str(ROOT / "tools/migration/aircraft-range.cpp"),
         str(archive),
