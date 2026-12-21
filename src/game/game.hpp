@@ -67,11 +67,6 @@ public:
 
 	static void Rescan();
 
-	/**
-	 * Save data from a GameScript to a savegame.
-	 */
-	static void Save();
-
 	/** Wrapper function for GameScanner::GetConsoleList */
 	static void GetConsoleList(std::string &output, bool newest_only);
 	/** Wrapper function for GameScanner::GetConsoleLibraryList */

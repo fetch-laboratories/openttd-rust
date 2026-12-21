@@ -62,7 +62,7 @@ impl GRFConfigFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFConfigFlags(u8);
 crate::strong_typedef_type::impl_base!(GRFConfigFlags, u8; from_base);
-base_bitset_type::impl_enum_bitset!(GRFConfigFlags, GRFConfigFlag, u8; EMPTY, test, set_mut, reset_mut, set_to_mut);
+base_bitset_type::impl_enum_bitset!(GRFConfigFlags, GRFConfigFlag, u8; EMPTY, any, from_element, test, set_mut, reset_mut, set_to_mut, with);
 
 /// `GRFStatus`: status of GRF.
 #[repr(transparent)]
@@ -1214,20 +1214,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_set_value(
 #[expect(unsafe_code, reason = "export over the caller's live config")]
 pub unsafe extern "C" fn openttd_rust_grf_config_set_parameter_defaults(config: *mut GRFConfig) {
     set_parameter_defaults(config);
-}
-
-/// `GRFConfig::SetSuitablePalette`.
-///
-/// # Safety
-/// `config` names a live config.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live config")]
-pub unsafe extern "C" fn openttd_rust_grf_config_set_suitable_palette(
-    s: &crate::services::Services,
-    config: *mut GRFConfig,
-) {
-    // SAFETY: This function's contract.
-    unsafe { &mut *config }.set_suitable_palette(s);
 }
 
 /// `GRFConfig::param.emplace_back(0)`, for the parameter window.

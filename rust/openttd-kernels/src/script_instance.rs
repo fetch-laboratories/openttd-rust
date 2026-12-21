@@ -6,13 +6,17 @@
  */
 
 //! `script_instance.cpp`'s native frames, as the AI and Game cores (`ai.rs`, `game.rs`)
-//! call them.
+//! call them, and the script save stream's loading: `ScriptInstance::Load`, `LoadEmpty`,
+//! `LoadObjects(ScriptData *)` and `SaveEmpty`.
 //!
 //! The instance shells stay native: `AIInstance` and `GameInstance` own their
 //! [`Host`], and each running instance's slot holds that host, whose `instance` names the
-//! shell. Each leaf is the original's own statement over the Squirrel VM or the script save
-//! stream, which no Rust port has; the VM's leaves retire with the VM in phase 6, and
-//! `save_empty` with the script save stream in #1201's third PR.
+//! shell. Each leaf is the original's own statement over the Squirrel VM, which no Rust port
+//! has; the VM's leaves retire with the VM in phase 6.
+//!
+//! A loaded [`ScriptData`] list is a Rust record its configuration owns until the script
+//! starts; the native `LoadOnStack` frame reads its items in place, taking the item at the
+//! list's `front` and storing the index plus one, and pushes them onto the VM.
 //!
 //! A leaf that runs or allocates in a VM catches what it raises into the caller's
 //! [`ScriptUnwind`] slot and reports it. Rust then returns at once with [`Raised`], as the
@@ -29,7 +33,13 @@ use crate::company::FinanceServices;
 use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::game_state::ServiceSlot;
-use crate::script_config::OpenTTDScriptData;
+use crate::industrytype::NativeVec;
+use crate::saveload::descriptor::{SaveLoad, sleg_var};
+use crate::saveload::object::sl_object;
+use crate::saveload::{
+    OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarTypes, corrupt,
+    version_before,
+};
 use crate::script_host::{Host, ScriptInstance};
 use crate::script_info::{Info, ScriptInfo};
 use crate::services_assert::native_assert;
@@ -92,11 +102,9 @@ pub struct Services {
     pub instance_delete: extern "C" fn(*mut ScriptInstance),
     /// `ScriptInstance::LoadOnStack(data)`.
     pub load_on_stack:
-        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut OpenTTDScriptData) -> bool,
+        extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance, *mut ScriptData) -> bool,
     /// `ScriptInstance::Save`.
     pub save: extern "C" fn(*mut ScriptUnwind, *mut ScriptInstance) -> bool,
-    /// `ScriptInstance::SaveEmpty`.
-    pub save_empty: extern "C" fn(*mut ScriptUnwind) -> bool,
 }
 
 crate::abi::layouts! {
@@ -114,8 +122,282 @@ crate::abi::layouts! {
         instance_delete,
         load_on_stack,
         save,
-        save_empty,
     };
+}
+
+/// `ScriptInstance::SQSaveLoadType : uint8_t`: the type of the data that follows in the
+/// savegame.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SQSaveLoadType(u8);
+impl SQSaveLoadType {
+    /// The following data is an integer.
+    pub const SQSL_INT: Self = Self(0x00);
+    /// The following data is an string.
+    pub const SQSL_STRING: Self = Self(0x01);
+    /// The following data is an array.
+    pub const SQSL_ARRAY: Self = Self(0x02);
+    /// The following data is an table.
+    pub const SQSL_TABLE: Self = Self(0x03);
+    /// The following data is a boolean.
+    pub const SQSL_BOOL: Self = Self(0x04);
+    /// A null variable.
+    pub const SQSL_NULL: Self = Self(0x05);
+    /// The following data is an instance.
+    pub const SQSL_INSTANCE: Self = Self(0x06);
+    /// Marks the end of an array or table, no data follows.
+    pub const SQSL_ARRAY_TABLE_END: Self = Self(0xFF);
+}
+
+/// Which alternative of the original's `ScriptDataVariant` (`std::variant<SQInteger,
+/// std::string, SQBool, SQSaveLoadType>`) an item holds: its index in that order, which
+/// `script_instance.hpp`'s `ScriptDataKind` repeats.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScriptDataKind(u8);
+impl ScriptDataKind {
+    /// An `SQInteger`, in `value`.
+    pub const SQ_INTEGER: Self = Self(0);
+    /// A `std::string`, in `string`.
+    pub const STRING: Self = Self(1);
+    /// An `SQBool`, in `value`.
+    pub const SQ_BOOL: Self = Self(2);
+    /// An `SQSaveLoadType`, in `value`.
+    pub const SQ_SAVE_LOAD_TYPE: Self = Self(3);
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `ScriptInstance::ScriptDataVariant`: one loaded item of a script's saved data.
+    #[derive(Debug)]
+    "OpenTTDScriptDataItem" ["script_info"] => pub struct ScriptDataItem {
+        /// The alternative the item holds.
+        pub kind: ScriptDataKind,
+        /// The `SQInteger`, the `SQBool` or the `SQSaveLoadType`.
+        pub value: i64,
+        /// The string.
+        pub string: NativeVec<u8> => "RustVector<uint8_t>",
+    }
+    /// `ScriptInstance::ScriptData`: the loaded items of a script's saved data, read from
+    /// the front.
+    #[derive(Debug)]
+    "OpenTTDScriptData" ["script_info"] => pub struct ScriptData {
+        /// The items in the order they were loaded.
+        pub items: NativeVec<ScriptDataItem> => "RustVector<OpenTTDScriptDataItem>",
+        /// The index of the front item; the items before it were popped.
+        pub front: usize,
+    }
+}
+
+impl ScriptDataItem {
+    /// An item of `kind` holding `value`.
+    const fn scalar(kind: ScriptDataKind, value: i64) -> Self {
+        Self {
+            kind,
+            value,
+            string: NativeVec::new(),
+        }
+    }
+
+    /// An item holding `type`.
+    const fn save_load_type(r#type: SQSaveLoadType) -> Self {
+        Self::scalar(ScriptDataKind::SQ_SAVE_LOAD_TYPE, r#type.0 as i64)
+    }
+}
+
+#[cfg(test)]
+impl Drop for ScriptData {
+    /// Record the freed list's version, its first item, for the tests of its owner.
+    fn drop(&mut self) {
+        let version = self.items.first().map_or(-1, |item| item.value);
+        tests::FREED.with(|f| f.borrow_mut().push(version));
+    }
+}
+
+/// `_script_byte`, over `script_sl_byte`: used as source/target by the script saveload code
+/// to store/load a single byte.
+fn script_byte(script_sl_byte: *mut u8) -> [SaveLoad; 1] {
+    [sleg_var(
+        b"type",
+        script_sl_byte.cast(),
+        VarTypes::SLE_UINT8,
+    )]
+}
+
+/// `SlObject(nullptr, _script_byte)` when loading: the byte read.
+fn load_script_byte(services: &OpenTTDSaveLoadServices) -> Result<u8, OpenTTDRustSaveLoadStatus> {
+    let mut script_sl_byte = 0;
+    sl_object(
+        services,
+        std::ptr::null_mut(),
+        &script_byte(&raw mut script_sl_byte),
+    )?;
+    Ok(script_sl_byte)
+}
+
+/// `ScriptInstance::SaveEmpty`: store a value as an empty savegame. Under `NL_CALCLENGTH` it
+/// counts the byte, as `SlObject` does.
+pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
+    let mut script_sl_byte = 0;
+    sl_object(
+        services,
+        std::ptr::null_mut(),
+        &script_byte(&raw mut script_sl_byte),
+    )
+}
+
+/// `SlCopy(object, length, conv)` into a local of the stream, which holds at least `length`
+/// values of the memory type of `conv`.
+#[expect(unsafe_code, reason = "the codec's copy into the caller's local")]
+fn copy<T>(
+    services: &OpenTTDSaveLoadServices,
+    object: &mut [T],
+    length: usize,
+    conv: VarTypes,
+) -> Status {
+    // SAFETY: The caller's local holds `length` values of the memory type of `conv`, and no
+    // other reference reaches it during the copy.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            object.as_mut_ptr().cast(),
+            length,
+            crate::saveload::VarType::from(conv),
+        )
+    }
+}
+
+/// `ScriptInstance::LoadObjects(ScriptData *data)`: load all objects from a savegame, into
+/// `data` when it is given. Returns true if the loading was successful.
+fn load_objects(
+    services: &OpenTTDSaveLoadServices,
+    mut data: Option<&mut Vec<ScriptDataItem>>,
+) -> Result<bool, OpenTTDRustSaveLoadStatus> {
+    let script_sl_byte = load_script_byte(services)?;
+    match SQSaveLoadType(script_sl_byte) {
+        SQSaveLoadType::SQSL_INT => {
+            let mut value = [0i64];
+            let conv = if version_before(SaveLoadVersion::SLV_SCRIPT_INT64) {
+                VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64)
+            } else {
+                VarTypes::SLE_INT64
+            };
+            copy(services, &mut value, 1, conv)?;
+            if let Some(data) = data {
+                data.push(ScriptDataItem::scalar(ScriptDataKind::SQ_INTEGER, value[0]));
+            }
+            Ok(true)
+        }
+
+        SQSaveLoadType::SQSL_STRING => {
+            let length = load_script_byte(services)?;
+            let mut buf = [0u8; u8::MAX as usize];
+            // `SLE_CHAR`: each byte is stored as read, as `SLE_INT8` stores it.
+            copy(services, &mut buf, usize::from(length), VarTypes::SLE_INT8)?;
+            if let Some(data) = data {
+                data.push(ScriptDataItem {
+                    kind: ScriptDataKind::STRING,
+                    value: 0,
+                    string: NativeVec::from_vec(crate::string_validation::str_make_valid(
+                        &buf[..usize::from(length)],
+                    )),
+                });
+            }
+            Ok(true)
+        }
+
+        SQSaveLoadType::SQSL_ARRAY | SQSaveLoadType::SQSL_TABLE => {
+            if let Some(data) = data.as_deref_mut() {
+                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
+                    script_sl_byte,
+                )));
+            }
+            while load_objects(services, data.as_deref_mut())? {}
+            Ok(true)
+        }
+
+        SQSaveLoadType::SQSL_BOOL => {
+            let value = load_script_byte(services)?;
+            if let Some(data) = data {
+                data.push(ScriptDataItem::scalar(
+                    ScriptDataKind::SQ_BOOL,
+                    i64::from(value != 0),
+                ));
+            }
+            Ok(true)
+        }
+
+        SQSaveLoadType::SQSL_NULL | SQSaveLoadType::SQSL_INSTANCE => {
+            if let Some(data) = data {
+                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
+                    script_sl_byte,
+                )));
+            }
+            Ok(true)
+        }
+
+        SQSaveLoadType::SQSL_ARRAY_TABLE_END => {
+            if let Some(data) = data {
+                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
+                    script_sl_byte,
+                )));
+            }
+            Ok(false)
+        }
+
+        _ => Err(corrupt("Invalid script data type")),
+    }
+}
+
+/// `ScriptInstance::LoadEmpty`: load and discard data from a savegame.
+pub(crate) fn load_empty(services: &OpenTTDSaveLoadServices) -> Status {
+    let script_sl_byte = load_script_byte(services)?;
+    /* Check if there was anything saved at all. */
+    if script_sl_byte == 0 {
+        return Ok(());
+    }
+
+    load_objects(services, None)?;
+    Ok(())
+}
+
+/// `ScriptInstance::Load`: load data from a savegame. `version` is the version of the script
+/// when saving, or -1 if this was not the original script saving the game. Returns the
+/// loaded data, or `None` when there is none. A list the load had built when it failed is
+/// dropped.
+pub(crate) fn load(
+    services: &OpenTTDSaveLoadServices,
+    version: i32,
+) -> Result<Option<Box<ScriptData>>, OpenTTDRustSaveLoadStatus> {
+    if version == -1 {
+        load_empty(services)?;
+        return Ok(None);
+    }
+
+    let script_sl_byte = load_script_byte(services)?;
+    /* Check if there was anything saved at all. */
+    if script_sl_byte == 0 {
+        return Ok(None);
+    }
+
+    let mut items = vec![ScriptDataItem::scalar(
+        ScriptDataKind::SQ_INTEGER,
+        i64::from(version),
+    )];
+    load_objects(services, Some(&mut items))?;
+    Ok(Some(Box::new(ScriptData {
+        items: NativeVec::from_vec(items),
+        front: 0,
+    })))
+}
+
+/// `ScriptInstance::SaveEmpty` for its native caller, `ScriptInstance::Save`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_instance_save_empty(
+    services: &OpenTTDSaveLoadServices,
+) -> OpenTTDRustSaveLoadStatus {
+    crate::saveload::status(save_empty(services))
 }
 
 /// The bound table.
@@ -533,15 +815,12 @@ pub(crate) mod tests {
     extern "C" fn load_on_stack(
         _: *mut ScriptUnwind,
         instance: *mut ScriptInstance,
-        _: *mut OpenTTDScriptData,
+        _: *mut ScriptData,
     ) -> bool {
         record("load_on_stack", instance)
     }
     extern "C" fn save(_: *mut ScriptUnwind, instance: *mut ScriptInstance) -> bool {
         record("save", instance)
-    }
-    extern "C" fn save_empty(_: *mut ScriptUnwind) -> bool {
-        record("save_empty", std::ptr::null_mut())
     }
 
     /// The recording table.
@@ -558,8 +837,23 @@ pub(crate) mod tests {
         instance_delete,
         load_on_stack,
         save,
-        save_empty,
     };
+
+    thread_local! {
+        /// The versions of the lists `ScriptData`'s drop freed, in order.
+        pub(crate) static FREED: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// A list holding only `version`, as `Load` starts one.
+    pub(crate) fn script_data(version: i64) -> Box<ScriptData> {
+        Box::new(ScriptData {
+            items: NativeVec::from_vec(vec![ScriptDataItem::scalar(
+                ScriptDataKind::SQ_INTEGER,
+                version,
+            )]),
+            front: 0,
+        })
+    }
 
     /// Install the recording table for the process, once; each test configures its thread.
     pub(crate) fn bind() {

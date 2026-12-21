@@ -35,6 +35,7 @@ use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_type::StringID;
 use std::ffi::c_void;
 
+pub(crate) mod ai_sl;
 pub(crate) mod airport_sl;
 pub(crate) mod animated_tile_sl;
 pub(crate) mod cargomonitor_sl;
@@ -43,6 +44,7 @@ pub(crate) mod chunks;
 pub(crate) mod containers;
 pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
+pub(crate) mod game_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
@@ -55,7 +57,7 @@ pub(crate) mod oldloader_sl;
 pub(crate) mod randomizer_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
-mod test_codec;
+pub(crate) mod test_codec;
 pub(crate) mod town_sl;
 pub(crate) mod water_regions_sl;
 
@@ -223,16 +225,24 @@ impl SaveLoadVersion {
     const SLV_70: Self = Self(70);
     /// 80   11228
     const SLV_80: Self = Self(80);
+    /// 101   14233
+    const SLV_101: Self = Self(101);
     /// 102   14332
     const SLV_102: Self = Self(102);
+    /// 108   15045
+    const SLV_108: Self = Self(108);
     /// 109   15075
     const SLV_109: Self = Self(109);
     /// 120   16439
     const SLV_120: Self = Self(120);
     /// 126   17433
     const SLV_126: Self = Self(126);
+    /// 136   18764
+    const SLV_136: Self = Self(136);
     /// 144   20334
     const SLV_144: Self = Self(144);
+    /// 151   20918
+    const SLV_151: Self = Self(151);
     /// 157   21862
     const SLV_157: Self = Self(157);
     /// 162   22713
@@ -250,6 +260,8 @@ impl SaveLoadVersion {
     const SLV_RIFF_TO_ARRAY: Self = Self(294);
     /// 295  PR#9322 Introduction of `CH_TABLE` and `CH_SPARSE_TABLE`.
     const SLV_TABLE_CHUNKS: Self = Self(295);
+    /// 296  PR#9415 `SQInteger` is 64bit but was saved as 32bit.
+    pub(crate) const SLV_SCRIPT_INT64: Self = Self(296);
     /// 300  PR#10035 Make tick counter 64bit to avoid wrapping.
     const SLV_U64_TICK_COUNTER: Self = Self(300);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
@@ -264,6 +276,8 @@ impl SaveLoadVersion {
     const SLV_ECONOMY_DATE: Self = Self(326);
     /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.
     const SLV_CALENDAR_SUB_DATE_FRACT: Self = Self(328);
+    /// 332  PR#12003 Config of running AI is stored inside Company.
+    const SLV_AI_LOCAL_CONFIG: Self = Self(332);
     /// 350  PR#13499 Encoded String format changed.
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
@@ -272,7 +286,7 @@ impl SaveLoadVersion {
     const SLV_INDUSTRY_ACCEPTED_HISTORY: Self = Self(357);
     /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
     /// `SL_MAX_VERSION` (363).
-    const SAVEGAME_VERSION: Self = Self(362);
+    pub(crate) const SAVEGAME_VERSION: Self = Self(362);
     /// Highest possible saveload version.
     const SL_MAX_VERSION: Self = Self(363);
 }
@@ -327,7 +341,7 @@ impl VarTypes {
     const SLE_FILE_U8: Self = Self(2);
     const SLE_FILE_I16: Self = Self(3);
     const SLE_FILE_U16: Self = Self(4);
-    const SLE_FILE_I32: Self = Self(5);
+    pub(crate) const SLE_FILE_I32: Self = Self(5);
     const SLE_FILE_U32: Self = Self(6);
     const SLE_FILE_I64: Self = Self(7);
     const SLE_FILE_U64: Self = Self(8);
@@ -350,7 +364,7 @@ impl VarTypes {
     const SLE_VAR_U16: Self = Self(4 << 4);
     const SLE_VAR_I32: Self = Self(5 << 4);
     const SLE_VAR_U32: Self = Self(6 << 4);
-    const SLE_VAR_I64: Self = Self(7 << 4);
+    pub(crate) const SLE_VAR_I64: Self = Self(7 << 4);
     const SLE_VAR_U64: Self = Self(8 << 4);
     /// Useful to write zeros in savegame.
     const SLE_VAR_NULL: Self = Self(9 << 4);
@@ -365,13 +379,13 @@ impl VarTypes {
      * it is possible that the saved value and internal size do not match and you need to
      * specify custom combo. The defaults are listed here. */
     const SLE_BOOL: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_BL);
-    const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
-    const SLE_UINT8: Self = Self::SLE_FILE_U8.or(Self::SLE_VAR_U8);
+    pub(crate) const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
+    pub(crate) const SLE_UINT8: Self = Self::SLE_FILE_U8.or(Self::SLE_VAR_U8);
     const SLE_INT16: Self = Self::SLE_FILE_I16.or(Self::SLE_VAR_I16);
     const SLE_UINT16: Self = Self::SLE_FILE_U16.or(Self::SLE_VAR_U16);
     const SLE_INT32: Self = Self::SLE_FILE_I32.or(Self::SLE_VAR_I32);
     const SLE_UINT32: Self = Self::SLE_FILE_U32.or(Self::SLE_VAR_U32);
-    const SLE_INT64: Self = Self::SLE_FILE_I64.or(Self::SLE_VAR_I64);
+    pub(crate) const SLE_INT64: Self = Self::SLE_FILE_I64.or(Self::SLE_VAR_I64);
     const SLE_UINT64: Self = Self::SLE_FILE_U64.or(Self::SLE_VAR_U64);
     const SLE_STRINGID: Self = Self::SLE_FILE_STRINGID.or(Self::SLE_VAR_U32);
     const SLE_STRING: Self = Self::SLE_FILE_STRING.or(Self::SLE_VAR_STR);
@@ -389,7 +403,7 @@ impl VarTypes {
     const SLF_REPLACE_TABCRLF: Self = Self(1 << 10);
 
     /// The enum's `|`, as the original's combinations and `conv` comparisons use it.
-    const fn or(self, other: Self) -> Self {
+    pub(crate) const fn or(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 }
@@ -424,7 +438,7 @@ pub(crate) const SL_STATUS_CORRUPT: OpenTTDRustSaveLoadStatus = 1;
 /// A native frame caught an exception and keeps it for the facade to rethrow.
 pub(crate) const SL_STATUS_NATIVE: OpenTTDRustSaveLoadStatus = 2;
 
-type Status = Result<(), OpenTTDRustSaveLoadStatus>;
+pub(crate) type Status = Result<(), OpenTTDRustSaveLoadStatus>;
 
 /// Codec state shared in place with native code.
 #[repr(C)]
@@ -513,8 +527,6 @@ pub struct OpenTTDSaveLoadServices {
     pub vehicle_record_get: extern "C" fn(index: usize) -> *mut c_void,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
-    /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
-    pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
     /// Replay the native diagnostic logs and assertions of an encoded fix against the
     /// `length` bytes of its input at `input`.
     pub replay_encoded: extern "C" fn(
@@ -545,6 +557,11 @@ pub struct OpenTTDSaveLoadServices {
     pub date_addresses: *const misc_sl::DateAddresses,
     pub descriptor_name: usize,
     pub descriptor_stride: usize,
+    /// `&_load_check_data.grfconfig`, the preview's `NewGRF` list, which C++ still stores.
+    pub load_check_grfconfig: *mut crate::newgrf_config::GRFConfigList,
+    /// `&_sl_native_exception`, the slot of a native frame's exception until the facade
+    /// rethrows it; a script's `Save` frame catches into it.
+    pub native_exception: *mut crate::script_instance::ScriptUnwind,
 
     /* `SaveLoadHandler` frames on `sld->handler`; false when the virtual threw. */
     pub handler_compat_description:
@@ -668,7 +685,7 @@ fn native(completed: bool) -> Status {
     }
 }
 
-fn corrupt(message: impl Into<Vec<u8>>) -> OpenTTDRustSaveLoadStatus {
+pub(crate) fn corrupt(message: impl Into<Vec<u8>>) -> OpenTTDRustSaveLoadStatus {
     let message = message.into();
     codec(|c| c.error = message);
     SL_STATUS_CORRUPT
@@ -789,7 +806,7 @@ fn write_uint64(x: u64) {
 }
 
 /// `IsSavegameVersionBefore(major)`.
-fn version_before(major: SaveLoadVersion) -> bool {
+pub(crate) fn version_before(major: SaveLoadVersion) -> bool {
     version() < major
 }
 
@@ -1396,7 +1413,7 @@ unsafe fn copy_internal(
 ///
 /// # Safety
 /// As [`copy_internal`].
-unsafe fn copy(
+pub(crate) unsafe fn copy(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
     length: usize,
@@ -1953,8 +1970,12 @@ fn get_struct_list_length(
     Ok(length)
 }
 
-/// `SlAutolength`.
-fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32) -> Status {
+/// `SlAutolength`: run `proc_` twice, first to calculate the length of what it writes, then
+/// to write it after that length.
+pub(crate) fn autolength(
+    services: &OpenTTDSaveLoadServices,
+    mut proc_: impl FnMut() -> Status,
+) -> Status {
     native_assert!(action() == SaveLoadAction::SLA_SAVE);
 
     // Tell it to calculate the length.
@@ -1962,9 +1983,7 @@ fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32
         s.need_length = NeedLength::NL_CALCLENGTH.0;
         s.obj_len = 0;
     });
-    if !(services.autolength)(proc_, arg) {
-        return Err(SL_STATUS_NATIVE);
-    }
+    proc_()?;
 
     // Setup length.
     let obj_len = shared(|s| {
@@ -1977,9 +1996,7 @@ fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32
     let expected_offs = start_pos.wrapping_add(shared(|s| s.obj_len));
 
     // And write the stuff.
-    if !(services.autolength)(proc_, arg) {
-        return Err(SL_STATUS_NATIVE);
-    }
+    proc_()?;
 
     if expected_offs != dumper_size() {
         return Err(corrupt(format!(
@@ -1991,7 +2008,7 @@ fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32
     Ok(())
 }
 
-fn status(result: Status) -> OpenTTDRustSaveLoadStatus {
+pub(crate) fn status(result: Status) -> OpenTTDRustSaveLoadStatus {
     result.err().unwrap_or(SL_STATUS_OK)
 }
 
@@ -2152,16 +2169,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_get_struct_list_length(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_set_array_index(index: u32) {
     set_array_index(index);
-}
-
-/// `SlAutolength`; `proc_` is an `AutolengthProc *` that `services.autolength` calls.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_autolength(
-    services: &OpenTTDSaveLoadServices,
-    proc_: *const c_void,
-    arg: i32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(autolength(services, proc_, arg))
 }
 
 /// `SlObject`: save, load or fix `object` with its table.
@@ -2428,7 +2435,6 @@ crate::abi::layouts! {
         vehicle_index,
         vehicle_record_get,
         string_resize,
-        autolength,
         replay_encoded,
         string_length_check,
         vector_length_check,
@@ -2442,6 +2448,8 @@ crate::abi::layouts! {
         date_addresses,
         descriptor_name,
         descriptor_stride,
+        load_check_grfconfig,
+        native_exception,
         handler_compat_description,
         handler_description,
         handler_fix_pointers,
@@ -2496,9 +2504,6 @@ mod tests {
         _: *const crate::encoded::View,
         _: *const crate::encoded::Diagnostic,
     ) -> bool {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_autolength(_: *const c_void, _: i32) -> bool {
         unreachable!("unused service")
     }
     extern "C" fn unused_chunk(_: *const ChunkHandler) -> bool {
@@ -2576,7 +2581,6 @@ mod tests {
         vehicle_record_get: unused_get,
         string_resize: unused_resize,
         replay_encoded: unused_replay,
-        autolength: unused_autolength,
         string_length_check: within_length,
         vector_length_check: within_vector_length,
         chunk_fix_pointers: unused_chunk,
@@ -2589,6 +2593,8 @@ mod tests {
         date_addresses: std::ptr::null(),
         descriptor_name: 0,
         descriptor_stride: 0,
+        load_check_grfconfig: std::ptr::null_mut(),
+        native_exception: std::ptr::null_mut(),
         handler_compat_description: unused_compat,
         handler_description: unused_description,
         handler_fix_pointers: unused_handler,

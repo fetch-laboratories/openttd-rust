@@ -64,21 +64,26 @@ fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
     assert!(instance().is_null());
 }
 
-/// A client or a missing instance saves empty; a server saves the instance as the deity.
+/// A client or a missing instance saves empty, one zero byte; a server saves the instance
+/// as the deity, whose `Save` frame writes nothing here.
 #[test]
 fn save_and_pause_follow_the_instance() {
     let _fixture = Fixture::new();
-    assert_eq!(save(std::ptr::null_mut()), Ok(()));
-    assert_eq!(take(), ["save_empty"]);
+    let codec = crate::saveload::test_codec::TestCodec::new(
+        crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
+    );
+    let save = || codec.write(|services| save(services));
+    assert_eq!(save(), (Ok(()), vec![0]));
+    assert_eq!(take(), [""; 0]);
     assert!(!is_paused());
     pause();
     assert_eq!(take(), [""; 0], "no instance to pause");
     running();
     NETWORKING.set(true);
-    assert_eq!(save(std::ptr::null_mut()), Ok(()));
-    assert_eq!(take(), ["save_empty"]);
+    assert_eq!(save(), (Ok(()), vec![0]));
+    assert_eq!(take(), [""; 0]);
     NETWORKING.set(false);
-    assert_eq!(save(std::ptr::null_mut()), Ok(()));
+    assert_eq!(save(), (Ok(()), vec![]));
     assert_eq!(take(), ["save"]);
     pause();
     assert_eq!(take(), ["decrease_ops"]);

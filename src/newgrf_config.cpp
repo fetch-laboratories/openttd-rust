@@ -34,17 +34,6 @@
 uint _missing_extra_graphics = 0;
 
 /**
- * Set the palette of this GRFConfig to something suitable.
- * That is either the setting coming from the NewGRF or
- * the globally used palette.
- * @param config The config.
- */
-void SetSuitablePalette(GRFConfig &config)
-{
-	openttd_rust_grf_config_set_suitable_palette(&GetRustSharedServices(), &config);
-}
-
-/**
  * Update the palettes of the graphics from the config file.
  * Called when changing the default palette in advanced settings.
  */

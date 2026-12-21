@@ -98,6 +98,7 @@ bool LoadTTOMain(LoadgameState &ls);
  *  - OCL_NULL: read 'amount' of bytes and send them to /dev/null or something
  *  - OCL_CHUNK: load another proc to load a part of the savegame, 'amount' times
  *  - OCL_RUST_CHUNK: the same with a Rust procedure, which needs no native frame
+ *  - OCL_RUST_CCHUNK: OCL_RUST_CHUNK for the savegames of 'type' alone, as OCL_CCHUNK
  *  - OCL_ASSERT: to check if we are really at the place we expect to be.. because old savegames are too binary to be sure ;)
  */
 #define OCL_SVAR(type, base, offset)         { type,                 1, nullptr, [] (void *b) noexcept -> void * { return std::addressof(static_cast<base *>(b)->offset); }, nullptr }
@@ -106,6 +107,7 @@ bool LoadTTOMain(LoadgameState &ls);
 #define OCL_CNULL(type, amount)              { OC_NULL | type,  amount, nullptr, nullptr, nullptr }
 #define OCL_CCHUNK(type, amount, proc)       { OC_CHUNK | type, amount, nullptr, nullptr, &OldChunkFrame<proc> }
 #define OCL_RUST_CHUNK(amount, proc)         { OC_CHUNK,        amount, nullptr, nullptr, proc }
+#define OCL_RUST_CCHUNK(type, amount, proc)  { OC_CHUNK | type, amount, nullptr, nullptr, proc }
 #define OCL_ASSERT(type, size)               { OC_ASSERT | type,     1, (void *)(size_t)size, nullptr, nullptr }
 #define OCL_NULL(amount)        OCL_CNULL((OldChunkType)0, amount)
 #define OCL_CHUNK(amount, proc) OCL_CCHUNK((OldChunkType)0, amount, proc)

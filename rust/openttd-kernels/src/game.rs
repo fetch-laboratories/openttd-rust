@@ -22,6 +22,7 @@ use crate::fileio_func::{TarScannerMode, TarScannerModes};
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
+use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_NATIVE, Status};
 use crate::script_config::{ScriptConfigReset, ScriptSettingSource};
 use crate::script_event::ScriptTextEvent;
 use crate::script_event_types::ScriptEvent;
@@ -396,26 +397,21 @@ pub extern "C" fn openttd_rust_game_rescan(unwind: *mut ScriptUnwind) {
     let _ = rescan(unwind);
 }
 
-/// `Game::Save`: save data from a Game Script to a savegame.
-pub(crate) fn save(unwind: *mut ScriptUnwind) -> Unwound {
+/// `Game::Save`: save data from a Game Script to a savegame. The script's `Save` frame
+/// writes through the codec, which it reenters; what it raises is in the codec's exception
+/// slot, and the codec's native status is returned.
+pub(crate) fn save(sl: &OpenTTDSaveLoadServices) -> Status {
     let l = services();
     let s = l.companies();
     let host = instance();
     if !host.is_null() && (!(s.finance.networking)() || (s.network_server)()) {
         let cur_company = CompanyBackup::with(s, CompanyID::OWNER_DEITY);
-        completed((l.save)(unwind, shell(host)))?;
+        completed((l.save)(sl.native_exception, shell(host))).map_err(|Raised| SL_STATUS_NATIVE)?;
         cur_company.restore();
         Ok(())
     } else {
-        completed((l.save_empty)(unwind))
+        crate::script_instance::save_empty(sl)
     }
-}
-
-/// [`save`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_save(unwind: *mut ScriptUnwind) {
-    let _ = save(unwind);
 }
 
 /// `Game::ResetInstance`: reset the current active instance; the instance is gone from the

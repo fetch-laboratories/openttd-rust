@@ -35,6 +35,9 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_fix_tto_map_array(LoadgameState
 /* main_chunk's map procedures, with no native frame. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part1(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part2(LoadgameState *ls, int num);
+/* main_chunk's custom string and TTDPatch extra chunk procedures, with no native frame. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_custom_string(LoadgameState *ls, int index);
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_ttdpatch_extra_chunks(LoadgameState *ls, int num);
 }
 
 #endif /* RUST_OLDLOADER_FFI_H */

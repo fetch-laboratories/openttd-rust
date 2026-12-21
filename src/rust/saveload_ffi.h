@@ -87,7 +87,6 @@ OpenTTDRustSaveLoadStatus openttd_rust_saveload_copy(const OpenTTDSaveLoadServic
 void openttd_rust_saveload_set_struct_list_length(const OpenTTDSaveLoadServices *services, size_t length);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_get_struct_list_length(const OpenTTDSaveLoadServices *services, size_t limit, size_t *length);
 void openttd_rust_saveload_set_array_index(uint32_t index);
-OpenTTDRustSaveLoadStatus openttd_rust_saveload_autolength(const OpenTTDSaveLoadServices *services, const void *proc, int32_t arg);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_object(const OpenTTDSaveLoadServices *services, void *object, const struct OpenTTDSaveLoadDescriptor *data, size_t count);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_table_header(const OpenTTDSaveLoadServices *services, const struct OpenTTDSaveLoadDescriptor *data, size_t count, void *saveloads, void *key);
@@ -102,11 +101,13 @@ OpenTTDRustSaveLoadStatus openttd_rust_saveload_load_chunk(const OpenTTDSaveLoad
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_save_chunk(const OpenTTDSaveLoadServices *services, const OpenTTDSaveLoadChunk *chunks, size_t count, uint32_t id);
 uint32_t openttd_rust_saveload_chunk_entry(size_t index, uint8_t *native);
 
+/* ScriptInstance::SaveEmpty, for SlScriptSaveEmpty. */
+OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *services);
+
 void openttd_rust_old_names_initialize(void);
 void openttd_rust_old_names_reset(void);
 uint32_t openttd_rust_old_string_remap(uint32_t s);
 void openttd_rust_old_name_copy(uint32_t id, void *result, void (*assign)(void *result, const uint8_t *data, size_t length));
-void openttd_rust_old_name_store(size_t index, const uint8_t *data, size_t length);
 
 #ifdef __cplusplus
 }

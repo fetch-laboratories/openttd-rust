@@ -27,7 +27,6 @@ struct OpenTTDScriptInstanceServices {
 	void (*instance_delete)(ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(instance_delete);
 	bool (*load_on_stack)(ScriptUnwind *, ScriptInstance *, OpenTTDScriptData *) noexcept OPENTTD_SERVICE_DEFAULT(load_on_stack);
 	bool (*save)(ScriptUnwind *, ScriptInstance *) noexcept OPENTTD_SERVICE_DEFAULT(save);
-	bool (*save_empty)(ScriptUnwind *) noexcept OPENTTD_SERVICE_DEFAULT(save_empty);
 };
 extern "C" void openttd_rust_script_instance_bind(const OpenTTDScriptInstanceServices *services);
 /** The production table, which `script_instance.cpp` binds at startup. */

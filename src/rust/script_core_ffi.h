@@ -22,7 +22,6 @@ void OPENTTD_RUST_CALL openttd_rust_ai_initialize(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_ai_uninitialize(ScriptUnwind *unwind, bool keep_config);
 void OPENTTD_RUST_CALL openttd_rust_ai_rescan(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_ai_new_event(uint8_t company, ScriptEvent *event);
-void OPENTTD_RUST_CALL openttd_rust_ai_save(ScriptUnwind *unwind, uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_release(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_instance_release(uint8_t company);
 
@@ -35,7 +34,6 @@ void OPENTTD_RUST_CALL openttd_rust_game_unpause();
 uint8_t OPENTTD_RUST_CALL openttd_rust_game_is_paused();
 void OPENTTD_RUST_CALL openttd_rust_game_new_event(ScriptEvent *event);
 void OPENTTD_RUST_CALL openttd_rust_game_rescan(ScriptUnwind *unwind);
-void OPENTTD_RUST_CALL openttd_rust_game_save(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_game_reset_instance();
 }
 

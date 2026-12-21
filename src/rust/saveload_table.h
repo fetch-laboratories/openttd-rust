@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "saveload_ffi.h"
+#include "rust_vector.h"
 
 /** Rust walks a list: walk(context, &it) with a std::list<void *>::iterator. */
 typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadListWalk(void *context, void *cursor);
@@ -80,7 +81,6 @@ struct OpenTTDSaveLoadServices {
 	uint32_t (*vehicle_index)(const void *obj);
 	void *(*vehicle_record_get)(size_t index);
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
-	bool (*autolength)(const void *proc, int32_t arg);
 	bool (*replay_encoded)(const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics); ///< The native diagnostic logs and assertions of an encoded fix of input.
 	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
 	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
@@ -98,6 +98,8 @@ struct OpenTTDSaveLoadServices {
 	const struct OpenTTDDateAddresses *date_addresses; ///< The DATE chunk's globals C++ still stores, in misc_sl_table.h.
 	size_t descriptor_name;
 	size_t descriptor_stride;
+	RustVector<class GRFConfig *> *load_check_grfconfig; ///< &_load_check_data.grfconfig, the preview's NewGRF list.
+	struct ScriptUnwind *native_exception; ///< &_sl_native_exception, where a script's Save frame keeps its exception.
 
 	/* SaveLoadHandler frames on sld->handler. */
 	bool (*handler_compat_description)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table);

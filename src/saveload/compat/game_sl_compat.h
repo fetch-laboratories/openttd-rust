@@ -12,14 +12,6 @@
 
 #include "../saveload.h"
 
-/** Original field order for _game_script_desc. */
-const SaveLoadCompat _game_script_sl_compat[] = {
-	SLC_VAR("name"),
-	SLC_VAR("settings"),
-	SLC_VAR("version"),
-	SLC_NULL(1, SL_MIN_VERSION, SLV_AI_LOCAL_CONFIG),
-};
-
 /** Original field order for SlGameLanguageString. */
 const SaveLoadCompat _game_language_string_sl_compat[] = {
 	SLC_VAR("string"),

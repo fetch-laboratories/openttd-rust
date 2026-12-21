@@ -297,6 +297,10 @@ impl State {
         // SAFETY: The module contract.
         unsafe { (*self.0).read_ttdpatch_flags = value }
     }
+    pub(crate) fn old_extra_chunk_nums(self) -> u16 {
+        // SAFETY: The module contract.
+        unsafe { (*self.0).old_extra_chunk_nums }
+    }
     pub(crate) fn set_old_extra_chunk_nums(self, value: u16) {
         // SAFETY: The module contract.
         unsafe { (*self.0).old_extra_chunk_nums = value }
@@ -416,13 +420,13 @@ impl State {
 }
 
 /// `ReadUint16`.
-fn read_uint16(ls: State) -> Result<u16, Threw> {
+pub(crate) fn read_uint16(ls: State) -> Result<u16, Threw> {
     let x = ls.read_byte()?;
     Ok(u16::from(x) | u16::from(ls.read_byte()?) << 8)
 }
 
 /// `ReadUint32`.
-fn read_uint32(ls: State) -> Result<u32, Threw> {
+pub(crate) fn read_uint32(ls: State) -> Result<u32, Threw> {
     let x = read_uint16(ls)?;
     Ok(u32::from(x) | u32::from(read_uint16(ls)?) << 16)
 }

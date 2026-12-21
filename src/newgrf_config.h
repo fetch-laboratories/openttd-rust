@@ -205,7 +205,6 @@ inline void SetParameterDefaults(GRFConfig &config) { openttd_rust_grf_config_se
 inline void AddGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_push_zero(&config); }
 /** GRFConfig::param.pop_back(). */
 inline void RemoveLastGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_pop(&config); }
-void SetSuitablePalette(GRFConfig &config);
 std::optional<std::string> GetTextfile(const GRFConfig &config, TextfileType type);
 
 /** A GRFConfigList C++ owns, which frees its configs when it is destroyed. */

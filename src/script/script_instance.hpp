@@ -10,7 +10,6 @@
 #ifndef SCRIPT_INSTANCE_HPP
 #define SCRIPT_INSTANCE_HPP
 
-#include <variant>
 #include <squirrel.h>
 #include "script_suspend.hpp"
 #include "script_log_types.hpp"
@@ -19,6 +18,8 @@
 #include "../company_type.h"
 #include "../fileio_type.h"
 #include "../rust/script_host_ffi.h"
+
+struct OpenTTDScriptData;
 
 static const uint SQUIRREL_MAX_DEPTH = 25; ///< The maximum recursive depth for items stored in the savegame.
 
@@ -37,13 +38,20 @@ private:
 		SQSL_ARRAY_TABLE_END = 0xFF, ///< Marks the end of an array or table, no data follows.
 	};
 
+	/** Which alternative of the original's ScriptDataVariant an item of ScriptData holds (script_instance.rs's ScriptDataKind). */
+	enum ScriptDataKind : uint8_t {
+		SDK_INTEGER = 0, ///< An SQInteger, in value.
+		SDK_STRING = 1, ///< A std::string, in string.
+		SDK_BOOL = 2, ///< An SQBool, in value.
+		SDK_SAVE_LOAD_TYPE = 3, ///< An SQSaveLoadType, in value.
+	};
+
 public:
 	friend class ScriptObject;
 	friend class ScriptController;
 	friend struct RustScriptInstanceFrames;
 
-	typedef std::variant<SQInteger, std::string, SQBool, SQSaveLoadType> ScriptDataVariant;
-	typedef std::list<ScriptDataVariant> ScriptData;
+	typedef OpenTTDScriptData ScriptData; ///< The loaded data of a script, a Rust record (script_instance.rs).
 
 	/**
 	 * Create a new script.
@@ -171,28 +179,10 @@ public:
 	void Save();
 
 	/**
-	 * Don't save any data in the savegame.
-	 */
-	static void SaveEmpty();
-
-	/**
-	 * Load data from a savegame.
-	 * @param version The version of the script when saving, or -1 if this was
-	 *  not the original script saving the game.
-	 * @return a pointer to loaded data.
-	 */
-	static ScriptData *Load(int version);
-
-	/**
 	 * Store loaded data on the stack.
 	 * @param data The loaded data to store on the stack.
 	 */
 	void LoadOnStack(ScriptData *data);
-
-	/**
-	 * Load and discard data from a savegame.
-	 */
-	static void LoadEmpty();
 
 	/**
 	 * Suspends the script for the current tick and then pause the execution
@@ -303,12 +293,6 @@ private:
 	 * @return True if the saving was successful.
 	 */
 	static bool SaveObject(HSQUIRRELVM vm, SQInteger index, int max_depth, bool test);
-
-	/**
-	 * Load all objects from a savegame.
-	 * @return True if the loading was successful.
-	 */
-	static bool LoadObjects(ScriptData *data);
 
 	static bool LoadObjects(HSQUIRRELVM vm, ScriptData *data);
 };

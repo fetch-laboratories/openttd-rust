@@ -8,110 +8,13 @@
 /** @file game_sl.cpp Handles the saveload part of the GameScripts */
 
 #include "../stdafx.h"
-#include "../debug.h"
 
 #include "saveload.h"
 #include "compat/game_sl_compat.h"
 
-#include "../string_func.h"
-#include "../game/game.hpp"
-#include "../game/game_config.hpp"
-#include "../network/network.h"
-#include "../game/game_instance.hpp"
 #include "../game/game_text.hpp"
 
 #include "../safeguards.h"
-
-static std::string _game_saveload_name;
-static int         _game_saveload_version;
-static std::string _game_saveload_settings;
-
-static const SaveLoad _game_script_desc[] = {
-	   SLEG_SSTR("name",      _game_saveload_name,         SLE_STR),
-	   SLEG_SSTR("settings",  _game_saveload_settings,     SLE_STR),
-	    SLEG_VAR("version",   _game_saveload_version,   SLE_UINT32),
-};
-
-static void SaveReal_GSDT(int)
-{
-	GameConfig *config = GameConfig::GetConfig();
-
-	if (config->HasScript()) {
-		_game_saveload_name = config->GetName();
-		_game_saveload_version = config->GetVersion();
-	} else {
-		/* No GameScript is configured for this so store an empty string as name. */
-		_game_saveload_name.clear();
-		_game_saveload_version = -1;
-	}
-
-	_game_saveload_settings = config->SettingsToString();
-
-	SlObject(nullptr, _game_script_desc);
-	Game::Save();
-}
-
-struct GSDTChunkHandler : ChunkHandler {
-	GSDTChunkHandler() : ChunkHandler('GSDT', CH_TABLE) {}
-
-	void Load() const override
-	{
-		const std::vector<SaveLoad> slt = SlCompatTableHeader(_game_script_desc, _game_script_sl_compat);
-
-		/* Free all current data */
-		GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME)->Change(std::nullopt);
-
-		if (SlIterateArray() == -1) return;
-
-		_game_saveload_version = -1;
-		SlObject(nullptr, slt);
-
-		if (_game_mode == GM_MENU || (_networking && !_network_server)) {
-			GameInstance::LoadEmpty();
-			if (SlIterateArray() != -1) SlErrorCorrupt("Too many GameScript configs");
-			return;
-		}
-
-		GameConfig *config = GameConfig::GetConfig(GameConfig::SSS_FORCE_GAME);
-		if (!_game_saveload_name.empty()) {
-			config->Change(_game_saveload_name, _game_saveload_version, false);
-			if (!config->HasScript()) {
-				/* No version of the GameScript available that can load the data. Try to load the
-				 * latest version of the GameScript instead. */
-				config->Change(_game_saveload_name, -1, false);
-				if (!config->HasScript()) {
-					if (_game_saveload_name != "%_dummy") {
-						Debug(script, 0, "The savegame has an GameScript by the name '{}', version {} which is no longer available.", _game_saveload_name, _game_saveload_version);
-						Debug(script, 0, "This game will continue to run without GameScript.");
-					} else {
-						Debug(script, 0, "The savegame had no GameScript available at the time of saving.");
-						Debug(script, 0, "This game will continue to run without GameScript.");
-					}
-				} else {
-					Debug(script, 0, "The savegame has an GameScript by the name '{}', version {} which is no longer available.", _game_saveload_name, _game_saveload_version);
-					Debug(script, 0, "The latest version of that GameScript has been loaded instead, but it'll not get the savegame data as it's incompatible.");
-				}
-				/* Make sure the GameScript doesn't get the saveload data, as it was not the
-				 *  writer of the saveload data in the first place */
-				_game_saveload_version = -1;
-			}
-		}
-
-		config->StringToSettings(_game_saveload_settings);
-
-		/* Load the GameScript saved data */
-		config->SetToLoadData(GameInstance::Load(_game_saveload_version));
-
-		if (SlIterateArray() != -1) SlErrorCorrupt("Too many GameScript configs");
-	}
-
-	void Save() const override
-	{
-		SlTableHeader(_game_script_desc);
-		SlSetArrayIndex(0);
-		SlAutolength(SaveReal_GSDT, 0);
-	}
-};
 
 extern std::shared_ptr<GameStrings> _current_gamestrings_data;
 
@@ -191,10 +94,8 @@ struct GSTRChunkHandler : ChunkHandler {
 };
 
 static const GSTRChunkHandler GSTR;
-static const GSDTChunkHandler GSDT;
 static const ChunkHandlerRef game_chunk_handlers[] = {
 	GSTR,
-	GSDT,
 };
 
 extern const ChunkHandlerTable _game_chunk_handlers(game_chunk_handlers);

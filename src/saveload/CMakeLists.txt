@@ -2,7 +2,6 @@ add_subdirectory(compat)
 
 add_files(
     afterload.cpp
-    ai_sl.cpp
     autoreplace_sl.cpp
     cargopacket_sl.cpp
     company_sl.cpp
@@ -18,7 +17,6 @@ add_files(
     linkgraph_sl.cpp
     map_sl.cpp
     misc_sl.cpp
-    newgrf_sl.cpp
     object_sl.cpp
     oldloader.cpp
     oldloader.h
