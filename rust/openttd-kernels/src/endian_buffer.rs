@@ -63,6 +63,13 @@ impl<D: Destination> EndianBufferWriter<D> {
         self
     }
 
+    /// `operator <<(const T data)` with the fundamental `Write` of an eight-byte value, or of
+    /// an enum or a `ConvertibleThroughBase` over one, through its base.
+    pub(crate) fn write_u64(&mut self, value: u64) -> &mut Self {
+        self.buffer.append(&value.to_le_bytes());
+        self
+    }
+
     /// `operator <<(std::string_view data)` with its `Write`: write overload for string
     /// values. Each byte, then a `'\0'`.
     pub(crate) fn write_string(&mut self, value: &[u8]) -> &mut Self {

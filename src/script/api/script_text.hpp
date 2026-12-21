@@ -156,4 +156,15 @@ private:
 	SQInteger _SetParam(int k, HSQUIRRELVM vm);
 };
 
+/**
+ * A wrapper's text parameter: holds the text for the call, as `ScriptObjectRef counter(text)`
+ * does, and gives its input to the Rust body (empty for a null pointer).
+ */
+struct ScriptTextHolder {
+	ScriptObjectRef<Text> counter; ///< The reference that keeps the text alive.
+	OpenTTDScriptTextInput input; ///< The text's input.
+
+	ScriptTextHolder(Text *text) : counter(text), input(text == nullptr ? OpenTTDScriptTextInput{} : text->GetTextInput()) {}
+};
+
 #endif /* SCRIPT_TEXT_HPP */

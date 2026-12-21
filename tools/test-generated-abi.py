@@ -472,6 +472,31 @@ class GeneratedAbiTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         GENERATOR["generate"](root)
 
+    def test_shared_record_type_parameter_declares_its_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            rust.mkdir(parents=True)
+            source = rust / "probe.rs"
+
+            def generate(header: str, text: str) -> dict[str, str]:
+                source.write_text(
+                    'layouts! { "Other" ["probe"] => Other {}; }\n'
+                    "pub struct NativeText { _private: [u8; 0] }\n"
+                    "shared_records! { fn abi_record;\n"
+                    f'"Probe" ["probe"] => pub struct {header} {{\n'
+                    "pub id: u16,\n"
+                    f"pub text: {text} => class,\n"
+                    f"pub score: {text} => class,\n"
+                    "pub target: u32,\n    }\n}\n"
+                )
+                return GENERATOR["generate"](root)
+
+            written = generate("Probe", "*const NativeText")
+            for header in ("Probe<T = *const NativeText>", "Probe < T=*const NativeText >"):
+                with self.subTest(header=header):
+                    self.assertEqual(generate(header, "T"), written)
+
     def test_shared_record_scalar_wrappers_resolve_in_the_record_module(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -19,7 +19,8 @@ DECLARATION = re.compile(
 )
 RECORDS = re.compile(r"shared_records!\s*\{\s*fn\s+\w+\s*;(.*?)\n\}", re.S)
 RECORD = re.compile(
-    r'"([^"]+)"\s*\["([^"]+)"\]\s*=>\s*pub\s+(struct|union)\s+(\w+)\s*\{([^{}]*)\}'
+    r'"([^"]+)"\s*\["([^"]+)"\]\s*=>\s*pub\s+(struct|union)\s+(\w+)\s*'
+    r"(?:<\s*(\w+)\s*=\s*([^<>{}]+?)\s*>\s*)?\{([^{}]*)\}"
 )
 SERVICE_TABLE_HEADER = re.compile(
     r'"([^"]+)"\s*\[\s*"([^"]+)"\s*\]\s*=>\s*pub\s+struct\s+(\w+)\s*\{'
@@ -806,10 +807,17 @@ def _raw_shared_records(
         for block in record_blocks(text, code):
             block = re.sub(r"#\[[^\]]*\]", "", block)
             found += [
-                (cpp, group, rust, body, kind, module)
-                for cpp, group, kind, rust, body in RECORD.findall(block)
+                (cpp, group, rust, _resolve_default(body, param, default), kind, module)
+                for cpp, group, kind, rust, param, default, body in RECORD.findall(block)
             ]
     return found
+
+
+def _resolve_default(body: str, param: str, default: str) -> str:
+    """A record's fields with its type parameter (`Name<T = Default>`) as the default."""
+    if not param:
+        return body
+    return re.sub(rf"(:\s*){param}\b(?!\s*::)", lambda m: m[1] + default, body)
 
 
 def _table_fields_with_offsets(
