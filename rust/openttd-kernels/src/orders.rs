@@ -218,6 +218,66 @@ pub struct Backup {
     pub clone: *const OpenTTDVehicleShell,
 }
 
+/// Storage C++ reads as arrays of live native objects: the C library's `realloc` and `free`,
+/// which implicitly create the implicit-lifetime objects (`Order` and the records holding
+/// it) their storage holds, as `std::vector`'s allocator does, on every target.
+pub(crate) mod native_storage {
+    use std::ffi::c_void;
+
+    #[expect(unsafe_code, reason = "declares the C library allocator")]
+    unsafe extern "C" {
+        #[link_name = "realloc"]
+        fn c_realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+        #[link_name = "free"]
+        fn c_free(ptr: *mut c_void);
+    }
+
+    /// The layout of `count` values of `T`, past which no allocation is made.
+    fn layout<T>(count: usize) -> std::alloc::Layout {
+        std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| std::alloc::Layout::new::<T>())
+    }
+
+    /// Storage for `count` values of `T`, uninitialised; null for no values. An allocation
+    /// failure takes the allocator's failure path, as `std::vector`'s throw does.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) fn allocate<T>(count: usize) -> *mut T {
+        // SAFETY: A null input makes `realloc` allocate.
+        unsafe { reallocate(std::ptr::null_mut(), count) }
+    }
+
+    /// `realloc` of `ptr`, null or an allocation of this module, to `count` values of `T`,
+    /// keeping the values that fit; null for no values.
+    ///
+    /// # Safety
+    /// `ptr` is null or a live allocation of this module, which no address outlives.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) unsafe fn reallocate<T>(ptr: *mut T, count: usize) -> *mut T {
+        if count == 0 {
+            // SAFETY: The caller's live allocation or null.
+            unsafe { c_free(ptr.cast()) };
+            return std::ptr::null_mut();
+        }
+        let layout = layout::<T>(count);
+        // `malloc`'s alignment serves every fundamental alignment, which `T`'s is.
+        // SAFETY: The caller's live allocation or null.
+        let storage = unsafe { c_realloc(ptr.cast(), layout.size()) }.cast::<T>();
+        if storage.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        storage
+    }
+
+    /// `free`.
+    ///
+    /// # Safety
+    /// `ptr` is null or a live allocation of this module, which no address outlives.
+    #[expect(unsafe_code, reason = "calls the C library allocator")]
+    pub(crate) unsafe fn free<T>(ptr: *mut T) {
+        // SAFETY: The caller's live allocation or null.
+        unsafe { c_free(ptr.cast()) };
+    }
+}
+
 impl Vector {
     /// An empty vector, with no allocation.
     const fn new() -> Self {
@@ -250,10 +310,13 @@ impl Vector {
     /// them, and free the old one.
     #[expect(unsafe_code, reason = "allocates order storage and frees the old one")]
     unsafe fn reallocate(&mut self, capacity: usize) {
-        let storage = Box::into_raw(vec![Order::default(); capacity].into_boxed_slice()).cast();
-        // SAFETY: The new allocation holds `capacity >= length` orders, and the old one
+        let storage = native_storage::allocate::<Order>(capacity);
+        // SAFETY: The new allocation holds `capacity >= length` slots, and the old one
         // `length` stored orders; the two are distinct.
         unsafe {
+            for index in 0..capacity {
+                storage.add(index).write(Order::default());
+            }
             if self.length != 0 {
                 ptr::copy_nonoverlapping(self.data, storage, self.length);
             }
@@ -274,15 +337,8 @@ impl Vector {
     /// Free the allocation, which no order address outlives.
     #[expect(unsafe_code, reason = "frees the order storage this vector allocated")]
     unsafe fn free(&mut self) {
-        if !self.data.is_null() {
-            // SAFETY: `data` and `capacity` describe the boxed slice `reserve` allocated.
-            unsafe {
-                drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
-                    self.data,
-                    self.capacity,
-                )));
-            }
-        }
+        // SAFETY: `data` is null or the allocation `reallocate` made.
+        unsafe { native_storage::free(self.data) };
     }
     /// `std::vector::resize`: a slot the vector grows over holds the default order.
     #[expect(unsafe_code, reason = "resizes owned order storage")]

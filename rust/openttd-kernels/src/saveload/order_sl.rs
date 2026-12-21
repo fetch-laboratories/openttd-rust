@@ -25,7 +25,7 @@ use super::{
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
 use crate::order_type::{DestinationID, OrderListID, OrderType};
-use crate::orders::{Leaves, OldOrderSaveLoadItem, Order, OrderList, OrderListRef};
+use crate::orders::{Leaves, OldOrderSaveLoadItem, Order, OrderList, OrderListRef, native_storage};
 use crate::pool::PoolId;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
@@ -39,19 +39,34 @@ pub(super) fn orders(services: &OpenTTDSaveLoadServices) -> &'static Leaves {
     unsafe { &*services.orders }
 }
 
-/// `std::vector<OldOrderSaveLoadItem>`: the original's process-wide old order pool, not a
-/// per-call scratch container.
-type OldOrderPool = Vec<OldOrderSaveLoadItem>;
+/// `std::vector<OldOrderSaveLoadItem>`: the original's process-wide old order pool, in
+/// storage whose items the old loader reads as live native objects
+/// ([`crate::orders::native_storage`]).
+struct OldOrderPool {
+    data: *mut OldOrderSaveLoadItem,
+    length: usize,
+    capacity: usize,
+}
 
 /// Temporary storage for conversion from old order pool.
-static OLD_ORDER_SAVELOAD_POOL: GameState<OldOrderPool> = GameState::new(Vec::new());
+static OLD_ORDER_SAVELOAD_POOL: GameState<OldOrderPool> = GameState::new(OldOrderPool {
+    data: std::ptr::null_mut(),
+    length: 0,
+    capacity: 0,
+});
 
 /// `ClearOldOrders`: clear all old orders.
 #[expect(unsafe_code, reason = "replaces the process-wide old order pool")]
 pub(crate) fn clear_old_orders() {
     // SAFETY: The game-state mutex serializes the process-wide old order pool, and no
     // address of an old order outlives the load that staged it.
-    unsafe { *OLD_ORDER_SAVELOAD_POOL.get() = Vec::new() };
+    unsafe {
+        let pool = &mut *OLD_ORDER_SAVELOAD_POOL.get();
+        native_storage::free(pool.data);
+        pool.data = std::ptr::null_mut();
+        pool.length = 0;
+        pool.capacity = 0;
+    }
 }
 
 /// `GetOldOrder`: get a pointer to an old order with the given reference index (one-based),
@@ -62,10 +77,10 @@ pub(crate) fn get_old_order(ref_index: usize) -> *mut OldOrderSaveLoadItem {
         return std::ptr::null_mut();
     }
     // SAFETY: As `clear_old_orders`; one read of the pool's length and buffer.
-    let pool = unsafe { &mut *OLD_ORDER_SAVELOAD_POOL.get() };
-    native_assert!(ref_index <= pool.len());
+    let pool = unsafe { &*OLD_ORDER_SAVELOAD_POOL.get() };
+    native_assert!(ref_index <= pool.length);
     // Past a disabled assertion the original indexes past the end; so does the address.
-    pool.as_mut_ptr().wrapping_add(ref_index - 1)
+    pool.data.wrapping_add(ref_index - 1)
 }
 
 /// `AllocateOldOrder`: allocate an old order with the given pool index (zero-based). The
@@ -75,17 +90,27 @@ pub(crate) fn allocate_old_order(pool_index: usize) -> *mut OldOrderSaveLoadItem
     native_assert!(pool_index < u32::MAX as usize);
     // SAFETY: As `clear_old_orders`.
     let pool = unsafe { &mut *OLD_ORDER_SAVELOAD_POOL.get() };
-    if pool.len() <= pool_index {
-        pool.resize(
-            pool_index + 1,
-            OldOrderSaveLoadItem {
+    if pool.length <= pool_index {
+        // `resize`, with the standard library's growth.
+        let required = pool_index + 1;
+        if required > pool.capacity {
+            let capacity = required.max(pool.length + pool.length.max(1));
+            // SAFETY: The pool's own allocation; no old order address outlives a growth.
+            pool.data = unsafe { native_storage::reallocate(pool.data, capacity) };
+            pool.capacity = capacity;
+        }
+        for index in pool.length..required {
+            let item = OldOrderSaveLoadItem {
                 index: 0,
                 next: 0,
                 order: Order::default(),
-            },
-        );
+            };
+            // SAFETY: `index` is below the capacity.
+            unsafe { pool.data.add(index).write(item) };
+        }
+        pool.length = required;
     }
-    &raw mut pool[pool_index]
+    pool.data.wrapping_add(pool_index)
 }
 
 /// `UnpackVersion4Order`: unpacks a order from savegames with version 4 and lower.
@@ -279,7 +304,7 @@ impl RustChunkHandler for Ordr {
             /* Update all the next pointer. The orders were built like this:
              * While the order is valid, the previous order will get its next pointer set */
             // SAFETY: As `clear_old_orders`; one read of the length.
-            let count = unsafe { (*OLD_ORDER_SAVELOAD_POOL.get()).len() };
+            let count = unsafe { (*OLD_ORDER_SAVELOAD_POOL.get()).length };
             let mut num: u32 = 1;
             for index in 0..count {
                 let item = get_old_order(index + 1);

@@ -133,7 +133,7 @@ fn old_order(ref_index: usize) -> (u8, u8, u16, u32) {
 #[expect(unsafe_code, reason = "reads the old order pool's length")]
 fn old_order_count() -> usize {
     // SAFETY: As `old_order`.
-    unsafe { (*super::OLD_ORDER_SAVELOAD_POOL.get()).len() }
+    unsafe { (*super::OLD_ORDER_SAVELOAD_POOL.get()).length }
 }
 
 /// The `ORDL` table header of the current version, with the `orders` struct's fields in
