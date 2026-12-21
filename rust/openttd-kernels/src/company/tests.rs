@@ -1180,8 +1180,16 @@ mod startup_tests {
         trace("parse face");
         false
     }
-    extern "C" fn default_settings(id: CompanyID) {
+    /// The settings of company `id`'s record, as Rust resolved them.
+    fn record_settings(id: u8) -> *mut crate::settings_table::CompanySettings {
+        CompanyRef(pool().record(CompanyID::from_base(id))).settings()
+    }
+    extern "C" fn default_settings(
+        id: CompanyID,
+        settings: *mut crate::settings_table::CompanySettings,
+    ) {
         assert_eq!(id, CompanyID::from_base(ID));
+        assert_eq!(settings, record_settings(ID));
         trace("settings");
     }
     extern "C" fn admin_new(c: *mut OpenTTDCompany) {
@@ -1193,7 +1201,8 @@ mod startup_tests {
         assert_eq!((LOCAL.get(), CURRENT.get()), (ID, ID));
         trace("face");
     }
-    extern "C" fn sync() {
+    extern "C" fn sync(settings: *const crate::settings_table::CompanySettings) {
+        assert_eq!(settings, record_settings(CURRENT.get()).cast_const());
         trace("sync");
     }
     extern "C" fn close_construction() {

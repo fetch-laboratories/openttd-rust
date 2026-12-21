@@ -1873,23 +1873,25 @@ bool SetSettingValue(const IntSettingDesc *sd, int32_t value, bool force_newgame
 
 /**
  * Set the company settings for a new company to their default values.
+ * @param cid The new company.
+ * @param settings The company's settings, in its record.
  */
-void SetDefaultCompanySettings(CompanyID cid)
+void SetDefaultCompanySettings(CompanyID cid, CompanySettings *settings)
 {
-	Company *c = Company::Get(cid);
 	AutoRestoreBackup backup(_current_company, cid);
 	for (auto &desc : _company_settings) {
 		const IntSettingDesc *int_setting = GetSettingDesc(desc)->AsIntSetting();
-		int_setting->MakeValueValidAndWrite(&c->Record().settings, int_setting->GetDefaultValue());
+		int_setting->MakeValueValidAndWrite(settings, int_setting->GetDefaultValue());
 	}
 }
 
 /**
  * Sync all company settings in a multiplayer game.
+ * @param settings The current company's settings, in its record.
  */
-void SyncCompanySettings()
+void SyncCompanySettings(const CompanySettings *settings)
 {
-	const void *old_object = &Company::Get(_current_company)->Record().settings;
+	const void *old_object = settings;
 	const void *new_object = &_settings_client.company;
 	for (auto &desc : _company_settings) {
 		const SettingDesc *sd = GetSettingDesc(desc);

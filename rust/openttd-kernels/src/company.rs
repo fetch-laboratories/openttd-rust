@@ -302,8 +302,10 @@ pub struct Services {
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
     /// `_company_manager_face`, when it is set and parses.
     pub send_company_manager_face: extern "C" fn(*mut OpenTTDCompany),
-    /// `SetDefaultCompanySettings(company)`.
-    pub set_default_company_settings: extern "C" fn(CompanyID),
+    /// `SetDefaultCompanySettings(company)`, writing the defaults into `settings`, the
+    /// company's record's settings Rust resolved.
+    pub set_default_company_settings:
+        extern "C" fn(CompanyID, *mut crate::settings_table::CompanySettings),
     /// `v->unitnumber = unit`.
     pub set_unitnumber: extern "C" fn(VehicleRef, u16),
     /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
@@ -312,8 +314,9 @@ pub struct Services {
     pub show_company_finances: extern "C" fn(CompanyID),
     /// `SndPlayFx(sound)`.
     pub snd_play_fx: extern "C" fn(SoundFx),
-    /// `SyncCompanySettings()`.
-    pub sync_company_settings: extern "C" fn(),
+    /// `SyncCompanySettings()`, comparing `settings`, the current company's record's settings
+    /// Rust resolved, with the client's.
+    pub sync_company_settings: extern "C" fn(*const crate::settings_table::CompanySettings),
     /// `c->freegroups.UseID(c->freegroups.NextID())`.
     pub use_free_group: extern "C" fn(*mut OpenTTDCompany) -> u16,
     /// `c->freeunits[type].UseID(c->freeunits[type].NextID())`.
@@ -1270,7 +1273,7 @@ pub(crate) fn do_startup_new_company(
         );
     }
 
-    (s.set_default_company_settings)(c.index());
+    (s.set_default_company_settings)(c.index(), c.settings());
     // SAFETY: The process-lifetime engine table.
     crate::engine::clear_engines_hidden_flag_of_company(unsafe { &*(s.engines)() }, c.index());
 
@@ -1828,7 +1831,10 @@ pub(crate) fn cmd_company_ctrl(
 
                         // Now that we have a new company, broadcast our company settings to
                         // all clients so everything is in sync
-                        (s.sync_company_settings)();
+                        (s.sync_company_settings)(
+                            CompanyRef::get(s, CompanyID::from_base((s.shared.current_company)()))
+                                .settings(),
+                        );
 
                         (s.shared.screen_dirty)();
                     }

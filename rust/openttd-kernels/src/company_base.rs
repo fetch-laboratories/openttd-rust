@@ -282,7 +282,10 @@ pub(crate) fn iterate(
 
 /// `Company::GetCompanyRecolourOffset(livery_scheme, use_secondary)`: the offset of the
 /// recolour palette of the company's livery for `livery_scheme`.
-#[expect(unsafe_code, reason = "byte-sized loads of the live record's livery colours")]
+#[expect(
+    unsafe_code,
+    reason = "byte-sized loads of the live record's livery colours"
+)]
 pub(crate) fn get_company_recolour_offset(
     c: crate::company::CompanyRef,
     livery_scheme: LiveryScheme,

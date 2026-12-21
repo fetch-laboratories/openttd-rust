@@ -4,6 +4,8 @@
 #define RUST_COMPANY_TABLE_H
 #include "company_ffi.h"
 #include "service_defaults.hpp"
+
+struct CompanySettings;
 struct OpenTTDCompanyRecord;
 struct RustPoolDescriptor;
 /** The finance services the money paths of other owners share. */
@@ -57,12 +59,12 @@ struct OpenTTDCompanyServices {
 	bool (OPENTTD_RUST_CALL *parse_company_manager_face)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(parse_company_manager_face);
 	void (OPENTTD_RUST_CALL *release_free_group)(Company *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(release_free_group);
 	void (OPENTTD_RUST_CALL *send_company_manager_face)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(send_company_manager_face);
-	void (OPENTTD_RUST_CALL *set_default_company_settings)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_default_company_settings);
+	void (OPENTTD_RUST_CALL *set_default_company_settings)(uint8_t, CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(set_default_company_settings);
 	void (OPENTTD_RUST_CALL *set_unitnumber)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_unitnumber);
 	void (OPENTTD_RUST_CALL *show_buy_company_dialog)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(show_buy_company_dialog);
 	void (OPENTTD_RUST_CALL *show_company_finances)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(show_company_finances);
 	void (OPENTTD_RUST_CALL *snd_play_fx)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(snd_play_fx);
-	void (OPENTTD_RUST_CALL *sync_company_settings)() noexcept OPENTTD_SERVICE_DEFAULT(sync_company_settings);
+	void (OPENTTD_RUST_CALL *sync_company_settings)(const CompanySettings *) noexcept OPENTTD_SERVICE_DEFAULT(sync_company_settings);
 	uint16_t (OPENTTD_RUST_CALL *use_free_group)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(use_free_group);
 	uint16_t (OPENTTD_RUST_CALL *use_free_unit)(Company *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(use_free_unit);
 };
