@@ -98,7 +98,7 @@ struct OpenTTDSaveLoadServices {
 	const struct OpenTTDDateAddresses *date_addresses; ///< The DATE chunk's globals C++ still stores, in misc_sl_table.h.
 	size_t descriptor_name;
 	size_t descriptor_stride;
-	RustVector<class GRFConfig *> *load_check_grfconfig; ///< &_load_check_data.grfconfig, the preview's NewGRF list.
+	RustVector<struct GRFConfig *> *load_check_grfconfig; ///< &_load_check_data.grfconfig, the preview's NewGRF list.
 	struct ScriptUnwind *native_exception; ///< &_sl_native_exception, where a script's Save frame keeps its exception.
 
 	/* SaveLoadHandler frames on sld->handler. */
