@@ -752,7 +752,6 @@ macro_rules! record_accessors {
     (@get $(#[$doc:meta])* $field:ident: $type:ty) => {
         $(#[$doc])*
         #[inline]
-        #[expect(unsafe_code, reason = "reads the live record's field in place")]
         pub(crate) fn $field(self) -> $type {
             read_field!(self.0.as_ptr(), $field)
         }
@@ -760,7 +759,6 @@ macro_rules! record_accessors {
     (@set $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
         $(#[$doc])*
         #[inline]
-        #[expect(unsafe_code, reason = "writes the live record's field in place")]
         pub(crate) fn $set(self, value: $type) {
             write_field!(self.0.as_ptr(), $field, value);
         }
@@ -1165,67 +1163,6 @@ impl crate::vehicle::VehicleRef {
         write_field!(self.0.as_ptr(), visual, cache);
     }
 
-    // `Vehicle` members of the record, each read and stored in place.
-    record_accessors! {
-        /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
-        both profit_this_year, set_profit_this_year: i64;
-        /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
-        get profit_last_year: i64;
-        /// `Vehicle::value`: value of the vehicle.
-        both value, set_value: i64;
-        /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
-        /// has stopped at a station and could possibly leave with any cargo loaded.
-        both last_loading_tick, set_last_loading_tick: u64;
-        /// `Vehicle::build_year`: year the vehicle has been built.
-        both build_year, set_build_year: CalendarYear;
-        /// `Vehicle::age`: age in calendar days.
-        both age, set_age: CalendarDate;
-        /// `Vehicle::economy_age`: age in economy days.
-        both economy_age, set_economy_age: EconomyDate;
-        /// `Vehicle::max_age`: maximum age.
-        both max_age, set_max_age: CalendarDate;
-        /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
-        /// depot.
-        both date_of_last_service, set_date_of_last_service: EconomyDate;
-        /// `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
-        /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
-        both date_of_last_service_newgrf, set_date_of_last_service_newgrf: CalendarDate;
-        /// `Vehicle::colourmap`: cached colour mapping.
-        set colourmap, set_colourmap: crate::gfx_type::PaletteID;
-        /// `Vehicle::reliability`: reliability.
-        both reliability, set_reliability: u16;
-        /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
-        both reliability_spd_dec, set_reliability_spd_dec: u16;
-        /// `Vehicle::unitnumber`: unit number, for display purposes only.
-        both unitnumber, set_unitnumber: u16;
-        /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
-        both random_bits, set_random_bits: u16;
-        /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
-        /// possibly leave from with any cargo loaded.
-        both last_loading_station, set_last_loading_station: StationID;
-        /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
-        both load_unload_ticks, set_load_unload_ticks: u16;
-        /// `Vehicle::group_id`: index of group pool array item.
-        both group_id, set_group_id: GroupID;
-        /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
-        both breakdown_delay, set_breakdown_delay: u8;
-        /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
-        both breakdowns_since_last_service, set_breakdowns_since_last_service: u8;
-        /// `Vehicle::breakdown_chance`: current chance of breakdowns.
-        both breakdown_chance, set_breakdown_chance: u8;
-        /// `Vehicle::spritenum`: currently displayed sprite index.
-        both spritenum, set_spritenum: u8;
-        /// `Vehicle::waiting_random_triggers`: triggers to be yet matched before
-        /// rerandomizing the random bits.
-        both waiting_random_triggers, set_waiting_random_triggers: VehicleRandomTriggers;
-        /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
-        both cargo_type, set_cargo_type: CargoType;
-        /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
-        both cargo_subtype, set_cargo_subtype: u8;
-        /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
-        /// leaving a station).
-        set trip_occupancy, set_trip_occupancy: i8;
-    }
     /// `Vehicle::ShiftDates`: shift all dates by given interval. This is useful if the date
     /// has been modified with the cheat menu. `interval` is the number of days to be added or
     /// subtracted.
@@ -1562,6 +1499,74 @@ impl crate::vehicle::VehicleRef {
     }
     pub(crate) fn set_breakdown_ctr(self, value: u8) {
         write_field!(self.0.as_ptr(), breakdown_ctr, value);
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "each accessor reads or writes the live record's field in place"
+)]
+impl crate::vehicle::VehicleRef {
+    // `Vehicle` members of the record, each read and stored in place.
+    record_accessors! {
+        /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
+        both profit_this_year, set_profit_this_year: i64;
+        /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
+        get profit_last_year: i64;
+        /// `Vehicle::value`: value of the vehicle.
+        both value, set_value: i64;
+        /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
+        /// has stopped at a station and could possibly leave with any cargo loaded.
+        both last_loading_tick, set_last_loading_tick: u64;
+        /// `Vehicle::build_year`: year the vehicle has been built.
+        both build_year, set_build_year: CalendarYear;
+        /// `Vehicle::age`: age in calendar days.
+        both age, set_age: CalendarDate;
+        /// `Vehicle::economy_age`: age in economy days.
+        both economy_age, set_economy_age: EconomyDate;
+        /// `Vehicle::max_age`: maximum age.
+        both max_age, set_max_age: CalendarDate;
+        /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
+        /// depot.
+        both date_of_last_service, set_date_of_last_service: EconomyDate;
+        /// `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
+        /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
+        both date_of_last_service_newgrf, set_date_of_last_service_newgrf: CalendarDate;
+        /// `Vehicle::colourmap`: cached colour mapping.
+        set colourmap, set_colourmap: crate::gfx_type::PaletteID;
+        /// `Vehicle::reliability`: reliability.
+        both reliability, set_reliability: u16;
+        /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
+        both reliability_spd_dec, set_reliability_spd_dec: u16;
+        /// `Vehicle::unitnumber`: unit number, for display purposes only.
+        both unitnumber, set_unitnumber: u16;
+        /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
+        both random_bits, set_random_bits: u16;
+        /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
+        /// possibly leave from with any cargo loaded.
+        both last_loading_station, set_last_loading_station: StationID;
+        /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
+        both load_unload_ticks, set_load_unload_ticks: u16;
+        /// `Vehicle::group_id`: index of group pool array item.
+        both group_id, set_group_id: GroupID;
+        /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
+        both breakdown_delay, set_breakdown_delay: u8;
+        /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
+        both breakdowns_since_last_service, set_breakdowns_since_last_service: u8;
+        /// `Vehicle::breakdown_chance`: current chance of breakdowns.
+        both breakdown_chance, set_breakdown_chance: u8;
+        /// `Vehicle::spritenum`: currently displayed sprite index.
+        both spritenum, set_spritenum: u8;
+        /// `Vehicle::waiting_random_triggers`: triggers to be yet matched before
+        /// rerandomizing the random bits.
+        both waiting_random_triggers, set_waiting_random_triggers: VehicleRandomTriggers;
+        /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
+        both cargo_type, set_cargo_type: CargoType;
+        /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
+        both cargo_subtype, set_cargo_subtype: u8;
+        /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
+        /// leaving a station).
+        set trip_occupancy, set_trip_occupancy: i8;
     }
 }
 

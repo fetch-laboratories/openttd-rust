@@ -1726,6 +1726,8 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     assert_destination: unreachable1,
 };
 
+// The crate compiles this module only for tests; the attribute marks the state as test-only.
+#[cfg(test)]
 thread_local! {
     /// The orders table [`groups_over_one_vehicle`] links, for its `orders` slot.
     static ONE_VEHICLE_ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
