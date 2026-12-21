@@ -41,6 +41,14 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - **If inside placement is ever chosen:** allocate in the pool slot immediately before the shell, never as a C++ member or base class (base-class tail padding differs between Itanium and MSVC).
 - **Revisit trigger:** record↔shell hops reach 0.5% of loop Ir (#275) or cache profiling shows record-line misses.
 
+## Order lists (#906)
+
+- `OrderListPool` is a `RustPool`. Each `OrderList` shell binds one `OpenTTDOrderListRecord` (the NOSAVE members, the orders and `old_order_index`) at its index from its constructor to its destructor; the record keeps its address while the list lives, pool growth included, and a reused ID is a new list.
+- The orders are a `Vector` (`data`, `length`, `capacity`) C++ reads in place. Every slot below `capacity` holds a live order: an erased slot keeps its bytes until a resize exposes it again with the default order. `insert` clamps to the length; growth follows the target's standard library.
+- `Vehicle::orders` holds the list's record (`OrderListLink`): Rust loads it directly and C++ reaches the shell inline. During a load it holds the reference number until pointer fixing resolves `REF_ORDERLIST` through the pool; the NOSAVE members are zero until `AfterLoadVehiclesPhase1` calls `Initialize`. `first_shared`, `next_shared` and `previous_shared` hold vehicle shells until #656.
+- `ORDR`, `ORDL` and the old order pool are Rust; the C++ facades of the old pool serve `BKOR`, `AfterLoadVehiclesPhase1` and `LoadOldOrder` until their owners move. `OrderBackup`, its pool and `BKOR` stay C++ until #906's second PR.
+- A Rust table's struct member runs a Rust `StructHandler`, which keeps one process-wide load description that each completed header read replaces.
+
 ## Shared pool policy (#716)
 
 - Reuse `#716`'s shared Rust pool primitives (`src/rust/pool.hpp`, `rust/openttd-kernels/src/pool.rs`, shared-record generator) with no second metadata authority or stored field references.

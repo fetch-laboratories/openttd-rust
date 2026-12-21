@@ -60,7 +60,7 @@ static void AircraftDirectBoundary()
 	p.visits.refit = &p.refit;
 	vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &aircraft_probe.order_owner->services; };
 	p.order_owner->services.invalidate_vehicle_order = [](OpenTTDVehicleShell *shell, int32_t reason) noexcept {
-		CHECK(shell == aircraft_probe.vehicle.handle && reason == -2);
+		CHECK(static_cast<void *>(shell) == aircraft_probe.vehicle.handle && reason == -2);
 		auto v = aircraft_probe.vehicle;
 		CHECK(aircraft_probe.live);
 		aircraft_probe.orders++;

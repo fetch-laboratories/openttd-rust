@@ -590,12 +590,6 @@ void SlSetLength(size_t length)
 	openttd_rust_saveload_set_length(&_sl_services, length);
 }
 
-/** Get the length of the current object */
-size_t SlGetFieldLength()
-{
-	return _codec.obj_len;
-}
-
 /**
  * Return a signed-long version of the value of a setting
  * @param ptr pointer to the variable

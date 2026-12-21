@@ -10,10 +10,17 @@
 //! The file holds the bodies of `order_cmd.cpp` and the members of `order_base.h` (orders,
 //! order lists, the seven order commands, `ProcessOrders` and `UpdateOrderDest`),
 //! `order_backup.cpp`, `timetable_cmd.cpp`, the order and unbunching members of
-//! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the Rust records
-//! the C++ shells alias: `Order`, `BaseConsist`'s members (`Consist`), the vehicle's order
-//! members (`VehicleOrders`), an `OrderList`'s members (`List`) and its orders (`Vector`),
-//! and an `OrderBackup`'s members (`Backup`).
+//! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the records the
+//! C++ shells read in place: `Order`, an `OrderList`'s record (`OrderList`, with its orders
+//! in a `Vector`), the record of the old order pool (`OldOrderSaveLoadItem`), and the owners
+//! of `BaseConsist`'s members (`Consist`), the vehicle's order members (`VehicleOrders`) and
+//! an `OrderBackup`'s members (`Backup`) and orders.
+//!
+//! The order list pool is a `RustPool` whose slots hold each list's shell and record; the
+//! record is bound by the shell's constructor and retired by its destructor, and does not
+//! move while the list lives. A vehicle's `orders` link holds the record. Lists are made and
+//! freed by the native shell's operations (`allocate_list`, `allocate_list_at`,
+//! `delete_list`). `saveload/order_sl.rs` holds the list's chunks.
 //!
 //! Lifetime contract: every record, owner and shell a body reaches is live and serialized
 //! by the game-state mutex for the synchronous entry. Each access to an aliased field is a
