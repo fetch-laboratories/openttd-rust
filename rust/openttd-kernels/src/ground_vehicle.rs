@@ -17,7 +17,6 @@
 //! call; services are `noexcept` and form no Rust borrow of a record.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{clr_bit8, clr_bit16, has_bit, set_bit8, set_bit16};
-use crate::cargo_type::CargoType;
 use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};

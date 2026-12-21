@@ -1,0 +1,16 @@
+[
+ {
+  "added": {
+   "abi-record-order.h": 13,
+   "abi-record-road_state.h": 2,
+   "abi-record-train_state.h": 1,
+   "abi-record-vehicle.h": 26
+  },
+  "counter": "generated_records",
+  "existing_alternatives": "Keeping the members in the C++ shells leaves Rust reading and writing them through one service slot each, which the storage-port rule forbids; hand-written C++ declarations beside Rust mirrors would declare each record twice. The generated declarations are the single definition, and replace the hand-written OpenTTDConsistState of orders_ffi.h.",
+  "kind": "growth",
+  "reason": "#656 PR 1: the 26 scalar Vehicle members join VehicleRecord, service_interval joins Consist (now a generated record), cached_override joins TrainState and roadtype and compatible_roadtypes the road state; C++ reads them in place, and about 70 service slots and their helpers are deleted.",
+  "retirement_condition": "Retires when no C++ reads the vehicle records in place: the GUI, script API, save/load and drawing consumers of the vehicle members.",
+  "retiring_owner": "#3 (phase 3 save/load, phase 5 GUI and drawing)"
+ }
+]
