@@ -1243,7 +1243,8 @@ mod pool {
     enum Day {
         /// The 32-day callback, asked for that engine.
         Callback(crate::engine_type::EngineID),
-        /// `TriggerVehicleRandomisation`'s store of the waiting triggers.
+        /// The waiting triggers `TriggerVehicleRandomisation` stored on the part at index 0,
+        /// read at the next dirty marking.
         Trigger(u8),
         Dirty(*mut VehicleRecord),
         /// `v->GetGRFID()`'s engine lookup.
@@ -1304,11 +1305,6 @@ mod pool {
     extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
         ENGINE.get()
     }
-    extern "C" fn write_waiting(_: *mut VehicleRecord, waiting: u8) {
-        if waiting != 0 {
-            day(Day::Trigger(waiting));
-        }
-    }
     extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
         &crate::engine_loading::TEST_TABLE
     }
@@ -1334,6 +1330,14 @@ mod pool {
         }
     }
     extern "C" fn mark_dirty(v: VehicleRef) {
+        // The randomisation's store precedes the marking; take it, so the next result starts
+        // from none.
+        let part = VehicleRef::of(record(0));
+        let waiting = part.waiting_random_triggers();
+        if waiting != crate::vehicle_type::VehicleRandomTriggers::EMPTY {
+            day(Day::Trigger(waiting.base()));
+            part.set_waiting_random_triggers(crate::vehicle_type::VehicleRandomTriggers::EMPTY);
+        }
         day(Day::Dirty(v.0.as_ptr()));
     }
     extern "C" fn vehicle_engine(_: VehicleRef) -> crate::vehicle::EngineRef {
@@ -1353,10 +1357,8 @@ mod pool {
                 Box::leak(Box::new(
                     newgrf_vehicle::TEST_TABLE
                         .with_capabilities(&CAPABILITIES)
-                        .with_cargo_type(crate::test_tables::const_default1)
                         .with_shared(day_shared())
                         .with_inert_randomisation()
-                        .with_set_waiting_random_triggers(write_waiting)
                         .with_sprite_groups(common),
                 ));
         }
@@ -1615,6 +1617,10 @@ mod pool {
         unsafe {
             (*v).ground = ground_vehicle::openttd_rust_ground_new();
         }
+        if !calendar {
+            // `EconomyAgeVehicle` takes the economy age to `VEHICLE_PROFIT_MIN_AGE + 1`.
+            VehicleRef::of(v).set_economy_age(crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE);
+        }
         ARM_RECORD.set(record(0));
         let scheduler = day_scheduler(vehicle);
         if calendar {
@@ -1632,27 +1638,41 @@ mod pool {
         crate::services_assert::native_check!(v != ARM_RECORD.get());
         std::process::exit(1)
     }
-    /// `AgeVehicle`'s first read, `v->age`, through the calendar handlers' resolver.
+    /// `AgeVehicle`'s first vehicle leaf, `v->index` for its details window, through the
+    /// calendar handlers' resolver; the ages it reads and stores before are the record's.
     extern "C" fn age_resolver() -> *const newgrf_vehicle::Services {
-        #[expect(unsafe_code, reason = "implements the unsafe extern C age callback")]
-        unsafe extern "C" fn age(v: *mut VehicleRecord) -> i32 {
+        #[expect(unsafe_code, reason = "implements the unsafe extern C index callback")]
+        unsafe extern "C" fn index(v: *mut VehicleRecord) -> u32 {
             reached(v)
         }
-        const RESOLVER: newgrf_vehicle::Services = newgrf_vehicle::TEST_TABLE.with_age(age);
+        const RESOLVER: newgrf_vehicle::Services = newgrf_vehicle::TEST_TABLE.with_index(index);
         &RESOLVER
     }
-    /// `EconomyAgeVehicle`'s first read, `v->economy_age`.
+    /// `EconomyAgeVehicle`'s first leaf, `GroupStatistics::VehicleReachedMinAge`'s
+    /// `GetAllGroup`, for a primary vehicle whose economy age reaches
+    /// `VEHICLE_PROFIT_MIN_AGE + 1`; the economy age it reads and stores before is the
+    /// record's.
     fn economy_age_vehicles() -> VehicleServices {
-        extern "C" fn economy_age(v: VehicleRef) -> i32 {
-            reached(v.0.as_ptr())
+        extern "C" fn group_statistics_get(
+            _: crate::company_type::CompanyID,
+            group: crate::group_type::GroupID,
+            _: VehicleType,
+        ) -> *mut crate::fleet::StatsFields {
+            assert_eq!(group, crate::group_type::GroupID::ALL_GROUP);
+            reached(ARM_RECORD.get())
         }
-        const MAINTENANCE: crate::vehicle::maintenance::Services =
-            crate::vehicle::maintenance::Services {
-                economy_age,
+        let group: &'static crate::fleet::GroupServices =
+            Box::leak(Box::new(crate::fleet::GroupServices {
+                group_statistics_get,
+                ..crate::test_tables::FLEET_GROUPS
+            }));
+        let maintenance: &'static crate::vehicle::maintenance::Services =
+            Box::leak(Box::new(crate::vehicle::maintenance::Services {
+                group,
                 ..crate::test_tables::MAINTENANCE
-            };
+            }));
         VehicleServices {
-            maintenance: &MAINTENANCE,
+            maintenance,
             ..VEHICLE
         }
     }
@@ -1683,12 +1703,18 @@ mod pool {
         ) {
             return;
         }
-        // Day counter 0 and an engine type: the 32-day callback runs first and fails.
+        // Day counter 0 and an engine type: the 32-day callback runs first and fails. A front
+        // engine is primary, so `EconomyAgeVehicle` counts it at its minimum age.
         let vehicle = VehicleServices {
             newgrf: failing_callback_resolver,
             ..economy_age_vehicles()
         };
-        day_arm(VehicleType::VEH_TRAIN, ENGINE_SUBTYPE, false, vehicle);
+        day_arm(
+            VehicleType::VEH_TRAIN,
+            ground_vehicle::set_front_engine(ENGINE_SUBTYPE),
+            false,
+            vehicle,
+        );
     }
     #[test]
     fn calendar_day_dispatches_an_aircraft() {
@@ -1717,7 +1743,7 @@ mod pool {
         };
         day_arm(VehicleType::VEH_AIRCRAFT, NORMAL_AIRCRAFT, false, vehicle);
     }
-    /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first leaf is `v->age`.
+    /// `Ship::OnNewCalendarDay` is `AgeVehicle(this)`: its first vehicle leaf is `v->index`.
     #[test]
     fn calendar_day_dispatches_a_ship() {
         if crate::services_assert::isolate_test_exit(

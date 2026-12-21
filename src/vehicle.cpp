@@ -81,15 +81,10 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 {
 	static const OpenTTDVehicleVisits services{
 		.hide_filling_percent = RustVehicleHideFilling,
-		.last_loading_station = RustVehicleLastLoadingStation,
-		.last_loading_tick = RustVehicleLastLoadingTick,
 		.links = &GetRustStationLinks(),
 		.loading = &GetRustStationLoading(),
 		.refit = &GetRustVehicleRefitServices(),
 		.schedule = &LinkGraphSchedule::services,
-		.set_last_loading_station = RustVehicleSetLastLoadingStation,
-		.set_last_loading_tick = RustVehicleSetLastLoadingTick,
-		.set_trip_occupancy = RustVehicleSetTripOccupancy,
 		.shared = &GetRustSharedServices(),
 		.station = &GetRustStationServices(),
 	};
@@ -221,7 +216,7 @@ uint Vehicle::Crash(bool)
 	/* crash all wagons, and count passengers */
 	for (Vehicle *v = this; v != nullptr; v = v->Next()) {
 		/* We do not transfer reserver cargo back, so TotalCount() instead of StoredCount() */
-		if (IsCargoInClass(v->cargo_type, CargoClass::Passengers)) pass += v->cargo.TotalCount();
+		if (IsCargoInClass(v->Record().cargo_type, CargoClass::Passengers)) pass += v->cargo.TotalCount();
 		v->SetVehStatus(v->GetVehStatus().Set(VehState::Crashed));
 		v->MarkAllViewportsDirty();
 	}
@@ -303,10 +298,7 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	this->record->grf_cache  = this->rust_grf_cache.state;
 	this->coord.left         = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
-	this->group_id           = DEFAULT_GROUP;
 	this->fill_percent_te_id = INVALID_TE_ID;
-	this->colourmap          = PAL_NONE;
-	this->last_loading_station = StationID::Invalid();
 }
 
 VehiclesOnTile::Iterator::Iterator(TileIndex tile) : cursor(openttd_rust_occupancy_on_tile(&GetRustSharedServices(), tile.base())) {}
@@ -375,7 +367,7 @@ void ResetVehicleHash()
 
 void ResetVehicleColourMap()
 {
-	for (Vehicle *v : Vehicle::Iterate()) { v->colourmap = PAL_NONE; }
+	for (Vehicle *v : Vehicle::Iterate()) { v->Record().colourmap = PAL_NONE; }
 }
 
 /**
@@ -468,9 +460,7 @@ uint32_t Vehicle::GetGRFID() const
  */
 void Vehicle::ShiftDates(TimerGameEconomy::Date interval)
 {
-	this->date_of_last_service = std::max(this->date_of_last_service + interval, TimerGameEconomy::Date(0));
-	/* date_of_last_service_newgrf is not updated here as it must stay stable
-	 * for vehicles outside of a depot. */
+	openttd_rust_vehicle_shift_dates(this->record, interval.base());
 }
 
 /**
@@ -533,11 +523,11 @@ void Vehicle::PreDestructor()
 		if (this->IsPrimaryVehicle()) GroupStatistics::CountVehicle(this, -1);
 		GroupStatistics::UpdateAutoreplace(this->GetOwner());
 
-		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->group_id);
+		if (this->GetOwner() == _local_company) InvalidateAutoreplaceWindow(this->GetEngineType(), this->GetGroupID());
 		DeleteGroupHighlightOfVehicle(this);
 	}
 
-	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->unitnumber);
+	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->Record().unitnumber);
 
 	if (this->GetType() == VEH_AIRCRAFT && this->IsPrimaryVehicle()) {
 		Aircraft *a = Aircraft::From(this);
@@ -1107,7 +1097,7 @@ bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype)
 
 	/* We should be able to build infrastructure when we have the actual vehicle type */
 	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->GetType() == VEH_ROAD && GetRoadTramType(RoadVehicle::From(v)->roadtype) != (RoadTramType)subtype) continue;
+		if (v->GetType() == VEH_ROAD && GetRoadTramType(RoadVehicle::From(v)->GetRoadType()) != (RoadTramType)subtype) continue;
 		if (v->GetOwner() == _local_company && v->GetType() == type) return true;
 	}
 
@@ -1143,7 +1133,7 @@ const Livery *GetEngineLivery(EngineID engine_type, CompanyID company, EngineID 
 
 	if (livery_setting == LIT_ALL || (livery_setting == LIT_COMPANY && company == _local_company)) {
 		if (v != nullptr) {
-			const Group *g = Group::GetIfValid(v->First()->group_id);
+			const Group *g = Group::GetIfValid(v->First()->GetGroupID());
 			if (g != nullptr) {
 				/* Traverse parents until we find a livery or reach the top */
 				while (!g->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary}) && g->parent != GroupID::Invalid()) {
@@ -1167,7 +1157,7 @@ const Livery *GetEngineLivery(EngineID engine_type, CompanyID company, EngineID 
 
 static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, EngineID parent_engine_type, const Vehicle *v)
 {
-	PaletteID map = (v != nullptr) ? v->colourmap : PAL_NONE;
+	PaletteID map = (v != nullptr) ? v->Record().colourmap : PAL_NONE;
 
 	/* Return cached value if any */
 	if (map != PAL_NONE) return map;
@@ -1185,7 +1175,7 @@ static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, Eng
 			 * map else it's returned as-is. */
 			if (!HasBit(callback, 14)) {
 				/* Update cache */
-				if (v != nullptr) const_cast<Vehicle *>(v)->colourmap = map;
+				if (v != nullptr) const_cast<Vehicle *>(v)->Record().colourmap = map;
 				return map;
 			}
 		}
@@ -1204,7 +1194,7 @@ static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, Eng
 	if (twocc) map += livery->colour2 * 16;
 
 	/* Update cache */
-	if (v != nullptr) const_cast<Vehicle *>(v)->colourmap = map;
+	if (v != nullptr) const_cast<Vehicle *>(v)->Record().colourmap = map;
 	return map;
 }
 
@@ -1271,8 +1261,8 @@ void Vehicle::LeaveStation()
  */
 void Vehicle::ReleaseUnitNumber()
 {
-	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->unitnumber);
-	this->unitnumber = 0;
+	Company::Get(this->GetOwner())->freeunits[this->GetType()].ReleaseID(this->Record().unitnumber);
+	this->Record().unitnumber = 0;
 }
 
 /**
@@ -1403,7 +1393,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGame
 		if (v->IsPrimaryVehicle()) {
 			/* show warning if vehicle is not generating enough income last 2 years (corresponds to a red icon in the vehicle list) */
 			Money profit = v->GetDisplayProfitThisYear();
-			if (v->economy_age >= VEHICLE_PROFIT_MIN_AGE && profit < 0) {
+			if (v->GetEconomyAge() >= VEHICLE_PROFIT_MIN_AGE && profit < 0) {
 				if (_settings_client.gui.vehicle_income_warn && v->GetOwner() == _local_company) {
 					AddVehicleAdviceNewsItem(AdviceType::VehicleUnprofitable,
 						GetEncodedString(TimerGameEconomy::UsingWallclockUnits() ? STR_NEWS_VEHICLE_UNPROFITABLE_PERIOD : STR_NEWS_VEHICLE_UNPROFITABLE_YEAR, v->index, profit),
@@ -1412,8 +1402,8 @@ static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGame
 				AI::NewEvent(v->GetOwner(), new ScriptEventVehicleUnprofitable(v->index));
 			}
 
-			v->profit_last_year = v->profit_this_year;
-			v->profit_this_year = 0;
+			v->SetProfitLastYear(v->GetProfitThisYear());
+			v->SetProfitThisYear(0);
 			SetWindowDirty(WC_VEHICLE_DETAILS, v->index);
 		}
 	}
@@ -1469,15 +1459,15 @@ StringID GetVehicleCannotUseStationReason(const Vehicle *v, const Station *st)
 
 			for (; rs != nullptr; rs = rs->next) {
 				/* Articulated vehicles cannot use bay road stops, only drive-through. Make sure the vehicle can actually use this bay stop */
-				if (HasTileAnyRoadType(rs->xy, rv->compatible_roadtypes) && IsBayRoadStopTile(rs->xy) && rv->HasArticulatedPart()) {
+				if (HasTileAnyRoadType(rs->xy, rv->GetCompatibleRoadTypes()) && IsBayRoadStopTile(rs->xy) && rv->HasArticulatedPart()) {
 					err = STR_ERROR_NO_STOP_ARTICULATED_VEHICLE;
 					continue;
 				}
 
 				/* Bay stop errors take precedence, but otherwise the vehicle may not be compatible with the roadtype/tramtype of this station tile.
 				 * We give bay stop errors precedence because they are usually a bus sent to a tram station or vice versa. */
-				if (!HasTileAnyRoadType(rs->xy, rv->compatible_roadtypes) && err != STR_ERROR_NO_STOP_ARTICULATED_VEHICLE) {
-					err = RoadTypeIsRoad(rv->roadtype) ? STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE : STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE;
+				if (!HasTileAnyRoadType(rs->xy, rv->GetCompatibleRoadTypes()) && err != STR_ERROR_NO_STOP_ARTICULATED_VEHICLE) {
+					err = RoadTypeIsRoad(rv->GetRoadType()) ? STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE : STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE;
 					continue;
 				}
 			}

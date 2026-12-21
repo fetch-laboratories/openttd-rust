@@ -22,7 +22,6 @@ thread_local! {
     static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
     static RANDOM: Cell<u32> = const { Cell::new(0) };
     static DRAWS: Cell<u32> = const { Cell::new(0) };
-    static AGE: Cell<i32> = const { Cell::new(0) };
 }
 extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
@@ -31,17 +30,10 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
     RANDOM.get()
 }
-extern "C" fn age(_: *mut crate::vehicle_base::VehicleRecord) -> i32 {
-    AGE.get()
-}
-extern "C" fn set_age(_: VehicleRef, value: i32) {
-    AGE.set(value);
-}
 #[cfg(test)]
 thread_local! {
     static RESOLVER: &'static crate::newgrf_vehicle::Services = {
         let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-        resolver.age = age;
         resolver.index = vehicle_id;
         leak(resolver)
     };
@@ -65,7 +57,6 @@ fn vehicles() -> &'static crate::vehicle::VehicleServices {
     leak(crate::vehicle::VehicleServices {
         newgrf,
         maintenance: leak(crate::vehicle::maintenance::Services {
-            set_age,
             ..crate::test_tables::MAINTENANCE
         }),
         ..crate::test_tables::VEHICLE
@@ -163,7 +154,7 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     // One draw: the turn. Random bit 0 is set: DIRDIFF_90RIGHT turns north-west to north-east.
     assert_eq!(DRAWS.get(), 1);
     assert_eq!(v.v.direction(), Direction::DIR_NE);
-    assert_eq!(AGE.get(), 1);
+    assert_eq!(v.v.age().base(), 1);
     // The same step through TileAdd fails the y and wrap assertions.
     crate::map_func::with_native_debug(true, || {
         let _ = t

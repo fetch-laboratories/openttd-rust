@@ -851,8 +851,6 @@ pub struct ClockServices {
     pub shared: *const crate::services::Services,
     /// `TimerGameEconomy::UsingWallclockUnits`.
     pub using_wallclock_units: extern "C" fn(bool) -> bool,
-    /// `Vehicle::ShiftDates`.
-    pub vehicle_shift_dates: extern "C" fn(crate::vehicle::VehicleRef, i32),
 }
 #[allow(
     unsafe_code,
@@ -1084,7 +1082,7 @@ crate::abi::layouts! {
     "OpenTTDEconomyClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "RustClockCallback" ["clocks"] => Callback { invoke, context };
     "RustClockBinding" ["clocks"] => Binding { callback, fired };
-    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared, using_wallclock_units, vehicle_shift_dates };
+    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared, using_wallclock_units };
 }
 
 #[cfg(test)]

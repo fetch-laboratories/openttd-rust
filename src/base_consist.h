@@ -42,8 +42,6 @@ struct BaseConsist {
 	TimerGameTick::TickCounter &depot_unbunching_next_departure = this->rust_orders->depot_unbunching_next_departure;
 	TimerGameTick::Ticks &round_trip_time = this->rust_orders->round_trip_time;
 
-	uint16_t service_interval = 0; ///< The interval for (automatic) servicing; either in days or %.
-
 	VehicleOrderID &cur_real_order_index = this->rust_orders->cur_real_order_index;
 	VehicleOrderID &cur_implicit_order_index = this->rust_orders->cur_implicit_order_index;
 	/* EnumBitSet is a C++ class: begin its typed lifetime in Rust-owned storage. */
@@ -53,6 +51,10 @@ struct BaseConsist {
 	BaseConsist(const BaseConsist &src) : BaseConsist() { *this = src; }
 	BaseConsist &operator=(const BaseConsist &src);
 	virtual ~BaseConsist() = default;
+
+	/** The interval for (automatic) servicing; either in days or %. */
+	inline uint16_t GetServiceInterval() const { return this->rust_orders->service_interval; }
+	inline void SetServiceInterval(uint16_t interval) { this->rust_orders->service_interval = interval; }
 
 	void CopyConsistPropertiesFrom(const BaseConsist *src);
 	void ResetDepotUnbunching();

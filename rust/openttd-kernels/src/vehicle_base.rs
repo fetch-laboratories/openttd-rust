@@ -29,9 +29,9 @@ use crate::raw_field::{read_field, write_field};
 use crate::services_assert::{native_assert, native_check};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
-use crate::timer_game_calendar::CalendarDate;
+use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
-use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::vehicle_type::{VehicleID, VehicleRandomTriggers, VehicleType};
 
 /// Logical length of the tile in any `DiagDirection` used in vehicle movement.
 pub const TILE_AXIAL_DISTANCE: u32 = 192;
@@ -412,6 +412,15 @@ crate::abi::shared_records! {
         pub hash_tile_prev: *mut *mut VehicleRecord,
         /// NOSAVE: Cache of the current hash chain.
         pub hash_tile_current: *mut *mut VehicleRecord,
+        /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
+        pub profit_this_year: i64,
+        /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
+        pub profit_last_year: i64,
+        /// `Vehicle::value`: value of the vehicle.
+        pub value: i64,
+        /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
+        /// has stopped at a station and could possibly leave with any cargo loaded.
+        pub last_loading_tick: u64,
         /// Current tile index.
         pub tile: TileIndex,
         /// Heading for this tile. For airports and train stations this tile does
@@ -426,6 +435,23 @@ crate::abi::shared_records! {
         pub y_pos: i32,
         /// z coordinate.
         pub z_pos: i32,
+        /// `Vehicle::build_year`: year the vehicle has been built.
+        pub build_year: CalendarYear => "int32_t",
+        /// `Vehicle::age`: age in calendar days.
+        pub age: CalendarDate => "int32_t",
+        /// `Vehicle::economy_age`: age in economy days.
+        pub economy_age: EconomyDate => "int32_t",
+        /// `Vehicle::max_age`: maximum age.
+        pub max_age: CalendarDate => "int32_t",
+        /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
+        /// depot.
+        pub date_of_last_service: EconomyDate => "int32_t",
+        /// `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
+        /// service at a depot, unchanged by the date cheat to protect against unsafe `NewGRF`
+        /// behavior.
+        pub date_of_last_service_newgrf: CalendarDate => "int32_t",
+        /// NOSAVE `Vehicle::colourmap`: cached colour mapping.
+        pub colourmap: crate::gfx_type::PaletteID,
         /// The type of engine used for this vehicle.
         pub engine_type: EngineID,
         /// Current speed.
@@ -444,6 +470,21 @@ crate::abi::shared_records! {
         /// `VehicleCache::cached_cargo_age_period`: number of ticks before carried
         /// cargo is aged.
         pub cached_cargo_age_period: u16,
+        /// `Vehicle::reliability`: reliability.
+        pub reliability: u16,
+        /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
+        pub reliability_spd_dec: u16,
+        /// `Vehicle::unitnumber`: unit number, for display purposes only.
+        pub unitnumber: u16,
+        /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
+        pub random_bits: u16,
+        /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
+        /// possibly leave from with any cargo loaded.
+        pub last_loading_station: StationID,
+        /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
+        pub load_unload_ticks: u16,
+        /// `Vehicle::group_id`: index of group pool array item.
+        pub group_id: GroupID,
         /// `BaseVehicle::type`: type of vehicle.
         pub r#type: VehicleType,
         /// Subtype (filled with values from `AircraftSubType`, `DisasterSubType`,
@@ -471,6 +512,25 @@ crate::abi::shared_records! {
         pub day_counter: u8,
         /// Counter for managing breakdown events; see `Vehicle::HandleBreakdown`.
         pub breakdown_ctr: u8,
+        /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
+        pub breakdown_delay: u8,
+        /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
+        pub breakdowns_since_last_service: u8,
+        /// `Vehicle::breakdown_chance`: current chance of breakdowns.
+        pub breakdown_chance: u8,
+        /// `Vehicle::spritenum`: currently displayed sprite index; 0xfd == custom sprite,
+        /// 0xfe == custom second head sprite, 0xff == reserved for another custom sprite.
+        pub spritenum: u8,
+        /// `Vehicle::waiting_random_triggers`: triggers to be yet matched before rerandomizing
+        /// the random bits.
+        pub waiting_random_triggers: VehicleRandomTriggers,
+        /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
+        pub cargo_type: CargoType,
+        /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
+        pub cargo_subtype: u8,
+        /// NOSAVE `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated
+        /// after leaving a station).
+        pub trip_occupancy: i8,
     }
 }
 
@@ -497,12 +557,23 @@ impl VehicleRecord {
             hash_tile_next: std::ptr::null_mut(),
             hash_tile_prev: std::ptr::null_mut(),
             hash_tile_current: std::ptr::null_mut(),
+            profit_this_year: 0,
+            profit_last_year: 0,
+            value: 0,
+            last_loading_tick: 0,
             tile: TileIndex::INVALID_TILE,
             dest_tile: TileIndex::INVALID_TILE,
             motion_counter: 0,
             x_pos: 0,
             y_pos: 0,
             z_pos: 0,
+            build_year: CalendarYear::from_base(0),
+            age: CalendarDate::from_base(0),
+            economy_age: EconomyDate::from_base(0),
+            max_age: CalendarDate::from_base(0),
+            date_of_last_service: EconomyDate::from_base(0),
+            date_of_last_service_newgrf: CalendarDate::from_base(0),
+            colourmap: crate::sprites::PAL_NONE,
             engine_type: EngineID::Invalid,
             cur_speed: 0,
             cargo_cap: 0,
@@ -511,6 +582,13 @@ impl VehicleRecord {
             last_station_visited: StationID::Invalid,
             cached_max_speed: 0,
             cached_cargo_age_period: 0,
+            reliability: 0,
+            reliability_spd_dec: 0,
+            unitnumber: 0,
+            random_bits: 0,
+            last_loading_station: StationID::Invalid,
+            load_unload_ticks: 0,
+            group_id: GroupID::DEFAULT_GROUP,
             r#type: kind,
             subtype: 0,
             owner: Owner::INVALID_OWNER,
@@ -524,6 +602,14 @@ impl VehicleRecord {
             running_ticks: 0,
             day_counter: 0,
             breakdown_ctr: 0,
+            breakdown_delay: 0,
+            breakdowns_since_last_service: 0,
+            breakdown_chance: 0,
+            spritenum: 0,
+            waiting_random_triggers: VehicleRandomTriggers::EMPTY,
+            cargo_type: CargoType::from_base(0),
+            cargo_subtype: 0,
+            trip_occupancy: 0,
         }));
         write_field!(record, first, record);
         record
@@ -556,6 +642,15 @@ pub extern "C" fn openttd_rust_vehicle_record_new(
 pub unsafe extern "C" fn openttd_rust_vehicle_record_delete(record: *mut VehicleRecord) {
     // SAFETY: The caller transfers the allocation exactly once.
     unsafe { VehicleRecord::delete(record) }
+}
+
+/// `Vehicle::ShiftDates` for the native facade.
+///
+/// # Safety
+/// `v` is a live record.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_shift_dates(v: *mut VehicleRecord, interval: i32) {
+    crate::vehicle::VehicleRef::of(v).shift_dates(EconomyDate::from_base(interval));
 }
 
 /// `Vehicle::SetNext` for the native facade.
@@ -618,6 +713,33 @@ fn record_of(v: Option<crate::vehicle::VehicleRef>) -> *mut VehicleRecord {
 pub(crate) fn orders(v: *mut crate::vehicle_base::VehicleRecord) -> *mut crate::orders::OrderList {
     let state = crate::raw_field::read_field!(v, orders);
     crate::raw_field::read_field!(state, orders)
+}
+
+/// A reader and a store per named `VehicleRecord` field, each a field-sized load or store in
+/// place at the caller's observation point. `get` names a field Rust only reads, `set` one it
+/// only stores.
+macro_rules! record_accessors {
+    ($($(#[$doc:meta])* $kind:ident $field:ident $(, $set:ident)?: $type:ty;)*) => {
+        $(record_accessors!(@$kind $(#[$doc])* $field $(, $set)?: $type);)*
+    };
+    (@get $(#[$doc:meta])* $field:ident: $type:ty) => {
+        $(#[$doc])*
+        #[inline]
+        pub(crate) fn $field(self) -> $type {
+            read_field!(self.0.as_ptr(), $field)
+        }
+    };
+    (@set $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
+        $(#[$doc])*
+        #[inline]
+        pub(crate) fn $set(self, value: $type) {
+            write_field!(self.0.as_ptr(), $field, value);
+        }
+    };
+    (@both $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
+        record_accessors!(@get $(#[$doc])* $field: $type);
+        record_accessors!(@set #[doc = concat!("Store `Vehicle::", stringify!($field), "`.")] $field, $set: $type);
+    };
 }
 
 impl crate::vehicle::VehicleRef {
@@ -1014,147 +1136,95 @@ impl crate::vehicle::VehicleRef {
         write_field!(self.0.as_ptr(), visual, cache);
     }
 
-    // `Vehicle` members still stored in the C++ shell, one C call each. A reader takes the
-    // resolved table its slot is in and resolves no table itself.
-
-    /// `Vehicle::unitnumber`: unit number, for display purposes only.
-    #[inline]
-    pub(crate) fn unitnumber(self, r: &crate::newgrf_vehicle::Services) -> u16 {
-        // SAFETY: The resolver slot reads the live record's shell.
-        unsafe { (r.unitnumber)(self.0.as_ptr()) }
+    // `Vehicle` members of the record, each read and stored in place.
+    record_accessors! {
+        /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
+        both profit_this_year, set_profit_this_year: i64;
+        /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
+        get profit_last_year: i64;
+        /// `Vehicle::value`: value of the vehicle.
+        both value, set_value: i64;
+        /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
+        /// has stopped at a station and could possibly leave with any cargo loaded.
+        both last_loading_tick, set_last_loading_tick: u64;
+        /// `Vehicle::build_year`: year the vehicle has been built.
+        both build_year, set_build_year: CalendarYear;
+        /// `Vehicle::age`: age in calendar days.
+        both age, set_age: CalendarDate;
+        /// `Vehicle::economy_age`: age in economy days.
+        both economy_age, set_economy_age: EconomyDate;
+        /// `Vehicle::max_age`: maximum age.
+        both max_age, set_max_age: CalendarDate;
+        /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
+        /// depot.
+        both date_of_last_service, set_date_of_last_service: EconomyDate;
+        /// `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
+        /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
+        both date_of_last_service_newgrf, set_date_of_last_service_newgrf: CalendarDate;
+        /// `Vehicle::colourmap`: cached colour mapping.
+        set colourmap, set_colourmap: crate::gfx_type::PaletteID;
+        /// `Vehicle::reliability`: reliability.
+        both reliability, set_reliability: u16;
+        /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
+        both reliability_spd_dec, set_reliability_spd_dec: u16;
+        /// `Vehicle::unitnumber`: unit number, for display purposes only.
+        both unitnumber, set_unitnumber: u16;
+        /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
+        both random_bits, set_random_bits: u16;
+        /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
+        /// possibly leave from with any cargo loaded.
+        both last_loading_station, set_last_loading_station: StationID;
+        /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
+        both load_unload_ticks, set_load_unload_ticks: u16;
+        /// `Vehicle::group_id`: index of group pool array item.
+        both group_id, set_group_id: GroupID;
+        /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
+        both breakdown_delay, set_breakdown_delay: u8;
+        /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
+        both breakdowns_since_last_service, set_breakdowns_since_last_service: u8;
+        /// `Vehicle::breakdown_chance`: current chance of breakdowns.
+        both breakdown_chance, set_breakdown_chance: u8;
+        /// `Vehicle::spritenum`: currently displayed sprite index.
+        both spritenum, set_spritenum: u8;
+        /// `Vehicle::waiting_random_triggers`: triggers to be yet matched before
+        /// rerandomizing the random bits.
+        both waiting_random_triggers, set_waiting_random_triggers: VehicleRandomTriggers;
+        /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
+        both cargo_type, set_cargo_type: CargoType;
+        /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
+        both cargo_subtype, set_cargo_subtype: u8;
+        /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
+        /// leaving a station).
+        set trip_occupancy, set_trip_occupancy: i8;
     }
-
-    /// `Vehicle::age`: age in calendar days.
-    #[inline]
-    pub(crate) fn age(self, r: &crate::newgrf_vehicle::Services) -> CalendarDate {
-        // SAFETY: The resolver slot reads the live record's shell.
-        CalendarDate::from_base(unsafe { (r.age)(self.0.as_ptr()) })
-    }
-    /// Store `Vehicle::age`.
-    #[inline]
-    pub(crate) fn set_age(self, m: &crate::vehicle::maintenance::Services, value: CalendarDate) {
-        (m.set_age)(self, value.base());
-    }
-    /// `Vehicle::max_age`: maximum age.
-    #[inline]
-    pub(crate) fn max_age(self, r: &crate::newgrf_vehicle::Services) -> CalendarDate {
-        // SAFETY: As `age`.
-        CalendarDate::from_base(unsafe { (r.max_age)(self.0.as_ptr()) })
-    }
-    /// `Vehicle::breakdown_chance`: current chance of breakdowns.
-    #[inline]
-    pub(crate) fn breakdown_chance(self, r: &crate::newgrf_vehicle::Services) -> u8 {
-        // SAFETY: As `age`.
-        unsafe { (r.breakdown_chance)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::breakdown_chance`.
-    #[inline]
-    pub(crate) fn set_breakdown_chance(self, m: &crate::vehicle::maintenance::Services, value: u8) {
-        (m.set_breakdown_chance)(self, value);
-    }
-    /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
-    #[inline]
-    pub(crate) fn breakdown_delay(self, r: &crate::newgrf_vehicle::Services) -> u8 {
-        // SAFETY: As `age`.
-        unsafe { (r.breakdown_delay)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::breakdown_delay`.
-    #[inline]
-    pub(crate) fn set_breakdown_delay(self, m: &crate::vehicle::maintenance::Services, value: u8) {
-        (m.set_breakdown_delay)(self, value);
-    }
-    /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
-    #[inline]
-    pub(crate) fn breakdowns_since_last_service(self, r: &crate::newgrf_vehicle::Services) -> u8 {
-        // SAFETY: As `age`.
-        unsafe { (r.breakdowns_since_last_service)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::breakdowns_since_last_service`.
-    #[inline]
-    pub(crate) fn set_breakdowns_since_last_service(
-        self,
-        base: &crate::vehicle::VehicleServices,
-        value: u8,
-    ) {
-        (base.write_breakdowns)(self, value);
-    }
-    /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a depot.
-    #[inline]
-    pub(crate) fn date_of_last_service(self, r: &crate::newgrf_vehicle::Services) -> EconomyDate {
-        // SAFETY: As `age`.
-        EconomyDate::from_base(unsafe { (r.date_of_last_service)(self.0.as_ptr()) })
-    }
-    /// Store `Vehicle::date_of_last_service`.
-    #[inline]
-    pub(crate) fn set_date_of_last_service(
-        self,
-        base: &crate::vehicle::VehicleServices,
-        value: EconomyDate,
-    ) {
-        (base.write_economy_service)(self, value.base());
-    }
-    /// Store `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
-    /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
-    #[inline]
-    pub(crate) fn set_date_of_last_service_newgrf(
-        self,
-        base: &crate::vehicle::VehicleServices,
-        value: CalendarDate,
-    ) {
-        (base.write_calendar_service)(self, value.base());
-    }
-    /// `Vehicle::economy_age`: age in economy days.
-    #[inline]
-    pub(crate) fn economy_age(self, m: &crate::vehicle::maintenance::Services) -> EconomyDate {
-        EconomyDate::from_base((m.economy_age)(self))
-    }
-    /// Store `Vehicle::economy_age`.
-    #[inline]
-    pub(crate) fn set_economy_age(
-        self,
-        m: &crate::vehicle::maintenance::Services,
-        value: EconomyDate,
-    ) {
-        (m.set_economy_age)(self, value.base());
-    }
-    /// `Vehicle::group_id`: index of group pool array item.
-    #[inline]
-    pub(crate) fn group_id(self, g: &crate::fleet::GroupServices) -> GroupID {
-        (g.group_id)(self)
-    }
-    /// Store `Vehicle::group_id`.
-    #[inline]
-    pub(crate) fn set_group_id(self, g: &crate::fleet::GroupServices, value: GroupID) {
-        (g.set_group_id)(self, value);
+    /// `Vehicle::ShiftDates`: shift all dates by given interval. This is useful if the date
+    /// has been modified with the cheat menu. `interval` is the number of days to be added or
+    /// subtracted.
+    pub(crate) fn shift_dates(self, interval: EconomyDate) {
+        self.set_date_of_last_service(std::cmp::max(
+            self.date_of_last_service() + interval,
+            EconomyDate::from_base(0),
+        ));
+        /* date_of_last_service_newgrf is not updated here as it must stay stable
+         * for vehicles outside of a depot. */
     }
     /// `Vehicle::index`.
     #[inline]
     pub(crate) fn index(self, r: &crate::newgrf_vehicle::Services) -> VehicleID {
-        // SAFETY: As `age`.
+        // SAFETY: The resolver slot reads the live record's shell.
         VehicleID::from_base(unsafe { (r.index)(self.0.as_ptr()) })
-    }
-    /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
-    #[inline]
-    pub(crate) fn profit_last_year(self, base: &crate::vehicle::VehicleServices) -> i64 {
-        (base.profit_last_year)(self)
     }
     /// `Vehicle::GetDisplayProfitLastYear`: gets the profit vehicle had last year. It can be
     /// sent into `SetDParam` for string processing.
     #[inline]
-    pub(crate) fn get_display_profit_last_year(
-        self,
-        base: &crate::vehicle::VehicleServices,
-    ) -> i64 {
-        self.profit_last_year(base) >> 8
+    pub(crate) fn get_display_profit_last_year(self) -> i64 {
+        self.profit_last_year() >> 8
     }
     /// `Vehicle::GetDisplayProfitThisYear`: gets the profit vehicle had this year. It can be
     /// sent into `SetDParam` for string processing.
     #[inline]
-    pub(crate) fn get_display_profit_this_year(
-        self,
-        base: &crate::vehicle::VehicleServices,
-    ) -> i64 {
-        self.profit_this_year(base) >> 8
+    pub(crate) fn get_display_profit_this_year(self) -> i64 {
+        self.profit_this_year() >> 8
     }
     /// `Vehicle::IsEngineCountable`: check if a vehicle is counted in `num_engines` in each
     /// company struct, through the group table's binding.
@@ -1162,118 +1232,15 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn is_engine_countable(self, groups: &crate::fleet::GroupServices) -> bool {
         (groups.is_engine_countable)(self)
     }
-    /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
-    #[inline]
-    pub(crate) fn profit_this_year(self, base: &crate::vehicle::VehicleServices) -> i64 {
-        (base.profit)(self)
-    }
-    /// Store `Vehicle::profit_this_year`.
-    #[inline]
-    pub(crate) fn set_profit_this_year(self, base: &crate::vehicle::VehicleServices, value: i64) {
-        (base.write_profit)(self, value);
-    }
-    /// `Vehicle::reliability`: reliability.
-    #[inline]
-    pub(crate) fn reliability(self, r: &crate::newgrf_vehicle::Services) -> u16 {
-        // SAFETY: As `age`.
-        unsafe { (r.reliability)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::reliability`.
-    #[inline]
-    pub(crate) fn set_reliability(self, base: &crate::vehicle::VehicleServices, value: u16) {
-        (base.write_reliability)(self, value);
-    }
-    /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
-    #[inline]
-    pub(crate) fn reliability_spd_dec(self, r: &crate::newgrf_vehicle::Services) -> u16 {
-        // SAFETY: As `age`.
-        unsafe { (r.reliability_spd_dec)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::reliability_spd_dec`.
-    #[inline]
-    pub(crate) fn set_reliability_spd_dec(
-        self,
-        m: &crate::vehicle::maintenance::Services,
-        value: u16,
-    ) {
-        (m.set_reliability_spd_dec)(self, value);
-    }
-    /// `Vehicle::value`: value of the vehicle.
-    #[inline]
-    pub(crate) fn value(self, r: &crate::newgrf_vehicle::Services) -> i64 {
-        // SAFETY: As `age`.
-        unsafe { (r.value)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::value`.
-    #[inline]
-    pub(crate) fn set_value(self, m: &crate::vehicle::maintenance::Services, value: i64) {
-        (m.set_value)(self, value);
-    }
     /// `Vehicle::GetServiceInterval`.
     #[inline]
-    pub(crate) fn get_service_interval(self, r: &crate::newgrf_vehicle::Services) -> u16 {
-        // SAFETY: As `age`.
-        unsafe { (r.get_service_interval)(self.0.as_ptr()) }
+    pub(crate) fn get_service_interval(self) -> u16 {
+        crate::orders::consist(self).service_interval()
     }
     /// `Vehicle::SetServiceInterval`.
     #[inline]
-    pub(crate) fn set_service_interval(self, r: &crate::newgrf_vehicle::Services, interval: u16) {
-        // SAFETY: As `age`.
-        unsafe { (r.set_service_interval)(self.0.as_ptr(), interval) }
-    }
-    /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
-    #[inline]
-    pub(crate) fn cargo_type(self, r: &crate::newgrf_vehicle::Services) -> CargoType {
-        // SAFETY: As `age`.
-        CargoType::from_base(unsafe { (r.cargo_type)(self.0.as_ptr()) })
-    }
-    /// Store `Vehicle::cargo_type`.
-    #[inline]
-    pub(crate) fn set_cargo_type(self, base: &crate::vehicle::VehicleServices, value: CargoType) {
-        (base.set_cargo_type)(self, value.base());
-    }
-    /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
-    #[inline]
-    pub(crate) fn cargo_subtype(self, r: &crate::newgrf_vehicle::Services) -> u8 {
-        // SAFETY: As `age`.
-        unsafe { (r.cargo_subtype)(self.0.as_ptr()) }
-    }
-    /// Store `Vehicle::cargo_subtype`.
-    #[inline]
-    pub(crate) fn set_cargo_subtype(self, base: &crate::vehicle::VehicleServices, value: u8) {
-        (base.set_cargo_subtype)(self, value);
-    }
-    /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
-    /// possibly leave from with any cargo loaded.
-    #[inline]
-    pub(crate) fn last_loading_station(self, s: &crate::vehicle::visits::Services) -> StationID {
-        StationID::from_base((s.last_loading_station)(self))
-    }
-    /// Store `Vehicle::last_loading_station`.
-    #[inline]
-    pub(crate) fn set_last_loading_station(
-        self,
-        s: &crate::vehicle::visits::Services,
-        value: StationID,
-    ) {
-        (s.set_last_loading_station)(self, value.base());
-    }
-    /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle has
-    /// stopped at a station and could possibly leave with any cargo loaded.
-    #[inline]
-    pub(crate) fn last_loading_tick(self, s: &crate::vehicle::visits::Services) -> u64 {
-        (s.last_loading_tick)(self)
-    }
-    /// Store `Vehicle::last_loading_tick`.
-    #[inline]
-    pub(crate) fn set_last_loading_tick(self, s: &crate::vehicle::visits::Services, value: u64) {
-        (s.set_last_loading_tick)(self, value);
-    }
-    /// Store `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated
-    /// after leaving a station).
-    #[inline]
-    pub(crate) fn set_trip_occupancy(self, s: &crate::vehicle::visits::Services, value: i8) {
-        (s.set_trip_occupancy)(self, value);
+    pub(crate) fn set_service_interval(self, interval: u16) {
+        crate::orders::consist(self).set_service_interval(interval);
     }
     /// `Vehicle::vehicle_flags`, read in place from the record's consist state.
     #[inline]
@@ -1662,6 +1629,103 @@ mod record_tests {
             // SAFETY: No traversal follows these private records after cleanup.
             unsafe { VehicleRecord::delete(record.0.as_ptr()) };
         }
+    }
+
+    /// A new record holds the original member initialisers and `Vehicle::Vehicle`'s writes for
+    /// the members the record took from the shell (`vehicle_base.h`, `vehicle.cpp`):
+    /// `group_id` is `DEFAULT_GROUP`, `last_loading_station` `StationID::Invalid()`,
+    /// `colourmap` `PAL_NONE` (0), and every other one is zero, the consist's interval
+    /// included.
+    #[test]
+    fn a_new_record_holds_the_original_defaults_of_the_moved_members() {
+        let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
+        let v = VehicleRef::of(record);
+        assert_eq!(v.group_id(), GroupID::DEFAULT_GROUP);
+        assert_eq!(v.last_loading_station(), StationID::Invalid);
+        // SAFETY: The test's own record.
+        let colourmap = unsafe { (*record).colourmap };
+        assert_eq!(colourmap, 0);
+        assert_eq!(
+            (v.profit_this_year(), v.profit_last_year(), v.value()),
+            (0, 0, 0)
+        );
+        assert_eq!(v.last_loading_tick(), 0);
+        assert_eq!(
+            (
+                v.build_year().base(),
+                v.age().base(),
+                v.economy_age().base(),
+                v.max_age().base(),
+                v.date_of_last_service().base(),
+                v.date_of_last_service_newgrf().base(),
+            ),
+            (0, 0, 0, 0, 0, 0)
+        );
+        assert_eq!(
+            (
+                v.reliability(),
+                v.reliability_spd_dec(),
+                v.unitnumber(),
+                v.random_bits(),
+                v.load_unload_ticks(),
+            ),
+            (0, 0, 0, 0, 0)
+        );
+        assert_eq!(
+            (
+                v.breakdown_delay(),
+                v.breakdowns_since_last_service(),
+                v.breakdown_chance(),
+                v.spritenum(),
+                v.waiting_random_triggers().base(),
+                v.cargo_type().base(),
+                v.cargo_subtype(),
+            ),
+            (0, 0, 0, 0, 0, 0, 0)
+        );
+        // SAFETY: The test's own record.
+        let trip_occupancy = unsafe { (*record).trip_occupancy };
+        assert_eq!(trip_occupancy, 0);
+        let consist = crate::orders::openttd_rust_consist_new();
+        // SAFETY: The fresh consist owner, released below.
+        unsafe {
+            assert_eq!((*consist).service_interval, 0);
+            crate::orders::openttd_rust_consist_delete(consist);
+            VehicleRecord::delete(record);
+        }
+    }
+
+    /// `Vehicle::ShiftDates` adds the interval to `date_of_last_service`, never below day 0,
+    /// and leaves `date_of_last_service_newgrf` alone, for each vehicle.
+    #[test]
+    fn shift_dates_moves_the_economy_service_date_and_clamps_it_at_zero() {
+        let records = chain(&[0, 0]);
+        let [first, second] = records[..] else {
+            unreachable!()
+        };
+        for (v, date, newgrf) in [(first, 400, 401), (second, 30, 31)] {
+            v.set_date_of_last_service(EconomyDate::from_base(date));
+            v.set_date_of_last_service_newgrf(CalendarDate::from_base(newgrf));
+        }
+        for v in [first, second] {
+            v.shift_dates(EconomyDate::from_base(-366));
+        }
+        assert_eq!(first.date_of_last_service().base(), 34);
+        assert_eq!(second.date_of_last_service().base(), 0, "clamped at zero");
+        for v in [first, second] {
+            v.shift_dates(EconomyDate::from_base(100));
+        }
+        assert_eq!(first.date_of_last_service().base(), 134);
+        assert_eq!(second.date_of_last_service().base(), 100);
+        assert_eq!(
+            (
+                first.date_of_last_service_newgrf().base(),
+                second.date_of_last_service_newgrf().base()
+            ),
+            (401, 31),
+            "the NewGRF date stays"
+        );
+        release(records);
     }
 
     /// `IsPrimaryVehicle` over each type's override: `IsFrontEngine()` for trains and road

@@ -381,6 +381,16 @@ impl Handle {
     pub(crate) fn set_cached_tilt(self, cached_tilt: bool) {
         write_field!(self.owner, cached_tilt, cached_tilt);
     }
+    /// `TrainCache::cached_override`: cached wagon override spritegroup.
+    pub(crate) fn cached_override(self) -> *const crate::newgrf_spritegroup::SpriteGroup {
+        read_field!(self.owner, cached_override)
+    }
+    pub(crate) fn set_cached_override(
+        self,
+        cached_override: *const crate::newgrf_spritegroup::SpriteGroup,
+    ) {
+        write_field!(self.owner, cached_override, cached_override);
+    }
     /// `TrainCache::user_def_data`.
     pub(crate) fn user_def_data(self) -> u8 {
         read_field!(self.owner, user_def_data)
@@ -888,24 +898,21 @@ impl Game<'_> {
 
             /* Cache wagon override sprite group. nullptr is returned if there is none */
             let newgrf = self.vs.newgrf();
-            u.set_cached_override(
-                newgrf,
-                crate::engine::bindings::get_wagon_override_sprite_set(
-                    crate::engine_capabilities::get(newgrf.capabilities, u.vehicle().engine_type()),
-                    u.vehicle().cargo_type(newgrf),
-                    u.vehicle().gcache().first_engine(),
-                ),
-            );
+            u.set_cached_override(crate::engine::bindings::get_wagon_override_sprite_set(
+                crate::engine_capabilities::get(newgrf.capabilities, u.vehicle().engine_type()),
+                u.vehicle().cargo_type(),
+                u.vehicle().gcache().first_engine(),
+            ));
 
             /* Reset colour map */
-            (self.vs.set_colourmap)(u.vehicle(), PAL_NONE);
+            u.vehicle().set_colourmap(PAL_NONE);
 
             /* Update powered-wagon-status and visual effect */
             crate::vehicle_effect::update_visual_effect(self.vs, self.services, u.vehicle(), true);
 
             if rvi_v.rail_veh_info().pow_wag_power() != 0
                 && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
-                && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
+                && crate::newgrf_vehicle::uses_wagon_override(u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
                     VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
@@ -937,7 +944,7 @@ impl Game<'_> {
                 /* max speed is the minimum of the speed limits of all vehicles in the consist */
                 if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
                     || self.wagon_speed_limits())
-                    && !crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
+                    && !crate::newgrf_vehicle::uses_wagon_override(u.vehicle())
                 {
                     let speed = self.get_vehicle_property(
                         u,
@@ -2347,7 +2354,7 @@ impl Game<'_> {
     fn mark_dirty(&self, this: Handle) {
         let mut v = this;
         loop {
-            (self.vs.set_colourmap)(v.vehicle(), PAL_NONE);
+            v.vehicle().set_colourmap(PAL_NONE);
             self.viewport(v, true, false);
             v = v.next();
             if v == Handle::NONE {
@@ -4123,10 +4130,8 @@ impl Game<'_> {
                             * crate::timer_game_tick::DAY_TICKS,
                     );
 
-                (self.vs.write_profit)(
-                    this.vehicle(),
-                    (self.vs.profit)(this.vehicle()).saturating_sub(cost),
-                );
+                this.vehicle()
+                    .set_profit_this_year(this.vehicle().profit_this_year().saturating_sub(cost));
                 this.vehicle().set_running_ticks(0);
 
                 // SAFETY: Base maintenance names the shared static command and company tables.

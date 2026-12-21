@@ -1133,7 +1133,6 @@ fn truncate_fills_the_per_source_map() {
 struct Part {
     id: u8,
     list: *mut CargoList,
-    cargo: u8,
     record: *mut crate::vehicle_base::VehicleRecord,
     train: *mut crate::train_state::TrainState,
 }
@@ -1163,15 +1162,6 @@ unsafe extern "C" fn capacity_owner(
     CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
     vehicle(part.list)
 }
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle_base::VehicleRecord) -> u8 {
-    // SAFETY: the caller guarantees `v` is a live record created by `part`, and this borrow
-    // ends before returning with no concurrent writes.
-    unsafe { part_of(v) }.cargo
-}
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static STORAGE: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
@@ -1186,13 +1176,8 @@ unsafe extern "C" fn capacity_storage() -> *const Services {
 /// The vehicle resolver the two autoreplace bodies read `v->cargo` and the storage through.
 fn capacity_services(s: &Services) -> crate::newgrf_vehicle::Services {
     STORAGE.set(s);
-    crate::newgrf_vehicle::test_table_with_members(
-        crate::test_tables::unreachable1,
-        capacity_cargo_type,
-        crate::test_tables::unreachable1,
-        capacity_owner,
-    )
-    .with_cargo_storage(capacity_storage)
+    crate::newgrf_vehicle::test_table_with_members(crate::test_tables::unreachable1, capacity_owner)
+        .with_cargo_storage(capacity_storage)
 }
 /// Owns a heap-allocated [`Part`] and its linked `CargoList`, `VehicleRecord`, and `TrainState`
 /// via raw pointers so moving the wrapper does not alias the shell pointer published in the record.
@@ -1236,7 +1221,7 @@ impl OwnedPart {
     )]
     fn set_cargo(&self, cargo: u8) {
         // SAFETY: `self.0` stays live until `Drop`, with no active shared borrow.
-        unsafe { (*self.0).cargo = cargo };
+        VehicleRef::of(unsafe { (*self.0).record }).set_cargo_type(CargoType::from_base(cargo));
     }
 }
 
@@ -1269,7 +1254,6 @@ fn part(cap: u16) -> OwnedPart {
     let ptr = Box::into_raw(Box::new(Part {
         id: 0,
         list: list(true),
-        cargo: 0,
         record: std::ptr::null_mut(),
         train,
     }));

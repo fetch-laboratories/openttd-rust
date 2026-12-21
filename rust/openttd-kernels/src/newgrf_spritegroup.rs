@@ -726,9 +726,7 @@ impl ScopeResolver {
         // SAFETY: The module's contract: the scope's state, the record and the tables are live.
         unsafe {
             match self.scope_class {
-                ScopeClass::VEHICLE => {
-                    crate::newgrf_vehicle::get_random_bits(&*s.vehicle, self.data.vehicle)
-                }
+                ScopeClass::VEHICLE => crate::newgrf_vehicle::get_random_bits(self.data.vehicle),
                 ScopeClass::STATION => crate::newgrf_station::get_random_bits(self.data.station),
                 ScopeClass::INDUSTRIES => (*self.data.industry).random_bits(),
                 ScopeClass::INDUSTRY_TILE => (*self.data.industry).tile_random_bits(&*s.industry),
@@ -769,7 +767,7 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::VEHICLE => {
-                    crate::newgrf_vehicle::get_random_triggers(&*s.vehicle, self.data.vehicle)
+                    crate::newgrf_vehicle::get_random_triggers(self.data.vehicle)
                 }
                 ScopeClass::STATION => {
                     crate::newgrf_station::get_random_triggers(self.data.station)

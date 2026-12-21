@@ -14,15 +14,10 @@
 struct OpenTTDScheduleServices;
 struct OpenTTDVehicleVisits {
 	void (*hide_filling_percent)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(hide_filling_percent);
-	uint16_t (*last_loading_station)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(last_loading_station);
-	uint64_t (*last_loading_tick)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(last_loading_tick);
 	const OpenTTDStationLinks *links;
 	const OpenTTDStationLoading *loading;
 	const OpenTTDVehicleRefitServices *refit;
 	const OpenTTDScheduleServices *schedule;
-	void (*set_last_loading_station)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_last_loading_station);
-	void (*set_last_loading_tick)(OpenTTDVehicle *, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_last_loading_tick);
-	void (*set_trip_occupancy)(OpenTTDVehicle *, int8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_trip_occupancy);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStationServices *station;
 };

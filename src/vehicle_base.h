@@ -269,9 +269,38 @@ public:
 	inline VehStates GetVehStatus() const { return VehStates{this->record->vehstatus}; } ///< Status.
 	inline void SetVehStatus(VehStates status) { this->record->vehstatus = status.base(); }
 
-	Money profit_this_year = 0; ///< Profit this year << 8, low 8 bits are fract
-	Money profit_last_year = 0; ///< Profit last year << 8, low 8 bits are fract
-	Money value = 0; ///< Value of the vehicle
+	/* The record also holds the plain members reliability, reliability_spd_dec,
+	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
+	 * unitnumber, random_bits, last_loading_tick, cargo_type, cargo_subtype,
+	 * trip_occupancy, load_unload_ticks and colourmap. */
+	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
+	inline void SetProfitThisYear(Money profit) { this->record->profit_this_year = profit.base(); }
+	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
+	inline void SetProfitLastYear(Money profit) { this->record->profit_last_year = profit.base(); }
+	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
+	inline void SetValue(Money value) { this->record->value = value.base(); }
+	inline TimerGameCalendar::Year GetBuildYear() const { return TimerGameCalendar::Year{this->record->build_year}; } ///< Year the vehicle has been built.
+	inline void SetBuildYear(TimerGameCalendar::Year year) { this->record->build_year = year.base(); }
+	inline TimerGameCalendar::Date GetAge() const { return TimerGameCalendar::Date{this->record->age}; } ///< Age in calendar days.
+	inline void SetAge(TimerGameCalendar::Date age) { this->record->age = age.base(); }
+	inline TimerGameEconomy::Date GetEconomyAge() const { return TimerGameEconomy::Date{this->record->economy_age}; } ///< Age in economy days.
+	inline void SetEconomyAge(TimerGameEconomy::Date age) { this->record->economy_age = age.base(); }
+	inline TimerGameCalendar::Date GetMaxAge() const { return TimerGameCalendar::Date{this->record->max_age}; } ///< Maximum age.
+	inline void SetMaxAge(TimerGameCalendar::Date age) { this->record->max_age = age.base(); }
+	/** Last economy date the vehicle had a service at a depot. */
+	inline TimerGameEconomy::Date GetDateOfLastService() const { return TimerGameEconomy::Date{this->record->date_of_last_service}; }
+	inline void SetDateOfLastService(TimerGameEconomy::Date date) { this->record->date_of_last_service = date.base(); }
+	/** Last calendar date the vehicle had a service at a depot, unchanged by the date cheat to protect against unsafe NewGRF behavior. */
+	inline TimerGameCalendar::Date GetDateOfLastServiceNewGRF() const { return TimerGameCalendar::Date{this->record->date_of_last_service_newgrf}; }
+	inline void SetDateOfLastServiceNewGRF(TimerGameCalendar::Date date) { this->record->date_of_last_service_newgrf = date.base(); }
+	/** Triggers to be yet matched before rerandomizing the random bits. */
+	inline VehicleRandomTriggers GetWaitingRandomTriggers() const { return VehicleRandomTriggers{this->record->waiting_random_triggers}; }
+	inline void SetWaitingRandomTriggers(VehicleRandomTriggers triggers) { this->record->waiting_random_triggers = triggers.base(); }
+	/** Last station the vehicle has stopped at and could possibly leave from with any cargo loaded. */
+	inline StationID GetLastLoadingStation() const { return StationID{this->record->last_loading_station}; }
+	inline void SetLastLoadingStation(StationID station) { this->record->last_loading_station = station.base(); }
+	inline GroupID GetGroupID() const { return GroupID{this->record->group_id}; } ///< Index of group Pool array.
+	inline void SetGroupID(GroupID group) { this->record->group_id = group.base(); }
 
 	CargoPayment *cargo_payment = nullptr; ///< The cargo payment we're currently in
 
@@ -281,47 +310,11 @@ public:
 	Vehicle **hash_viewport_prev = nullptr; ///< NOSAVE: Previous vehicle in the visual location hash.
 
 
-	SpriteID colourmap{}; ///< NOSAVE: cached colour mapping
-
-	/* Related to age and service time */
-	TimerGameCalendar::Year build_year{}; ///< Year the vehicle has been built.
-	TimerGameCalendar::Date age{}; ///< Age in calendar days.
-	TimerGameEconomy::Date economy_age{}; ///< Age in economy days.
-	TimerGameCalendar::Date max_age{}; ///< Maximum age
-	TimerGameEconomy::Date date_of_last_service{}; ///< Last economy date the vehicle had a service at a depot.
-	TimerGameCalendar::Date date_of_last_service_newgrf{}; ///< Last calendar date the vehicle had a service at a depot, unchanged by the date cheat to protect against unsafe NewGRF behavior.
-	uint16_t reliability = 0; ///< Reliability.
-	uint16_t reliability_spd_dec = 0; ///< Reliability decrease speed.
-	uint8_t breakdown_delay = 0; ///< Counter for managing breakdown length.
-	uint8_t breakdowns_since_last_service = 0; ///< Counter for the amount of breakdowns.
-	uint8_t breakdown_chance = 0; ///< Current chance of breakdowns.
-
-
-	/**
-	 * currently displayed sprite index
-	 * 0xfd == custom sprite, 0xfe == custom second head sprite
-	 * 0xff == reserved for another custom sprite
-	 */
-	uint8_t spritenum = 0;
 	SpriteBounds bounds{}; ///< Bounding box of vehicle.
 
 	TextEffectID fill_percent_te_id = INVALID_TE_ID; ///< a text-effect id to a loading indicator object
-	UnitID unitnumber{}; ///< unit number, for display purposes only
-
-
-	VehicleRandomTriggers waiting_random_triggers; ///< Triggers to be yet matched before rerandomizing the random bits.
-	uint16_t random_bits = 0; ///< Bits used for randomized variational spritegroups.
-
-	StationID last_loading_station = StationID::Invalid(); ///< Last station the vehicle has stopped at and could possibly leave from with any cargo loaded.
-	TimerGameTick::TickCounter last_loading_tick{}; ///< Last TimerGameTick::counter tick that the vehicle has stopped at a station and could possibly leave with any cargo loaded.
 
 	VehicleCargoList cargo{}; ///< The cargo this vehicle is carrying
-	CargoType cargo_type{}; ///< type of cargo this vehicle is carrying
-	uint8_t cargo_subtype = 0; ///< Used for livery refits (NewGRF variations)
-	int8_t trip_occupancy = 0; ///< NOSAVE: Occupancy of vehicle of the current trip (updated after leaving a station).
-
-	uint16_t load_unload_ticks = 0; ///< Ticks to wait before starting next cycle.
-
 	/* Order construction also starts DestinationID's lifetime and all original
 	 * defaults, before controllers or loaders can obtain the facade reference. */
 	Order &current_order = *new (std::addressof(this->rust_order_state->current_order)) Order{};
@@ -332,8 +325,6 @@ public:
 	VehicleGRFCacheOwner rust_grf_cache;
 	NewGRFCache &grf_cache = *this->rust_grf_cache.state;
 	VehicleCache vcache{*openttd_rust_vehicle_visual_cache(this->rust_grf_cache.state)};
-
-	GroupID group_id = GroupID::Invalid(); ///< Index of group Pool array
 
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
 
@@ -564,13 +555,13 @@ public:
 	 * Gets the profit vehicle had this year. It can be sent into string parameters for string processing.
 	 * @return the vehicle's profit this year
 	 */
-	Money GetDisplayProfitThisYear() const { return (this->profit_this_year >> 8); }
+	Money GetDisplayProfitThisYear() const { return (this->GetProfitThisYear() >> 8); }
 
 	/**
 	 * Gets the profit vehicle had last year. It can be sent into string parameters for string processing.
 	 * @return the vehicle's profit last year
 	 */
-	Money GetDisplayProfitLastYear() const { return (this->profit_last_year >> 8); }
+	Money GetDisplayProfitLastYear() const { return (this->GetProfitLastYear() >> 8); }
 
 	void SetNext(Vehicle *next);
 
@@ -735,15 +726,15 @@ public:
 		this->CopyConsistPropertiesFrom(src);
 
 		this->ReleaseUnitNumber();
-		this->unitnumber = src->unitnumber;
+		this->Record().unitnumber = src->Record().unitnumber;
 
 		this->current_order = src->current_order;
 		this->StoreDestTile(src->GetDestTile());
 
-		this->profit_this_year = src->profit_this_year;
-		this->profit_last_year = src->profit_last_year;
+		this->SetProfitThisYear(src->GetProfitThisYear());
+		this->SetProfitLastYear(src->GetProfitLastYear());
 
-		src->unitnumber = 0;
+		src->Record().unitnumber = 0;
 	}
 
 
@@ -778,10 +769,6 @@ public:
 	void UpdateViewport(bool dirty);
 	void UpdateBoundingBoxCoordinates(bool update_cache) const;
 	bool MarkAllViewportsDirty() const;
-
-	inline uint16_t GetServiceInterval() const { return this->service_interval; }
-
-	inline void SetServiceInterval(uint16_t interval) { this->service_interval = interval; }
 
 	inline bool ServiceIntervalIsCustom() const { return this->vehicle_flags.Test(VehicleFlag::ServiceIntervalIsCustom); }
 

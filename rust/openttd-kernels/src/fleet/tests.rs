@@ -1221,15 +1221,6 @@ pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
     }
     VehicleRef::of(record)
 }
-extern "C" fn default_group(_: VehicleRef) -> GroupID {
-    GroupID::DEFAULT_GROUP
-}
-extern "C" fn no_profit(_: VehicleRef) -> i64 {
-    0
-}
-extern "C" fn young(_: VehicleRef) -> i32 {
-    0
-}
 const NOT_REACHED_EXIT: i32 = 87;
 const NOT_REACHED_MARKER: &str = "openttd-rust test: fleet reached the native NOT_REACHED";
 
@@ -1261,14 +1252,11 @@ fn add_vehicle_to_group_of_an_effect_is_not_reached() {
     unsafe { crate::services_assert::bind_test_policy(holds, shared) };
     let w = Box::leak(Box::new(GroupServices {
         vehicles: Box::leak(Box::new(VehicleServices {
-            profit_last_year: no_profit,
             maintenance: Box::leak(Box::new(crate::vehicle::maintenance::Services {
-                economy_age: young,
                 ..crate::test_tables::MAINTENANCE
             })),
             ..*vehicles()
         })),
-        group_id: default_group,
         ..*table()
     }));
     add_vehicle_to_group(

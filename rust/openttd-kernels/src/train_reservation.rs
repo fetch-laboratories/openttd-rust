@@ -1511,6 +1511,7 @@ mod tests {
                     cur_real_order_index: 254,
                     cur_implicit_order_index: 0,
                     vehicle_flags: 0,
+                    service_interval: 0,
                 },
                 orders: crate::orders::VehicleOrders {
                     current_order: std::mem::MaybeUninit::new(crate::orders::Order {

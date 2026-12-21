@@ -11,7 +11,6 @@
 use super::{MovementServices, MovementVehicle, VehicleRef};
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
 use crate::road_type::RoadBits;
-use crate::road_type::RoadTramType;
 use crate::road_type::RoadType;
 use crate::services::Services;
 use crate::slope_type::Slope;
@@ -104,14 +103,7 @@ extern "C" fn max_y() -> u32 {
 extern "C" fn random(_: *mut c_void) -> u32 {
     unreachable!()
 }
-extern "C" fn compatible(_: VehicleRef) -> u64 {
-    unreachable!()
-}
 extern "C" fn speed(_: RoadType) -> u16 {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn kind(_: VehicleRef) -> RoadTramType {
     unreachable!()
 }
 extern "C" fn resolve(_: VehicleRef) -> MovementVehicle {
@@ -125,9 +117,7 @@ fn services(shared: &Services) -> MovementServices {
         train: ptr::null(),
         vehicle: ptr::null(),
         tunnel_bridge: ptr::null(),
-        road_compatible: compatible,
         road_type_speed: speed,
-        road_kind: kind,
         resolve,
         objects: ptr::null(),
         town: ptr::null(),

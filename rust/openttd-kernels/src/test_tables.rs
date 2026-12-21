@@ -180,24 +180,12 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     play_leave_station_sound: unreachable1,
     play_sound: unreachable2,
     play_vehicle_sound: unreachable2,
-    profit: unreachable1,
-    profit_last_year: unreachable1,
     record_from_shell: unreachable1,
-    set_cargo_subtype: unreachable2,
-    set_cargo_type: unreachable2,
-    set_colourmap: unreachable2,
-    set_max_age: unreachable2,
     show_newgrf_vehicle_error: unreachable5,
     update_delta: unreachable1,
     visits: unreachable0,
-    write_breakdowns: unreachable2,
-    write_calendar_service: unreachable2,
-    write_economy_service: unreachable2,
     write_first_sprite: unreachable2,
-    write_profit: unreachable2,
-    write_reliability: unreachable2,
     write_sprite_seq: unreachable2,
-    write_spritenum: unreachable2,
 };
 
 /// `crate::road::Leaves` with every callback unreachable.
@@ -692,9 +680,7 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     train: ptr::null(),
     vehicle: ptr::null(),
     tunnel_bridge: ptr::null(),
-    road_compatible: unreachable1,
     road_type_speed: unreachable1,
-    road_kind: unreachable1,
     resolve: unreachable1,
     objects: ptr::null(),
     town: ptr::null(),
@@ -742,9 +728,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     renew_delete: unreachable1,
     renew_new: unreachable0,
     renew_state: unreachable1,
-    group_id: unreachable1,
     is_engine_countable: unreachable1,
-    set_group_id: unreachable2,
 };
 
 /// `crate::vehicle::maintenance::Services` with every callback unreachable.
@@ -752,15 +736,8 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
     crate::vehicle::maintenance::Services {
         clock: ptr::null(),
         company: ptr::null(),
-        economy_age: unreachable1,
         group: ptr::null(),
         mark_dirty: unreachable1,
-        set_age: unreachable2,
-        set_breakdown_chance: unreachable2,
-        set_breakdown_delay: unreachable2,
-        set_economy_age: unreachable2,
-        set_reliability_spd_dec: unreachable2,
-        set_value: unreachable2,
         shared: ptr::null(),
         transaction: ptr::null(),
     };
@@ -881,7 +858,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     set_default_company_settings: unreachable1,
     set_inaugurated_year: unreachable2,
     set_inaugurated_year_calendar: unreachable2,
-    set_unitnumber: unreachable2,
     show_buy_company_dialog: unreachable2,
     show_company_finances: unreachable1,
     snd_play_fx: unreachable1,
@@ -993,7 +969,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         scheduler: ptr::null(),
         shared: ptr::null(),
         using_wallclock_units: unreachable1,
-        vehicle_shift_dates: unreachable2,
     };
 
 /// `crate::network_dispatch::Services` with every callback unreachable.
@@ -1637,7 +1612,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         set_cargo_unloading: unreachable2,
         set_loading_finished: unreachable2,
         set_stop: unreachable2,
-        set_load_ticks: unreachable2,
         fill_percent_te_id: unreachable1,
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
@@ -1677,7 +1651,6 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         transactions: &FLEET_TRANSACTIONS,
         vehicles: &VEHICLE,
         orders: &ORDERS,
-        value: unreachable1,
     };
 
 /// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
@@ -1700,15 +1673,10 @@ pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::G
 /// `crate::vehicle::visits::Services` with every callback unreachable.
 pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
     hide_filling_percent: unreachable1,
-    last_loading_station: unreachable1,
-    last_loading_tick: unreachable1,
     links: &STATION_LINKS,
     loading: &STATION_LOADING,
     refit: &crate::vehicle_transactions::refit::Services::TEST_TABLE,
     schedule: &crate::linkgraph_schedule::TEST_TABLE,
-    set_last_loading_station: unreachable2,
-    set_last_loading_tick: unreachable2,
-    set_trip_occupancy: unreachable2,
     shared: &SHARED,
     station: &STATION_WORLD,
 };

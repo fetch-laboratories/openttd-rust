@@ -138,7 +138,7 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
         canal_speed_frac: svi.canal_speed_frac(),
         ship_curve45_penalty,
         ship_curve90_penalty,
-        unit_number: v.unitnumber(crate::movement::table(s).vehicle().newgrf()),
+        unit_number: v.unitnumber(),
     }
 }
 
@@ -1307,9 +1307,6 @@ mod tests {
     extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
         crate::vehicle::EngineRef::of(ENGINE.get())
     }
-    extern "C" fn unit(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
-        4242
-    }
 
     #[test]
     #[allow(unsafe_code, reason = "builds and releases a native vehicle record")]
@@ -1322,9 +1319,8 @@ mod tests {
             ship_curve90_penalty: &raw const penalties[1],
             ..crate::settings_type::SettingAddresses::NULL
         };
-        let newgrf: *const crate::newgrf_vehicle::Services = Box::leak(Box::new(
-            crate::newgrf_vehicle::TEST_TABLE.with_unitnumber(unit),
-        ));
+        let newgrf: *const crate::newgrf_vehicle::Services =
+            Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
         thread_local! {
             static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
         }
@@ -1359,6 +1355,7 @@ mod tests {
             (*record).tile = TileIndex::from_base(1111);
             (*record).dest_tile = TileIndex::from_base(2222);
             (*record).direction = crate::direction_type::Direction::from_underlying(5);
+            (*record).unitnumber = 4242;
         }
         let input = ship_input(&s, VehicleRef(NonNull::new(record).unwrap()));
         assert_eq!(

@@ -695,24 +695,13 @@ mod tests {
     extern "C" fn unused_member(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         unreachable!()
     }
-    extern "C" fn cargo_type(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
-        0
-    }
-    extern "C" fn unused_byte(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
-        unreachable!()
-    }
     extern "C" fn unused_owner(
         _: *mut crate::vehicle_base::VehicleRecord,
     ) -> *const crate::cargo_storage::VehicleCargoList {
         unreachable!()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
-        let members = crate::newgrf_vehicle::test_table_with_members(
-            unused_member,
-            cargo_type,
-            unused_byte,
-            unused_owner,
-        );
+        let members = crate::newgrf_vehicle::test_table_with_members(unused_member, unused_owner);
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_engine(engine_by_id),
         ));

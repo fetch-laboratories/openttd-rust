@@ -215,7 +215,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         serv_int = s.interval_default_of(company, handle.r#type()) as u16;
     }
     if flags.test(DoCommandFlag::Execute) {
-        handle.set_service_interval(s.groups.vehicles.newgrf(), serv_int);
+        handle.set_service_interval(serv_int);
         handle.set_service_interval_is_custom(is_custom);
         handle.set_service_interval_is_percent(is_percent);
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(veh_id));
@@ -478,11 +478,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
                 if v.r#type() == vli.vtype
                     && v.is_primary_vehicle()
                     && v.owner() == vli.company
-                    && crate::fleet::group_is_in_group(
-                        groups,
-                        v.group_id(groups),
-                        vli.to_group_id(),
-                    )
+                    && crate::fleet::group_is_in_group(groups, v.group_id(), vli.to_group_id())
                 {
                     emit(v);
                 }
@@ -562,7 +558,6 @@ pub struct CommonServices {
     pub transactions: &'static crate::fleet::transactions::Services,
     pub vehicles: &'static crate::vehicle::VehicleServices,
     pub orders: &'static crate::orders::Leaves,
-    pub value: extern "C" fn(*mut ()) -> i64,
 }
 /// # Safety
 /// `v` denotes a live shell, established by the caller's source preconditions.
@@ -644,7 +639,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     (b.cost.expense_money)(
         cost,
         ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(),
-        (s.value)(front.shell().cast()).saturating_neg(),
+        front.value().saturating_neg(),
     );
     if flags.test(DoCommandFlag::Execute) {
         if front.is_primary_vehicle() && backup_order {
@@ -854,7 +849,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_startstop(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleCommonServices" ["probe"] => CommonServices {
-        base, transactions, vehicles, orders, value,
+        base, transactions, vehicles, orders,
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
         groups, transactions, vehicles, links, shared, list_clear, list_push,

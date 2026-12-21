@@ -15,6 +15,7 @@
 #include "../vehicle_type.h"
 #include "../transport_type.h"
 #include "../rust/train_state_ffi.h"
+#include "../rust/road_ffi.h"
 #include "../rail_map.h"
 #include "../road_map.h"
 #include "../tile_map.h"
@@ -36,10 +37,15 @@ struct FollowerFixture {
 	OpenTTDRailServices ground{};
 	OpenTTDPbsServices pbs{};
 	std::unique_ptr<OpenTTDTrainState, decltype(&openttd_rust_train_state_destroy)> state{openttd_rust_train_state_new(), openttd_rust_train_state_destroy};
+	/** The road state the road cases read in place: a road vehicle of ROADTYPE_ROAD, powered on road. */
+	std::unique_ptr<OpenTTDRoadState, decltype(&openttd_rust_road_destroy)> road{openttd_rust_road_new(), openttd_rust_road_destroy};
 	explicit FollowerFixture(uint32_t width = 64, uint32_t height = 64) : tiles(std::countr_zero(width), width * height) {
 		active = this;
 		record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this);
 		record.train = state.get();
+		record.road = road.get();
+		road->roadtype = ROADTYPE_ROAD;
+		road->compatible_roadtypes = 1;
 		record.first = &record;
 		record.type = VEH_TRAIN;
 		record.owner = 0;
@@ -54,8 +60,6 @@ struct FollowerFixture {
 		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };
 		movement.shared = &shared; movement.vehicle = &vehicle; movement.train = &train;
 
-		movement.road_kind = [](OpenTTDVehicle *) noexcept { return RTT_ROAD; };
-		movement.road_compatible = [](OpenTTDVehicle *) noexcept -> uint64_t { return 1; };
 		movement.road_type_speed = [](RoadType) noexcept -> uint16_t { return 0; };
 		order_state.current_order.max_speed = 40;
 		movement.orders = &orders;

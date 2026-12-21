@@ -1020,8 +1020,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     * crate::timer_game_tick::DAY_TICKS,
             );
 
-        let profit = Self::call(|| (self.vs.profit)(b));
-        Self::call(|| (self.vs.write_profit)(b, profit.saturating_sub(cost)));
+        b.set_profit_this_year(b.profit_this_year().saturating_sub(cost));
         b.set_running_ticks(0);
 
         // SAFETY: Base maintenance names the shared static command and company tables.
@@ -2475,17 +2474,14 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 let b = v.base();
                 /* an excerpt of ServiceAircraft, without the invisibility stuff */
                 Self::call(|| {
-                    b.set_date_of_last_service(self.vs, crate::timer_game_common::economy_date());
+                    b.set_date_of_last_service(crate::timer_game_common::economy_date());
                 });
                 Self::call(|| {
-                    b.set_date_of_last_service_newgrf(
-                        self.vs,
-                        crate::timer_game_common::calendar_date(),
-                    );
+                    b.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
                 });
-                Self::call(|| b.set_breakdowns_since_last_service(self.vs, 0));
+                Self::call(|| b.set_breakdowns_since_last_service(0));
                 let reliability = Self::call(|| (self.vs.engine)(b)).reliability();
-                Self::call(|| b.set_reliability(self.vs, reliability));
+                Self::call(|| b.set_reliability(reliability));
                 Self::call(|| {
                     set_window_dirty(
                         WindowClass::WC_VEHICLE_DETAILS,

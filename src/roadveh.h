@@ -101,15 +101,19 @@ struct RoadVehicle final : public GroundVehicle<RoadVehicle, VEH_ROAD> {
 	 * including its early return during pool cleanup and indexed-load destruction. */
 	std::unique_ptr<OpenTTDRoadState, decltype(&openttd_rust_road_destroy)> rust_state{openttd_rust_road_new(), openttd_rust_road_destroy};
 
-	RoadType roadtype = INVALID_ROADTYPE; ///< NOSAVE: Roadtype of this vehicle.
-	RoadTypes compatible_roadtypes{}; ///< NOSAVE: Roadtypes this consist is powered on.
-
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
 	RoadVehicle() : GroundVehicleBase() { this->record->road = this->rust_state.get(); }
 	/** We want to 'destruct' the right class. */
 	virtual ~RoadVehicle() { this->PreDestructor(); }
 
 	OpenTTDRoadState *GetRustState() const { return this->rust_state.get(); }
+
+	/** NOSAVE: Roadtype of this vehicle. */
+	RoadType GetRoadType() const { return static_cast<RoadType>(this->rust_state->roadtype); }
+	void SetRoadType(RoadType roadtype) { this->rust_state->roadtype = roadtype; }
+	/** NOSAVE: Roadtypes this consist is powered on. */
+	RoadTypes GetCompatibleRoadTypes() const { return RoadTypes{this->rust_state->compatible_roadtypes}; }
+	void SetCompatibleRoadTypes(RoadTypes roadtypes) { this->rust_state->compatible_roadtypes = roadtypes.base(); }
 
 	/** NOSAVE: Disaster vehicle targetting this vehicle. */
 	VehicleID GetDisasterVehicle() const { return VehicleID{this->rust_state->disaster_vehicle}; }

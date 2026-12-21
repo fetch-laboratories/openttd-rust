@@ -302,8 +302,7 @@ impl Services {
     }
     /// `v->cargo_type`.
     fn cargo_type(&self, v: VehicleRef) -> CargoType {
-        // SAFETY: a live record and the immutable binding; one field read.
-        CargoType::from_base(unsafe { (self.newgrf().cargo_type)(v.0.as_ptr()) })
+        v.cargo_type()
     }
     /// `v->cargo.StoredCount()`.
     fn stored_count(&self, v: VehicleRef) -> u32 {
@@ -586,9 +585,8 @@ impl GroundVehicleType for Train {
 pub(crate) struct RoadVehicle;
 impl RoadVehicle {
     /// `this->roadtype`.
-    fn roadtype(s: &Services, v: VehicleRef) -> RoadType {
-        // SAFETY: a live record and the immutable binding; one field read.
-        unsafe { (s.newgrf().roadtype)(v.0.as_ptr()) }
+    fn roadtype(_: &Services, v: VehicleRef) -> RoadType {
+        v.roadtype()
     }
 }
 impl GroundVehicleType for RoadVehicle {

@@ -16,15 +16,6 @@ static void *VehicleConstructNewRoad(uint32_t tile) noexcept
 	RustWriteVehicleStatus(v, {VehState::Hidden, VehState::Stopped, VehState::DefaultPalette});
 	return v;
 }
-static void VehicleConstructRoadFront(void *shell, RoadType rt, uint64_t powered) noexcept
-{
-	RoadVehicle *v = static_cast<RoadVehicle *>(shell);
-	RustGroundSetFirstEngine(&v->gcache, EngineID::Invalid()); // needs to be set before first callback
-	v->SetFrontEngine();
-	v->roadtype = rt;
-	v->compatible_roadtypes = RoadTypes(powered);
-	v->gcache.cached_veh_length = VEHICLE_LENGTH;
-}
 static void *VehicleConstructNewAircraft() noexcept { return new Aircraft(); }
 static void VehicleConstructAircraftPlace(void *aircraft, void *shadow, uint32_t tile) noexcept
 {
@@ -63,22 +54,9 @@ static void VehicleConstructRotor(void *rotor, void *aircraft, void *) noexcept
 	RustWriteVehicleY(w, v->Record().y_pos);
 	RustWriteVehicleZ(w, v->Record().z_pos + ROTOR_Z_OFFSET);
 	RustWriteVehicleStatus(w, {VehState::Hidden, VehState::Unclickable});
-	RustWriteVehicleSprite(w, 0xFF);
+	w->Record().spritenum = 0xFF;
 	RustVehicleSetSubtype(w, AIR_ROTOR);
 	RustWriteVehicleSpriteSequence(w, SPR_ROTOR_STOPPED);
-}
-static void VehicleConstructServiceDates(void *shell, uint16_t interval) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	RustVehicleSetServiceInterval(v, interval);
-	v->date_of_last_service = TimerGameEconomy::date;
-	v->date_of_last_service_newgrf = TimerGameCalendar::date;
-}
-static void VehicleConstructStamp(void *shell) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	v->build_year = TimerGameCalendar::year;
-	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
 }
 static void VehicleConstructServiceFlags(void *shell, bool prototype, bool percent) noexcept
 {
@@ -90,25 +68,23 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 {
 	static const OpenTTDVehicleConstructServices services{
 		.articulated = &GetRustVehicleArticulatedServices(),
-		.new_road = VehicleConstructNewRoad, .road_front = VehicleConstructRoadFront,
+		.new_road = VehicleConstructNewRoad,
 		.station = OpenTTDStationByTile,
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
 		.aircraft_properties = VehicleConstructAircraftProperties, .rotor = VehicleConstructRotor,
-		.service_dates = VehicleConstructServiceDates, .build_stamp = VehicleConstructStamp,
 		.service_flags = VehicleConstructServiceFlags,
 	};
 	return services;
 }
 static void *VehicleBuildNewShip() noexcept { return new Ship(); }
-static void VehicleBuildSetPurchase(void *shell, uint16_t unit, int64_t value) noexcept { Vehicle *v = static_cast<Vehicle *>(shell); v->unitnumber = unit; v->value = value; }
 static void VehicleBuildPresentation(void *shell, VehicleType type) noexcept
 {
 	Vehicle *v = static_cast<Vehicle *>(shell);
 	RustVehicleInvalidateDepot(v);
 	InvalidateWindowClassesData(GetWindowClassForVehicleType(type), 0);
 	SetWindowDirty(WC_COMPANY, OpenTTDCurrentCompany());
-	if (RustIsLocalCompany()) InvalidateAutoreplaceWindow(v->GetEngineType(), v->group_id);
+	if (RustIsLocalCompany()) InvalidateAutoreplaceWindow(v->GetEngineType(), v->GetGroupID());
 }
 const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 {
@@ -116,7 +92,7 @@ const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 		.refit = &GetRustVehicleRefitServices(), .mass = &GetVehicleMassServices(), .random = &GetRustRandomServices(),
 		.free_unit = VehicleBuildFreeUnit,
 		.construct = &GetVehicleConstructServices(), .rail = &GetRustRailConstructionServices(),
-		.new_ship = VehicleBuildNewShip, .set_purchase = VehicleBuildSetPurchase,
+		.new_ship = VehicleBuildNewShip,
 
 		.presentation = VehicleBuildPresentation, .use_unit = RustVehicleUseCurrentUnit,
 	};

@@ -14,9 +14,7 @@
 #include "../roadveh.h"
 inline OpenTTDRoadState *RoadStateOf(const RoadVehicle *u) noexcept { return u == nullptr ? nullptr : u->GetRustState(); }
 inline bool RustRoadIsBus(const Vehicle *v) noexcept { return RoadVehicle::From(v)->IsBus(); }
-inline uint64_t RustRoadCompatibleTypes(const Vehicle *v) noexcept { return RoadVehicle::From(v)->compatible_roadtypes.base(); }
 inline uint16_t RustRoadTypeMaxSpeed(RoadType type) noexcept { return GetRoadTypeInfo(type)->max_speed; }
-inline RoadType RustRoadVehicleType(const RoadVehicle *v) noexcept { return v->roadtype; }
 inline RoadTramType RustRoadTramType(RoadType type) noexcept { return GetRoadTramType(type); }
 inline void RustSetTownIndex(uint32_t tile, uint16_t town) noexcept { SetTownIndex(TileIndex{tile}, TownID(town)); }
 

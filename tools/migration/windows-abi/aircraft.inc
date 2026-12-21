@@ -86,7 +86,6 @@ static void AircraftDirectBoundary()
 	 * speed callback answers 200, and the cargo age and range callbacks fail, so the caches
 	 * take the fallbacks 71 and 41. */
 	p.record.first = p.shadow.first = &p.record;
-	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	static uint16_t speed_answer;
 	speed_answer = 200;
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {

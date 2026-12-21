@@ -274,12 +274,6 @@ impl<'a> Tables<'a> {
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         self.vehicles.newgrf()
     }
-    /// The vehicle maintenance table.
-    #[allow(unsafe_code)]
-    fn maintenance(&self) -> &crate::vehicle::maintenance::Services {
-        // SAFETY: The base table names the process-lifetime maintenance table.
-        unsafe { &*self.vehicles.maintenance }
-    }
     /// The company table, through the identity table's command table.
     #[allow(unsafe_code)]
     fn company(&self) -> &'a crate::company::Services {
@@ -317,13 +311,13 @@ impl<'a> Tables<'a> {
     }
     /// `++v->age`.
     fn increment_age(&self, v: VehicleRef) -> crate::timer_game_calendar::CalendarDate {
-        let age = v.age(self.newgrf()) + 1;
-        v.set_age(self.maintenance(), age);
+        let age = v.age() + 1;
+        v.set_age(age);
         age
     }
     /// `v->age = CalendarTime::MIN_DATE`.
     fn reset_age(&self, v: VehicleRef) {
-        v.set_age(self.maintenance(), CalendarTime::MIN_DATE);
+        v.set_age(CalendarTime::MIN_DATE);
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {
@@ -874,7 +868,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     if dist < TILE_SIZE && !target.vehstatus().test(VehState::Hidden) && target.breakdown_ctr() == 0
     {
         target.set_breakdown_ctr(3);
-        target.set_breakdown_delay(t.maintenance(), 140);
+        target.set_breakdown_delay(140);
     }
 
     ufo.v
@@ -928,7 +922,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     }
 
     /* Destroy? */
-    if ufo.v.age(t.newgrf()) > 50 {
+    if ufo.v.age() > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         t.play_explosion(ufo.v);
         t.delete(ufo.v);
@@ -1163,7 +1157,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
                     <= 12 * TILE_SIZE as i32
             {
                 target.set_breakdown_ctr(5);
-                target.set_breakdown_delay(t.maintenance(), 0xF0);
+                target.set_breakdown_delay(0xF0);
             }
         }
 

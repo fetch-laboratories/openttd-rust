@@ -456,11 +456,9 @@ pub struct StationExclusivity {
 #[repr(C)]
 pub struct CargoCapacity {
     pub(crate) owner: *const crate::cargo_storage::VehicleCargoList,
-    pub(crate) cargo: u8,
 }
 #[repr(C)]
 pub struct LoadingControl {
-    pub(crate) ticks: u16,
     pub(crate) unload_type: u8,
     pub(crate) load_type: u8,
     pub(crate) refit_cargo: u8,
@@ -472,7 +470,6 @@ pub struct LoadingControl {
 }
 #[repr(C)]
 pub struct LoadingPart {
-    pub(crate) cargo: u8,
     pub(crate) unloading: bool,
 }
 #[repr(C)]
@@ -1334,7 +1331,7 @@ pub(crate) unsafe fn reroute_cargo(
         let mut u = NonNull::new(unsafe { loading_vehicles_value(node) })
             .map(|shell| unsafe { VehicleRef::from_shell(shell.as_ptr(), resolver.vehicle) });
         while let Some(vehicle) = u {
-            if vehicle.cargo_type(resolver) == cargo {
+            if vehicle.cargo_type() == cargo {
                 unsafe {
                     let cargo = vehicle.cargo(resolver);
                     crate::cargo_storage::VehicleCargoList::reroute(
@@ -1445,7 +1442,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         let v = vehicles[iter];
                         /* Do not refresh links of vehicles that have been stopped in depot for a long time. */
                         if !crate::vehicle_base::is_stopped_in_depot(v, physics)
-                            || date - v.date_of_last_service(unsafe { &*l.vehicle_resolver })
+                            || date - v.date_of_last_service()
                                 <= LinkGraph::STALE_LINK_DEPOT_TIMEOUT
                         {
                             refresh_links(v, false, false, visits); // Don't allow merging. Otherwise lg might get deleted.
@@ -1648,7 +1645,6 @@ pub struct Loading {
     pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
     pub(crate) part: extern "C" fn(VehicleRef) -> LoadingPart,
     pub(crate) set_cargo_unloading: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
     pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
     pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
@@ -1793,8 +1789,6 @@ fn reserve_consist(
      * In that case, only reserve if it's a fixed refit and the equivalent of "articulated chain"
      * a vehicle belongs to already has the right cargo. */
     let must_reserve = !control.refit || (l.get_payment)(u).is_null();
-    // SAFETY: The loading entry's links table holds the process-wide vehicle table.
-    let grf = unsafe { &*c.visits.links.vehicle_resolver };
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     let mut current = Some(u);
     while let Some(v) = current {
@@ -1813,7 +1807,7 @@ fn reserve_consist(
                 || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
                 && (kind != VehicleType::VEH_AIRCRAFT
                     || crate::aircraft::is_normal_aircraft(v.subtype()))
-                && (must_reserve || CargoType::from_base(control.refit_cargo) == v.cargo_type(grf))
+                && (must_reserve || CargoType::from_base(control.refit_cargo) == v.cargo_type())
         };
         if reserve {
             // `ReserveCargoAction`.
@@ -1822,7 +1816,7 @@ fn reserve_consist(
                 let cargo = l.cargo_list(part);
                 let remaining = cargo.remaining_count();
                 if cap > remaining && may_load_under_exclusive_rights(st, part, w) {
-                    c.reserve(st, part, cargo, cap - remaining, next_station, grf);
+                    c.reserve(st, part, cargo, cap - remaining, next_station);
                 }
                 true
             });
@@ -1832,7 +1826,7 @@ fn reserve_consist(
         {
             let observed = (l.cargo_capacity)(v);
             let remaining = VehicleCargo(observed.owner.cast_mut()).remaining_count();
-            let cargo = usize::from(observed.cargo);
+            let cargo = usize::from(v.cargo_type().base());
             consist_capleft[cargo] = consist_capleft[cargo]
                 .wrapping_add(u32::from(v.cargo_cap()).wrapping_sub(remaining));
         }
@@ -1913,11 +1907,9 @@ fn get_load_amount(
         .test(crate::engine_type::EngineMiscFlag::NoDefaultCargoMultiplier)
         && !air_mail
     {
-        let multiplier = crate::cargotype::cargo_spec_get(
-            crate::cargo_registry::services(),
-            v.cargo_type(vehicle_grf),
-        )
-        .multiplier();
+        let multiplier =
+            crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), v.cargo_type())
+                .multiplier();
         load_amount = ceil_div(load_amount.wrapping_mul(u32::from(multiplier)), 0x100);
     }
     /* Zero load amount breaks a lot of things. */
@@ -1993,9 +1985,8 @@ impl LoadingContext<'_> {
         cargo: VehicleCargo,
         max_move: u32,
         next_station: &[StationID],
-        vehicles: &crate::newgrf_vehicle::Services,
     ) {
-        let list = self.station_cargo(st, v.cargo_type(vehicles));
+        let list = self.station_cargo(st, v.cargo_type());
         // SAFETY: The station's and the vehicle's live lists and the immutable storage table.
         unsafe {
             StationCargoList::reserve(
@@ -2030,14 +2021,12 @@ fn handle_station_refit(
     let cur_company = (shared.current_company)();
     (finance.set_current_company)(v.owner().base());
     let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask();
-    // SAFETY: The loading entry's links table holds the process-wide vehicle table.
-    let grf = unsafe { &*c.visits.links.vehicle_resolver };
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
     iterate_vehicle_parts(v_start, |part| {
         let observed = (l.cargo_capacity)(part);
         let reserved = VehicleCargo(observed.owner.cast_mut()).reserved_count();
-        let cargo = usize::from(observed.cargo);
+        let cargo = usize::from(part.cargo_type().base());
         consist_capleft[cargo] =
             consist_capleft[cargo].wrapping_sub(u32::from(part.cargo_cap()).wrapping_sub(reserved));
         refit_mask |= (unsafe { &*l.vehicle }.engine)(part).info().refit_mask();
@@ -2046,7 +2035,7 @@ fn handle_station_refit(
     let is_auto_refit = new_cargo_type == CargoType::CARGO_AUTO_REFIT;
     if is_auto_refit {
         /* Get a refittable cargo type with waiting cargo for next_station or StationID::Invalid(). */
-        new_cargo_type = v_start.cargo_type(grf);
+        new_cargo_type = v_start.cargo_type();
         for cargo_type in crate::cargotype::SetCargoBitIterator::new(refit_mask) {
             let list = c.visits.links.station_cargo(st.base, cargo_type);
             // SAFETY: The goods entry's live list, null without data; the read ends at once.
@@ -2081,14 +2070,14 @@ fn handle_station_refit(
         }
     }
     /* Refit if given a valid cargo. */
-    if new_cargo_type < CargoType::NUM_CARGO && new_cargo_type != v_start.cargo_type(grf) {
+    if new_cargo_type < CargoType::NUM_CARGO && new_cargo_type != v_start.cargo_type() {
         /* StationID::Invalid() because in the DT_MANUAL case that's correct and in the DT_(A)SYMMETRIC
          * cases the next hop of the vehicle doesn't really tell us anything if the cargo had been
          * "via any station" before reserving. We rather produce some more "any station" cargo than
          * misrouting it. */
         // `ReturnCargoAction`.
         iterate_vehicle_parts(v_start, |part| {
-            let list = c.station_cargo(st, part.cargo_type(grf));
+            let list = c.station_cargo(st, part.cargo_type());
             // SAFETY: The vehicle's and the station's live lists and the immutable storage
             // table.
             unsafe {
@@ -2110,13 +2099,10 @@ fn handle_station_refit(
         );
         let cost = c.refit.cost().get_cost();
         if c.refit.cost().succeeded() {
-            // SAFETY: The loading table's vehicle table is immutable and outlives the entry.
-            let vehicles = unsafe { &*l.vehicle };
             let first = v.first();
             first.set_profit_this_year(
-                vehicles,
                 first
-                    .profit_this_year(vehicles)
+                    .profit_this_year()
                     .saturating_sub(cost.wrapping_shl(8)),
             );
         }
@@ -2134,11 +2120,10 @@ fn handle_station_refit(
                 part_cargo,
                 u32::from(part.cargo_cap()).wrapping_sub(remaining),
                 next_station,
-                grf,
             );
         }
         let remaining = part_cargo.remaining_count();
-        let cargo = usize::from(part.cargo_type(grf).base());
+        let cargo = usize::from(part.cargo_type().base());
         consist_capleft[cargo] = consist_capleft[cargo]
             .wrapping_add(u32::from(part.cargo_cap()).wrapping_sub(remaining));
         true
@@ -2181,7 +2166,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
     /* At this moment loading cannot be finished */
     (l.set_loading_finished)(front_v, false);
     /* Start unloading at the first possible moment */
-    (l.set_load_ticks)(front_v, 1);
+    front_v.set_load_unload_ticks(1);
     /* One CargoPayment per vehicle and the vehicle limit equals the
      * limit in number of CargoPayments. Can't go wrong. */
     let payment = (l.create_payment)(front_v);
@@ -2192,7 +2177,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
         let mut current = Some(front_v);
         while let Some(v) = current {
             let observed = (l.cargo_capacity)(v);
-            let cargo_type = CargoType::from_base(observed.cargo);
+            let cargo_type = v.cargo_type();
             let ge = (links.goods_entry)(curr_station.base, cargo_type.base());
             let cargo = VehicleCargo(observed.owner.cast_mut());
             if u32::from(v.cargo_cap()) > 0 && cargo.total_count() > 0 {
@@ -2247,7 +2232,7 @@ fn update_load_unload_ticks(
         }
     }
     /* Always wait at least 1, otherwise we'll wait 'infinitively' long. */
-    (l.set_load_ticks)(front, ticks.max(1) as u16);
+    front.set_load_unload_ticks(ticks.max(1) as u16);
 }
 /// `LoadUnloadVehicle`: loads/unload the vehicle if possible.
 // Preserve complete loading control at the source observation points.
@@ -2282,13 +2267,13 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             st,
             front,
             &control,
-            (use_autorefit && control.ticks != 0).then_some(&mut consist_capleft),
+            (use_autorefit && front.load_unload_ticks() != 0).then_some(&mut consist_capleft),
             next_station,
             c,
         );
     }
     /* We have not waited enough time till the next round of loading/unloading */
-    if control.ticks != 0 {
+    if front.load_unload_ticks() != 0 {
         return;
     }
     if front.r#type() == VehicleType::VEH_TRAIN && {
@@ -2300,7 +2285,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         /* The train reversed in the station. Take the "easy" way
          * out and let the train just leave as it always did. */
         (l.set_loading_finished)(front, true);
-        (l.set_load_ticks)(front, 1);
+        front.set_load_unload_ticks(1);
         return;
     }
     let state = st.state;
@@ -2334,7 +2319,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let part = (l.part)(v);
         artic_part = artic_part.wrapping_add(1);
         let v_cargo = l.cargo_list(v);
-        let mut cargo = CargoType::from_base(part.cargo);
+        let mut cargo = v.cargo_type();
         let mut ge = unsafe { cp(state, cargo) };
         if part.unloading
             && OrderUnloadType::from_underlying(control.unload_type) != OrderUnloadType::NoUnload
@@ -2471,7 +2456,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 CargoType::from_base(control.refit_cargo),
                 c,
             );
-            cargo = v.cargo_type(vehicle_grf);
+            cargo = v.cargo_type();
             ge = unsafe { cp(state, cargo) };
         }
         /* As we're loading here the following link can carry the full capacity of the vehicle. */
@@ -2490,8 +2475,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         unsafe {
             (&raw mut (*ge).last_speed).write(clamp_to_u8(i64::from(t)));
         }
-        let resolver = vehicle.newgrf();
-        let age = (crate::timer_game_common::calendar_year() - front.build_year(resolver)).base();
+        let age = (crate::timer_game_common::calendar_year() - front.build_year()).base();
         unsafe {
             (&raw mut (*ge).last_age).write(clamp_to_u8(i64::from(age)));
         }
@@ -2680,7 +2664,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                  * continue loading, no matter how much mail is in */
                 if (front.r#type() == VehicleType::VEH_AIRCRAFT
                     && is_cargo_in_class(
-                        front.cargo_type(vehicle_grf),
+                        front.cargo_type(),
                         CargoClasses::from_element(CargoClass::Passengers),
                     )
                     && u32::from(front.cargo_cap()) > l.cargo_list(front).stored_count())
@@ -2820,12 +2804,11 @@ unsafe fn load_unload_station_queue(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
         ) {
-            let newgrf = unsafe { &*l.vehicle }.newgrf();
             if map.types.assertions() {
-                native_check!(v.load_unload_ticks(newgrf) != 0);
+                native_check!(v.load_unload_ticks() != 0);
             }
-            let ticks = v.load_unload_ticks(newgrf).wrapping_sub(1);
-            (l.set_load_ticks)(v, ticks);
+            let ticks = v.load_unload_ticks().wrapping_sub(1);
+            v.set_load_unload_ticks(ticks);
             if ticks == 0 {
                 last_loading = Some(v);
             }
@@ -2889,14 +2872,12 @@ crate::abi::layouts! {
     };
     "OpenTTDCargoCapacity" ["probe"] => CargoCapacity {
         owner,
-        cargo,
     };
     "OpenTTDLoadingWait" ["probe"] => LoadingWait {
         lateness,
         wait,
     };
     "OpenTTDLoadingControl" ["probe"] => LoadingControl {
-        ticks,
         unload_type,
         load_type,
         refit_cargo,
@@ -2907,7 +2888,6 @@ crate::abi::layouts! {
         improved,
     };
     "OpenTTDLoadingPart" ["probe"] => LoadingPart {
-        cargo,
         unloading,
     };
     "OpenTTDStationCargo" ["station_service"] => CargoFields {
@@ -2964,7 +2944,6 @@ crate::abi::layouts! {
         get_payment,
         part,
         set_cargo_unloading,
-        set_load_ticks,
         set_loading_finished,
         set_stop,
         show_filling_percent,

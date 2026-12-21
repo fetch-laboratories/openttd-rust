@@ -8,6 +8,7 @@
 /** @file train_state_ffi.h Canonical train-private state owner. */
 #ifndef RUST_TRAIN_STATE_FFI_H
 #define RUST_TRAIN_STATE_FFI_H
+struct SpriteGroup;
 #include "abi-record-train_state.h"
 #include "call_ffi.h"
 extern "C" {

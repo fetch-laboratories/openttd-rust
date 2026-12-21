@@ -9,6 +9,7 @@
 //! Accesses are serialized and field-sized; no borrow crosses a callback.
 #![allow(unsafe_code)]
 
+use crate::newgrf_spritegroup::SpriteGroup;
 use crate::rail_type::RailTypes;
 use crate::track_type::TrackBits;
 use crate::train::{TrainForceProceeding, VehicleRailFlags};
@@ -17,7 +18,6 @@ use crate::vehicle_base::VehicleRecord;
 crate::abi::shared_records! {
     fn abi_record;
     /// Train-private fields with the original widths and zero defaults.
-    #[derive(Default)]
     "OpenTTDTrainState" ["train_state"] => pub struct TrainState {
         /// `Train::flags`.
         pub flags: VehicleRailFlags,
@@ -44,6 +44,28 @@ crate::abi::shared_records! {
         pub cached_max_curve_speed: u16,
         /// NOSAVE link, rebuilt by the original sequential/bracket matching phase.
         pub other_multiheaded_part: *mut VehicleRecord,
+        /// `TrainCache::cached_override`: cached wagon override spritegroup.
+        pub cached_override: *const SpriteGroup => "const SpriteGroup *",
+    }
+}
+
+impl Default for TrainState {
+    fn default() -> Self {
+        Self {
+            flags: VehicleRailFlags::default(),
+            crash_anim_pos: 0,
+            wait_counter: 0,
+            compatible_railtypes: RailTypes::default(),
+            railtypes: RailTypes::default(),
+            track: TrackBits::default(),
+            force_proceed: TrainForceProceeding::default(),
+            cached_tilt: false,
+            user_def_data: 0,
+            cached_curve_speed_mod: 0,
+            cached_max_curve_speed: 0,
+            other_multiheaded_part: std::ptr::null_mut(),
+            cached_override: std::ptr::null(),
+        }
     }
 }
 /// The canonical owner type the train shell holds.

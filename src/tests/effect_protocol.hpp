@@ -46,13 +46,11 @@ static inline void OPENTTD_RUST_CALL EffectTestWrite(OpenTTDVehicle *record, uin
 	w.writes++;
 	switch (field) {
 		case 3: case 4: w.view.sprite = value; break;
-		case 6: w.view.spritenum = static_cast<uint8_t>(value); break;
 	}
 }
 static inline OpenTTDVehicleServices EffectTestVehicles()
 {
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.spritenum = [](OpenTTDVehicle *record) noexcept { return EffectTestRecordWorld(record).view.spritenum; };
 	OpenTTDVehicleServices vehicles{};
 	vehicles.base_viewport = [](OpenTTDVehicle *record) noexcept { EffectTestRecordWorld(record).viewports++; };
 	vehicles.can_allocate = [](size_t) noexcept { return true; };
@@ -62,7 +60,6 @@ static inline OpenTTDVehicleServices EffectTestVehicles()
 	vehicles.update_delta = [](OpenTTDVehicle *) noexcept {};
 	vehicles.write_first_sprite = [](OpenTTDVehicle *record, uint32_t v) noexcept { EffectTestWrite(record, 4, v); };
 	vehicles.write_sprite_seq = [](OpenTTDVehicle *record, uint32_t v) noexcept { EffectTestWrite(record, 3, v); };
-	vehicles.write_spritenum = [](OpenTTDVehicle *record, uint8_t v) noexcept { EffectTestWrite(record, 6, v); };
 	return vehicles;
 }
 
@@ -111,12 +108,12 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	auto run = [&](uint8_t init = 0) -> uint8_t {
 		w.writes = w.viewports = w.sound = 0;
 		w.record.x_pos = w.view.x; w.record.y_pos = w.view.y; w.record.z_pos = w.view.z;
-		w.record.progress = w.view.progress; w.record.subtype = w.view.subtype;
+		w.record.progress = w.view.progress; w.record.subtype = w.view.subtype; w.record.spritenum = w.view.spritenum;
 		uint8_t alive = 1;
 		if (init != 0) check(openttd_rust_effect_create(w.view.x, w.view.y, w.view.z, w.view.subtype) == reinterpret_cast<OpenTTDEffectVehicle *>(&w));
 		else alive = openttd_rust_effect_run(owner.get(), &w.record, &vehicles, &services);
 		w.view.x = w.record.x_pos; w.view.y = w.record.y_pos; w.view.z = w.record.z_pos;
-		w.view.progress = w.record.progress;
+		w.view.progress = w.record.progress; w.view.spritenum = w.record.spritenum;
 		return alive;
 	};
 	for (uint8_t subtype = 0; subtype < 12; subtype++) {

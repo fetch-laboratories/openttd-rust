@@ -262,14 +262,12 @@ static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo = CargoStorageServices(),
 	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
-		Vehicle *v = VehicleOf(handle);
-		return {RustVehicleCargoOwner(v), v->cargo_type};
+		return {RustVehicleCargoOwner(VehicleOf(handle))};
 	},
 	.control = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingControl {
 		Vehicle *v = VehicleOf(handle);
 		bool refit = v->current_order.IsRefit();
 		return {
-			.ticks = RustVehicleLoadUnloadTicks(handle),
 			.unload_type = to_underlying(RustVehicleOrderUnloadType(v)),
 			.load_type = to_underlying(RustVehicleOrderLoadType(v)),
 			.refit_cargo = refit ? v->current_order.GetRefitCargo() : uint8_t(0),
@@ -298,17 +296,12 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	.part = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingPart {
 		Vehicle *v = VehicleOf(handle);
 		return {
-			.cargo = v->cargo_type,
 			.unloading = v->vehicle_flags.Test(VehicleFlag::CargoUnloading),
 		};
 	},
 	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
 		Vehicle *front = VehicleOf(handle);
 		front->vehicle_flags.Set(VehicleFlag::CargoUnloading, value);
-	},
-	.set_load_ticks = [](OpenTTDVehicle *handle, uint16_t value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->load_unload_ticks = value;
 	},
 	.set_loading_finished = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
 		Vehicle *front = VehicleOf(handle);

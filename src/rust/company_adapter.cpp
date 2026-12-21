@@ -178,7 +178,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.set_default_company_settings = [](uint8_t company) noexcept { SetDefaultCompanySettings(CompanyID(company)); },
 		.set_inaugurated_year = [](Company *c, int32_t year) noexcept { c->inaugurated_year = TimerGameEconomy::Year{year}; },
 		.set_inaugurated_year_calendar = [](Company *c, int32_t year) noexcept { c->inaugurated_year_calendar = TimerGameCalendar::Year{year}; },
-		.set_unitnumber = RustVehicleSetUnitNumber,
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },

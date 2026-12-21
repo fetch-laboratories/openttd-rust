@@ -615,8 +615,8 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::Invalid);
         }
-        if v.last_loading_station(visits) == id {
-            v.set_last_loading_station(visits, StationID::Invalid);
+        if v.last_loading_station() == id {
+            v.set_last_loading_station(StationID::Invalid);
         }
     }
     /* Remove station from industries and towns that reference it. */
