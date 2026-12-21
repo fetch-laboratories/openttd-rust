@@ -379,7 +379,11 @@ impl VarTypes {
      * it is possible that the saved value and internal size do not match and you need to
      * specify custom combo. The defaults are listed here. */
     const SLE_BOOL: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_BL);
-    pub(crate) const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
+    /// `SLE_VAR_CHAR`: a `char`, `SLE_VAR_I8`.
+    const SLE_VAR_CHAR: Self = Self::SLE_VAR_I8;
+    /// `SLE_CHAR`.
+    pub(crate) const SLE_CHAR: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_CHAR);
+    const SLE_INT8: Self = Self::SLE_FILE_I8.or(Self::SLE_VAR_I8);
     pub(crate) const SLE_UINT8: Self = Self::SLE_FILE_U8.or(Self::SLE_VAR_U8);
     const SLE_INT16: Self = Self::SLE_FILE_I16.or(Self::SLE_VAR_I16);
     const SLE_UINT16: Self = Self::SLE_FILE_U16.or(Self::SLE_VAR_U16);

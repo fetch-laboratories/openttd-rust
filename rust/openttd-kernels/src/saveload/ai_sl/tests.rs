@@ -67,9 +67,13 @@ fn game_config(company: u8) -> (*mut Info, i32) {
     unsafe { ((*config).info, (*config).version) }
 }
 
-/// The running configuration of `company`: its info, version and load data, or `None`.
+/// A loaded item's type byte and value.
+type Item = (u8, i64);
+
+/// The running configuration of `company`: its info, version and load data's types and
+/// values, or `None`.
 #[expect(unsafe_code, reason = "reads the slot's live record")]
-fn running_config(company: u8) -> Option<(*mut Info, i32, Option<Vec<i64>>)> {
+fn running_config(company: u8) -> Option<(*mut Info, i32, Option<Vec<Item>>)> {
     let config = crate::ai_config::running(CompanyID::from_base(company));
     if config.is_null() {
         return None;
@@ -77,7 +81,13 @@ fn running_config(company: u8) -> Option<(*mut Info, i32, Option<Vec<i64>>)> {
     // SAFETY: The slot's live record, under the fixture's lock; the list is the record's.
     unsafe {
         let data = (*config).to_load_data;
-        let values = (!data.is_null()).then(|| (*data).items.iter().map(|i| i.value).collect());
+        let values = (!data.is_null()).then(|| {
+            (*data)
+                .items
+                .iter()
+                .map(|i| (i.kind.base(), i.value))
+                .collect()
+        });
         Some(((*config).info, (*config).version, values))
     }
 }
@@ -197,7 +207,11 @@ fn a_running_ai_the_script_cannot_load_takes_the_latest_without_data() {
         assert_eq!(running_config(2), Some((old, 5, None)));
         assert_eq!(
             running_config(3),
-            Some((old, 5, Some(vec![4, 3, 0, 0xFF]))),
+            Some((
+                old,
+                5,
+                Some(vec![(0x00, 4), (0x03, 0), (0x01, 0), (0xFF, 0)])
+            )),
             "the version, the table, its string and its end"
         );
         let unavailable =

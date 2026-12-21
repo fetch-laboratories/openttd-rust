@@ -216,12 +216,6 @@ pub extern "C" fn openttd_rust_old_names_reset() {
     reset_old_names();
 }
 
-/// `_old_name_array[index] = std::string(data, length)`, of the old loader's
-/// `LoadOldCustomString`.
-pub(crate) fn store_old_name(index: usize, bytes: &[u8]) {
-    with_old_names(|names| names[index] = bytes.to_vec());
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::test_codec::{CH_ARRAY, TestCodec, array};

@@ -127,14 +127,30 @@ static AI_COMPANY_SL_COMPAT: [SaveLoadCompat; 4] = [
     slc_var(b"is_random"),
 ];
 
-/// `_ai_saveload_name`, copied.
-fn name() -> Vec<u8> {
-    with_globals(|g| g.name.clone())
+/// `_ai_saveload_name.empty()`.
+fn name_is_empty() -> bool {
+    with_globals(|g| g.name.is_empty())
 }
 
-/// `_ai_saveload_name = name`.
-fn set_name(name: &[u8]) {
-    with_globals(|g| g.name = name.to_vec());
+/// `_ai_saveload_name == "%_dummy"`.
+fn name_is_dummy() -> bool {
+    with_globals(|g| g.name == b"%_dummy")
+}
+
+/// `_ai_saveload_name = config->GetName()` and `_ai_saveload_version = config->GetVersion()`.
+fn set_name_and_version_from(config: *mut ScriptConfig) {
+    with_record(config, |c| {
+        with_globals(|g| {
+            g.name.clear();
+            g.name.extend_from_slice(&c.name);
+            g.version = c.version;
+        });
+    });
+}
+
+/// `_ai_saveload_name.clear()`.
+fn clear_name() {
+    with_globals(|g| g.name.clear());
 }
 
 /// `_ai_saveload_version`.
@@ -145,11 +161,6 @@ fn version() -> i32 {
 /// `_ai_saveload_version = version`.
 fn set_version(version: i32) {
     with_globals(|g| g.version = version);
-}
-
-/// `_ai_saveload_settings`, copied.
-fn settings() -> Vec<u8> {
-    with_globals(|g| g.settings.clone())
 }
 
 /// `_ai_saveload_is_random`.
@@ -173,16 +184,17 @@ fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -
 
 /// `_ai_saveload_settings = config->SettingsToString()`.
 fn set_settings_from(config: *mut ScriptConfig) {
-    let mut settings = Vec::new();
-    with_record(config, |c| {
-        c.settings_to_string(|bytes| settings.extend_from_slice(bytes));
+    with_globals(|g| {
+        g.settings.clear();
+        with_record(config, |c| {
+            c.settings_to_string(|bytes| g.settings.extend_from_slice(bytes));
+        });
     });
-    with_globals(|g| g.settings = settings);
 }
 
 /// `config->Change(_ai_saveload_name, version, false)`.
 fn change_to_saved(config: *mut ScriptConfig, version: i32) {
-    let name = name();
+    let name = with_globals(|g| g.name.clone());
     with_record(config, |c| c.change(Some(name), version, false));
 }
 
@@ -193,19 +205,20 @@ fn has_script(config: *mut ScriptConfig) -> bool {
 
 /// `config->StringToSettings(_ai_saveload_settings)`.
 fn string_to_settings(config: *mut ScriptConfig) {
-    let settings = settings();
-    with_record(config, |c| c.string_to_settings(&settings));
+    with_globals(|g| with_record(config, |c| c.string_to_settings(&g.settings)));
 }
 
 /// `The savegame has an AI by the name '{}', version {} which is no longer available.`
 fn debug_no_longer_available() {
-    debug!(
-        script,
-        0,
-        "The savegame has an AI by the name '{}', version {} which is no longer available.",
-        Bytes(&name()),
-        version()
-    );
+    with_globals(|g| {
+        debug!(
+            script,
+            0,
+            "The savegame has an AI by the name '{}', version {} which is no longer available.",
+            Bytes(&g.name),
+            g.version
+        );
+    });
 }
 
 /// `_networking && !_network_server`.
@@ -223,12 +236,10 @@ fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Statu
     let mut config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_FORCE_GAME);
 
     if has_script(config) {
-        let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
-        set_name(&name);
-        set_version(version);
+        set_name_and_version_from(config);
     } else {
         /* No AI is configured for this so store an empty string as name. */
-        set_name(b"");
+        clear_name();
         set_version(-1);
     }
 
@@ -242,9 +253,7 @@ fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Statu
 
     /* If the AI was active, store its data too */
     config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_DEFAULT);
-    let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
-    set_name(&name);
-    set_version(version);
+    set_name_and_version_from(config);
     set_settings_from(config);
 
     sl_object(services, std::ptr::null_mut(), &ai_running_desc())?;
@@ -271,8 +280,7 @@ impl AiplChunkHandler {
     /// The configuration of the row of `index`.
     fn load_config(index: CompanyID) {
         let config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_FORCE_GAME);
-        let name = name();
-        if name.is_empty() || is_random() {
+        if name_is_empty() || is_random() {
             /* A random AI. */
             with_record(config, |c| c.change(None, -1, false));
         } else {
@@ -287,7 +295,7 @@ impl AiplChunkHandler {
                         script,
                         0, "The latest version of that AI has been configured instead"
                     );
-                } else if name != b"%_dummy" {
+                } else if !name_is_dummy() {
                     debug_no_longer_available();
                     debug!(script, 0, "Configuration switched to Random AI.");
                 }
@@ -314,7 +322,7 @@ impl AiplChunkHandler {
                     0,
                     "The latest version of that AI has been loaded instead, but it'll not get the savegame data as it's incompatible."
                 );
-            } else if name() == b"%_dummy" {
+            } else if name_is_dummy() {
                 debug!(
                     script,
                     0, "The savegame had no AIs available at the time of saving."

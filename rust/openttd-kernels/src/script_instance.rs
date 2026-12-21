@@ -112,6 +112,7 @@ crate::abi::service_table! {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SQSaveLoadType(u8);
+crate::strong_typedef_type::impl_base!(SQSaveLoadType, u8; #[cfg(test)] base);
 impl SQSaveLoadType {
     /// The following data is an integer.
     pub const SQSL_INT: Self = Self(0x00);
@@ -131,31 +132,17 @@ impl SQSaveLoadType {
     pub const SQSL_ARRAY_TABLE_END: Self = Self(0xFF);
 }
 
-/// Which alternative of the original's `ScriptDataVariant` (`std::variant<SQInteger,
-/// std::string, SQBool, SQSaveLoadType>`) an item holds: its index in that order, which
-/// `script_instance.hpp`'s `ScriptDataKind` repeats.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScriptDataKind(u8);
-impl ScriptDataKind {
-    /// An `SQInteger`, in `value`.
-    pub const SQ_INTEGER: Self = Self(0);
-    /// A `std::string`, in `string`.
-    pub const STRING: Self = Self(1);
-    /// An `SQBool`, in `value`.
-    pub const SQ_BOOL: Self = Self(2);
-    /// An `SQSaveLoadType`, in `value`.
-    pub const SQ_SAVE_LOAD_TYPE: Self = Self(3);
-}
-
 crate::abi::shared_records! {
     fn abi_record;
-    /// `ScriptInstance::ScriptDataVariant`: one loaded item of a script's saved data.
+    /// `ScriptInstance::ScriptDataVariant`: one loaded item of a script's saved data. The
+    /// original's alternative is told by `kind`, the save stream's own type byte: `SQSL_INT`
+    /// for an `SQInteger` and `SQSL_STRING` for a `std::string`, `SQSL_BOOL` for an `SQBool`,
+    /// and any other type for that `SQSaveLoadType` itself.
     #[derive(Debug)]
     "OpenTTDScriptDataItem" ["script_info"] => pub struct ScriptDataItem {
-        /// The alternative the item holds.
-        pub kind: ScriptDataKind,
-        /// The `SQInteger`, the `SQBool` or the `SQSaveLoadType`.
+        /// The item's type.
+        pub kind: SQSaveLoadType,
+        /// The `SQInteger` or the `SQBool`.
         pub value: i64,
         /// The string.
         pub string: NativeVec<u8> => "RustVector<uint8_t>",
@@ -172,18 +159,13 @@ crate::abi::shared_records! {
 }
 
 impl ScriptDataItem {
-    /// An item of `kind` holding `value`.
-    const fn scalar(kind: ScriptDataKind, value: i64) -> Self {
+    /// An item of `kind` holding `value`, or no value for a type alone.
+    const fn new(kind: SQSaveLoadType, value: i64) -> Self {
         Self {
             kind,
             value,
             string: NativeVec::new(),
         }
-    }
-
-    /// An item holding `type`.
-    const fn save_load_type(r#type: SQSaveLoadType) -> Self {
-        Self::scalar(ScriptDataKind::SQ_SAVE_LOAD_TYPE, r#type.0 as i64)
     }
 }
 
@@ -228,23 +210,44 @@ pub(crate) fn save_empty(services: &OpenTTDSaveLoadServices) -> Status {
     )
 }
 
-/// `SlCopy(object, length, conv)` into a local of the stream, which holds at least `length`
-/// values of the memory type of `conv`.
-#[expect(unsafe_code, reason = "the codec's copy into the caller's local")]
-fn copy<T>(
-    services: &OpenTTDSaveLoadServices,
-    object: &mut [T],
-    length: usize,
-    conv: VarTypes,
-) -> Status {
-    // SAFETY: The caller's local holds `length` values of the memory type of `conv`, and no
+/// `SlCopy(&value, 1, ...)` of `SQSL_INT`'s value: a 32-bit integer widened before
+/// `SLV_SCRIPT_INT64`, 64 bits after.
+#[expect(unsafe_code, reason = "the codec's copy into the local integer")]
+fn load_integer(services: &OpenTTDSaveLoadServices) -> Result<i64, OpenTTDRustSaveLoadStatus> {
+    let mut value: i64 = 0;
+    let conv = if version_before(SaveLoadVersion::SLV_SCRIPT_INT64) {
+        VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64)
+    } else {
+        VarTypes::SLE_INT64
+    };
+    // SAFETY: Both conversions store one `SLE_VAR_I64` value, which `value` holds, and no
     // other reference reaches it during the copy.
     unsafe {
         crate::saveload::copy(
             services,
-            object.as_mut_ptr().cast(),
-            length,
+            (&raw mut value).cast(),
+            1,
             crate::saveload::VarType::from(conv),
+        )?;
+    }
+    Ok(value)
+}
+
+/// `SlCopy(buf, length, SLE_CHAR)` of `SQSL_STRING`'s bytes into `buf`.
+#[expect(unsafe_code, reason = "the codec's copy into the local buffer")]
+fn load_chars(
+    services: &OpenTTDSaveLoadServices,
+    buf: &mut [u8; u8::MAX as usize],
+    length: u8,
+) -> Status {
+    // SAFETY: `buf` holds `u8::MAX >= length` values of `SLE_VAR_CHAR`'s one byte, and no
+    // other reference reaches it during the copy.
+    unsafe {
+        crate::saveload::copy(
+            services,
+            buf.as_mut_ptr().cast(),
+            usize::from(length),
+            crate::saveload::VarType::from(VarTypes::SLE_CHAR),
         )
     }
 }
@@ -255,18 +258,12 @@ fn load_objects(
     services: &OpenTTDSaveLoadServices,
     mut data: Option<&mut Vec<ScriptDataItem>>,
 ) -> Result<bool, OpenTTDRustSaveLoadStatus> {
-    let script_sl_byte = load_script_byte(services)?;
-    match SQSaveLoadType(script_sl_byte) {
+    let script_sl_byte = SQSaveLoadType(load_script_byte(services)?);
+    match script_sl_byte {
         SQSaveLoadType::SQSL_INT => {
-            let mut value = [0i64];
-            let conv = if version_before(SaveLoadVersion::SLV_SCRIPT_INT64) {
-                VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_I64)
-            } else {
-                VarTypes::SLE_INT64
-            };
-            copy(services, &mut value, 1, conv)?;
+            let value = load_integer(services)?;
             if let Some(data) = data {
-                data.push(ScriptDataItem::scalar(ScriptDataKind::SQ_INTEGER, value[0]));
+                data.push(ScriptDataItem::new(script_sl_byte, value));
             }
             Ok(true)
         }
@@ -274,11 +271,10 @@ fn load_objects(
         SQSaveLoadType::SQSL_STRING => {
             let length = load_script_byte(services)?;
             let mut buf = [0u8; u8::MAX as usize];
-            // `SLE_CHAR`: each byte is stored as read, as `SLE_INT8` stores it.
-            copy(services, &mut buf, usize::from(length), VarTypes::SLE_INT8)?;
+            load_chars(services, &mut buf, length)?;
             if let Some(data) = data {
                 data.push(ScriptDataItem {
-                    kind: ScriptDataKind::STRING,
+                    kind: script_sl_byte,
                     value: 0,
                     string: NativeVec::from_vec(crate::string_validation::str_make_valid(
                         &buf[..usize::from(length)],
@@ -290,9 +286,7 @@ fn load_objects(
 
         SQSaveLoadType::SQSL_ARRAY | SQSaveLoadType::SQSL_TABLE => {
             if let Some(data) = data.as_deref_mut() {
-                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
-                    script_sl_byte,
-                )));
+                data.push(ScriptDataItem::new(script_sl_byte, 0));
             }
             while load_objects(services, data.as_deref_mut())? {}
             Ok(true)
@@ -301,28 +295,21 @@ fn load_objects(
         SQSaveLoadType::SQSL_BOOL => {
             let value = load_script_byte(services)?;
             if let Some(data) = data {
-                data.push(ScriptDataItem::scalar(
-                    ScriptDataKind::SQ_BOOL,
-                    i64::from(value != 0),
-                ));
+                data.push(ScriptDataItem::new(script_sl_byte, i64::from(value != 0)));
             }
             Ok(true)
         }
 
         SQSaveLoadType::SQSL_NULL | SQSaveLoadType::SQSL_INSTANCE => {
             if let Some(data) = data {
-                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
-                    script_sl_byte,
-                )));
+                data.push(ScriptDataItem::new(script_sl_byte, 0));
             }
             Ok(true)
         }
 
         SQSaveLoadType::SQSL_ARRAY_TABLE_END => {
             if let Some(data) = data {
-                data.push(ScriptDataItem::save_load_type(SQSaveLoadType(
-                    script_sl_byte,
-                )));
+                data.push(ScriptDataItem::new(script_sl_byte, 0));
             }
             Ok(false)
         }
@@ -362,8 +349,8 @@ pub(crate) fn load(
         return Ok(None);
     }
 
-    let mut items = vec![ScriptDataItem::scalar(
-        ScriptDataKind::SQ_INTEGER,
+    let mut items = vec![ScriptDataItem::new(
+        SQSaveLoadType::SQSL_INT,
         i64::from(version),
     )];
     load_objects(services, Some(&mut items))?;
@@ -831,8 +818,8 @@ pub(crate) mod tests {
     /// A list holding only `version`, as `Load` starts one.
     pub(crate) fn script_data(version: i64) -> ScriptData {
         ScriptData {
-            items: NativeVec::from_vec(vec![ScriptDataItem::scalar(
-                ScriptDataKind::SQ_INTEGER,
+            items: NativeVec::from_vec(vec![ScriptDataItem::new(
+                SQSaveLoadType::SQSL_INT,
                 version,
             )]),
             front: 0,

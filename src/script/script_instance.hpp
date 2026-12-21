@@ -38,14 +38,6 @@ private:
 		SQSL_ARRAY_TABLE_END = 0xFF, ///< Marks the end of an array or table, no data follows.
 	};
 
-	/** Which alternative of the original's ScriptDataVariant an item of ScriptData holds (script_instance.rs's ScriptDataKind). */
-	enum ScriptDataKind : uint8_t {
-		SDK_INTEGER = 0, ///< An SQInteger, in value.
-		SDK_STRING = 1, ///< A std::string, in string.
-		SDK_BOOL = 2, ///< An SQBool, in value.
-		SDK_SAVE_LOAD_TYPE = 3, ///< An SQSaveLoadType, in value.
-	};
-
 public:
 	friend class ScriptObject;
 	friend class ScriptController;

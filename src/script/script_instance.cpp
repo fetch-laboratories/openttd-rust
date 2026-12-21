@@ -685,63 +685,59 @@ bool ScriptInstance::IsPaused()
 	const OpenTTDScriptDataItem &value = data->items[data->front];
 	data->front++;
 
-	switch (value.kind) {
-		case SDK_INTEGER: sq_pushinteger(vm, value.value); return true;
-		case SDK_STRING: sq_pushstring(vm, RustBytesView(value.string)); return true;
-		case SDK_BOOL: sq_pushbool(vm, static_cast<SQBool>(value.value)); return true;
-		case SDK_SAVE_LOAD_TYPE:
-			switch (static_cast<SQSaveLoadType>(value.value)) {
-				case SQSL_ARRAY:
-					sq_newarray(vm, 0);
-					while (LoadObjects(vm, data)) {
-						sq_arrayappend(vm, -2);
-						/* The value is popped from the stack by squirrel. */
-					}
-					return true;
+	switch (static_cast<SQSaveLoadType>(value.kind)) {
+		case SQSL_INT: sq_pushinteger(vm, value.value); return true;
+		case SQSL_STRING: sq_pushstring(vm, RustBytesView(value.string)); return true;
+		case SQSL_BOOL: sq_pushbool(vm, static_cast<SQBool>(value.value)); return true;
 
-				case SQSL_TABLE:
-					sq_newtable(vm);
-					while (LoadObjects(vm, data)) {
-						LoadObjects(vm, data);
-						sq_rawset(vm, -3);
-						/* The key (-2) and value (-1) are popped from the stack by squirrel. */
-					}
-					return true;
-
-				case SQSL_NULL:
-					sq_pushnull(vm);
-					return true;
-
-				case SQSL_INSTANCE: {
-					SQInteger top = sq_gettop(vm);
-					LoadObjects(vm, data);
-					std::string_view view;
-					sq_getstring(vm, -1, view);
-					Squirrel *engine = static_cast<Squirrel *>(sq_getforeignptr(vm));
-					std::string class_name = fmt::format("{}{}", engine->GetAPIName(), view);
-					sq_pushroottable(vm);
-					sq_pushstring(vm, class_name);
-					if (SQ_FAILED(sq_get(vm, -2))) throw Script_FatalError(fmt::format("'{}' doesn't exist", class_name));
-					sq_pushroottable(vm);
-					if (SQ_FAILED(sq_call(vm, 1, SQTrue, SQFalse))) throw Script_FatalError(fmt::format("Failed to instantiate '{}'", class_name));
-					HSQOBJECT res;
-					sq_getstackobj(vm, -1, &res);
-					sq_addref(vm, &res);
-					sq_settop(vm, top);
-					sq_pushobject(vm, res);
-					sq_release(vm, &res);
-					ScriptObject *obj = static_cast<ScriptObject *>(Squirrel::GetRealInstance(vm, -1, "Object"));
-					LoadObjects(vm, data);
-					if (!obj->LoadObject(vm)) throw Script_FatalError(fmt::format("Failed to load '{}'", class_name));
-					sq_pop(vm, 1);
-					return true;
-				}
-
-				case SQSL_ARRAY_TABLE_END:
-					return false;
-
-				default: NOT_REACHED();
+		case SQSL_ARRAY:
+			sq_newarray(vm, 0);
+			while (LoadObjects(vm, data)) {
+				sq_arrayappend(vm, -2);
+				/* The value is popped from the stack by squirrel. */
 			}
+			return true;
+
+		case SQSL_TABLE:
+			sq_newtable(vm);
+			while (LoadObjects(vm, data)) {
+				LoadObjects(vm, data);
+				sq_rawset(vm, -3);
+				/* The key (-2) and value (-1) are popped from the stack by squirrel. */
+			}
+			return true;
+
+		case SQSL_NULL:
+			sq_pushnull(vm);
+			return true;
+
+		case SQSL_INSTANCE: {
+			SQInteger top = sq_gettop(vm);
+			LoadObjects(vm, data);
+			std::string_view view;
+			sq_getstring(vm, -1, view);
+			Squirrel *engine = static_cast<Squirrel *>(sq_getforeignptr(vm));
+			std::string class_name = fmt::format("{}{}", engine->GetAPIName(), view);
+			sq_pushroottable(vm);
+			sq_pushstring(vm, class_name);
+			if (SQ_FAILED(sq_get(vm, -2))) throw Script_FatalError(fmt::format("'{}' doesn't exist", class_name));
+			sq_pushroottable(vm);
+			if (SQ_FAILED(sq_call(vm, 1, SQTrue, SQFalse))) throw Script_FatalError(fmt::format("Failed to instantiate '{}'", class_name));
+			HSQOBJECT res;
+			sq_getstackobj(vm, -1, &res);
+			sq_addref(vm, &res);
+			sq_settop(vm, top);
+			sq_pushobject(vm, res);
+			sq_release(vm, &res);
+			ScriptObject *obj = static_cast<ScriptObject *>(Squirrel::GetRealInstance(vm, -1, "Object"));
+			LoadObjects(vm, data);
+			if (!obj->LoadObject(vm)) throw Script_FatalError(fmt::format("Failed to load '{}'", class_name));
+			sq_pop(vm, 1);
+			return true;
+		}
+
+		case SQSL_ARRAY_TABLE_END:
+			return false;
 
 		default: NOT_REACHED();
 	}

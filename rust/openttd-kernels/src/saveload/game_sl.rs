@@ -88,14 +88,30 @@ static GAME_SCRIPT_SL_COMPAT: [SaveLoadCompat; 4] = [
     ),
 ];
 
-/// `_game_saveload_name`, copied.
-fn name() -> Vec<u8> {
-    with_globals(|g| g.name.clone())
+/// `_game_saveload_name.empty()`.
+fn name_is_empty() -> bool {
+    with_globals(|g| g.name.is_empty())
 }
 
-/// `_game_saveload_name = name`.
-fn set_name(name: &[u8]) {
-    with_globals(|g| g.name = name.to_vec());
+/// `_game_saveload_name == "%_dummy"`.
+fn name_is_dummy() -> bool {
+    with_globals(|g| g.name == b"%_dummy")
+}
+
+/// `_game_saveload_name = config->GetName()` and `_game_saveload_version = config->GetVersion()`.
+fn set_name_and_version_from(config: *mut ScriptConfig) {
+    with_record(config, |c| {
+        with_globals(|g| {
+            g.name.clear();
+            g.name.extend_from_slice(&c.name);
+            g.version = c.version;
+        });
+    });
+}
+
+/// `_game_saveload_name.clear()`.
+fn clear_name() {
+    with_globals(|g| g.name.clear());
 }
 
 /// `_game_saveload_version`.
@@ -106,11 +122,6 @@ fn version() -> i32 {
 /// `_game_saveload_version = version`.
 fn set_version(version: i32) {
     with_globals(|g| g.version = version);
-}
-
-/// `_game_saveload_settings`, copied.
-fn settings() -> Vec<u8> {
-    with_globals(|g| g.settings.clone())
 }
 
 /// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
@@ -124,29 +135,32 @@ fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -
 
 /// `_game_saveload_settings = config->SettingsToString()`.
 fn set_settings_from(config: *mut ScriptConfig) {
-    let mut settings = Vec::new();
-    with_record(config, |c| {
-        c.settings_to_string(|bytes| settings.extend_from_slice(bytes));
+    with_globals(|g| {
+        g.settings.clear();
+        with_record(config, |c| {
+            c.settings_to_string(|bytes| g.settings.extend_from_slice(bytes));
+        });
     });
-    with_globals(|g| g.settings = settings);
 }
 
 /// `config->Change(_game_saveload_name, version, false)`.
 fn change_to_saved(config: *mut ScriptConfig, version: i32) {
-    let name = name();
+    let name = with_globals(|g| g.name.clone());
     with_record(config, |c| c.change(Some(name), version, false));
 }
 
 /// `The savegame has an GameScript by the name '{}', version {} which is no longer
 /// available.`
 fn debug_no_longer_available() {
-    debug!(
-        script,
-        0,
-        "The savegame has an GameScript by the name '{}', version {} which is no longer available.",
-        Bytes(&name()),
-        version()
-    );
+    with_globals(|g| {
+        debug!(
+            script,
+            0,
+            "The savegame has an GameScript by the name '{}', version {} which is no longer available.",
+            Bytes(&g.name),
+            g.version
+        );
+    });
 }
 
 /// `_game_mode == GM_MENU || (_networking && !_network_server)`.
@@ -160,12 +174,10 @@ fn save_real_gsdt(services: &OpenTTDSaveLoadServices) -> Status {
     let config = crate::game_config::get_config(ScriptSettingSource::SSS_DEFAULT);
 
     if with_record(config, |c| c.has_script()) {
-        let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
-        set_name(&name);
-        set_version(version);
+        set_name_and_version_from(config);
     } else {
         /* No GameScript is configured for this so store an empty string as name. */
-        set_name(b"");
+        clear_name();
         set_version(-1);
     }
 
@@ -184,8 +196,7 @@ pub(super) static GSDT: GsdtChunkHandler = GsdtChunkHandler;
 impl GsdtChunkHandler {
     /// The configuration of the loaded row.
     fn load_config(config: *mut ScriptConfig) {
-        let name = name();
-        if !name.is_empty() {
+        if !name_is_empty() {
             change_to_saved(config, version());
             if !with_record(config, |c| c.has_script()) {
                 /* No version of the GameScript available that can load the data. Try to load the
@@ -198,7 +209,7 @@ impl GsdtChunkHandler {
                         0,
                         "The latest version of that GameScript has been loaded instead, but it'll not get the savegame data as it's incompatible."
                     );
-                } else if name == b"%_dummy" {
+                } else if name_is_dummy() {
                     debug!(
                         script,
                         0, "The savegame had no GameScript available at the time of saving."
@@ -220,8 +231,7 @@ impl GsdtChunkHandler {
             }
         }
 
-        let settings = settings();
-        with_record(config, |c| c.string_to_settings(&settings));
+        with_globals(|g| with_record(config, |c| c.string_to_settings(&g.settings)));
     }
 }
 

@@ -451,21 +451,23 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
 }
 
 /// `LoadOldCustomString`: read a single string from the savegame, the custom string `index`.
+/// The cell is resized before the read and each byte stored as it is read, so a read that
+/// fails leaves the cell resized with the bytes read before it.
 fn load_old_custom_string(ls: State, index: usize) -> Result<(), Threw> {
     /*
      * Data is stored in fixed size "cells"; read these completely.
      * Validation and conversion to UTF-8 are happening at a later stage.
      */
-    let mut str = [0u8; 32];
     let length = if ls.savegame_type() == SavegameType::SGT_TTO {
         24
     } else {
         32
     };
-    for byte in &mut str[..length] {
-        *byte = ls.read_byte()?;
+    super::strings_sl::with_old_names(|names| names[index].resize(length, 0));
+    for i in 0..length {
+        let c = ls.read_byte()?;
+        super::strings_sl::with_old_names(|names| names[index][i] = c);
     }
-    super::strings_sl::store_old_name(index, &str[..length]);
 
     Ok(())
 }
@@ -733,7 +735,8 @@ mod tests {
         );
     }
     /// `LoadOldCustomString`: a TTO cell is 24 bytes and any other 32, each read whole into
-    /// the old name of its index, and nothing past the cell is read.
+    /// the old name of its index, which is resized to the cell, and nothing past the cell is
+    /// read.
     #[test]
     fn custom_strings_read_whole_cells_by_savegame_type() {
         // The codec's lock serializes `_old_name_array`.
@@ -755,6 +758,7 @@ mod tests {
                 ttdp_version: &raw mut ttdp_version,
             };
             let data: Vec<u8> = (1..=length).collect();
+            super::super::strings_sl::with_old_names(|names| names[index] = vec![b'x'; 40]);
             let mut buffer = [0; BUFFER_SIZE];
             // One literal run of the cell and one byte past it.
             buffer[0] = length;

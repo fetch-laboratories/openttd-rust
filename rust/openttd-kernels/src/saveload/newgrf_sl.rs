@@ -250,7 +250,8 @@ impl NgrfChunkHandler {
     fn save_parameters(config: *const GRFConfig, filename: &mut Vec<u8>) {
         // SAFETY: A live config of `_grfconfig`; the borrow ends with the copies.
         let config = unsafe { &*config };
-        filename.clone_from(&config.filename.to_vec());
+        filename.clear();
+        filename.extend_from_slice(&config.filename);
 
         /* Transfer config to fixed array, ensure unused entries are blanked. */
         // SAFETY: The statics are serialized by the game-state mutex; the borrows end here.

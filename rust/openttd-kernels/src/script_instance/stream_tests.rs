@@ -60,17 +60,17 @@ fn load_builds_every_item_type_after_the_version() {
     assert_eq!(loaded.unread, 0);
     let data = data.expect("something was saved");
     assert_eq!(data.front, 0);
-    let t = |kind: u8| (3, i64::from(kind), vec![]);
+    let t = |kind: u8| (kind, 0, vec![]);
     assert_eq!(
         items(&data),
         [
-            (0, 7, vec![]),
+            (INT, 7, vec![]),
             t(TABLE),
-            (1, 0, b"k".to_vec()),
-            (0, -5, vec![]),
+            (STRING, 0, b"k".to_vec()),
+            (INT, -5, vec![]),
             t(ARRAY),
-            (2, 1, vec![]),
-            (2, 0, vec![]),
+            (BOOL, 1, vec![]),
+            (BOOL, 0, vec![]),
             t(NULL),
             t(INSTANCE),
             t(END),
@@ -88,7 +88,7 @@ fn an_integer_before_script_int64_is_widened() {
     assert_eq!(loaded.unread, 0);
     assert_eq!(
         items(&data.expect("something was saved")),
-        [(0, 3, vec![]), (0, -2, vec![])]
+        [(INT, 3, vec![]), (INT, -2, vec![])]
     );
 }
 
@@ -104,7 +104,7 @@ fn an_invalid_string_byte_is_replaced() {
     assert_eq!(loaded.status, Ok(()));
     assert_eq!(
         items(&data.expect("something was saved"))[1],
-        (1, 0, b"a?b".to_vec())
+        (STRING, 0, b"a?b".to_vec())
     );
 }
 
