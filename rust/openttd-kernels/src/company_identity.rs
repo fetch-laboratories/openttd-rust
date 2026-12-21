@@ -16,7 +16,7 @@ use crate::company_type::{
 };
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
-use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
+use crate::livery::{LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::raw_field::{read_field, write_field};

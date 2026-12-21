@@ -170,31 +170,33 @@ extern "C" fn max_xy() -> u32 {
 extern "C" fn current_company() -> u8 {
     0
 }
-/// This thread's leaked pool in `key`, made empty on first use.
+/// `f` of this thread's leaked pool in `key`, made empty on first use.
 #[expect(unsafe_code, reason = "reborrows the thread's leaked pool")]
-fn pool(
+fn with_pool<R>(
     key: &'static std::thread::LocalKey<Cell<*mut crate::test_kit::TestCompanies>>,
-) -> &'static mut crate::test_kit::TestCompanies {
+    f: impl FnOnce(&mut crate::test_kit::TestCompanies) -> R,
+) -> R {
     if key.get().is_null() {
         key.set(crate::test_kit::TestCompanies::new().leak());
     }
-    // SAFETY: The thread's leaked pool, borrowed for one call at a time.
-    unsafe { &mut *key.get() }
+    // SAFETY: The thread's leaked pool, borrowed for this call only.
+    f(unsafe { &mut *key.get() })
 }
 /// Make company 0 valid in the shared table's pool, or not.
 fn set_company_valid(valid: bool) {
-    let pool = pool(&VALID_POOL);
-    if valid {
-        pool.add(CompanyID::from_base(0), |_| {});
-    } else {
-        pool.remove(CompanyID::from_base(0));
-    }
+    with_pool(&VALID_POOL, |pool| {
+        if valid {
+            pool.add(CompanyID::from_base(0), |_| {});
+        } else {
+            pool.remove(CompanyID::from_base(0));
+        }
+    });
 }
 extern "C" fn company_identity() -> *const crate::company_identity::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static IDENTITY: &'static crate::company_identity::Services =
-            pool(&VALID_POOL).identity(crate::test_tables::COMPANY_IDENTITY);
+            with_pool(&VALID_POOL, |pool| pool.identity(&crate::test_tables::COMPANY_IDENTITY));
     }
     IDENTITY.with(|i| *i)
 }
@@ -388,7 +390,7 @@ extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
 fn commands(s: &'static Services) -> &'static CommandServices {
     Box::leak(Box::new(CommandServices {
         finance: Box::leak(Box::new(crate::company::FinanceServices {
-            pool: pool(&FINANCE_POOL).slot(),
+            pool: with_pool(&FINANCE_POOL, |pool| pool.slot()),
             ..crate::test_tables::FINANCE
         })),
         cost: Box::leak(Box::new(crate::services::CommandCostServices {
@@ -437,9 +439,11 @@ fn set_mode(mode: GameMode) -> GameMode {
 }
 /// Company 0's finances in the finance table's pool, with the limits, until the guard drops.
 fn finances(tree_limit: u32, clear_limit: u32) -> CompanyFinances {
-    let c = pool(&FINANCE_POOL).add(CompanyID::from_base(0), |c| {
-        c.finances.tree_limit = tree_limit;
-        c.finances.clear_limit = clear_limit;
+    let c = with_pool(&FINANCE_POOL, |pool| {
+        pool.add(CompanyID::from_base(0), |c| {
+            c.finances.tree_limit = tree_limit;
+            c.finances.clear_limit = clear_limit;
+        })
     });
     CompanyFinances(c)
 }
@@ -455,7 +459,7 @@ impl CompanyFinances {
 }
 impl Drop for CompanyFinances {
     fn drop(&mut self) {
-        pool(&FINANCE_POOL).remove(CompanyID::from_base(0));
+        with_pool(&FINANCE_POOL, |pool| pool.remove(CompanyID::from_base(0)));
     }
 }
 pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {

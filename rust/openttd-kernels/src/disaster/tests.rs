@@ -316,7 +316,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     shared.map = fixture::statics();
     shared.map_max_y = map_max_y;
     shared.current_company = current_company;
-    let identity = companies.identity(crate::test_tables::COMPANY_IDENTITY);
+    let identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
     IDENTITY.set(identity);
     shared.company_identity = company_identity;
     shared.water_services = water_services;

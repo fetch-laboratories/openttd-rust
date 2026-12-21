@@ -237,7 +237,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         ),
         error
     );
-    assert!(calls().is_empty());
+    assert_eq!(calls(), Vec::<String>::new());
     CURRENT.set(0);
 
     // A valid group of another company: no engine lookup.

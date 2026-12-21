@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::company::FinanceServices;
+use crate::company_type::OpenTTDCompany;
 use crate::test_tables::{
     COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS,
     VEHICLE,
@@ -42,7 +43,7 @@ thread_local! {
     static COMPANIES: &'static crate::company_identity::Services = {
         let companies = crate::test_kit::TestCompanies::new().leak();
         companies.add(CompanyID::from_base(0), |_| {});
-        companies.identity(crate::company_identity::Services {
+        companies.identity(&crate::company_identity::Services {
             groups: &FLEET_GROUPS,
             ..COMPANY_IDENTITY
         })

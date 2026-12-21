@@ -131,7 +131,7 @@ pub(crate) unsafe fn new_company(
 
     if !ci.is_null() {
         /* ci is nullptr when replaying, or for AIs. In neither case there is a client. */
-        let index: CompanyID = c.index();
+        let index = c.index();
         (s.set_info_company)(ci.as_ptr(), index.base());
         // SAFETY: `ci` is not null here, and live by this function's contract.
         (s.update_client_info)(unsafe { ci.client_id(f.connection) }.to_underlying());

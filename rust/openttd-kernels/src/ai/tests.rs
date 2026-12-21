@@ -93,7 +93,7 @@ impl Fixture {
                 networking,
                 ..crate::test_tables::FINANCE
             }),
-            identity: pool().identity(crate::test_tables::COMPANY_IDENTITY),
+            identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(crate::services::Services {
                 settings,
                 company_identity: crate::test_kit::company_identity,

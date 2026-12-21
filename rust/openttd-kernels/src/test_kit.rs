@@ -741,11 +741,11 @@ impl TestCompanies {
     /// `base` with its `pool` reaching these companies, leaked as the tables are.
     pub(crate) fn identity(
         &self,
-        base: crate::company_identity::Services,
+        base: &crate::company_identity::Services,
     ) -> &'static crate::company_identity::Services {
         leak(crate::company_identity::Services {
             pool: self.slot(),
-            ..base
+            ..*base
         })
     }
 
@@ -776,7 +776,7 @@ pub(crate) fn install_company_identity(
 thread_local! {
     /// The identity table of this thread's empty company pool.
     static NO_COMPANIES: &'static crate::company_identity::Services =
-        TestCompanies::new().leak().identity(crate::test_tables::COMPANY_IDENTITY);
+        TestCompanies::new().leak().identity(&crate::test_tables::COMPANY_IDENTITY);
 }
 
 /// A shared table's `company_identity` for a test without companies: an empty pool.
@@ -801,6 +801,6 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
     for &id in ids {
         companies.add(crate::company_type::CompanyID::from_base(id), |_| {});
     }
-    set_company_identity(companies.identity(crate::test_tables::COMPANY_IDENTITY));
+    set_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
     companies
 }

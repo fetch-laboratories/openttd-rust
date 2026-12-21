@@ -1415,7 +1415,7 @@ mod tests {
         sync();
     }
     fn companies() -> &'static Companies {
-        identity_pool().identity(Companies {
+        identity_pool().identity(&Companies {
             groups: leak(fleet::GroupServices {
                 group_get_if_valid: no_group,
                 renew_state,

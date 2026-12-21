@@ -1144,7 +1144,7 @@ mod controller {
             companies.add(crate::company_type::CompanyID::from_base(0), |c| {
                 c.settings.vehicle.servint_roadveh = 1;
             });
-            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
         static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =

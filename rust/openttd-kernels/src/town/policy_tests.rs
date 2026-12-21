@@ -34,7 +34,7 @@ extern "C" fn valid() -> *const crate::company_identity::Services {
             for id in [0, 4] {
                 companies.add(CompanyID::from_base(id), |_| {});
             }
-            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
     }
     VALID.set(VALID.get() + 1);

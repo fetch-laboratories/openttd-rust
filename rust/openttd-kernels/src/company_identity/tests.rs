@@ -4,6 +4,7 @@
 //! observed call pushes one line to the thread's trace, so an order across services is one
 //! trace. Expectations follow `company_cmd.cpp`.
 use super::*;
+use crate::livery::Livery;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, SHARED};

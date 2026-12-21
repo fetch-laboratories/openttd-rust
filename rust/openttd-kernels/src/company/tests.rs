@@ -407,7 +407,7 @@ mod financial_command_tests {
         let owner = OWNERS.get()[1];
         write_field!(owner, money, 100);
         subtract_money_from_company_fract(
-            &finance,
+            finance,
             CompanyID::from_base(1),
             0x240,
             ExpensesType::EXPENSES_ROADVEH_RUN,
@@ -545,7 +545,7 @@ mod control_tests {
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
         thread_local! {
-            static IDENTITY: &'static crate::company_identity::Services = pool().identity(COMPANY_IDENTITY);
+            static IDENTITY: &'static crate::company_identity::Services = pool().identity(&COMPANY_IDENTITY);
         }
         IDENTITY.with(|i| *i)
     }
@@ -1985,7 +1985,6 @@ mod evidence_tests {
                 networking: no,
                 pool: pool().slot(),
                 invalidate_company_windows: invalidate,
-                ..FINANCE
             }),
             identity: leak(crate::company_identity::Services {
                 shared,
@@ -2028,7 +2027,6 @@ mod evidence_tests {
     }
     impl World {
         fn new() -> Self {
-            // SAFETY: Plain integer records.
             // Companies 0 to 2, human, with airports 4 to 6 and their vehicle defaults.
             if POOL.get().is_null() {
                 POOL.set(crate::test_kit::TestCompanies::new().leak());

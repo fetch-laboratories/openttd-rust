@@ -376,7 +376,7 @@ pub(crate) mod test_support {
                 c.avail_railtypes = crate::rail_type::RailTypes::from_base(u64::MAX);
                 c.avail_roadtypes = crate::road_type::RoadTypes::from_base(u64::MAX);
             });
-            companies.identity(crate::test_tables::COMPANY_IDENTITY)
+            companies.identity(&crate::test_tables::COMPANY_IDENTITY)
         };
     }
     fn identity() -> &'static crate::company_identity::Services {

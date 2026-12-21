@@ -171,7 +171,7 @@ impl WaterServices {
         unsafe { crate::station_cmd::check_for_docking_tile((s.station_commands)(), tile) };
     }
     /// `c->infrastructure.water += delta` of the live company `c`.
-    fn add_water_infrastructure(&self, c: &CompanyRef, delta: u32) {
+    fn add_water_infrastructure(c: CompanyRef, delta: u32) {
         // SAFETY: the company is live and serialized; one field-sized update.
         unsafe {
             CompanyInfrastructure::add_water(c.infrastructure(), delta);
@@ -208,7 +208,7 @@ pub(crate) fn make_water_keeping_class(
         if wc == WaterClass::Canal {
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
             if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
-                water.add_water_infrastructure(&c, u32::MAX);
+                WaterServices::add_water_infrastructure(c, u32::MAX);
                 (water.commands().infrastructure_dirty)(c.index().base());
             }
             /* Sloped canals are locks and no natural water remains whatever the slope direction */
@@ -226,7 +226,7 @@ pub(crate) fn make_water_keeping_class(
     if wc == WaterClass::Sea && z > 0 {
         /* Update company infrastructure count. */
         if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
-            water.add_water_infrastructure(&c, 1);
+            WaterServices::add_water_infrastructure(c, 1);
             (water.commands().infrastructure_dirty)(c.index().base());
         }
 

@@ -21,7 +21,7 @@
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
-use crate::company_type::{CompanyID, MAX_COMPANIES, OpenTTDCompany, Owner};
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;

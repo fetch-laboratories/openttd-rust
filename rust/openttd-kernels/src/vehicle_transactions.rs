@@ -205,7 +205,7 @@ pub(crate) unsafe fn cmd_change_service_int(
     // The original resolves the company once, after ownership succeeds.
     let company = s.owner_company(owner);
     if !is_custom {
-        is_percent = s.interval_is_percent_of(company);
+        is_percent = TransactionServices::interval_is_percent_of(company);
     }
     if is_custom {
         if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
@@ -902,7 +902,7 @@ impl TransactionServices {
     }
     /// `company->settings.vehicle.servint_ispercent` of a resolved company.
     #[expect(unsafe_code, reason = "a field-sized load of the live company record")]
-    pub(crate) fn interval_is_percent_of(&self, company: crate::company::CompanyRef) -> bool {
+    pub(crate) fn interval_is_percent_of(company: crate::company::CompanyRef) -> bool {
         crate::raw_field::read_field!(company.vehicle_defaults(), servint_ispercent)
     }
     /// `CompanyServiceInterval(company, kind)` of a resolved company.
@@ -919,7 +919,7 @@ impl TransactionServices {
     }
     /// `Company::Get(owner)->settings.vehicle.servint_ispercent`.
     pub(crate) fn interval_is_percent(&self, owner: CompanyID) -> bool {
-        self.interval_is_percent_of(self.owner_company(owner))
+        Self::interval_is_percent_of(self.owner_company(owner))
     }
     /// `GetServiceIntervalForType`'s default: the owner's service interval for
     /// vehicles of `kind`.
