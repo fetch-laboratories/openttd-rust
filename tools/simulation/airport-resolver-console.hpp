@@ -25,9 +25,9 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	auto *parent = FixtureNew<DeterministicSpriteGroup>(); parent->var_scope = VSG_SCOPE_PARENT; parent->size = DSG_SIZE_DWORD;
 	parent->default_result = {true, nullptr};
 	FixtureAssign(parent->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 9}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0x418}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 7}, {.operation = DSGA_OP_RST, .variable = 0x7C, .parameter = 7, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
-	auto *det = FixtureNew<DeterministicSpriteGroup>(); det->var_scope = VSG_SCOPE_SELF; det->size = DSG_SIZE_DWORD; det->default_result = {false, result};
+	auto *det = FixtureNew<DeterministicSpriteGroup>(); det->var_scope = VSG_SCOPE_SELF; det->size = DSG_SIZE_DWORD; det->default_result = {false, FixtureBase(result)};
 	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = FixtureBase(parent)}, {.operation = DSGA_OP_RST, .variable = 0x60, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x101}, {.operation = DSGA_OP_RST, .variable = 0x61, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x102}, {.operation = DSGA_OP_RST, .variable = 0x62, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x103}});
-	if (reloaded) ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, det);
+	if (reloaded) ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
 	ats->animation.triggers.Set(AirportAnimationTrigger::Built); ats->animation.speed = 0; ats->animation.frames = 8;
 	ats->callback_mask.Set({AirportTileCallbackMask::AnimationSpeed, AirportTileCallbackMask::AnimationNextFrame});
 	Station *st = nullptr;
@@ -51,7 +51,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		spec->layouts[0].rotation = saved.layouts[0].rotation;
 		/* Temporary admission builds have no PSA; install the program for the
 		 * retained airport whose storage is saved and reloaded. */
-		ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, det);
+		ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
 		check("airport-build-test", test, tile, 0, true); check("airport-build", exec, tile, 0, true);
 		st = Station::GetByTile(tile); st->name = "Airport resolver";
 		StationNeed(st->airport.psa != nullptr && st->airport.psa->GetValue(7) == 0x418, __LINE__);
@@ -92,7 +92,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	StationNeed(callback.ResolveCallback(registers) == 3 && registers[0] == 0 && st->airport.psa == nullptr, __LINE__);
 	st->airport.psa = persistent; FixtureAssign(det->adjusts, program); det->var_scope = VSG_SCOPE_SELF;
 	fmt::print(stderr, "STCMD airport-storage-zero no-allocation\n");
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, det); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, other);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(other));
 	/* Native direct availability and actual deterministic Action2 agree. Logs,
 	 * output registers and the final semantic saves are compared across games. */
 	auto variables = [&](const char *label, ResolverObject &object, ScopeResolver &scope) {
@@ -114,7 +114,7 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	AirportResolverObject live_root(tile, st, spec, 0), purchase_root(tile, nullptr, spec, 0);
 	StationNeed(live_root.ResolveCallback({}) == 3 && purchase_root.ResolveCallback({}) == 4, __LINE__);
 	fmt::print(stderr, "STCMD airport-roots live-default purchase\n");
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, det);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(det));
 	AirportResolverObject preview(tile, nullptr, spec, 2), nowhere(INVALID_TILE, nullptr, spec, 3);
 	variables("preview", preview, preview.airport_scope); variables("nowhere", nowhere, nowhere.airport_scope);
 	for (int32_t date : {0, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() - 1, CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() + 65536}) {
@@ -147,19 +147,19 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(other)});
 	auto rng = _random;
 	for (uint8_t bit : {0, 7, 16, 17}) {
-		random->lowest_randbit = bit; ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, random); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, random);
+		random->lowest_randbit = bit; ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(random)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(random));
 		AirportResolverObject a(tile, st, spec, 0); AirportTileResolverObject t(ats, tile, st);
 		fmt::print(stderr, "STCMD airport-random {} {} {} {} {}\n", bit, a.airport_scope.GetRandomBits(), t.tiles_scope.GetRandomBits(), a.ResolveCallback({}), t.ResolveCallback({}));
 	}
 	StationNeed(rng.state[0] == _random.state[0] && rng.state[1] == _random.state[1], __LINE__);
-	ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, det); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, det);
+	ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
 	/* IDs: nonmember, original, overridden same/foreign, custom with/without
 	 * groups. Restore tile/spec metadata before saving. */
 	auto *custom = const_cast<AirportTileSpec *>(AirportTileSpec::Get(NEW_AIRPORTTILE_OFFSET)); AirportTileSpec saved_custom = *custom;
 	custom->grf_prop = ats->grf_prop; custom->grf_prop.subst_id = 12; custom->grf_prop.override_id = INVALID_AIRPORTTILE;
 	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x62, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 	for (bool foreign : {false, true}) for (bool groups : {false, true}) for (bool over : {false, true}) {
-		custom->grf_prop.grfid = file.grfid + foreign; custom->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, groups ? result : nullptr); ats->grf_prop.override_id = over ? NEW_AIRPORTTILE_OFFSET : INVALID_AIRPORTTILE;
+		custom->grf_prop.grfid = file.grfid + foreign; custom->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, groups ? FixtureBase(result) : nullptr); ats->grf_prop.override_id = over ? NEW_AIRPORTTILE_OFFSET : INVALID_AIRPORTTILE;
 		for (StationGfx id : {gfx, StationGfx{NEW_AIRPORTTILE_OFFSET}}) { SetStationGfx(tile, id); AirportTileResolverObject query(ats, tile, st); std::array<int32_t, 1> regs{}; query.ResolveCallback(regs); fmt::print(stderr, "STCMD airport-id {} {} {} {} {} {}\n", id, foreign, groups, over, GetTranslatedAirportTileID(id), regs[0]); }
 	}
 	SetStationGfx(tile, gfx); *custom = std::move(saved_custom);

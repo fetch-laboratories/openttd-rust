@@ -128,7 +128,7 @@ static void RuntimeInspect()
 		EngineFields(e).info.string_id = STR_EMPTY; LoadingRequire(e->IsEnabled(), "runtime-enabled");
 		if (!FixtureCanAllocateGroups(2)) FixtureAbort(__LINE__);
 		auto value = FixtureMakeUnique<CallbackResultSpriteGroup>(32767);
-		auto observer = std::make_unique<RuntimeObserver>(); observer->result = value.get();
+		auto observer = std::make_unique<RuntimeObserver>(); observer->result = FixtureBase(value.get());
 		FixtureClearEngineSprites(e); FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, observer.get());
 		auto inspect = [&](auto &spec, Price build, Price running, PropertyID cost_prop, PropertyID run_prop) {
 			Backup<std::remove_reference_t<decltype(spec)>> saved(spec);

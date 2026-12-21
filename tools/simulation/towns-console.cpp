@@ -24,6 +24,7 @@
 #include "townname_func.h"
 #include "house.h"
 #include "house-spec-fixture.hpp"
+#include "sprite-group-fixture.hpp"
 #include "tile_cmd.h"
 #include "genworld.h"
 #include "strings_func.h"

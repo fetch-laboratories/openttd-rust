@@ -39,7 +39,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	StationNeed(FixtureCanAllocateGroups(6), __LINE__);
 	auto *result = FixtureNew<CallbackResultSpriteGroup>(0x400);
 	auto *det = FixtureNew<DeterministicSpriteGroup>(); det->var_scope = VSG_SCOPE_SELF; det->size = DSG_SIZE_DWORD;
-	det->default_result = {false, result};
+	det->default_result = {false, FixtureBase(result)};
 	FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, det);
 	FixtureSetSpriteGroup(spec, 0, det);
 	StationResolverObject object(&spec, st, tile);
@@ -158,8 +158,8 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		fmt::print(stderr, "STCMD resolver-root-null {} {} {}\n", base == nullptr, choice.station_scope.cargo_type, choice.ResolveCallback({}));
 	}
 	for (uint8_t empty : {0, 1, 2, 3}) {
-		real->loading = (empty & 1) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{result, other};
-		real->loaded = (empty & 2) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{other, result};
+		FixtureAssign(real->loading, (empty & 1) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{FixtureBase(result), FixtureBase(other)});
+		FixtureAssign(real->loaded, (empty & 2) ? std::vector<const SpriteGroup *>{} : std::vector<const SpriteGroup *>{FixtureBase(other), FixtureBase(result)});
 		FixtureClearSpriteGroups(spec); FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, real); spec.flags.Reset(StationSpecFlag::DivByStationSize);
 		for (uint16_t threshold : {36, 4095}) { spec.cargo_threshold = threshold; StationResolverObject choice(&spec, st, tile); fmt::print(stderr, "STCMD resolver-real-empty {} {} {}\n", empty, threshold, choice.ResolveCallback({})); }
 	}
@@ -180,7 +180,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	for (TileIndex corner : {tile + TileDiffXY(1, 0), tile + TileDiffXY(0, 1)}) {
 		auto height = TileHeight(corner); SetTileHeight(corner, height + 1);
 		for (uint8_t version : {6, 7, 8}) for (Axis axis : {AXIS_X, AXIS_Y}) {
-			file.grf_version = version; det->default_result = {false, result}; variables("terrain-live", st, tile, axis);
+			file.grf_version = version; det->default_result = {false, FixtureBase(result)}; variables("terrain-live", st, tile, axis);
 			variables("terrain-null", nullptr, tile, axis); det->default_result = {true, nullptr};
 			for (uint8_t var : {0x10, 0x18, 0x67}) for (uint8_t shift : {0, 1, 3, 4, 7, 8}) {
 				FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = var, .shift_num = shift, .and_mask = 1}, {.operation = DSGA_OP_OR, .variable = 0x1A, .and_mask = 0x400}});
@@ -189,7 +189,7 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		}
 		SetTileHeight(corner, height);
 	}
-	det->default_result = {false, result};
+	det->default_result = {false, FixtureBase(result)};
 	file.grf_version = 8;
 	auto *random = FixtureNew<RandomizedSpriteGroup>(); random->var_scope = VSG_SCOPE_SELF;
 	random->triggers = 1; random->lowest_randbit = 0; FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});

@@ -132,7 +132,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, animation);
 		StationNeed(GetStationSpec(middle) == &spec, __LINE__);
 		StationResolverObject program(&spec, st, middle, CBID_STATION_ANIMATION_TRIGGER, 0x12345678, 7);
-		StationNeed(program.root_spritegroup == animation && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
+		StationNeed(program.root_spritegroup == FixtureBase(animation) && program.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT && program.ResolveCallback({}) == 0x78, __LINE__);
 		for (TileIndex t : st->train_station) SetAnimationFrame(t, 0x80);
 		auto expected = _random; expected.Next();
 		TriggerStationAnimation(st, middle, trigger);
@@ -151,7 +151,7 @@ static void Station602Triggers(Station *st, Axis axis)
 		random->triggers = 1U << to_underlying(rt); st->cached_cargo_triggers = 1;
 		FixtureSetSpriteGroup(spec, CargoGRFFileProps::SG_DEFAULT, random);
 		StationResolverObject reseed(&spec, st, middle, CBID_RANDOM_TRIGGER);
-		StationNeed(reseed.root_spritegroup == random && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
+		StationNeed(reseed.root_spritegroup == FixtureBase(random) && reseed.station_scope.cargo_type == CargoGRFFileProps::SG_DEFAULT, __LINE__);
 		reseed.SetWaitingRandomTriggers(StationRandomTriggers{rt}); reseed.ResolveRerandomisation();
 		StationNeed(reseed.GetReseedSum() == (1U << 16) && reseed.GetUsedRandomTriggers().base() == random->triggers, __LINE__);
 		for (TileIndex t : st->train_station) SetStationTileRandomBits(t, 0);

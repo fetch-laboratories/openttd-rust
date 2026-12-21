@@ -161,14 +161,14 @@ static bool ParentTownCases(Industry *i, IndustrySpec *spec, TileIndex tile)
 	FixtureCanAllocateGroups(3);
 	auto *zero = FixtureNew<CallbackResultSpriteGroup>(0);
 	auto *error = FixtureNew<CallbackResultSpriteGroup>(0x77);
-	auto *parent = Query(0x41, 0, zero);
+	auto *parent = Query(0x41, 0, FixtureBase(zero));
 	parent->var_scope = VSG_SCOPE_PARENT;
 	parent->error_group = FixtureBase(error);
 	/* The sentinel goes first, so a group that ends in its error group leaves it in place. */
 	parent->adjusts.insert(parent->adjusts.begin(), {Read(0x1A, 0, SENTINEL), Read(0x1A, 0, 0x102, DSGA_OP_STO)});
 	const SpriteGroup *saved_default = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Default), *saved_purchase = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Purchase);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, parent);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, parent);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(parent));
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(parent));
 	bool equal = true;
 	std::array<int32_t, 4> regs{};
 	uint16_t result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
@@ -193,8 +193,8 @@ static bool CallbackCases(Industry *i, IndustrySpec *spec, GRFFile &file)
 	for (uint8_t version : {7, 8}) for (uint16_t result : {0, 1, 255, 256, 65535}) {
 		file.grf_version = version;
 		FixtureCanAllocateGroups(); auto *answer = FixtureNew<CallbackResultSpriteGroup>(result);
-		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, answer);
-		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, answer);
+		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(answer));
+		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(answer));
 		spec->callback_mask.Set(IndustryCallbackMask::Probability);
 		uint32_t probability = GetIndustryProbabilityCallback(i->type, IACT_USERCREATION, 73);
 		uint32_t expected = result == CALLBACK_FAILED || (version >= 8 && result == 256) ? 73 : version < 8 ? (result == 0 ? 73 : 0) : result;
@@ -220,7 +220,7 @@ static bool CallbackCases(Industry *i, IndustrySpec *spec, GRFFile &file)
 	Store(program, 0x103, 5); Store(program, 4, 0);
 	FixturePush(program->adjusts, Read(0x10)); FixturePush(program->adjusts, Read(0x1A, 0, 0x105, DSGA_OP_STO));
 	FixturePush(program->adjusts, Read(0x40)); FixturePush(program->adjusts, Read(0x1A, 0, 0x102, DSGA_OP_STO)); program->default_result.group = FixtureBase(production);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, program);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(program));
 	Backup<IndustryBehaviours> behaviour(spec->behaviour); spec->behaviour.Reset(IndustryBehaviour::ProdMultiHandling); spec->behaviour.Set(IndustryBehaviour::ProdCallbackRandom);
 	Randomizer expected_rng = _random; uint32_t expected_random = expected_rng.Next();
 	IndustryProductionCallback(i, 0);
@@ -240,7 +240,7 @@ static bool RandomCases(Industry *i, IndustryTileSpec *spec, IndustryGfx gfx, Ti
 	FixtureCanAllocateGroups(2); auto *parent = FixtureNew<RandomizedSpriteGroup>(); auto *self = FixtureNew<RandomizedSpriteGroup>();
 	parent->var_scope = VSG_SCOPE_PARENT; parent->triggers = 1; parent->lowest_randbit = 9; FixtureAssign(parent->groups, {FixtureBase(zero), FixtureBase(one)});
 	self->var_scope = VSG_SCOPE_SELF; self->triggers = 1; self->lowest_randbit = 2; FixtureAssign(self->groups, {FixtureBase(parent), FixtureBase(parent)});
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, self);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(self));
 	bool equal = true;
 	for (uint16_t bits : {0, 0x200, 0xFFFF}) {
 		i->random = bits;
@@ -281,29 +281,29 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	FixtureCanAllocateGroups(6);
 	auto *zero = FixtureNew<CallbackResultSpriteGroup>(0);
 	auto *one = FixtureNew<CallbackResultSpriteGroup>(1);
-	auto *count = Query(0x67, i->type, zero);
-	auto *filtered = Query(0x68, i->type, zero, 0x100);
-	auto *location = Query(0x8F, 0, zero);
-	auto *relative = Query(0x43, 0, one);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, count);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, location);
-	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, relative);
-	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, one);
+	auto *count = Query(0x67, i->type, FixtureBase(zero));
+	auto *filtered = Query(0x68, i->type, FixtureBase(zero), 0x100);
+	auto *location = Query(0x8F, 0, FixtureBase(zero));
+	auto *relative = Query(0x43, 0, FixtureBase(one));
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(count));
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(location));
+	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(relative));
+	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(one));
 	bool equal = true;
-	FixtureCanAllocateGroups(); auto *unavailable = Query(0xFF, 0, zero); unavailable->error_group = FixtureBase(one);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, unavailable);
+	FixtureCanAllocateGroups(); auto *unavailable = Query(0xFF, 0, FixtureBase(zero)); unavailable->error_group = FixtureBase(one);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(unavailable));
 	std::array<int32_t, 4> unavailable_regs{};
 	bool fallback = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, unavailable_regs) == 1;
 	equal &= fallback;
 	fmt::print(stderr, "INDUSTRY-RESOLVER unavailable-fallback {}\n", fallback);
 	FixtureDelete(unavailable);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, count);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(count));
 	std::array<int32_t, 4> regs{};
 	const auto rng = _random;
 	auto result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
 	equal &= result == 0 && (static_cast<uint32_t>(regs[2]) >> 16) == Industry::GetIndustryTypeCount(i->type);
 	fmt::print(stderr, "INDUSTRY-RESOLVER var67 {} {}\n", result, regs[2]);
-	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, filtered);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(filtered));
 	result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
 	fmt::print(stderr, "INDUSTRY-RESOLVER var68 {} {}\n", result, regs[2]);
 	equal &= ParentTownCases(i, spec, tile);
@@ -321,7 +321,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	IndustryTileResolverObject live_tile(gfx, tile, i), temporary_tile(gfx, tile, &temporary);
 	equal &= live.root_spritegroup == filtered && missing.root_spritegroup == location;
 	equal &= live.GetFeature() == GSF_INDUSTRIES && live.GetDebugID() == 17 && live_tile.GetFeature() == GSF_INDUSTRYTILES && live_tile.GetDebugID() == 19;
-	equal &= live_tile.root_spritegroup == relative && temporary_tile.root_spritegroup == one;
+	equal &= live_tile.root_spritegroup == relative && temporary_tile.root_spritegroup == FixtureBase(one);
 #ifdef WITH_RUST
 	equal &= live.GetTown() == live.GetTown() && !live.GetTown()->context.readonly && construction.GetTown()->context.readonly && nearby.GetTown()->context.readonly && missing.GetTown() == nullptr;
 #else
@@ -336,7 +336,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	fmt::print(stderr, "INDUSTRY-RESOLVER checkpoint {}\n", equal);
 	equal &= VariableCases(i, &temporary, tile, gfx, file);
 	equal &= CountWrapCases(i);
-	equal &= TileIdentityCases(i, &temporary, tile, file, zero);
+	equal &= TileIdentityCases(i, &temporary, tile, file, FixtureBase(zero));
 	equal &= CallbackCases(i, spec, file);
 	equal &= RandomCases(i, tile_spec, gfx, tile);
 	fmt::print(stderr, "INDUSTRY-RESOLVER complete {}\n", equal);

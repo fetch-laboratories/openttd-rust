@@ -145,6 +145,15 @@ inline size_t FixtureGroupPoolSize() { return SpriteGroup::GetPoolSize(); }
 inline const SpriteGroup *FixtureGetGroup(size_t index) { return SpriteGroup::GetIfValid(index); }
 inline bool FixtureCanAllocateGroups(size_t n = 1) { return SpriteGroup::CanAllocateItem(n); }
 #endif
+/** `group->ProcessRegisters(object, stage)`. */
+inline SpriteLayoutProcessor FixtureProcessRegisters(const TileLayoutSpriteGroup *group, const ResolverObject &object, uint8_t *stage)
+{
+#ifdef WITH_RUST
+	return ProcessRegisters(*group, object, stage);
+#else
+	return group->ProcessRegisters(object, stage);
+#endif
+}
 /** `std::unique_ptr<T>` of a group of the pool, and `std::make_unique<T>(args...)`. */
 template <typename T>
 using FixtureGroupPtr = std::unique_ptr<T, FixtureGroupDeleter>;

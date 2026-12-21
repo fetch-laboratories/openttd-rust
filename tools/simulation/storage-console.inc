@@ -62,7 +62,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	_newgrf_profilers.back().Abort(); _newgrf_profilers.pop_back();
 	/* Nested static Resolve shares registers/last; DoResolve alone clears them. */
 	auto *read = Det(); FixtureAssign(read->adjusts, {Adjust(0x7D, DSGA_OP_RST, UINT32_MAX, 14)});
-	Require(std::get<CallbackResult>(FixtureResolve(read, ro, false)) == 5 && ro.last_value == 0x8005);
+	Require(std::get<CallbackResult>(FixtureResolve(FixtureBase(read), ro, false)) == 5 && ro.last_value == 0x8005);
 	ro.root_spritegroup = FixtureBase(read); Require(ro.ResolveCallback({}) == 0 && ro.GetRegister(14) == 0);
 	/* Unavailable variable uses error_group, including the null alternative. */
 	auto *error = Keep(FixtureNew<CallbackResultSpriteGroup>(417));
@@ -73,7 +73,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	TownResolverObject absent_town(&grf, nullptr, true); absent_town.root_spritegroup = FixtureBase(town_storage);
 	Require(absent_town.ResolveCallback({}) == 417);
 	/* Linear and >4 lower_bound paths: inclusive ends, gaps and default. */
-	auto *ranges = Det(); FixtureAssign(ranges->adjusts, {Adjust(0x10)}); ranges->default_result = {false, error};
+	auto *ranges = Det(); FixtureAssign(ranges->adjusts, {Adjust(0x10)}); ranges->default_result = {false, FixtureBase(error)};
 	uint64_t digest = 0;
 	for (uint count : {4U, 5U}) {
 		FixtureClear(ranges->ranges);
@@ -148,9 +148,9 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	random->cmp_mode = RSG_CMP_ALL; random->triggers = 0; trigger.Waiting(0);
 	trigger.ResolveRerandomisation(); Require(trigger.Used() == 0 && trigger.reseed[VSG_SCOPE_SELF] == 12);
 	random->lowest_randbit = 6;
-	FixtureResolve(random, trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204);
+	FixtureResolve(FixtureBase(random), trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204);
 	random->var_scope = VSG_SCOPE_PARENT; random->lowest_randbit = 8;
-	FixtureResolve(random, trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204 && trigger.reseed[VSG_SCOPE_PARENT] == 768 && trigger.GetReseedSum() == 972);
+	FixtureResolve(FixtureBase(random), trigger, false); Require(trigger.reseed[VSG_SCOPE_SELF] == 204 && trigger.reseed[VSG_SCOPE_PARENT] == 768 && trigger.GetReseedSum() == 972);
 	auto *seed_procedure = Det(); auto seed_call = Adjust(0x7E); seed_call.subroutine = FixtureBase(random); FixtureAssign(seed_procedure->adjusts, {seed_call});
 	trigger.root_spritegroup = FixtureBase(seed_procedure);
 	Require(trigger.ResolveCallback({}) == 200 && trigger.reseed[VSG_SCOPE_SELF] == 0 && trigger.reseed[VSG_SCOPE_PARENT] == 768);

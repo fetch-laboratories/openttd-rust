@@ -121,7 +121,7 @@ static void AttachmentCallbacks(Train *head)
 	});
 	program->default_result.group = FixtureBase(result);
 	auto *observer = new AttachmentObserver();
-	observer->program = program;
+	observer->program = FixtureBase(program);
 	FixtureClearEngineSprites(engine);
 	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, observer);
 	struct Case { uint8_t version; uint16_t result; StringID error; };
@@ -290,7 +290,7 @@ static void CloneRefitCosts(Vehicle *front)
 	FixtureAssign(program->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x0C, .and_mask = 0xFFFF}});
 	FixtureAssign(program->ranges, {{{.group = FixtureBase(result.get())}, CBID_VEHICLE_REFIT_COST, CBID_VEHICLE_REFIT_COST}});
 	program->default_result.group = FixtureBase(failure.get());
-	auto observer = std::make_unique<RefitCostObserver>(); observer->program = program.get();
+	auto observer = std::make_unique<RefitCostObserver>(); observer->program = FixtureBase(program.get());
 	EngineBindings(e).grf_prop.grffile = &grf;
 	FixtureClearEngineSprites(e);
 	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, observer.get());
@@ -379,7 +379,7 @@ struct CapabilityProgram {
 		FixtureAssign(articulated->ranges, {{{.group = FixtureBase(part.get())}, 1, 1}}); articulated->default_result.group = FixtureBase(stop.get());
 		FixtureAssign(property->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x10, .and_mask = UINT32_MAX}});
 		FixtureAssign(property->ranges, {{{.group = FixtureBase(capacity.get())}, EngineFields(e).type == VEH_TRAIN ? PROP_TRAIN_CARGO_CAPACITY : PROP_AIRCRAFT_PASSENGER_CAPACITY, EngineFields(e).type == VEH_TRAIN ? PROP_TRAIN_CARGO_CAPACITY : PROP_AIRCRAFT_PASSENGER_CAPACITY}});
-		observer = std::make_unique<CapabilityObserver>(); observer->program = root.get();
+		observer = std::make_unique<CapabilityObserver>(); observer->program = FixtureBase(root.get());
 		EngineBindings(e).grf_prop.grffile = &grf; FixtureClearEngineSprites(e); FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, observer.get());
 	}
 	~CapabilityProgram() { props.Restore(); info.Restore(); }
@@ -711,12 +711,12 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 	SaveRandomSeeds(&before);
 	std::array<const SpriteGroup *, 3> loaded, loading;
 	for (uint i = 0; i < 3; ++i) {
-		loaded[i] = FixtureNew<CallbackResultSpriteGroup>(101 + i);
-		loading[i] = FixtureNew<CallbackResultSpriteGroup>(211 + i);
+		loaded[i] = FixtureBase(FixtureNew<CallbackResultSpriteGroup>(101 + i));
+		loading[i] = FixtureBase(FixtureNew<CallbackResultSpriteGroup>(211 + i));
 	}
 	auto *real = FixtureNew<RealSpriteGroup>();
 	FixtureClearEngineSprites(engine);
-	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, real);
+	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, FixtureBase(real));
 	for (uint mask = 0; mask < 4; ++mask) {
 		FixtureClear(real->loaded); FixtureClear(real->loading);
 		if (mask & 1) FixtureAssign(real->loaded, std::span(loaded.begin(), loaded.end()));
@@ -769,28 +769,28 @@ static void ResolverOverrideOrder(Train *wagon)
 	auto *second = FixtureNew<CallbackResultSpriteGroup>(419);
 	auto *ordinary = FixtureNew<CallbackResultSpriteGroup>(523);
 	FixtureClearEngineSprites(engine);
-	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, ordinary);
+	FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, FixtureBase(ordinary));
 	std::array<EngineID, 2> matching{EngineID::Invalid(), EngineID(wagon->gcache.first_engine)};
 	std::array<EngineID, 1> rejected{EngineID::Invalid()};
 	for (uint test = 0; test < 6; ++test) {
 		FixtureClearEngineOverrides(engine);
 		/* Neither a wrong engine nor a wrong cargo may steal the match. */
-		FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, second, rejected);
-		FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), (original_cargo + 2) % NUM_CARGO, second, matching);
+		FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, FixtureBase(second), rejected);
+		FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), (original_cargo + 2) % NUM_CARGO, FixtureBase(second), matching);
 		if (test == 0) {
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, first, matching);
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, second, matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, FixtureBase(first), matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, FixtureBase(second), matching);
 		} else if (test == 1) {
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, second, matching);
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, first, matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, FixtureBase(second), matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, FixtureBase(first), matching);
 		} else if (test == 2) {
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, first, matching);
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, second, matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, FixtureBase(first), matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, FixtureBase(second), matching);
 		} else if (test == 3) {
 			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, nullptr, matching);
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, second, matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), CargoGRFFileProps::SG_DEFAULT, FixtureBase(second), matching);
 		} else if (test == 4) {
-			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, first, matching);
+			FixtureWagonOverride(FIXTURE_GET(wagon, EngineType, engine_type), original_cargo, FixtureBase(first), matching);
 		}
 		for (uint input = 0; input < 2; ++input) {
 			cargo.Change(input == 0 ? original_cargo : other_cargo);
@@ -820,7 +820,7 @@ static void ResolverPropertyBoundaries(Train *v, Engine *engine)
 	det->default_result.calculated_result = true;
 	for (uint32_t value : {0U, 1U, 0x3FFEU, 0x3FFFU, 0x4000U, 0x4001U, 0x7FFEU, 0x7FFFU, 0xFFFFU}) {
 		FixtureClearEngineSprites(engine);
-		if (value != CALLBACK_FAILED) FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, det);
+		if (value != CALLBACK_FAILED) FixtureSetEngineSprite(engine, CargoGRFFileProps::SG_DEFAULT, FixtureBase(det));
 		FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = value}});
 		for (int fallback : {INT32_MIN, -17, 0, 17, INT32_MAX}) for (bool is_signed : {false, true}) {
 			fmt::print(stderr, "FLEET resolver-property-boundary {} {} {} {} {}\n", value, fallback, is_signed, GetVehicleProperty(v, PROP_TRAIN_SPEED, fallback, is_signed), GetEngineProperty(FIXTURE_GET(v, EngineType, engine_type), PROP_TRAIN_SPEED, fallback, nullptr, is_signed));
@@ -860,7 +860,7 @@ static void ResolverProbe()
 	det->default_result.calculated_result = true;
 	FixturePush(det->adjusts, {.operation = DSGA_OP_RST, .variable = 0x42, .and_mask = UINT32_MAX});
 	FixtureClearEngineSprites(e);
-	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, det);
+	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(det));
 	v->InvalidateNewGRFCacheOfChain();
 	{
 		VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
@@ -967,7 +967,7 @@ static void ResolverProbe()
 		probability = TestVehicleBuildProbability(v, FIXTURE_GET(v, EngineType, engine_type), BuildProbabilityType::Reversed);
 		SaveRandomSeeds(&probability_after);
 		fmt::print(stderr, "FLEET resolver-probability-failed {} {}\n", !probability.has_value(), SameRandom(probability_before, probability_after));
-		FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, det);
+		FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(det));
 		FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x61, .parameter = 0x84, .and_mask = UINT32_MAX}});
 		auto *fallback = FixtureNew<CallbackResultSpriteGroup>(123);
 		det->error_group = FixtureBase(fallback);
@@ -980,7 +980,7 @@ static void ResolverProbe()
 		auto *high = FixtureNew<CallbackResultSpriteGroup>(11);
 		auto *real = FixtureNew<RealSpriteGroup>();
 		FixtureAssign(real->loaded, {FixtureBase(low), FixtureBase(high)}); FixtureAssign(real->loading, {FixtureBase(high), FixtureBase(low)});
-		FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, real);
+		FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(real));
 		Backup<Order> order(v->current_order);
 		for (bool loading : {false, true}) {
 			if (loading) v->current_order.MakeLoading(false); else v->current_order.MakeDummy();
@@ -999,8 +999,8 @@ static void ResolverProbe()
 	random->lowest_randbit = 3;
 	FixtureAssign(random->groups, {FixtureBase(result), FixtureBase(result)});
 	FixtureClearEngineSprites(e);
-	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, random);
-	for (Train *u = v; u != nullptr; u = u->Next()) u->tcache.cached_override = random;
+	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(random));
+	for (Train *u = v; u != nullptr; u = u->Next()) u->tcache.cached_override = FixtureBase(random);
 	for (VehicleRandomTrigger trigger : {VehicleRandomTrigger::NewCargo, VehicleRandomTrigger::Depot, VehicleRandomTrigger::Empty, VehicleRandomTrigger::Callback32}) {
 		SavedRandomSeeds before, after;
 		SaveRandomSeeds(&before);
@@ -1042,7 +1042,7 @@ static void ResolverProbe()
 	det->size = DSG_SIZE_DWORD; det->var_scope = VSG_SCOPE_SELF;
 	det->default_result.calculated_result = true;
 	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x42, .and_mask = UINT32_MAX}});
-	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, det);
+	FixtureSetEngineSprite(e, CargoGRFFileProps::SG_DEFAULT, FixtureBase(det));
 	v->InvalidateNewGRFCacheOfChain();
 	{
 		VehicleResolverObject ro(FIXTURE_GET(v, EngineType, engine_type), v, VehicleResolverObject::WO_NONE);
@@ -1121,7 +1121,7 @@ static void VisualEffectProbe()
 	if (!FixtureCanAllocateGroups(2)) FixtureAbort(__LINE__);
 	auto *observer = new VisualEffectObserver();
 	auto *program = FixtureNew<DeterministicSpriteGroup>();
-	observer->program = program;
+	observer->program = FixtureBase(program);
 	program->size = DSG_SIZE_DWORD;
 	program->default_result.calculated_result = true;
 	FixtureClearEngineSprites(e);
@@ -1268,7 +1268,7 @@ static void VisualTrainProbe()
 	if (!FixtureCanAllocateGroups(2)) FixtureAbort(__LINE__);
 	auto *observer = new VisualEffectObserver();
 	auto *program = FixtureNew<DeterministicSpriteGroup>();
-	observer->program = program;
+	observer->program = FixtureBase(program);
 	program->size = DSG_SIZE_DWORD;
 	program->default_result.calculated_result = true;
 	FixtureAssign(program->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0xFE03FCF1}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}, {.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 1}});
