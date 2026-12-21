@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/company_base.rs | module | expect non_snake_case",
+    "operation": "company_base::Company.location_of_HQ",
+    "source_contract": "`shared_records!` names each generated C++ member after its Rust field, and the native readers of `CompanyProperties::location_of_HQ` (the HQ commands, the company GUI, saveload and the script API) read it through `Record().location_of_HQ`.",
+    "reason": "The record field keeps the original member name `location_of_HQ` so the generated `OpenTTDCompanyRecord` member and every native reader keep the original's spelling; the expectation sits on the field inside the `shared_records!` invocation, which lint policy sees at module level.",
+    "retiring_owner": "Phase 5, with the last native readers of the company record (company GUI, saveload and script API)",
+    "retirement_condition": "When no C++ reads the company record, the field takes the Rust name `location_of_hq` and the expectation goes."
+  }
+]

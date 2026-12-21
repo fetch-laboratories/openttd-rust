@@ -260,7 +260,7 @@ fn clearing() -> TileIndex {
 /// cleared through another tile, so the command passes it without its tile procedure; a
 /// command on any other tile reaches the real map's house or rail procedure, which the
 /// fixture does not supply.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the shared table and writes the command cost")]
 extern "C" fn landscape_expense_money(cost: *mut CommandCost, expense: u8, _: i64) {
     let tile = clearing();
     let execute = EVENTS.with_borrow(|events| {
