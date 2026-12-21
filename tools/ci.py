@@ -21,6 +21,7 @@ from urllib.parse import quote, urlsplit
 
 import base_update
 import ci_log
+import ci_review_gate
 import cleanup_contract
 import preflight_stamp
 import review_report
@@ -28,6 +29,174 @@ import review_report_comment
 import review_start
 import status_comment
 import vcs
+from ci_queue import (
+    BASE_QUEUE as BASE_QUEUE,
+)
+from ci_queue import (
+    QUEUE_STATE as QUEUE_STATE,
+)
+from ci_queue import (
+    BranchQueue as BranchQueue,
+)
+from ci_queue import (
+    Commit as Commit,
+)
+from ci_queue import (
+    QueueConflict as QueueConflict,
+)
+from ci_queue import (
+    QueueEntry as QueueEntry,
+)
+from ci_queue import (
+    QueueMember as QueueMember,
+)
+from ci_queue import (
+    QueueRemoved as QueueRemoved,
+)
+from ci_queue import (
+    QueueRun as QueueRun,
+)
+from ci_queue import (
+    QueueState as QueueState,
+)
+from ci_queue import (
+    QueueUnread as QueueUnread,
+)
+from ci_queue import (
+    conflicting as conflicting,
+)
+from ci_queue import (
+    entry_text as entry_text,
+)
+from ci_queue import (
+    queue_position as queue_position,
+)
+from ci_review_gate import (
+    FOUND_BY_NONE as FOUND_BY_NONE,
+)
+from ci_review_gate import (
+    FOUND_BY_OUTSIDE as FOUND_BY_OUTSIDE,
+)
+from ci_review_gate import (
+    FOUND_BY_REMEDY as FOUND_BY_REMEDY,
+)
+from ci_review_gate import (
+    FOUND_BY_TRAILER as FOUND_BY_TRAILER,
+)
+from ci_review_gate import (
+    SHA as SHA,
+)
+from ci_review_gate import (
+    CommitCoverage as CommitCoverage,
+)
+from ci_review_gate import (
+    CommitParent as CommitParent,
+)
+from ci_review_gate import (
+    CommitRow as CommitRow,
+)
+from ci_review_gate import (
+    CommitText as CommitText,
+)
+from ci_review_gate import (
+    Comparison as Comparison,
+)
+from ci_review_gate import (
+    PostedReport as PostedReport,
+)
+from ci_review_gate import (
+    PrReviewFacts as PrReviewFacts,
+)
+from ci_review_gate import (
+    ReviewContext as ReviewContext,
+)
+from ci_review_gate import (
+    author_of as author_of,
+)
+from ci_review_gate import (
+    cleaned_message as cleaned_message,
+)
+from ci_review_gate import (
+    commit_title as commit_title,
+)
+from ci_review_gate import (
+    covered as covered,
+)
+from ci_review_gate import (
+    found_by_lines_of as found_by_lines_of,
+)
+from ci_review_gate import (
+    independent_reviews as independent_reviews,
+)
+from ci_review_gate import (
+    inspects_unsafe_code as inspects_unsafe_code,
+)
+from ci_review_gate import (
+    posted_reports as posted_reports,
+)
+from ci_review_gate import (
+    raw_reports as raw_reports,
+)
+from ci_review_gate import (
+    resolve_commit_sha as resolve_commit_sha,
+)
+from ci_review_gate import (
+    simulation_covered as simulation_covered,
+)
+from ci_review_gate import (
+    stage_one_reports as stage_one_reports,
+)
+from ci_state import (
+    SHOWN_REPORTS as SHOWN_REPORTS,
+)
+from ci_state import (
+    Cadence as Cadence,
+)
+from ci_state import (
+    LogTarget as LogTarget,
+)
+from ci_state import (
+    NewestRequest as NewestRequest,
+)
+from ci_state import (
+    PrRun as PrRun,
+)
+from ci_state import (
+    PullState as PullState,
+)
+from ci_state import (
+    QueueFact as QueueFact,
+)
+from ci_state import (
+    RunFact as RunFact,
+)
+from ci_state import (
+    TestedRun as TestedRun,
+)
+from ci_state import (
+    mergeable_word as mergeable_word,
+)
+from ci_state import (
+    newest_on_commits as newest_on_commits,
+)
+from ci_state import (
+    no_jobs as no_jobs,
+)
+from ci_state import (
+    report_line as report_line,
+)
+from ci_state import (
+    requests_at_head as requests_at_head,
+)
+from ci_state import (
+    run_fact as run_fact,
+)
+from ci_state import (
+    run_line as run_line,
+)
+from ci_state import (
+    state_lines as state_lines,
+)
 
 PROFILES = ("rust", "native", "platform", "full")
 WORKFLOW = "ci-request.yml"
@@ -1288,103 +1457,6 @@ def resolve_request(repository: str, pr: int, profile: str | None) -> Path:
     return chosen.path
 
 
-QUEUE_STATE = """
-query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      state
-      mergeCommit { oid }
-      mergeQueueEntry { state position }
-      autoMergeRequest { enabledAt }
-      mergeable
-    }
-  }
-}
-"""
-
-
-class Commit(TypedDict):
-    oid: str
-
-
-class QueueEntry(TypedDict):
-    state: str
-    position: int
-
-
-class QueueMember(QueueEntry):
-    """A queued PR as BASE_QUEUE names it."""
-
-    number: int
-
-
-@dataclass(frozen=True)
-class BranchQueue:
-    """A branch's merge queue: the first entries and how many it holds in all."""
-
-    entries: tuple[QueueMember, ...]
-    total: int
-
-
-class QueueUnread(Exception):
-    """The merge queue could not be read, which is not an empty queue."""
-
-
-class QueueState(TypedDict):
-    """The fields of QUEUE_STATE's pull request that queue_wait reads."""
-
-    state: str
-    mergeCommit: Commit | None
-    mergeQueueEntry: QueueEntry | None
-    autoMergeRequest: dict[str, str] | None
-    # MERGEABLE, CONFLICTING, or UNKNOWN while GitHub computes it.
-    mergeable: NotRequired[str]
-
-
-class QueueConflict(ValueError):
-    """An armed PR out of the queue conflicts with its base: GitHub will not
-    queue it, and a queue-wait would run to its timeout."""
-
-
-class QueueRun(TypedDict):
-    """The fields of a merge-group workflow run that removal reports."""
-
-    id: int
-    head_branch: str
-    head_sha: str
-    created_at: str
-    status: str
-    conclusion: str | None
-    html_url: str
-    run_attempt: NotRequired[int]
-
-
-class QueueRemoved(Exception):
-    """The PR left the merge queue without merging; `run_id` names its last
-    merge-group run, if any, for the log summary."""
-
-    def __init__(self, message: str, repository: str, run_id: int | None) -> None:
-        super().__init__(message)
-        self.repository = repository
-        self.run_id = run_id
-
-
-def entry_text(entry: QueueEntry) -> str:
-    """A queue entry as `queued at position 2` or `queued awaiting_checks at ...`."""
-    state = entry["state"].lower()
-    words = "queued" if state == "queued" else f"queued {state}"
-    return f"{words} at position {entry['position']}"
-
-
-def queue_position(pull: QueueState) -> str | None:
-    """The PR's place in the queue, or None once it reads as out of the queue."""
-    if pull["state"] != "OPEN":
-        return None
-    if entry := pull["mergeQueueEntry"]:
-        return entry_text(entry)
-    return "awaiting entry to the merge queue" if pull["autoMergeRequest"] else None
-
-
 def queue_state(repository: str, pr: int) -> QueueState:
     owner, name = repository.split("/", 1)
     answer = json.loads(
@@ -1402,23 +1474,6 @@ def queue_state(repository: str, pr: int) -> QueueState:
         )
     )
     return answer["data"]["repository"]["pullRequest"]
-
-
-# The queue of a branch, whatever PR is asking. The queue may hold more entries
-# than the page of ten asked for, so totalCount and not the page says whether it
-# is empty.
-BASE_QUEUE = """
-query($owner: String!, $name: String!, $branch: String!) {
-  repository(owner: $owner, name: $name) {
-    mergeQueue(branch: $branch) {
-      entries(first: 10) {
-        totalCount
-        nodes { state position pullRequest { number } }
-      }
-    }
-  }
-}
-"""
 
 
 def branch_queue(repository: str, branch: str) -> BranchQueue:
@@ -1496,16 +1551,6 @@ def removal(repository: str, pr: int, state: str) -> QueueRemoved:
         for job in failed_jobs(repository, run["id"])
     ]
     return QueueRemoved("\n".join(lines), repository, run["id"])
-
-
-def conflicting(pull: QueueState) -> bool:
-    """An open PR armed for auto-merge, out of the queue, that conflicts."""
-    return bool(
-        pull["state"] == "OPEN"
-        and not pull["mergeQueueEntry"]
-        and pull["autoMergeRequest"]
-        and pull.get("mergeable") == "CONFLICTING"
-    )
 
 
 def queue_conflict(repository: str, pr: int) -> QueueConflict | None:
@@ -1659,31 +1704,6 @@ def is_bootstrap(repository: str, run: ci_log.Run) -> bool:
     )
 
 
-class CommitParent(TypedDict):
-    sha: str
-
-
-class CommitText(TypedDict):
-    message: str
-
-
-class CommitRow(TypedDict):
-    """A commit as GitHub's comparison lists it, with the fields read here."""
-
-    sha: str
-    commit: CommitText
-    parents: list[CommitParent]
-
-
-@dataclass
-class Comparison:
-    """One read of `compare/BASE...HEAD`: the PR's commit rows, oldest first,
-    and whether it returned every one."""
-
-    rows: list[CommitRow]
-    complete: bool
-
-
 def pr_comparison(repository: str, head: str) -> Comparison:
     compare = api(repository, f"compare/{PROTECTED_REF}...{head}")
     rows = cast(list[CommitRow], compare.get("commits", []))
@@ -1700,15 +1720,6 @@ def pr_commits(
         return [head]
     commits = [row["sha"] for row in found.rows]
     return commits if commits[-1] == head else [*commits, head]
-
-
-@dataclass
-class TestedRun:
-    """A requested or bootstrap run of the PR, with the commit it tested."""
-
-    profile: str  # a requested profile, or "full bootstrap"
-    commit: str
-    run: ci_log.Run
 
 
 @dataclass
@@ -1848,19 +1859,6 @@ def requeue_gate(repository: str, pr: int, head: str, retry: str | None) -> None
 CADENCE_WORKFLOW = "ci-build.yml"
 # The cadences `cadence` reads back to the newest that passed.
 CADENCE_PAGE = 20
-
-
-@dataclass
-class Cadence:
-    """One platform cadence's latest attempt, as `cadence` reports it. `state` is
-    running, passed or red (a merge stop for root to judge)."""
-
-    state: str
-    run: int
-    attempt: int
-    url: str
-    created: str
-    jobs: list[str]
 
 
 def cadence_state(repository: str, run: ci_log.Run) -> Cadence:
@@ -2151,19 +2149,6 @@ class GateOptions:
     discussion: Discussion | None = None
 
 
-@dataclass(frozen=True)
-class ReviewContext:
-    """PR state shared by review-gate and changed-unsafe checks."""
-
-    repository: str
-    pr: int
-    pull: Mapping[str, Any]
-    head: str
-    files: Sequence[Mapping[str, Any]] | None = None
-    reports: Sequence[PostedReport] | None = None
-    comparison: Comparison | None = None
-
-
 def enqueue_checks(
     repository: str,
     pr: int,
@@ -2243,29 +2228,6 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 BASE_REF = f"origin/{PROTECTED_REF}"
 
 
-# found_by_form's answers: Git reads the line as a trailer, a line starts
-# with `Found-by:` outside the trailer block, or no line does.
-FOUND_BY_TRAILER, FOUND_BY_OUTSIDE, FOUND_BY_NONE = "trailer", "outside", "none"
-FOUND_BY_REMEDY = (
-    "Git reads only the message's last paragraph as trailers; put `Found-by:` "
-    "in one paragraph with `Co-Authored-By:`, with no blank line between them "
-    "(docs/workflow.md#commits-and-pushes)"
-)
-
-
-def cleaned_message(message: str) -> str:
-    """The message `git commit` keeps: no comment lines and no `--verbose`
-    diff below the scissors line."""
-    message = message.split("# ------------------------ >8 ------------------------")[0]
-    return "".join(
-        line for line in message.splitlines(keepends=True) if not line.startswith("#")
-    )
-
-
-def found_by_lines_of(text: str) -> list[str]:
-    return [line for line in text.splitlines() if line.lower().startswith("found-by:")]
-
-
 def found_by_form(message: str) -> str:
     """Whether a commit message's trailers, as `git interpret-trailers --parse`
     reads them, hold `Found-by:`; else whether a line of the message starts
@@ -2289,145 +2251,6 @@ def has_found_by(message: str) -> bool:
     return found_by_form(message) == FOUND_BY_TRAILER
 
 
-SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
-
-
-def author_of(body: str) -> str:
-    """The agent path named in a PR body's attribution line, or empty."""
-    match = cleanup_contract.ATTRIBUTION.search(body)
-    return match[1] if match else ""
-
-
-@dataclass(frozen=True)
-class PostedReport:
-    """A review report among the PR's comments or submitted reviews, with the
-    time it was first posted: a report corrected in place keeps it, while its
-    `updated_at` moves past a later report's."""
-
-    sha: str
-    agent: str
-    posted: str
-    scope: str | None
-    disposition: str = review_report.UNKNOWN
-    url: str = ""
-
-
-@dataclass(frozen=True)
-class PrReviewFacts:
-    """Deduplicated independent reviews on a PR, and any valid self-reviews
-    rejected because their agent matches the PR body's author."""
-
-    reviews: list[review_start.Review]
-    reports: list[PostedReport]
-    self_reviewed: list[review_report.ReviewReport]
-
-
-def raw_reports(
-    comments: Sequence[Mapping[str, Any]],
-    reviews: Sequence[Mapping[str, Any]],
-    head: str,
-) -> tuple[list[review_report.ReviewReport], dict[str, review_start.Posted]]:
-    """Reports read from comments and submitted reviews, with posting facts.
-
-    A submitted GitHub review that states an explicit `Reviewed commit:` header
-    pins that commit rather than the platform `commit_id` pushed later.
-    """
-    found = review_report.review_reports(
-        cast(list[review_report.Comment], list(comments)),
-        cast(list[review_report.Review], list(reviews)),
-        head,
-    )
-    explicit_sha = {
-        item["html_url"]: sha
-        for item in reviews
-        if item.get("html_url")
-        and (sha := review_report.reviewed_sha(item.get("body") or ""))
-    }
-    for report in found:
-        if report.url in explicit_sha:
-            report.sha = explicit_sha[report.url]
-            report.matches_head = head.startswith(report.sha)
-    posted = {
-        item["html_url"]: review_start.posting(
-            cast(review_report.Comment | review_report.Review, item)
-        )
-        for item in (*comments, *reviews)
-        if item.get("html_url")
-    }
-    return found, posted
-
-
-def posted_reports(
-    comments: Sequence[Mapping[str, Any]],
-    reviews: Sequence[Mapping[str, Any]] = (),
-    head: str = "",
-) -> list[PostedReport]:
-    """The PR's review reports across comments and submitted reviews, earliest
-    first, as review_start counts them: one attribution and a disposition. Any
-    other text under a header is no review, so it neither starts nor covers."""
-    found, posted = raw_reports(comments, reviews, head)
-    valid = []
-    for report in found:
-        known = posted.get(
-            report.url, review_start.Posted("", report.disposition, False)
-        )
-        if report.agent == review_report.UNKNOWN or not known.review:
-            continue
-        at = known.at or report.reported_at
-        valid.append(
-            PostedReport(
-                report.sha,
-                report.agent,
-                at,
-                report.scope,
-                known.disposition,
-                report.url,
-            )
-        )
-    return sorted(valid, key=lambda report: report.posted)
-
-
-def independent_reviews(
-    pr: int,
-    comments: Sequence[Mapping[str, Any]],
-    reviews: Sequence[Mapping[str, Any]],
-    head: str,
-    pr_author: str,
-) -> PrReviewFacts:
-    """Deduplicated valid independent reviews across comments and submitted PR
-    reviews via review_start.reviews (one entry per reviewer name, earliest
-    timestamp), rejecting reviews attributed to `pr_author`."""
-    found, posted = raw_reports(comments, reviews, head)
-    by_url: dict[str, review_report.ReviewReport] = {}
-    self_reviewed: list[review_report.ReviewReport] = []
-    independent: list[review_report.ReviewReport] = []
-    for report in found:
-        by_url.setdefault(report.url, report)
-        known = posted.get(report.url)
-        is_valid = report.agent != review_report.UNKNOWN and (
-            known.review if known is not None else False
-        )
-        if pr_author and report.agent == pr_author:
-            if is_valid:
-                self_reviewed.append(report)
-            continue
-        independent.append(report)
-    canonical = review_start.reviews(pr, independent, [], posted)
-    reports = [
-        PostedReport(
-            by_url[review.url].sha,
-            by_url[review.url].agent,
-            review.at,
-            by_url[review.url].scope,
-            review.disposition,
-            review.url,
-        )
-        for review in canonical
-        if review.url is not None and review.url in by_url
-    ]
-    return PrReviewFacts(canonical, reports, self_reviewed)
-
-
 def is_base_update_merge(row: CommitRow) -> bool:
     """Whether a comparison commit row is a merge whose second parent is on
     BASE_REF. Synthetic 0/1-parent rows never invoke git merge-base."""
@@ -2445,81 +2268,16 @@ def is_base_update_merge(row: CommitRow) -> bool:
     )
 
 
-def simulation_covered(
-    pr: int, reports: Sequence[PostedReport], comparison: Comparison | None
-) -> set[str]:
-    """Commit SHAs covered by accepted independent scoped `simulation` reviews."""
-    if comparison is None:
-        return set()
-    rows = comparison.rows
-    found: set[str] = set()
-    for report in reports:
-        if report.disposition != "accepted":
-            continue
-        review = review_start.Review(
-            report.agent.rsplit("/", 1)[-1],
-            review_start.stage(pr, report.agent),
-            report.posted,
-            report.url or None,
-            report.disposition,
-        )
-        if review_start.kind_of(pr, review) != "simulation":
-            continue
-        targets = SHA.findall(report.scope or "") or [report.sha]
-        found |= {
-            row["sha"]
-            for row in rows
-            if any(row["sha"].startswith(target) for target in targets)
-        }
-    return found
-
-
 def uncovered_after(
     sha: str,
     comparison: Comparison | None,
     covered_commits: set[str] | None = None,
 ) -> tuple[str | None, list[CommitRow]]:
     """Any coverage verification error, and substantive commits after `sha`."""
-    if comparison is None or not comparison.complete:
-        return "GitHub's comparison omits some of the PR's commits", []
-    at = next(
-        (i for i, row in enumerate(comparison.rows) if row["sha"].startswith(sha)),
-        None,
+    coverage = CommitCoverage(
+        comparison, covered_commits or set(), is_base_update_merge
     )
-    if at is None:
-        return f"the reviewed commit {sha[:10]} is not among the PR's commits", []
-    covered_set = covered_commits or set()
-    substantive = [
-        row
-        for row in comparison.rows[at + 1 :]
-        if not is_base_update_merge(row) and row["sha"] not in covered_set
-    ]
-    return None, substantive
-
-
-def stage_one_reports(
-    pr: int, required: tuple[str, ...], review_facts: PrReviewFacts
-) -> dict[str, PostedReport]:
-    """First-stage independent reports keyed by stage; raise if any is missing."""
-    found: dict[str, PostedReport] = {}
-    for report in review_facts.reports:
-        stage = review_start.stage(pr, report.agent)
-        if stage in required:
-            found.setdefault(stage, report)
-    missing = [stage for stage in required if stage not in found]
-    if not missing:
-        return found
-    note = ""
-    if review_facts.self_reviewed:
-        agents = ", ".join(sorted({r.agent for r in review_facts.self_reviewed}))
-        note = f" (rejected self-review by {agents})"
-    commands = "; ".join(
-        f"python3 tools/ci.py reviewer {pr} {stage}" for stage in missing
-    )
-    raise ValueError(
-        f"PR #{pr} lacks required independent Stage-1 review report(s): "
-        f"{', '.join(missing)}{note}; start with {commands}"
-    )
+    return ci_review_gate.uncovered_after(sha, coverage)
 
 
 def stage_one_issue(
@@ -2529,17 +2287,10 @@ def stage_one_issue(
     covered_commits: set[str] | None = None,
 ) -> str | None:
     """Why one Stage-1 report does not satisfy State A, or None."""
-    parts = []
-    if report.disposition != "accepted":
-        parts.append(f"{stage} reported {report.disposition} at {report.sha[:10]}")
-    problem, substantive = uncovered_after(report.sha, comparison, covered_commits)
-    if problem:
-        parts.append(f"{stage} at {report.sha[:10]}: {problem}")
-    elif substantive:
-        parts.append(
-            f"{len(substantive)} substantive commit(s) after {stage} ({report.sha[:10]})"
-        )
-    return "; ".join(parts) if parts else None
+    coverage = CommitCoverage(
+        comparison, covered_commits or set(), is_base_update_merge
+    )
+    return ci_review_gate.stage_one_issue(stage, report, coverage)
 
 
 def recheck_issue(
@@ -2548,14 +2299,10 @@ def recheck_issue(
     covered_commits: set[str] | None = None,
 ) -> str | None:
     """Why a single re-check does not satisfy State C, or None."""
-    if recheck.disposition != "accepted":
-        return f"recheck reported {recheck.disposition} at {recheck.sha[:10]}"
-    problem, substantive = uncovered_after(recheck.sha, comparison, covered_commits)
-    if problem:
-        return f"recheck at {recheck.sha[:10]}: {problem}"
-    if substantive:
-        return f"{len(substantive)} substantive commit(s) after recheck ({recheck.sha[:10]})"
-    return None
+    coverage = CommitCoverage(
+        comparison, covered_commits or set(), is_base_update_merge
+    )
+    return ci_review_gate.recheck_issue(recheck, coverage)
 
 
 def review_gate_reasons(
@@ -2567,21 +2314,12 @@ def review_gate_reasons(
 ) -> list[str]:
     """Why the PR is in State D (needs a re-check or --no-recheck), or empty
     for States A (clean stage-1), B (closure check), or C (accepted re-check)."""
-    stage_issues = [
-        issue
-        for stage in required
-        if (
-            issue := stage_one_issue(
-                stage, stage_reports[stage], comparison, covered_commits
-            )
-        )
-    ]
-    if not stage_issues or len(rechecks) >= 2:
-        return []
-    if not rechecks:
-        return stage_issues
-    issue = recheck_issue(rechecks[0], comparison, covered_commits)
-    return [*stage_issues, issue] if issue else []
+    coverage = CommitCoverage(
+        comparison, covered_commits or set(), is_base_update_merge
+    )
+    return ci_review_gate.review_gate_reasons(
+        required, stage_reports, rechecks, coverage
+    )
 
 
 def review_gate(
@@ -2591,33 +2329,8 @@ def review_gate(
 ) -> bool:
     """Enforce Stage-1 presence and States A-D; return True when --no-recheck
     was required to pass State D."""
-    if no_recheck is not None and not no_recheck.strip():
-        raise ValueError("--no-recheck requires a non-empty REASON")
-    filenames = [
-        name
-        for item in (ctx.files or ())
-        if isinstance(name := item.get("filename"), str)
-    ]
-    required = review_start.first_stage(filenames)
-    stage_reports = stage_one_reports(ctx.pr, required, review_facts)
-    rechecks = [
-        report
-        for report in review_facts.reports
-        if review_start.stage(ctx.pr, report.agent) == "recheck"
-    ]
-    covered_commits = simulation_covered(ctx.pr, review_facts.reports, ctx.comparison)
-    reasons = review_gate_reasons(
-        required, stage_reports, rechecks, ctx.comparison, covered_commits
-    )
-    if not reasons:
-        return False
-    if no_recheck is not None:
-        return True
-    raise ValueError(
-        f"PR #{ctx.pr} at {ctx.head} needs a re-check before queueing: "
-        + "; ".join(reasons)
-        + f"; start one with python3 tools/ci.py reviewer {ctx.pr} recheck --commits "
-        "<SHA ...>, or pass --no-recheck REASON for rule-exempt post-review fixes"
+    return ci_review_gate.review_gate(
+        ctx, review_facts, no_recheck, is_base_merge=is_base_update_merge
     )
 
 
@@ -2675,11 +2388,6 @@ def found_by_lines(
     return lines
 
 
-def commit_title(row: Mapping[str, Any]) -> str:
-    title = (row["commit"]["message"].splitlines() or ["(no message)"])[0]
-    return f"{row['sha'][:10]} {title}"
-
-
 def base_updates_needing_review(
     repository: str, reviewed: str, head: str
 ) -> tuple[list[base_update.Merge], list[str]]:
@@ -2708,31 +2416,6 @@ def base_updates_needing_review(
         CHECKOUT, "rev-list", "--reverse", "--first-parent", f"{reviewed}..{head}"
     ).split()
     return needing, line
-
-
-def covered(
-    pr: int,
-    needing: list[base_update.Merge],
-    line: list[str],
-    reports: list[PostedReport],
-) -> set[str]:
-    """The merges a base report covers. A report that states a scope with SHAs
-    covers the merges it names and no other, whatever its reviewed commit; one
-    that names none covers the merge its reviewed commit is, or the nearest
-    merge needing review before that commit on the first-parent line."""
-    found: set[str] = set()
-    for report in reports:
-        if review_start.stage(pr, report.agent) != "base":
-            continue
-        if named := SHA.findall(report.scope or ""):
-            found |= {m.sha for m in needing if any(m.sha.startswith(n) for n in named)}
-            continue
-        at = next((i for i, sha in enumerate(line) if sha.startswith(report.sha)), None)
-        if at is None:
-            continue
-        before = [m.sha for m in needing if line.index(m.sha) <= at]
-        found |= set(before[-1:])
-    return found
 
 
 def unreviewed_base_updates(
@@ -2836,25 +2519,6 @@ def changed_exempt_unsafe_sites(before_sha: str, head: str) -> list[str]:
             f"{before_sha} {head}: {done.stdout.strip()[-200:]}"
         )
     return parsed
-
-
-def inspects_unsafe_code(pr: int, review: review_start.Review) -> bool:
-    """Whether a review inspects unsafe_code bodies: porting, recheck, or an
-    accepted records review (never simulation or base)."""
-    if review.stage in ("porting", "recheck"):
-        return True
-    return (
-        review_start.kind_of(pr, review) == "records"
-        and review.disposition == "accepted"
-    )
-
-
-def resolve_commit_sha(sha: str, comparison: Comparison | None) -> str:
-    if comparison is None:
-        return sha
-    return next(
-        (row["sha"] for row in comparison.rows if row["sha"].startswith(sha)), sha
-    )
 
 
 def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
@@ -3064,77 +2728,6 @@ def listing(repository: str, path: str) -> list:
     return [item for page in pages for item in page]
 
 
-@dataclass
-class RunFact:
-    """What `state` shows of a run or check run."""
-
-    status: str
-    conclusion: str | None
-    url: str
-    created_at: str | None
-
-
-@dataclass
-class QueueFact:
-    queued: bool
-    text: str
-
-
-@dataclass
-class NewestRequest:
-    """The PR's newest requested or bootstrap run on any of its commits, which
-    `enqueue` reads, and how many of the PR's commits follow the one it tested."""
-
-    profile: str
-    commit: str
-    behind: int
-    run: RunFact
-
-
-@dataclass
-class PullState:
-    """One PR's state as `state` shows it, all read at one head."""
-
-    repository: str
-    number: int
-    title: str
-    state: str
-    draft: bool
-    head: str
-    mergeable: str
-    quick: RunFact | None
-    requests: dict[str, RunFact]
-    newest_request: NewestRequest | None
-    queue: QueueFact
-    reports: list[review_report.ReviewReport]
-    enqueue_checks: str
-
-
-def run_fact(run: Mapping[str, Any]) -> RunFact:
-    return RunFact(
-        run["status"],
-        run["conclusion"],
-        run["html_url"],
-        run.get("created_at") or run.get("started_at"),
-    )
-
-
-def requests_at_head(runs: list[TestedRun], head: str) -> dict[str, RunFact]:
-    """The newest requested run at the head for each profile, bootstrap apart."""
-    newest = {tested.profile: tested.run for tested in runs if tested.commit == head}
-    return {profile: run_fact(run) for profile, run in sorted(newest.items())}
-
-
-def newest_on_commits(
-    runs: list[TestedRun], commits: list[str]
-) -> NewestRequest | None:
-    if not runs:
-        return None
-    newest = runs[-1]
-    behind = len(commits) - 1 - commits.index(newest.commit)
-    return NewestRequest(newest.profile, newest.commit, behind, run_fact(newest.run))
-
-
 def queue_fact(repository: str, pr: int) -> QueueFact:
     pull = queue_state(repository, pr)
     if pull["state"] == "MERGED":
@@ -3146,11 +2739,6 @@ def queue_fact(repository: str, pr: int) -> QueueFact:
     if last and last["conclusion"] in REMOVED:
         text += f"; last merge-group run {last['conclusion']}: {last['html_url']}"
     return QueueFact(False, text)
-
-
-def mergeable_word(pull: dict) -> str:
-    words = {True: "yes", False: "conflicts", None: "pending"}
-    return f"{words[pull.get('mergeable')]} ({pull.get('mergeable_state', 'unknown')})"
 
 
 def pull_state(repository: str, pr: int) -> PullState:
@@ -3196,55 +2784,6 @@ def pull_state(repository: str, pr: int) -> PullState:
     return facts
 
 
-def run_line(label: str, fact: RunFact | None) -> str:
-    if fact is None:
-        return f"{label}: none"
-    return f"{label}: {fact.conclusion or fact.status} {fact.url}"
-
-
-def report_line(report: review_report.ReviewReport) -> str:
-    verdict = report.disposition
-    if report.scope:
-        verdict += f" ({report.scope})"
-    where = "at head" if report.matches_head else f"at {report.sha[:10]}, not head"
-    return f"  {report.agent}: {verdict} {where} {report.url}"
-
-
-SHOWN_REPORTS = 5
-
-
-def state_lines(facts: PullState) -> list[str]:
-    ready = "draft" if facts.draft else "ready"
-    lines = [
-        f"PR #{facts.number} {facts.state}, {ready}: {facts.title}",
-        f"head {facts.head}, mergeable: {facts.mergeable}",
-        run_line("Quick at head", facts.quick),
-    ]
-    requests = facts.requests
-    lines += [run_line(f"{p} at head", fact) for p, fact in requests.items()]
-    if not requests:
-        lines.append("Requested runs at head: none")
-    if (newest := facts.newest_request) and newest.behind:
-        lines.append(
-            run_line(
-                f"Newest requested run, {newest.profile} at {newest.commit[:10]}, "
-                f"{newest.behind} commit(s) below head",
-                newest.run,
-            )
-        )
-    lines.append(f"Queue: {facts.queue.text}")
-    reports = facts.reports
-    lines.append(
-        f"Review reports: {len(reports)}" + (", newest first" if reports else "")
-    )
-    lines += [report_line(report) for report in reports[:SHOWN_REPORTS]]
-    if older := reports[SHOWN_REPORTS:]:
-        links = ", ".join(report.url for report in older)
-        lines.append(f"  {len(older)} older: {links}")
-    lines.append(f"enqueue checks: {facts.enqueue_checks}")
-    return lines
-
-
 def show_state(repository: str, pr: int, as_json: bool) -> None:
     facts = pull_state(repository, pr)
     text = (
@@ -3253,19 +2792,6 @@ def show_state(repository: str, pr: int, as_json: bool) -> None:
         else "\n".join(state_lines(facts))
     )
     print(text)
-
-
-@dataclass
-class PrRun:
-    """A run `log --pr` may read: a requested run, or a merge-group run whose
-    group commit names the head it tested."""
-
-    kind: str
-    run_id: int
-    attempt: int
-    created_at: str
-    url: str
-    group: QueueRun | None = None
 
 
 def pr_runs(repository: str, pr: int, profile: str | None) -> tuple[str, list[PrRun]]:
@@ -3336,16 +2862,6 @@ def request_run(path: Path) -> tuple[str, int]:
     return record["repository"], run["id"]
 
 
-@dataclass(frozen=True)
-class LogTarget:
-    """The run `log` reads: its attempt (None for the latest) and one job."""
-
-    repository: str
-    run_id: int
-    attempt: int | None = None
-    job_id: int | None = None
-
-
 def log_target(args: argparse.Namespace) -> LogTarget:
     """The run, attempt and job that `log`'s arguments name."""
     if (args.pr is None) == (args.target is None):
@@ -3372,15 +2888,6 @@ def selected_jobs(
     if name:
         return [job for job in jobs if name.lower() in job["name"].lower()]
     return [job for job in jobs if job["conclusion"] in JOB_FAILED]
-
-
-def no_jobs(run: ci_log.Run, jobs: list[ci_log.Job], name: str | None) -> str:
-    if name:
-        names = ", ".join(job["name"] for job in jobs)
-        return f"No job named like {name!r}; the run's jobs: {names}"
-    if ci_log.unfinished(jobs) or run["status"] != "completed":
-        return "No failed job yet"
-    return f"No failed job: the run concluded {run['conclusion']}"
 
 
 def log_lines(target: LogTarget, args: argparse.Namespace) -> list[str]:

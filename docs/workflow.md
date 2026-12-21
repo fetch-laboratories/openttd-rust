@@ -2,7 +2,7 @@
 
 ## Change types
 
-- **Docs-only** (inert paths): `AGENTS.md`, `docs/` excluding `.py`/`.sh` and `builtDocs` (`.github/workflows/ci-policy.yml`), `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/`, `.codex/`. Check both rename paths; all else needs a PR passing CI. Canonical `inert` list: `tools/preflight_stamp.py` (enforced by `tools/test-ci.py`).
+- **Docs-only** (inert paths): `AGENTS.md`, `docs/` excluding `.py`/`.sh` and `builtDocs` (`.github/workflows/ci-policy.yml`), `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/`, `.codex/`. Check both rename paths; all else needs a PR passing CI. Canonical `inert` list: `tools/preflight_stamp.py` (enforced by `tools/test-ci-*.py`).
 - Commit docs-only changes directly to `rust-migration` (one commit each, pushed via admin bypass) only while the merge queue is empty (pre-push hook enforces this); hold locally otherwise so queued groups are not rebuilt.
 
 ## Records

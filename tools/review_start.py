@@ -55,7 +55,11 @@ FIRST_STAGE = ("behaviour", "porting")
 GAME_CODE = ("src/", "rust/")
 # A first-stage name, including legacy numbered names.
 FIRST = re.compile(r"(behaviour|porting)(?:-\d+)?")
-PROVIDERS = {"gpt-": ("codex", "reasoningEffort"), "claude-": ("claudeAgent", "effort")}
+PROVIDERS = {
+    "gpt-": ("codex", "reasoningEffort"),
+    "claude-": ("claudeAgent", "effort"),
+    "gemini-": ("antigravity", "thought_level"),
+}
 CELL = re.compile(r"`([^`]+)`,\s*([a-z]+)")
 HELP = """Print the delegate_task call that starts one reviewer of a PR, on the
 review row of docs/team.md with the fixed message of docs/implementer-brief.md,
