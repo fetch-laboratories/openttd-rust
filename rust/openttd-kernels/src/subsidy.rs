@@ -196,7 +196,7 @@ impl Services {
                     source.to_town_id().base(),
                 )))
             } else {
-                industry::location_tile((self.industry_owner)((self.industry().get)(
+                industry::location_tile((self.industry_owner)((self.industry().commands().get)(
                     source.to_industry_id().base(),
                 )))
             }

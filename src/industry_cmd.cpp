@@ -678,7 +678,6 @@ static const OpenTTDIndustryServices _industry_services = {
 		Tile neighbour{index_tile + TileOffsByDiagDir(dir)};
 		return !RustClearFieldTile(neighbour) || RustFieldFence(neighbour, ReverseDiagDir(dir)) == 0;
 	},
-	.get = IndustryIfValid,
 	.harvest = [](uint32_t tile) noexcept {
 		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);

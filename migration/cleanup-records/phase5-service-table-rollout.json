@@ -4,7 +4,7 @@
       "abi-table-depot.h": 17,
       "abi-table-environment.h": 4,
       "abi-table-house.h": 30,
-      "abi-table-industry.h": 27,
+      "abi-table-industry.h": 26,
       "abi-table-road_command.h": 15,
       "abi-table-scheduler.h": 18,
       "abi-table-station_lifecycle.h": 14,
@@ -13,9 +13,9 @@
       "abi-table-window.h": 11
     },
     "counter": "generated_records",
-    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/{house_table,industry_table,depot_ffi,window_ffi,road_command_ffi,vehicle_refit_ffi,vehicle_scheduler_table,station_lifecycle_ffi,tile_owner_ffi,environment_table}.h duplicates 105 fields across Rust, handwritten C++ headers, and handwritten Rust test tables in test_tables.rs and station_lifecycle.rs.",
+    "existing_alternatives": "Keeping handwritten C++ service table structs in src/rust/{house_table,industry_table,depot_ffi,window_ffi,road_command_ffi,vehicle_refit_ffi,vehicle_scheduler_table,station_lifecycle_ffi,tile_owner_ffi,environment_table}.h duplicates 104 fields across Rust, handwritten C++ headers, and handwritten Rust test tables in test_tables.rs and station_lifecycle.rs.",
     "kind": "growth",
-    "reason": "Replaces 10 handwritten non-core C++ service table structs with Rust-generated abi-table-*.h headers via crate::abi::service_table! while retiring 4 callback slots and 1 export (-4 callback_slots, -1 exports, 6 shared test_tables.rs tables, station_lifecycle::TEST_TABLE, CreateNewIndustry, RustIndustryTileBelongs, and handwritten C++ header structs).",
+    "reason": "Replaces 10 handwritten non-core C++ service table structs with Rust-generated abi-table-*.h headers via crate::abi::service_table! while retiring 5 callback slots and 1 export (-5 callback_slots, -1 exports, 6 shared test_tables.rs tables, station_lifecycle::TEST_TABLE, CreateNewIndustry, RustIndustryTileBelongs, and handwritten C++ header structs).",
     "retirement_condition": "As each table's remaining C++ storage/command/GUI leaves move to Rust and the service table retires.",
     "retiring_owner": "Phase 2 storage ports (#635 towns/industries, #638 depots, #634 stations, #656 vehicles, #565 map/tiles) and Phase 4/5 GUI & environment leaves"
   },

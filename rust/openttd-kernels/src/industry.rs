@@ -534,7 +534,6 @@ crate::abi::service_table! {
         pub environment: *const crate::services::EnvironmentServices,
         pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
         pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
-        pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
         pub harvest: unsafe extern "C" fn(u32),
         pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
         pub next_tick: unsafe extern "C" fn(u32) -> Entry,
@@ -556,6 +555,11 @@ impl Services {
     pub(crate) fn environment(&self) -> &crate::services::EnvironmentServices {
         // SAFETY: The environment table lives for the process.
         unsafe { &*self.environment }
+    }
+    /// The immutable industry command table outlives every synchronous industry entry.
+    pub(crate) fn commands(&self) -> &IndustryCommandServices {
+        // SAFETY: The industry command table lives for the process.
+        unsafe { &*self.commands }
     }
     /// The industry resolver table.
     pub(crate) fn resolver(&self) -> &resolver::ResolverServices {
