@@ -89,7 +89,7 @@ Ready to plan (in order):
 
 Queued behind in-flight PRs (plan when predecessor is in review):
 - **#717** (link graphs) and **#656/#598/#599** (vehicles) after #906 PR 1.
-- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, **#637 PR 2** (`table/engines.h`, `order_sort`; root asks the user about [ADR 0055](adr/0055-linux-order-where-the-original-differs-by-platform.md) and tied sort keys before its dispatch), and **#1227 PR 4** (after #498 in #638 PR 1).
+- **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch), and **#1227 PR 4** (after #498 in #638 PR 1).
 - **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#907** (companies/groups, unblocked by #1264); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
