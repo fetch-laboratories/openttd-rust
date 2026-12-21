@@ -5,7 +5,8 @@ successful saves do not establish: start order, Sleep and command-delay
 suspension, the opcode budget, typed command results, costs and errors, test,
 exec, async and company modes, event payloads and FIFO order, a constructor
 failure, a fatal mode release, Break's pause, Save/Load data on reload, and a
-print cut at its first newline.
+print cut at its first newline, and the goal, story page, league and sign
+wrappers with their commands' packed arguments.
 The ordinary comparator also compares the full logs, snapshots and exit saves.
 """
 
@@ -77,11 +78,133 @@ RUN = (
     "gs text button refused",
     "gs text order flags",
     "gs text order conditions",
+    *(
+        f"gs wrappers {name} "
+        for name in (
+            "goal close",
+            "goal completed",
+            "goal destination",
+            "goal destination refused",
+            "goal new bad company",
+            "goal new bad company page",
+            "goal new bad industry",
+            "goal new bad none",
+            "goal new bad tile",
+            "goal new bad town",
+            "goal new bad type",
+            "goal new company",
+            "goal new company mode",
+            "goal new company page",
+            "goal new global page",
+            "goal new industry",
+            "goal new invalid company",
+            "goal new none",
+            "goal new null",
+            "goal new tile",
+            "goal new town",
+            "goal progress",
+            "goal question accepted",
+            "goal question client",
+            "goal question company",
+            "goal question four buttons",
+            "goal question information",
+            "goal question mask",
+            "goal question no button",
+            "goal question type",
+            "goal question uniqueid",
+            "goal remove",
+            "goal text",
+            "goal valid",
+            "league data",
+            "league element accepted",
+            "league element bad company",
+            "league element bad link",
+            "league element bad table",
+            "league element negative",
+            "league element null score",
+            "league element null text",
+            "league new",
+            "league remove",
+            "league score",
+            "league valid",
+            "sign build",
+            "sign company",
+            "sign deity",
+            "sign invalid mode",
+            "sign location",
+            "sign name",
+            "sign name empty",
+            "sign name long",
+            "sign name null",
+            "sign name short",
+            "sign remove",
+            "story company",
+            "story company mode",
+            "story date",
+            "story element bad goal",
+            "story element bad page",
+            "story element bad tile",
+            "story element bad type",
+            "story element company goal",
+            "story element global company goal",
+            "story element goal",
+            "story element location",
+            "story element null text",
+            "story element push",
+            "story element text",
+            "story element tile",
+            "story element vehicle",
+            "story lists",
+            "story new",
+            "story remove",
+            "story show",
+            "story sort",
+            "story title",
+            "story update bad element",
+            "story update bad tile",
+            "story update company goal",
+            "story update goal",
+            "story update location",
+            "story update null text",
+            "story update push",
+            "story update text",
+            "story update tile",
+            "story update vehicle",
+        )
+    ),
     "gs break",
 )
-# The game script's news and scroll commands, as the snapshots run's command log records
-# their packed arguments: four referenced texts, a raw text, and the two scrolls.
-COMMANDS = {"CmdCustomNewsItem": 5, "CmdScrollViewport": 2}
+# The game script's commands, as the snapshots run's command log records their packed
+# arguments: the news (four referenced texts and a raw text), the two scrolls, and the goal,
+# story page, league and sign commands of the wrappers phase (the sign totals include the
+# earlier phases' and the AI's signs; texts both in the plan's own bytes and spilled).
+COMMANDS = {
+    "CmdCustomNewsItem": 5,
+    "CmdScrollViewport": 2,
+    "CmdCreateGoal": 8,
+    "CmdRemoveGoal": 1,
+    "CmdSetGoalDestination": 2,
+    "CmdSetGoalText": 1,
+    "CmdSetGoalProgress": 2,
+    "CmdSetGoalCompleted": 1,
+    "CmdGoalQuestion": 3,
+    "CmdGoalQuestionAnswer": 2,
+    "CmdCreateStoryPage": 3,
+    "CmdCreateStoryPageElement": 8,
+    "CmdUpdateStoryPageElement": 6,
+    "CmdSetStoryPageTitle": 2,
+    "CmdSetStoryPageDate": 1,
+    "CmdShowStoryPage": 1,
+    "CmdRemoveStoryPage": 1,
+    "CmdRemoveStoryPageElement": 1,
+    "CmdCreateLeagueTable": 4,
+    "CmdCreateLeagueTableElement": 3,
+    "CmdUpdateLeagueTableElementData": 1,
+    "CmdUpdateLeagueTableElementScore": 2,
+    "CmdRemoveLeagueTableElement": 1,
+    "CmdPlaceSign": 14,
+    "CmdRenameSign": 3,
+}
 # The reloaded data holds an array, a string, an empty string, a boolean, a null, a nested table and a list
 # instance; each script prints what its Load received.
 LOADED_DATA = "load data items=1,two,3,[] flag=true none=true nested=2 list= 3=30 1=10"
@@ -238,7 +361,7 @@ def check(
 
 
 def command_rows(log: Path) -> list[str]:
-    """The logged news and scroll commands with their packed arguments, without timestamps."""
+    """The logged script commands with their packed arguments, without timestamps."""
     rows = []
     for line in log.read_text().splitlines():
         row = line.split("] ", 1)[-1]

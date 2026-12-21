@@ -808,7 +808,9 @@ def _raw_shared_records(
             block = re.sub(r"#\[[^\]]*\]", "", block)
             found += [
                 (cpp, group, rust, _resolve_default(body, param, default), kind, module)
-                for cpp, group, kind, rust, param, default, body in RECORD.findall(block)
+                for cpp, group, kind, rust, param, default, body in RECORD.findall(
+                    block
+                )
             ]
     return found
 

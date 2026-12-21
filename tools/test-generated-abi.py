@@ -493,7 +493,10 @@ class GeneratedAbiTests(unittest.TestCase):
                 return GENERATOR["generate"](root)
 
             written = generate("Probe", "*const NativeText")
-            for header in ("Probe<T = *const NativeText>", "Probe < T=*const NativeText >"):
+            for header in (
+                "Probe<T = *const NativeText>",
+                "Probe < T=*const NativeText >",
+            ):
                 with self.subTest(header=header):
                     self.assertEqual(generate(header, "T"), written)
 
