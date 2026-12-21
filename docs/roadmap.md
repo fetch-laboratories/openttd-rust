@@ -81,15 +81,17 @@ Planned, reviewed and ready now (dispatched entries are in the [resume checkpoin
 1. **#1227 PR 4** (the six override managers to Rust statics, `SoundEntry` and `_sounds`; 100–150; phase 3's last first-wave PR; closes #1227; waits on #1316; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7919204724)).
 2. **#717** (link-graph and job pools, the link-graph chunks through #1317's struct-list codec, flow publication; 260–330; waits on nothing; #634 waits on it; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/717#issuecomment-7919777748)).
 3. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; after #656 PR 1 merges, since both edit the vehicle table; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
+4. **#906 PR 2** (order backups as a Rust pool item with no C++ shell, `BKOR`, `LoadOldOrder`; 200–270; closes #906; after #656 PR 1 merges, which creates the `Consist` it holds; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038)).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
 Ready to plan (in order):
-- **#638 PRs 4–5** (depot/sign and goal/story/league pools; unblocked by #1318), **#906 PR 2** (`BKOR`, 170–230; unblocked by #1317), then **#634** (stations) when #717 is in review.
+- **#638 PRs 2–5** (the `Object` pool, then depot/sign and goal/story/league pools; PRs 4–5 unblocked by #1318), when the planned queue falls to three; **#634** (stations) when #717 is in review.
 
 Queued behind in-flight PRs (plan when predecessor is in review):
-- **#638 PRs 2–3**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
+- **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
+- **#907 PRs 2–4** (groups after #637 PR 1; `PLYR` and the face; conversions) and **#656 PRs 2–5**, each planned when its predecessor is in review.
 - **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
@@ -133,7 +135,7 @@ Running since 2026-12-21 08:13Z with the implementer limit lifted to four for th
 | **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210) | #1316, in review | #1227 PR 4 follows its merge |
 | **#725 PR 2** (YAPF fixtures; about 540; closes #725) | Draft #1319 | Implementer carries it to merge |
 | **#907 PR 1** (company record and `CompanyPool`; 100–170; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7908586008)) | Dispatched at merge 260 | Plan PRs 2–3 when it is in review |
-| Planned queue (3 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free |
+| Planned queue (4 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free |
 | Platform cadence | Passed at merge 260 (run 50843752989) | Next at merge 265 |
 | Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor when the host is quiet; next stocktake after merge 263 |
 | Phase-3 exit | 1 first-wave PR left (#1227 PR 4) | When #1227 PR 4 merges: name pool-waiting owners on #716, then the all-member deep check with no more than two implementers building |
