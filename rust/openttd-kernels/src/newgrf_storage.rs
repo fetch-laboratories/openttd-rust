@@ -337,13 +337,13 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
 /// array; one that stores a storage takes the shell, which the handle reads from it.
 #[derive(Clone, Copy)]
 pub(crate) struct PersistentStorageRef(NonNull<PersistentStorageArray<256>>);
-#[expect(unsafe_code, reason = "field loads and leaf calls of a live storage")]
 impl PersistentStorageRef {
     /// The storage of an array a leaf returns, or `None` for a null member.
     ///
     /// # Safety
     /// A non-null `array` is a live storage's array, which stays live while the
     /// handle is used.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) unsafe fn of(array: *mut PersistentStorageArray<256>) -> Option<Self> {
         NonNull::new(array).map(Self)
     }
@@ -353,12 +353,14 @@ impl PersistentStorageRef {
     ///
     /// # Safety
     /// `array` is a live storage's array, which stays live while the handle is used.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) unsafe fn of_live(array: *mut PersistentStorageArray<256>) -> Self {
         // SAFETY: the caller's contract: a live array is not null.
         Self(unsafe { NonNull::new_unchecked(array) })
     }
 
     /// `new PersistentStorage(grfid, feature, tile)`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn new(
         services: &Services,
         grfid: u32,
@@ -379,30 +381,35 @@ impl PersistentStorageRef {
     }
 
     /// The C++ `PersistentStorage`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn shell(self) -> *mut PersistentStorage {
         // SAFETY: the handle's contract.
         unsafe { (*self.0.as_ptr()).base.shell.cast() }
     }
 
     /// `grfid`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn grfid(self) -> u32 {
         // SAFETY: the handle's contract.
         unsafe { (*self.0.as_ptr()).base.grfid }
     }
 
     /// `StoreValue(pos, value)`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn store_value(self, pos: u32, value: i32) {
         // SAFETY: the handle's contract.
         unsafe { PersistentStorageArray::store_value(self.0.as_ptr(), pos, value) }
     }
 
     /// `GetValue(pos)`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn get_value(self, pos: u32) -> i32 {
         // SAFETY: the handle's contract.
         unsafe { PersistentStorageArray::get_value(self.0.as_ptr(), pos) }
     }
 
     /// `ClearChanges()`.
+    #[expect(unsafe_code, reason = "a field load or leaf call of a live storage")]
     pub(crate) fn clear_changes(self) {
         // SAFETY: the handle's contract.
         unsafe { PersistentStorageArray::clear_changes(self.0.as_ptr()) }
