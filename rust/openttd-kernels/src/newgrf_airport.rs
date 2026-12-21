@@ -1975,12 +1975,10 @@ pub(crate) mod fixture {
                 vec![AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]
                     .into_boxed_slice()
                     .try_into()
-                    .ok()
                     .expect("NUM_AIRPORTS specs");
             let mut tiles: Box<Tiles> = vec![AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize]
                 .into_boxed_slice()
                 .try_into()
-                .ok()
                 .expect("NUM_AIRPORTTILES specs");
             // SAFETY: The lock serializes every test access to the statics.
             unsafe {
