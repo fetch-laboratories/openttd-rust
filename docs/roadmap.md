@@ -78,14 +78,13 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned, reviewed and ready now (dispatched entries are in the [resume checkpoint](#resume-checkpoint)):
-1. **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180).
+1. **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; recounted to 40–100 net, dispatched as the owner's last PR by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192).
 2. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
-3. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; unblocks #635 and #1227 PR 4).
+3. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; unblocks #635 and #1227 PR 4; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
 Ready to plan (in order):
-- **#637/#497** (engines; unblocked by #1270).
 - **#725 PR 2** (~900 lines of YAPF fixtures).
 - **#638 PRs 4–5** (depot/sign and goal/story/league pools; #1243 PR 2 goes before both).
 
@@ -133,9 +132,10 @@ Running since 2026-12-21 08:13Z at merge 255 with the implementer limit lifted t
 | --- | --- | --- |
 | **#1201 PR 3** (`NGRF`, `AIPL`, `GSDT`, script save stream; 320–380; closes #1201) | Dispatched at merge 255 | Implementer carries it to merge |
 | **#1227 PR 3** (airport/airport-tile definitions; 90–135; unblocks #634) | Dispatched at merge 255 | Implementer reports to root if net removal is under 100 |
-| **#1192 PR 6** (sprite-group records and pool; 150–220; closes #1192) | Planner running | Dispatch when planned and a slot frees |
-| Planned queue (3 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free |
-| Ready to plan (3 entries) | Queued | One planner each in queue order as agent slots free |
+| **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180) | Dispatched at merge 255 | Implementer carries it to merge |
+| **#637/#497** (engines) | Planner running | Root settles open questions, then queues it |
+| Planned queue (3 entries) | Plans on issues | #1192 PR 6 takes the fourth slot when the tip profile ends; the rest in [ready-queue](#ready-queue) order as slots free |
+| Ready to plan (2 entries) | Queued | One planner each in queue order as agent slots free |
 | Platform cadence | Passed at merge 255 (run 50758472274); the five earlier reds were macOS jobs, retired by #1282 | Next at merge 260 |
 | Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) | Record the tip profile's projections; next stocktake after merge 263 |
 
