@@ -344,7 +344,7 @@ impl StandardGrfProps for HouseSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -368,7 +368,7 @@ impl StandardGrfProps for AirportSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -392,7 +392,7 @@ impl StandardGrfProps for AirportTileSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -440,7 +440,7 @@ impl StandardGrfProps for IndustrySpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 
@@ -464,7 +464,7 @@ impl StandardGrfProps for IndustryTileSpec {
     }
     fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
         // SAFETY: As above.
-        unsafe { (*spec).grf_prop.local_id = local_id };
+        unsafe { (*spec).grf_prop.props.local_id = local_id };
     }
 }
 

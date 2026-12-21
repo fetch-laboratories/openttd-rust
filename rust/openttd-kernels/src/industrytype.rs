@@ -12,7 +12,7 @@ use crate::industry_type::{
 use crate::newgrf::{CargoLabelChoice, GRFFile};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
-use crate::newgrf_commons::StandardSpriteGroup;
+use crate::newgrf_commons::StandardProps;
 use crate::services_assert::native_check;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -233,19 +233,13 @@ pub struct LayoutTile {
 }
 pub type Layout = NativeVec<LayoutTile>;
 
-/// `SubstituteGRFFileProps`, viewed in place.
+/// `SubstituteGRFFileProps`, viewed in place: its `StandardGRFFileProps` base, then the
+/// substitute and override ids.
 #[repr(C)]
 #[derive(Clone, Copy)]
-#[allow(
-    clippy::cast_sign_loss,
-    reason = "StandardGRFFileProps' static_cast<size_t>(StandardSpriteGroup::End)"
-)]
 pub struct SubstituteProps {
-    pub local_id: u16,
-    pub grfid: u32,
-    pub grffile: *const c_void,
-    pub spritegroups: [*const crate::newgrf_spritegroup::SpriteGroup;
-        StandardSpriteGroup::End.to_underlying() as usize],
+    /// The `StandardGRFFileProps` base.
+    pub props: StandardProps,
     pub subst_id: u16,
     pub override_id: u16,
 }
@@ -253,54 +247,21 @@ impl SubstituteProps {
     /// `SubstituteGRFFileProps(subst_id)`.
     pub const fn new(subst_id: u16) -> Self {
         Self {
-            local_id: 0,
-            grfid: 0,
-            grffile: std::ptr::null(),
-            spritegroups: [std::ptr::null();
-                StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize],
+            props: StandardProps::DEFAULT,
             subst_id,
             override_id: subst_id,
         }
     }
-    /// `GRFFilePropsBase::HasGrfFile`.
-    pub fn has_grf_file(&self) -> bool {
-        !self.grffile.is_null()
+}
+impl std::ops::Deref for SubstituteProps {
+    type Target = StandardProps;
+    fn deref(&self) -> &StandardProps {
+        &self.props
     }
-    /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
-    /// grf props.
-    #[expect(unsafe_code, reason = "the props' own members and the live file")]
-    pub(crate) fn set_grf_file(&mut self, grffile: Option<crate::newgrf::GRFFileRef<'_>>) {
-        // SAFETY: The members are this record's, and a file handle names a live file.
-        unsafe {
-            crate::newgrf_commons::set_grf_file(
-                (&raw mut self.grffile).cast(),
-                &raw mut self.grfid,
-                grffile.map_or(std::ptr::null(), crate::newgrf::GRFFileRef::as_ptr),
-            );
-        }
-    }
-    /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
-    pub(crate) fn set_sprite_group(
-        &mut self,
-        index: StandardSpriteGroup,
-        spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
-    ) {
-        crate::newgrf_commons::set_standard_sprite_group(
-            &mut self.spritegroups,
-            index,
-            spritegroup,
-        );
-    }
-    /// `StandardGRFFileProps::HasSpriteGroups`.
-    pub fn has_sprite_groups(&self) -> bool {
-        crate::newgrf_commons::has_standard_sprite_groups(&self.spritegroups)
-    }
-    /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`.
-    pub fn sprite_group(
-        &self,
-        entity_exists: bool,
-    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        crate::newgrf_commons::standard_sprite_group(&self.spritegroups, entity_exists)
+}
+impl std::ops::DerefMut for SubstituteProps {
+    fn deref_mut(&mut self) -> &mut StandardProps {
+        &mut self.props
     }
 }
 /// `AnimationInfo<IndustryAnimationTriggers>`.
@@ -667,7 +628,9 @@ crate::abi::layouts! {
     fn abi_layout;
     "IndustryTileLayoutTile" ["industry_spec"] => LayoutTile { ti, gfx };
     "RustVector<uint8_t>" ["industry_spec"] => NativeVec<u8> { items, count, capacity };
-    "SubstituteGRFFileProps" ["industry_spec"] => SubstituteProps { local_id, grfid, grffile, spritegroups, subst_id, override_id };
+    // The `StandardGRFFileProps` base starts at its first member; its own layout is pinned
+    // under `StandardGRFFileProps`.
+    "SubstituteGRFFileProps" ["industry_spec"] => SubstituteProps { props => local_id, subst_id, override_id };
     "AnimationInfo<IndustryAnimationTriggers>" ["industry_spec"] => AnimationInfo { frames, status, speed, triggers };
 }
 

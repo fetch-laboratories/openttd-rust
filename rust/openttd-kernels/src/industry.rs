@@ -899,8 +899,12 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
         };
         let act = if cb_res != CALLBACK_FAILED {
             // SAFETY: The spec's file is live, and the original dereferences it untested.
-            let file =
-                unsafe { GRFFileRef::of(svc.shared(), (*spec_of(owner)).grf_prop.grffile.cast()) };
+            let file = unsafe {
+                GRFFileRef::of(
+                    svc.shared(),
+                    (*spec_of(owner)).grf_prop.props.grffile.cast(),
+                )
+            };
             convert_boolean_callback(file, CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT, cb_res)
         } else if parameter == 0 {
             crate::random_func::chance16(svc.shared(), 1, 8)
@@ -1223,7 +1227,7 @@ fn change_industry_production(
             suppress_message = has_bit(res, 7);
             // Get the custom message if any
             if has_bit(res, 8) {
-                let grfid = unsafe { (*spec_of(owner)).grf_prop.grfid };
+                let grfid = unsafe { (*spec_of(owner)).grf_prop.props.grfid };
                 str = crate::newgrf_stringmapping::map_grf_string_id(
                     grfid,
                     crate::newgrf_text_type::GRFStringID::from_base(gb(reg[0] as u32, 0, 16)),
@@ -2395,7 +2399,7 @@ fn give_cargo(p: *mut Produced, amount: i32, multiplier: i32) {
 fn show_production_callback_error(spec: *const IndustrySpec, detail: &EncodedString, s: &Services) {
     // SAFETY: A live spec, whose file the original dereferences.
     let grffile =
-        unsafe { crate::newgrf::GRFFileRef::of(s.shared(), (*spec).grf_prop.grffile.cast()) };
+        unsafe { crate::newgrf::GRFFileRef::of(s.shared(), (*spec).grf_prop.props.grffile.cast()) };
     crate::error::show_error_message(
         &get_encoded_string(
             STR_NEWGRF_BUGGY,
@@ -3803,7 +3807,7 @@ mod production_policy_tests {
         // SAFETY: The spec table lives for the process; only this test uses this type, and
         // each access is one field.
         unsafe {
-            let props = &raw mut (*spec).grf_prop;
+            let props = &raw mut (*spec).grf_prop.props;
             let previous = (
                 std::mem::replace(&mut (*spec).behaviour, fields.0),
                 std::mem::replace(&mut (*props).grffile, fields.1),

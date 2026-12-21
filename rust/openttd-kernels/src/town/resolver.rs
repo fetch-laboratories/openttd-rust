@@ -588,15 +588,16 @@ unsafe fn get_distance_from_nearby_house(
                 && start_north_tile != tile + house::get_house_north_part(&mut house, map)
             {
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                let grfid = unsafe { (*hs).grf_prop.grfid };
+                let grfid = unsafe { (*hs).grf_prop.props.grfid };
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                let start_grfid = unsafe { (*start_hs).grf_prop.grfid };
+                let start_grfid = unsafe { (*start_hs).grf_prop.props.grfid };
                 let matched = match searchtype {
                     // same local id as the one requested, from the same grf
                     0 => {
                         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                        (unsafe { (*hs).grf_prop.local_id == (*start_hs).grf_prop.local_id })
-                            && grfid == start_grfid
+                        (unsafe {
+                            (*hs).grf_prop.props.local_id == (*start_hs).grf_prop.props.local_id
+                        }) && grfid == start_grfid
                     }
                     // same classid as the one requested, from the same grf
                     1 => {
@@ -751,7 +752,7 @@ pub(crate) unsafe fn house_get_variable(
             }
             let house = unsafe {
                 (*crate::override_manager::house_mngr())
-                    .get_id(parameter as HouseID, (*hs).grf_prop.grfid)
+                    .get_id(parameter as HouseID, (*hs).grf_prop.props.grfid)
             };
             if house == INVALID_HOUSE_ID {
                 0
@@ -807,7 +808,7 @@ pub(crate) unsafe fn house_get_variable(
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-            let same_file = if unsafe { (*hs).grf_prop.grffile } == grffile.cast() {
+            let same_file = if unsafe { (*hs).grf_prop.props.grffile } == grffile.cast() {
                 1
             } else {
                 2
@@ -829,7 +830,7 @@ pub(crate) unsafe fn house_get_variable(
                 // Spec only allows 8 bits, so all local-ids above 254 are clamped.
                 same_file << 8
                     // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                    | u32::from(clamp_to_u8(i64::from(unsafe { (*hs).grf_prop.local_id })))
+                    | u32::from(clamp_to_u8(i64::from(unsafe { (*hs).grf_prop.props.local_id })))
             };
             houseclass << 16 | local_houseid
         }
@@ -1001,7 +1002,7 @@ fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {
         std::ptr::null()
     } else {
         // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-        unsafe { (*hs).grf_prop.grffile.cast() }
+        unsafe { (*hs).grf_prop.props.grffile.cast() }
     }
 }
 impl TownScope {
@@ -1396,7 +1397,10 @@ pub(super) unsafe fn allow_construction(
             // SAFETY: The spec storage's contract (`house.rs`); a house whose callback
             // answered has a live file.
             unsafe {
-                crate::newgrf::GRFFileRef::of(services().shared(), (*hs).grf_prop.grffile.cast())
+                crate::newgrf::GRFFileRef::of(
+                    services().shared(),
+                    (*hs).grf_prop.props.grffile.cast(),
+                )
             },
             CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION,
             result,
@@ -1410,7 +1414,7 @@ pub(crate) unsafe fn house_get_debug_id(scope: *const HouseScope) -> u32 {
     // SAFETY: The caller's contract.
     let house_id = unsafe { (*scope).house_id };
     // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-    u32::from(unsafe { (*HouseSpec::get(house_id)).grf_prop.local_id })
+    u32::from(unsafe { (*HouseSpec::get(house_id)).grf_prop.props.local_id })
 }
 /// `HouseResolverObject::GetDebugID`, for the C++ object's override.
 ///
@@ -1551,11 +1555,11 @@ impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
     }
     fn grffile(spec: *const HouseSpec) -> *const crate::newgrf::GRFFile {
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-        unsafe { (*spec).grf_prop.grffile.cast() }
+        unsafe { (*spec).grf_prop.props.grffile.cast() }
     }
     fn grfid(spec: *const HouseSpec) -> u32 {
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-        unsafe { (*spec).grf_prop.grfid }
+        unsafe { (*spec).grf_prop.props.grfid }
     }
 }
 
