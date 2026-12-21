@@ -41,15 +41,16 @@ fn leaves(vehicle: crate::vehicle::VehicleServices) -> Leaves {
 }
 
 /// A live aircraft record and state with the original constructor defaults,
-/// including a default (`OT_NOTHING`) current order.
-fn aircraft() -> Vehicle {
+/// with a current order of `order_type`.
+#[expect(unsafe_code, reason = "binds the test vehicle's fresh order block")]
+fn aircraft_with_order(order_type: crate::order_type::OrderType) -> Vehicle {
     let handle = crate::vehicle_base::VehicleRecord::new(
         std::ptr::null_mut(),
         crate::vehicle_type::VehicleType::VEH_AIRCRAFT,
     );
     let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
         current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-            r#type: crate::order_type::OrderType::OT_NOTHING.to_underlying(),
+            r#type: order_type.to_underlying(),
             flags: 0,
             dest: 0,
             refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
@@ -68,6 +69,12 @@ fn aircraft() -> Vehicle {
         state: super::openttd_rust_aircraft_state_new(),
         id: 17,
     }
+}
+
+/// A live aircraft record and state with the original constructor defaults,
+/// including a default (`OT_NOTHING`) current order.
+fn aircraft() -> Vehicle {
+    aircraft_with_order(crate::order_type::OrderType::OT_NOTHING)
 }
 
 /// One asymmetric input, rotated by each `Direction` the original handles. The
@@ -432,6 +439,10 @@ mod helipad_service {
 /// services a helicopter only when `order.serviceathelipad` is enabled; with it disabled, all
 /// four service writes and the vehicle-details dirty call are skipped.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "binds the test World over stack-owned service tables"
+)]
 fn helicopter_at_terminal_honors_service_at_helipad() {
     use crate::engine::Lifecycle;
     use crate::order_type::OrderType;
@@ -465,18 +476,11 @@ fn helicopter_at_terminal_honors_service_at_helipad() {
     leaves.fta_heading = heading;
     leaves.helipads = one_helipad;
 
-    let v = aircraft();
+    let v = aircraft_with_order(OrderType::OT_GOTO_DEPOT);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
-    // SAFETY: `v` owns its fresh order and aircraft state allocations for this test.
-    unsafe {
-        (*(*v.base().0.as_ptr()).orders)
-            .current_order
-            .assume_init_mut()
-            .r#type = OrderType::OT_GOTO_DEPOT.to_underlying();
-        (*v.state).previous_pos = 1;
-        (*v.state).pos = 2;
-    }
+    v.set_previous_pos(1);
+    v.set_pos(2);
 
     // SAFETY: `leaves`, `shared`, and `settings` stay live for the duration of `w`.
     let w = unsafe { World::<false>::new(&raw const leaves) };
