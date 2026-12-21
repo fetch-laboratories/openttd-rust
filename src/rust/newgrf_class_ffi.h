@@ -9,7 +9,7 @@ struct AirportSpec;
 struct ObjectSpec;
 struct OpenTTDObjectServices;
 struct OpenTTDSharedServices;
-/** The class table of an instantiation whose specs C++ stores: the airports and the objects. */
+/** The class table of an instantiation whose specs C++ stores: the objects. */
 template <typename T> struct OpenTTDGRFClassServices {
 	uint16_t (*class_index)(const T *) noexcept OPENTTD_SERVICE_DEFAULT(class_index);
 	void (*set_index)(T *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_index);
@@ -19,7 +19,6 @@ template <typename T> struct OpenTTDGRFClassServices {
 extern "C" uint16_t openttd_rust_station_layout_key(uint8_t, uint8_t);
 extern "C" uint8_t openttd_rust_is_waypoint_class_abi(uint32_t);
 extern "C++" inline bool openttd_rust_is_waypoint_class(uint32_t a0) { return openttd_rust_is_waypoint_class_abi(a0) != 0; }
-using OpenTTDAirportClassServices = OpenTTDGRFClassServices<AirportSpec>;
 using OpenTTDObjectClassServices = OpenTTDGRFClassServices<ObjectSpec>;
 template <typename T> struct RustGRFClassOps;
 extern "C" {
@@ -75,7 +74,7 @@ template <> struct RustGRFClassOps<RoadStopSpec> {
 	static constexpr auto by_grf = openttd_rust_roadstop_class_by_grf;
 };
 extern "C" {
-void openttd_rust_airport_class_reset(const OpenTTDGRFClassServices<AirportSpec> *);
+void openttd_rust_airport_class_reset();
 uint16_t openttd_rust_airport_class_allocate(uint32_t, uint16_t);
 void * openttd_rust_airport_class_classes();
 uint32_t openttd_rust_airport_class_count();

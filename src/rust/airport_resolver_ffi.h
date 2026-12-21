@@ -10,38 +10,24 @@ struct AirportSpec; struct AirportTileSpec;
 struct Town;
 enum VehicleType : uint8_t;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct AirportFTAClass; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
-struct OpenTTDResolverObject; enum TTDPAirportType : uint8_t;
+struct OpenTTDResolverObject;
 /* The scope records, defined once in Rust (`newgrf_airport.rs`); the C++ AirportScopeResolver
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
 	OpenTTDStorage256 *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
-	uint8_t (*animation_special_flags)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_special_flags);
-	uint8_t (*animation_triggers)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);
-	const AirportSpec *(*base_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_spec);
 	Station *(*by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(by_tile);
-	uint8_t (*catchment)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(catchment);
-	size_t (*depot_count)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(depot_count);
-	TileIndexDiffC (*depot_offset)(const AirportSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_offset);
 	const AirportFTAClass *dummy_fta;
 	const AirportSpec *dummy_spec;
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
-	const AirportFTAClass *(*fta)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(fta);
 	uint8_t (*fta_heading)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_heading);
 	uint8_t (*fta_position)(const AirportFTAClass *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(fta_position);
 	Station *(*get_station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station);
-	uint32_t (*hangar_tile)(const BaseStation *, uint32_t, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(hangar_tile);
-	bool (*has_hangar)(const BaseStation *, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(has_hangar);
 	uint8_t (*layout)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(layout);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	int32_t (*max_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(max_year);
-	int32_t (*min_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(min_year);
-	uint32_t (*rotated_offset)(const BaseStation *, TileIndexDiffC, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rotated_offset);
 	void (*set_airport_psa)(BaseStation *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
-	const AirportTileSpec *(*tile_spec)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_spec);
-	TTDPAirportType (*ttd_airport_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(ttd_airport_type);
 	const OpenTTDVehicleServices *vehicles;
 };
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept;
@@ -54,7 +40,7 @@ extern "C++" inline bool openttd_rust_can_vehicle_use_station(const OpenTTDVehic
 uint8_t openttd_rust_is_hangar_abi(uint32_t, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_is_hangar(uint32_t a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_is_hangar_abi(a0, a1) != 0; }
 const AirportSpec *openttd_rust_airport_get_spec(uint32_t, uint8_t, const OpenTTDAirportResolverServices *);
-const AirportSpec *openttd_rust_airport_spec(uint8_t, const OpenTTDAirportResolverServices *);
+const AirportSpec *openttd_rust_airport_spec(uint8_t);
 uint8_t openttd_rust_airport_available_abi(const AirportSpec *, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_airport_available(const AirportSpec *a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_airport_available_abi(a0, a1) != 0; }
 uint8_t openttd_rust_airport_in_bounds_abi(const AirportSpec *, uint8_t, uint32_t, const OpenTTDAirportResolverServices *);
@@ -76,6 +62,6 @@ void openttd_rust_airport_tile_resolver_object(OpenTTDResolverObject *, const Op
 ScopeResolver *openttd_rust_airport_tile_scope(ScopeResolver *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint32_t openttd_rust_airport_tile_variable(const OpenTTDAirportTileScopeResolver *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 uint32_t openttd_rust_airport_tile_random_bits(const OpenTTDAirportTileScopeResolver *);
-uint8_t openttd_rust_airport_translate_tile(uint8_t, const OpenTTDAirportResolverServices *);
+uint8_t openttd_rust_airport_translate_tile(uint8_t);
 }
 #endif

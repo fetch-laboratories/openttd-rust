@@ -10,7 +10,7 @@
 #include "house_definition_table.h"
 #include "station_definition_table.h"
 #include "industry_definition_ffi.h"
-#include "airport_definitions_ffi.h"
+#include "airport_definition_table.h"
 #include "type_registry_ffi.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
@@ -31,7 +31,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
 		.action2 = &GetRustAction2Services(),
-		.airport_classes = &AirportClass::GetServices(),
 		.airports = &GetAirportDefinitionServices(),
 		.cargo = &GetRustCargoRegistryServices(),
 		.clocks = &GetRustClockServices(),
@@ -90,14 +89,12 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 	};
 	return services;
 }
-#include "abi-visit-OpenTTDAirportDefinitionServices.hpp"
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
 #include "abi-visit-OpenTTDAction2Services.hpp"
-#include "abi-visit-OpenTTDAirportClassServices.hpp"
 #include "abi-visit-OpenTTDObjectClassServices.hpp"
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
+	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.object_classes);
 }

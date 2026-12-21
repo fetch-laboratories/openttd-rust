@@ -70,13 +70,8 @@ struct OpenTTDStationCommandServices {
 	uint32_t (*order_station_location)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(order_station_location);
 	const OpenTTDAircraftLeaves *aircraft;
 	const OpenTTDAirportResolverServices *airport_runtime;
-	size_t (*airport_layout_count)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_layout_count);
-	OpenTTDAirportSize (*airport_size)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_size);
-	OpenTTDAirportLayout (*airport_layout)(const AirportSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_layout);
-	OpenTTDAirportLayoutTile (*airport_layout_tile)(const AirportSpec *, uint8_t, uint32_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_layout_tile);
 	uint32_t (*iterator_tile)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_tile);
 	void (*iterator_next)(TileIterator *) noexcept OPENTTD_SERVICE_DEFAULT(iterator_next);
-	uint8_t (*airport_noise)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_noise);
 	uint16_t (*town_max_noise)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_max_noise);
 	const OpenTTDTownHandle *(*station_town)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_town);
 	uint32_t (*airport_tile)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
@@ -86,12 +81,10 @@ struct OpenTTDStationCommandServices {
 	void (*set_airport_details)(BaseStation *, uint8_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_details);
 	void (*make_airport)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_airport);
 	OrthogonalTileArea *(*airport_area)(Station *) noexcept OPENTTD_SERVICE_DEFAULT(airport_area);
-	bool (*airport_animated)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_animated);
 
 	void (*station_view_invalidate)(BaseStation *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(station_view_invalidate);
 	void (*town_view_dirty)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_view_dirty);
 	OpenTTDAircraftVehicle (*aircraft_vehicle)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_vehicle);
-	uint32_t (*hangar_count)(BaseStation *, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(hangar_count);
 	void (*delete_airport_storage)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(delete_airport_storage);
 	void (*clear_airport)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear_airport);
 	const OpenTTDClearServices *clear;

@@ -446,6 +446,7 @@ COMMAND_SOURCE = r"""
 #include "grf-file-fixture.hpp"
 #include "house-spec-fixture.hpp"
 #include "station-spec-fixture.hpp"
+#include "airport-spec-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -1360,7 +1361,7 @@ static bool StationCommands(std::span<std::string_view> args)
 		StationNeed(IsAirportTile(tile(20, 1)), __LINE__);
 		StationID airport = GetStationIndex(tile(20, 1));
 		Backup<bool> noise_setting(_settings_game.economy.station_noise_level, true);
-		uint distance; Town *nearest = AirportGetNearestTown(AirportSpec::Get(AT_SMALL), Station::Get(airport)->airport.rotation, tile(20, 1), AirportTileIterator(Station::Get(airport)), distance);
+		uint distance; Town *nearest = AirportGetNearestTown(GetAirportSpec(AT_SMALL), Station::Get(airport)->airport.rotation, tile(20, 1), AirportTileIterator(Station::Get(airport)), distance);
 		Backup<uint16_t> noise(nearest->noise_reached, UINT16_MAX);
 		auto noisy = Command<CMD_BUILD_AIRPORT>::Do(test, tile(20, 1), AT_SMALL, 0, NEW_STATION, true);
 		StationCost("airport-noise-limit", noisy); StationNeed(noisy.GetErrorMessage() == STR_ERROR_LOCAL_AUTHORITY_REFUSES_NOISE, __LINE__);

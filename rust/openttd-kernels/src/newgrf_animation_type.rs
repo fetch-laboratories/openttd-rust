@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared animation statuses and information from `newgrf_animation_type.h`.
-use crate::station_type::StationAnimationTriggers;
+use crate::station_type::{AirportAnimationTriggers, StationAnimationTriggers};
 
 /// Native `AnimationStatus`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -66,8 +66,33 @@ impl StationAnimationInfo {
     };
 }
 
+/// `AnimationInfo<AirportAnimationTriggers>`: information about the animation of an airport
+/// tile spec.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AirportAnimationInfo {
+    /// The number of frames.
+    pub frames: u8,
+    /// Status.
+    pub status: AnimationStatus,
+    /// The speed: time between frames = 2^speed ticks.
+    pub speed: u8,
+    /// The enabled animation triggers.
+    pub triggers: AirportAnimationTriggers,
+}
+impl AirportAnimationInfo {
+    /// `AnimationInfo<AirportAnimationTriggers>{}`.
+    pub const DEFAULT: Self = Self {
+        frames: 0,
+        status: AnimationStatus::NoAnimation,
+        speed: 2,
+        triggers: AirportAnimationTriggers::EMPTY,
+    };
+}
+
 crate::abi::layouts! {
     fn abi_layout;
+    "AnimationInfo<AirportAnimationTriggers>" ["airport_spec"] => AirportAnimationInfo { frames, status, speed, triggers };
     "AnimationInfo<StationAnimationTriggers>" ["station_spec"] => StationAnimationInfo { frames, status, speed, triggers };
     "AnimationInfo<void>" ["house_spec"] => AnimationInfo { frames, status, speed };
 }

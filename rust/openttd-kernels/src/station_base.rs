@@ -1,6 +1,16 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Constants shared from `station_base.h`.
-#![allow(unsafe_code)]
+//! Constants shared from `station_base.h`, `Airport::GetSpec` with the airport members read
+//! through it, and the hangar bodies of `struct Airport`.
+//!
+//! The station records stay C++'s and are read through the command table. An airport's spec is
+//! a slot of `newgrf_airport.rs`'s static array or the dummy constant: both live for the
+//! process, and what a slot holds changes only while GRFs load, so a spec read here is live
+//! and unchanged for the entry. Its `depots` view a constant table of `table/airport_movement.h`.
+use crate::bitmath_func::{has_bit, set_bit};
+use crate::direction_func::{change_dir, dir_difference};
+use crate::direction_type::Direction;
+use crate::map_type::TileIndexDiffC;
+use crate::newgrf_airport::{AirportSpec, HangarTileTable};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 
@@ -99,18 +109,18 @@ pub(crate) fn airport_get_spec(
     tile: TileIndex,
     kind: impl FnOnce() -> u8,
     s: &crate::newgrf_airport::Services,
-) -> *const crate::station_cmd::AirportSpec {
+) -> *const AirportSpec {
     if tile == TileIndex::INVALID_TILE {
         return s.dummy_spec;
     }
-    crate::newgrf_airport::airport_spec_get(kind(), s)
+    AirportSpec::get(kind()).cast_const()
 }
 
 /// `st->airport.GetSpec()`: [`airport_get_spec`] of the airport of the station `st`.
 pub(crate) fn station_airport_get_spec(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
-) -> *const crate::station_cmd::AirportSpec {
+) -> *const AirportSpec {
     let c = s.commands();
     airport_get_spec(
         TileIndex::from_base((c.airport_tile)(st)),
@@ -121,19 +131,149 @@ pub(crate) fn station_airport_get_spec(
 
 /// `st->airport.GetFTA()`: get the finite-state machine for this airport or the finite-state
 /// machine for the dummy airport in case this isn't an airport.
+#[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
 pub(crate) fn station_airport_get_fta(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> *const std::ffi::c_void {
-    (s.fta)(station_airport_get_spec(st, s))
+    // SAFETY: The module's contract: a live spec; a field-sized load.
+    unsafe { (*station_airport_get_spec(st, s)).fsm }
 }
 
-/// `Airport::HasHangar`, after its canonical spec selection.
+/// `st->airport.HasHangar()`: check if this airport has at least one hangar.
+#[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
 pub(crate) fn airport_has_hangar(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    (s.has_hangar)(st, station_airport_get_spec(st, s))
+    // SAFETY: The module's contract: a live spec; a field-sized load.
+    unsafe { (*station_airport_get_spec(st, s)).depots.len != 0 }
+}
+
+/// The members of `struct Airport` that its hangar bodies read besides the spec: the airport's
+/// northern tile and its rotation. The station's record stays C++'s; a body reads both once
+/// per entry, before it walks the depots of a spec the module's contract describes.
+#[derive(Clone, Copy)]
+pub(crate) struct AirportHangars {
+    /// The top-most tile of the airport.
+    pub tile: TileIndex,
+    /// How this airport is rotated.
+    pub rotation: Direction,
+    /// The map, for `TileDiffXY`.
+    pub map: crate::map_func::Map,
+}
+
+#[expect(
+    unsafe_code,
+    reason = "the command table and the spec's constant depot table"
+)]
+impl AirportHangars {
+    /// `st->airport`'s tile and rotation.
+    pub(crate) fn of(
+        st: *const crate::station::BaseStation,
+        c: &crate::station_cmd::CommandServicesTable,
+    ) -> Self {
+        // SAFETY: The command table points at the process-lifetime shared table.
+        let map = unsafe { &*c.shared }.map();
+        Self {
+            tile: TileIndex::from_base((c.airport_tile)(st)),
+            rotation: Direction::from_underlying((c.airport_rotation)(st)),
+            map,
+        }
+    }
+
+    /// `Airport::GetRotatedTileFromOffset`: add the tileoffset to the base tile of this
+    /// airport but rotate it first.
+    /// @param tidc The tilediff to add to the airport tile.
+    /// @return The tile of this airport plus the rotated offset.
+    pub(crate) fn get_rotated_tile_from_offset(
+        self,
+        tidc: TileIndexDiffC,
+        r#as: &AirportSpec,
+    ) -> TileIndex {
+        let (x, y) = (i32::from(tidc.x), i32::from(tidc.y));
+        let (size_x, size_y) = (i32::from(r#as.size_x), i32::from(r#as.size_y));
+        match self.rotation {
+            Direction::DIR_N => self.tile + self.map.to_tile_index_diff(tidc),
+
+            Direction::DIR_E => self.tile + self.map.diff(y, size_x - 1 - x),
+
+            Direction::DIR_S => self.tile + self.map.diff(size_x - 1 - x, size_y - 1 - y),
+
+            Direction::DIR_W => self.tile + self.map.diff(size_y - 1 - y, x),
+
+            _ => crate::services_assert::not_reached(),
+        }
+    }
+
+    /// `Airport::GetHangarTile`: get the first tile of the given hangar.
+    /// @param hangar_num The hangar to get the location of.
+    /// @pre hangar_num < GetNumHangars().
+    /// @return A tile with the given hangar.
+    pub(crate) fn get_hangar_tile(self, hangar_num: u32, r#as: &AirportSpec) -> TileIndex {
+        // SAFETY: The module's contract: a constant table.
+        for depot in unsafe { r#as.depots.as_slice() } {
+            if u32::from(depot.hangar_num) == hangar_num {
+                return self.get_rotated_tile_from_offset(depot.ti, r#as);
+            }
+        }
+        crate::services_assert::not_reached()
+    }
+
+    /// `Airport::GetHangarExitDirection`: get the exit direction of the hangar at a specific
+    /// tile.
+    /// @param tile The tile to query.
+    /// @pre IsHangarTile(tile).
+    /// @return The exit direction of the hangar, taking airport rotation into account.
+    pub(crate) fn get_hangar_exit_direction(
+        self,
+        tile: TileIndex,
+        r#as: &AirportSpec,
+    ) -> Direction {
+        let htt = self.get_hangar_data_by_tile(tile, r#as);
+        change_dir(
+            htt.dir,
+            dir_difference(self.rotation, r#as.layouts[0].rotation),
+        )
+    }
+
+    /// `Airport::GetHangarNum`: get the hangar number of the hangar at a specific tile.
+    /// @param tile The tile to query.
+    /// @pre IsHangarTile(tile).
+    /// @return The hangar number of the hangar at the given tile.
+    pub(crate) fn get_hangar_num(self, tile: TileIndex, r#as: &AirportSpec) -> u32 {
+        let htt = self.get_hangar_data_by_tile(tile, r#as);
+        u32::from(htt.hangar_num)
+    }
+
+    /// `Airport::GetNumHangars`: get the number of hangars on this airport.
+    pub(crate) fn get_num_hangars(r#as: &AirportSpec) -> u32 {
+        let mut num = 0;
+        let mut counted = 0u32;
+        // SAFETY: The module's contract: a constant table.
+        for depot in unsafe { r#as.depots.as_slice() } {
+            if !has_bit(counted, depot.hangar_num) {
+                num += 1;
+                set_bit(&mut counted, depot.hangar_num);
+            }
+        }
+        num
+    }
+
+    /// `Airport::GetHangarDataByTile`: retrieve hangar information of a hangar at a given
+    /// tile.
+    /// @param tile %Tile containing the hangar.
+    /// @return The requested hangar information.
+    /// @pre The \a tile must be at a hangar tile at an airport.
+    fn get_hangar_data_by_tile(self, tile: TileIndex, r#as: &AirportSpec) -> HangarTileTable {
+        // SAFETY: The module's contract: a constant table.
+        for depot in unsafe { r#as.depots.as_slice() } {
+            if self.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
+                return *depot;
+            }
+        }
+        crate::services_assert::not_reached()
+    }
 }
 
 /// Native `GoodsEntry`; storage remains in the station shell.
@@ -149,6 +289,7 @@ pub struct GoodsEntry {
 /// # Safety
 /// A non-null `flows` is live and serialized; `random_range` changes only the
 /// random state.
+#[expect(unsafe_code, reason = "the caller's live flow map")]
 pub(crate) unsafe fn goods_get_via(
     flows: *mut crate::cargo_flow::FlowStatMap,
     source: StationID,
@@ -312,5 +453,84 @@ mod tests {
         assert_eq!(airport_tile.station_gfx(), StationGfx::from_base(23));
         assert_eq!(crate::services_assert::failure_count(), 5);
         drop((tiles, extended));
+    }
+
+    /// `Airport::GetRotatedTileFromOffset`, `GetHangarTile`, `GetHangarNum`,
+    /// `GetHangarExitDirection` and `GetNumHangars` (`station_base.h`) on a rotated airport: the
+    /// intercontinental airport's 9 by 11 extent and its two depots
+    /// (`_airport_depots_intercontinental`: `{0, 5}` and `{8, 4}`, both exiting `DIR_SE`, hangars 0
+    /// and 1) with a layout of rotation `DIR_N`, at tile (10, 10) of a 64-wide map. The
+    /// expectations are the arithmetic of those bodies: `DIR_E` offsets by `(y, size_x - 1 - x)`,
+    /// `DIR_S` by `(size_x - 1 - x, size_y - 1 - y)` and `DIR_W` by `(size_y - 1 - y, x)`, and the
+    /// exit turns `DIR_SE` by the rotation's difference from the layout's.
+    #[test]
+    fn hangar_bodies_rotate_the_depots_of_an_airport() {
+        use super::{AirportHangars, AirportSpec, HangarTileTable};
+        use crate::direction_type::Direction;
+        use crate::industrytype::{NativeSpan, NativeVec};
+        use crate::map_type::TileIndexDiffC;
+        use crate::newgrf_airport::AirportTileLayout;
+
+        let depots = [
+            HangarTileTable {
+                ti: TileIndexDiffC { x: 0, y: 5 },
+                dir: Direction::DIR_SE,
+                hangar_num: 0,
+            },
+            HangarTileTable {
+                ti: TileIndexDiffC { x: 8, y: 4 },
+                dir: Direction::DIR_SE,
+                hangar_num: 1,
+            },
+        ];
+        let spec = AirportSpec {
+            layouts: NativeVec::from_vec(vec![AirportTileLayout {
+                tiles: NativeVec::new(),
+                rotation: Direction::DIR_N,
+            }]),
+            depots: NativeSpan {
+                data: depots.as_ptr(),
+                len: depots.len(),
+            },
+            size_x: 9,
+            size_y: 11,
+            ..AirportSpec::DEFAULT
+        };
+        let map = crate::map_func::Map::from_log_x(6);
+        let xy = |x: u32, y: u32| TileIndex::from_base(y * 64 + x);
+        assert_eq!(AirportHangars::get_num_hangars(&spec), 2);
+        for (rotation, hangars, exit) in [
+            (
+                Direction::DIR_E,
+                [xy(15, 18), xy(14, 10)],
+                Direction::DIR_SW,
+            ),
+            (
+                Direction::DIR_S,
+                [xy(18, 15), xy(10, 16)],
+                Direction::DIR_NW,
+            ),
+            (
+                Direction::DIR_W,
+                [xy(15, 10), xy(16, 18)],
+                Direction::DIR_NE,
+            ),
+        ] {
+            let airport = AirportHangars {
+                tile: xy(10, 10),
+                rotation,
+                map,
+            };
+            for (hangar, tile) in hangars.into_iter().enumerate() {
+                let hangar = u32::try_from(hangar).expect("two hangars");
+                assert_eq!(airport.get_hangar_tile(hangar, &spec), tile, "{rotation:?}");
+                assert_eq!(airport.get_hangar_num(tile, &spec), hangar, "{rotation:?}");
+                assert_eq!(
+                    airport.get_hangar_exit_direction(tile, &spec),
+                    exit,
+                    "{rotation:?}"
+                );
+            }
+        }
     }
 }

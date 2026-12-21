@@ -5,8 +5,6 @@
 #include "spec_services_ffi.h"
 #include "services_cargo.h"
 #include "services_newgrf.h"
-#include "../newgrf_airport.h"
-#include "../newgrf_airporttiles.h"
 #include "../newgrf_object.h"
 #include <type_traits>
 template <typename Spec>
@@ -28,15 +26,6 @@ inline constexpr OpenTTDStandardSpecServices<Spec> _rust_spec_standard{
 	.has_sprite_groups = RustSpecHasSpriteGroups<Spec>,
 	.set_sprite_group = RustSpecSetStandardSpriteGroup<Spec>,
 	.get_sprite_group = RustSpecSpriteGroup<Spec>,
-};
-template <typename Spec>
-inline constexpr OpenTTDSubstituteSpecServices<Spec> _rust_spec_substitute{
-	.enabled = RustSpecEnabled<Spec>,
-	.override_id = RustSpecOverride<Spec>,
-	.set_enabled = RustSpecSetEnabled<Spec>,
-	.set_override_id = RustSpecSetOverride<Spec>,
-	.set_subst_id = RustSpecSetSubstitute<Spec>,
-	.subst_id = RustSpecSubstitute<Spec>,
 };
 template <typename Spec>
 constexpr const OpenTTDSpecAnimatedServices<Spec> *RustSpecAnimatedTable() noexcept
@@ -66,15 +55,6 @@ constexpr const OpenTTDStandardSpecServices<Spec> *RustSpecStandardTable() noexc
 		return nullptr;
 	}
 }
-template <typename Spec>
-constexpr const OpenTTDSubstituteSpecServices<Spec> *RustSpecSubstituteTable() noexcept
-{
-	if constexpr (requires(Spec *spec) { spec->grf_prop.subst_id; spec->enabled; }) {
-		return &_rust_spec_substitute<Spec>;
-	} else {
-		return nullptr;
-	}
-}
 template <typename Spec, typename Triggers>
 inline constexpr OpenTTDSpecServices<Spec, Triggers> _rust_spec_services{
 	.animated = RustSpecAnimatedTable<Spec>(),
@@ -89,11 +69,8 @@ inline constexpr OpenTTDSpecServices<Spec, Triggers> _rust_spec_services{
 	.set_grf_file = RustSpecSetGRFFile<Spec>,
 	.set_local_id = RustSpecSetLocalID<Spec>,
 	.standard = RustSpecStandardTable<Spec>(),
-	.substitute = RustSpecSubstituteTable<Spec>(),
 };
 static constexpr OpenTTDNewGRFSpecs _rust_newgrf_specs{
-	.airport = &_rust_spec_services<AirportSpec, uint8_t>,
-	.airport_tile = &_rust_spec_services<AirportTileSpec, uint8_t>,
 	.object = &_rust_spec_services<ObjectSpec, uint16_t>,
 };
 #endif /* RUST_SPEC_SERVICES_HPP */

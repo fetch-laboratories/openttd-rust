@@ -1053,6 +1053,47 @@ pub unsafe extern "C" fn openttd_test_house_spec_copy(
     // SAFETY: Two distinct live specs.
     unsafe { (*target).clone_from(&*source) };
 }
+/// `*target = *source` of two airport specs for a fixture: a deep copy, layouts and badges
+/// included.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_airport_spec_copy(
+    target: *mut crate::newgrf_airport::AirportSpec,
+    source: *const crate::newgrf_airport::AirportSpec,
+) {
+    if std::ptr::eq(target, source) {
+        return;
+    }
+    // SAFETY: Two distinct live specs.
+    unsafe { (*target).clone_from(&*source) };
+}
+/// The destruction of a fixture's own `AirportSpec`, which frees its vectors.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_airport_spec_drop(
+    spec: *mut crate::newgrf_airport::AirportSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
+/// `*target = *source` of two airport tile specs for a fixture: a deep copy, badges included.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_airport_tile_spec_copy(
+    target: *mut crate::newgrf_airport::AirportTileSpec,
+    source: *const crate::newgrf_airport::AirportTileSpec,
+) {
+    if std::ptr::eq(target, source) {
+        return;
+    }
+    // SAFETY: Two distinct live specs.
+    unsafe { (*target).clone_from(&*source) };
+}
+/// The destruction of a fixture's own `AirportTileSpec`, which frees its badges.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_airport_tile_spec_drop(
+    spec: *mut crate::newgrf_airport::AirportTileSpec,
+) {
+    // SAFETY: The module's contract: the fixture's own live spec, dropped once.
+    unsafe { std::ptr::drop_in_place(spec) };
+}
 /// Frees a fixture's `GRFFile`: deletes its specs through `shared`, then frees its vectors.
 /// The record's storage stays the caller's.
 /// # Safety

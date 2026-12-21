@@ -354,6 +354,7 @@ impl AirportFTAClassFlags {
 
 /// Original `GetAirport`: get the finite state machine of an airport type, preserving the
 /// distinct dummy finite-state machine.
+#[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 pub(crate) fn get_airport(
     airport_type: u8,
     s: &crate::newgrf_airport::Services,
@@ -361,27 +362,31 @@ pub(crate) fn get_airport(
     if airport_type == AirportTypes::AT_DUMMY.to_underlying() {
         s.dummy_fta
     } else {
-        (s.fta)(crate::newgrf_airport::airport_spec_get(airport_type, s))
+        // SAFETY: A slot of the static array; a field-sized load.
+        unsafe { (*crate::newgrf_airport::AirportSpec::get(airport_type)).fsm }
     }
 }
 
 /// Original `GetVehiclePosOnBuild`: the position (index in airport node array) where an
 /// aircraft built on `hangar_tile` ends up. The hangar operation consumes the selected spec
 /// directly, keeping its native scan and rotation.
+#[expect(unsafe_code, reason = "reads the airport's spec in place")]
 pub(crate) fn get_vehicle_pos_on_build(
     hangar_tile: TileIndex,
     s: &crate::newgrf_airport::Services,
 ) -> u8 {
     let st = crate::station_map::station_get_by_tile(hangar_tile, s).cast();
-    let spec = crate::station_base::station_airport_get_spec(st, s);
-    let apc = (s.fta)(spec);
+    // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
+    let r#as = unsafe { &*crate::station_base::station_airport_get_spec(st, s) };
+    let apc = r#as.fsm;
+    let airport = crate::station_base::AirportHangars::of(st, s.commands());
     /* When we click on hangar we know the tile it is on. By that we know
      * its position in the array of depots the airport has.....we can search
      * layout for #th position of depot. Since layout must start with a listing
      * of all depots, it is simple */
     let mut i = 0_u32;
     loop {
-        if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
+        if airport.get_hangar_tile(i, r#as) == hangar_tile {
             native_assert!(
                 (s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying()
             );

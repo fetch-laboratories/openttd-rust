@@ -12,13 +12,17 @@
 
 #include "airport.h"
 #include "timer/timer_game_calendar.h"
+#include "newgrf_animation_type.h"
 #include "newgrf_badge_type.h"
+#include "newgrf_callbacks.h"
 #include "newgrf_class.h"
 #include "newgrf_commons.h"
 #include "newgrf_spritegroup.h"
 #include "newgrf_town.h"
+#include "station_type.h"
 #include "tilearea_type.h"
 #include "rust/airport_resolver_ffi.h"
+#include "rust/rust_vector.h"
 
 /** Copy from station_map.h */
 typedef uint8_t StationGfx;
@@ -99,54 +103,50 @@ struct HangarTileTable {
 	uint8_t hangar_num;   ///< The hangar to which this tile belongs.
 };
 
-struct AirportTileLayout {
-	std::vector<AirportTileTable> tiles; ///< List of all tiles in this layout.
-	Direction rotation; ///< The rotation of this layout.
-};
+/* AirportTileLayout, AirportSpec and AirportTileSpec are defined in Rust (newgrf_airport.rs).
+ * AirportSpec::specs and AirportTileSpec::tiles are Rust statics read in place: the address of
+ * a slot never changes, and what it holds changes only while GRFs load. */
+#include "abi-record-airport_spec.h"
+
+extern "C" AirportSpec (*openttd_rust_airport_specs())[NUM_AIRPORTS];
+/** Specs of the airports. */
+inline AirportSpec (&_airport_specs)[NUM_AIRPORTS] = *openttd_rust_airport_specs();
+extern const AirportSpec _dummy_airport_spec; ///< The dummy airport.
 
 /**
- * Defines the data structure for an airport.
+ * Retrieve airport spec for the given airport. If an override is available
+ *  it is returned.
+ * @param type index of airport
+ * @return A pointer to the corresponding AirportSpec
  */
-struct AirportSpec : NewGRFSpecBase<AirportClassID> {
-	const struct AirportFTAClass *fsm;     ///< the finite statemachine for the default airports
-	std::vector<AirportTileLayout> layouts; ///< List of layouts composing the airport.
-	std::span<const HangarTileTable> depots; ///< Position of the depots on the airports.
-	uint8_t size_x;                           ///< size of airport in x direction
-	uint8_t size_y;                           ///< size of airport in y direction
-	uint8_t noise_level;                      ///< noise that this airport generates
-	uint8_t catchment;                        ///< catchment area of this airport
-	TimerGameCalendar::Year min_year;      ///< first year the airport is available
-	TimerGameCalendar::Year max_year;      ///< last year the airport is available
-	StringID name;                         ///< name of this airport
-	TTDPAirportType ttd_airport_type;      ///< ttdpatch airport type (Small/Large/Helipad/Oilrig)
-	SpriteID preview_sprite;               ///< preview sprite for this airport
-	uint16_t maintenance_cost;               ///< maintenance cost multiplier
-	/* Newgrf data */
-	bool enabled;                          ///< Entity still available (by default true). Newgrf can disable it, though.
-	SubstituteGRFFileProps grf_prop; ///< Properties related to the grf file.
-	std::vector<BadgeID> badges;
+inline const AirportSpec *GetAirportSpec(uint8_t type)
+{
+	return openttd_rust_airport_spec(type);
+}
 
-	static const AirportSpec *Get(uint8_t type);
-	/** Canonical array read; callers retain the original branch-specific checks. */
-	static AirportSpec *RustRawSpec(uint16_t type) noexcept;
+/** Check whether this airport is available to build. */
+inline bool IsAirportSpecAvailable(const AirportSpec *spec)
+{
+	return openttd_rust_airport_available(spec, &GetAirportResolverServices());
+}
 
-	bool IsAvailable() const;
-	bool IsWithinMapBounds(uint8_t table, TileIndex index) const;
+/**
+ * Check if the airport would be within the map bounds at the given tile.
+ * @param table Selected layout table. This affects airport rotation, and therefore dimensions.
+ * @param tile Top corner of the airport.
+ * @return true iff the airport would be within the map bounds at the given tile.
+ */
+inline bool IsAirportSpecWithinMapBounds(const AirportSpec *spec, uint8_t table, TileIndex tile)
+{
+	return openttd_rust_airport_in_bounds(spec, table, tile.base(), &GetAirportResolverServices());
+}
 
-
-	/** Get the index of this spec. */
-	uint8_t GetIndex() const
-	{
-		assert(this >= std::begin(specs) && this < std::end(specs));
-		return static_cast<uint8_t>(std::distance(std::cbegin(specs), this));
-	}
-
-	static const AirportSpec dummy; ///< The dummy airport.
-
-private:
-	static AirportSpec specs[NUM_AIRPORTS]; ///< Specs of the airports.
-
-};
+/** Get the index of this spec. */
+inline uint8_t GetAirportSpecIndex(const AirportSpec *spec)
+{
+	assert(spec >= std::begin(_airport_specs) && spec < std::end(_airport_specs));
+	return static_cast<uint8_t>(std::distance(std::cbegin(_airport_specs), spec));
+}
 
 /** Information related to airport classes. */
 using AirportClass = NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;

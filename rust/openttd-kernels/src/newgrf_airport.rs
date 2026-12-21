@@ -4,6 +4,18 @@
 //! drawing and GUI functions, which stay C++, and without `AnimateAirportTile` and the airport
 //! animation triggers, which are `animated_tile.rs`'s.
 //!
+//! # The specs
+//!
+//! [`AirportSpec`], [`AirportTileLayout`] and [`AirportTileSpec`] are defined here, and C++
+//! reads them in place through their generated declarations. `AirportSpec::specs` and
+//! `AirportTileSpec::tiles` are process-wide statics: the address of a slot never changes, and
+//! what a slot holds changes only in the resets, Action 0's property 08 with `0xFF` and
+//! publication, all while GRFs load (`airport_definitions.rs`). A file's specs are Rust boxes
+//! in `GRFFile::airportspec` and `GRFFile::airtspec` until publication moves them into their
+//! slots. The default tables and the dummy spec stay constant C++ records, which Rust clones or
+//! reads. Rust takes a spec's pointer once per entry and reads its fields by field-sized loads;
+//! no reference into either array survives a reset, a publication or a callback.
+//!
 //! # The resolvers
 //!
 //! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
@@ -15,23 +27,27 @@
 //! # Contract
 //!
 //! Every entry holds the game-state mutex, and the airport table is in place from game start.
-//! A scope's station is null or a live `Station`, and its specs are live: specs live while
-//! their `GRFFile` does, which outlives every game. A scope's record is live for its object's
+//! A scope's station is null or a live `Station`, and its specs are live: a slot of the
+//! static arrays, the dummy constant, or a file's box, which lives while its `GRFFile` does. A scope's record is live for its object's
 //! evaluation, which may reenter a scope function with the same record, so the record is read
 //! through its pointer, field by field, and no Rust reference to it lives across a call.
 use crate::airport::{AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
 use crate::bitmath_func::{has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::debug::debug;
-use crate::direction_type::Axis;
+use crate::direction_type::{Axis, Direction};
 use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
+use crate::industrytype::{NativeSpan, NativeVec, SubstituteProps};
 use crate::map_func::World;
+use crate::map_type::TileIndexDiffC;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
+use crate::newgrf_animation_type::AirportAnimationInfo;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::{AirportTileCallbackMask, AirportTileCallbackMasks, CallbackID};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::get_nearby_tile;
-use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, VarSpriteGroupScope,
@@ -39,9 +55,9 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
 use crate::services_assert::native_assert;
 use crate::station::{BaseStation, Station};
-use crate::station_cmd::AirportSpec;
 use crate::station_map::StationGfx;
-use crate::station_type::{AirportAnimationTrigger, AirportAnimationTriggers, StationID};
+use crate::station_type::{AirportAnimationTrigger, StationID};
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_AIRPORT_CLASS_HELIPORTS, STR_AIRPORT_CLASS_HUB, STR_AIRPORT_CLASS_LARGE,
     STR_AIRPORT_CLASS_SMALL,
@@ -57,10 +73,6 @@ use std::{ffi::c_void, ptr};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirportClassID(u8);
 crate::enum_type::impl_underlying!(AirportClassID, u8);
-#[expect(
-    dead_code,
-    reason = "newgrf_airport.h's whole enum; Rust reads APC_MAX only"
-)]
 impl AirportClassID {
     /// Lowest valid airport class id
     pub const APC_BEGIN: Self = Self(0);
@@ -80,11 +92,7 @@ impl AirportClassID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TTDPAirportType(u8);
-crate::enum_type::impl_underlying!(TTDPAirportType, u8; to_underlying);
-#[expect(
-    dead_code,
-    reason = "newgrf_airport.h's whole enum; Rust reads ATP_TTDP_LARGE only"
-)]
+crate::enum_type::impl_underlying!(TTDPAirportType, u8);
 impl TTDPAirportType {
     /// Same as `AT_SMALL`
     pub const ATP_TTDP_SMALL: Self = Self(0);
@@ -96,59 +104,299 @@ impl TTDPAirportType {
     pub const ATP_TTDP_OILRIG: Self = Self(3);
 }
 
+/// `AirportTileTable`: tile-offset / `AirportTileID` pair. A C++ struct, because the constant
+/// tables build it by aggregate.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AirportTileTable {
+    /// Tile offset from  the top-most airport tile.
+    pub ti: TileIndexDiffC,
+    /// `AirportTile` to use for this tile.
+    pub gfx: StationGfx,
+}
+
+/// `HangarTileTable`: a list of all hangar tiles in an airport. A C++ struct, because the
+/// constant tables of `table/airport_movement.h` build it by aggregate.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HangarTileTable {
+    /// Tile offset from the top-most airport tile.
+    pub ti: TileIndexDiffC,
+    /// Direction of the exit.
+    pub dir: Direction,
+    /// The hangar to which this tile belongs.
+    pub hangar_num: u8,
+}
+
+impl AirportSpec {
+    /// `AirportSpec{}`: everything zero or empty, and `grf_prop` as
+    /// `SubstituteGRFFileProps()`.
+    pub const DEFAULT: Self = Self {
+        class_index: AirportClassID::APC_BEGIN,
+        index: 0,
+        fsm: ptr::null(),
+        layouts: NativeVec::new(),
+        depots: NativeSpan::EMPTY,
+        size_x: 0,
+        size_y: 0,
+        noise_level: 0,
+        catchment: 0,
+        min_year: CalendarYear::from_base(0),
+        max_year: CalendarYear::from_base(0),
+        name: StringID::from_base(0),
+        ttd_airport_type: TTDPAirportType::ATP_TTDP_SMALL,
+        preview_sprite: 0,
+        maintenance_cost: 0,
+        enabled: false,
+        grf_prop: SubstituteProps::new(0),
+        badges: NativeVec::new(),
+    };
+
+    /// `AirportSpec::operator=(AirportSpec &&)`: move `source` into `self`. The old layouts and
+    /// badges of `self` are dropped; `source` keeps empty vectors and its other members,
+    /// `depots` included.
+    pub(crate) fn move_from(&mut self, source: &mut Self) {
+        let layouts = std::mem::take(&mut source.layouts);
+        let badges = std::mem::take(&mut source.badges);
+        *self = Self {
+            layouts,
+            badges,
+            ..*source
+        };
+    }
+
+    /// `AirportSpec::Get`: retrieve airport spec for the given airport. If an override is
+    /// available it is returned.
+    /// @param type index of airport
+    /// @return A pointer to the corresponding `AirportSpec`
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads of the specs and the live manager"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "uint8_t subst_id = _airport_mngr.GetSubstituteID(type) keeps the original's implicit conversion"
+    )]
+    pub(crate) fn get(r#type: u8) -> *mut Self {
+        native_assert!(r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
+        let mut r#as = spec_slot(usize::from(r#type));
+        // SAFETY: The module's contract; field-sized loads of a slot.
+        if r#type >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() && !unsafe { (*r#as).enabled }
+        {
+            let airport_mngr = crate::override_manager::airport_mngr();
+            // SAFETY: `_airport_mngr` is the live registered manager.
+            if unsafe { (*airport_mngr).get_grfid(u16::from(r#type)) } == 0 {
+                return r#as;
+            }
+            // SAFETY: As above.
+            let subst_id = unsafe { (*airport_mngr).get_substitute_id(u16::from(r#type)) } as u8;
+            if subst_id == AirportTypes::AT_INVALID.to_underlying() {
+                return r#as;
+            }
+            r#as = spec_slot(usize::from(subst_id));
+        }
+        // SAFETY: As above.
+        let override_id = unsafe { (*r#as).grf_prop.override_id };
+        if override_id != u16::from(AirportTypes::AT_INVALID.to_underlying()) {
+            return spec_slot(usize::from(override_id));
+        }
+        r#as
+    }
+
+    /// `AirportSpec::GetWithoutOverride`: retrieve airport spec for the given airport, without
+    /// its overrides.
+    pub(crate) fn get_without_override(r#type: u8) -> *mut Self {
+        native_assert!(r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
+        spec_slot(usize::from(r#type))
+    }
+
+    /// `AirportSpec::IsAvailable`: check whether this airport is available to build.
+    ///
+    /// # Safety
+    /// `this` is a live spec.
+    #[expect(
+        unsafe_code,
+        reason = "field-sized loads of a live spec and the settings"
+    )]
+    pub(crate) unsafe fn is_available(this: *const Self, s: &Services) -> bool {
+        // SAFETY: The caller's contract; field-sized loads.
+        let (enabled, min_year, max_year) =
+            unsafe { ((*this).enabled, (*this).min_year, (*this).max_year) };
+        if !enabled {
+            return false;
+        }
+        if crate::timer_game_common::calendar_year() < min_year {
+            return false;
+        }
+        // SAFETY: The settings table names the live game settings.
+        if unsafe { s.shared().settings().never_expire_airports.read() } {
+            return true;
+        }
+        crate::timer_game_common::calendar_year() <= max_year
+    }
+
+    /// `AirportSpec::IsWithinMapBounds`: check if the airport would be within the map bounds
+    /// at the given tile.
+    /// @param table Selected layout table. This affects airport rotation, and therefore
+    /// dimensions.
+    /// @param tile Top corner of the airport.
+    /// @return true iff the airport would be within the map bounds at the given tile.
+    ///
+    /// # Safety
+    /// `this` is a live spec.
+    #[expect(unsafe_code, reason = "field-sized loads of a live spec")]
+    pub(crate) unsafe fn is_within_map_bounds(
+        this: *const Self,
+        table: u8,
+        tile: TileIndex,
+        s: &Services,
+    ) -> bool {
+        // SAFETY: The caller's contract; the layout vector is read in place and no call
+        // intervenes.
+        let (layouts, mut w, mut h) = unsafe { (&(*this).layouts, (*this).size_x, (*this).size_y) };
+        if usize::from(table) >= layouts.len() {
+            return false;
+        }
+
+        let rotation = layouts[usize::from(table)].rotation;
+        if rotation == Direction::DIR_E || rotation == Direction::DIR_W {
+            std::mem::swap(&mut w, &mut h);
+        }
+
+        let world = World::new(s.shared());
+        world.dimensions.tile_x(tile) + u32::from(w) < world.dimensions.size_x()
+            && world.dimensions.tile_y(tile) + u32::from(h) < world.size_y()
+    }
+}
+
+impl AirportTileSpec {
+    /// `AirportTileSpec{}`: everything zero or empty, `grf_prop` as
+    /// `SubstituteGRFFileProps()` and `animation` at `AnimationInfo`'s defaults.
+    pub const DEFAULT: Self = Self {
+        animation: AirportAnimationInfo::DEFAULT,
+        name: StringID::from_base(0),
+        callback_mask: AirportTileCallbackMasks::from_base(0),
+        animation_special_flags: 0,
+        enabled: false,
+        grf_prop: SubstituteProps::new(0),
+        badges: NativeVec::new(),
+    };
+
+    /// `AirportTileSpec::operator=(AirportTileSpec &&)`: move `source` into `self`. The old
+    /// badges of `self` are dropped and `source` keeps an empty badge vector and its other
+    /// members.
+    pub(crate) fn move_from(&mut self, source: &mut Self) {
+        let badges = std::mem::take(&mut source.badges);
+        *self = Self { badges, ..*source };
+    }
+
+    /// `AirportTileSpec::Get`: retrieve airport tile spec for the given airport tile
+    /// @param gfx index of airport tile
+    /// @return A pointer to the corresponding `AirportTileSpec`
+    pub(crate) fn get(gfx: StationGfx) -> *mut Self {
+        /* should be assert(gfx < lengthof(tiles)), but that gives compiler warnings
+         * since it's always true if the following holds: */
+        const _: () = assert!(u8::MAX as u16 + 1 == NUM_AIRPORTTILES);
+        TILES
+            .get()
+            .cast::<Self>()
+            .wrapping_add(usize::from(gfx.base()))
+    }
+
+    /// `AirportTileSpec::GetByTile`: retrieve airport tile spec for the given airport tile.
+    /// @param tile The airport tile.
+    /// @return A pointer to the corresponding `AirportTileSpec`.
+    pub(crate) fn get_by_tile(tile: TileIndex, s: &Services) -> *mut Self {
+        Self::get(crate::station_map::get_airport_gfx(tile, s.shared()))
+    }
+}
+
+/// `AddBadgeToSpecs(file.airportspec, ...)` of `FinaliseBadges`: push `badge` onto each spec
+/// the file defines; whether any was.
+#[expect(unsafe_code, reason = "the file's live boxes")]
+pub(crate) fn add_badge_to_airport_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
+    let mut any = false;
+    for id in 0..file.airportspec_size() {
+        let spec = file.airportspec_get(id);
+        if spec.is_null() {
+            continue;
+        }
+        // SAFETY: The file's live box, which no other reference reaches.
+        unsafe { (*spec).badges.push(badge) };
+        any = true;
+    }
+    any
+}
+
+/// `AddBadgeToSpecs(file.airtspec, ...)` of `FinaliseBadges`: push `badge` onto each spec the
+/// file defines; whether any was.
+#[expect(unsafe_code, reason = "the file's live boxes")]
+pub(crate) fn add_badge_to_airport_tile_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
+    let mut any = false;
+    for id in 0..file.airtspec_size() {
+        let spec = file.airtspec_get(id);
+        if spec.is_null() {
+            continue;
+        }
+        // SAFETY: The file's live box, which no other reference reaches.
+        unsafe { (*spec).badges.push(badge) };
+        any = true;
+    }
+    any
+}
+
+/// `AirportSpec::specs`: the specs of the airports.
+static SPECS: GameState<[AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]> =
+    GameState::new([AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]);
+/// `AirportTileSpec::tiles`: the specs of the airport tiles.
+static TILES: GameState<[AirportTileSpec; NUM_AIRPORTTILES as usize]> =
+    GameState::new([AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize]);
+
+/// `&AirportSpec::specs[index]`, by address: a slot's address never changes. `Get` indexes
+/// with the spec's 16-bit `override_id`, unchecked, as the original does.
+fn spec_slot(index: usize) -> *mut AirportSpec {
+    SPECS.get().cast::<AirportSpec>().wrapping_add(index)
+}
+
+/// `AirportSpec::specs`, for C++'s inline accessors (`newgrf_airport.h`).
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_airport_specs()
+-> *mut [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize] {
+    SPECS.get()
+}
+
+/// `AirportTileSpec::tiles`, for C++'s inline accessors (`newgrf_airporttiles.h`).
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_airport_tile_specs()
+-> *mut [AirportTileSpec; NUM_AIRPORTTILES as usize] {
+    TILES.get()
+}
+
 /// The airport table, which C++ fills.
 #[repr(C)]
 pub struct Services {
     /// `st->airport.psa`.
     airport_psa: extern "C" fn(*const BaseStation) -> *mut PersistentStorageArray<256>,
-    /// `AirportTileSpec::animation_special_flags`.
-    animation_special_flags: extern "C" fn(*const AirportTileSpec) -> u8,
-    /// `AirportTileSpec::animation.triggers`.
-    animation_triggers: extern "C" fn(*const AirportTileSpec) -> u8,
-    /// `&AirportSpec::specs[type]`. The name is the slot's while `airport_definitions.rs`
-    /// binds the same leaf as `airport_base` (#734).
-    base_spec: extern "C" fn(u16) -> *const AirportSpec,
     /// `Station::GetByTile`.
     pub(crate) by_tile: extern "C" fn(u32) -> *mut Station,
-    /// `AirportSpec::catchment`.
-    pub(crate) catchment: extern "C" fn(*const AirportSpec) -> u8,
-    /// `AirportSpec::depots.size()`.
-    pub(crate) depot_count: extern "C" fn(*const AirportSpec) -> usize,
-    /// `AirportSpec::depots[index].ti`.
-    pub(crate) depot_offset:
-        extern "C" fn(*const AirportSpec, usize) -> crate::map_type::TileIndexDiffC,
     /// `GetAirport(AT_DUMMY)`: the dummy airport's finite state machine.
     pub(crate) dummy_fta: *const c_void,
     /// `&AirportSpec::dummy`.
     pub(crate) dummy_spec: *const AirportSpec,
     /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// `AirportSpec::fsm`.
-    pub(crate) fta: extern "C" fn(*const AirportSpec) -> *const c_void,
     /// `AirportFTAClass::layout[index].heading`.
     pub(crate) fta_heading: extern "C" fn(*const c_void, u32) -> u8,
     /// `AirportFTAClass::layout[index].position`.
     pub(crate) fta_position: extern "C" fn(*const c_void, u32) -> u8,
     /// `Station::Get`.
     pub(crate) get_station: extern "C" fn(u16) -> *mut Station,
-    /// `st->airport.GetHangarTile(index)` over the selected spec.
-    pub(crate) hangar_tile: extern "C" fn(*const BaseStation, u32, *const AirportSpec) -> u32,
-    /// `st->airport.HasHangar()` over the selected spec.
-    pub(crate) has_hangar: extern "C" fn(*const BaseStation, *const AirportSpec) -> bool,
     /// `st->airport.layout`.
     layout: extern "C" fn(*const BaseStation) -> u8,
     /// `AirportResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// `AirportSpec::max_year`.
-    max_year: extern "C" fn(*const AirportSpec) -> i32,
-    /// `AirportSpec::min_year`.
-    min_year: extern "C" fn(*const AirportSpec) -> i32,
-    /// `st->airport.GetRotatedTileFromOffset(offset, spec)`.
-    pub(crate) rotated_offset: extern "C" fn(
-        *const BaseStation,
-        crate::map_type::TileIndexDiffC,
-        *const AirportSpec,
-    ) -> u32,
     /// `st->airport.psa = psa`.
     set_airport_psa:
         extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::BasePersistentStorageArray),
@@ -156,19 +404,8 @@ pub struct Services {
     shared: *const crate::services::Services,
     /// The persistent storage table.
     storage: *const crate::newgrf_storage::Services,
-    /// `&AirportTileSpec::tiles[gfx]`, named as `base_spec` while `airport_definitions.rs`
-    /// binds the same leaf as `tile_base` (#734).
-    tile_spec: extern "C" fn(u8) -> *const AirportTileSpec,
-    /// `AirportSpec::ttd_airport_type`.
-    pub(crate) ttd_airport_type: extern "C" fn(*const AirportSpec) -> TTDPAirportType,
     /// The vehicle table.
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
-}
-/// `AirportTileSpec`: the native airport tile specification, read through this module's
-/// readers.
-#[repr(C)]
-pub struct AirportTileSpec {
-    _private: [u8; 0],
 }
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 #[cfg(test)]
@@ -178,32 +415,18 @@ impl Services {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
             airport_psa: unreachable1,
-            animation_special_flags: unreachable1,
-            animation_triggers: unreachable1,
-            base_spec: unreachable1,
             by_tile: unreachable1,
-            catchment: unreachable1,
-            depot_count: unreachable1,
-            depot_offset: unreachable2,
             dummy_fta: ptr::null(),
             dummy_spec: ptr::null(),
             existing_town: unreachable1,
-            fta: unreachable1,
             fta_heading: unreachable2,
             fta_position: unreachable2,
             get_station: unreachable1,
-            hangar_tile: unreachable3,
-            has_hangar: unreachable2,
             layout: unreachable1,
             make_town: unreachable3,
-            max_year: unreachable1,
-            min_year: unreachable1,
-            rotated_offset: unreachable3,
             set_airport_psa: unreachable2,
             shared,
             storage: ptr::null(),
-            tile_spec: unreachable1,
-            ttd_airport_type: unreachable1,
             vehicles: ptr::null(),
         }
     }
@@ -235,10 +458,6 @@ pub(crate) fn runtime() -> &'static Services {
     unsafe { REGISTRY.table() }
 }
 impl Services {
-    /// `AirportTileSpec::animation.triggers`.
-    fn animation_triggers(&self, ats: *const AirportTileSpec) -> AirportAnimationTriggers {
-        AirportAnimationTriggers::from_base((self.animation_triggers)(ats))
-    }
     /// The shared table.
     #[expect(unsafe_code, reason = "the process-lifetime shared table")]
     pub(crate) fn shared(&self) -> &crate::services::Services {
@@ -274,100 +493,11 @@ impl Services {
     }
 }
 
-/// `AirportSpec::Get`: retrieve airport spec for the given airport. If an override is
-/// available it is returned.
-/// @param type index of airport
-/// @return A pointer to the corresponding `AirportSpec`
-#[expect(unsafe_code, reason = "the live registered override manager")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "uint8_t subst_id = _airport_mngr.GetSubstituteID(type) keeps the original's implicit conversion"
-)]
-pub(crate) fn airport_spec_get(r#type: u8, s: &Services) -> *const AirportSpec {
-    native_assert!(r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
-    let substitute = s.shared().specs().airport().substitute();
-    let mut r#as = (s.base_spec)(u16::from(r#type));
-    if r#type >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() && !(substitute.enabled)(r#as) {
-        let airport_mngr = crate::override_manager::airport_mngr();
-        // SAFETY: `_airport_mngr` is the live registered manager.
-        if unsafe { (*airport_mngr).get_grfid(u16::from(r#type)) } == 0 {
-            return r#as;
-        }
-        // SAFETY: As above.
-        let subst_id = unsafe { (*airport_mngr).get_substitute_id(u16::from(r#type)) } as u8;
-        if subst_id == AirportTypes::AT_INVALID.to_underlying() {
-            return r#as;
-        }
-        r#as = (s.base_spec)(u16::from(subst_id));
-    }
-    let override_id = (substitute.override_id)(r#as);
-    if override_id != u16::from(AirportTypes::AT_INVALID.to_underlying()) {
-        return (s.base_spec)(override_id);
-    }
-    r#as
-}
-
-/// `AirportSpec::IsAvailable`: check whether this airport is available to build.
-#[expect(unsafe_code, reason = "the process-lifetime game settings")]
-pub(crate) fn airport_spec_is_available(spec: *const AirportSpec, s: &Services) -> bool {
-    if !(s.shared().specs().airport().substitute().enabled)(spec) {
-        return false;
-    }
-    if crate::timer_game_common::calendar_year() < CalendarYear::from_base((s.min_year)(spec)) {
-        return false;
-    }
-    // SAFETY: The settings table names the live game settings.
-    if unsafe { s.shared().settings().never_expire_airports.read() } {
-        return true;
-    }
-    crate::timer_game_common::calendar_year() <= CalendarYear::from_base((s.max_year)(spec))
-}
-
-/// `AirportSpec::IsWithinMapBounds`: check if the airport would be within the map bounds at
-/// the given tile.
-/// @param table Selected layout table. This affects airport rotation, and therefore dimensions.
-/// @param tile Top corner of the airport.
-/// @return true iff the airport would be within the map bounds at the given tile.
-pub(crate) fn airport_spec_is_within_map_bounds(
-    spec: *const AirportSpec,
-    table: u8,
-    tile: TileIndex,
-    s: &Services,
-) -> bool {
-    let c = s.commands();
-    if usize::from(table) >= (c.airport_layout_count)(spec) {
-        return false;
-    }
-
-    let size = (c.airport_size)(spec);
-    let mut w = size.w;
-    let mut h = size.h;
-    let rotation = (c.airport_layout)(spec, table).rotation;
-    if crate::direction_type::Direction::from_underlying(rotation)
-        == crate::direction_type::Direction::DIR_E
-        || crate::direction_type::Direction::from_underlying(rotation)
-            == crate::direction_type::Direction::DIR_W
-    {
-        std::mem::swap(&mut w, &mut h);
-    }
-
-    let world = World::new(s.shared());
-    world.dimensions.tile_x(tile) + u32::from(w) < world.dimensions.size_x()
-        && world.dimensions.tile_y(tile) + u32::from(h) < world.size_y()
-}
-
-/// `AirportSpec::Get`, for the C++ facade.
-///
-/// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
+/// `AirportSpec::Get`, for the C++ facade (`GetAirportSpec`).
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_spec(
-    r#type: u8,
-    s: *const Services,
-) -> *const AirportSpec {
-    // SAFETY: The caller's contract.
-    airport_spec_get(r#type, unsafe { &*s })
+pub extern "C" fn openttd_rust_airport_spec(r#type: u8) -> *const AirportSpec {
+    AirportSpec::get(r#type)
 }
 /// `AirportSpec::IsAvailable`, for the C++ facade.
 ///
@@ -379,8 +509,8 @@ pub unsafe extern "C" fn openttd_rust_airport_available_abi(
     spec: *const AirportSpec,
     s: *const Services,
 ) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(airport_spec_is_available(spec, unsafe { &*s }))
+    // SAFETY: The caller's contract: a live spec and the installed table.
+    u8::from(unsafe { AirportSpec::is_available(spec, &*s) })
 }
 /// `AirportSpec::IsWithinMapBounds`, for the C++ facade.
 ///
@@ -394,13 +524,10 @@ pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
     tile: u32,
     s: *const Services,
 ) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(airport_spec_is_within_map_bounds(
-        spec,
-        table,
-        TileIndex::from_base(tile),
-        unsafe { &*s },
-    ))
+    // SAFETY: The caller's contract: a live spec and the installed table.
+    u8::from(unsafe {
+        AirportSpec::is_within_map_bounds(spec, table, TileIndex::from_base(tile), &*s)
+    })
 }
 /// `Airport::GetSpec`, for the C++ facade.
 ///
@@ -417,46 +544,24 @@ pub unsafe extern "C" fn openttd_rust_airport_get_spec(
     crate::station_base::airport_get_spec(TileIndex::from_base(tile), || kind, unsafe { &*s })
 }
 
-/// `AirportTileSpec::Get`: retrieve airport tile spec for the given airport tile
-/// @param gfx index of airport tile
-/// @return A pointer to the corresponding `AirportTileSpec`
-pub(crate) fn airport_tile_spec_get(gfx: StationGfx, s: &Services) -> *const AirportTileSpec {
-    /* should be assert(gfx < lengthof(tiles)), but that gives compiler warnings
-     * since it's always true if the following holds: */
-    const _: () = assert!(u8::MAX as u16 + 1 == NUM_AIRPORTTILES);
-    (s.tile_spec)(gfx.base())
-}
-
-/// `AirportTileSpec::GetByTile`: retrieve airport tile spec for the given airport tile.
-/// @param tile The airport tile.
-/// @return A pointer to the corresponding `AirportTileSpec`.
-pub(crate) fn airport_tile_spec_get_by_tile(
-    tile: TileIndex,
-    s: &Services,
-) -> *const AirportTileSpec {
-    airport_tile_spec_get(crate::station_map::get_airport_gfx(tile, s.shared(), s), s)
-}
-
 /// `GetTranslatedAirportTileID`: do airporttile gfx ID translation for `NewGRFs`.
 /// @param gfx the type to get the override for.
 /// @return the gfx to actually work with.
-pub(crate) fn get_translated_airport_tile_id(gfx: StationGfx, s: &Services) -> StationGfx {
-    let it = airport_tile_spec_get(gfx, s);
-    translated_airport_tile_id(gfx, it, s)
+pub(crate) fn get_translated_airport_tile_id(gfx: StationGfx) -> StationGfx {
+    let it = AirportTileSpec::get(gfx);
+    translated_airport_tile_id(gfx, it)
 }
 /// `GetTranslatedAirportTileID` after its `AirportTileSpec::Get(gfx)`, which found `it`:
 /// the spec's `override_id`, or `gfx` where it has none.
+#[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
 )]
 #[inline]
-fn translated_airport_tile_id(
-    gfx: StationGfx,
-    it: *const AirportTileSpec,
-    s: &Services,
-) -> StationGfx {
-    let override_id = (s.shared().specs().airport_tile().substitute().override_id)(it);
+fn translated_airport_tile_id(gfx: StationGfx, it: *const AirportTileSpec) -> StationGfx {
+    // SAFETY: The module's contract; a slot of the static array.
+    let override_id = unsafe { (*it).grf_prop.override_id };
     if override_id == INVALID_AIRPORTTILE {
         gfx
     } else {
@@ -468,31 +573,95 @@ fn translated_airport_tile_id(
 /// `Get` is `&AirportTileSpec::tiles[gfx]`, address arithmetic on a static table
 /// whose address no code changes, so where the translated gfx is `gfx` the second
 /// lookup returns the spec the translation's lookup found, and shares it. Between
-/// the two lies only the `override_id` leaf, which reads `grf_prop.override_id`
-/// and writes nothing: no write, other call or random draw.
+/// the two lies only the load of `grf_prop.override_id`: no write, other call or random
+/// draw.
 #[inline]
-fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const AirportTileSpec {
-    let it = airport_tile_spec_get(gfx, s);
-    let translated = translated_airport_tile_id(gfx, it, s);
+fn airport_tile_spec_get_translated(gfx: StationGfx) -> *const AirportTileSpec {
+    let it = AirportTileSpec::get(gfx);
+    let translated = translated_airport_tile_id(gfx, it);
     if translated == gfx {
         it
     } else {
-        airport_tile_spec_get(translated, s)
+        AirportTileSpec::get(translated)
     }
 }
 /// `GetTranslatedAirportTileID`, for the C++ facade.
-///
-/// # Safety
-/// `s` is the installed airport table.
-#[expect(unsafe_code, reason = "the caller's airport table")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_translate_tile(gfx: u8, s: *const Services) -> u8 {
-    // SAFETY: The caller's contract.
-    get_translated_airport_tile_id(StationGfx::from_base(gfx), unsafe { &*s }).base()
+pub extern "C" fn openttd_rust_airport_translate_tile(gfx: u8) -> u8 {
+    get_translated_airport_tile_id(StationGfx::from_base(gfx)).base()
 }
 
 crate::abi::shared_records! {
     fn abi_record;
+    /// `AirportTileLayout`.
+    #[derive(Clone)]
+    "AirportTileLayout" ["airport_spec"] => pub struct AirportTileLayout {
+        /// List of all tiles in this layout.
+        pub tiles: NativeVec<AirportTileTable> => "RustVector<AirportTileTable>",
+        /// The rotation of this layout.
+        pub rotation: Direction => "Direction",
+    }
+    /// `AirportSpec`: defines the data structure for an airport. The members of its
+    /// `NewGRFSpecBase` base come first.
+    #[derive(Clone)]
+    "AirportSpec" ["airport_spec"] => pub struct AirportSpec {
+        /// Class index of this spec, invalid until class is allocated.
+        pub class_index: AirportClassID => "AirportClassID",
+        /// Index within class of this spec, invalid until inserted into class.
+        pub index: u16,
+        /// the finite statemachine for the default airports
+        pub fsm: *const c_void => "const AirportFTAClass *",
+        /// List of layouts composing the airport.
+        pub layouts: NativeVec<AirportTileLayout> => "RustVector<AirportTileLayout>",
+        /// Position of the depots on the airports.
+        pub depots: NativeSpan<HangarTileTable> => "std::span<const HangarTileTable>",
+        /// size of airport in x direction
+        pub size_x: u8,
+        /// size of airport in y direction
+        pub size_y: u8,
+        /// noise that this airport generates
+        pub noise_level: u8,
+        /// catchment area of this airport
+        pub catchment: u8,
+        /// first year the airport is available
+        pub min_year: CalendarYear => "TimerGameCalendar::Year",
+        /// last year the airport is available
+        pub max_year: CalendarYear => "TimerGameCalendar::Year",
+        /// name of this airport
+        pub name: StringID => "StringID",
+        /// ttdpatch airport type (Small/Large/Helipad/Oilrig)
+        pub ttd_airport_type: TTDPAirportType => "TTDPAirportType",
+        /// preview sprite for this airport
+        pub preview_sprite: SpriteID => "SpriteID",
+        /// maintenance cost multiplier
+        pub maintenance_cost: u16,
+        /* Newgrf data */
+        /// Entity still available (by default true). Newgrf can disable it, though.
+        pub enabled: bool,
+        /// Properties related to the grf file.
+        pub grf_prop: SubstituteProps => "SubstituteGRFFileProps",
+        /// The airport's badges.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
+    /// `AirportTileSpec`: defines the data structure of each individual tile of an airport.
+    #[derive(Clone)]
+    "AirportTileSpec" ["airport_spec"] => pub struct AirportTileSpec {
+        /// Information about the animation.
+        pub animation: AirportAnimationInfo => "AnimationInfo<AirportAnimationTriggers>",
+        /// Tile Subname string, land information on this tile will give you "AirportName (TileSubname)"
+        pub name: StringID => "StringID",
+        /// Bitmask telling which grf callback is set
+        pub callback_mask: AirportTileCallbackMasks => "AirportTileCallbackMasks",
+        /// Extra flags to influence the animation
+        pub animation_special_flags: u8,
+        /// entity still available (by default true). newgrf can disable it, though
+        pub enabled: bool,
+        /// properties related the the grf file
+        pub grf_prop: SubstituteProps => "SubstituteGRFFileProps",
+        /// The tile's badges.
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
+    }
     /// `AirportScopeResolver`: resolver for the airport scope. The C++ `AirportScopeResolver`
     /// embeds it.
     #[derive(Clone, Copy)]
@@ -574,8 +743,13 @@ impl AirportScopeResolver {
                 // SAFETY: The caller's contract: a resolver's file is live while it resolves,
                 // and the original dereferences it unchecked.
                 let grffile = unsafe { GRFFileRef::of(shared, (*ro).grffile) };
-                return (shared.specs().airport().badges)(spec)
-                    .get_badge_variable_result(grffile, parameter);
+                return crate::newgrf_badge::get_badge_variable_result(
+                    grffile,
+                    // SAFETY: The module's contract: the badge vector of a live spec,
+                    // borrowed for the search alone, which makes no call.
+                    unsafe { (*spec).badges.as_slice() },
+                    parameter,
+                );
             }
             _ => {}
         }
@@ -763,13 +937,13 @@ pub unsafe extern "C" fn openttd_rust_storage_airport(
 /// `ro` and `airport_scope` are the object's live records.
 #[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn airport_resolver_object_body(
-    s: &Services,
     ro: *mut ResolverObject,
     airport_scope: *const AirportScopeResolver,
 ) {
     // SAFETY: The caller's contract.
     let (spec, st) = unsafe { ((*airport_scope).spec, (*airport_scope).st) };
-    let group = (s.shared().specs().airport().standard().get_sprite_group)(spec, !st.is_null());
+    // SAFETY: The caller's contract: the scope's spec is live; a field-sized load.
+    let group = unsafe { (*spec).grf_prop.sprite_group(!st.is_null()) };
     // SAFETY: The caller's contract; a field-sized store to the record.
     unsafe { (*ro).root_spritegroup = group };
 }
@@ -785,7 +959,7 @@ pub unsafe extern "C" fn openttd_rust_airport_resolver_object(
     airport_scope: *const AirportScopeResolver,
 ) {
     // SAFETY: The caller's contract.
-    unsafe { airport_resolver_object_body(runtime(), ro, airport_scope) };
+    unsafe { airport_resolver_object_body(ro, airport_scope) };
 }
 
 /// `AirportResolverObject::GetTown`: get the town scope associated with a station, if it
@@ -885,7 +1059,8 @@ pub unsafe extern "C" fn openttd_rust_airport_scope(
 pub(crate) unsafe fn airport_get_debug_id(airport_scope: *const AirportScopeResolver) -> u32 {
     // SAFETY: The caller's contract.
     let spec = unsafe { (*airport_scope).spec };
-    u32::from((runtime().shared().specs().airport().local_id)(spec))
+    // SAFETY: The caller's contract: the scope's spec is live.
+    u32::from(unsafe { (*spec).grf_prop.local_id })
 }
 
 /// `GetNearbyAirportTileInformation`: based on newhouses/newindustries equivalent, but adapted
@@ -919,6 +1094,7 @@ fn get_nearby_airport_tile_information(
 /// @param st Station to which to compare the tile to
 /// @param `cur_grfid` GRFID of the current callback
 /// @return value encoded as per NFO specs
+#[expect(unsafe_code, reason = "field-sized loads of spec slots")]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "AirportTileSpec::Get(ats->grf_prop.override_id) keeps the original's implicit uint16_t to StationGfx conversion"
@@ -930,7 +1106,6 @@ fn get_airport_tile_id_at_offset(
     st: *const Station,
     cur_grfid: u32,
 ) -> u32 {
-    let shared = s.shared();
     // The proof's window holds only the index comparison and the gfx load.
     let Some(airport_tile) =
         crate::station_base::airport_tile_of(world, s.commands().index(st.cast()), tile)
@@ -938,38 +1113,53 @@ fn get_airport_tile_id_at_offset(
         return 0xFFFF;
     };
 
-    let gfx = get_translated_airport_tile_id(airport_tile.station_gfx(), s);
-    let ats = airport_tile_spec_get(gfx, s);
-    let specs = shared.specs().airport_tile();
+    let gfx = get_translated_airport_tile_id(airport_tile.station_gfx());
+    let ats = AirportTileSpec::get(gfx);
+    // SAFETY: The module's contract: slots of the static array; field-sized loads.
+    let grf_prop = unsafe { &raw const (*ats).grf_prop };
 
     if gfx.base() < NEW_AIRPORTTILE_OFFSET {
         // Does it belongs to an old type?
         /* It is an old tile.  We have to see if it's been overridden */
-        let override_id = (specs.substitute().override_id)(ats);
+        // SAFETY: As above.
+        let override_id = unsafe { (*grf_prop).override_id };
         if override_id == INVALID_AIRPORTTILE {
             // has it been overridden?
             return 0xFF << 8 | u32::from(gfx.base()); // no. Tag FF + the gfx id of that tile
         }
         /* Overridden */
-        let tile_ovr = airport_tile_spec_get(StationGfx::from_base(override_id as u8), s);
+        let tile_ovr = AirportTileSpec::get(StationGfx::from_base(override_id as u8));
 
-        return if (specs.grfid)(tile_ovr) == cur_grfid {
-            u32::from((specs.local_id)(tile_ovr)) // same grf file
+        // SAFETY: As above.
+        let (grfid, local_id) =
+            unsafe { ((*tile_ovr).grf_prop.grfid, (*tile_ovr).grf_prop.local_id) };
+        return if grfid == cur_grfid {
+            u32::from(local_id) // same grf file
         } else {
             0xFFFE // not the same grf file
         };
     }
     /* Not an 'old type' tile */
-    if (specs.standard().has_sprite_groups)(ats) {
-        return if (specs.grfid)(ats) == cur_grfid {
+    // SAFETY: As above.
+    let (has_sprite_groups, grfid, local_id, subst_id) = unsafe {
+        let props = &*grf_prop;
+        (
+            props.has_sprite_groups(),
+            props.grfid,
+            props.local_id,
+            props.subst_id,
+        )
+    };
+    if has_sprite_groups {
+        return if grfid == cur_grfid {
             // same airport, same grf ?
-            u32::from((specs.local_id)(ats))
+            u32::from(local_id)
         } else {
             0xFFFE // Defined in another grf file
         };
     }
     /* The tile has no spritegroup */
-    0xFF << 8 | u32::from((specs.substitute().subst_id)(ats)) // so just give it the substitute
+    0xFF << 8 | u32::from(subst_id) // so just give it the substitute
 }
 
 impl AirportTileScopeResolver {
@@ -1097,8 +1287,13 @@ impl AirportTileScopeResolver {
             0x7A => {
                 // SAFETY: The caller's contract.
                 let ats = unsafe { (*scope).ats };
-                (shared.specs().airport_tile().badges)(ats)
-                    .get_badge_variable_result(grffile(), parameter)
+                crate::newgrf_badge::get_badge_variable_result(
+                    grffile(),
+                    // SAFETY: The module's contract: the badge vector of a live spec, borrowed
+                    // for the search alone, which makes no call.
+                    unsafe { (*ats).badges.as_slice() },
+                    parameter,
+                )
             }
 
             _ => {
@@ -1188,7 +1383,7 @@ fn airport_scope_of_tile(tile: TileIndex, st: *mut Station, s: &Services) -> Air
     let spec = if st.is_null() {
         ptr::null()
     } else {
-        airport_spec_get((s.commands().airport_type)(st.cast()), s)
+        AirportSpec::get((s.commands().airport_type)(st.cast())).cast_const()
     };
     let layout = if st.is_null() {
         0
@@ -1206,18 +1401,13 @@ fn airport_scope_of_tile(tile: TileIndex, st: *mut Station, s: &Services) -> Air
 /// `ro` and `tiles_scope` are the object's live records.
 #[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn airport_tile_resolver_object_body(
-    s: &Services,
     ro: *mut ResolverObject,
     tiles_scope: *const AirportTileScopeResolver,
 ) {
     // SAFETY: The caller's contract.
     let (ats, st) = unsafe { ((*tiles_scope).ats, (*tiles_scope).st) };
-    let group = (s
-        .shared()
-        .specs()
-        .airport_tile()
-        .standard()
-        .get_sprite_group)(ats, !st.is_null());
+    // SAFETY: The caller's contract: the scope's spec is live; a field-sized load.
+    let group = unsafe { (*ats).grf_prop.sprite_group(!st.is_null()) };
     // SAFETY: The caller's contract; a field-sized store to the record.
     unsafe { (*ro).root_spritegroup = group };
 }
@@ -1240,7 +1430,7 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_resolver_object(
     unsafe {
         let (tile, st) = ((*tiles_scope).tile, (*tiles_scope).st);
         airport_scope.write(airport_scope_of_tile(tile, st, s));
-        airport_tile_resolver_object_body(s, ro, tiles_scope);
+        airport_tile_resolver_object_body(ro, tiles_scope);
     }
 }
 
@@ -1272,7 +1462,8 @@ impl AirportTileResolverObject {
     ) -> Self {
         let s = runtime();
         let base = ResolverObject::new(
-            (s.shared().specs().airport_tile().grffile)(ats),
+            // SAFETY: The caller's spec is live; a field-sized load.
+            unsafe { (*ats).grf_prop.grffile }.cast(),
             callback,
             callback_param1,
             callback_param2,
@@ -1286,11 +1477,7 @@ impl AirportTileResolverObject {
         };
         // SAFETY: The object's own records; the caller's station is live.
         unsafe {
-            airport_tile_resolver_object_body(
-                s,
-                &raw mut object.base,
-                &raw const object.tiles_scope,
-            );
+            airport_tile_resolver_object_body(&raw mut object.base, &raw const object.tiles_scope);
         }
         object
     }
@@ -1366,7 +1553,8 @@ pub(crate) unsafe fn airport_tile_get_debug_id(
 ) -> u32 {
     // SAFETY: The caller's contract.
     let ats = unsafe { (*tiles_scope).ats };
-    u32::from((runtime().shared().specs().airport_tile().local_id)(ats))
+    // SAFETY: The caller's contract: the scope's spec is live.
+    u32::from(unsafe { (*ats).grf_prop.local_id })
 }
 
 /// `GetAirportTileCallback`: perform the airport tile callback `callback` with `param1` and
@@ -1386,18 +1574,21 @@ pub(crate) fn get_airport_tile_callback(
 }
 
 /// `AnimateAirportTile`: animate the airport tile `tile`.
+#[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 pub(crate) fn animate_airport_tile(tile: TileIndex) {
     let s = runtime();
-    let ats = airport_tile_spec_get_by_tile(tile, s);
+    let ats = AirportTileSpec::get_by_tile(tile, s);
     if ats.is_null() {
         return;
     }
 
+    // SAFETY: The module's contract: a slot of the static array.
+    let special_flags = unsafe { (*ats).animation_special_flags };
     AirportTileAnimationBase::animate_tile(
         ats,
         crate::station_map::station_get_by_tile(tile, s),
         tile,
-        has_bit((s.animation_special_flags)(ats), 0),
+        has_bit(special_flags, 0),
         0,
     );
 }
@@ -1411,6 +1602,7 @@ pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
 
 /// `DoTriggerAirportTileAnimation`: change the animation frame of the airport tile `tile` of
 /// `st` when its spec listens to `trigger`; whether it does.
+#[expect(unsafe_code, reason = "a field-sized load of a spec slot")]
 fn do_trigger_airport_tile_animation(
     st: *mut Station,
     tile: TileIndex,
@@ -1418,9 +1610,9 @@ fn do_trigger_airport_tile_animation(
     random: u32,
     var18_extra: u32,
 ) -> bool {
-    let s = runtime();
-    let ats = airport_tile_spec_get_by_tile(tile, s);
-    if !s.animation_triggers(ats).test(trigger) {
+    let ats = AirportTileSpec::get_by_tile(tile, runtime());
+    // SAFETY: The module's contract: a slot of the static array; a field-sized load.
+    if !unsafe { (*ats).animation.triggers }.test(trigger) {
         return false;
     }
 
@@ -1494,17 +1686,17 @@ pub(crate) fn trigger_airport_animation(
             continue;
         };
 
-        let ats = airport_tile_spec_get_translated(airport_tile.station_gfx(), s);
-        if !(shared.specs().airport_tile().has_grf_file)(ats) {
+        let ats = airport_tile_spec_get_translated(airport_tile.station_gfx());
+        // SAFETY: The module's contract: a slot of the static array; a field-sized load.
+        let grffile = unsafe { (*ats).grf_prop.grffile };
+        if grffile.is_null() {
             continue;
         }
 
         let mut var18_extra: u8 = 0;
         if is_valid_cargo_type(cargo_type) {
             // SAFETY: A spec with a GRF file has its live file.
-            let grffile = unsafe {
-                GRFFileRef::of(shared, (shared.specs().airport_tile().grffile)(ats).cast())
-            };
+            let grffile = unsafe { GRFFileRef::of(shared, grffile.cast()) };
             var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
         }
 
@@ -1570,67 +1762,58 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
             RegisterSpan::EMPTY,
         )
     }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn animation_speed(spec: *const AirportTileSpec) -> u8 {
-        (runtime().shared().specs().airport_tile().animated().speed)(spec)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).animation.speed }
     }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn animation_frames(spec: *const AirportTileSpec) -> u8 {
-        (runtime().shared().specs().airport_tile().animated().frames)(spec)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).animation.frames }
     }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn animation_status(
         spec: *const AirportTileSpec,
     ) -> crate::newgrf_animation_type::AnimationStatus {
-        (runtime().shared().specs().airport_tile().animated().status)(spec)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).animation.status }
     }
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the capability widens the set's uint8_t storage to uint16_t"
-    )]
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn callback_mask(spec: *const AirportTileSpec) -> AirportTileCallbackMasks {
-        AirportTileCallbackMasks::from_base((runtime()
-            .shared()
-            .specs()
-            .airport_tile()
-            .animated()
-            .callback_mask)(spec) as u8)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).callback_mask }
     }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn grffile(spec: *const AirportTileSpec) -> *const crate::newgrf::GRFFile {
-        (runtime().shared().specs().airport_tile().grffile)(spec)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).grf_prop.grffile }.cast()
     }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn grfid(spec: *const AirportTileSpec) -> u32 {
-        (runtime().shared().specs().airport_tile().grfid)(spec)
+        // SAFETY: The module's contract: the spec is live.
+        unsafe { (*spec).grf_prop.grfid }
     }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
+    "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
+    "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
     "OpenTTDAirportResolverServices" ["probe"] => Services {
         airport_psa,
-        animation_special_flags,
-        animation_triggers,
-        base_spec,
         by_tile,
-        catchment,
-        depot_count,
-        depot_offset,
         dummy_fta,
         dummy_spec,
         existing_town,
-        fta,
         fta_heading,
         fta_position,
         get_station,
-        hangar_tile,
-        has_hangar,
         layout,
         make_town,
-        max_year,
-        min_year,
-        rotated_offset,
         set_airport_psa,
         shared,
         storage,
-        tile_spec,
-        ttd_airport_type,
         vehicles,
     };
 }
@@ -1689,21 +1872,31 @@ pub unsafe extern "C" fn openttd_rust_is_hangar_abi(tile: u32, s: *const Service
 pub(crate) type AirportClass = crate::newgrf_class::NewGRFClass<AirportSpec>;
 
 static AIRPORT_REGISTRY: GameState<Registry<AirportSpec>> = GameState::new(Registry::new());
-static AIRPORT_SERVICES: GameState<*const crate::newgrf_class::Services<AirportSpec>> =
-    GameState::new(std::ptr::null());
-impl crate::newgrf_class::NativeClassSpec for AirportSpec {
-    type Triggers = u8;
-    const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::airport;
-    fn services_slot() -> &'static GameState<*const crate::newgrf_class::Services<Self>> {
-        &AIRPORT_SERVICES
-    }
-}
 impl ClassSpec for AirportSpec {
     type Index = AirportClassID;
     fn registry() -> *mut Registry<Self> {
         AIRPORT_REGISTRY.get()
     }
-    crate::newgrf_class::native_class_spec_reads!();
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn class_index(spec: *const Self) -> AirportClassID {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).class_index }
+    }
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn set_index(spec: *mut Self, index: u16) {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).index = index };
+    }
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn local_id(spec: *const Self) -> u16 {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).grf_prop.local_id }
+    }
+    #[expect(unsafe_code, reason = "a field access of a live spec")]
+    fn grfid(spec: *const Self) -> u32 {
+        // SAFETY: The caller's contract.
+        unsafe { (*spec).grf_prop.grfid }
+    }
     /// `AirportClass::IsUIAvailable`.
     fn is_ui_available(_class: crate::newgrf_class::ClassRef<Self>, _index: u32) -> bool {
         true
@@ -1723,12 +1916,81 @@ impl ClassSpec for AirportSpec {
     }
 }
 
+/// The test fixture of the spec arrays: `GameState` is one process-wide cell without a lock
+/// and tests run on parallel threads, so every test that reads or changes `AirportSpec::specs`
+/// or `AirportTileSpec::tiles` installs them through [`fixture::Specs`], which holds one
+/// process-wide lock and restores both arrays when dropped.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{AirportSpec, AirportTileSpec, SPECS, TILES};
+    use crate::airport::{AirportTypes, NUM_AIRPORTTILES};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    /// `NUM_AIRPORTS` specs.
+    type Airports = [AirportSpec; AirportTypes::NUM_AIRPORTS.to_underlying() as usize];
+    /// `NUM_AIRPORTTILES` specs.
+    type Tiles = [AirportTileSpec; NUM_AIRPORTTILES as usize];
+
+    /// The installed arrays; their previous contents come back on drop.
+    pub(crate) struct Specs {
+        saved: Option<(Box<Airports>, Box<Tiles>)>,
+        _lock: MutexGuard<'static, ()>,
+    }
+    #[expect(
+        unsafe_code,
+        reason = "swaps the process-wide statics under the fixture's lock"
+    )]
+    impl Specs {
+        /// Install arrays of `AirportSpec{}` and `AirportTileSpec{}`, which the static storage
+        /// holds before the first reset.
+        pub(crate) fn install() -> Self {
+            let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            // SAFETY: The lock serializes every test access to the statics.
+            let saved = unsafe {
+                (
+                    Box::new(std::mem::replace(
+                        &mut *SPECS.get(),
+                        [AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize],
+                    )),
+                    Box::new(std::mem::replace(
+                        &mut *TILES.get(),
+                        [AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize],
+                    )),
+                )
+            };
+            Self {
+                saved: Some(saved),
+                _lock: lock,
+            }
+        }
+    }
+    #[expect(
+        unsafe_code,
+        reason = "restores the process-wide statics under the fixture's lock"
+    )]
+    impl Drop for Specs {
+        fn drop(&mut self) {
+            if let Some((specs, tiles)) = self.saved.take() {
+                // SAFETY: As in `install`.
+                unsafe {
+                    *SPECS.get() = *specs;
+                    *TILES.get() = *tiles;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{AirportScopeResolver, AirportTileScopeResolver, BaseStation, Services, Station};
+    use super::{
+        AirportScopeResolver, AirportTileScopeResolver, AirportTileSpec, BaseStation, Services,
+        Station,
+    };
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_callbacks::CallbackID;
-    use crate::newgrf_specs::BadgeSpan;
     use crate::newgrf_spritegroup::ResolverObject;
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::newgrf_storage::{PersistentStorageArray, openttd_rust_storage256_get};
@@ -1767,12 +2029,6 @@ mod tests {
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         COMMANDS.load(Ordering::SeqCst)
     }
-    extern "C" fn badges(_: *const crate::newgrf_airport::AirportTileSpec) -> BadgeSpan {
-        BadgeSpan {
-            data: ptr::null(),
-            len: 0,
-        }
-    }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
@@ -1791,10 +2047,6 @@ mod tests {
         );
         let shared = Box::leak(Box::new(crate::services::Services {
             station_commands,
-            newgrf_specs: crate::newgrf_specs::airport_tile_test_specs(
-                badges,
-                crate::test_tables::unreachable1,
-            ),
             ..crate::test_tables::SHARED
         }));
         Services {
@@ -1805,55 +2057,37 @@ mod tests {
         }
     }
 
-    /// One byte per airport tile gfx: `AirportTileSpec::Get`'s distinct addresses.
-    static TILE_SPECS: [u8; crate::airport::NUM_AIRPORTTILES as usize] =
-        [0; crate::airport::NUM_AIRPORTTILES as usize];
-    thread_local! {
-        static TILE_SPEC_CALLS: Cell<usize> = const { Cell::new(0) };
-    }
-    /// `AirportTileSpec::Get`: `&tiles[gfx]`, counted.
-    extern "C" fn tile_spec(gfx: u8) -> *const super::AirportTileSpec {
-        TILE_SPEC_CALLS.set(TILE_SPEC_CALLS.get() + 1);
-        TILE_SPECS[usize::from(gfx)..].as_ptr().cast()
-    }
-    /// The gfx `tile_spec` returned `spec` for.
-    fn gfx_of(spec: *const super::AirportTileSpec) -> u16 {
-        u16::try_from(spec.cast::<u8>().addr() - TILE_SPECS.as_ptr().addr()).expect("a gfx")
-    }
-    /// `grf_prop.override_id`: gfx 40 is overridden by 41, gfx 42 by an ID that the
-    /// original's `StationGfx` narrowing makes 42 again, and no other gfx is overridden.
-    extern "C" fn override_id(spec: *const super::AirportTileSpec) -> u16 {
-        match gfx_of(spec) {
-            40 => 41,
-            42 => 0x012A,
-            _ => super::INVALID_AIRPORTTILE,
-        }
-    }
-    extern "C" fn no_badges(_: *const super::AirportTileSpec) -> BadgeSpan {
-        std::process::abort()
-    }
-
     /// `AirportTileSpec::GetByTile`'s `Get(GetTranslatedAirportTileID(gfx))`
     /// (`newgrf_airporttiles.cpp`) from an airport tile's gfx, as `TriggerAirportAnimation`
-    /// takes it: a gfx with no override gives `Get(gfx)`'s spec in one lookup, a gfx
-    /// overridden by another ID gives `Get(override)`'s in two, and a gfx whose override
-    /// narrows to itself gives `Get(gfx)`'s, the same address, in one.
+    /// takes it: a gfx with no override gives `Get(gfx)`'s slot, a gfx overridden by another
+    /// ID gives `Get(override)`'s, and a gfx whose override narrows to itself gives
+    /// `Get(gfx)`'s.
     #[test]
+    #[expect(unsafe_code, reason = "edits the installed tile slots")]
     fn a_tile_spec_is_looked_up_again_only_when_overridden() {
-        let shared = Box::leak(Box::new(crate::services::Services {
-            newgrf_specs: crate::newgrf_specs::airport_tile_test_specs(no_badges, override_id),
-            ..crate::test_tables::SHARED
-        }));
-        let s = Services {
-            tile_spec,
-            ..Services::with_shared(shared)
-        };
-        for (gfx, spec, calls) in [(41, 41, 1), (40, 41, 2), (42, 42, 1)] {
-            TILE_SPEC_CALLS.set(0);
-            let found = super::airport_tile_spec_get_translated(StationGfx::from_base(gfx), &s);
+        let _specs = super::fixture::Specs::install();
+        for gfx in 0..=u8::MAX {
+            // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+            unsafe {
+                (*AirportTileSpec::get(StationGfx::from_base(gfx)))
+                    .grf_prop
+                    .override_id = super::INVALID_AIRPORTTILE;
+            }
+        }
+        // SAFETY: As above.
+        unsafe {
+            (*AirportTileSpec::get(StationGfx::from_base(40)))
+                .grf_prop
+                .override_id = 41;
+            (*AirportTileSpec::get(StationGfx::from_base(42)))
+                .grf_prop
+                .override_id = 0x012A;
+        }
+        for (gfx, spec) in [(41, 41), (40, 41), (42, 42)] {
+            let found = super::airport_tile_spec_get_translated(StationGfx::from_base(gfx));
             assert_eq!(
-                (gfx_of(found), TILE_SPEC_CALLS.get()),
-                (spec, calls),
+                found,
+                AirportTileSpec::get(StationGfx::from_base(spec)).cast_const(),
                 "gfx {gfx}"
             );
         }
@@ -1956,11 +2190,12 @@ mod tests {
             ..crate::newgrf::GRFFile::new()
         };
         let ro = ResolverObject::new(&raw const record, CallbackID::CBID_NO_CALLBACK, 0, 0);
+        let ats = AirportTileSpec::DEFAULT;
         let mut scope = AirportTileScopeResolver {
             st: ptr::dangling_mut(),
             airport_id: 0,
             tile: TileIndex::from_base(9),
-            ats: ptr::null(),
+            ats: &raw const ats,
         };
         let mut available = true;
         // SAFETY: The station stand-in reaches only the badge leaf, and the file is live.
@@ -1988,5 +2223,291 @@ mod tests {
             );
         }
         unreachable!("a null station passed the native assertion");
+    }
+
+    /// Every member of two airport specs, the layouts' and badges' elements included, without
+    /// comparing where their buffers are.
+    fn assert_airport_members(a: &super::AirportSpec, b: &super::AirportSpec, what: &str) {
+        assert_eq!(a.class_index, b.class_index, "{what}");
+        assert_eq!((a.index, a.fsm), (b.index, b.fsm), "{what}");
+        assert_eq!(a.layouts.len(), b.layouts.len(), "{what}");
+        for (x, y) in a.layouts.iter().zip(b.layouts.iter()) {
+            assert_eq!(x.rotation, y.rotation, "{what}");
+            let tiles = |l: &super::AirportTileLayout| -> Vec<(i16, i16, u8)> {
+                l.tiles
+                    .iter()
+                    .map(|t| (t.ti.x, t.ti.y, t.gfx.base()))
+                    .collect()
+            };
+            assert_eq!(tiles(x), tiles(y), "{what}");
+        }
+        assert_eq!(
+            (a.depots.data, a.depots.len),
+            (b.depots.data, b.depots.len),
+            "{what}"
+        );
+        assert_eq!(
+            (a.size_x, a.size_y, a.noise_level, a.catchment),
+            (b.size_x, b.size_y, b.noise_level, b.catchment),
+            "{what}"
+        );
+        assert_eq!(
+            (a.min_year, a.max_year, a.name),
+            (b.min_year, b.max_year, b.name),
+            "{what}"
+        );
+        assert_eq!(
+            (
+                a.ttd_airport_type,
+                a.preview_sprite,
+                a.maintenance_cost,
+                a.enabled
+            ),
+            (
+                b.ttd_airport_type,
+                b.preview_sprite,
+                b.maintenance_cost,
+                b.enabled
+            ),
+            "{what}"
+        );
+        assert_grf_prop(&a.grf_prop, &b.grf_prop, what);
+        assert_eq!(a.badges.as_slice(), b.badges.as_slice(), "{what}");
+    }
+
+    /// Every member of two airport tile specs, the badges' elements included.
+    fn assert_tile_members(a: &AirportTileSpec, b: &AirportTileSpec, what: &str) {
+        assert_eq!(
+            (
+                a.animation.frames,
+                a.animation.status,
+                a.animation.speed,
+                a.animation.triggers
+            ),
+            (
+                b.animation.frames,
+                b.animation.status,
+                b.animation.speed,
+                b.animation.triggers
+            ),
+            "{what}"
+        );
+        assert_eq!(
+            (a.name, a.callback_mask),
+            (b.name, b.callback_mask),
+            "{what}"
+        );
+        assert_eq!(
+            (a.animation_special_flags, a.enabled),
+            (b.animation_special_flags, b.enabled),
+            "{what}"
+        );
+        assert_grf_prop(&a.grf_prop, &b.grf_prop, what);
+        assert_eq!(a.badges.as_slice(), b.badges.as_slice(), "{what}");
+    }
+
+    /// Every member of two `SubstituteGRFFileProps`.
+    fn assert_grf_prop(
+        a: &crate::industrytype::SubstituteProps,
+        b: &crate::industrytype::SubstituteProps,
+        what: &str,
+    ) {
+        assert_eq!(
+            (a.local_id, a.grfid, a.grffile, a.spritegroups),
+            (b.local_id, b.grfid, b.grffile, b.spritegroups),
+            "{what}"
+        );
+        assert_eq!(
+            (a.subst_id, a.override_id),
+            (b.subst_id, b.override_id),
+            "{what}"
+        );
+    }
+
+    /// A layout of `rotation` with two tiles from `gfx`.
+    fn two_tile_layout(
+        rotation: crate::direction_type::Direction,
+        gfx: u8,
+    ) -> super::AirportTileLayout {
+        use crate::map_type::TileIndexDiffC;
+        super::AirportTileLayout {
+            tiles: crate::industrytype::NativeVec::from_vec(vec![
+                super::AirportTileTable {
+                    ti: TileIndexDiffC { x: 0, y: 1 },
+                    gfx: StationGfx::from_base(gfx),
+                },
+                super::AirportTileTable {
+                    ti: TileIndexDiffC { x: -1, y: 2 },
+                    gfx: StationGfx::from_base(gfx.wrapping_add(1)),
+                },
+            ]),
+            rotation,
+        }
+    }
+
+    /// A badge list of `ids`.
+    fn badge_list(
+        ids: &[u32],
+    ) -> crate::industrytype::NativeVec<crate::newgrf_badge_type::BadgeID> {
+        crate::industrytype::NativeVec::from_vec(
+            ids.iter()
+                .copied()
+                .map(crate::newgrf_badge_type::BadgeID::from_base)
+                .collect(),
+        )
+    }
+
+    /// Default tables of the full `NEW_AIRPORT_OFFSET` and `NEW_AIRPORTTILE_OFFSET` entries, two
+    /// entries of each distinct and populated.
+    fn reset_default_tables() -> (Vec<super::AirportSpec>, Vec<AirportTileSpec>) {
+        use super::AirportSpec;
+        use crate::airport::{AirportTypes, NEW_AIRPORTTILE_OFFSET};
+        use crate::direction_type::Direction;
+        use crate::industrytype::NativeVec;
+        use crate::station_type::AirportAnimationTriggers;
+        let offset = usize::from(AirportTypes::NEW_AIRPORT_OFFSET.to_underlying());
+        let mut origin = vec![AirportSpec::DEFAULT; offset];
+        origin[0] = AirportSpec {
+            layouts: NativeVec::from_vec(vec![
+                two_tile_layout(Direction::DIR_E, 3),
+                two_tile_layout(Direction::DIR_N, 9),
+            ]),
+            size_x: 3,
+            size_y: 4,
+            catchment: 5,
+            noise_level: 6,
+            enabled: true,
+            badges: badge_list(&[7]),
+            ..AirportSpec::DEFAULT
+        };
+        origin[offset - 1] = AirportSpec {
+            layouts: NativeVec::from_vec(vec![two_tile_layout(Direction::DIR_W, 20)]),
+            maintenance_cost: 99,
+            badges: badge_list(&[1, 2]),
+            ..AirportSpec::DEFAULT
+        };
+        let mut origin_tiles = vec![AirportTileSpec::DEFAULT; usize::from(NEW_AIRPORTTILE_OFFSET)];
+        origin_tiles[0].animation.frames = 19;
+        origin_tiles[0].badges = badge_list(&[4]);
+        origin_tiles[0].enabled = true;
+        let last = usize::from(NEW_AIRPORTTILE_OFFSET) - 1;
+        origin_tiles[last].animation.triggers = AirportAnimationTriggers::from_base(3);
+        origin_tiles[last].animation_special_flags = 1;
+        (origin, origin_tiles)
+    }
+
+    /// `AirportSpec::ResetAirports` and `AirportTileSpec::ResetAirportTiles`
+    /// (`newgrf_airport.cpp`, `newgrf_airporttiles.cpp`): `std::copy` of the default tables,
+    /// `std::fill` of the rest with `AirportSpec{}` and `AirportTileSpec{}`, then
+    /// `ResetOverride` of each live manager. A slot past each offset that held a defined spec
+    /// with a layout and a badge equals the default record member by member (speed 2 and
+    /// `NoAnimation` for the tile); each default slot holds its table entry's members, its
+    /// layouts and their tiles in buffers of its own, as an element copy makes them; and each
+    /// manager's override is gone. The consoles read published and default slots only.
+    #[test]
+    #[expect(unsafe_code, reason = "the installed slots and the live managers")]
+    fn resets_copy_the_defaults_and_clear_the_rest() {
+        use super::AirportSpec;
+        use crate::airport::{AirportTypes, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
+        use crate::direction_type::Direction;
+        use crate::industrytype::NativeVec;
+        use crate::newgrf_animation_type::AnimationStatus;
+        use crate::override_manager::{self, OverrideManagerBase};
+
+        let _specs = super::fixture::Specs::install();
+        let offset = AirportTypes::NEW_AIRPORT_OFFSET.to_underlying();
+        let invalid = u16::from(AirportTypes::AT_INVALID.to_underlying());
+        let mut airports = OverrideManagerBase::new(
+            u16::from(offset),
+            u16::from(AirportTypes::NUM_AIRPORTS.to_underlying()),
+            invalid,
+        );
+        let mut tiles = OverrideManagerBase::new(
+            u16::from(NEW_AIRPORTTILE_OFFSET),
+            NUM_AIRPORTTILES,
+            super::INVALID_AIRPORTTILE,
+        );
+        airports.add(5, 0x4142_4344, 3);
+        tiles.add(9, 0x4142_4344, 7);
+        assert_eq!(
+            (airports.entity_overrides(3), tiles.entity_overrides(7)),
+            (5, 9)
+        );
+        let (old_airports, old_tiles) = (
+            override_manager::airport_mngr(),
+            override_manager::airporttile_mngr(),
+        );
+        override_manager::openttd_rust_airport_register_manager(&raw mut airports);
+        override_manager::openttd_rust_airport_tile_register_manager(&raw mut tiles);
+
+        let (origin, origin_tiles) = reset_default_tables();
+        let defined = 20;
+        let defined_tile = StationGfx::from_base(100);
+        // SAFETY: The fixture's slots, which nothing else reaches under its lock.
+        unsafe {
+            *AirportSpec::get_without_override(defined) = AirportSpec {
+                layouts: NativeVec::from_vec(vec![two_tile_layout(Direction::DIR_S, 40)]),
+                enabled: true,
+                badges: badge_list(&[9]),
+                ..AirportSpec::DEFAULT
+            };
+            (*AirportTileSpec::get(defined_tile)).badges = badge_list(&[8]);
+            (*AirportTileSpec::get(defined_tile)).animation.speed = 0;
+        }
+
+        let s = crate::airport_definitions::Services {
+            origin: origin.as_ptr(),
+            origin_tiles: origin_tiles.as_ptr(),
+        };
+        // SAFETY: The table's default tables hold the full offsets of live specs.
+        unsafe {
+            crate::airport_definitions::reset_airports(&raw const s);
+            crate::airport_definitions::reset_airport_tiles(&raw const s);
+        }
+
+        // SAFETY: The fixture's slots, read under its lock with no call in between.
+        let (slot, tile) = unsafe {
+            (
+                &*AirportSpec::get_without_override(defined),
+                &*AirportTileSpec::get(defined_tile),
+            )
+        };
+        assert_airport_members(slot, &AirportSpec::DEFAULT, "undefined airport slot");
+        assert_tile_members(tile, &AirportTileSpec::DEFAULT, "undefined tile slot");
+        assert_eq!(
+            (tile.animation.speed, tile.animation.status),
+            (2, AnimationStatus::NoAnimation)
+        );
+        for (id, entry) in origin.iter().enumerate() {
+            // SAFETY: As above.
+            let slot = unsafe {
+                &*AirportSpec::get_without_override(u8::try_from(id).expect("an airport"))
+            };
+            assert_airport_members(slot, entry, "default airport slot");
+            if !entry.layouts.is_empty() {
+                assert_ne!(slot.layouts.as_mut_ptr(), entry.layouts.as_mut_ptr());
+                for (x, y) in slot.layouts.iter().zip(entry.layouts.iter()) {
+                    assert_ne!(x.tiles.as_mut_ptr(), y.tiles.as_mut_ptr());
+                }
+            }
+        }
+        for (gfx, entry) in origin_tiles.iter().enumerate() {
+            // SAFETY: As above.
+            let slot = unsafe {
+                &*AirportTileSpec::get(StationGfx::from_base(u8::try_from(gfx).expect("a gfx")))
+            };
+            assert_tile_members(slot, entry, "default tile slot");
+        }
+        assert_eq!(
+            (airports.entity_overrides(3), airports.grfid_overrides(3)),
+            (invalid, 0)
+        );
+        assert_eq!(
+            (tiles.entity_overrides(7), tiles.grfid_overrides(7)),
+            (super::INVALID_AIRPORTTILE, 0)
+        );
+
+        override_manager::openttd_rust_airport_register_manager(old_airports);
+        override_manager::openttd_rust_airport_tile_register_manager(old_tiles);
     }
 }

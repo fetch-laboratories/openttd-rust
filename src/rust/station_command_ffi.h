@@ -36,12 +36,8 @@ struct OpenTTDStationLifecycleServices;
 struct RoadStop;
 struct OpenTTDAirportResolverServices;
 struct AirportSpec;
-struct AirportTileSpec;
 struct AirportFTAClass;
 class TileIterator;
-struct OpenTTDAirportSize { uint8_t w, h; };
-struct OpenTTDAirportLayout { size_t size; uint8_t rotation; };
-struct OpenTTDAirportLayoutTile { uint32_t tile; uint8_t gfx; };
 struct OpenTTDStationCommandServices;
 const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept;
 extern "C" {

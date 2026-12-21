@@ -16,6 +16,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "house-spec-fixture.hpp"
 #include "newgrf_airport.h"
 #include "newgrf_airporttiles.h"
+#include "airport-spec-fixture.hpp"
 #include "newgrf_badge.h"
 #include "newgrf_canal.h"
 #include "newgrf_generic.h"
@@ -156,9 +157,9 @@ static void GrfBindings(const char *phase)
 	standard(7, GetHouseSpec(_house_mngr.GetID(0, file->grfid)));
 	standard(9, GetIndustryTileSpec(_industile_mngr.GetID(0, file->grfid)));
 	standard(10, GetIndustrySpec(_industry_mngr.GetID(0, file->grfid)));
-	standard(13, AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));
+	standard(13, GetAirportSpec(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid))));
 	standard(15, ObjectSpec::Get(_object_mngr.GetID(0, file->grfid)));
-	standard(17, AirportTileSpec::Get(_airporttile_mngr.GetID(0, file->grfid)));
+	standard(17, GetAirportTileSpec(_airporttile_mngr.GetID(0, file->grfid)));
 	auto cargo_groups = [&](uint8_t feature, const auto *spec) {
 		const auto &p = spec->grf_prop;
 		int def = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_DEFAULT)), purchase = BindingResult(FixtureGetSpriteGroup(*spec, CargoGRFFileProps::SG_PURCHASE));
@@ -560,8 +561,8 @@ static void Action0Records(const char *phase)
 				if (spec->grf_prop.grfid == file->grfid && spec->grf_prop.local_id == 0 && spec->grf_prop.HasGrfFile()) fmt::print(stderr, "LOADING badge-spec {} {} object 0 {}\n", phase, id, BadgeIDs(spec->badges));
 			}
 			if (std::string_view{id} == "BD52") {
-				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(AirportSpec::Get(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid)))->badges));
-				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(AirportTileSpec::Get(_airporttile_mngr.GetID(0, file->grfid))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airport 0 {}\n", phase, id, BadgeIDs(GetAirportSpec(static_cast<uint8_t>(_airport_mngr.GetID(0, file->grfid)))->badges));
+				fmt::print(stderr, "LOADING badge-spec {} {} airtile 0 {}\n", phase, id, BadgeIDs(GetAirportTileSpec(_airporttile_mngr.GetID(0, file->grfid))->badges));
 				const Engine *engine = Engine::Get(GetNewEngineID(file, VEH_TRAIN, 0));
 				fmt::print(stderr, "LOADING badge-spec {} {} engine 0 {}\n", phase, id, BadgeIDs(EngineBindings(engine).badges));
 			}

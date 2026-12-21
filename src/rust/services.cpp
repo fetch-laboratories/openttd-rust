@@ -293,10 +293,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Vehicles. */
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
-	.airport_spec_delete = [](AirportSpec *spec) noexcept { delete spec; },
-	.airport_spec_new = [](const AirportSpec *source) noexcept { return new AirportSpec(*source); },
-	.airport_tile_spec_delete = [](AirportTileSpec *spec) noexcept { delete spec; },
-	.airport_tile_spec_new = [](const AirportTileSpec *source) noexcept { return new AirportTileSpec(*source); },
 	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
 	.badge_list_push_back = [](std::vector<BadgeID> *badges, uint32_t index) noexcept { badges->push_back(BadgeID{index}); },
@@ -425,26 +421,16 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
-#include "abi-visit-OpenTTDAirportSpecServices.hpp"
-#include "abi-visit-OpenTTDAirportTileSpecServices.hpp"
 #include "abi-visit-OpenTTDObjectSpecServices.hpp"
-#include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
-#include "abi-visit-OpenTTDAirportTileSpecAnimation.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimation.hpp"
-#include "abi-visit-OpenTTDAirportSpecStandard.hpp"
-#include "abi-visit-OpenTTDAirportTileSpecStandard.hpp"
 #include "abi-visit-OpenTTDObjectSpecStandard.hpp"
-#include "abi-visit-OpenTTDAirportSpecSubstitute.hpp"
-#include "abi-visit-OpenTTDAirportTileSpecSubstitute.hpp"
 /* Each capability table Rust reaches is present and complete. */
 static bool NewGRFSpecsComplete()
 {
 	const OpenTTDNewGRFSpecs &s = _rust_newgrf_specs;
 	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
-	return complete(s.airport) && complete(s.airport->standard) && complete(s.airport->substitute) &&
-		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
-		complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard);
+	return complete(s.object) && complete(s.object->animated) && complete(s.object->animation) && complete(s.object->standard);
 }
 extern bool CheckAbi_command_services();
 bool CheckAbi_services()

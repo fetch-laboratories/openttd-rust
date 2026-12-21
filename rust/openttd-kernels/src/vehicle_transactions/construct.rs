@@ -28,8 +28,6 @@ pub struct Services {
     pub new_road: extern "C" fn(u32) -> *mut (),
     pub road_front: extern "C" fn(*mut (), crate::road_type::RoadType, u64),
     pub station: extern "C" fn(u32) -> *const Station,
-    pub hangar_tile:
-        extern "C" fn(*const Station, u32, *const crate::station_cmd::AirportSpec) -> u32,
     pub new_aircraft: extern "C" fn() -> *mut (),
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
@@ -187,12 +185,13 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
         return ptr::null_mut();
     }
-    let spec = crate::station_base::station_airport_get_spec(
-        st.cast_mut().cast(),
-        crate::newgrf_airport::runtime(),
-    );
+    let airports = crate::newgrf_airport::runtime();
+    let spec = crate::station_base::station_airport_get_spec(st.cast_mut().cast(), airports);
+    let airport = crate::station_base::AirportHangars::of(st.cast(), airports.commands());
+    // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
+    let r#as = unsafe { &*spec };
     /* Make sure all aircraft end up in the first tile of the hangar. */
-    let tile = TileIndex::from_base((k.hangar_tile)(st, tile.base(), spec));
+    let tile = airport.get_hangar_tile(airport.get_hangar_num(tile, r#as), r#as);
     (b.cost.zero)(out);
     if !flags.test(DoCommandFlag::Execute) {
         return ptr::null_mut();
@@ -304,7 +303,7 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, road_front, station,
-        hangar_tile, new_aircraft, aircraft_place, aircraft_properties,
+        new_aircraft, aircraft_place, aircraft_properties,
         rotor, service_dates,
         build_stamp, service_flags,
     };

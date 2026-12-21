@@ -28,7 +28,6 @@ enum GrfSpecFeature : uint8_t;
 enum class StationType : uint8_t;
 struct BaseStation;
 struct OpenTTDCommandCost;
-struct AirportSpec;
 struct ObjectSpec;
 struct SpriteGroup;
 struct OpenTTDSpriteGroupServices;
@@ -36,7 +35,6 @@ struct WaterFeature;
 struct SoundEntry;
 class SpriteFile;
 enum class SoundSource : uint8_t;
-struct AirportTileSpec;
 struct OpenTTDStationService;
 struct OpenTTDNewGRFSpecs;
 struct ResolverObject;
@@ -153,10 +151,6 @@ struct OpenTTDSharedServices {
 	/* Vehicles. */
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
-	void (*airport_spec_delete)(AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_spec_delete);
-	AirportSpec *(*airport_spec_new)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_spec_new);
-	void (*airport_tile_spec_delete)(AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile_spec_delete);
-	AirportTileSpec *(*airport_tile_spec_new)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile_spec_new);
 	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
 	void (*badge_list_push_back)(std::vector<BadgeID> *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_push_back);
