@@ -19,7 +19,9 @@ AI_FOLDER = "script-host-ai"
 CONSOLE = ["start_ai MigrationHost", "start_ai MigrationHostFail", "unpause"]
 SETTINGS = {
     "game_scripts": {"MigrationHostGS": ""},
-    "gui": {"ai_developer_tools": "true"},
+    # The game script scrolls the main viewport; an instant scroll keeps its saved position
+    # independent of wall-clock frame timing.
+    "gui": {"ai_developer_tools": "true", "smooth_scroll": "false"},
 }
 # AIs run every fourth tick at the default competitor speed, so the reload input
 # is saved while the AI idles after its command phase and before its fatal release.

@@ -74,14 +74,24 @@ impl StoryPageButtonData {
 
     /// `StoryPageButtonData::SetFlags`.
     pub(crate) fn set_flags(&mut self, flags: StoryPageButtonFlags) {
-        sb(&mut self.referenced_id, 24, 8, u32::from(flags.to_underlying()));
+        sb(
+            &mut self.referenced_id,
+            24,
+            8,
+            u32::from(flags.to_underlying()),
+        );
     }
 
     /// `StoryPageButtonData::SetCursor`: set the mouse cursor used while waiting for input
     /// for the button.
     pub(crate) fn set_cursor(&mut self, cursor: StoryPageButtonCursor) {
         native_assert!(cursor < StoryPageButtonCursor::SPBC_END);
-        sb(&mut self.referenced_id, 8, 8, u32::from(cursor.to_underlying()));
+        sb(
+            &mut self.referenced_id,
+            8,
+            8,
+            u32::from(cursor.to_underlying()),
+        );
     }
 
     /// `StoryPageButtonData::SetVehicleType`: set the type of vehicles that are accepted by
@@ -90,7 +100,12 @@ impl StoryPageButtonData {
         native_assert!(
             vehtype == VehicleType::VEH_INVALID || vehtype < VehicleType::VEH_COMPANY_END
         );
-        sb(&mut self.referenced_id, 16, 8, u32::from(vehtype.to_underlying()));
+        sb(
+            &mut self.referenced_id,
+            16,
+            8,
+            u32::from(vehtype.to_underlying()),
+        );
     }
 
     /// Verify that the data stored a valid Colour value

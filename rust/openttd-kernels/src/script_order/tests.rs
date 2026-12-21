@@ -112,7 +112,10 @@ fn conditional_orders_take_the_original_comparators() {
         let accepted: Vec<i32> = (-1..=8).filter(|&c| valid(condition, c)).collect();
         assert_eq!(accepted, [0, 1, 2, 3, 4, 5], "condition {condition}");
     }
-    assert_eq!((-1..=8).filter(|&c| valid(4, c)).collect::<Vec<_>>(), [6, 7]);
+    assert_eq!(
+        (-1..=8).filter(|&c| valid(4, c)).collect::<Vec<_>>(),
+        [6, 7]
+    );
     assert_eq!((-1..=8).filter(|&c| valid(5, c)).count(), 10);
     assert_eq!((-1..=8).filter(|&c| valid(-1, c)).count(), 0);
     assert_eq!((-1..=8).filter(|&c| valid(8, c)).count(), 0);

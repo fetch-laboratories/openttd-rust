@@ -2,8 +2,6 @@
 //! `ParamCheck::Encode` and `_GetEncodedText`, the script log lines they write, their two
 //! fatal errors, and the reference counting of a stored text.
 
-#![expect(unsafe_code, reason = "calls the exports as the native text does")]
-
 use super::*;
 use crate::company_type::CompanyID;
 use crate::game_text::ParamType;
@@ -24,6 +22,10 @@ static CALLS: GameState<Vec<Count>> = GameState::new(Vec::new());
 static WATCHED: GameState<*const ScriptTextOwner> = GameState::new(std::ptr::null());
 
 /// The object a text parameter at `owner`'s first index refers to.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn first_object(owner: *const ScriptTextOwner) -> Option<usize> {
     // SAFETY: The test keeps the watched owner alive; no borrow of it is live in the code
     // under test while it releases.
@@ -33,15 +35,25 @@ fn first_object(owner: *const ScriptTextOwner) -> Option<usize> {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 extern "C" fn add_ref(object: *mut ScriptObject) {
     // SAFETY: Serialized by the test lock.
     unsafe { (*CALLS.get()).push(Count::AddRef(object as usize)) };
 }
 
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 extern "C" fn release(object: *mut ScriptObject) {
     // SAFETY: Serialized by the test lock.
     let watched = unsafe { *WATCHED.get() };
-    let first = (!watched.is_null()).then(|| first_object(watched)).flatten();
+    let first = (!watched.is_null())
+        .then(|| first_object(watched))
+        .flatten();
     // SAFETY: As above.
     unsafe { (*CALLS.get()).push(Count::Release(object as usize, first)) };
 }
@@ -49,6 +61,10 @@ extern "C" fn release(object: *mut ScriptObject) {
 static OBJECTS: ObjectServices = ObjectServices { add_ref, release };
 
 /// The calls recorded since the last take.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn take_calls() -> Vec<Count> {
     // SAFETY: Serialized by the test lock.
     unsafe { std::mem::take(&mut *CALLS.get()) }
@@ -118,6 +134,10 @@ fn text(string: u32) -> *mut ScriptTextOwner {
 }
 
 /// `_SetParam` of an integer.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn set_integer(owner: *mut ScriptTextOwner, parameter: i32, value: i64) {
     // SAFETY: The test's owner is live.
     unsafe {
@@ -127,6 +147,10 @@ fn set_integer(owner: *mut ScriptTextOwner, parameter: i32, value: i64) {
 }
 
 /// `_SetParam` of a string.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn set_string(owner: *mut ScriptTextOwner, parameter: i32, value: &[u8]) {
     // SAFETY: The test's owner is live and `value` outlives the call.
     unsafe {
@@ -136,6 +160,10 @@ fn set_string(owner: *mut ScriptTextOwner, parameter: i32, value: &[u8]) {
 }
 
 /// `_SetParam` of a text, whose native object is `object(n)`.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn set_text(owner: *mut ScriptTextOwner, parameter: i32, n: usize, value: *const ScriptTextOwner) {
     // SAFETY: The test's owners are live.
     unsafe {
@@ -145,6 +173,10 @@ fn set_text(owner: *mut ScriptTextOwner, parameter: i32, n: usize, value: *const
 }
 
 /// Free owners as the native destructor does.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn free(owners: &[*mut ScriptTextOwner]) {
     for &owner in owners {
         // SAFETY: Each owner came from `text` and is freed once.
@@ -153,6 +185,10 @@ fn free(owners: &[*mut ScriptTextOwner]) {
 }
 
 /// The encoding of `owner`.
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn encoded(owner: *const ScriptTextOwner) -> Result<Vec<u8>, FatalError> {
     // SAFETY: The test's owner is live.
     get_encoded_text(unsafe { &*owner })
@@ -198,6 +234,10 @@ fn bytes(parts: &[&[u8]]) -> Vec<u8> {
 /// tab replaced, a cut sequence at the end dropped), and a text's own string ID followed by its parameters; padding gives the
 /// top-level text empty parameters of `STR_UNDEFINED`.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn each_parameter_kind_and_padding_encode_as_the_original() {
     with_fixture(0, || {
         let child = text(1);
@@ -337,8 +377,7 @@ fn each_log_line_has_the_original_text_and_level() {
                 ),
                 (
                     ScriptLogType::LOG_WARNING,
-                    "STR_G(1): {STRING2} expects 2 to be consumed, but STR_B consumes 1"
-                        .to_owned()
+                    "STR_G(1): {STRING2} expects 2 to be consumed, but STR_B consumes 1".to_owned()
                 ),
             ]
         );
@@ -350,6 +389,10 @@ fn each_log_line_has_the_original_text_and_level() {
 /// than parameters runs out; each is the original's fatal error, and the lines logged before
 /// it stay.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn the_two_fatal_errors_keep_the_lines_logged_before_them() {
     with_fixture(0, || {
         let circular = text(1);
@@ -385,6 +428,10 @@ fn the_two_fatal_errors_keep_the_lines_logged_before_them() {
 /// after the store, with no borrow of the owner live during the release; freeing an owner
 /// releases its texts in index order.
 #[test]
+#[expect(
+    unsafe_code,
+    reason = "calls the exports and reads the fixture as the native text does"
+)]
 fn a_stored_text_is_counted_before_the_store_and_the_old_released_after() {
     with_fixture(0, || {
         let children = [text(4), text(4), text(4)];
@@ -399,10 +446,7 @@ fn a_stored_text_is_counted_before_the_store_and_the_old_released_after() {
         set_text(owner, 0, 2, children[1]);
         assert_eq!(
             take_calls(),
-            [
-                Count::AddRef(0x2000),
-                Count::Release(0x1000, Some(0x2000))
-            ]
+            [Count::AddRef(0x2000), Count::Release(0x1000, Some(0x2000))]
         );
         // SAFETY: As above.
         unsafe { *WATCHED.get() = std::ptr::null() };

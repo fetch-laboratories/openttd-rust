@@ -12,7 +12,10 @@ use crate::script_host::Services;
 use crate::town_type::TownID;
 
 /// `ScriptTown::IsValidTown`: checks whether the given town index is valid.
-#[expect(unsafe_code, reason = "the road command table the shared table returns")]
+#[expect(
+    unsafe_code,
+    reason = "the road command table the shared table returns"
+)]
 pub(crate) fn is_valid_town(s: &Services, town_id: TownID) -> bool {
     // SAFETY: The shared table names the process-lifetime road command table.
     let road = unsafe { &*(s.command.shared.road_commands)() };

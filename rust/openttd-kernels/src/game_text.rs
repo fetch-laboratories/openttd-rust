@@ -121,7 +121,6 @@ pub(crate) fn get_game_string_params(id: StringIndexInTab) -> &'static [StringPa
 
 /// Test-only: game strings bound for one test.
 #[cfg(test)]
-#[expect(unsafe_code, reason = "the fixture's strings, which the test lock serializes")]
 pub(crate) mod test_support {
     use super::{ByteSpan, ParamType, SERVICES, Services, StringParam};
     use crate::game_state::{GameState, ServiceGuard};
@@ -136,6 +135,10 @@ pub(crate) mod test_support {
     static STRINGS: GameState<Vec<GameString>> = GameState::new(Vec::new());
 
     /// The fixture's strings; the caller holds the global test lock.
+    #[expect(
+        unsafe_code,
+        reason = "the fixture's strings, which the test lock serializes"
+    )]
     fn strings() -> &'static [GameString] {
         // SAFETY: Serialized by the test lock; `bind` replaces them only between tests.
         unsafe { &*STRINGS.get() }
@@ -148,6 +151,7 @@ pub(crate) mod test_support {
         ByteSpan::of(name)
     }
 
+    #[expect(unsafe_code, reason = "the leaf's out-parameter")]
     extern "C" fn string_params(id: u32, count: *mut usize) -> *const StringParam {
         let params = strings()
             .get(id as usize)
@@ -173,6 +177,10 @@ pub(crate) mod test_support {
 
     /// Bind `strings` as the game strings, by index, until the guard drops. The caller holds
     /// the global test lock.
+    #[expect(
+        unsafe_code,
+        reason = "the fixture's strings, which the test lock serializes"
+    )]
     pub(crate) fn bind(strings: Vec<GameString>) -> ServiceGuard<Services> {
         // SAFETY: Serialized by the test lock; no view of the old strings is live.
         unsafe { *STRINGS.get() = strings };

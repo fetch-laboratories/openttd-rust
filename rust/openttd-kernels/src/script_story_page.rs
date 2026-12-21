@@ -61,7 +61,8 @@ pub(crate) fn is_valid_story_page_button_flags(flags: StoryPageButtonFlags) -> b
         return false;
     }
     /* Don't allow undefined flags */
-    if flags.0 & !(StoryPageButtonFlags::SPBF_FLOAT_LEFT.0 | StoryPageButtonFlags::SPBF_FLOAT_RIGHT.0)
+    if flags.0
+        & !(StoryPageButtonFlags::SPBF_FLOAT_LEFT.0 | StoryPageButtonFlags::SPBF_FLOAT_RIGHT.0)
         != 0
     {
         return false;
@@ -72,9 +73,18 @@ pub(crate) fn is_valid_story_page_button_flags(flags: StoryPageButtonFlags) -> b
 /// `ScriptStoryPage::IsValidStoryPageButtonCursor`: check whether this is a valid story page
 /// button cursor.
 fn is_valid_story_page_button_cursor(cursor: StoryPageButtonCursor) -> bool {
-    story_base::is_valid_story_page_button_cursor(story_base::StoryPageButtonCursor::from_underlying(
-        cursor.0,
-    ))
+    story_base::is_valid_story_page_button_cursor(
+        story_base::StoryPageButtonCursor::from_underlying(cursor.0),
+    )
+}
+
+/// `(::VehicleType)vehtype`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "MakeVehicleButtonReference's (::VehicleType)vehtype"
+)]
+fn game_vehicle_type(vehtype: VehicleType) -> crate::vehicle_type::VehicleType {
+    crate::vehicle_type::VehicleType::from_underlying(vehtype.to_underlying() as u8)
 }
 
 /// The colour and flags of a button, set and validated as each `Make*ButtonReference` does
@@ -172,13 +182,7 @@ pub(crate) fn make_vehicle_button_reference(
 
     let mut data = colour_and_flags(colour, flags);
     data.set_cursor(story_base::StoryPageButtonCursor::from_underlying(cursor.0));
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "MakeVehicleButtonReference's (::VehicleType)vehtype"
-    )]
-    data.set_vehicle_type(crate::vehicle_type::VehicleType::from_underlying(
-        vehtype.to_underlying() as u8,
-    ));
+    data.set_vehicle_type(game_vehicle_type(vehtype));
     if !data.validate_colour() {
         return UINT32_MAX;
     }

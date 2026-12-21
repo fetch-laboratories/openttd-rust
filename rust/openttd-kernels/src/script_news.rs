@@ -45,6 +45,17 @@ impl NewsType {
     pub const NT_GENERAL: Self = Self(crate::news_type::NewsType::General.to_underlying() as u32);
 }
 
+impl NewsType {
+    /// `(::NewsType)type`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "ScriptNews::Create's (::NewsType)type"
+    )]
+    fn news_type(self) -> crate::news_type::NewsType {
+        crate::news_type::NewsType::from_underlying(self.0 as u8)
+    }
+}
+
 /// `ScriptNews::NewsReferenceType`: reference to a game object.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,13 +173,8 @@ pub(crate) fn create(
 
     let c: GameCompanyID = script_company::from_script_company_id(args.company);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "ScriptNews::Create's (::NewsType)type"
-    )]
-    let news_type = crate::news_type::NewsType::from_underlying(args.r#type.0 as u8);
     plan.write(&CmdCustomNewsItem {
-        r#type: news_type,
+        r#type: args.r#type.news_type(),
         company: c,
         reference: create_reference(args.ref_type, reference),
         text: &encoded,

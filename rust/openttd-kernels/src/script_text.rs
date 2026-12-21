@@ -71,7 +71,10 @@ impl TextRef {
     }
 
     /// The child's owner.
-    #[expect(unsafe_code, reason = "the child's owner, which this reference keeps alive")]
+    #[expect(
+        unsafe_code,
+        reason = "the child's owner, which this reference keeps alive"
+    )]
     fn text(&self) -> &ScriptTextOwner {
         // SAFETY: The module's contract: the reference keeps the child's native object, and
         // so its owner, alive.
@@ -263,12 +266,6 @@ enum Thrown {
     Fatal(FatalError),
 }
 
-impl From<FatalError> for Thrown {
-    fn from(error: FatalError) -> Self {
-        Self::Fatal(error)
-    }
-}
-
 /// Whether a parameter's arm ran to its end or took the original's `continue`.
 enum Flow {
     /// `param_count += cur_param.consumes` follows.
@@ -278,6 +275,16 @@ enum Flow {
 }
 
 impl ScriptTextOwner {
+    /// `static_cast<int>(std::size(this->param))`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "_FillParamList's static_cast<int>(std::size(this->param))"
+    )]
+    fn param_count(&self) -> i32 {
+        self.param.len() as i32
+    }
+
     /// `ScriptText::_FillParamList`: the depth-first list of every parameter of this text and
     /// the texts it holds, padded at the top level.
     fn fill_param_list<'a>(
@@ -306,13 +313,7 @@ impl ScriptTextOwner {
         /* Fill with dummy parameters to match old FormatString() compatibility behaviour. */
         let pad_parameter_count = pad_parameter_count();
         if seen_texts.is_empty() && pad_parameter_count > 0 {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "_FillParamList's static_cast<int>(std::size(this->param))"
-            )]
-            let first = self.param.len() as i32;
-            for idx in first..pad_parameter_count {
+            for idx in self.param_count()..pad_parameter_count {
                 params.push(ParamCheck::new(
                     StringIndexInTab::from_base(u32::MAX),
                     idx,
@@ -369,6 +370,15 @@ impl ScriptTextOwner {
         }
         Ok(())
     }
+}
+
+/// An `int` converted to `size_t`, as `skip_args(cur_param.consumes - 1)` converts it.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "skip_args(cur_param.consumes - 1) converts the int to size_t"
+)]
+fn size_t(value: i32) -> usize {
+    value as usize
 }
 
 /// The locals of one `_GetEncodedText` call.
@@ -434,7 +444,7 @@ impl<'p> Encoding<'_, 'p> {
             ParamType::UNUSED => self.skip_args(usize::from(cur_param.consumes)),
 
             ParamType::RAW_STRING => {
-                let p = self.get_next_arg()?;
+                let p = self.get_next_arg().map_err(Thrown::Fatal)?;
                 let p = &mut self.args[p];
                 p.encode(self.builder, cmd);
                 if p.cmd != cmd {
@@ -446,7 +456,7 @@ impl<'p> Encoding<'_, 'p> {
             }
 
             ParamType::STRING => {
-                let p = self.get_next_arg()?;
+                let p = self.get_next_arg().map_err(Thrown::Fatal)?;
                 let p = &mut self.args[p];
                 p.encode(self.builder, cmd);
                 if p.cmd != cmd {
@@ -459,7 +469,9 @@ impl<'p> Encoding<'_, 'p> {
                 };
                 let mut count = 0;
                 let child = reference.text();
-                child.encode_into(self.builder, &mut count, &mut self.args[self.idx..], false)?;
+                child
+                    .encode_into(self.builder, &mut count, &mut self.args[self.idx..], false)
+                    .map_err(Thrown::Fatal)?;
                 count += 1;
                 if count != consumes {
                     script_log::warning(
@@ -477,16 +489,12 @@ impl<'p> Encoding<'_, 'p> {
                         put_utf8(self.builder, SCC_RECORD_SEPARATOR);
                     }
                 }
-                #[expect(
-                    clippy::cast_sign_loss,
-                    reason = "skip_args(cur_param.consumes - 1) converts the int to size_t"
-                )]
-                self.skip_args((consumes - 1) as usize);
+                self.skip_args(size_t(consumes - 1));
             }
 
             _ => {
                 for i in 0..consumes {
-                    let p = self.get_next_arg()?;
+                    let p = self.get_next_arg().map_err(Thrown::Fatal)?;
                     let p = &mut self.args[p];
                     p.encode(self.builder, if i == 0 { cmd } else { b"" });
                     if i == 0 && p.cmd != cmd {
@@ -567,7 +575,9 @@ pub(crate) fn encode(text: &TextInput) -> Result<Vec<u8>, FatalError> {
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_text_new(string: u32) -> *mut ScriptTextOwner {
-    Box::into_raw(Box::new(ScriptTextOwner::new(StringIndexInTab::from_base(string))))
+    Box::into_raw(Box::new(ScriptTextOwner::new(StringIndexInTab::from_base(
+        string,
+    ))))
 }
 
 /// `~ScriptText`: free the owner, releasing its parameters in index order.
@@ -587,7 +597,10 @@ pub unsafe extern "C" fn openttd_rust_script_text_free(owner: *mut ScriptTextOwn
 /// The module's contract: `owner` is live.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_text_grow(owner: *mut ScriptTextOwner, parameter: i32) {
+pub unsafe extern "C" fn openttd_rust_script_text_grow(
+    owner: *mut ScriptTextOwner,
+    parameter: i32,
+) {
     // SAFETY: This function's contract; the borrow ends with the resize.
     unsafe { (*owner).grow(parameter) };
 }
@@ -598,7 +611,10 @@ pub unsafe extern "C" fn openttd_rust_script_text_grow(owner: *mut ScriptTextOwn
 /// The module's contract: `owner` is live and holds the parameter.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_text_set_null(owner: *mut ScriptTextOwner, parameter: i32) {
+pub unsafe extern "C" fn openttd_rust_script_text_set_null(
+    owner: *mut ScriptTextOwner,
+    parameter: i32,
+) {
     // SAFETY: This function's contract.
     unsafe { store(owner, parameter, Param::None) };
 }
@@ -661,7 +677,9 @@ pub unsafe extern "C" fn openttd_rust_script_text_set_text(
 /// The module's contract: `owner` is live.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_text_param_count(owner: *const ScriptTextOwner) -> usize {
+pub unsafe extern "C" fn openttd_rust_script_text_param_count(
+    owner: *const ScriptTextOwner,
+) -> usize {
     // SAFETY: This function's contract.
     unsafe { (*owner).param.len() }
 }
