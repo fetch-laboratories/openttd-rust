@@ -240,10 +240,6 @@ pub(super) static NGRF: NgrfChunkHandler = NgrfChunkHandler;
 
 /// The config's operations, each a borrow of a live config of a list, or of one the
 /// handler owns, that ends before it returns.
-#[allow(
-    unsafe_code,
-    reason = "the live configs of the lists the handler walks"
-)]
 impl NgrfChunkHandler {
     /// `SaveParameters`: the filename and parameters of `config`, into the handler's local
     /// and statics.
