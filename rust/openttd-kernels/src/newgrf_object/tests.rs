@@ -191,7 +191,7 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     }
     reset_objects();
     let mut saved = file_spec(3, &[]);
-    set_entity_spec(&mut saved);
+    set_entity_spec(&raw mut saved);
     let mut slots_now = slots();
     assert_eq!(slots_now.len(), 8);
     assert_eq!(
@@ -206,18 +206,18 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
             .push(BadgeID::from_base(7));
     };
     let mut new = file_spec(4, &[8]);
-    set_entity_spec(&mut new);
+    set_entity_spec(&raw mut new);
     slots_now = slots();
     assert_eq!(slots_now[5], (4, 1, vec![8]));
     // ID 6, then 8; 9 is past the manager's maximum, so the last spec stays in the file.
     let mut six = file_spec(5, &[]);
-    set_entity_spec(&mut six);
+    set_entity_spec(&raw mut six);
     let mut eight = file_spec(6, &[]);
-    set_entity_spec(&mut eight);
+    set_entity_spec(&raw mut eight);
     assert_eq!(slots().len(), 9);
     let before = slots();
     let mut kept = file_spec(9, &[3]);
-    set_entity_spec(&mut kept);
+    set_entity_spec(&raw mut kept);
     assert_eq!(slots(), before);
     assert_eq!(
         (kept.grf_prop.local_id, kept.views, kept.badges.len()),
