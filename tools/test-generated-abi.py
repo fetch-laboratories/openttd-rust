@@ -1592,6 +1592,16 @@ class GeneratedAbiTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     GENERATOR["generate"](bad)
 
+    def test_cmake_abi_inputs_track_native_header_tags(self) -> None:
+        rust_cmake = (ROOT / "cmake/Rust.cmake").read_text(encoding="utf-8")
+        self.assertIn('"${CMAKE_SOURCE_DIR}/src/*.h"', rust_cmake)
+        self.assertIn('"${CMAKE_SOURCE_DIR}/src/*.hpp"', rust_cmake)
+        self.assertIn('"${CMAKE_SOURCE_DIR}/src/tests/*.h"', rust_cmake)
+        self.assertIn('"${CMAKE_SOURCE_DIR}/src/tests/*.hpp"', rust_cmake)
+        self.assertIn(
+            "list(APPEND RUST_ABI_INPUTS ${RUST_ABI_SRC_HEADERS})", rust_cmake
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

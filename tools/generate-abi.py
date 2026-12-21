@@ -659,7 +659,9 @@ def _advance_default_state(
             result = (0, False, True)
         elif angle == 0 and char == "=" and _is_default_eq(body_code, index):
             result = (0, True, False)
-    elif char == "<" and index >= 2 and body_code[index - 2 : index] == "::":
+    elif char == "<" and (
+        angle > 0 or (index >= 2 and body_code[index - 2 : index] == "::")
+    ):
         result = (angle + 1, True, False)
     elif char == ">" and angle > 0:
         result = (angle - 1, True, False)
@@ -808,6 +810,49 @@ def _raw_shared_records(
                 for cpp, group, kind, rust, body in RECORD.findall(block)
             ]
     return found
+
+
+def _table_fields_with_offsets(
+    body_text: str, body_code: str, cpp: str, body_start: int
+) -> Iterator[tuple[str, str, int]]:
+    field_pos = 0
+    for field_text, field_code in _split_service_fields(body_text, body_code):
+        offset = body_text.find(field_text, field_pos)
+        field_pos = offset + len(field_text)
+        start = _skip_attrs(field_text, field_code, 0)
+        raw_match = re.match(r"pub\s+((?:r#)?\w+)\s*:", field_code[start:])
+        if not raw_match:
+            continue
+        _, rust_type, _, _ = _parse_service_field(field_text, field_code, cpp)
+        yield raw_match[1], rust_type, body_start + offset + start
+
+
+def service_table_fields_in_block(
+    block_text: str, block_code: str
+) -> Iterator[tuple[str, str, int]]:
+    """Yield `(rust_name, rust_type, offset)` for fields in a `service_table!` body."""
+    pos = _skip_attrs(block_text, block_code, 0)
+    fn_match = re.match(r"fn\s+\w+\s*;", block_code[pos:])
+    if not fn_match:
+        return
+    pos += fn_match.end()
+    while True:
+        pos = _skip_attrs(block_text, block_code, pos)
+        if pos >= len(block_text):
+            break
+        header = SERVICE_TABLE_HEADER.match(block_text, pos)
+        if not header:
+            break
+        brace = header.end() - 1
+        close = closing_brace(block_code, brace)
+        body_start = brace + 1
+        yield from _table_fields_with_offsets(
+            block_text[body_start:close],
+            block_code[body_start:close],
+            header[1],
+            body_start,
+        )
+        pos = close + 1
 
 
 def _raw_service_tables(

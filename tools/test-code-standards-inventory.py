@@ -713,6 +713,8 @@ class CandidateTests(unittest.TestCase):
                 fn abi_service_table;
                 /// Table doc.
                 "OpenTTDOneServices" ["one"] => pub struct First {
+                    pub capacity: usize = 1 << 20,
+                    pub check: bool = 1 < 2 && 3 > 2,
                     pub flags: u32 = 0,
                     pub once: extern "C" fn(x: u32) -> u8 = default_once,
                     pub optional_cb: Option<unsafe extern "C" fn(*mut Opaque)> => class = None,

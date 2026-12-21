@@ -51,6 +51,7 @@ need it.
 
 import argparse
 import importlib
+import importlib.util
 import io
 import json
 import posixpath
@@ -62,6 +63,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import Protocol
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1187,115 +1189,29 @@ class Services:
     )
 
 
-SERVICE_TABLE_STRUCT = re.compile(r"\bpub\s+struct\s+\w+\s*\{")
-SERVICE_TABLE_FIELD = re.compile(r"\s*pub\s+((?:r#)?\w+)\s*:")
+_ABI_GENERATOR: ModuleType | None = None
 
 
-def _mask_rust_comments(body: str) -> str:
-    """Replace `//` and `/* ... */` comments with spaces, preserving line numbers."""
-
-    def blank(match: re.Match[str]) -> str:
-        return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
-
-    return re.sub(r"//[^\n]*|/\*.*?\*/", blank, body, flags=re.S)
-
-
-def _split_macro_fields(body: str) -> list[tuple[str, int]]:
-    """Split a `service_table!` struct body at top-level commas, preserving start offsets."""
-    items: list[tuple[str, int]] = []
-    delim = angle = start = 0
-    for idx, ch in enumerate(body):
-        if ch in "{[(":
-            delim += 1
-        elif ch in "}])":
-            delim -= 1
-        elif delim != 0:
-            continue
-        elif ch == "<":
-            angle += 1
-        elif ch == ">" and (idx == 0 or body[idx - 1 : idx + 1] not in ("=>", "->")):
-            angle -= 1
-        elif angle == 0 and ch == ",":
-            items.append((body[start:idx], start))
-            start = idx + 1
-    items.append((body[start:], start))
-    return items
-
-
-def _strip_macro_field_tail(text_after_colon: str) -> str:
-    """Drop trailing `=> <tag>` annotation or `= <default>` initializer from a field type."""
-    delim = angle = 0
-    for idx, ch in enumerate(text_after_colon):
-        if ch in "{[(":
-            delim += 1
-        elif ch in "}])":
-            delim -= 1
-        elif delim != 0:
-            continue
-        elif ch == "<":
-            angle += 1
-        elif ch == ">" and (
-            idx == 0 or text_after_colon[idx - 1 : idx + 1] not in ("=>", "->")
-        ):
-            angle -= 1
-        elif angle == 0 and text_after_colon[idx : idx + 2] == "=>":
-            return text_after_colon[:idx].strip()
-        elif angle == 0 and ch == "=":
-            prev = text_after_colon[idx - 1] if idx > 0 else ""
-            nxt = text_after_colon[idx + 1] if idx + 1 < len(text_after_colon) else ""
-            if prev not in "=!<>" and nxt not in "=>":
-                return text_after_colon[:idx].strip()
-    return text_after_colon.strip()
-
-
-def _skip_macro_attrs(text_chunk: str) -> int:
-    pos = 0
-    while True:
-        while pos < len(text_chunk) and text_chunk[pos].isspace():
-            pos += 1
-        if not text_chunk.startswith("#[", pos):
-            return pos
-        depth = 0
-        for idx in range(pos + 1, len(text_chunk)):
-            if text_chunk[idx] == "[":
-                depth += 1
-            elif text_chunk[idx] == "]":
-                depth -= 1
-                if depth == 0:
-                    pos = idx + 1
-                    break
-        else:
-            return pos
-
-
-def _closing_brace(raw: str, brace: int) -> int:
-    depth = 0
-    for idx in range(brace, len(raw)):
-        if raw[idx] == "{":
-            depth += 1
-        elif raw[idx] == "}":
-            depth -= 1
-            if depth == 0:
-                return idx
-    return len(raw)
-
-
-def _fields_from_body(body: str, body_line: int) -> Iterator[tuple[str, str, int]]:
-    for chunk, offset in _split_macro_fields(body):
-        start = _skip_macro_attrs(chunk)
-        field = SERVICE_TABLE_FIELD.match(chunk, start)
-        if not field:
-            continue
-        kind = _strip_macro_field_tail(chunk[field.end() :])
-        if kind:
-            line = body_line + body.count("\n", 0, offset + start)
-            yield field[1], kind, line
+def _abi_generator() -> ModuleType:
+    """Load `tools/generate-abi.py` once so `service_table!` field parsing stays single-source."""
+    global _ABI_GENERATOR
+    if _ABI_GENERATOR is None:
+        spec = importlib.util.spec_from_file_location(
+            "generate_abi", Path(__file__).with_name("generate-abi.py")
+        )
+        if spec is None or spec.loader is None:
+            raise RuntimeError("failed to load tools/generate-abi.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _ABI_GENERATOR = module
+    return _ABI_GENERATOR
 
 
 def service_table_fields(
     root: Node, data: bytes
 ) -> Iterator[tuple[str, str, int, Node]]:
     """Yield `(field_name, field_type, line, macro_node)` for fields in `service_table!`."""
+    abi = _abi_generator()
     for node in walk(root):
         if node.type != "macro_invocation":
             continue
@@ -1305,17 +1221,15 @@ def service_table_fields(
         tree = next((c for c in node.children if c.type == "token_tree"), None)
         if tree is None:
             continue
-        raw = _mask_rust_comments(text(tree, data))
+        raw = text(tree, data)
+        if len(raw) < 2:
+            continue
+        inner = raw[1:-1]
+        uncommented, code = abi.mask_source(inner)
         base_line = tree.start_point[0] + 1
-        pos = 0
-        while match := SERVICE_TABLE_STRUCT.search(raw, pos):
-            brace = match.end() - 1
-            close = _closing_brace(raw, brace)
-            body = raw[brace + 1 : close]
-            body_line = base_line + raw.count("\n", 0, brace + 1)
-            for name, kind, line in _fields_from_body(body, body_line):
-                yield name, kind, line, node
-            pos = close + 1
+        for name, kind, offset in abi.service_table_fields_in_block(uncommented, code):
+            line = base_line + inner.count("\n", 0, offset)
+            yield name, kind, line, node
 
 
 def services(rust: dict[str, str], tests: set[str]) -> Services:
