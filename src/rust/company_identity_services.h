@@ -6,7 +6,6 @@
 #include "../company_base.h"
 #include "../company_func.h"
 #include "../company_manager_face.h"
-#include "../vehicle_func.h"
 #include "services_cargo.h"
 inline void OPENTTD_RUST_CALL Identity_admin_update(const Company *c) noexcept { CompanyAdminUpdate(c); }
 inline uint8_t OPENTTD_RUST_CALL Identity_colour(const Company *c) noexcept { return c->colour; }
@@ -23,7 +22,6 @@ inline uint32_t OPENTTD_RUST_CALL Identity_name_2(const Company *c) noexcept { r
 inline OpenTTDByteSpan OPENTTD_RUST_CALL Identity_president_name(const Company *c) noexcept { return {reinterpret_cast<const uint8_t *>(c->president_name.data()), c->president_name.size()}; }
 inline uint32_t OPENTTD_RUST_CALL Identity_president_name_1(const Company *c) noexcept { return c->president_name_1; }
 inline uint32_t OPENTTD_RUST_CALL Identity_president_name_2(const Company *c) noexcept { return c->president_name_2; }
-inline void OPENTTD_RUST_CALL Identity_reset_colourmap() noexcept { ResetVehicleColourMap(); }
 inline void OPENTTD_RUST_CALL Identity_set_colour(Company *c, uint8_t value) noexcept { c->colour = static_cast<Colours>(value); }
 inline void OPENTTD_RUST_CALL Identity_set_last_build_coordinate(Company *c, uint32_t tile) noexcept { c->last_build_coordinate = TileIndex{tile}; }
 inline void OPENTTD_RUST_CALL Identity_set_name(Company *c, OpenTTDByteSpan text) noexcept { c->name.assign(reinterpret_cast<const char *>(text.data), text.size); }

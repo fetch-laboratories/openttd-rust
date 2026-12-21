@@ -98,37 +98,19 @@ pub struct VehicleServices {
     pub play_sound: extern "C" fn(VehicleRef, u16),
     /// `PlayVehicleSound(v, event)`.
     pub play_vehicle_sound: extern "C" fn(VehicleRef, VehicleSoundEvent) -> bool,
-    pub profit: extern "C" fn(VehicleRef) -> i64,
-    /// `Vehicle::profit_last_year`.
-    pub profit_last_year: extern "C" fn(VehicleRef) -> i64,
     /// The record of a native shell.
     pub record_from_shell:
         extern "C" fn(*mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut VehicleRecord,
-    /// `v->cargo_subtype = subtype`.
-    pub set_cargo_subtype: extern "C" fn(VehicleRef, u8),
-    /// `v->cargo_type = cargo`.
-    pub set_cargo_type: extern "C" fn(VehicleRef, u8),
-    /// `v->colourmap = colourmap`.
-    pub set_colourmap: extern "C" fn(VehicleRef, crate::gfx_type::PaletteID),
-    /// Native `max_age` store after the Rust engine lifetime decision.
-    pub set_max_age: extern "C" fn(VehicleRef, i32),
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
     pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
     /// Virtual `UpdateDeltaXY()`.
     pub update_delta: extern "C" fn(VehicleRef),
     /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
     pub visits: extern "C" fn() -> *const visits::Services,
-    pub write_breakdowns: extern "C" fn(VehicleRef, u8),
-    pub write_calendar_service: extern "C" fn(VehicleRef, i32),
-    pub write_economy_service: extern "C" fn(VehicleRef, i32),
     /// `sprite_cache.sprite_seq.seq[0].sprite = sprite`.
     pub write_first_sprite: extern "C" fn(VehicleRef, SpriteID),
-    pub write_profit: extern "C" fn(VehicleRef, i64),
-    pub write_reliability: extern "C" fn(VehicleRef, u16),
     /// `sprite_cache.sprite_seq.Set(sprite)`.
     pub write_sprite_seq: extern "C" fn(VehicleRef, SpriteID),
-    /// `spritenum = sprite`.
-    pub write_spritenum: extern "C" fn(VehicleRef, u8),
 }
 /// The immutable process-wide table a getter field returns.
 #[allow(unsafe_code)]
@@ -307,24 +289,12 @@ crate::abi::layouts! {
         play_leave_station_sound,
         play_sound,
         play_vehicle_sound,
-        profit,
-        profit_last_year,
         record_from_shell,
-        set_cargo_subtype,
-        set_cargo_type,
-        set_colourmap,
-        set_max_age,
         show_newgrf_vehicle_error,
         update_delta,
         visits,
-        write_breakdowns,
-        write_calendar_service,
-        write_economy_service,
         write_first_sprite,
-        write_profit,
-        write_reliability,
         write_sprite_seq,
-        write_spritenum,
     };
     "OpenTTDGroundServices" ["probe"] => GroundServices {
         physics,

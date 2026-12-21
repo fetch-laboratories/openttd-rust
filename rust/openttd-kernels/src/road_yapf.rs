@@ -27,7 +27,7 @@ use crate::pathfinder_type::{
 };
 use crate::rail_type::RailTypes;
 use crate::road::{PathElement, State};
-use crate::road_type::{RoadTramType, RoadTypes};
+use crate::road_type::RoadTramType;
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
 use crate::station_map::{get_station_type, is_road_waypoint};
@@ -189,7 +189,7 @@ impl<'a> CYapfRoad<'a> {
     fn road_tram_type(&self) -> RoadTramType {
         *self
             .tram
-            .get_or_init(|| (crate::movement::table(self.s).road_kind)(self.vehicle))
+            .get_or_init(|| crate::road::get_road_tram_type(self.vehicle.roadtype()))
     }
     /// `TrackFollower F(Yapf().GetVehicle())`.
     #[inline]
@@ -207,9 +207,7 @@ impl<'a> CYapfRoad<'a> {
     fn road_context(&self) -> &RoadContext {
         self.road.get_or_init(|| RoadContext {
             road_tram_type: self.road_tram_type(),
-            compatible: RoadTypes::from_base((crate::movement::table(self.s).road_compatible)(
-                self.vehicle,
-            )),
+            compatible: self.vehicle.compatible_roadtypes(),
         })
     }
 
@@ -707,8 +705,7 @@ impl Yapf for CYapfRoad<'_> {
         'r'
     }
     fn unit_number(&self) -> u16 {
-        self.vehicle
-            .unitnumber(crate::movement::table(self.s).vehicle().newgrf())
+        self.vehicle.unitnumber()
     }
 }
 
@@ -859,9 +856,6 @@ mod tests {
                 ..crate::test_tables::STATION_COMMANDS
             };
     }
-    extern "C" fn road_kind(_: VehicleRef) -> crate::road_type::RoadTramType {
-        crate::road_type::RoadTramType::RTT_ROAD
-    }
     extern "C" fn no_station(
         _: crate::station_type::StationID,
     ) -> *mut crate::station::BaseStation {
@@ -901,7 +895,6 @@ mod tests {
         crate::services_assert::clear_failures();
         crate::base_station_base::testing::set_xy(station_sign);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_kind,
             ..crate::test_tables::MOVEMENT
         }));
         let s = Services {
@@ -935,10 +928,11 @@ mod tests {
         search_to(s, input, OrderType::OT_NOTHING, 0)
     }
     /// A search for a road vehicle record that lives for the test process, whose current
-    /// order's stored type byte is `order_type` and its destination `dest`.
-    #[allow(
+    /// order's stored type byte is `order_type` and its destination `dest`: a road vehicle of
+    /// `ROADTYPE_ROAD`, powered on road.
+    #[expect(
         unsafe_code,
-        reason = "attaches the leaked order state to the live record"
+        reason = "attaches the leaked order and road states to the live record"
     )]
     fn search_to(s: &Services, input: Input, order_type: OrderType, dest: u16) -> CYapfRoad<'_> {
         let record = crate::vehicle_base::VehicleRecord::new(
@@ -959,8 +953,15 @@ mod tests {
             next_shared: ptr::null_mut(),
             previous_shared: ptr::null_mut(),
         }));
+        let road = Box::leak(Box::<crate::road::State>::default());
+        road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
+        road.fields.compatible_roadtypes =
+            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
         // SAFETY: The record is live and owned by the search.
-        unsafe { (*record).orders = orders };
+        unsafe {
+            (*record).orders = orders;
+            (*record).road = &raw mut road.fields;
+        }
         CYapfRoad::new(
             s,
             VehicleRef(NonNull::new(record).unwrap()),
@@ -1323,8 +1324,8 @@ mod tests {
         );
     }
 
-    /// The native road fixture's tables over a map the test binds: the road kind,
-    /// every road type compatible, and `road_type_speed` as given. The tests'
+    /// The native road fixture's tables over a map the test binds, with `road_type_speed` as
+    /// given; the vehicle's road kind and compatible types are its road state's. The tests'
     /// searches take a fresh `NodeList` where the retired exports took the
     /// retained scratch (`CYapfRoad::reused`); `nodelist`'s tests cover that
     /// storage's reset.
@@ -1332,13 +1333,8 @@ mod tests {
         road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
         configure: impl FnOnce(&mut Services),
     ) -> Services {
-        extern "C" fn compatible(_: VehicleRef) -> u64 {
-            1
-        }
         let mut s = shared();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            road_kind,
-            road_compatible: compatible,
             road_type_speed,
             ..crate::test_tables::MOVEMENT
         }));
@@ -1348,7 +1344,8 @@ mod tests {
         s
     }
     /// A road vehicle record of company 0 that lives for the test process, with no
-    /// order and the native fixture's order speed limit of 40.
+    /// order and the native fixture's order speed limit of 40: a road vehicle of
+    /// `ROADTYPE_ROAD`, powered on road.
     #[expect(unsafe_code, reason = "fills the fresh record the test leaks")]
     fn road_vehicle(cached_max_speed: u16) -> VehicleRef {
         let record = crate::vehicle_base::VehicleRecord::new(
@@ -1370,6 +1367,12 @@ mod tests {
             (*record).owner = crate::company_type::CompanyID::from_base(0);
             (*record).cached_max_speed = cached_max_speed;
         }
+        let road = Box::leak(Box::<crate::road::State>::default());
+        road.fields.roadtype = crate::road_type::RoadType::ROADTYPE_ROAD;
+        road.fields.compatible_roadtypes =
+            crate::road_type::RoadTypes::from_element(crate::road_type::RoadType::ROADTYPE_ROAD);
+        // SAFETY: As above.
+        unsafe { (*record).road = &raw mut road.fields };
         VehicleRef(NonNull::new(record).unwrap())
     }
     /// The native fixture's `Tile(t, MP_ROAD, m5)`: a road tile whose other fields are zero.

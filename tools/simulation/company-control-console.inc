@@ -8,9 +8,13 @@
 
 static bool _company_control_capture = false, _company_control_transfer = false;
 static std::vector<std::string_view> _company_control_events;
+/** The vehicle whose seeded colour map shows where `ResetVehicleColourMap` ran, or null. */
+static Vehicle *_company_control_coloured = nullptr;
 static void CompanyControlEvent(std::string_view name, int cls = 0, int number = 0, int data = 0)
 {
 	if (!_company_control_capture) return;
+	/* Each notification precedes the reset: the seeded colour map is still in place. */
+	if (name != "colourmap" && _company_control_coloured != nullptr && FIXTURE_FIELD(_company_control_coloured, colourmap) == PAL_NONE) FixtureAbort(__LINE__);
 	_company_control_events.push_back(name);
 	fmt::print(stderr, "COMPANY-CONTROL event {} {} {} {} current {} local {}\n", name, cls, number, data, _current_company.base(), _local_company.base());
 }
@@ -19,7 +23,6 @@ static void CompanyControlEvent(std::string_view name, int cls = 0, int number =
 	extern "C" void __wrap_##symbol() { CompanyControlEvent(name); __real_##symbol(); }
 COMPANY_CONTROL_WRAP0(_Z24CloseConstructionWindowsv, "construction")
 COMPANY_CONTROL_WRAP0(_Z20MarkWholeScreenDirtyv, "screen")
-COMPANY_CONTROL_WRAP0(_Z21ResetVehicleColourMapv, "colourmap")
 #undef COMPANY_CONTROL_WRAP0
 extern "C" void __real__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass, WindowNumber, int, bool);
 extern "C" void __wrap__Z20InvalidateWindowData11WindowClass12WindowNumberib(WindowClass cls, WindowNumber number, int data, bool gui)
@@ -59,15 +62,25 @@ static void CompanyControlProbe()
 {
 	AutoRestoreBackup<CompanyID> current(_current_company, CompanyID(0)), local(_local_company, CompanyID(0));
 	SavedRandomSeeds before, after; SaveRandomSeeds(&before);
+	/* `SetLocalCompany` ends with `ResetVehicleColourMap`, which the candidate runs in Rust
+	 * over the pool: a vehicle seeded with a colour map, intact at every notification and
+	 * reset after the call, observes it in both roles. */
+	Vehicle *coloured = nullptr;
+	for (Vehicle *v : Vehicle::Iterate()) { coloured = v; break; }
+	if (coloured == nullptr) FixtureAbort(__LINE__);
+	_company_control_coloured = coloured;
 	for (CompanyID target : {CompanyID(0), CompanyID(1), COMPANY_SPECTATOR, COMPANY_SPECTATOR, OWNER_NONE, CompanyID(0)}) {
 		bool switching = _local_company != target;
+		FIXTURE_FIELD(coloured, colourmap) = 0x305;
 		_company_control_events.clear(); _company_control_capture = true;
 		SetLocalCompany(target);
+		if (FIXTURE_FIELD(coloured, colourmap) == PAL_NONE) CompanyControlEvent("colourmap");
 		_company_control_capture = false;
 		const std::vector<std::string_view> expected = switching ? std::vector<std::string_view>{"data", "classes", "construction", "screen", "classes", "classes", "classes", "colourmap"} : std::vector<std::string_view>{"screen", "classes", "classes", "classes", "colourmap"};
 		if (_company_control_events != expected || _current_company != target || _local_company != target) FixtureAbort(__LINE__);
 		fmt::print(stderr, "COMPANY-CONTROL local {} {}\n", target.base(), switching);
 	}
+	_company_control_coloured = nullptr;
 	const Town *town = *Town::Iterate().begin();
 	for (CompanyID observer : {CompanyID(0), COMPANY_SPECTATOR}) {
 		_local_company = observer;

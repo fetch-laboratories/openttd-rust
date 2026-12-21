@@ -107,8 +107,6 @@ pub struct Services {
     pub renew_keep_length: extern "C" fn(*const OpenTTDCompany) -> bool,
     /// `&c->RenewalList()`: the Rust-owned slot holding the company's `EngineRenewList`.
     pub renewal_head: extern "C" fn(*const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList,
-    /// `ResetVehicleColourMap()`.
-    pub reset_colourmap: extern "C" fn() -> (),
     /// `Company::colour = value`.
     pub set_colour: extern "C" fn(*mut OpenTTDCompany, Colours) -> (),
     /// `Company::last_build_coordinate = tile`.
@@ -624,7 +622,9 @@ pub(crate) fn cmd_set_company_colour(
             }
         }
 
-        (s.reset_colourmap)();
+        crate::vehicle_base::reset_vehicle_colour_map(
+            &s.groups.vehicles.orders().scheduler().pool(),
+        );
         (s.shared.screen_dirty)();
 
         // All graph related to companies use the company colour.
@@ -825,19 +825,18 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::engine_type::{AircraftSubTypeBits, EngineClass, EngineMiscFlag, RailVehicleTypes};
     use crate::vehicle::EngineRef;
     use crate::vehicle_type::VehicleType;
-    let resolver = s.capabilities().vehicles.newgrf();
     // `IsCargoInClass(cargo_type, CargoClass::Passengers)`.
     let is_passengers = |cargo: CargoType| {
         is_cargo_in_class(cargo, CargoClasses::from_element(CargoClass::Passengers))
     };
 
-    let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, |v| v.cargo_type(resolver));
+    let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, VehicleRef::cargo_type);
     let mut e = (s.capabilities().engine)(engine_type.base());
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
                 && parent_engine_type != EngineID::Invalid
-                && (crate::newgrf_vehicle::uses_wagon_override(resolver, v)
+                && (crate::newgrf_vehicle::uses_wagon_override(v)
                     || (v.is_articulated_part()
                         && EngineRef::of(e).rail_veh_info().railveh_type()
                             != RailVehicleTypes::RAILVEH_WAGON))
@@ -922,7 +921,7 @@ pub(crate) fn get_engine_livery_scheme(
             {
                 engine_type = parent_engine_type;
                 e = (s.capabilities().engine)(engine_type.base());
-                cargo_type = v.first().cargo_type(resolver);
+                cargo_type = v.first().cargo_type();
             }
             if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
@@ -1153,7 +1152,6 @@ crate::abi::layouts! {
         president_name_2,
         renew_keep_length,
         renewal_head,
-        reset_colourmap,
         set_colour,
         set_last_build_coordinate,
         set_name,

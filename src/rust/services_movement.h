@@ -33,5 +33,4 @@ inline OpenTTDMovementVehicle RustMovementResolve(OpenTTDVehicle *handle) noexce
 	return {.train = v->GetType() == VEH_TRAIN ? TrainHandle(Train::From(v)) : OpenTTDTrainHandle{},
 		.road = v->GetType() == VEH_ROAD ? RoadStateOf(RoadVehicle::From(v)) : nullptr, .kind = v->GetType()};
 }
-inline RoadTramType RustMovementRoadKind(OpenTTDVehicle *handle) noexcept { return RustRoadTramType(RustRoadVehicleType(RoadVehicle::From(VehicleOf(handle)))); }
 #endif

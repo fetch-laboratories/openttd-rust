@@ -27,6 +27,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
+use crate::vehicle_type::VehicleType;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
     close_window_by_id, invalidate_window_data, set_window_dirty, set_window_widget_dirty,
@@ -43,10 +44,8 @@ pub struct Services {
     pub train_if_valid: extern "C" fn(u32) -> *mut (),
     pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
     pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
-    pub engine_dates: extern "C" fn(*mut (), *const Lifecycle),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
     pub invalidate_grf: extern "C" fn(*mut ()),
-    pub unit: extern "C" fn(*mut ()) -> u16,
     pub use_unit: extern "C" fn(*mut (), u16),
     pub release_unit: extern "C" fn(*mut ()),
     pub company_dirty: extern "C" fn(),
@@ -295,8 +294,8 @@ unsafe fn cmd_build_rail_wagon(
         let a = x.b.construct.articulated;
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
         v = x.rec((x.s.new_wagon)(tile.base(), e));
-        (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
-        Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);
+        Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
+        Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
         unsafe { super::articulated::add_articulated_parts(a, Ctx::vref(v)) };
         a.position(Ctx::vref(v));
@@ -375,7 +374,7 @@ pub(crate) unsafe fn normalize_train_veh_in_depot(
 fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
     let a = x.b.construct.articulated;
     let u = x.rec((x.s.new_rear)(Ctx::sh(v)));
-    (a.random_bits)(Ctx::sh(u), x.t.shared.random() as u16);
+    Ctx::vref(u).set_random_bits(x.t.shared.random() as u16);
     x.set_subtype(v, gv::set_multiheaded);
     x.set_subtype(u, gv::set_multiheaded);
     x.set_next(v, u);
@@ -431,16 +430,20 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         let company = (x.t.shared.current_company)();
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
         v = x.rec((s.new_engine)(tile.base(), e));
-        (x.c.vehicles.set_max_age)(
-            Ctx::vref(v),
-            crate::engine_capabilities::get_life_length_in_days(
-                x.r.capabilities,
-                crate::vehicle::EngineRef::of(e),
-            )
-            .base(),
+        Ctx::vref(v).set_max_age(crate::engine_capabilities::get_life_length_in_days(
+            x.r.capabilities,
+            crate::vehicle::EngineRef::of(e),
+        ));
+        let engine = crate::vehicle::EngineRef::of(e);
+        crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
+        Ctx::vref(v).set_service_interval(
+            x.t.interval_default(CompanyID::from_base(company), VehicleType::VEH_TRAIN) as u16,
         );
-        (s.engine_dates)(Ctx::sh(v), e);
-        (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
+        Ctx::vref(v).set_date_of_last_service(crate::timer_game_common::economy_date());
+        Ctx::vref(v).set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
+        Ctx::vref(v).set_build_year(crate::timer_game_common::calendar_year());
+        (x.c.vehicles.write_sprite_seq)(Ctx::vref(v), crate::sprites::SPR_IMG_QUERY);
+        Ctx::vref(v).set_random_bits(x.t.shared.random() as u16);
         (k.service_flags)(
             Ctx::sh(v),
             crate::vehicle::EngineRef::of(e)
@@ -448,7 +451,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
                 .test(crate::engine_type::EngineFlag::ExclusivePreview),
             x.t.interval_is_percent(CompanyID::from_base(company)),
         );
-        Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);
+        Ctx::vref(v).set_group_id(crate::group_type::GroupID::DEFAULT_GROUP);
         x.set_subtype(v, gv::set_front_engine);
         x.set_subtype(v, gv::set_engine);
         x.reverse_on_build(v);
@@ -832,7 +835,7 @@ fn normalise_train_head(x: Ctx, head: R) {
         VehicleViewWidgets::WID_VV_REFIT.to_underlying(),
     );
     /* If we don't have a unit number yet, set one. */
-    if (x.s.unit)(Ctx::sh(head)) != 0 {
+    if Ctx::vref(head).unitnumber() != 0 {
         return;
     }
     (x.s.use_unit)(
@@ -1223,7 +1226,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     (cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     let mut part = sell_head;
     while !part.is_null() {
-        (cost.amount)(out, (x.c.value)(Ctx::sh(part)).saturating_neg());
+        (cost.amount)(out, Ctx::vref(part).value().saturating_neg());
         part = x.next(part);
     }
     /* do it? */
@@ -1291,7 +1294,7 @@ pub unsafe extern "C" fn openttd_rust_train_move(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailConstructionServices" ["probe"] => Services {
-        train_if_valid, new_wagon, new_engine, engine_dates, new_rear,
-        invalidate_grf, unit, use_unit, release_unit, company_dirty, depot_changed,
+        train_if_valid, new_wagon, new_engine, new_rear,
+        invalidate_grf, use_unit, release_unit, company_dirty, depot_changed,
     };
 }

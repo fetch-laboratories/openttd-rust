@@ -118,13 +118,13 @@ impl EffectVehicle {
     pub(crate) fn set_animation_substate(self, state: u8) {
         self.owner.set_animation_substate(state);
     }
-    /// `spritenum`, through the resolver table's reader.
-    fn spritenum(self, t: &Tables) -> u8 {
-        self.record.spritenum(t.vehicles.newgrf())
+    /// `spritenum`.
+    fn spritenum(self) -> u8 {
+        self.record.spritenum()
     }
     /// `spritenum = sprite`.
-    fn set_spritenum(self, t: &Tables, sprite: u8) {
-        (t.vehicles.write_spritenum)(self.record, sprite);
+    fn set_spritenum(self, sprite: u8) {
+        self.record.set_spritenum(sprite);
     }
     /// `sprite_cache.sprite_seq.seq[0].sprite`.
     fn first_sprite(self, t: &Tables) -> SpriteID {
@@ -476,7 +476,7 @@ fn bulldozer_tick(v: EffectVehicle, t: &Tables) -> bool {
 /// `BubbleInit`.
 fn bubble_init(v: EffectVehicle, t: &Tables) {
     v.set_sprite_seq(t, SPR_BUBBLE_GENERATE_0);
-    v.set_spritenum(t, 0);
+    v.set_spritenum(0);
     v.record.set_progress(0);
 }
 
@@ -658,7 +658,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         return true;
     }
 
-    let mut spritenum = v.spritenum(t);
+    let mut spritenum = v.spritenum();
     if spritenum == 0 {
         let sprite = v.first_sprite(t).wrapping_add(1);
         v.set_first_sprite(t, sprite);
@@ -671,7 +671,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
         } else {
             6
         };
-        v.set_spritenum(t, spritenum);
+        v.set_spritenum(spritenum);
         anim_state = 0;
     } else {
         anim_state = u32::from(v.animation_state()) + 1;
@@ -686,7 +686,7 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     if b.y == 4 && b.x == 1 {
         if v.record.z_pos() > 180 || chance16_i(1, 96, t.shared.random()) {
             spritenum = 5;
-            v.set_spritenum(t, spritenum);
+            v.set_spritenum(spritenum);
             if t.shared.settings().ambient() {
                 t.vehicles.snd_play_vehicle_fx(
                     SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL),
@@ -1072,8 +1072,6 @@ mod tests {
         sounds: Vec<u16>,
         /// The number of random draws.
         draws: u32,
-        /// The `spritenum` the record holds.
-        spritenum: u8,
         /// The first sprite the record holds.
         sprite: SpriteID,
     }
@@ -1105,16 +1103,8 @@ mod tests {
     extern "C" fn write_sprite(_: VehicleRef, sprite: SpriteID) {
         observe(|o| o.sprite = sprite);
     }
-    extern "C" fn write_spritenum(_: VehicleRef, sprite: u8) {
-        observe(|o| o.spritenum = sprite);
-    }
-    extern "C" fn spritenum(_: *mut VehicleRecord) -> u8 {
-        observe(|o| o.spritenum)
-    }
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
-        let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-        resolver.spritenum = spritenum;
-        Box::leak(Box::new(resolver))
+        &crate::newgrf_vehicle::TEST_TABLE
     }
 
     /// A 64 by 64 map of clear tiles, installed for this thread, with `industry` the one
@@ -1172,7 +1162,6 @@ mod tests {
                 update_delta,
                 write_first_sprite: write_sprite,
                 write_sprite_seq: write_sprite,
-                write_spritenum,
                 ..crate::test_tables::VEHICLE
             })),
             shared: Box::leak(Box::new(shared)),
@@ -1191,12 +1180,8 @@ mod tests {
         record.set_y_pos(y);
         record.set_z_pos(z);
         record.set_progress(3);
-        observe(|o| {
-            *o = Observed {
-                spritenum,
-                ..Observed::default()
-            }
-        });
+        record.set_spritenum(spritenum);
+        observe(|o| *o = Observed::default());
         let v = EffectVehicle {
             record,
             owner: StateRef(openttd_rust_effect_new()),
@@ -1243,9 +1228,9 @@ mod tests {
         assert!(bubble_tick(v, &t));
         observe(|o| {
             assert_eq!(o.draws, 1);
-            assert_eq!(o.spritenum, 5);
             assert_eq!(o.sounds, Vec::<u16>::new());
         });
+        assert_eq!(v.record.spritenum(), 5);
         // `_bubble_absorb[78]` is `ME(2)`.
         let v = bubble(10, 20, 100, 6, 77);
         assert!(bubble_tick(v, &t));

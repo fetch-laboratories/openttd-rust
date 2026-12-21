@@ -51,12 +51,12 @@ VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_t
 
 /* virtual */ uint32_t VehicleScopeResolver::GetRandomBits() const
 {
-	return openttd_rust_vehicle_random_bits(&GetRustVehicleResolverServices(), &this->state);
+	return this->state.v == nullptr ? 0 : this->state.v->random_bits;
 }
 
 /* virtual */ uint32_t VehicleScopeResolver::GetRandomTriggers() const
 {
-	return openttd_rust_vehicle_random_triggers(&GetRustVehicleResolverServices(), &this->state);
+	return this->state.v == nullptr ? 0 : this->state.v->waiting_random_triggers;
 }
 
 

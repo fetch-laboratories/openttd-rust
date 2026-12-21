@@ -492,8 +492,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     let (visual_profit, visual_transfer) =
         unsafe { ((*p).fields.visual_profit, (*p).fields.visual_transfer) };
     front.set_profit_this_year(
-        vehicles,
-        front.profit_this_year(vehicles).saturating_add(
+        front.profit_this_year().saturating_add(
             visual_profit
                 .saturating_add(visual_transfer)
                 .wrapping_shl(8),
@@ -1161,6 +1160,8 @@ mod settlement_tests {
         static CUSTOM_SOUND: Cell<bool> = const { Cell::new(false) };
         static VALID_COMPANY: Cell<bool> = const { Cell::new(false) };
         static CURRENT: Cell<u8> = const { Cell::new(0) };
+        /// The settled payment's front, whose `profit_this_year` the settlement stores.
+        static FRONT: Cell<*mut VehicleRecord> = const { Cell::new(ptr::null_mut()) };
     }
     fn log(operation: u8, first: i64, second: i64) {
         SETTLEMENT.with(|s| s.borrow_mut().push((operation, first, second)));
@@ -1187,10 +1188,12 @@ mod settlement_tests {
         }
     }
     extern "C" fn invalidate_company_windows(id: u8) {
+        assert_eq!(
+            VehicleRef::of(FRONT.get()).profit_this_year(),
+            1000,
+            "the profit is stored after the windows are invalidated"
+        );
         log(3, i64::from(id), 0);
-    }
-    extern "C" fn write_profit(_: VehicleRef, value: i64) {
-        log(4, value, 0);
     }
     extern "C" fn play_vehicle_sound(
         _: VehicleRef,
@@ -1212,15 +1215,14 @@ mod settlement_tests {
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.
     extern "C" fn local_company() -> u8 {
+        // The profit store precedes this first callback after it.
+        log(4, VehicleRef::of(FRONT.get()).profit_this_year(), 0);
         log(5, 0, 0);
         if LOCAL.get() {
             CURRENT.get()
         } else {
             CURRENT.get().wrapping_add(1)
         }
-    }
-    extern "C" fn profit(_: VehicleRef) -> i64 {
-        1000
     }
     extern "C" fn cost_animation(x: i32, y: i32, z: i32, income: i64) {
         assert_eq!((x, y, z), (11, 22, 33));
@@ -1308,7 +1310,9 @@ mod settlement_tests {
         unsafe {
             (*front).owner = crate::company_type::CompanyID::from_base(3);
             ((*front).x_pos, (*front).y_pos, (*front).z_pos) = (11, 22, 33);
+            (*front).profit_this_year = 1000;
         }
+        FRONT.set(front);
         let payment = openttd_rust_cargo_payment_new(front);
         // SAFETY: The payment allocated above; destroy releases it.
         unsafe {
@@ -1328,6 +1332,7 @@ mod settlement_tests {
         let settlement = SETTLEMENT.with(|s| s.borrow().clone());
         // SAFETY: The settlement has ended; nothing else holds the record or the finances.
         let (money, revenue) = unsafe {
+            FRONT.set(ptr::null_mut());
             crate::vehicle_base::openttd_rust_vehicle_record_delete(front);
             let finances = FINANCES.get();
             (
@@ -1371,8 +1376,6 @@ mod settlement_tests {
         finance.company_finances = company_finances;
         finance.invalidate_company_windows = invalidate_company_windows;
         let mut vehicles = VEHICLE;
-        vehicles.profit = profit;
-        vehicles.write_profit = write_profit;
         vehicles.play_vehicle_sound = play_vehicle_sound;
         vehicles.play_sound = play_sound;
         let mut shared = SHARED;

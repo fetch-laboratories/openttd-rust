@@ -119,15 +119,11 @@ pub(crate) fn next_for_vehicle(s: &Services, stop: *const Stop, v: VehicleRef) -
 /// The first stop from `stop` onward that the vehicle can use.
 fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
     let stops = table(s);
-    let movement = crate::movement::table(s);
     let world = crate::map_func::World::new(s);
     while !stop.is_null() {
         let tile = TileIndex::from_base((stops.tile)(stop));
         // The vehicle cannot go to this roadstop (different roadtype)
-        if !world.has_tile_any_road_type(
-            tile,
-            crate::road_type::RoadTypes::from_base((movement.road_compatible)(v)),
-        ) {
+        if !world.has_tile_any_road_type(tile, v.compatible_roadtypes()) {
             stop = (stops.next)(stop);
             continue;
         }

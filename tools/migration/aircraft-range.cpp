@@ -173,7 +173,6 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	 * (0x0C) and cargo age (0x1C) callbacks fail, so both properties take their fallback,
 	 * which is 0 here. */
 	capabilities.engine = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
-	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
 		if (ro->callback != CBID_VEHICLE_MODIFY_PROPERTY || (ro->callback_param1 != 0x0C && ro->callback_param1 != 0x1C)) std::abort();
 		return FixtureCallbackResult(CALLBACK_FAILED);

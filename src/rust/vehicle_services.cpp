@@ -80,8 +80,6 @@ void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept { static_cas
 
 
 void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept { VehicleOf(v)->Record().cargo_cap = cap; }
-void RustVehicleSetCargoType(OpenTTDVehicle *v, uint8_t cargo) noexcept { VehicleOf(v)->cargo_type = cargo; }
-void RustVehicleSetCargoSubtype(OpenTTDVehicle *v, uint8_t subtype) noexcept { VehicleOf(v)->cargo_subtype = subtype; }
 /* Values the Rust vehicle ports name. */
 static_assert(MP_ROAD == 2 && MP_STATION == 5 && MP_TUNNELBRIDGE == 9);
 static_assert(OT_GOTO_STATION == 1 && OT_GOTO_DEPOT == 2 && OT_LOADING == 3 && OT_LEAVESTATION == 4);
@@ -112,12 +110,6 @@ static void OPENTTD_RUST_CALL VehicleSvcDestroy(OpenTTDVehicle *v) noexcept { de
 
 
 
-static void OPENTTD_RUST_CALL VehicleSvcWriteProfit(OpenTTDVehicle *v, int64_t value) noexcept { VehicleOf(v)->profit_this_year = value; }
-static void OPENTTD_RUST_CALL VehicleSvcWriteEconomyService(OpenTTDVehicle *v, int32_t value) noexcept { VehicleOf(v)->date_of_last_service = TimerGameEconomy::Date{value}; }
-static void OPENTTD_RUST_CALL VehicleSvcWriteCalendarService(OpenTTDVehicle *v, int32_t value) noexcept { VehicleOf(v)->date_of_last_service_newgrf = TimerGameCalendar::Date{value}; }
-static void OPENTTD_RUST_CALL VehicleSvcWriteBreakdowns(OpenTTDVehicle *v, uint8_t value) noexcept { VehicleOf(v)->breakdowns_since_last_service = value; }
-static void OPENTTD_RUST_CALL VehicleSvcWriteReliability(OpenTTDVehicle *v, uint16_t value) noexcept { VehicleOf(v)->reliability = value; }
-static int64_t OPENTTD_RUST_CALL VehicleSvcProfit(OpenTTDVehicle *v) noexcept { return RustVehicleProfit(VehicleOf(v)); }
 
 
 static_assert(AIR_SHADOW == 4);
@@ -138,24 +130,12 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.play_leave_station_sound = RustVehiclePlayLeaveSound,
 	.play_sound = VehicleSvcPlaySound,
 	.play_vehicle_sound = VehicleSvcPlayVehicleSound,
-	.profit = VehicleSvcProfit,
-	.profit_last_year = [](OpenTTDVehicle *v) noexcept -> int64_t { return VehicleOf(v)->profit_last_year.base(); },
 	.record_from_shell = VehicleRecordFromShell,
-	.set_cargo_subtype = RustVehicleSetCargoSubtype,
-	.set_cargo_type = RustVehicleSetCargoType,
-	.set_colourmap = [](OpenTTDVehicle *v, uint32_t colourmap) noexcept { VehicleOf(v)->colourmap = static_cast<PaletteID>(colourmap); },
-	.set_max_age = RustVehicleSetMaxAge,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
-	.write_breakdowns = VehicleSvcWriteBreakdowns,
-	.write_calendar_service = VehicleSvcWriteCalendarService,
-	.write_economy_service = VehicleSvcWriteEconomyService,
 	.write_first_sprite = RustVehicleInvoke<RustWriteVehicleFirstSprite, SpriteID>,
-	.write_profit = VehicleSvcWriteProfit,
-	.write_reliability = VehicleSvcWriteReliability,
 	.write_sprite_seq = RustVehicleInvoke<RustWriteVehicleSpriteSequence, SpriteID>,
-	.write_spritenum = RustVehicleInvoke<RustWriteVehicleSprite, uint8_t>,
 };
 
 const OpenTTDVehicleServices &GetRustVehicleServices() noexcept
@@ -183,15 +163,7 @@ const OpenTTDVehicleSchedulerServices &GetRustVehicleSchedulerServices() noexcep
 	return services;
 }
 
-/* The members vehicle/maintenance.rs reads and writes that the shell still stores, one slot each. */
-static int32_t OPENTTD_RUST_CALL MaintenanceEconomyAge(OpenTTDVehicle *handle) noexcept { return RustVehicleEconomyAge(VehicleOf(handle)).base(); }
 static void OPENTTD_RUST_CALL MaintenanceMarkDirty(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->MarkDirty(); }
-static void OPENTTD_RUST_CALL MaintenanceSetAge(OpenTTDVehicle *handle, int32_t age) noexcept { RustWriteVehicleAge(VehicleOf(handle), age); }
-static void OPENTTD_RUST_CALL MaintenanceSetBreakdownChance(OpenTTDVehicle *handle, uint8_t chance) noexcept { VehicleOf(handle)->breakdown_chance = chance; }
-static void OPENTTD_RUST_CALL MaintenanceSetBreakdownDelay(OpenTTDVehicle *handle, uint8_t delay) noexcept { VehicleOf(handle)->breakdown_delay = delay; }
-static void OPENTTD_RUST_CALL MaintenanceSetEconomyAge(OpenTTDVehicle *handle, int32_t age) noexcept { VehicleOf(handle)->economy_age = TimerGameEconomy::Date{age}; }
-static void OPENTTD_RUST_CALL MaintenanceSetReliabilitySpdDec(OpenTTDVehicle *handle, uint16_t decay) noexcept { VehicleOf(handle)->reliability_spd_dec = decay; }
-static void OPENTTD_RUST_CALL MaintenanceSetValue(OpenTTDVehicle *handle, int64_t value) noexcept { VehicleOf(handle)->value = Money(value); }
 static_assert(to_underlying(EngineMiscFlag::NoBreakdownSmoke) == 6);
 static_assert(to_underlying(LandscapeType::Toyland) == 3);
 static_assert(EconomyTime::DAYS_IN_ECONOMY_MONTH == 30 && CalendarTime::DAYS_IN_LEAP_YEAR == 366);
@@ -199,15 +171,8 @@ static_assert(SND_0F_BREAKDOWN_ROADVEHICLE == 13 && SND_10_BREAKDOWN_TRAIN_SHIP 
 const OpenTTDVehicleMaintenanceServices _rust_vehicle_maintenance_services{
 	.clock = &GetRustClockServices(),
 	.company = &GetRustCompanyIdentityServices(),
-	.economy_age = MaintenanceEconomyAge,
 	.group = &FleetGroupServices(),
 	.mark_dirty = MaintenanceMarkDirty,
-	.set_age = MaintenanceSetAge,
-	.set_breakdown_chance = MaintenanceSetBreakdownChance,
-	.set_breakdown_delay = MaintenanceSetBreakdownDelay,
-	.set_economy_age = MaintenanceSetEconomyAge,
-	.set_reliability_spd_dec = MaintenanceSetReliabilitySpdDec,
-	.set_value = MaintenanceSetValue,
 	.shared = &GetRustSharedServices(),
 	.transaction = &FleetTransactionServices(),
 };

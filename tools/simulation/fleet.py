@@ -166,7 +166,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
             "_Z14SetWindowDirty11WindowClass12WindowNumber",
             "_Z24CloseConstructionWindowsv",
             "_Z20MarkWholeScreenDirtyv",
-            "_Z21ResetVehicleColourMapv",
             "_Z19CmdChangeServiceInt10EnumBitSetI13DoCommandFlagtLS0_16EE6PoolIDIj12VehicleIDTagLj1044480ELj1048575EEtbb",
         ),
     )

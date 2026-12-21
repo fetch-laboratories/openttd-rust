@@ -17,7 +17,6 @@
 //! call; services are `noexcept` and form no Rust borrow of a record.
 #![allow(unsafe_code)]
 use crate::bitmath_func::{clr_bit8, clr_bit16, has_bit, set_bit8, set_bit16};
-use crate::cargo_type::CargoType;
 use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};
@@ -25,7 +24,6 @@ use crate::map_func::World;
 use crate::newgrf_properties::PropertyID;
 use crate::rail_type::RailType;
 use crate::raw_field::{read_field, write_field};
-use crate::road_type::RoadType;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
 use crate::track_func::track_status_to_track_bits;
@@ -300,11 +298,6 @@ impl Services {
             false,
         )
     }
-    /// `v->cargo_type`.
-    fn cargo_type(&self, v: VehicleRef) -> CargoType {
-        // SAFETY: a live record and the immutable binding; one field read.
-        CargoType::from_base(unsafe { (self.newgrf().cargo_type)(v.0.as_ptr()) })
-    }
     /// `v->cargo.StoredCount()`.
     fn stored_count(&self, v: VehicleRef) -> u32 {
         // SAFETY: the record's live canonical cargo list; no borrow survives this read.
@@ -431,7 +424,7 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        let mut weight = (s.train_cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
+        let mut weight = (s.train_cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -459,7 +452,7 @@ impl GroundVehicleType for Train {
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
         let mut weight =
-            (s.train_cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
+            (s.train_cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -584,13 +577,6 @@ impl GroundVehicleType for Train {
 
 /// `RoadVehicle`'s acceleration methods (`roadveh.h`, `roadveh_cmd.cpp`).
 pub(crate) struct RoadVehicle;
-impl RoadVehicle {
-    /// `this->roadtype`.
-    fn roadtype(s: &Services, v: VehicleRef) -> RoadType {
-        // SAFETY: a live record and the immutable binding; one field read.
-        unsafe { (s.newgrf().roadtype)(v.0.as_ptr()) }
-    }
-}
 impl GroundVehicleType for RoadVehicle {
     const TRANSPORT: TransportType = TransportType::TRANSPORT_ROAD;
     /// Allows to know the power value that this vehicle will use. Returns the power value from
@@ -635,7 +621,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
+        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -659,7 +645,7 @@ impl GroundVehicleType for RoadVehicle {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
+        let mut weight = (s.cargo_weight)(v.cargo_type().base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -716,10 +702,10 @@ impl GroundVehicleType for RoadVehicle {
     }
     /// Returns the rolling friction coefficient of this vehicle, in [1e-4].
     #[inline]
-    fn get_rolling_friction(s: &Services, v: VehicleRef) -> u32 {
+    fn get_rolling_friction(_: &Services, v: VehicleRef) -> u32 {
         /* Trams have a slightly greater friction coefficient than trains.
          * The rest of road vehicles have bigger values. */
-        let coeff = if crate::road::availability::road_type_is_tram(Self::roadtype(s, v)) {
+        let coeff = if crate::road::availability::road_type_is_tram(v.roadtype()) {
             40
         } else {
             75
@@ -750,7 +736,7 @@ impl GroundVehicleType for RoadVehicle {
     /// Gets the maximum speed allowed by the road type of the tile for this vehicle.
     #[inline]
     fn get_max_track_speed(s: &Services, w: &World<'_>, v: VehicleRef) -> u16 {
-        let rtt = crate::road::availability::get_road_tram_type(Self::roadtype(s, v));
+        let rtt = crate::road::availability::get_road_tram_type(v.roadtype());
         let roadtype = w.get_road_type(v.tile(), rtt);
         (crate::movement::table(s.shared()).road_type_speed)(roadtype)
     }

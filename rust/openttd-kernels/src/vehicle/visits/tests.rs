@@ -24,20 +24,18 @@ const LOCAL: u8 = 3;
 /// A call a leaf received, in the order the body made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    SetCargoType(u8),
-    SetCargoSubtype(u8),
     /// `GetBestFittingSubType(v, v, cargo)`, with the cargo type stored when it runs.
     BestFittingSubType(u8, u8),
     /// `Engine::DetermineCapacity` reading the vehicle's cargo type, with the cargo type and
     /// subtype stored when it reads it.
     Capacity(u8, u8),
-    SetLastLoadingStation(u16),
-    SetTripOccupancy(i8),
-    HideFillingPercent,
-    MarkDirty,
+    /// `HideFillingPercent`, with the trip occupancy stored when it runs.
+    HideFillingPercent(i8),
+    /// `Vehicle::MarkDirty`, with the trip occupancy stored when it runs.
+    MarkDirty(i8),
     DeletePayment,
-    WriteProfit(i64),
-    CostAnimation(i32, i32, i32, i64),
+    /// `ShowCostOrIncomeAnimation`, with the vehicle's profit this year when it runs.
+    CostAnimation(i32, i32, i32, i64, i64),
 }
 
 #[cfg(test)]
@@ -45,8 +43,8 @@ enum Call {
 thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     static CARGO_LIST: Cell<*const VehicleCargoList> = const { Cell::new(std::ptr::null()) };
-    static CARGO_TYPE: Cell<u8> = const { Cell::new(0) };
-    static CARGO_SUBTYPE: Cell<u8> = const { Cell::new(0) };
+    /// The vehicle the last `vehicle` call made.
+    static VEHICLE: Cell<*mut VehicleRecord> = const { Cell::new(std::ptr::null_mut()) };
     static ENGINE: Cell<*mut crate::engine::Lifecycle> =
         const { Cell::new(std::ptr::null_mut()) };
     static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
@@ -67,12 +65,6 @@ use crate::test_kit::leak;
 unsafe extern "C" fn index(_: *mut VehicleRecord) -> u32 {
     INDEX
 }
-unsafe extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {
-    CARGO_TYPE.get()
-}
-unsafe extern "C" fn cargo_subtype(_: *mut VehicleRecord) -> u8 {
-    CARGO_SUBTYPE.get()
-}
 unsafe extern "C" fn cargo_owner(_: *mut VehicleRecord) -> *const VehicleCargoList {
     CARGO_LIST.get()
 }
@@ -80,26 +72,18 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.get()
 }
 
-// The vehicle table's member writers and the shell's virtuals.
-extern "C" fn set_cargo_type(_: VehicleRef, cargo: u8) {
-    CARGO_TYPE.set(cargo);
-    record(Call::SetCargoType(cargo));
-}
-extern "C" fn set_cargo_subtype(_: VehicleRef, subtype: u8) {
-    CARGO_SUBTYPE.set(subtype);
-    record(Call::SetCargoSubtype(subtype));
-}
+// The shell's virtuals.
 extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
     crate::vehicle::EngineRef(std::ptr::NonNull::new(ENGINE.get()).unwrap())
 }
-extern "C" fn profit(_: VehicleRef) -> i64 {
-    1000
+/// The trip occupancy `v` stores.
+#[expect(unsafe_code, reason = "a field-sized load of the test's record")]
+fn trip_occupancy(v: VehicleRef) -> i8 {
+    // SAFETY: The test's live record.
+    unsafe { (*v.0.as_ptr()).trip_occupancy }
 }
-extern "C" fn write_profit(_: VehicleRef, value: i64) {
-    record(Call::WriteProfit(value));
-}
-extern "C" fn mark_dirty(_: VehicleRef) {
-    record(Call::MarkDirty);
+extern "C" fn mark_dirty(v: VehicleRef) {
+    record(Call::MarkDirty(trip_occupancy(v)));
 }
 extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
     ENGINE.get()
@@ -111,15 +95,22 @@ extern "C" fn no_callback(
     _: *const crate::newgrf_spritegroup::SpriteGroup,
     ro: *mut crate::newgrf_spritegroup::ResolverObject,
 ) -> crate::newgrf_spritegroup::ResultValue {
-    // SAFETY: The evaluator passes its live record.
-    let (callback, property) = unsafe { ((*ro).callback, (*ro).callback_param1) };
+    // SAFETY: The evaluator passes its live record and bound vehicle scope.
+    let (callback, property, scope) = unsafe {
+        (
+            (*ro).callback,
+            (*ro).callback_param1,
+            crate::newgrf_vehicle::test_self_scope(ro),
+        )
+    };
     if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY
         && property
             == u32::from(
                 crate::newgrf_properties::PropertyID::PROP_SHIP_CARGO_CAPACITY.to_underlying(),
             )
     {
-        record(Call::Capacity(CARGO_TYPE.get(), CARGO_SUBTYPE.get()));
+        let v = VehicleRef::of(scope.v.cast_mut());
+        record(Call::Capacity(v.cargo_type().base(), v.cargo_subtype()));
     }
     crate::newgrf_spritegroup::ResolverResult::Monostate.into()
 }
@@ -130,20 +121,17 @@ extern "C" fn no_callback_table() -> *const crate::newgrf_spritegroup::Services 
 extern "C" fn capacity_engine_id(_: *const crate::engine::Lifecycle) -> u16 {
     0
 }
-extern "C" fn best_fitting_sub_type(_: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
-    record(Call::BestFittingSubType(cargo.base(), CARGO_TYPE.get()));
+extern "C" fn best_fitting_sub_type(v: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
+    record(Call::BestFittingSubType(
+        cargo.base(),
+        v.cargo_type().base(),
+    ));
     9
 }
 
-// The visit table's member slots.
-extern "C" fn set_last_loading_station(_: VehicleRef, station: u16) {
-    record(Call::SetLastLoadingStation(station));
-}
-extern "C" fn set_trip_occupancy(_: VehicleRef, occupancy: i8) {
-    record(Call::SetTripOccupancy(occupancy));
-}
-extern "C" fn hide_filling_percent(_: VehicleRef) {
-    record(Call::HideFillingPercent);
+// The visit table's slot.
+extern "C" fn hide_filling_percent(v: VehicleRef) {
+    record(Call::HideFillingPercent(trip_occupancy(v)));
 }
 
 // The shared table.
@@ -151,7 +139,8 @@ extern "C" fn local_company() -> u8 {
     LOCAL
 }
 extern "C" fn cost_animation(x: i32, y: i32, z: i32, cost: i64) {
-    record(Call::CostAnimation(x, y, z, cost));
+    let profit = VehicleRef::of(VEHICLE.get()).profit_this_year();
+    record(Call::CostAnimation(x, y, z, cost, profit));
 }
 
 // The command result.
@@ -185,14 +174,9 @@ fn visits(
         (crate::engine_capabilities::test_table_with_shared(shared)).with_engine(engine_by_id),
     );
     let resolver = leak(
-        crate::newgrf_vehicle::test_table_with_members(
-            index,
-            cargo_type,
-            cargo_subtype,
-            cargo_owner,
-        )
-        .with_capabilities(resolver_capabilities)
-        .with_sprite_groups(no_callback_table),
+        crate::newgrf_vehicle::test_table_with_members(index, cargo_owner)
+            .with_capabilities(resolver_capabilities)
+            .with_sprite_groups(no_callback_table),
     );
     RESOLVER.set(resolver);
     let vehicles = leak(crate::vehicle::VehicleServices {
@@ -202,10 +186,6 @@ fn visits(
             ..crate::test_tables::MAINTENANCE
         }),
         newgrf,
-        profit,
-        set_cargo_subtype,
-        set_cargo_type,
-        write_profit,
         ..crate::test_tables::VEHICLE
     });
     let orders = leak(crate::orders::Leaves {
@@ -230,7 +210,6 @@ fn visits(
         transactions,
         vehicles,
         orders,
-        ..crate::test_tables::VEHICLE_COMMON
     });
     let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
     capabilities.vehicles = vehicles;
@@ -248,8 +227,6 @@ fn visits(
         }),
         loading: leak(loading),
         refit,
-        set_last_loading_station,
-        set_trip_occupancy,
         shared,
         station: leak(station),
         ..crate::test_tables::VISITS
@@ -273,6 +250,7 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
     let v = VehicleRef::of(record);
     // SAFETY: The fresh owner's current order starts here.
     unsafe { v.current_order_pointer().write(current) };
+    VEHICLE.set(record);
     v
 }
 const fn order(kind: OrderType, flags: u8, refit: u8) -> Order {
@@ -371,13 +349,13 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     }
     crate::newgrf_vehicle::give_test_group(engine);
     ENGINE.set(engine);
-    CARGO_TYPE.set(2);
-    CARGO_SUBTYPE.set(7);
     let v = vehicle(
         VehicleType::VEH_SHIP,
         crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
+    v.set_cargo_type(CargoType::from_base(2));
+    v.set_cargo_subtype(7);
     // The ship is of engine 0, the engine `capacity_engine_id` names, as
     // `DetermineCapacity` asserts.
     v.set_engine_type(crate::engine_type::EngineID::from_base(0));
@@ -399,14 +377,12 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     assert!(refresher.handle_refit(CargoType::from_base(5), s));
     assert_eq!(
         calls(),
-        [
-            Call::SetCargoType(5),
-            Call::BestFittingSubType(5, 5),
-            Call::SetCargoSubtype(9),
-            Call::Capacity(5, 9),
-            Call::SetCargoType(2),
-            Call::SetCargoSubtype(7),
-        ]
+        [Call::BestFittingSubType(5, 5), Call::Capacity(5, 9)]
+    );
+    // Both are restored after the capacity is read.
+    assert_eq!(
+        (v.cargo_type(), v.cargo_subtype()),
+        (CargoType::from_base(2), 7)
     );
     let desc = refresher.refit_capacities[0];
     assert_eq!(
@@ -507,9 +483,8 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
         calls(),
         [
             Call::DeletePayment,
-            Call::HideFillingPercent,
-            Call::SetTripOccupancy(-56),
-            Call::MarkDirty,
+            Call::HideFillingPercent(0),
+            Call::MarkDirty(-56),
         ]
     );
     assert!(v.current_order().is_type(OrderType::OT_LEAVESTATION));
@@ -538,9 +513,11 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
             crate::company_type::CompanyID::from_base(owner),
             order(OrderType::OT_GOTO_DEPOT, 0, 0xFE),
         );
+        v.set_last_loading_station(StationID::from_base(9));
         calls();
         depot_halt(v, VehicleID::from_base(INDEX), s);
-        assert_eq!(calls(), [Call::SetLastLoadingStation(u16::MAX)]);
+        assert_eq!(calls(), []);
+        assert_eq!(v.last_loading_station(), StationID::Invalid);
         let mut expected = Vec::new();
         if owner == LOCAL {
             expected.push(Effect::News {
@@ -593,6 +570,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
             crate::company_type::CompanyID::from_base(owner),
             order(OrderType::OT_GOTO_DEPOT, 0, 5),
         );
+        v.set_profit_this_year(1000);
         calls();
 
         SUCCEEDED.set(false);
@@ -620,15 +598,18 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
         SUCCEEDED.set(true);
         MONEY.set(5);
         depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
-        let mut expected = vec![Call::WriteProfit(1000 - (5 << 8))];
+        let mut expected = vec![];
         if owner == LOCAL {
-            expected.push(Call::CostAnimation(21, 22, 23, 5));
+            // The profit is stored before the animation.
+            expected.push(Call::CostAnimation(21, 22, 23, 5, 1000 - (5 << 8)));
         }
         assert_eq!(calls(), expected, "owner {owner}");
+        assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
 
         MONEY.set(0);
         depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
         assert_eq!(calls(), []);
+        assert_eq!(v.profit_this_year(), 1000 - (5 << 8));
         assert_eq!(take(), []);
     }
     assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);

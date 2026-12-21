@@ -117,7 +117,7 @@ unsafe fn get_refit_cost_factor(
         }
     }
     let factor = e.info().refit_cost();
-    let changed = v.is_none_or(|v| v.cargo_type(s.common.vehicles.newgrf()).base() != cargo);
+    let changed = v.is_none_or(|v| v.cargo_type().base() != cargo);
     (if changed { i32::from(factor) } else { 0 }, factor == 0)
 }
 /// `GetRefitCost`: learn the price of refitting a certain engine. `v` can be
@@ -280,7 +280,7 @@ unsafe fn refit_vehicle(
                     || e.info()
                         .misc_flags()
                         .test(crate::engine_type::EngineMiscFlag::AutoRefit));
-            if !refittable && v.cargo_type(newgrf).base() != cargo {
+            if !refittable && v.cargo_type().base() != cargo {
                 let amount = crate::engine_capabilities::determine_capacity(
                     s.capabilities,
                     e,
@@ -288,7 +288,7 @@ unsafe fn refit_vehicle(
                     None,
                 );
                 if amount > 0 {
-                    let original = v.cargo_type(newgrf).base();
+                    let original = v.cargo_type().base();
                     total.cargo[usize::from(original)] =
                         total.cargo[usize::from(original)].wrapping_add(amount);
                 }
@@ -303,11 +303,11 @@ unsafe fn refit_vehicle(
                 );
             }
             /* Back up the vehicle's cargo type */
-            let temp_cargo_type = v.cargo_type(newgrf);
-            let temp_subtype = v.cargo_subtype(newgrf);
+            let temp_cargo_type = v.cargo_type();
+            let temp_subtype = v.cargo_subtype();
             if refittable {
-                v.set_cargo_type(c.vehicles, CargoType::from_base(cargo));
-                v.set_cargo_subtype(c.vehicles, actual_subtype);
+                v.set_cargo_type(CargoType::from_base(cargo));
+                v.set_cargo_subtype(actual_subtype);
             }
             let mut mail = 0_u16;
             let amount = crate::engine_capabilities::determine_capacity(
@@ -331,8 +331,8 @@ unsafe fn refit_vehicle(
                 break 'visit;
             }
             /* Restore the original cargo type */
-            v.set_cargo_type(c.vehicles, temp_cargo_type);
-            v.set_cargo_subtype(c.vehicles, temp_subtype);
+            v.set_cargo_type(temp_cargo_type);
+            v.set_cargo_subtype(temp_subtype);
             let allowed = unsafe {
                 get_refit_cost(
                     s,
@@ -349,7 +349,7 @@ unsafe fn refit_vehicle(
                  * It is not predictable. */
                 total.total = total.total.wrapping_sub(amount);
                 mail_total = mail_total.wrapping_sub(u32::from(mail));
-                if v.cargo_type(newgrf).base() == cargo {
+                if v.cargo_type().base() == cargo {
                     /* Add the old capacity nevertheless, if the cargo matches */
                     total.total = total.total.wrapping_add(u32::from(v.cargo_cap()));
                     if v.r#type() == VehicleType::VEH_AIRCRAFT {
@@ -384,15 +384,15 @@ unsafe fn refit_vehicle(
         /* Store the result */
         for result in &refit_result {
             let u = result.v;
-            u.set_refit_cap(if u.cargo_type(newgrf).base() == cargo {
+            u.set_refit_cap(if u.cargo_type().base() == cargo {
                 (result.capacity as u16).min(u.refit_cap())
             } else {
                 0
             });
             unsafe { truncate(s, u, u.refit_cap()) };
-            u.set_cargo_type(c.vehicles, CargoType::from_base(cargo));
+            u.set_cargo_type(CargoType::from_base(cargo));
             u.set_cargo_cap(result.capacity as u16);
-            u.set_cargo_subtype(c.vehicles, result.subtype);
+            u.set_cargo_subtype(result.subtype);
             if u.r#type() == VehicleType::VEH_AIRCRAFT {
                 let w = u.next();
                 native_assert!(w.is_some());

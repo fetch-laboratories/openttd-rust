@@ -2031,9 +2031,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
         't'
     }
     fn unit_number(&self) -> u16 {
-        self.v
-            .vehicle()
-            .unitnumber(crate::movement::table(self.s).vehicle().newgrf())
+        self.v.vehicle().unitnumber()
     }
 }
 

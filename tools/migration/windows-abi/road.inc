@@ -83,6 +83,8 @@ static void RoadBoundary()
 	road_abi_hidden.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_hidden); road_abi_hidden.type = VEH_ROAD; road_abi_hidden.subtype = 1;
 	road_abi_probe = &probe;
 	road_abi_vehicle.road = probe.state; road_abi_vehicle.ground = probe.ground.state;
+	/* A road vehicle of ROADTYPE_ROAD, which the movement reads in place. */
+	probe.state->roadtype = ROADTYPE_ROAD;
 	road_abi_vehicle.orders = &probe.orders; road_abi_vehicle.consist = &probe.consist;
 	road_abi_vehicle.first = &road_abi_vehicle;
 	probe.orders.current_order.max_speed = UINT16_MAX;
@@ -145,7 +147,6 @@ static void RoadBoundary()
 	static OpenTTDVehicleResolverServices resolver{};
 	static OpenTTDEngineLoadingServices loading{};
 	resolver.capabilities = &capabilities;
-	resolver.roadtype = [](OpenTTDVehicle *) noexcept { return RoadType{0}; }; // A road, not a tram.
 	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	capabilities.shared = &t.shared;
 	loading.shared = &t.shared;
@@ -180,7 +181,6 @@ static void RoadBoundary()
 	 * cargo before its callback service. A failed callback takes the property's fallback. */
 	resolver.shared = &t.shared;
 	capabilities.engine = [](uint16_t id) noexcept -> const OpenTTDEngine * { return id == 9 ? road_abi_new_engine : road_abi_engine; };
-	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	static constexpr auto answer = [](uint16_t property, OpenTTDVehicle *u) noexcept -> uint16_t {
 		auto &p = *road_abi_probe;
 		if (property == 0x22) { ++p.cargo_ages; return CALLBACK_FAILED; }
@@ -290,7 +290,6 @@ static void RoadBoundary()
 	movement_world.map = &movement_map.statics;
 	static OpenTTDMovementServices movement{};
 	movement.shared = &movement_world;
-	movement.road_kind = [](OpenTTDVehicle *) noexcept { return RTT_ROAD; };
 	movement.resolve = [](OpenTTDVehicle *) noexcept -> OpenTTDMovementVehicle { return {.train = {}, .road = road_abi_probe->state, .kind = static_cast<VehicleType>(1)}; };
 	road_abi_vehicle.z_pos = 10; road_abi_vehicle.direction = 1;
 	t.shared.movement = &movement;
@@ -356,7 +355,6 @@ static void RoadBoundary()
 	// Ground speed now executes instead of being stubbed: original model gives
 	// speed 2/distance 1; realistic kickoff gives speed 4/distance 3.
 	static OpenTTDVehicleResolverServices physics_resolver{};
-	physics_resolver.roadtype = [](OpenTTDVehicle *) noexcept { return RoadType{0}; };
 	physics_resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	t.physics_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &physics_resolver; };
 	probe.ground.state->cache.cached_weight = 1;
@@ -480,7 +478,7 @@ struct RoadServiceProbe {
 	OpenTTDRoadState *tail = openttd_rust_road_new();
 	uint32_t tile = 3091;
 	uint16_t speed = 5;
-	uint32_t depot_orders = 0, services = 0;
+	uint32_t depot_orders = 0;
 };
 static RoadServiceProbe *road_service_probe;
 static OpenTTDVehicle road_service_vehicles[2]{};
@@ -517,35 +515,32 @@ static void RoadServiceBoundary()
 	commands.company = []() noexcept -> const OpenTTDCompanyServices * { return &company; };
 	static OpenTTDFleetTransactionServices transactions{}; transactions.commands = &commands;
 	_vehicle_maintenance_probe.transaction = &transactions;
-	/* Direct maintenance of one consistent state: aged out, no reliability decay, broken down
-	 * so no new breakdown, and due for service. */
+	/* Direct maintenance of one consistent state, which `day` writes to the head's record:
+	 * aged out, no reliability decay, broken down so no new breakdown, and due for service. */
 	auto &maintenance = _vehicle_maintenance_probe;
-	maintenance.economy_age = [](OpenTTDVehicle *) noexcept { return EconomyTime::MAX_DATE.base(); };
 	static const bool no_servicing_if_no_breakdowns = false;
 	static const uint8_t vehicle_breakdowns = 2;
 	catalog.no_servicing_if_no_breakdowns = &no_servicing_if_no_breakdowns;
 	catalog.vehicle_breakdowns = &vehicle_breakdowns;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.reliability = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0x9876; };
-	resolver.reliability_spd_dec = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
-	resolver.get_service_interval = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
-	resolver.breakdown_chance = [](OpenTTDVehicle *) noexcept -> uint8_t { return 12; };
 	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static OpenTTDClockServices clock{};
 	clock.using_wallclock_units = [](bool) noexcept { return false; };
 	maintenance.clock = &clock;
 	maintenance.company = &companies;
-	resolver.date_of_last_service = [](OpenTTDVehicle *) noexcept -> int32_t { return 0; };
 	/* The dates the service stores, written in place: the calendar date is before year 0. */
 	GetRustClockState().economy_date = TimerGameEconomy::Date{0x1020304};
 	GetRustClockState().calendar_date = TimerGameCalendar::Date{-0x12345};
-	/* The tail record's type has no engine type, so only the head is serviced. */
-	t.vehicle.write_economy_service = [](OpenTTDVehicle *, int32_t date) noexcept { CHECK(date == 0x1020304); };
-	t.vehicle.write_calendar_service = [](OpenTTDVehicle *, int32_t date) noexcept { CHECK(date == -0x12345); };
-	t.vehicle.write_breakdowns = [](OpenTTDVehicle *, uint8_t since) noexcept { CHECK(since == 0); ++road_service_probe->services; };
-	t.vehicle.write_reliability = [](OpenTTDVehicle *, uint16_t reliability) noexcept { CHECK(reliability == 0x9876); };
-	maintenance.set_breakdown_chance = [](OpenTTDVehicle *, uint8_t chance) noexcept { CHECK(chance == 3); };
+	/* Each day seeds a reliability other than the engine's. A service stores both dates,
+	 * clears the count, takes the engine's reliability and quarters the chance; the tail
+	 * record's type has no engine type, so only the head is serviced. */
+	auto serviced = [](const OpenTTDVehicle *v) {
+		return v->date_of_last_service == 0x1020304 && v->date_of_last_service_newgrf == -0x12345 && v->breakdowns_since_last_service == 0 && v->reliability == 0x9876 && v->breakdown_chance == 3;
+	};
+	auto untouched = [](const OpenTTDVehicle *v) {
+		return v->date_of_last_service == 0 && v->date_of_last_service_newgrf == 7 && v->breakdowns_since_last_service == 5 && v->reliability == 0x1234 && v->breakdown_chance == 12;
+	};
 
 
 	static OpenTTDFixtureMap service_map{6, 4096};
@@ -571,7 +566,7 @@ static void RoadServiceBoundary()
 	check_orders = std::make_unique<ControllerOrders>(&t.vehicle);
 	t.vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &check_orders->services; };
 	auto day = [&]() {
-		for (int i : {0, 1}) { auto *record = RoadServiceHandle(i); record->ground = &road_service_ground[i]; record->orders = &road_service_orders[i]; record->consist = &road_service_consist[i]; record->type = i == 0 ? VEH_ROAD : VEH_EFFECT; record->breakdown_ctr = i == 0 ? 1 : 0; record->subtype = i == 0 ? 1 << GVSF_FRONT : 0; record->first = RoadServiceHandle(0); record->tile = probe.tile; record->cur_speed = probe.speed; record->road = i == 0 ? probe.head : probe.tail; record->next = i == 0 ? RoadServiceHandle(1) : nullptr; }
+		for (int i : {0, 1}) { auto *record = RoadServiceHandle(i); record->ground = &road_service_ground[i]; record->orders = &road_service_orders[i]; record->consist = &road_service_consist[i]; record->type = i == 0 ? VEH_ROAD : VEH_EFFECT; record->breakdown_ctr = i == 0 ? 1 : 0; record->subtype = i == 0 ? 1 << GVSF_FRONT : 0; record->first = RoadServiceHandle(0); record->tile = probe.tile; record->cur_speed = probe.speed; record->road = i == 0 ? probe.head : probe.tail; record->next = i == 0 ? RoadServiceHandle(1) : nullptr; record->economy_age = EconomyTime::MAX_DATE.base(); record->reliability = 0x1234; record->reliability_spd_dec = 0; record->breakdown_chance = 12; record->date_of_last_service = 0; record->date_of_last_service_newgrf = 7; record->breakdowns_since_last_service = 5; }
 		road_service_orders[0].current_order = {};
 		openttd_rust_road_economy_day(RoadServiceHandle(0), probe.head, &t.leaves); };
 	for (bool moving : {true, false}) {
@@ -583,10 +578,10 @@ static void RoadServiceBoundary()
 		day();
 		CHECK(RoadServiceHandle(0)->dest_tile == probe.tile && openttd_rust_road_path_size(probe.head) == 0);
 	}
-	CHECK(probe.depot_orders == 2 && probe.services == 0 && world.draws == 0);
+	CHECK(probe.depot_orders == 2 && untouched(RoadServiceHandle(0)) && world.draws == 0);
 	probe.tail->state = 254;
 	day();
-	CHECK(probe.services == 1 && probe.depot_orders == 2);
+	CHECK(serviced(RoadServiceHandle(0)) && untouched(RoadServiceHandle(1)) && probe.depot_orders == 2);
 	openttd_rust_road_destroy(probe.head);
 	openttd_rust_road_destroy(probe.tail);
 	t.vehicle.engine = nullptr;

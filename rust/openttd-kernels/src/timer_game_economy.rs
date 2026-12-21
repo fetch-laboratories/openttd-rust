@@ -259,7 +259,7 @@ pub(crate) fn elapsed(
         while let Some((id, _, v)) = unsafe { crate::vehicle_base::next_vehicle(&vehicles, index) }
         {
             index = id.index() + 1;
-            (services.vehicle_shift_dates)(v, -days_this_year);
+            v.shift_dates(EconomyDate(-days_this_year));
         }
 
         let graphs = services.graphs().pool();

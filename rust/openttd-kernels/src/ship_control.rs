@@ -589,7 +589,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
                 * crate::timer_game_tick::DAY_TICKS,
         );
 
-    v.v.set_profit_this_year(t.vs, v.v.profit_this_year(t.vs).saturating_sub(cost));
+    v.v.set_profit_this_year(v.v.profit_this_year().saturating_sub(cost));
     v.v.set_running_ticks(0);
 
     crate::company::subtract_money_from_company_fract(
@@ -1376,7 +1376,6 @@ pub(crate) unsafe fn cmd_build_ship(
 ) -> *mut () {
     let CmdBuildShip { tile, e } = cmd;
     let construct = s.construct;
-    let articulated = construct.articulated;
     let refit = s.refit;
     let base = refit.common.base;
     let mut shell = std::ptr::null_mut();
@@ -1414,37 +1413,36 @@ pub(crate) unsafe fn cmd_build_ship(
                 .with(VehStates::from_element(VehState::DefaultPalette)),
         );
 
-        (tables.vs.write_spritenum)(v.v, svi.image_index());
-        v.v.set_cargo_type(tables.vs, engine.get_default_cargo_type());
-        native_assert!(is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf())));
+        v.v.set_spritenum(svi.image_index());
+        v.v.set_cargo_type(engine.get_default_cargo_type());
+        native_assert!(is_valid_cargo_type(v.v.cargo_type()));
         v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);
 
         v.v.set_last_station_visited(StationID::Invalid);
-        v.v.set_last_loading_station(tables.vs.visits(), StationID::Invalid);
+        v.v.set_last_loading_station(StationID::Invalid);
         v.v.set_engine_type(crate::engine_capabilities::index(
             refit.capabilities,
             engine,
         ));
 
-        v.v.set_reliability(tables.vs, engine.reliability());
-        // SAFETY: The base table names the static maintenance table.
-        v.v.set_reliability_spd_dec(
-            unsafe { &*tables.vs.maintenance },
-            engine.reliability_spd_dec(),
-        );
-        (tables.vs.set_max_age)(
-            v.v,
-            crate::engine_capabilities::get_life_length_in_days(refit.capabilities, engine).base(),
-        );
+        v.v.set_reliability(engine.reliability());
+        v.v.set_reliability_spd_dec(engine.reliability_spd_dec());
+        v.v.set_max_age(crate::engine_capabilities::get_life_length_in_days(
+            refit.capabilities,
+            engine,
+        ));
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
 
         let identity = tables.company().identity;
         let defaults = (identity.vehicle_defaults)((identity.company)(company));
-        (construct.service_dates)(shell, read_field!(defaults, servint_ships));
-        (construct.build_stamp)(shell);
-        (articulated.random_bits)(shell, base.shared.random() as u16);
+        v.v.set_service_interval(read_field!(defaults, servint_ships));
+        v.v.set_date_of_last_service(crate::timer_game_common::economy_date());
+        v.v.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
+        v.v.set_build_year(crate::timer_game_common::calendar_year());
+        (tables.vs.write_sprite_seq)(v.v, crate::sprites::SPR_IMG_QUERY);
+        v.v.set_random_bits(base.shared.random() as u16);
 
         v.v.set_acceleration(svi.acceleration());
         update_cache(&tables, v);

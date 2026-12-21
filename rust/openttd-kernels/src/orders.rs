@@ -164,31 +164,31 @@ crate::abi::shared_records! {
         /// The order data.
         pub order: Order => "Order",
     }
-}
-
-/// `BaseConsist`'s members that Rust reads and writes: the various front vehicle properties
-/// that are preserved when autoreplacing, using order-backup or switching front engines
-/// within a consist.
-#[repr(C)]
-pub struct Consist {
-    /// How many ticks have passed since this order started.
-    pub current_order_time: i32,
-    /// How many ticks late (or early if negative) this vehicle is.
-    pub lateness_counter: i32,
-    /// At what tick of `TimerGameTick::counter` the vehicle should start its timetable.
-    pub timetable_start: u64,
-    /// When the vehicle last left its unbunching depot.
-    pub depot_unbunching_last_departure: u64,
-    /// When the vehicle will next try to leave its unbunching depot.
-    pub depot_unbunching_next_departure: u64,
-    /// How many ticks for a single circumnavigation of the orders.
-    pub round_trip_time: i32,
-    /// The index to the current real (non-implicit) order.
-    pub cur_real_order_index: u8,
-    /// The index to the current implicit order.
-    pub cur_implicit_order_index: u8,
-    /// Used for gradual loading and other miscellaneous things (`VehicleFlags`).
-    pub vehicle_flags: u16,
+    /// `BaseConsist`'s members that Rust reads and writes: the various front vehicle
+    /// properties that are preserved when autoreplacing, using order-backup or switching front
+    /// engines within a consist.
+    "OpenTTDConsistState" ["order"] => pub struct Consist {
+        /// How many ticks have passed since this order started.
+        pub current_order_time: i32,
+        /// How many ticks late (or early if negative) this vehicle is.
+        pub lateness_counter: i32,
+        /// At what tick of `TimerGameTick::counter` the vehicle should start its timetable.
+        pub timetable_start: u64,
+        /// When the vehicle last left its unbunching depot.
+        pub depot_unbunching_last_departure: u64,
+        /// When the vehicle will next try to leave its unbunching depot.
+        pub depot_unbunching_next_departure: u64,
+        /// How many ticks for a single circumnavigation of the orders.
+        pub round_trip_time: i32,
+        /// The index to the current real (non-implicit) order.
+        pub cur_real_order_index: u8,
+        /// The index to the current implicit order.
+        pub cur_implicit_order_index: u8,
+        /// Used for gradual loading and other miscellaneous things (`VehicleFlags`).
+        pub vehicle_flags: u16,
+        /// The interval for (automatic) servicing; either in days or %.
+        pub service_interval: u16,
+    }
 }
 
 /// `Vehicle`'s order members.
@@ -461,6 +461,7 @@ pub extern "C" fn openttd_rust_consist_new() -> *mut Consist {
         cur_real_order_index: 0,
         cur_implicit_order_index: 0,
         vehicle_flags: 0,
+        service_interval: 0,
     }))
 }
 /// Delete a `BaseConsist` owner.
@@ -482,12 +483,11 @@ pub unsafe extern "C" fn openttd_rust_consist_reset(p: *mut Consist) {
     ConsistRef(p).reset_depot_unbunching();
 }
 /// The consist part of `BaseConsist::CopyConsistPropertiesFrom` for the C++ callers, which
-/// copy `name` before it and `service_interval` after it. No member this copies reads or
-/// shares storage with `service_interval`, so the later write stores the same values.
+/// copy `name` before it.
 #[expect(unsafe_code, reason = "exports an unmangled unsafe C ABI symbol")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_consist_copy(p: *mut Consist, src: *const Consist) {
-    ConsistRef(p).copy_consist_properties_from(ConsistRef(src.cast_mut()), || {});
+    ConsistRef(p).copy_consist_properties_from(ConsistRef(src.cast_mut()));
 }
 /// The vehicle's order members, with the current order uninitialised until C++ constructs it.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -662,14 +662,9 @@ crate::abi::service_table! {
         /// `ob->name`'s bytes.
         pub backup_name:
             unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
-        /// `ob->service_interval`.
-        pub backup_service_interval: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> u16,
         /// `ob->name = v->name`.
         pub backup_set_name:
             unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
-        /// `ob->service_interval = interval`.
-        pub backup_set_service_interval:
-            unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
         /// The `Vector` owner of a live `OrderBackup` shell.
         pub backup_vector: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Vector,
         /// The base vehicle table.
@@ -901,6 +896,15 @@ impl ConsistRef {
     pub(crate) fn set_vehicle_flags(self, value: VehicleFlags) {
         write_field!(self.0, vehicle_flags, value.base());
     }
+    /// `service_interval`: the interval for (automatic) servicing; either in days or %.
+    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
+    pub(crate) fn service_interval(self) -> u16 {
+        read_field!(self.0, service_interval)
+    }
+    #[expect(unsafe_code, reason = "field-sized access to a live consist owner")]
+    pub(crate) fn set_service_interval(self, value: u16) {
+        write_field!(self.0, service_interval, value);
+    }
 
     /// `BaseConsist::ResetDepotUnbunching`: resets all the data used for depot unbunching.
     pub(crate) fn reset_depot_unbunching(self) {
@@ -913,11 +917,7 @@ impl ConsistRef {
     /// properties of other `BaseConsist`. The callers copy `name` before these members;
     /// `copy_service_interval` copies `service_interval`, which the caller's record holds,
     /// at the original's point between the timetable members and the order indices.
-    pub(crate) fn copy_consist_properties_from(
-        self,
-        src: Self,
-        copy_service_interval: impl FnOnce(),
-    ) {
+    pub(crate) fn copy_consist_properties_from(self, src: Self) {
         if ptr::eq(self.0, src.0) {
             return;
         }
@@ -926,7 +926,7 @@ impl ConsistRef {
         self.set_lateness_counter(src.lateness_counter());
         self.set_timetable_start(src.timetable_start());
 
-        copy_service_interval();
+        self.set_service_interval(src.service_interval());
 
         self.set_cur_real_order_index(src.cur_real_order_index());
         self.set_cur_implicit_order_index(src.cur_implicit_order_index());
@@ -3825,7 +3825,7 @@ pub(crate) fn process_conditional_order(
         ),
         OrderConditionVariable::Reliability => order_condition_compare(
             occ,
-            crate::math::to_percent16(u32::from(v.reliability(s.newgrf()))).cast_signed(),
+            crate::math::to_percent16(u32::from(v.reliability())).cast_signed(),
             value,
         ),
         OrderConditionVariable::MaxReliability => order_condition_compare(
@@ -3838,7 +3838,7 @@ pub(crate) fn process_conditional_order(
         }
         OrderConditionVariable::Age => order_condition_compare(
             occ,
-            crate::timer_game_calendar::date_to_year(v.age(s.newgrf())).base(),
+            crate::timer_game_calendar::date_to_year(v.age()).base(),
             value,
         ),
         OrderConditionVariable::RequiresService => order_condition_compare(
@@ -3851,7 +3851,7 @@ pub(crate) fn process_conditional_order(
             occ,
             std::cmp::max(
                 crate::timer_game_calendar::date_to_year(
-                    v.max_age(s.newgrf()) - v.age(s.newgrf()) + CalendarTime::DAYS_IN_LEAP_YEAR - 1,
+                    v.max_age() - v.age() + CalendarTime::DAYS_IN_LEAP_YEAR - 1,
                 ),
                 CalendarYear::from_base(0),
             )
@@ -6108,8 +6108,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
 
 /// `VehicleTimetableSorter`: order vehicles based on their timetable. The vehicles will be
 /// sorted in order they would reach the first station. True where `a` sorts before `b`.
-#[expect(clippy::many_single_char_names, reason = "the original's names")]
-fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
+fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef) -> bool {
     let (ac, bc) = (consist(a), consist(b));
     let mut a_order = ac.cur_real_order_index();
     let mut b_order = bc.cur_real_order_index();
@@ -6150,7 +6149,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     }
 
     /* If all else is equal, use some unique index to sort it the same way. */
-    b.unitnumber(s.newgrf()) < a.unitnumber(s.newgrf())
+    b.unitnumber() < a.unitnumber()
 }
 
 /// `CmdSetTimetableStart`'s arguments.
@@ -6247,9 +6246,9 @@ pub(crate) fn cmd_set_timetable_start(
             // The sorter is a strict total order over the shared vehicles, whose unit numbers
             // differ, so every correct sort gives `std::sort`'s result.
             vehs.sort_unstable_by(|a, b| {
-                if vehicle_timetable_sorter(*a, *b, s) {
+                if vehicle_timetable_sorter(*a, *b) {
                     std::cmp::Ordering::Less
-                } else if vehicle_timetable_sorter(*b, *a, s) {
+                } else if vehicle_timetable_sorter(*b, *a) {
                     std::cmp::Ordering::Greater
                 } else {
                     std::cmp::Ordering::Equal
@@ -6546,7 +6545,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
 fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leaves) {
     ob.set_user(user);
     ob.set_tile(v.tile());
-    ob.set_group(v.group_id(s.maintenance_groups()));
+    ob.set_group(v.group_id());
 
     copy_consist_properties_to_backup(ob, v, s);
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
@@ -6575,31 +6574,19 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 }
 
 /// `ob->CopyConsistPropertiesFrom(v)`: copy properties of other `BaseConsist`.
-#[expect(
-    unsafe_code,
-    reason = "calls the native backup name and interval hooks"
-)]
+#[expect(unsafe_code, reason = "calls the native backup name hook")]
 fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     // SAFETY: The live backup and vehicle shells.
     unsafe { (s.backup_set_name)(ob.shell, v.shell()) };
-    ob.consist.copy_consist_properties_from(consist(v), || {
-        // SAFETY: As above.
-        unsafe { (s.backup_set_service_interval)(ob.shell, v.get_service_interval(s.newgrf())) };
-    });
+    ob.consist.copy_consist_properties_from(consist(v));
 }
 
 /// `v->CopyConsistPropertiesFrom(ob)`: copy properties of other `BaseConsist`.
-#[expect(
-    unsafe_code,
-    reason = "calls the native vehicle name and backup interval hooks"
-)]
+#[expect(unsafe_code, reason = "calls the native vehicle name hook")]
 fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Leaves) {
     // SAFETY: The live vehicle and backup shells.
     unsafe { (s.vehicle_set_name)(v.shell(), ob.shell) };
-    consist(v).copy_consist_properties_from(ob.consist, || {
-        // SAFETY: As above.
-        v.set_service_interval(s.newgrf(), unsafe { (s.backup_service_interval)(ob.shell) });
-    });
+    consist(v).copy_consist_properties_from(ob.consist);
 }
 
 /// `OrderBackup::DoRestore`: restore the data of this order to the given vehicle.
@@ -7543,17 +7530,6 @@ pub extern "C" fn openttd_rust_backup_vehicle_clear(v: VehicleRef, s: &'static L
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDConsistState" ["probe"] => Consist {
-        current_order_time,
-        lateness_counter,
-        timetable_start,
-        depot_unbunching_last_departure,
-        depot_unbunching_next_departure,
-        round_trip_time,
-        cur_real_order_index,
-        cur_implicit_order_index,
-        vehicle_flags,
-    };
     "OpenTTDVehicleOrderState" ["probe"] => VehicleOrders {
         current_order,
         orders,

@@ -234,8 +234,8 @@ static bool FollowerProbe([[maybe_unused]] std::span<std::string_view> args)
 	FollowerCase("platform_reserved", free, old, TRACKDIR_X_NE, false, 5, true);
 	RoadVehicle *v = nullptr; for (RoadVehicle *r : RoadVehicle::Iterate()) { v = r; break; }
 	PbsRequire(v != nullptr);
-	const Owner owner = FIXTURE_GET(v, Owner, owner); const RoadType type = v->roadtype; const RoadTypes compatible = v->compatible_roadtypes;
-	FIXTURE_SET(v, Owner, owner, Owner(0)); v->roadtype = ROADTYPE_ROAD; v->compatible_roadtypes = RoadTypes{1};
+	const Owner owner = FIXTURE_GET(v, Owner, owner); const RoadType type = FIXTURE_GET(v, RoadType, roadtype); const RoadTypes compatible = FIXTURE_GET(v, CompatibleRoadTypes, compatible_roadtypes);
+	FIXTURE_SET(v, Owner, owner, Owner(0)); FIXTURE_SET(v, RoadType, roadtype, ROADTYPE_ROAD); FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{1});
 	const auto road = [&](RoadBits bits = ROAD_X, bool tram = false) {
 		clear(); for (const TileIndex t : {old, tile}) MakeRoadNormal(t, bits, tram ? INVALID_ROADTYPE : ROADTYPE_ROAD, tram ? ROADTYPE_TRAM : INVALID_ROADTYPE, TownID(0), Owner(0), Owner(0));
 	};
@@ -244,23 +244,23 @@ static bool FollowerProbe([[maybe_unused]] std::span<std::string_view> args)
 	MakeClear(tile, CLEAR_GRASS, 3); FollowerCase("road_end_reverse", rv, old, TRACKDIR_X_NE, true, 0);
 	road(); MakeRoadDepot(tile, Owner(1), DepotID(0), DIAGDIR_SW, ROADTYPE_ROAD);
 	FollowerCase("road_owner_reverse", rv, old, TRACKDIR_X_NE, true, 1);
-	road(); v->compatible_roadtypes = RoadTypes{};
+	road(); FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{});
 	FollowerCase("road_type_reverse", rv, old, TRACKDIR_X_NE, true, 2);
-	v->compatible_roadtypes = RoadTypes{1};
+	FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{1});
 	road(); MakeRoadStop(tile, Owner(0), station->index, RoadStopType::Bus, ROADTYPE_ROAD, INVALID_ROADTYPE, DIAGDIR_NE);
 	FollowerCase("stop_wrong_side", rv, old, TRACKDIR_X_NE, true, 4);
 	MakeRoadStop(old, Owner(0), station->index, RoadStopType::Bus, ROADTYPE_ROAD, INVALID_ROADTYPE, DIAGDIR_SW);
 	FollowerCase("stop_reverse", rv, old, TRACKDIR_X_NE, true, 0);
-	v->roadtype = ROADTYPE_TRAM; v->compatible_roadtypes = RoadTypes{uint64_t{1} << ROADTYPE_TRAM};
+	FIXTURE_SET(v, RoadType, roadtype, ROADTYPE_TRAM); FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{uint64_t{1} << ROADTYPE_TRAM});
 	FollowerProbeRoad tram{v};
 	road(ROAD_NE, true); FollowerCase("tram_reverse", tram, old, TRACKDIR_X_SW, true, 0);
 	road(ROAD_X, true); MakeRoadNormal(tile, ROAD_NE, INVALID_ROADTYPE, ROADTYPE_TRAM, TownID(0), Owner(0), Owner(0));
 	FollowerCase("tram_wrong_side", tram, old, TRACKDIR_X_NE, false, 4);
-	road(ROAD_X, true); v->compatible_roadtypes = RoadTypes{};
+	road(ROAD_X, true); FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{});
 	FollowerCase("tram_type", tram, old, TRACKDIR_X_NE, false, 2);
-	v->compatible_roadtypes = RoadTypes{uint64_t{1} << ROADTYPE_TRAM};
+	FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{uint64_t{1} << ROADTYPE_TRAM});
 	road(ROAD_NE, true); FollowerCase("tram_bad_exit", tram, old, TRACKDIR_Y_SE, false, 4);
-	FIXTURE_SET(v, Owner, owner, owner); v->roadtype = type; v->compatible_roadtypes = compatible;
+	FIXTURE_SET(v, Owner, owner, owner); FIXTURE_SET(v, RoadType, roadtype, type); FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, compatible);
 	clear(); MakeSea(old); MakeSea(tile);
 	FollowerProbeWater water;
 	FollowerCase("water", water, old, TRACKDIR_X_NE, true, 0);

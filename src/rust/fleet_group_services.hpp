@@ -44,9 +44,7 @@ const OpenTTDFleetGroupServices &FleetGroupServices()
 		.renew_delete = FleetGroup_renew_delete,
 		.renew_new = FleetGroup_renew_new,
 		.renew_state = FleetGroup_renew_state,
-		.group_id = RustVehicleGroupID,
 		.is_engine_countable = FleetGroup_is_engine_countable,
-		.set_group_id = RustVehicleSetGroupID,
 	};
 	return services;
 }

@@ -232,7 +232,6 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
     if let Some(c) = company {
         hit(witness::SETTINGS_SERVICE_DEFAULTS);
         let current_company = CompanyID::from_base((s.shared.current_company)());
-        let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
             if v.owner() == current_company
                 && v.is_primary_vehicle()
@@ -245,7 +244,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
                     Some(c),
                     v.r#type(),
                 );
-                v.set_service_interval(newgrf, interval as u16);
+                v.set_service_interval(interval as u16);
                 v.set_service_interval_is_percent(new_value != 0);
             }
         }
@@ -280,7 +279,6 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
     let current_company = (s.shared.current_company)();
     if game_mode() != GameMode::GM_MENU && (s.shared.company_valid)(current_company) {
         let current_company = CompanyID::from_base(current_company);
-        let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
             if v.owner() == current_company
                 && v.r#type() == kind
@@ -288,7 +286,7 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
                 && !v.service_interval_is_custom()
             {
                 hit(witness::SETTINGS_SERVICE_TYPE);
-                v.set_service_interval(newgrf, new_value as u16);
+                v.set_service_interval(new_value as u16);
             }
         }
     }
@@ -682,10 +680,7 @@ fn change_timekeeping_units(s: &Services) {
             new_economy_date - crate::timer_game_common::economy_date(),
         );
         for v in vehicles(s) {
-            (s.clock.vehicle_shift_dates)(
-                v,
-                (new_economy_date - crate::timer_game_common::economy_date()).base(),
-            );
+            v.shift_dates(new_economy_date - crate::timer_game_common::economy_date());
         }
 
         /* Only change the date after changing cached values above. */

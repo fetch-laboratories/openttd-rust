@@ -23,8 +23,6 @@ void openttd_rust_vehicle_resolver_object(const OpenTTDVehicleResolverServices *
 uint8_t openttd_rust_vehicle_resolver_scope(const OpenTTDVehicleScopeResolver *, const OpenTTDVehicleScopeResolver *, OpenTTDVehicleScopeResolver *, const uint8_t *, uint8_t, uint8_t);
 void openttd_rust_vehicle_scope_set(OpenTTDVehicleScopeResolver *, const OpenTTDVehicle *);
 uint32_t openttd_rust_vehicle_scope_variable(const OpenTTDVehicleResolverServices *, const OpenTTDVehicleScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
-uint32_t openttd_rust_vehicle_random_bits(const OpenTTDVehicleResolverServices *, const OpenTTDVehicleScopeResolver *);
-uint32_t openttd_rust_vehicle_random_triggers(const OpenTTDVehicleResolverServices *, const OpenTTDVehicleScopeResolver *);
 const SpriteGroup *openttd_rust_vehicle_wagon_override(const OpenTTDVehicleResolverServices *, uint16_t, uint8_t, uint16_t);
 uint16_t openttd_rust_vehicle_callback(const OpenTTDVehicleResolverServices *, uint16_t, uint32_t, uint32_t, uint16_t, const OpenTTDVehicle *, const OpenTTDVehicle *, bool, int32_t *, size_t);
 int32_t openttd_rust_vehicle_property(const OpenTTDVehicleResolverServices *, uint16_t, uint8_t, int32_t, const OpenTTDVehicle *, bool);

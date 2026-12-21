@@ -282,8 +282,6 @@ pub struct Services {
     /// `c->inaugurated_year_calendar = year`.
     pub set_inaugurated_year_calendar:
         extern "C" fn(*mut OpenTTDCompany, crate::timer_game_calendar::CalendarYear),
-    /// `v->unitnumber = unit`.
-    pub set_unitnumber: extern "C" fn(VehicleRef, u16),
     /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
     pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
     /// `ShowCompanyFinances(company)`.
@@ -665,7 +663,9 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     invalidate_window_classes_data(WindowClass::WC_SIGN_LIST, -1, false);
     invalidate_window_classes_data(WindowClass::WC_GOALS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_COMPANY_COLOUR, -1, false);
-    (s.identity.reset_colourmap)();
+    crate::vehicle_base::reset_vehicle_colour_map(
+        &s.identity.groups.vehicles.orders().scheduler().pool(),
+    );
 }
 
 /// `SetLocalCompany`, for the native function.
@@ -2138,7 +2138,6 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
         .saturating_mul(price(Price::PR_STATION_VALUE))
         .saturating_mul(25);
 
-    let r = crate::movement::table(s.shared).vehicle().newgrf();
     vehicles(s, |v| {
         if v.owner() != owner {
             return;
@@ -2151,7 +2150,7 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
                 && crate::aircraft::is_normal_aircraft(v.subtype()))
             || kind == VehicleType::VEH_SHIP
         {
-            value = value.saturating_add(v.value(r).saturating_mul(3) >> 1);
+            value = value.saturating_add(v.value().saturating_mul(3) >> 1);
         }
     });
 
@@ -2271,22 +2270,19 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         let mut min_profit_first = true;
         let mut num = 0_u32;
 
-        let vehicle = crate::movement::table(s.shared).vehicle();
-        // SAFETY: The process-lifetime maintenance table.
-        let maintenance = unsafe { &*vehicle.maintenance };
         vehicles(s, |v| {
             if v.owner() != owner {
                 return;
             }
             if is_company_buildable_vehicle_type(v.r#type()) && v.is_primary_vehicle() {
-                let profit_last_year = v.profit_last_year(vehicle);
+                let profit_last_year = v.profit_last_year();
                 if profit_last_year > 0 {
                     num = num.wrapping_add(1); // For the vehicle score only count profitable vehicles
                 }
-                if v.economy_age(maintenance) > VEHICLE_PROFIT_MIN_AGE {
+                if v.economy_age() > VEHICLE_PROFIT_MIN_AGE {
                     // Find the vehicle with the lowest amount of profit
-                    if min_profit_first || min_profit > v.profit_last_year(vehicle) {
-                        min_profit = v.profit_last_year(vehicle);
+                    if min_profit_first || min_profit > v.profit_last_year() {
+                        min_profit = v.profit_last_year();
                         min_profit_first = false;
                     }
                 }
@@ -2710,7 +2706,7 @@ pub(crate) fn change_ownership_of_company_items(
                 v.set_owner(new_owner);
 
                 // Owner changes, clear cache
-                (vehicle.set_colourmap)(v, crate::sprites::PAL_NONE);
+                v.set_colourmap(crate::sprites::PAL_NONE);
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
 
                 if v.is_engine_countable(groups) {
@@ -2718,7 +2714,7 @@ pub(crate) fn change_ownership_of_company_items(
                 }
                 if v.is_primary_vehicle() {
                     crate::fleet::count_vehicle(groups, v, 1);
-                    (s.set_unitnumber)(v, (s.use_free_unit)(new_company, v.r#type()));
+                    v.set_unitnumber((s.use_free_unit)(new_company, v.r#type()));
                 }
             }
         });
@@ -4186,7 +4182,6 @@ crate::abi::layouts! {
         set_default_company_settings,
         set_inaugurated_year,
         set_inaugurated_year_calendar,
-        set_unitnumber,
         show_buy_company_dialog,
         show_company_finances,
         snd_play_fx,

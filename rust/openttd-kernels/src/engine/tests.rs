@@ -108,9 +108,6 @@ extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         u32::try_from(index).unwrap()
     })
 }
-extern "C" fn vehicle_cargo(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
-    0
-}
 extern "C" fn vehicle_engine(_: VehicleRef) -> EngineRef {
     engine(EngineID::from_base(0))
 }
@@ -120,7 +117,6 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
         static TABLE: &'static crate::newgrf_vehicle::Services = {
             let mut table = crate::newgrf_vehicle::TEST_TABLE;
             table.index = vehicle_id;
-            table.cargo_type = vehicle_cargo;
             Box::leak(Box::new(table))
         };
     }

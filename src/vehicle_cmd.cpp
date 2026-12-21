@@ -87,7 +87,6 @@ const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept
 		.transactions = &FleetTransactionServices(),
 		.vehicles = &GetRustVehicleServices(),
 		.orders = &GetRustOrdersLeaves(),
-		.value = RustOpaqueVehicleRead<int64_t, RustVehicleValue>,
 	};
 	return services;
 }
@@ -369,10 +368,9 @@ CommandCost CmdChangeServiceInt(DoCommandFlags flags, VehicleID veh_id, uint16_t
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleTransactionServices.hpp"
-#include "abi-visit-OpenTTDVehicleCommonServices.hpp"
 #include "abi-visit-OpenTTDVehicleMassServices.hpp"
 #include "abi-visit-OpenTTDVehicleBuildServices.hpp"
 #include "abi-visit-OpenTTDVehicleCloneServices.hpp"
 #include "abi-visit-OpenTTDVehicleArticulatedServices.hpp"
 #include "abi-visit-OpenTTDVehicleConstructServices.hpp"
-bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleCommonServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }
+bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }

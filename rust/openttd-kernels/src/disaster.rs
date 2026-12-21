@@ -274,12 +274,6 @@ impl<'a> Tables<'a> {
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         self.vehicles.newgrf()
     }
-    /// The vehicle maintenance table.
-    #[allow(unsafe_code)]
-    fn maintenance(&self) -> &crate::vehicle::maintenance::Services {
-        // SAFETY: The base table names the process-lifetime maintenance table.
-        unsafe { &*self.vehicles.maintenance }
-    }
     /// The company table, through the identity table's command table.
     #[allow(unsafe_code)]
     fn company(&self) -> &'a crate::company::Services {
@@ -314,16 +308,6 @@ impl<'a> Tables<'a> {
     fn update_position_and_viewport(&self, v: VehicleRef, world: &World<'_>) {
         self.vehicles
             .update_position_and_viewport(v, || world.dimensions);
-    }
-    /// `++v->age`.
-    fn increment_age(&self, v: VehicleRef) -> crate::timer_game_calendar::CalendarDate {
-        let age = v.age(self.newgrf()) + 1;
-        v.set_age(self.maintenance(), age);
-        age
-    }
-    /// `v->age = CalendarTime::MIN_DATE`.
-    fn reset_age(&self, v: VehicleRef) {
-        v.set_age(self.maintenance(), CalendarTime::MIN_DATE);
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {
@@ -647,9 +631,9 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         fly(t, v);
 
         if v.state() == 1 {
-            if t.increment_age(v.v) == 38 {
+            if increment_age(v.v) == 38 {
                 v.set_state(2);
-                t.reset_age(v.v);
+                reset_age(v.v);
             }
 
             if gb(u32::from(v.v.tick_counter()), 0, 3) == 0 {
@@ -661,7 +645,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             && world.is_airport_tile(v.v.tile())
         {
             v.set_state(1);
-            t.reset_age(v.v);
+            reset_age(v.v);
 
             add_tile_news_item(
                 &get_encoded_string(
@@ -698,7 +682,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
 
     if v.state() > 2 {
-        if t.increment_age(v.v) <= 13320 {
+        if increment_age(v.v) <= 13320 {
             return true;
         }
 
@@ -728,7 +712,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
     update_position(t, v, x, y, z);
 
-    let age = t.increment_age(v.v);
+    let age = increment_age(v.v);
     if age == 1 {
         let _ = create_effect_vehicle_rel(v.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         t.play_explosion(v.v);
@@ -749,7 +733,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         }
     } else if age == 350 {
         v.set_state(3);
-        t.reset_age(v.v);
+        reset_age(v.v);
     }
 
     true
@@ -807,7 +791,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             fly(t, ufo);
             return true;
         }
-        if t.increment_age(ufo.v) < 6 {
+        if increment_age(ufo.v) < 6 {
             ufo.v.set_dest_tile(t.random_tile(&world));
             return true;
         }
@@ -848,7 +832,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
                 /* Target it. */
                 ufo.v
                     .set_dest_tile(TileIndex::from_base(u.index(t.newgrf()).base()));
-                t.reset_age(ufo.v);
+                reset_age(ufo.v);
                 // SAFETY: As above.
                 unsafe { crate::road::set_disaster_vehicle(road, ufo.v.index(t.newgrf())) };
                 break;
@@ -874,7 +858,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     if dist < TILE_SIZE && !target.vehstatus().test(VehState::Hidden) && target.breakdown_ctr() == 0
     {
         target.set_breakdown_ctr(3);
-        target.set_breakdown_delay(t.maintenance(), 140);
+        target.set_breakdown_delay(140);
     }
 
     ufo.v
@@ -890,7 +874,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     /* If the vehicle is hidden in a depot or similar treat it as having "escaped" being crashed to avoid the Ufo looping forever,
      * but we'll still explode the surrounding area ;) */
     if z <= target.z_pos() {
-        t.increment_age(ufo.v);
+        increment_age(ufo.v);
         // SAFETY: The target is a live road vehicle; one scalar access.
         if !target.vehstatus().test(VehState::Hidden)
             && unsafe { crate::road::crashed_ctr(road) } == 0
@@ -928,7 +912,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     }
 
     /* Destroy? */
-    if ufo.v.age(t.newgrf()) > 50 {
+    if ufo.v.age() > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         t.play_explosion(ufo.v);
         t.delete(ufo.v);
@@ -1010,14 +994,14 @@ fn disaster_tick_aircraft(
                 EffectVehicleType::EV_EXPLOSION_SMALL,
             );
 
-            if t.increment_age(v.v) >= 55 {
+            if increment_age(v.v) >= 55 {
                 v.set_state(3);
             }
         }
     } else if v.state() == 1 {
-        if t.increment_age(v.v) == 112 {
+        if increment_age(v.v) == 112 {
             v.set_state(2);
-            t.reset_age(v.v);
+            reset_age(v.v);
 
             let i = t.industry_get(v.v.dest_tile().base()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
             destruct_industry(t, i);
@@ -1064,7 +1048,7 @@ fn disaster_tick_aircraft(
         .test(behaviour)
         {
             v.set_state(1);
-            t.reset_age(v.v);
+            reset_age(v.v);
         }
     }
 
@@ -1163,7 +1147,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
                     <= 12 * TILE_SIZE as i32
             {
                 target.set_breakdown_ctr(5);
-                target.set_breakdown_delay(t.maintenance(), 0xF0);
+                target.set_breakdown_delay(0xF0);
             }
         }
 
@@ -1209,7 +1193,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             return true;
         }
 
-        if t.increment_age(v.v) < 6 {
+        if increment_age(v.v) < 6 {
             v.v.set_dest_tile(t.random_tile(&world));
             return true;
         }
@@ -1245,7 +1229,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             } {
                 /* Target it. */
                 v.v.set_dest_tile(u.tile());
-                t.reset_age(v.v);
+                reset_age(v.v);
                 break;
             }
         }
@@ -1332,7 +1316,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 fn disaster_tick_submarine(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     increment_tick_counter(v.v);
 
-    if t.increment_age(v.v) > 8880 {
+    if increment_age(v.v) > 8880 {
         t.delete(v.v);
         return false;
     }
@@ -1901,7 +1885,7 @@ pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
     v.set_state(0);
     v.v.set_dest_tile(t.random_tile(&t.world()));
     t.set_z_pos_to_flight_level_minimum(v.v);
-    t.reset_age(v.v);
+    reset_age(v.v);
 }
 
 /// Allocate the owner of one native shell, with the member defaults.
@@ -1979,6 +1963,17 @@ crate::abi::layouts! {
         shared,
         vehicles,
     };
+}
+
+/// `++v->age`.
+fn increment_age(v: VehicleRef) -> crate::timer_game_calendar::CalendarDate {
+    let age = v.age() + 1;
+    v.set_age(age);
+    age
+}
+/// `v->age = CalendarTime::MIN_DATE`.
+fn reset_age(v: VehicleRef) {
+    v.set_age(CalendarTime::MIN_DATE);
 }
 
 #[cfg(test)]

@@ -52,15 +52,8 @@ struct RoadTestTables {
 		VEHICLE_UNUSED(vehicle, pathfinding_result);
 		VEHICLE_UNUSED(vehicle, play_sound);
 		VEHICLE_UNUSED(vehicle, play_vehicle_sound);
-		VEHICLE_UNUSED(vehicle, profit);
 		VEHICLE_UNUSED(vehicle, record_from_shell);
-		VEHICLE_UNUSED(vehicle, set_max_age);
 		VEHICLE_UNUSED(vehicle, visits);
-		VEHICLE_UNUSED(vehicle, write_breakdowns);
-		VEHICLE_UNUSED(vehicle, write_calendar_service);
-		VEHICLE_UNUSED(vehicle, write_economy_service);
-		VEHICLE_UNUSED(vehicle, write_profit);
-		VEHICLE_UNUSED(vehicle, write_reliability);
 		vehicle.maintenance = &_vehicle_maintenance_probe;
 		ground.physics = &physics;
 		physics.vehicle = &physics_vehicle;

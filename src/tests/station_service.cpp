@@ -268,17 +268,18 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	_station_loading_cargo = openttd_rust_cargo_list_new(true);
 	REQUIRE(CargoPacket::CanAllocateItem());
 	openttd_rust_vehicle_cargo_list_append(_station_loading_cargo, &storage, new CargoPacket(StationID::Invalid(), 1, {Source::Invalid, SourceType::Industry}), VehicleCargoList::MTA_KEEP);
-	loading.cargo_capacity = [](OpenTTDVehicle *) noexcept { return OpenTTDCargoCapacity{_station_loading_cargo, 0}; };
+	loading.cargo_capacity = [](OpenTTDVehicle *) noexcept { return OpenTTDCargoCapacity{_station_loading_cargo}; };
 	loading.unload_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	loading.set_cargo_unloading = [](OpenTTDVehicle *, bool) noexcept {};
 	loading.set_loading_finished = [](OpenTTDVehicle *, bool) noexcept {};
-	loading.set_load_ticks = [](OpenTTDVehicle *, uint16_t) noexcept {};
 	loading.create_payment = [](OpenTTDVehicle *) noexcept -> OpenTTDNativeCargoPayment * { return reinterpret_cast<OpenTTDNativeCargoPayment *>(&_station_loading_probe->payment); };
 	OpenTTDVehicle record{};
 	record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&probe.vehicle);
 	record.orders = &orders;
 	record.cargo_cap = 1;
 	openttd_test_station_prepare(&record, &services, &loading, &links);
+	/* PrepareUnload starts unloading at the first moment. */
+	CHECK(record.load_unload_ticks == 1);
 	/* The one packet is kept: nothing accepts it and the entry has no flows. */
 	CHECK((openttd_rust_cargo_list_count(_station_loading_cargo) == 1 && openttd_rust_cargo_list_action_count(_station_loading_cargo, VehicleCargoList::MTA_KEEP) == 1));
 	openttd_rust_cargo_list_destroy(_station_loading_cargo, CargoStorageServices());
