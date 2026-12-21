@@ -11,7 +11,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 ## Prerequisites and host
 
-`COMPILING.md`, `rust-toolchain.toml`, Node.js (`test-ci.py`), `gh`, `valgrind`, `ccache`, `unifdef`, `gdb`. Keep `.local/deps` absent on this Ubuntu 24.04 host (overrides system paths).
+`COMPILING.md`, `rust-toolchain.toml`, Node.js (`test-ci-*.py`), `gh`, `valgrind`, `ccache`, `unifdef`, `gdb`. Keep `.local/deps` absent on this Ubuntu 24.04 host (overrides system paths).
 
 ### Hardware
 

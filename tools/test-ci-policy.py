@@ -1,0 +1,1004 @@
+#!/usr/bin/env python3
+"""Exercise ci-policy.yml decisions and docs-only path classification."""
+
+import itertools
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, cast
+
+import quick_workflow
+import yaml
+from ci_test_support import (
+    BASE,
+    HEAD,
+    INVENTORY,
+    MERGE,
+    ON_DEMAND,
+    PULL,
+    PUSHED,
+    QUEUE_MODE,
+    ROOT,
+    RUN,
+    TREE,
+    entry,
+    evaluate,
+    inventory_cases,
+    job,
+    run_policy,
+    runs,
+    tree,
+    validation,
+    workflow,
+)
+
+import migration
+
+
+class PolicyTests(unittest.TestCase):
+    def test_platform_matrix_matches_profile_and_cadence(self) -> None:
+        jobs = workflow("ci-build.yml")["jobs"]
+        # A direct dispatch is the cadence; controller dispatches carry a checkout.
+        dispatch = "workflow_dispatch"
+        all_linux, x64 = ["clang", "sdl2", "dedicated"], ["x64"]
+        for profile, checkout, event, heavy, covered, linux, windows, rust32 in (
+            ("full", "merge", dispatch, "", "", all_linux, x64, True),
+            # Native adds Clang and the 32-bit Rust job before the queue (#904).
+            ("native", "merge", dispatch, "", "", ["clang", "sdl2"], [], True),
+            ("platform", "merge", dispatch, "", "", all_linux, x64, True),
+            ("", "", dispatch, "", "", [], x64, False),
+            # A covered push refreshes every cached flavour Full restores and tests nothing.
+            ("", "", "push", "false", "true", all_linux, x64, False),
+            ("", "", "push", "true", "", all_linux, x64, True),
+            ("", "", "pull_request", "true", "", ["sdl2"], x64, False),
+        ):
+            contexts: dict[str, Any] = {
+                "inputs": {"checkout-ref": checkout, "profile": profile},
+                "github": {"event_name": event},
+                "needs": {
+                    "policy": {"outputs": {"heavy": heavy, "covered": covered}},
+                    "windows-saved": {"result": "skipped", "outputs": {}},
+                },
+            }
+            with self.subTest(profile=profile, event=event, covered=covered):
+                for name, axis, expected in (
+                    ("linux", "flavour", linux),
+                    ("windows", "arch", windows),
+                ):
+                    body = jobs[name]
+                    matrix = body["strategy"]["matrix"][axis]
+                    selected = (
+                        (
+                            matrix
+                            if isinstance(matrix, list)
+                            else evaluate(matrix, **contexts)
+                        )
+                        if evaluate(body["if"], **contexts)
+                        else []
+                    )
+                    self.assertEqual(selected, expected)
+                self.assertEqual(evaluate(jobs["rust-32bit"]["if"], **contexts), rust32)
+                self.assertEqual(
+                    evaluate(jobs["emscripten"]["if"], **contexts),
+                    # A covered push refreshes the Emscripten compiler cache.
+                    bool(
+                        checkout
+                        and profile != "native"
+                        or heavy == "true"
+                        or covered == "true"
+                    ),
+                )
+
+    def test_quick_uses_no_local_action(self) -> None:
+        """On a pull request Quick checks out the PR head, and a branch older
+        than a local action does not contain it (#862 broke Quick that way)."""
+        steps = quick_workflow.steps(
+            cast(quick_workflow.Workflow, workflow("ci-quick.yml"))
+        )
+        for step in steps:
+            self.assertFalse(str(step.get("uses", "")).startswith("./"), step)
+        # Its package install is the shared action's script, copied, so the two
+        # cannot drift: the copy once lost the action's index and dpkg handling.
+        # Exactly one step across the jobs carries it.
+        (shared,) = yaml.safe_load(
+            (ROOT / ".github/actions/apt-install/action.yml").read_text()
+        )["runs"]["steps"]
+        (inline,) = (step for step in steps if "PACKAGES" in step.get("env", {}))
+        self.assertEqual(inline["run"], shared["run"])
+        self.assertEqual(set(inline["env"]), set(shared["env"]))
+
+    def test_quick_validation_needs_every_other_quick_job(self) -> None:
+        """The required check reports the split jobs, so a job added later
+        cannot be left out of it (#1063)."""
+        jobs = workflow("ci-quick.yml")["jobs"]
+        self.assertEqual(jobs["quick"]["name"], "Quick validation")
+        self.assertEqual(set(jobs["quick"]["needs"]), set(jobs) - {"quick"})
+        for name, body in jobs.items():
+            if name != "quick":
+                self.assertNotIn("needs", body, name)
+                self.assertEqual(body["runs-on"], "ubuntu-24.04", name)
+                # Each job keys its own uv cache on Quick's own pins (#940).
+                (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
+                self.assertEqual(
+                    uv["with"]["cache-dependency-glob"],
+                    "ruff.toml\ntools/code_lines.py\ntools/rust_syntax.py",
+                )
+                self.assertEqual(uv["with"]["cache-suffix"], name)
+
+    def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
+        """A skipped required check passes, so the reporting job always runs
+        and its one step fails on any other result (#1063)."""
+        body = job("ci-quick.yml", "quick")
+        (step,) = body["steps"]
+        needed = body["needs"]
+        contexts: dict[str, Any] = {"inputs": {"checkout-ref": MERGE}, "github": {}}
+        for failed, result in itertools.product(
+            needed, ("failure", "cancelled", "skipped", "success")
+        ):
+            needs = {
+                name: {"result": result if name == failed else "success"}
+                for name in needed
+            }
+            with self.subTest(job=failed, result=result):
+                # always(): the job runs whatever the others did.
+                self.assertTrue(evaluate(body["if"], needs=needs, **contexts))
+                runs = evaluate(step["if"], needs=needs, **contexts)
+                self.assertEqual(runs, result != "success")
+                if not runs:
+                    continue
+                # The step that runs fails the job, as its own shell exits.
+                results = evaluate(
+                    step["env"]["RESULTS"], interpolate=True, needs=needs, **contexts
+                )
+                done = subprocess.run(
+                    [
+                        "bash",
+                        "--noprofile",
+                        "--norc",
+                        "-eo",
+                        "pipefail",
+                        "-c",
+                        step["run"],
+                    ],
+                    env=dict(os.environ, RESULTS=str(results)),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(f"{result}", done.stdout)
+
+    def test_rust_audit_is_gated_on_manifest_or_lockfile_changes(self) -> None:
+        """The pinned cargo-audit release skips PR/queue runs when Cargo
+        manifests and Cargo.lock are unchanged, and still runs on push or
+        manifest edits."""
+        steps = job("ci-quick.yml", "rust")["steps"]
+        (gate,) = (
+            s
+            for s in steps
+            if s.get("name") == "Check whether Rust dependencies changed"
+        )
+        (audit,) = (s for s in steps if s.get("name") == "Audit Rust dependencies")
+        self.assertEqual(gate.get("id"), "rust-deps")
+        self.assertNotIn("uses", audit)
+        audit_run = audit["run"]
+        self.assertIn("cargo-audit/v0.23.0/", audit_run)
+        self.assertRegex(audit_run, r'sha256="[0-9a-f]{64}"')
+        self.assertIn("sha256sum -c -", audit_run)
+        self.assertIn("--file ./Cargo.lock", audit_run)
+        self.assertTrue(
+            evaluate(audit["if"], steps={"rust-deps": {"outputs": {"needed": "true"}}})
+        )
+        self.assertFalse(
+            evaluate(audit["if"], steps={"rust-deps": {"outputs": {"needed": "false"}}})
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+            for cmd in (
+                ["git", "init", "-q"],
+                ["git", "checkout", "-q", "-b", "main"],
+            ):
+                subprocess.run(cmd, cwd=repo, env=git_env, check=True)
+            (repo / "Cargo.toml").write_text("[workspace]\n")
+            (repo / "Cargo.lock").write_text("version = 4\n")
+            (repo / "rust/core").mkdir(parents=True)
+            (repo / "rust/core/Cargo.toml").write_text("[package]\nname = 'core'\n")
+            (repo / "rust/core/lib.rs").write_text("pub fn f() {}\n")
+            subprocess.run(["git", "add", "."], cwd=repo, env=git_env, check=True)
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True
+            )
+            base = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            def run_gate(event: str, base_ref: str) -> str:
+                out_file = repo / "github_output"
+                out_file.write_text("")
+                done = subprocess.run(
+                    [
+                        "bash",
+                        "--noprofile",
+                        "--norc",
+                        "-eo",
+                        "pipefail",
+                        "-c",
+                        gate["run"],
+                    ],
+                    cwd=repo,
+                    env={
+                        **git_env,
+                        "BASE_REF": base_ref,
+                        "GITHUB_EVENT_NAME": event,
+                        "GITHUB_OUTPUT": str(out_file),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(done.returncode, 0)
+                return out_file.read_text().strip()
+
+            (repo / "rust/core/lib.rs").write_text("pub fn f() -> u32 { 1 }\n")
+            subprocess.run(
+                ["git", "commit", "-qam", "rust only"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=false")
+            self.assertEqual(run_gate("merge_group", base), "needed=false")
+            self.assertEqual(run_gate("push", base), "needed=true")
+            self.assertEqual(run_gate("pull_request", ""), "needed=true")
+
+            (repo / "rust/core/Cargo.toml").write_text(
+                "[package]\nname = 'core'\nversion = '0.2.0'\n"
+            )
+            subprocess.run(
+                ["git", "commit", "-qam", "member manifest"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=true")
+
+            subprocess.run(
+                ["git", "reset", "-q", "--hard", "HEAD~1"],
+                cwd=repo,
+                env=git_env,
+                check=True,
+            )
+            (repo / "Cargo.lock").write_text("version = 4\n# changed\n")
+            subprocess.run(
+                ["git", "commit", "-qam", "lockfile"], cwd=repo, env=git_env, check=True
+            )
+            self.assertEqual(run_gate("pull_request", base), "needed=true")
+
+    def test_semantic_subset_requires_the_protected_cadence(self) -> None:
+        jobs = workflow("ci-build.yml")["jobs"]
+        for event, checkout, branch, expected in (
+            ("workflow_dispatch", "", "rust-migration", True),
+            ("workflow_dispatch", "merge", "rust-migration", False),
+            ("workflow_dispatch", "", "feature", False),
+            ("pull_request", "", "feature", False),
+            ("push", "", "rust-migration", False),
+        ):
+            self.assertEqual(
+                evaluate(
+                    jobs["platform-reference"]["if"],
+                    inputs={"checkout-ref": checkout},
+                    github={"event_name": event, "ref": "refs/heads/" + branch},
+                ),
+                expected,
+            )
+        for name, matrix, selected in (("windows", {"arch": "x64"}, True),):
+            for result in ("success", "failure", "skipped"):
+                self.assertEqual(
+                    evaluate(
+                        jobs[name]["with"]["semantic-subset"],
+                        matrix=matrix,
+                        needs={"platform-reference": {"result": result}},
+                    ),
+                    selected and result == "success",
+                )
+
+    def test_platform_cache_refresh_is_only_a_covered_protected_push(self) -> None:
+        build = workflow("ci-build.yml")["jobs"]
+        protected = "refs/heads/rust-migration"
+        for name in ("emscripten", "linux", "windows"):
+            # A covered push runs the cached builds only to refresh their caches.
+            outputs = {"heavy": "false", "covered": "true"}
+            runs_covered = evaluate(
+                build[name]["if"],
+                inputs={"checkout-ref": "", "profile": ""},
+                needs={
+                    "policy": {"result": "success", "outputs": outputs},
+                    "windows-saved": {"result": "skipped", "outputs": {}},
+                },
+                github={"event_name": "push"},
+            )
+            self.assertTrue(runs_covered, name)
+            for checkout, event, ref, covered, expected in (
+                ("", "push", protected, "true", True),
+                ("merge", "push", protected, "true", False),
+                ("", "pull_request", protected, "true", False),
+                ("", "push", "refs/heads/master", "true", False),
+                ("", "push", protected, "false", False),
+            ):
+                result = evaluate(
+                    build[name]["with"]["cache-only"],
+                    inputs={"checkout-ref": checkout},
+                    github={"event_name": event, "ref": ref},
+                    needs={"policy": {"outputs": {"covered": covered}}},
+                )
+                self.assertEqual(result, expected)
+
+    def test_a_covered_push_refreshes_no_cache_the_queue_saved(self) -> None:
+        """With CI_QUEUE_SAVES_CACHES the queue's run saves the paid jobs' compiler
+        caches under the commit the queue pushes, and that push refreshes neither
+        once it finds the entry itself; a save that failed leaves none (#896)."""
+        protected = "refs/heads/rust-migration"
+        queued = "refs/heads/gh-readonly-queue/rust-migration/pr-1-x"
+        native = {
+            step["name"]: step["if"]
+            for step in job("rust-migration.yml", "build")["steps"]
+            if "name" in step and "if" in step
+        }
+        tools = "Build native Rust generators without the game"
+        verify = "Check Rust and compare original and migration builds"
+        refresh = "Refresh compiler caches for an already validated merged tree"
+        save = "Save bounded protected-branch compiler caches"
+        for label, event, ref, checkout, covered, variable, hit, expected in (
+            # The entry of this commit, for these compilers, was restored.
+            (
+                "covered push, saved",
+                "push",
+                protected,
+                "",
+                "true",
+                "true",
+                "true",
+                set(),
+            ),
+            # A restore-key match is an older commit's entry, and a failed or
+            # evicted save leaves none: both refresh and save as before.
+            (
+                "covered push, older entry",
+                "push",
+                protected,
+                "",
+                "true",
+                "true",
+                "false",
+                {tools, refresh, save},
+            ),
+            (
+                "covered push, no entry",
+                "push",
+                protected,
+                "",
+                "true",
+                "true",
+                "",
+                {tools, refresh, save},
+            ),
+            (
+                "covered push, variable unset",
+                "push",
+                protected,
+                "",
+                "true",
+                "",
+                "",
+                {tools, refresh, save},
+            ),
+            # An entry saved before the variable was unset still hits; with the
+            # variable unset the push does what it did before.
+            (
+                "covered push, saved, variable unset",
+                "push",
+                protected,
+                "",
+                "true",
+                "",
+                "true",
+                {tools, refresh, save},
+            ),
+            # A rerun of an uncovered push finds its own entry and validates again.
+            (
+                "uncovered push, own entry",
+                "push",
+                protected,
+                "",
+                "",
+                "true",
+                "true",
+                {tools, verify, save},
+            ),
+            (
+                "uncovered push",
+                "push",
+                protected,
+                "",
+                "",
+                "",
+                "",
+                {tools, verify, save},
+            ),
+            (
+                "queue run",
+                "merge_group",
+                queued,
+                "group",
+                "",
+                "true",
+                "false",
+                {tools, verify, save},
+            ),
+            (
+                "queue run, variable unset",
+                "merge_group",
+                queued,
+                "group",
+                "",
+                "",
+                "false",
+                {tools, verify},
+            ),
+            (
+                "requested run",
+                "workflow_dispatch",
+                protected,
+                "merge",
+                "",
+                "true",
+                "false",
+                {tools, verify},
+            ),
+        ):
+            ran = {
+                name
+                for name in (tools, verify, refresh, save)
+                if evaluate(
+                    native[name],
+                    inputs={"checkout-ref": checkout},
+                    github={"event_name": event, "ref": ref},
+                    needs={"policy": {"outputs": {"covered": covered}}},
+                    vars={"CI_QUEUE_SAVES_CACHES": variable},
+                    steps={"cache": {"outputs": {"hit": hit}}},
+                )
+            }
+            self.assertEqual(ran, expected, label)
+        # The hit is the restore's own exact match, on the key the save writes.
+        action = yaml.safe_load(
+            (ROOT / ".github/actions/native-cache/action.yml").read_text()
+        )
+        (restored,) = [
+            step
+            for step in action["runs"]["steps"]
+            if step.get("uses") == "actions/cache/restore@v4"
+        ]
+        (saved,) = [
+            step
+            for step in action["runs"]["steps"]
+            if step.get("uses") == "actions/cache/save@v4"
+        ]
+        hit = "${{ steps." + restored["id"] + ".outputs.cache-hit }}"
+        self.assertEqual(action["outputs"]["hit"]["value"], hit)
+        self.assertEqual(restored["with"]["path"], saved["with"]["path"])
+        self.assertEqual(
+            restored["with"]["key"].replace("steps.identity.outputs", "inputs"),
+            saved["with"]["key"],
+        )
+
+        # Windows: a lookup job reads the key ci-windows.yml saves, for its image.
+        build = workflow("ci-build.yml")["jobs"]
+        windows = {
+            step["name"]: step
+            for step in job("ci-windows.yml", "windows")["steps"]
+            if "name" in step
+        }
+        lookup = build["windows-saved"]
+        for covered, variable, event, ref, expected in (
+            ("true", "true", "push", protected, True),
+            ("true", "", "push", protected, False),
+            ("", "true", "push", protected, False),
+            ("true", "true", "pull_request", protected, False),
+            ("true", "true", "push", "refs/heads/master", False),
+        ):
+            looks = evaluate(
+                lookup["if"],
+                needs={"policy": {"outputs": {"covered": covered}}},
+                vars={"CI_QUEUE_SAVES_CACHES": variable},
+                github={"event_name": event, "ref": ref},
+            )
+            self.assertEqual(looks, expected, (covered, variable, event, ref))
+        self.assertEqual(lookup["needs"], "policy")
+        self.assertEqual(lookup["runs-on"], job("ci-windows.yml", "windows")["runs-on"])
+        self.assertIn("windows-saved", build["windows"]["needs"])
+        steps = {step["id"]: step for step in lookup["steps"] if "id" in step}
+        found = steps["compiler-cache"]["with"]
+        self.assertIs(found["lookup-only"], True)
+        self.assertEqual(
+            lookup["outputs"], {"hit": "${{ steps.compiler-cache.outputs.cache-hit }}"}
+        )
+        restore = windows["Restore compiler cache"]["with"]
+        self.assertEqual(found["path"], restore["path"])
+        # On a push the job has no checkout-ref and its one architecture is x64.
+        self.assertEqual(
+            found["key"],
+            restore["key"]
+            .replace("${{ inputs.arch }}", "x64")
+            .replace("inputs.checkout-ref || github.sha", "github.sha"),
+        )
+        self.assertEqual(
+            steps["runner-image"]["run"].strip(),
+            'echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"',
+        )
+        self.assertIn(
+            steps["runner-image"]["run"].strip(),
+            windows["Identify runner image"]["run"],
+        )
+        self.assertEqual(
+            windows["Save compiler cache"]["with"]["key"],
+            "${{ steps.compiler-cache.outputs.cache-primary-key }}",
+        )
+        # The entry found skips the paid job; a miss, or no lookup, runs it.
+        for found_hit, result, expected in (
+            ("true", "success", False),
+            ("false", "success", True),
+            ("", "success", True),
+            ("", "skipped", True),
+            ("", "failure", True),
+        ):
+            runs_job = evaluate(
+                build["windows"]["if"],
+                inputs={"checkout-ref": "", "profile": ""},
+                needs={
+                    "policy": {"outputs": {"heavy": "false", "covered": "true"}},
+                    "windows-saved": {"result": result, "outputs": {"hit": found_hit}},
+                },
+                github={"event_name": "push"},
+            )
+            self.assertEqual(runs_job, expected, (found_hit, result))
+        # Only a protected push or, with the variable, the queue's run saves.
+        for name in ("Save compiler cache", "Trim compiler cache"):
+            for event, ref, variable, expected in (
+                ("push", protected, "", True),
+                ("merge_group", queued, "true", True),
+                ("merge_group", queued, "", False),
+                ("workflow_dispatch", protected, "true", False),
+                ("pull_request", "refs/pull/1/merge", "true", False),
+            ):
+                saves_cache = evaluate(
+                    windows[name]["if"],
+                    github={"event_name": event, "ref": ref},
+                    vars={"CI_QUEUE_SAVES_CACHES": variable},
+                    steps={"compiler-cache": {"outputs": {"cache-hit": ""}}},
+                )
+                self.assertEqual(bool(saves_cache), expected, (name, event, variable))
+
+    def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
+        windows = {
+            "Rust checks for actual selected target",
+            "Test",
+            "Fresh Rust native generators",
+            "Validate refusals and actual archive freshness",
+            "Retain native Windows Rust and test evidence",
+        }
+        for filename, name, skipped in (
+            ("ci-emscripten.yml", "emscripten", {"Test Rust ABI"}),
+            ("ci-linux.yml", "linux", {"Test"}),
+            ("ci-windows.yml", "windows", windows),
+        ):
+            steps = job(filename, name)["steps"]
+            outputs = {step["id"]: {"outputs": {}} for step in steps if "id" in step}
+            observed = {
+                step.get("name")
+                for step in steps
+                if runs(step, False, outputs) and not runs(step, True, outputs)
+            }
+            self.assertEqual(observed, skipped, filename)
+        linux_job = job("ci-linux.yml", "linux")
+        self.assertNotIn("if", linux_job)
+        by_name = {step.get("name"): step for step in linux_job["steps"]}
+        self.assertNotIn("if", by_name["Restore compiler cache"])
+        self.assertNotIn("clang", by_name["Build"]["run"])
+        for step_name in ("Trim compiler cache", "Save compiler cache"):
+            predicate = by_name[step_name]["if"]
+            self.assertNotIn("clang", predicate)
+            for compiler in ("clang", "gcc"):
+                self.assertTrue(
+                    evaluate(
+                        predicate,
+                        inputs={"compiler": compiler},
+                        github={
+                            "event_name": "push",
+                            "ref": "refs/heads/rust-migration",
+                        },
+                        steps={"compiler-cache": {"outputs": {"cache-hit": "false"}}},
+                    )
+                )
+
+    def test_windows_targets_x64_alone(self) -> None:
+        """Windows x86 is retired (#899), with no Rust-only path left."""
+        windows = workflow("ci-build.yml")["jobs"]["windows"]
+        self.assertEqual(windows["strategy"]["matrix"]["arch"], ["x64"])
+        self.assertNotIn("rust-only", windows["with"])
+        # PyYAML reads the `on:` key as True.
+        triggers = cast(dict[Any, Any], workflow("ci-windows.yml"))[True]
+        inputs = triggers["workflow_call"]["inputs"]
+        self.assertNotIn("rust-only", inputs)
+
+    def test_rust_32bit_job_targets_i686_on_a_free_runner(self) -> None:
+        """Its execution is shown by CI and root's width-dependent negative control (#899)."""
+        body = workflow("ci-build.yml")["jobs"]["rust-32bit"]
+        self.assertEqual(body["runs-on"], "ubuntu-24.04")
+        self.assertEqual(body["env"]["RUST_TARGET"], "i686-unknown-linux-gnu")
+
+    def test_heavy_predicates_bypass_skipped_policy_but_respect_cancellation(
+        self,
+    ) -> None:
+        dispatch = "workflow_dispatch"
+        for filename, names in (
+            ("ci-build.yml", ("emscripten", "linux", "windows", "rust-32bit")),
+            ("rust-migration.yml", ("build", "comparisons", "simulation")),
+        ):
+            jobs = workflow(filename)["jobs"]
+            for name in names:
+                cases = [
+                    (False, "head", "", "full", "push", True),
+                    (False, "", "true", "full", "push", True),
+                    (False, "", "false", "full", "push", False),
+                    (True, "head", "true", "full", "push", False),
+                    (True, "", "true", "full", "push", False),
+                ]
+                if filename == "ci-build.yml" and name == "windows":
+                    cases += [
+                        (False, "", "", "", dispatch, True),
+                        (True, "", "", "", dispatch, False),
+                    ]
+                if filename == "ci-build.yml" and name == "linux":
+                    cases += [
+                        (False, "", "", "", dispatch, False),
+                        (True, "", "", "", dispatch, False),
+                    ]
+                if name == "rust-32bit":
+                    cases = [
+                        (False, "head", "", "full", dispatch, True),
+                        (False, "head", "", "platform", dispatch, True),
+                        (False, "head", "", "native", dispatch, True),
+                        (False, "", "true", "", "push", True),
+                        (False, "", "false", "", "push", False),
+                        (False, "", "", "", dispatch, False),
+                        (True, "", "", "", dispatch, False),
+                    ]
+                for cancelled, checkout, heavy, profile, event, expected in cases:
+                    needs = {
+                        "policy": {
+                            "result": "skipped" if checkout else "success",
+                            "outputs": {"heavy": heavy},
+                        }
+                    }
+                    needs["build"] = {"result": "success"}
+                    needs["windows-saved"] = {"result": "skipped", "outputs": {}}
+                    with self.subTest(filename=filename, job=name, cancelled=cancelled):
+                        result = evaluate(
+                            jobs[name]["if"],
+                            cancelled=cancelled,
+                            inputs={"checkout-ref": checkout, "profile": profile},
+                            needs=needs,
+                            github={"event_name": event},
+                        )
+                        self.assertEqual(result, expected)
+
+    def test_protected_push_groups(self) -> None:
+        def groups(filename: str, event: str = "push") -> list[object]:
+            github = {"workflow": filename, "event_name": event, "run_id": 1}
+            github["ref"] = "refs/heads/rust-migration"
+            group = workflow(filename)["concurrency"]["group"]
+            return [
+                evaluate(
+                    group, interpolate=True, inputs={}, github=github | {"sha": sha}
+                )
+                for sha in ("code-merge", "later-merge")
+            ]
+
+        # Heavy post-merge validation coalesces queued pushes to the newest tip.
+        for filename in ("ci-build.yml", "rust-migration.yml"):
+            first, second = groups(filename)
+            self.assertEqual(first, second)
+        first, second = groups("ci-quick.yml")
+        self.assertNotEqual(first, second)
+        # A cadence dispatch never displaces a queued push validation.
+        dispatched = groups("ci-build.yml", "workflow_dispatch")
+        self.assertNotEqual(groups("ci-build.yml"), dispatched)
+
+    def test_platform_annotations_run_after_each_platform_and_gate_completion(
+        self,
+    ) -> None:
+        jobs = workflow("ci-build.yml")["jobs"]
+        for platform in ("emscripten", "linux", "windows"):
+            self.assertNotIn(f"annotations_{platform}", jobs)
+        deps = ["platform-reference", "emscripten", "linux", "windows", "rust-32bit"]
+        annotations = jobs["check_annotations"]
+        self.assertEqual(annotations["needs"], deps)
+        all_skipped = {name: {"result": "skipped"} for name in deps}
+        for checkout, event, overrides, expected in (
+            ("", "workflow_dispatch", {"windows": "success"}, True),
+            ("", "workflow_dispatch", {"platform-reference": "success"}, True),
+            ("", "workflow_dispatch", {}, False),
+            ("", "push", {name: "success" for name in deps}, False),
+            ("", "pull_request", {}, False),
+            ("", "pull_request", {"linux": "success"}, True),
+            ("head", "workflow_dispatch", {}, True),
+        ):
+            needs = all_skipped | {k: {"result": v} for k, v in overrides.items()}
+            with self.subTest(checkout=checkout, event=event, overrides=overrides):
+                self.assertEqual(
+                    evaluate(
+                        annotations["if"],
+                        inputs={"checkout-ref": checkout},
+                        github={"event_name": event},
+                        needs=needs,
+                    ),
+                    expected,
+                )
+        run = jobs["complete"]["steps"][0]["run"]
+        script = run.split("<<'PY'\n", 1)[1].rsplit("PY\n", 1)[0]
+        for profile, platforms in (
+            ("full", ["linux", "emscripten", "windows"]),
+            ("platform", ["linux", "emscripten", "windows"]),
+            ("native", ["linux"]),
+        ):
+            required = ["check_annotations", *platforms, "rust-32bit"]
+            cases = [
+                (None, "success"),
+                *itertools.product(
+                    required, ("failure", "skipped", "cancelled", "missing")
+                ),
+            ]
+            for failed, result in cases:
+                needs = {name: {"result": "success"} for name in required}
+                if failed:
+                    if result == "missing":
+                        del needs[failed]
+                    else:
+                        needs[failed]["result"] = result
+                with (
+                    self.subTest(profile=profile, failed=failed, result=result),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    output = Path(directory) / "output"
+                    env = {
+                        **os.environ,
+                        "PROFILE": profile,
+                        "RESULTS": json.dumps(needs),
+                    }
+                    env["GITHUB_OUTPUT"] = str(output)
+                    completed = subprocess.run(
+                        ["python3", "-c", script], capture_output=True, env=env
+                    )
+                    self.assertEqual(completed.returncode == 0, failed is None)
+                    self.assertEqual(output.exists(), failed is None)
+
+    def test_coverage_lookup_retries_transients_and_falls_back_only_after_exhaustion(
+        self,
+    ) -> None:
+        source = tree(entry("src/main.cpp"))
+        for failure, recover, expected_calls, expected in (
+            ({"status": 500}, True, 2, {"heavy": "false"}),
+            ({"status": 503}, False, 3, {"heavy": "true"}),
+            ({"status": 429}, False, 3, {"heavy": "true"}),
+            ({"code": "ECONNRESET"}, False, 3, {"heavy": "true"}),
+            *[({"status": code}, False, 1, {}) for code in (400, 401, 403, 404, 422)],
+            ({}, False, 1, {}),
+        ):
+            error = f"Object.assign(new Error('API failed'), {json.dumps(failure)})"
+            compare = f"""async () => {{
+              if (++calls === 1 || !{json.dumps(recover)}) throw {error};
+              return {{data: {{files: [{{filename: 'docs/readme.md'}}]}}}};
+            }}"""
+            with self.subTest(failure=failure, recover=recover):
+                result = run_policy(trees={BASE: source, TREE: source}, compare=compare)
+                self.assertEqual(result["calls"], expected_calls)
+                self.assertEqual(result["outputs"], expected)
+                self.assertEqual(result["delays"], [1000, 2000][: expected_calls - 1])
+                self.assertEqual("error" in result, not expected)
+
+    def test_clippy_steps_outside_the_gate_run_the_gates_command(self) -> None:
+        """#1098's 32-bit Clippy failed on lints the gate force-warns: each
+        platform's Clippy line is migration.clippy_command for its target, with
+        the gate's configuration directory (#1100)."""
+
+        directory = "${{ github.workspace }}/" + migration.CLIPPY_CONFIGURATION
+        for filename, name, target in (
+            ("ci-build.yml", "rust-32bit", '"$RUST_TARGET"'),
+            ("ci-windows.yml", "windows", '"$RUST_TARGET"'),
+        ):
+            with self.subTest(filename):
+                expected = " ".join(migration.clippy_command("--target", target))
+                (step,) = [
+                    step
+                    for step in job(filename, name)["steps"]
+                    if "cargo clippy" in step.get("run", "")
+                ]
+                lines = [
+                    line.strip()
+                    for line in step["run"].splitlines()
+                    if "cargo clippy" in line
+                ]
+                self.assertEqual(lines, [expected])
+                self.assertEqual(step["env"]["CLIPPY_CONF_DIR"], directory)
+
+    def test_bootstrap_on_demand_and_docs_classification(self) -> None:
+        readme = tree(entry("README.md"))
+        renamed = {"filename": "README.md", "previous_filename": "tools/tool.py"}
+        for on_demand, event, files, expected in (
+            ("", "pull_request", [], "true"),
+            ("false", "pull_request", [], "true"),
+            ("true", "pull_request", [], "false"),
+            ("true", "push", [{"filename": "docs/roadmap.md"}], "false"),
+            ("true", "push", [{"filename": "tools/ci.py"}], "true"),
+            ("true", "push", [renamed], "true"),
+            ("true", "push", [{"filename": "docs/new.md"}] * 300, "true"),
+            ("true", "push", [{"filename": "README.md"}], "true"),
+            ("true", "push", [{"filename": "docs/multiplayer.md"}], "true"),
+            ("true", "push", [{"filename": "AGENTS.md"}], "false"),
+            ("true", "push", [], "true"),
+            ("true", "push", None, "true"),
+        ):
+            count = None if files is None else len(files)
+            with self.subTest(on_demand=on_demand, event=event, files=count):
+                trees = {BASE: readme, TREE: readme}
+                result = run_policy(
+                    event=event,
+                    variables={"CI_ON_DEMAND": on_demand},
+                    files=files,
+                    trees=trees,
+                )
+                self.assertEqual(result["outputs"]["heavy"], expected)
+
+    def test_docs_fast_path_checks_tree_types_and_complete_inventories(self) -> None:
+        code = entry("src/game.cpp")
+        link = entry("docs/module.md", mode="160000", kind="commit")
+        doc = entry("docs/module.md")
+        files = [{"filename": "docs/module.md"}]
+        renamed = [{"filename": "docs/new.md", "previous_filename": "docs/module.md"}]
+        docs_before, docs_after = tree(code, doc), tree(code, dict(doc, sha=MERGE))
+        cases = [
+            (tree(code, link), tree(code, dict(link, sha=MERGE)), files, "true"),
+            (tree(code), tree(code, dict(link, sha=MERGE)), files, "true"),
+            (tree(code, link), tree(code), files, "true"),
+            (
+                tree(code, link),
+                tree(code, dict(link, path="docs/new.md")),
+                renamed,
+                "true",
+            ),
+            (docs_before, docs_after, files, "false"),
+        ]
+        for bad in (dict(docs_before, truncated=True), dict(docs_before, tree=[{}])):
+            cases += [
+                (bad, docs_after, files, "true"),
+                (docs_before, bad, files, "true"),
+            ]
+        for left, right, changed, expected in cases:
+            with self.subTest(left=left, right=right, files=changed):
+                result = run_policy(files=changed, trees={BASE: left, TREE: right})
+                self.assertEqual(result["outputs"]["heavy"], expected)
+
+    def test_only_matching_successful_merged_tree_skips_validation(self) -> None:
+        bad_runs = (None, "", "run", RUN + "/extra", RUN.replace("fork", "other"))
+        for full, marker, same_run, tree_sha, merged, run, expected in (
+            ("success", "success", True, TREE, True, RUN, "false"),
+            ("success", "success", True, "other", True, RUN, "true"),
+            ("pending", "success", True, TREE, True, RUN, "true"),
+            ("failure", "success", True, TREE, True, RUN, "true"),
+            ("success", "failure", True, TREE, True, RUN, "true"),
+            ("success", "success", False, TREE, True, RUN, "true"),
+            ("success", "success", True, TREE, False, RUN, "true"),
+            *(("success", "success", True, TREE, True, r, "true") for r in bad_runs),
+        ):
+            statuses = validation(
+                full, marker, run, run if same_run else "old", tree_sha
+            )
+            pull = dict(PULL, merged_at="date" if merged else None)
+            files = [{"filename": "src/code.cpp"}]
+            with self.subTest(full=full, marker=marker, run=run, merged=merged):
+                for variables in (ON_DEMAND, QUEUE_MODE):
+                    result = run_policy(
+                        variables=variables,
+                        files=files,
+                        pulls=[pull],
+                        statuses={HEAD: statuses},
+                    )
+                    self.assertEqual(result["outputs"]["heavy"], expected)
+                # A merge-queue merge pushes the tested group commit itself, which
+                # needs no merged PR.
+                if merged:
+                    result = run_policy(
+                        variables=QUEUE_MODE, files=files, statuses={PUSHED: statuses}
+                    )
+                    self.assertEqual(result["outputs"]["heavy"], expected)
+
+    def test_queue_mode_coverage_trusts_only_the_publishers_statuses(self) -> None:
+        files = [{"filename": "src/code.cpp"}]
+        merged = [dict(PULL, merged_at="date")]
+        trusted = validation()
+        for index in (0, 1):
+            for creator in (None, {}, {"login": "writer", "type": "User"}):
+                forged = [dict(status) for status in trusted]
+                forged[index]["creator"] = creator
+                with self.subTest(index=index, creator=creator):
+                    for result in (
+                        run_policy(
+                            variables=QUEUE_MODE,
+                            files=files,
+                            statuses={PUSHED: forged},
+                        ),
+                        run_policy(
+                            variables=QUEUE_MODE,
+                            files=files,
+                            pulls=merged,
+                            statuses={HEAD: forged},
+                        ),
+                    ):
+                        self.assertEqual(result["outputs"]["heavy"], "true")
+                    # A newer untrusted status hides an older trusted one.
+                    result = run_policy(
+                        variables=QUEUE_MODE,
+                        files=files,
+                        statuses={PUSHED: [forged[index], *trusted]},
+                    )
+                    self.assertEqual(result["outputs"]["heavy"], "true")
+        # An untested pushed commit still finds the merged PR head's result.
+        result = run_policy(
+            variables=QUEUE_MODE,
+            files=files,
+            pulls=merged,
+            statuses={PUSHED: validation("failure"), HEAD: trusted},
+        )
+        self.assertEqual(result["outputs"], {"heavy": "false", "covered": "true"})
+
+    def test_coverage_is_unchanged_without_queue_mode(self) -> None:
+        files = [{"filename": "src/code.cpp"}]
+        merged = [dict(PULL, merged_at="date")]
+        # The pushed commit's own statuses count only in merge-queue mode.
+        result = run_policy(files=files, statuses={PUSHED: validation()})
+        self.assertEqual(result["outputs"], {"heavy": "true"})
+        # Merged PR heads keep the combined-status rule, which sees no creator.
+        forged = [dict(status, creator=None) for status in validation()]
+        result = run_policy(files=files, pulls=merged, statuses={HEAD: forged})
+        self.assertEqual(result["outputs"], {"heavy": "false", "covered": "true"})
+
+    def test_markdown_tree_differences_require_complete_inventories(self) -> None:
+        for after, expected in inventory_cases():
+            for incomplete_side in (False, True):
+                left, right = (
+                    (after, INVENTORY) if incomplete_side else (INVENTORY, after)
+                )
+                with self.subTest(after=after, incomplete_side=incomplete_side):
+                    outputs = run_policy(
+                        files=[{"filename": "src/game.cpp"}],
+                        trees={BASE: left, TREE: right},
+                        pulls=[dict(PULL, merged_at="date")],
+                        statuses={HEAD: validation(tree=BASE)},
+                    )["outputs"]
+                    covered = "true" if expected == "false" else None
+                    self.assertEqual(outputs["heavy"], expected)
+                    self.assertEqual(outputs.get("covered"), covered)
+
+
+if __name__ == "__main__":
+    unittest.main()
