@@ -45,6 +45,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// The members of `CompanyProperties` and `Company` that Rust reads or writes, beside the
     /// native shell; see the module's contract.
+    #[expect(non_snake_case, reason = "the original member `location_of_HQ`")]
     "OpenTTDCompanyRecord" ["company_record"] => pub struct Company {
         /// The native shell, which binds this record; null for a load-check record.
         pub shell: *mut OpenTTDCompany => "Company *",
@@ -68,7 +69,6 @@ crate::abi::shared_records! {
         /// Company colour.
         pub colour: Colours => "Colours",
         /// Northern tile of HQ; `INVALID_TILE` when there is none.
-        #[expect(non_snake_case, reason = "the original member `location_of_HQ`")]
         pub location_of_HQ: TileIndex => "TileIndex",
         /// Coordinate of the last build thing by this company.
         pub last_build_coordinate: TileIndex => "TileIndex",
