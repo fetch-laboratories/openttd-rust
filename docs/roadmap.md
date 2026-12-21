@@ -82,6 +82,7 @@ Planned, reviewed and ready now (dispatched entries are in the [resume checkpoin
 2. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
 3. **#725 PR 2** (YAPF fixtures: seven Catch2 files and `road_yapf_ffi.h` go, eleven native cases become fourteen Rust tests; about 540 net; closes #725; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/725#issuecomment-7907924225)).
 4. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; waits on #1312, which edits the same old-loader files; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
+5. **#907 PR 1** (company record and `CompanyPool`; 100–170; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907); PR 2 waits on #637 PR 1 and PR 3 on #906 PR 1).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
@@ -134,9 +135,8 @@ Running since 2026-12-21 08:13Z at merge 255 with the implementer limit lifted t
 | **#1227 PR 3** (airport/airport-tile definitions; 90–135; unblocks #634) | Dispatched at merge 255 | Implementer reports to root if net removal is under 100 |
 | **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180) | Dispatched at merge 255 | Implementer carries it to merge |
 | **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; recounted to 40–100 net, dispatched as the owner's last PR by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192) | Dispatched at merge 255 | Implementer asks root only if fork C++ would rise |
-| **#907** (companies and groups) | Planner running | Root settles open questions, then queues it |
-| Planned queue (4 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
-| Ready to plan | #717 and #656 once #906 PR 1 is dispatched; #638 PRs 4–5 once #1243 PR 2 is planned | One planner at a time while four implementers run |
+| Planned queue (5 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
+| Ready to plan | #717 and #656 once #906 PR 1 is dispatched; #638 PRs 4–5 once #1243 PR 2 is planned | No planner runs while five planned entries wait on four held slots; plan the next when the queue falls to three |
 | Platform cadence | Passed at merge 255 (run 50758472274); the five earlier reds were macOS jobs, retired by #1282 | Next at merge 260 |
 | Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor when the host is quiet; next stocktake after merge 263 |
 
