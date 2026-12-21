@@ -133,10 +133,13 @@ def pbs_reference(folder: Path) -> None:
     ):
         body = re.sub(rf"\bv->{field}\b", f"FIXTURE_GET(v, {name}, {field})", body)
     # The road vehicle's road types, moved to its road state.
-    for field, name in (("roadtype", "RoadType"), ("compatible_roadtypes", "CompatibleRoadTypes")):
+    for field, name in (
+        ("roadtype", "RoadType"),
+        ("compatible_roadtypes", "CompatibleRoadTypes"),
+    ):
         body = re.sub(
             rf"(RoadVehicle::From\(this->veh\)|\bv)->{field}\b",
-            lambda m: f"FIXTURE_GET({m[1]}, {name}, {field})",
+            lambda m, name=name, field=field: f"FIXTURE_GET({m[1]}, {name}, {field})",
             body,
         )
     body += "using PbsOriginalMask = PbsOriginalFollowTrackFreeRail;\n"
