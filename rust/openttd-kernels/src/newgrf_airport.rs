@@ -649,7 +649,7 @@ crate::abi::shared_records! {
     "AirportTileSpec" ["airport_spec"] => pub struct AirportTileSpec {
         /// Information about the animation.
         pub animation: AirportAnimationInfo => "AnimationInfo<AirportAnimationTriggers>",
-        /// Tile Subname string, land information on this tile will give you "AirportName (TileSubname)"
+        /// Tile Subname string, land information on this tile will give you "`AirportName` (`TileSubname`)"
         pub name: StringID => "StringID",
         /// Bitmask telling which grf callback is set
         pub callback_mask: AirportTileCallbackMasks => "AirportTileCallbackMasks",
@@ -1947,19 +1947,23 @@ pub(crate) mod fixture {
         /// holds before the first reset.
         pub(crate) fn install() -> Self {
             let lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut specs: Box<Airports> =
+                vec![AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize]
+                    .into_boxed_slice()
+                    .try_into()
+                    .ok()
+                    .expect("NUM_AIRPORTS specs");
+            let mut tiles: Box<Tiles> = vec![AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize]
+                .into_boxed_slice()
+                .try_into()
+                .ok()
+                .expect("NUM_AIRPORTTILES specs");
             // SAFETY: The lock serializes every test access to the statics.
-            let saved = unsafe {
-                (
-                    Box::new(std::mem::replace(
-                        &mut *SPECS.get(),
-                        [AirportSpec::DEFAULT; AirportTypes::NUM_AIRPORTS.to_underlying() as usize],
-                    )),
-                    Box::new(std::mem::replace(
-                        &mut *TILES.get(),
-                        [AirportTileSpec::DEFAULT; NUM_AIRPORTTILES as usize],
-                    )),
-                )
-            };
+            unsafe {
+                std::ptr::swap(SPECS.get(), &raw mut *specs);
+                std::ptr::swap(TILES.get(), &raw mut *tiles);
+            }
+            let saved = (specs, tiles);
             Self {
                 saved: Some(saved),
                 _lock: lock,
@@ -1973,10 +1977,11 @@ pub(crate) mod fixture {
     impl Drop for Specs {
         fn drop(&mut self) {
             if let Some((specs, tiles)) = self.saved.take() {
+                let (mut specs, mut tiles) = (specs, tiles);
                 // SAFETY: As in `install`.
                 unsafe {
-                    *SPECS.get() = *specs;
-                    *TILES.get() = *tiles;
+                    std::ptr::swap(SPECS.get(), &raw mut *specs);
+                    std::ptr::swap(TILES.get(), &raw mut *tiles);
                 }
             }
         }

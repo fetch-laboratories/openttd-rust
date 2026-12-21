@@ -207,8 +207,8 @@ impl AirportHangars {
     }
 
     /// `Airport::GetHangarTile`: get the first tile of the given hangar.
-    /// @param hangar_num The hangar to get the location of.
-    /// @pre hangar_num < GetNumHangars().
+    /// @param `hangar_num` The hangar to get the location of.
+    /// @pre `hangar_num < GetNumHangars()`.
     /// @return A tile with the given hangar.
     pub(crate) fn get_hangar_tile(self, hangar_num: u32, r#as: &AirportSpec) -> TileIndex {
         // SAFETY: The module's contract: a constant table.

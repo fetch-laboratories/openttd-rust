@@ -68,7 +68,8 @@ const NUM_AIRPORTS: u8 = AirportTypes::NUM_AIRPORTS.to_underlying();
 )]
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "the original's uint id as uint8_t and uint16_t, and its uint16_t tile IDs as StationGfx"
+    clippy::cast_sign_loss,
+    reason = "the original's uint id as uint8_t and uint16_t, its uint16_t tile IDs as StationGfx, its std::max<uint8_t> of the int16_t extents and its uint8_t catchment from Clamp"
 )]
 pub(crate) unsafe fn airport_change_info(
     grffile: GRFFileRef<'_>,
@@ -308,6 +309,37 @@ pub(crate) unsafe fn airport_change_info(
     Ok(ret)
 }
 
+/// `AirportTilesChangeInfo`'s property 08 for an undefined tile: allocate the file's spec of
+/// local ID `id` as a copy of the original tile `subs_id`, and pre-reserve its slot.
+#[expect(unsafe_code, reason = "field writes of the file's new box")]
+fn define_airport_tile(grffile: GRFFileRef<'_>, id: u16, subs_id: u8) {
+    // SAFETY: A slot of the static array, cloned before the box is stored.
+    let tsp = grffile.airtspec_make_unique(usize::from(id), unsafe {
+        &*AirportTileSpec::get(StationGfx::from_base(subs_id))
+    });
+
+    // SAFETY: The file's new box, which no other reference reaches.
+    unsafe {
+        (*tsp).enabled = true;
+
+        (*tsp).animation = AirportAnimationInfo::DEFAULT;
+
+        (*tsp).grf_prop.local_id = id;
+        (*tsp).grf_prop.subst_id = u16::from(subs_id);
+        (*tsp).grf_prop.set_grf_file(Some(grffile));
+    }
+    // pre-reserve the tile slot
+    // SAFETY: `_airporttile_mngr` is the live registered manager.
+    unsafe {
+        override_manager::airport_tile_add_entity_id(
+            override_manager::airporttile_mngr(),
+            id,
+            grffile.grfid(),
+            u16::from(subs_id),
+        );
+    }
+}
+
 /// `AirportTilesChangeInfo`: define properties for airport tiles.
 ///
 /// # Safety
@@ -342,7 +374,7 @@ pub(crate) unsafe fn airport_tiles_change_info(
     }
 
     for id in first..last {
-        let mut tsp = grffile.airtspec_get(id as usize);
+        let tsp = grffile.airtspec_get(id as usize);
 
         if prop != 0x08 && tsp.is_null() {
             grf_msg!(
@@ -370,31 +402,7 @@ pub(crate) unsafe fn airport_tiles_change_info(
 
                 /* Allocate space for this airport tile. */
                 if tsp.is_null() {
-                    // SAFETY: A slot of the static array, cloned before the box is stored.
-                    tsp = grffile.airtspec_make_unique(id as usize, unsafe {
-                        &*AirportTileSpec::get(StationGfx::from_base(subs_id))
-                    });
-
-                    // SAFETY: The file's new box, which no other reference reaches.
-                    unsafe {
-                        (*tsp).enabled = true;
-
-                        (*tsp).animation = AirportAnimationInfo::DEFAULT;
-
-                        (*tsp).grf_prop.local_id = id as u16;
-                        (*tsp).grf_prop.subst_id = u16::from(subs_id);
-                        (*tsp).grf_prop.set_grf_file(Some(grffile));
-                    }
-                    // pre-reserve the tile slot
-                    // SAFETY: `_airporttile_mngr` is the live registered manager.
-                    unsafe {
-                        override_manager::airport_tile_add_entity_id(
-                            override_manager::airporttile_mngr(),
-                            id as u16,
-                            grffile.grfid(),
-                            u16::from(subs_id),
-                        );
-                    }
+                    define_airport_tile(grffile, id as u16, subs_id);
                 }
             }
 
