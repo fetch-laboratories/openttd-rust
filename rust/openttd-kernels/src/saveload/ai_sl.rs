@@ -26,31 +26,65 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
 use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use std::mem::offset_of;
 
-/// `_ai_saveload_name`.
-static AI_SAVELOAD_NAME: GameState<Vec<u8>> = GameState::new(Vec::new());
-/// `_ai_saveload_version`.
-static AI_SAVELOAD_VERSION: GameState<i32> = GameState::new(0);
-/// `_ai_saveload_settings`.
-static AI_SAVELOAD_SETTINGS: GameState<Vec<u8>> = GameState::new(Vec::new());
-/// `_ai_saveload_is_random`.
-static AI_SAVELOAD_IS_RANDOM: GameState<bool> = GameState::new(false);
+/// The original's `_ai_saveload_*` globals, which the tables address in place.
+struct Globals {
+    /// `_ai_saveload_name`.
+    name: Vec<u8>,
+    /// `_ai_saveload_version`.
+    version: i32,
+    /// `_ai_saveload_settings`.
+    settings: Vec<u8>,
+    /// `_ai_saveload_is_random`.
+    is_random: bool,
+}
+
+/// The `_ai_saveload_*` globals.
+static GLOBALS: GameState<Globals> = GameState::new(Globals {
+    name: Vec::new(),
+    version: 0,
+    settings: Vec::new(),
+    is_random: false,
+});
+
+/// The address of the global at `offset` of [`GLOBALS`].
+fn global<T>(offset: usize) -> *mut T {
+    GLOBALS.get().wrapping_byte_add(offset).cast()
+}
+
+/// Run `f` on the globals. The borrow ends before `f` returns; `f` calls no codec, script
+/// or scanner entry.
+#[expect(unsafe_code, reason = "the module's process-wide globals")]
+fn with_globals<R>(f: impl FnOnce(&mut Globals) -> R) -> R {
+    // SAFETY: Serialized by the game-state mutex; the borrow is local to `f`, which reaches
+    // no table that addresses the globals.
+    f(unsafe { &mut *GLOBALS.get() })
+}
 
 /// `_ai_company_desc`.
 fn ai_company_desc() -> [SaveLoad; 4] {
     [
-        sleg_sstr(b"name", AI_SAVELOAD_NAME.get(), VarTypes::SLE_STR),
-        sleg_sstr(b"settings", AI_SAVELOAD_SETTINGS.get(), VarTypes::SLE_STR),
+        sleg_sstr(
+            b"name",
+            global(offset_of!(Globals, name)),
+            VarTypes::SLE_STR,
+        ),
+        sleg_sstr(
+            b"settings",
+            global(offset_of!(Globals, settings)),
+            VarTypes::SLE_STR,
+        ),
         sleg_condvar(
             b"version",
-            AI_SAVELOAD_VERSION.get().cast(),
+            global::<i32>(offset_of!(Globals, version)).cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_108,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condvar(
             b"is_random",
-            AI_SAVELOAD_IS_RANDOM.get().cast(),
+            global::<bool>(offset_of!(Globals, is_random)).cast(),
             VarTypes::SLE_BOOL,
             SaveLoadVersion::SLV_136,
             SaveLoadVersion::SLV_AI_LOCAL_CONFIG,
@@ -63,21 +97,21 @@ fn ai_running_desc() -> [SaveLoad; 3] {
     [
         sleg_condsstr(
             b"running_name",
-            AI_SAVELOAD_NAME.get(),
+            global(offset_of!(Globals, name)),
             VarTypes::SLE_STR,
             SaveLoadVersion::SLV_AI_LOCAL_CONFIG,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condsstr(
             b"running_settings",
-            AI_SAVELOAD_SETTINGS.get(),
+            global(offset_of!(Globals, settings)),
             VarTypes::SLE_STR,
             SaveLoadVersion::SLV_AI_LOCAL_CONFIG,
             SaveLoadVersion::SL_MAX_VERSION,
         ),
         sleg_condvar(
             b"running_version",
-            AI_SAVELOAD_VERSION.get().cast(),
+            global::<i32>(offset_of!(Globals, version)).cast(),
             VarTypes::SLE_UINT32,
             SaveLoadVersion::SLV_AI_LOCAL_CONFIG,
             SaveLoadVersion::SL_MAX_VERSION,
@@ -94,112 +128,73 @@ static AI_COMPANY_SL_COMPAT: [SaveLoadCompat; 4] = [
 ];
 
 /// `_ai_saveload_name`, copied.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn name() -> Vec<u8> {
-    // SAFETY: The module's contract.
-    unsafe { (*AI_SAVELOAD_NAME.get()).clone() }
+    with_globals(|g| g.name.clone())
 }
 
 /// `_ai_saveload_name = name`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn set_name(name: &[u8]) {
-    // SAFETY: The module's contract.
-    unsafe { (*AI_SAVELOAD_NAME.get()).clone_from(&name.to_vec()) };
+    with_globals(|g| g.name = name.to_vec());
 }
 
 /// `_ai_saveload_version`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn version() -> i32 {
-    // SAFETY: The module's contract.
-    unsafe { *AI_SAVELOAD_VERSION.get() }
+    with_globals(|g| g.version)
 }
 
 /// `_ai_saveload_version = version`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn set_version(version: i32) {
-    // SAFETY: The module's contract.
-    unsafe { *AI_SAVELOAD_VERSION.get() = version };
+    with_globals(|g| g.version = version);
 }
 
 /// `_ai_saveload_settings`, copied.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn settings() -> Vec<u8> {
-    // SAFETY: The module's contract.
-    unsafe { (*AI_SAVELOAD_SETTINGS.get()).clone() }
+    with_globals(|g| g.settings.clone())
 }
 
 /// `_ai_saveload_is_random`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn is_random() -> bool {
-    // SAFETY: The module's contract.
-    unsafe { *AI_SAVELOAD_IS_RANDOM.get() }
+    with_globals(|g| g.is_random)
 }
 
 /// `_ai_saveload_is_random = is_random`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn set_is_random(is_random: bool) {
-    // SAFETY: The module's contract.
-    unsafe { *AI_SAVELOAD_IS_RANDOM.get() = is_random };
+    with_globals(|g| g.is_random = is_random);
 }
 
-/// The live record of a configuration slot.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
-fn record<'a>(config: *mut ScriptConfig) -> &'a mut ScriptConfig {
-    // SAFETY: The module's contract: a live record its slot holds; the caller ends the
-    // borrow with its statement.
-    unsafe { &mut *config }
+/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
+/// returns; `f` reaches the record's scanner and nothing that reaches the record.
+#[expect(unsafe_code, reason = "the slots' live records")]
+fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
+    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
+    // reaches during `f`.
+    f(unsafe { &mut *config })
 }
 
 /// `_ai_saveload_settings = config->SettingsToString()`.
-#[expect(
-    unsafe_code,
-    reason = "the module's statics and the slots' live records"
-)]
 fn set_settings_from(config: *mut ScriptConfig) {
     let mut settings = Vec::new();
-    record(config).settings_to_string(|bytes| settings.extend_from_slice(bytes));
-    // SAFETY: The module's contract.
-    unsafe { *AI_SAVELOAD_SETTINGS.get() = settings };
+    with_record(config, |c| {
+        c.settings_to_string(|bytes| settings.extend_from_slice(bytes));
+    });
+    with_globals(|g| g.settings = settings);
 }
 
 /// `config->Change(_ai_saveload_name, version, false)`.
 fn change_to_saved(config: *mut ScriptConfig, version: i32) {
-    record(config).change(Some(name()), version, false);
+    let name = name();
+    with_record(config, |c| c.change(Some(name), version, false));
 }
 
 /// `config->HasScript()`.
 fn has_script(config: *mut ScriptConfig) -> bool {
-    record(config).has_script()
+    with_record(config, |c| c.has_script())
 }
 
 /// `config->StringToSettings(_ai_saveload_settings)`.
 fn string_to_settings(config: *mut ScriptConfig) {
     let settings = settings();
-    record(config).string_to_settings(&settings);
+    with_record(config, |c| c.string_to_settings(&settings));
 }
 
 /// `The savegame has an AI by the name '{}', version {} which is no longer available.`
@@ -228,9 +223,9 @@ fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Statu
     let mut config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_FORCE_GAME);
 
     if has_script(config) {
-        let c = record(config);
-        set_name(&c.name);
-        set_version(c.version);
+        let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
+        set_name(&name);
+        set_version(version);
     } else {
         /* No AI is configured for this so store an empty string as name. */
         set_name(b"");
@@ -247,9 +242,9 @@ fn save_real_aipl(services: &OpenTTDSaveLoadServices, index: CompanyID) -> Statu
 
     /* If the AI was active, store its data too */
     config = crate::ai_config::get_config(index, ScriptSettingSource::SSS_DEFAULT);
-    let c = record(config);
-    set_name(&c.name);
-    set_version(c.version);
+    let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
+    set_name(&name);
+    set_version(version);
     set_settings_from(config);
 
     sl_object(services, std::ptr::null_mut(), &ai_running_desc())?;
@@ -279,7 +274,7 @@ impl AiplChunkHandler {
         let name = name();
         if name.is_empty() || is_random() {
             /* A random AI. */
-            record(config).change(None, -1, false);
+            with_record(config, |c| c.change(None, -1, false));
         } else {
             change_to_saved(config, version());
             if !has_script(config) {
@@ -335,7 +330,7 @@ impl AiplChunkHandler {
         }
         string_to_settings(config);
         let data = crate::script_instance::load(services, version())?;
-        record(config).set_to_load_data(data);
+        with_record(config, |c| c.set_to_load_data(data));
         Ok(())
     }
 }
@@ -356,7 +351,7 @@ impl RustChunkHandler for AiplChunkHandler {
         let mut c = CompanyID::Begin;
         while c < MAX_COMPANIES {
             let config = crate::ai_config::get_config(c, ScriptSettingSource::SSS_FORCE_GAME);
-            record(config).change(None, -1, false);
+            with_record(config, |c| c.change(None, -1, false));
             c.increment();
         }
 

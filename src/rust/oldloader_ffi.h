@@ -22,10 +22,9 @@ extern "C" {
 uint32_t OPENTTD_RUST_CALL openttd_rust_oldloader_load(const OpenTTDOldLoaderServices *services, void *file, const char *name, size_t name_length);
 /* GetOldSaveGameName on the open file: sink(target, ...) receives the name. */
 void OPENTTD_RUST_CALL openttd_rust_oldloader_save_game_name(void *file, void (OPENTTD_RUST_CALL *sink)(void *target, const uint8_t *bytes, size_t length) noexcept, void *target);
-/* The ReadByte, ReadUint16 and ReadUint32 facades' bodies: 1 with the value, 0 where the original throws. */
+/* The ReadByte and ReadUint16 facades' bodies: 1 with the value, 0 where the original throws. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_byte(LoadgameState *ls, uint8_t *value);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_uint16(LoadgameState *ls, uint16_t *value);
-uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_read_uint32(LoadgameState *ls, uint32_t *value);
 /* The LoadChunk facade's body: an OPENTTD_RUST_OLD_CHUNK_* status. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_chunk(LoadgameState *ls, void *base, const OldChunks *chunks);
 void OPENTTD_RUST_CALL openttd_rust_oldloader_read_ttdpatch_flags(LoadgameState *ls);

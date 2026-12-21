@@ -1366,19 +1366,6 @@ pub unsafe extern "C" fn openttd_rust_grf_config_list_free(list: *mut GRFConfigL
     drop(std::mem::take(unsafe { &mut *list }));
 }
 
-/// `AppendToGRFConfigList`.
-///
-/// # Safety
-/// `dst` names a live list and `el` an owned config it takes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live list")]
-pub unsafe extern "C" fn openttd_rust_grf_config_list_append(
-    dst: *mut GRFConfigList,
-    el: *mut GRFConfig,
-) {
-    append_to_grf_config_list(dst, el);
-}
-
 /// `CopyGRFConfigList`.
 ///
 /// # Safety

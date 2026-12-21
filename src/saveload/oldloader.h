@@ -84,7 +84,6 @@ uint8_t OPENTTD_RUST_CALL OldChunkFrame(LoadgameState *ls, int num) noexcept
 
 uint8_t ReadByte(LoadgameState &ls);
 uint16_t ReadUint16(LoadgameState &ls);
-uint32_t ReadUint32(LoadgameState &ls);
 bool LoadChunk(LoadgameState &ls, void *base, const OldChunks *chunks);
 
 bool LoadTTDMain(LoadgameState &ls);

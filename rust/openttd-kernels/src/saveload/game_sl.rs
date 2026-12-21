@@ -22,22 +22,55 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::openttd::GameMode;
 use crate::script_config::{ScriptConfig, ScriptSettingSource};
+use std::mem::offset_of;
 
-/// `_game_saveload_name`.
-static GAME_SAVELOAD_NAME: GameState<Vec<u8>> = GameState::new(Vec::new());
-/// `_game_saveload_version`.
-static GAME_SAVELOAD_VERSION: GameState<i32> = GameState::new(0);
-/// `_game_saveload_settings`.
-static GAME_SAVELOAD_SETTINGS: GameState<Vec<u8>> = GameState::new(Vec::new());
+/// The original's `_game_saveload_*` globals, which the tables address in place.
+struct Globals {
+    /// `_game_saveload_name`.
+    name: Vec<u8>,
+    /// `_game_saveload_version`.
+    version: i32,
+    /// `_game_saveload_settings`.
+    settings: Vec<u8>,
+}
+
+/// The `_game_saveload_*` globals.
+static GLOBALS: GameState<Globals> = GameState::new(Globals {
+    name: Vec::new(),
+    version: 0,
+    settings: Vec::new(),
+});
+
+/// The address of the global at `offset` of [`GLOBALS`].
+fn global<T>(offset: usize) -> *mut T {
+    GLOBALS.get().wrapping_byte_add(offset).cast()
+}
+
+/// Run `f` on the globals. The borrow ends before `f` returns; `f` calls no codec, script
+/// or scanner entry.
+#[expect(unsafe_code, reason = "the module's process-wide globals")]
+fn with_globals<R>(f: impl FnOnce(&mut Globals) -> R) -> R {
+    // SAFETY: Serialized by the game-state mutex; the borrow is local to `f`, which reaches
+    // no table that addresses the globals.
+    f(unsafe { &mut *GLOBALS.get() })
+}
 
 /// `_game_script_desc`.
 fn game_script_desc() -> [SaveLoad; 3] {
     [
-        sleg_sstr(b"name", GAME_SAVELOAD_NAME.get(), VarTypes::SLE_STR),
-        sleg_sstr(b"settings", GAME_SAVELOAD_SETTINGS.get(), VarTypes::SLE_STR),
+        sleg_sstr(
+            b"name",
+            global(offset_of!(Globals, name)),
+            VarTypes::SLE_STR,
+        ),
+        sleg_sstr(
+            b"settings",
+            global(offset_of!(Globals, settings)),
+            VarTypes::SLE_STR,
+        ),
         sleg_var(
             b"version",
-            GAME_SAVELOAD_VERSION.get().cast(),
+            global::<i32>(offset_of!(Globals, version)).cast(),
             VarTypes::SLE_UINT32,
         ),
     ]
@@ -56,60 +89,52 @@ static GAME_SCRIPT_SL_COMPAT: [SaveLoadCompat; 4] = [
 ];
 
 /// `_game_saveload_name`, copied.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn name() -> Vec<u8> {
-    // SAFETY: The module's contract.
-    unsafe { (*GAME_SAVELOAD_NAME.get()).clone() }
+    with_globals(|g| g.name.clone())
 }
 
 /// `_game_saveload_name = name`.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn set_name(name: &[u8]) {
-    // SAFETY: The module's contract.
-    unsafe { (*GAME_SAVELOAD_NAME.get()).clone_from(&name.to_vec()) };
+    with_globals(|g| g.name = name.to_vec());
 }
 
 /// `_game_saveload_version`.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn version() -> i32 {
-    // SAFETY: The module's contract.
-    unsafe { *GAME_SAVELOAD_VERSION.get() }
+    with_globals(|g| g.version)
 }
 
 /// `_game_saveload_version = version`.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn set_version(version: i32) {
-    // SAFETY: The module's contract.
-    unsafe { *GAME_SAVELOAD_VERSION.get() = version };
+    with_globals(|g| g.version = version);
 }
 
 /// `_game_saveload_settings`, copied.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn settings() -> Vec<u8> {
-    // SAFETY: The module's contract.
-    unsafe { (*GAME_SAVELOAD_SETTINGS.get()).clone() }
+    with_globals(|g| g.settings.clone())
 }
 
-/// The live record of the configuration slot.
-#[expect(unsafe_code, reason = "the slot's live record")]
-fn record<'a>(config: *mut ScriptConfig) -> &'a mut ScriptConfig {
-    // SAFETY: The module's contract: the live record its slot holds; the caller ends the
-    // borrow with its statement.
-    unsafe { &mut *config }
+/// Run `f` on the live record a configuration slot holds. The borrow ends before `f`
+/// returns; `f` reaches the record's scanner and nothing that reaches the record.
+#[expect(unsafe_code, reason = "the slots' live records")]
+fn with_record<R>(config: *mut ScriptConfig, f: impl FnOnce(&mut ScriptConfig) -> R) -> R {
+    // SAFETY: The module's contract: a live record its slot holds, which no other borrow
+    // reaches during `f`.
+    f(unsafe { &mut *config })
 }
 
 /// `_game_saveload_settings = config->SettingsToString()`.
-#[expect(unsafe_code, reason = "the module's statics")]
 fn set_settings_from(config: *mut ScriptConfig) {
     let mut settings = Vec::new();
-    record(config).settings_to_string(|bytes| settings.extend_from_slice(bytes));
-    // SAFETY: The module's contract.
-    unsafe { *GAME_SAVELOAD_SETTINGS.get() = settings };
+    with_record(config, |c| {
+        c.settings_to_string(|bytes| settings.extend_from_slice(bytes));
+    });
+    with_globals(|g| g.settings = settings);
 }
 
 /// `config->Change(_game_saveload_name, version, false)`.
 fn change_to_saved(config: *mut ScriptConfig, version: i32) {
-    record(config).change(Some(name()), version, false);
+    let name = name();
+    with_record(config, |c| c.change(Some(name), version, false));
 }
 
 /// `The savegame has an GameScript by the name '{}', version {} which is no longer
@@ -134,10 +159,10 @@ fn is_menu_or_client() -> bool {
 fn save_real_gsdt(services: &OpenTTDSaveLoadServices) -> Status {
     let config = crate::game_config::get_config(ScriptSettingSource::SSS_DEFAULT);
 
-    if record(config).has_script() {
-        let c = record(config);
-        set_name(&c.name);
-        set_version(c.version);
+    if with_record(config, |c| c.has_script()) {
+        let (name, version) = with_record(config, |c| (c.name.to_vec(), c.version));
+        set_name(&name);
+        set_version(version);
     } else {
         /* No GameScript is configured for this so store an empty string as name. */
         set_name(b"");
@@ -162,11 +187,11 @@ impl GsdtChunkHandler {
         let name = name();
         if !name.is_empty() {
             change_to_saved(config, version());
-            if !record(config).has_script() {
+            if !with_record(config, |c| c.has_script()) {
                 /* No version of the GameScript available that can load the data. Try to load the
                  * latest version of the GameScript instead. */
                 change_to_saved(config, -1);
-                if record(config).has_script() {
+                if with_record(config, |c| c.has_script()) {
                     debug_no_longer_available();
                     debug!(
                         script,
@@ -196,7 +221,7 @@ impl GsdtChunkHandler {
         }
 
         let settings = settings();
-        record(config).string_to_settings(&settings);
+        with_record(config, |c| c.string_to_settings(&settings));
     }
 }
 
@@ -214,7 +239,7 @@ impl RustChunkHandler for GsdtChunkHandler {
 
         /* Free all current data */
         let config = crate::game_config::get_config(ScriptSettingSource::SSS_FORCE_GAME);
-        record(config).change(None, -1, false);
+        with_record(config, |c| c.change(None, -1, false));
 
         if iterate_array(services)? == -1 {
             return Ok(());
@@ -236,7 +261,7 @@ impl RustChunkHandler for GsdtChunkHandler {
 
         /* Load the GameScript saved data */
         let data = crate::script_instance::load(services, version())?;
-        record(config).set_to_load_data(data);
+        with_record(config, |c| c.set_to_load_data(data));
 
         if iterate_array(services)? != -1 {
             return Err(corrupt("Too many GameScript configs"));
