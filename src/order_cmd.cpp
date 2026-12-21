@@ -67,28 +67,28 @@ static NativeOrderBackup *RustOrderBackupNext(uint32_t *cursor) noexcept
 	return reinterpret_cast<NativeOrderBackup *>(OrderBackup::Get((*cursor)++));
 }
 
-static OrderBackup *Backup(NativeOrderBackup *backup) noexcept { return reinterpret_cast<OrderBackup *>(backup); }
-static const OrderBackup *Backup(const NativeOrderBackup *backup) noexcept { return reinterpret_cast<const OrderBackup *>(backup); }
+static OrderBackup *BackupShell(NativeOrderBackup *backup) noexcept { return reinterpret_cast<OrderBackup *>(backup); }
+static const OrderBackup *BackupShell(const NativeOrderBackup *backup) noexcept { return reinterpret_cast<const OrderBackup *>(backup); }
 static Vehicle *Shell(OpenTTDVehicleShell *v) noexcept { return reinterpret_cast<Vehicle *>(v); }
 
 static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list = []() noexcept { return (new OrderList())->record.get(); },
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
-	.backup = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->GetRustState(); },
+	.backup = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->GetRustState(); },
 	.backup_can_allocate_item = []() noexcept -> uint8_t { return OrderBackup::CanAllocateItem(); },
-	.backup_clear_name = [](NativeOrderBackup *backup) noexcept { Backup(backup)->name.clear(); },
-	.backup_consist = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->rust_orders.get(); },
-	.backup_name = [](const NativeOrderBackup *backup) noexcept -> OpenTTDByteSpan { const std::string &name = Backup(backup)->name; return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
-	.backup_service_interval = [](const NativeOrderBackup *backup) noexcept { return Backup(backup)->service_interval; },
-	.backup_set_name = [](NativeOrderBackup *backup, const OpenTTDVehicleShell *v) noexcept { Backup(backup)->name = reinterpret_cast<const Vehicle *>(v)->name; },
-	.backup_set_service_interval = [](NativeOrderBackup *backup, uint16_t interval) noexcept { Backup(backup)->service_interval = interval; },
-	.backup_vector = [](NativeOrderBackup *backup) noexcept { return Backup(backup)->GetRustOrders(); },
+	.backup_clear_name = [](NativeOrderBackup *backup) noexcept { BackupShell(backup)->name.clear(); },
+	.backup_consist = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->rust_orders.get(); },
+	.backup_name = [](const NativeOrderBackup *backup) noexcept -> OpenTTDByteSpan { const std::string &name = BackupShell(backup)->name; return {reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
+	.backup_service_interval = [](const NativeOrderBackup *backup) noexcept { return BackupShell(backup)->service_interval; },
+	.backup_set_name = [](NativeOrderBackup *backup, const OpenTTDVehicleShell *v) noexcept { BackupShell(backup)->name = reinterpret_cast<const Vehicle *>(v)->name; },
+	.backup_set_service_interval = [](NativeOrderBackup *backup, uint16_t interval) noexcept { BackupShell(backup)->service_interval = interval; },
+	.backup_vector = [](NativeOrderBackup *backup) noexcept { return BackupShell(backup)->GetRustOrders(); },
 	.base = &GetRustVehicleServices(),
 	.base_station_get_if_valid = [](uint16_t index) noexcept { return BaseStation::GetIfValid(StationID(index)); },
 	.clear_order_backup_unsafe = [](uint32_t tile, uint32_t user) noexcept { Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false, TileIndex(tile), CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args{TileIndex(tile), static_cast<ClientID>(user)}); },
 	.create_backup = [](OpenTTDVehicleShell *v, uint32_t user) noexcept { return reinterpret_cast<NativeOrderBackup *>(OrderBackup::CreateForRust(Shell(v), user)); },
-	.delete_backup = [](NativeOrderBackup *backup) noexcept { delete Backup(backup); },
+	.delete_backup = [](NativeOrderBackup *backup) noexcept { delete BackupShell(backup); },
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.depots = &GetRustDepotServices(),
 	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st)); },
