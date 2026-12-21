@@ -2196,7 +2196,9 @@ class ExpectFoldTests(unittest.TestCase):
     def test_an_accepted_unsafe_code_item_keeps_its_acceptance_as_expect(
         self,
     ) -> None:
-        converted = {"allow(unsafe_code)": f"expect(unsafe_code, {self.REASON})"}
+        # Without a reason, `#[expect(unsafe_code)]` is non-exempt and keeps
+        # its acceptance when converted from `allow`.
+        converted = {"allow(unsafe_code)": "expect(unsafe_code)"}
         for keyword in ("allow", "expect"):
             with self.subTest(record=keyword):
                 status, shown, same = self.accepted_unsafe_code(keyword, converted)
@@ -2245,23 +2247,26 @@ class ExpectFoldTests(unittest.TestCase):
                     self.assertEqual(self.same_item(root, site, accepted, head), same)
 
     def test_a_changed_item_or_lint_list_voids_the_acceptance(self) -> None:
-        expect = f"expect(unsafe_code, {self.REASON})"
+        allowed = f"allow(unsafe_code, {self.REASON})"
         for name, change in (
             (
                 "body",
-                {"allow(unsafe_code)": expect, "unsafe { *p }": "unsafe { *p.add(1) }"},
+                {
+                    "allow(unsafe_code)": allowed,
+                    "unsafe { *p }": "unsafe { *p.add(1) }",
+                },
             ),
             (
                 "lint list",
                 {
-                    "allow(unsafe_code)": expect.replace(
+                    "allow(unsafe_code)": allowed.replace(
                         "unsafe_code,", "unsafe_code, clippy::inline_always,"
                     )
                 },
             ),
         ):
             with self.subTest(change=name):
-                status, shown, same = self.accepted_unsafe_code("expect", change)
+                status, shown, same = self.accepted_unsafe_code("allow", change)
                 self.assertEqual(status, 1, shown)
                 self.assertIn(
                     "new suppression: rust/x.rs | fn read | allow unsafe_code (1)"
@@ -2269,6 +2274,281 @@ class ExpectFoldTests(unittest.TestCase):
                     shown,
                 )
                 self.assertEqual(same, POLICY.ITEM_DIFFERS)
+
+
+class ExemptUnsafeCodeTests(unittest.TestCase):
+    """Item-scoped `#[expect(unsafe_code, reason = "...")]` exemption (#1292)."""
+
+    REASON = 'reason = "reads the original\'s live record"'
+    SITE = "rust/x.rs | fn read | allow unsafe_code"
+    EXEMPT = (
+        f"#[expect(unsafe_code, {REASON})]\n"
+        "pub unsafe fn read(p: *const u8) -> u8 {\n"
+        "    // SAFETY: the caller's live record.\n    unsafe { *p }\n}\n"
+    )
+    OTHER = (
+        f"#[expect(unsafe_code, {REASON})]\n"
+        "pub unsafe fn other(p: *const u8) -> u8 {\n"
+        "    // SAFETY: the caller's live record.\n    unsafe { *p }\n}\n"
+    )
+
+    @staticmethod
+    def run_cli(
+        root: Path, before: str, after: str
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("lint-policy.py")),
+                "--changed-exempt-unsafe",
+                before,
+                after,
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_DIR": str(root / ".git")},
+            check=False,
+        )
+
+    def test_item_scoped_expect_unsafe_code_needs_no_record(self) -> None:
+        self.assertEqual(POLICY.fidelity_sites({"rust/x.rs": self.EXEMPT}), {self.SITE})
+        with patch.object(POLICY, "context", side_effect=AssertionError):
+            self.assertEqual(
+                POLICY.suppression_errors(
+                    Counter(),
+                    POLICY.suppressions({"rust/x.rs": self.EXEMPT}),
+                    POLICY.fidelity_sites({"rust/x.rs": self.EXEMPT}),
+                ),
+                ([], []),
+            )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/x.rs": "pub fn seed() {}\n"})
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            (root / "rust/x.rs").write_text("pub fn seed() {}\n" + self.EXEMPT)
+            head = commit(root)
+            status, shown = ExpectFoldTests.policy(root, base, ("/impl", [], [], head))
+            self.assertEqual(status, 0, shown)
+            self.assertIn("lint policy: 0 errors", shown)
+
+    def test_non_exempt_unsafe_code_attributes_still_require_a_record(self) -> None:
+        cases = (
+            (
+                "allow with reason",
+                f"#[allow(unsafe_code, {self.REASON})]\n"
+                "pub unsafe fn read(p: *const u8) -> u8 { unsafe { *p } }\n",
+            ),
+            (
+                "expect without reason",
+                "#[expect(unsafe_code)]\n"
+                "pub unsafe fn read(p: *const u8) -> u8 { unsafe { *p } }\n",
+            ),
+            (
+                "expect blank reason",
+                '#[expect(unsafe_code, reason = " ")]\n'
+                "pub unsafe fn read(p: *const u8) -> u8 { unsafe { *p } }\n",
+            ),
+            (
+                "inner expect",
+                f"#![expect(unsafe_code, {self.REASON})]\n"
+                "pub unsafe fn read(p: *const u8) -> u8 { unsafe { *p } }\n",
+            ),
+            (
+                "module expect",
+                f"#[expect(unsafe_code, {self.REASON})]\n"
+                "pub mod inner { pub fn read() {} }\n",
+            ),
+            (
+                "mixed expect and allow",
+                f"#[expect(unsafe_code, {self.REASON})]\n"
+                f"#[allow(unsafe_code, {self.REASON})]\n"
+                "pub unsafe fn read(p: *const u8) -> u8 { unsafe { *p } }\n",
+            ),
+        )
+        for name, source in cases:
+            with self.subTest(case=name):
+                self.assertEqual(POLICY.fidelity_sites({"rust/x.rs": source}), set())
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    initialize(root, {"rust/x.rs": "pub fn seed() {}\n"})
+                    base = git("rev-parse", "HEAD", cwd=root).strip()
+                    (root / "rust/x.rs").write_text("pub fn seed() {}\n" + source)
+                    head = commit(root)
+                    status, shown = ExpectFoldTests.policy(
+                        root, base, ("/impl", [], [], head)
+                    )
+                    self.assertEqual(status, 1, shown)
+                    self.assertIn("new suppression:", shown)
+
+    def test_changed_exempt_unsafe_reports_branch_edits_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"rust/x.rs": self.EXEMPT})
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            same = self.run_cli(root, base, base)
+            self.assertEqual(same.returncode, 0, same.stderr)
+            self.assertEqual(json.loads(same.stdout), [])
+
+            # Comment-only edit returns [].
+            reworded = self.EXEMPT.replace(
+                "the caller's live record.", "the module contract."
+            ).replace(self.REASON, 'reason = "reworded reason"')
+            (root / "rust/x.rs").write_text(reworded)
+            comment_head = commit(root)
+            done = self.run_cli(root, base, comment_head)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(done.stdout), [])
+
+            # Branch commit modifying body IS reported; reverting returns [].
+            modified = self.EXEMPT.replace("unsafe { *p }", "unsafe { *p.add(1) }")
+            (root / "rust/x.rs").write_text(modified)
+            changed_head = commit(root)
+            done = self.run_cli(root, base, changed_head)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(done.stdout), [self.SITE])
+
+            (root / "rust/x.rs").write_text(self.EXEMPT)
+            reverted_head = commit(root)
+            done = self.run_cli(root, base, reverted_head)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(done.stdout), [])
+
+            # Branch commit adding a new exempt item IS reported.
+            (root / "rust/x.rs").write_text(self.EXEMPT + self.OTHER)
+            added_head = commit(root)
+            done = self.run_cli(root, base, added_head)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                json.loads(done.stdout), ["rust/x.rs | fn other | allow unsafe_code"]
+            )
+
+            # Non-ancestor and missing commits exit non-zero with stderr message.
+            for bad_before, bad_after in (
+                (added_head, base),
+                ("0" * 40, base),
+                (base, "no-such-ref"),
+            ):
+                with self.subTest(before=bad_before, after=bad_after):
+                    done = self.run_cli(root, bad_before, bad_after)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertTrue(done.stderr.strip())
+
+    def test_changed_exempt_unsafe_skips_clean_base_merges_and_flags_conflicts(
+        self,
+    ) -> None:
+        base_only = self.OTHER.replace("other", "from_base")
+        branch_only = self.OTHER.replace("other", "from_branch")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(
+                root,
+                {
+                    "rust/x.rs": self.EXEMPT,
+                    "rust/shared.rs": "pub fn shared() {}\n",
+                },
+            )
+            fork = git("rev-parse", "HEAD", cwd=root).strip()
+
+            # Base adds a new file verbatim and another item in rust/shared.rs.
+            (root / "rust/base_file.rs").write_text(base_only)
+            (root / "rust/shared.rs").write_text("pub fn shared() {}\n" + base_only)
+            git("add", "rust/base_file.rs", "rust/shared.rs", cwd=root)
+            base_tip = commit(root)
+
+            # Branch adds its own item in rust/shared.rs.
+            git("checkout", "-q", "-b", "branch", fork, cwd=root)
+            (root / "rust/shared.rs").write_text(branch_only + "pub fn shared() {}\n")
+            branch_before = commit(root)
+
+            # Merge base into branch cleanly: base_file.rs matches p2 verbatim,
+            # and from_base in shared.rs matches p2's item verbatim.
+            git(
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "merge",
+                "-q",
+                "--no-ff",
+                "--no-commit",
+                base_tip,
+                cwd=root,
+            )
+            (root / "rust/base_file.rs").write_text(base_only)
+            (root / "rust/shared.rs").write_text(
+                branch_only + "pub fn shared() {}\n" + base_only
+            )
+            clean_merge = commit(root)
+            done = self.run_cli(root, branch_before, clean_merge)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(done.stdout), [])
+
+            # A merge whose conflict resolution edits an exempt item body
+            # (differing from both p1 and p2) IS reported.
+            git("checkout", "-q", "-b", "conflict", branch_before, cwd=root)
+            git(
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "merge",
+                "-q",
+                "--no-ff",
+                "--no-commit",
+                base_tip,
+                cwd=root,
+            )
+            resolved = base_only.replace("unsafe { *p }", "unsafe { *p.add(2) }")
+            (root / "rust/base_file.rs").write_text(base_only)
+            (root / "rust/shared.rs").write_text(
+                branch_only + "pub fn shared() {}\n" + resolved
+            )
+            conflict_merge = commit(root)
+            done = self.run_cli(root, branch_before, conflict_merge)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                json.loads(done.stdout),
+                ["rust/shared.rs | fn from_base | allow unsafe_code"],
+            )
+
+    def test_changed_exempt_unsafe_catches_body_edit_before_allow_to_expect_conversion(
+        self,
+    ) -> None:
+        """A body edit on `#[allow(unsafe_code)]` followed by a separate conversion to
+        reasoned `#[expect(unsafe_code)]` is still reported (PR #1297 review)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git("init", "-q", "-b", "main", cwd=root)
+            (root / "rust").mkdir()
+            source = root / "rust/x.rs"
+            source.write_text(
+                '#[allow(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p }\n"
+                "}\n"
+            )
+            git("add", "rust/x.rs", cwd=root)
+            before = commit(root)
+            source.write_text(
+                '#[allow(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p.add(1) }\n"
+                "}\n"
+            )
+            commit(root)
+            source.write_text(
+                '#[expect(unsafe_code, reason = "raw ptr")]\n'
+                "pub unsafe fn f(p: *const u8) -> u8 {\n"
+                "    unsafe { *p.add(1) }\n"
+                "}\n"
+            )
+            converted = commit(root)
+            done = self.run_cli(root, before, converted)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                json.loads(done.stdout),
+                ["rust/x.rs | fn f | allow unsafe_code"],
+            )
 
 
 class RetiredThresholdTests(unittest.TestCase):

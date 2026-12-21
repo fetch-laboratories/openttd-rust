@@ -421,18 +421,17 @@ def variable(repository: str, name: str) -> str | None:
     return next((item["value"] for item in variables if item["name"] == name), None)
 
 
-def changes_definitions(repository: str, pr: int) -> bool:
+def pull_files(repository: str, pr: int) -> list[dict[str, Any]]:
+    return listing(repository, f"pulls/{pr}/files?per_page=100")
+
+
+def changes_definitions(
+    repository: str, pr: int, files: Sequence[Mapping[str, Any]] | None = None
+) -> bool:
     """Whether a PR may change .github/workflows/; ci-request.yml's plan refuses
     such an ordinary Full in merge-queue mode, under the same rule."""
-    pages = json.loads(
-        gh(
-            "api",
-            "--paginate",
-            "--slurp",
-            f"repos/{repository}/pulls/{pr}/files?per_page=100",
-        )
-    )
-    files = [item for page in pages for item in page]
+    if files is None:
+        files = pull_files(repository, pr)
 
     def definition(path: object) -> bool:
         return not isinstance(path, str) or path.startswith(".github/workflows/")
@@ -2002,7 +2001,13 @@ def failed_steps(repository: str, run: ci_log.Run) -> str:
     )
 
 
-def gate_run(repository: str, pr: int, head: str, read: PrRuns) -> TestedRun:
+def gate_run(
+    repository: str,
+    pr: int,
+    head: str,
+    read: PrRuns,
+    files: Sequence[Mapping[str, Any]] | None = None,
+) -> TestedRun:
     """The run `enqueue` reads: the PR's newest requested or bootstrap run on any of
     its own commits, which must have succeeded. A workflow change also needs a
     green bootstrap Full at the head itself (root-workflow.md, CI administration),
@@ -2027,7 +2032,7 @@ def gate_run(repository: str, pr: int, head: str, read: PrRuns) -> TestedRun:
             f"{run['status']}/{run['conclusion']}: {run['html_url']}"
             + failed_steps(repository, run)
         )
-    if changes_definitions(repository, pr):
+    if changes_definitions(repository, pr, files=files):
         if newest.commit != head:
             raise ValueError(
                 f"PR #{pr} changes .github/workflows/, so its passing run must be at "
@@ -2135,18 +2140,63 @@ def pull_checks(pr: int, pull: dict) -> str:
     return head
 
 
+Discussion = tuple[Sequence[Mapping[str, Any]], Sequence[Mapping[str, Any]]]
+
+
+@dataclass(frozen=True)
+class GateOptions:
+    """Optional overrides and preloaded discussion for `checked_gate`."""
+
+    no_recheck: str | None = None
+    discussion: Discussion | None = None
+
+
+@dataclass(frozen=True)
+class ReviewContext:
+    """PR state shared by review-gate and changed-unsafe checks."""
+
+    repository: str
+    pr: int
+    pull: Mapping[str, Any]
+    head: str
+    files: Sequence[Mapping[str, Any]] | None = None
+    reports: Sequence[PostedReport] | None = None
+    comparison: Comparison | None = None
+
+
 def enqueue_checks(
-    repository: str, pr: int, pull: dict, read: PrRuns | None = None
+    repository: str,
+    pr: int,
+    pull: dict,
+    read: PrRuns | None = None,
+    *,
+    discussion: Discussion | None = None,
 ) -> str:
     """enqueue's checks before its requeue gate, read-only: return the head, or
     raise naming the first that fails."""
-    return checked(repository, pr, pull, read)[0]
+    return checked_gate(repository, pr, pull, read, GateOptions(discussion=discussion))[
+        0
+    ]
 
 
 def checked(
     repository: str, pr: int, pull: dict, read: PrRuns | None = None
 ) -> tuple[str, PrRuns, list[PostedReport]]:
     """enqueue_checks, also returning the runs and review reports it read."""
+    head, read, reports, _ = checked_gate(repository, pr, pull, read)
+    return head, read, reports
+
+
+def checked_gate(
+    repository: str,
+    pr: int,
+    pull: dict,
+    read: PrRuns | None = None,
+    options: GateOptions | None = None,
+) -> tuple[str, PrRuns, list[PostedReport], bool]:
+    """enqueue_checks, returning the head, runs, independent reports, and
+    whether --no-recheck was needed to pass State D."""
+    options = options or GateOptions()
     head = pull_checks(pr, pull)
     quick = latest_quick(repository, head)
     if quick and quick["conclusion"] == "skipped":
@@ -2168,11 +2218,24 @@ def checked(
         )
     if read is None:
         read = read_pr_runs(repository, pr, pull["created_at"], head)
-    gate_run(repository, pr, head, read)
-    reports = posted_reports(listing(repository, f"issues/{pr}/comments?per_page=100"))
-    unreviewed_base_updates(repository, pr, head, reports)
+    files = pull_files(repository, pr)
+    gate_run(repository, pr, head, read, files=files)
+    if options.discussion is not None:
+        comments, reviews = options.discussion
+    else:
+        comments = listing(repository, f"issues/{pr}/comments?per_page=100")
+        reviews = listing(repository, f"pulls/{pr}/reviews?per_page=100")
+    review_facts = independent_reviews(
+        pr, comments, reviews, head, author_of(pull.get("body") or "")
+    )
+    unreviewed_base_updates(repository, pr, head, review_facts.reports)
     missing_acceptances(repository, pr, pull, head)
-    return head, read, reports
+    ctx = ReviewContext(
+        repository, pr, pull, head, files, review_facts.reports, read.comparison
+    )
+    used_no_recheck = review_gate(ctx, review_facts, options.no_recheck)
+    enforce_exempt_unsafe(ctx)
+    return head, read, review_facts.reports, used_no_recheck
 
 
 # The repository this checkout holds, where base updates are classified.
@@ -2229,36 +2292,333 @@ def has_found_by(message: str) -> bool:
 SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 
 
+def author_of(body: str) -> str:
+    """The agent path named in a PR body's attribution line, or empty."""
+    match = cleanup_contract.ATTRIBUTION.search(body)
+    return match[1] if match else ""
+
+
 @dataclass(frozen=True)
 class PostedReport:
-    """A review report among the PR's comments, with the time it was first
-    posted: a report corrected in place (review_report_comment.write) keeps it,
-    while its `updated_at` moves past a later report's."""
+    """A review report among the PR's comments or submitted reviews, with the
+    time it was first posted: a report corrected in place keeps it, while its
+    `updated_at` moves past a later report's."""
 
     sha: str
     agent: str
     posted: str
     scope: str | None
+    disposition: str = review_report.UNKNOWN
+    url: str = ""
 
 
-def posted_reports(comments: Sequence[Mapping[str, Any]]) -> list[PostedReport]:
-    """The PR's review reports, earliest first, as review_start counts them: one
-    attribution and a disposition. Any other text under a header is no review,
-    so it neither starts the checks nor covers."""
-    found = []
-    for comment in comments:
-        body = comment.get("body") or ""
-        sha = review_report.reviewed_sha(body)
-        disposition, scope = review_report.disposition(body)
-        if (
-            not sha
-            or disposition == review_report.UNKNOWN
-            or len(review_report.attributions(body)) != 1
-        ):
+@dataclass(frozen=True)
+class PrReviewFacts:
+    """Deduplicated independent reviews on a PR, and any valid self-reviews
+    rejected because their agent matches the PR body's author."""
+
+    reviews: list[review_start.Review]
+    reports: list[PostedReport]
+    self_reviewed: list[review_report.ReviewReport]
+
+
+def raw_reports(
+    comments: Sequence[Mapping[str, Any]],
+    reviews: Sequence[Mapping[str, Any]],
+    head: str,
+) -> tuple[list[review_report.ReviewReport], dict[str, review_start.Posted]]:
+    """Reports read from comments and submitted reviews, with posting facts.
+
+    A submitted GitHub review that states an explicit `Reviewed commit:` header
+    pins that commit rather than the platform `commit_id` pushed later.
+    """
+    found = review_report.review_reports(
+        cast(list[review_report.Comment], list(comments)),
+        cast(list[review_report.Review], list(reviews)),
+        head,
+    )
+    explicit_sha = {
+        item["html_url"]: sha
+        for item in reviews
+        if item.get("html_url")
+        and (sha := review_report.reviewed_sha(item.get("body") or ""))
+    }
+    for report in found:
+        if report.url in explicit_sha:
+            report.sha = explicit_sha[report.url]
+            report.matches_head = head.startswith(report.sha)
+    posted = {
+        item["html_url"]: review_start.posting(
+            cast(review_report.Comment | review_report.Review, item)
+        )
+        for item in (*comments, *reviews)
+        if item.get("html_url")
+    }
+    return found, posted
+
+
+def posted_reports(
+    comments: Sequence[Mapping[str, Any]],
+    reviews: Sequence[Mapping[str, Any]] = (),
+    head: str = "",
+) -> list[PostedReport]:
+    """The PR's review reports across comments and submitted reviews, earliest
+    first, as review_start counts them: one attribution and a disposition. Any
+    other text under a header is no review, so it neither starts nor covers."""
+    found, posted = raw_reports(comments, reviews, head)
+    valid = []
+    for report in found:
+        known = posted.get(
+            report.url, review_start.Posted("", report.disposition, False)
+        )
+        if report.agent == review_report.UNKNOWN or not known.review:
             continue
-        agent = review_report.agent(body)
-        found.append(PostedReport(sha, agent, comment["created_at"], scope))
-    return sorted(found, key=lambda report: report.posted)
+        at = known.at or report.reported_at
+        valid.append(
+            PostedReport(
+                report.sha,
+                report.agent,
+                at,
+                report.scope,
+                known.disposition,
+                report.url,
+            )
+        )
+    return sorted(valid, key=lambda report: report.posted)
+
+
+def independent_reviews(
+    pr: int,
+    comments: Sequence[Mapping[str, Any]],
+    reviews: Sequence[Mapping[str, Any]],
+    head: str,
+    pr_author: str,
+) -> PrReviewFacts:
+    """Deduplicated valid independent reviews across comments and submitted PR
+    reviews via review_start.reviews (one entry per reviewer name, earliest
+    timestamp), rejecting reviews attributed to `pr_author`."""
+    found, posted = raw_reports(comments, reviews, head)
+    by_url: dict[str, review_report.ReviewReport] = {}
+    self_reviewed: list[review_report.ReviewReport] = []
+    independent: list[review_report.ReviewReport] = []
+    for report in found:
+        by_url.setdefault(report.url, report)
+        known = posted.get(report.url)
+        is_valid = report.agent != review_report.UNKNOWN and (
+            known.review if known is not None else False
+        )
+        if pr_author and report.agent == pr_author:
+            if is_valid:
+                self_reviewed.append(report)
+            continue
+        independent.append(report)
+    canonical = review_start.reviews(pr, independent, [], posted)
+    reports = [
+        PostedReport(
+            by_url[review.url].sha,
+            by_url[review.url].agent,
+            review.at,
+            by_url[review.url].scope,
+            review.disposition,
+            review.url,
+        )
+        for review in canonical
+        if review.url is not None and review.url in by_url
+    ]
+    return PrReviewFacts(canonical, reports, self_reviewed)
+
+
+def is_base_update_merge(row: CommitRow) -> bool:
+    """Whether a comparison commit row is a merge whose second parent is on
+    BASE_REF. Synthetic 0/1-parent rows never invoke git merge-base."""
+    parents = row.get("parents", [])
+    if len(parents) < 2:
+        return False
+    second = parents[1].get("sha", "")
+    if not second:
+        return False
+    return (
+        base_update.git_bytes(
+            CHECKOUT, "merge-base", "--is-ancestor", second, BASE_REF
+        ).returncode
+        == 0
+    )
+
+
+def simulation_covered(
+    pr: int, reports: Sequence[PostedReport], comparison: Comparison | None
+) -> set[str]:
+    """Commit SHAs covered by accepted independent scoped `simulation` reviews."""
+    if comparison is None:
+        return set()
+    rows = comparison.rows
+    found: set[str] = set()
+    for report in reports:
+        if report.disposition != "accepted":
+            continue
+        review = review_start.Review(
+            report.agent.rsplit("/", 1)[-1],
+            review_start.stage(pr, report.agent),
+            report.posted,
+            report.url or None,
+            report.disposition,
+        )
+        if review_start.kind_of(pr, review) != "simulation":
+            continue
+        targets = SHA.findall(report.scope or "") or [report.sha]
+        found |= {
+            row["sha"]
+            for row in rows
+            if any(row["sha"].startswith(target) for target in targets)
+        }
+    return found
+
+
+def uncovered_after(
+    sha: str,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
+) -> tuple[str | None, list[CommitRow]]:
+    """Any coverage verification error, and substantive commits after `sha`."""
+    if comparison is None or not comparison.complete:
+        return "GitHub's comparison omits some of the PR's commits", []
+    at = next(
+        (i for i, row in enumerate(comparison.rows) if row["sha"].startswith(sha)),
+        None,
+    )
+    if at is None:
+        return f"the reviewed commit {sha[:10]} is not among the PR's commits", []
+    covered_set = covered_commits or set()
+    substantive = [
+        row
+        for row in comparison.rows[at + 1 :]
+        if not is_base_update_merge(row) and row["sha"] not in covered_set
+    ]
+    return None, substantive
+
+
+def stage_one_reports(
+    pr: int, required: tuple[str, ...], review_facts: PrReviewFacts
+) -> dict[str, PostedReport]:
+    """First-stage independent reports keyed by stage; raise if any is missing."""
+    found: dict[str, PostedReport] = {}
+    for report in review_facts.reports:
+        stage = review_start.stage(pr, report.agent)
+        if stage in required:
+            found.setdefault(stage, report)
+    missing = [stage for stage in required if stage not in found]
+    if not missing:
+        return found
+    note = ""
+    if review_facts.self_reviewed:
+        agents = ", ".join(sorted({r.agent for r in review_facts.self_reviewed}))
+        note = f" (rejected self-review by {agents})"
+    commands = "; ".join(
+        f"python3 tools/ci.py reviewer {pr} {stage}" for stage in missing
+    )
+    raise ValueError(
+        f"PR #{pr} lacks required independent Stage-1 review report(s): "
+        f"{', '.join(missing)}{note}; start with {commands}"
+    )
+
+
+def stage_one_issue(
+    stage: str,
+    report: PostedReport,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
+) -> str | None:
+    """Why one Stage-1 report does not satisfy State A, or None."""
+    parts = []
+    if report.disposition != "accepted":
+        parts.append(f"{stage} reported {report.disposition} at {report.sha[:10]}")
+    problem, substantive = uncovered_after(report.sha, comparison, covered_commits)
+    if problem:
+        parts.append(f"{stage} at {report.sha[:10]}: {problem}")
+    elif substantive:
+        parts.append(
+            f"{len(substantive)} substantive commit(s) after {stage} ({report.sha[:10]})"
+        )
+    return "; ".join(parts) if parts else None
+
+
+def recheck_issue(
+    recheck: PostedReport,
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
+) -> str | None:
+    """Why a single re-check does not satisfy State C, or None."""
+    if recheck.disposition != "accepted":
+        return f"recheck reported {recheck.disposition} at {recheck.sha[:10]}"
+    problem, substantive = uncovered_after(recheck.sha, comparison, covered_commits)
+    if problem:
+        return f"recheck at {recheck.sha[:10]}: {problem}"
+    if substantive:
+        return f"{len(substantive)} substantive commit(s) after recheck ({recheck.sha[:10]})"
+    return None
+
+
+def review_gate_reasons(
+    required: tuple[str, ...],
+    stage_reports: Mapping[str, PostedReport],
+    rechecks: Sequence[PostedReport],
+    comparison: Comparison | None,
+    covered_commits: set[str] | None = None,
+) -> list[str]:
+    """Why the PR is in State D (needs a re-check or --no-recheck), or empty
+    for States A (clean stage-1), B (closure check), or C (accepted re-check)."""
+    stage_issues = [
+        issue
+        for stage in required
+        if (
+            issue := stage_one_issue(
+                stage, stage_reports[stage], comparison, covered_commits
+            )
+        )
+    ]
+    if not stage_issues or len(rechecks) >= 2:
+        return []
+    if not rechecks:
+        return stage_issues
+    issue = recheck_issue(rechecks[0], comparison, covered_commits)
+    return [*stage_issues, issue] if issue else []
+
+
+def review_gate(
+    ctx: ReviewContext,
+    review_facts: PrReviewFacts,
+    no_recheck: str | None = None,
+) -> bool:
+    """Enforce Stage-1 presence and States A-D; return True when --no-recheck
+    was required to pass State D."""
+    if no_recheck is not None and not no_recheck.strip():
+        raise ValueError("--no-recheck requires a non-empty REASON")
+    filenames = [
+        name
+        for item in (ctx.files or ())
+        if isinstance(name := item.get("filename"), str)
+    ]
+    required = review_start.first_stage(filenames)
+    stage_reports = stage_one_reports(ctx.pr, required, review_facts)
+    rechecks = [
+        report
+        for report in review_facts.reports
+        if review_start.stage(ctx.pr, report.agent) == "recheck"
+    ]
+    covered_commits = simulation_covered(ctx.pr, review_facts.reports, ctx.comparison)
+    reasons = review_gate_reasons(
+        required, stage_reports, rechecks, ctx.comparison, covered_commits
+    )
+    if not reasons:
+        return False
+    if no_recheck is not None:
+        return True
+    raise ValueError(
+        f"PR #{ctx.pr} at {ctx.head} needs a re-check before queueing: "
+        + "; ".join(reasons)
+        + f"; start one with python3 tools/ci.py reviewer {ctx.pr} recheck --commits "
+        "<SHA ...>, or pass --no-recheck REASON for rule-exempt post-review fixes"
+    )
 
 
 def found_by_lines(
@@ -2453,6 +2813,112 @@ def unsafe_item_unchanged(
     return unchanged
 
 
+def changed_exempt_unsafe_sites(before_sha: str, head: str) -> list[str]:
+    """Exempt unsafe_code sites whose body changed between `before_sha` and `head`.
+
+    lint-policy.py runs as its own process: its parser dependencies re-execute
+    the importing process under uv.
+    """
+    script = CHECKOUT / "tools" / "lint-policy.py"
+    command = [sys.executable, str(script), "--changed-exempt-unsafe", before_sha, head]
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip()[-2000:]
+        raise ValueError(
+            f"Checking changed exempt unsafe_code between {before_sha} and {head} "
+            f"failed (exit {done.returncode}); run git fetch origin if a commit is "
+            f"missing from this clone: {detail}"
+        )
+    parsed = json.loads(done.stdout)
+    if not isinstance(parsed, list) or not all(isinstance(s, str) for s in parsed):
+        raise ValueError(
+            f"Unexpected output from lint-policy.py --changed-exempt-unsafe "
+            f"{before_sha} {head}: {done.stdout.strip()[-200:]}"
+        )
+    return parsed
+
+
+def inspects_unsafe_code(pr: int, review: review_start.Review) -> bool:
+    """Whether a review inspects unsafe_code bodies: porting, recheck, or an
+    accepted records review (never simulation or base)."""
+    if review.stage in ("porting", "recheck"):
+        return True
+    return (
+        review_start.kind_of(pr, review) == "records"
+        and review.disposition == "accepted"
+    )
+
+
+def resolve_commit_sha(sha: str, comparison: Comparison | None) -> str:
+    if comparison is None:
+        return sha
+    return next(
+        (row["sha"] for row in comparison.rows if row["sha"].startswith(sha)), sha
+    )
+
+
+def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
+    """The latest unsafe-inspecting review SHA and any exempt unsafe_code sites
+    whose body changed between it and `ctx.head`."""
+    files = ctx.files if ctx.files is not None else pull_files(ctx.repository, ctx.pr)
+    if not any(
+        isinstance(name := item.get("filename"), str) and name.startswith("rust/")
+        for item in files
+    ):
+        return "", []
+    reports = ctx.reports
+    if reports is None:
+        comments = listing(ctx.repository, f"issues/{ctx.pr}/comments?per_page=100")
+        reviews = listing(ctx.repository, f"pulls/{ctx.pr}/reviews?per_page=100")
+        reports = independent_reviews(
+            ctx.pr, comments, reviews, ctx.head, author_of(ctx.pull.get("body") or "")
+        ).reports
+    inspecting = [
+        report
+        for report in reports
+        if inspects_unsafe_code(
+            ctx.pr,
+            review_start.Review(
+                report.agent.rsplit("/", 1)[-1],
+                review_start.stage(ctx.pr, report.agent),
+                report.posted,
+                report.url or None,
+                report.disposition,
+            ),
+        )
+    ]
+    if not inspecting:
+        return "", []
+    latest = max(inspecting, key=lambda report: report.posted)
+    latest_sha = resolve_commit_sha(latest.sha, ctx.comparison)
+    if ctx.head.startswith(latest_sha):
+        return latest_sha, []
+    return latest_sha, changed_exempt_unsafe_sites(latest_sha, ctx.head)
+
+
+def unreviewed_exempt_unsafe(ctx: ReviewContext) -> list[str]:
+    """Formatted pending changed exempt unsafe_code items since the latest
+    unsafe-inspecting review."""
+    latest_sha, sites = changed_unsafe_since_review(ctx)
+    return [f"changed unsafe_code since {latest_sha[:10]}: {site}" for site in sites]
+
+
+def enforce_exempt_unsafe(ctx: ReviewContext) -> None:
+    """Refuse queueing when any exempt unsafe_code body changed since the
+    latest unsafe-inspecting review (including after closure or --no-recheck)."""
+    latest_sha, sites = changed_unsafe_since_review(ctx)
+    if not sites:
+        return
+    raise ValueError(
+        f"PR #{ctx.pr} at {ctx.head} changed {len(sites)} exempt unsafe_code item(s) "
+        f"since {latest_sha[:10]}:\n"
+        + "\n".join(f"  {site}" for site in sites)
+        + "\nHave a records review accept them: "
+        f"python3 tools/ci.py reviewer {ctx.pr} records --commits "
+        f"{latest_sha[:10]}..{ctx.head[:10]}"
+    )
+
+
 def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[str]:
     """Each record the PR adds at `head` that no reviewer has accepted.
 
@@ -2466,8 +2932,7 @@ def unaccepted_records(repository: str, pr: int, body: str, head: str) -> list[s
     ]
     if not records:
         return []
-    attribution = cleanup_contract.ATTRIBUTION.search(body)
-    author = attribution[1] if attribution else ""
+    author = author_of(body)
     comments = cleanup_contract.discussion(f"repos/{repository}", pr, run=gh)
     missing = []
     for record in records:
@@ -2503,7 +2968,10 @@ def acceptances_command(args: argparse.Namespace) -> None:
     head = pull["head"]["sha"]
     if args.head and not head.startswith(args.head):
         raise ValueError(f"PR #{args.pr} head is {head}, not {args.head}")
-    missing = unaccepted_records(repository, args.pr, pull.get("body") or "", head)
+    missing = [
+        *unaccepted_records(repository, args.pr, pull.get("body") or "", head),
+        *unreviewed_exempt_unsafe(ReviewContext(repository, args.pr, pull, head)),
+    ]
     if not missing:
         print(f"PR #{args.pr} at {head}: 0 missing cleanup acceptances")
         return
@@ -2512,29 +2980,16 @@ def acceptances_command(args: argparse.Namespace) -> None:
         print(f"  {line}")
 
 
-def enqueue(args: argparse.Namespace) -> str:
-    """Queue a PR whose head has green Quick and requested runs; report the entry."""
-    repository = repository_of(args.repo)
-    pull = api(repository, f"pulls/{args.pr}")
-    head, read, reports = checked(repository, args.pr, pull)
-    for line in found_by_lines(read.comparison, reports):
-        print(line, flush=True)
-    requeue_gate(repository, args.pr, head, args.retry)
-    # Without the required status, gh pr merge arms auto-merge and GitHub never
-    # queues the PR. This writes, so it stays out of enqueue_checks.
-    if reason := ensure_full_status(repository, args.pr, head):
-        raise ValueError(f"{reason}; then run ci.py enqueue {args.pr} again")
-    # The base can move during the reads and the wait; --match-head-commit sees
-    # only the head.
-    pull_checks(args.pr, still_at(repository, args.pr, head))
-    merge = ("pr", "merge", str(args.pr), "--repo", repository, "--merge")
+def merge_pull(repository: str, pr: int, head: str) -> None:
+    """Run `gh pr merge --match-head-commit`, retrying once on a transient error."""
+    merge = ("pr", "merge", str(pr), "--repo", repository, "--merge")
     try:
         gh(*merge, "--match-head-commit", head)
     except subprocess.CalledProcessError as error:
         # The first call may have taken effect before its answer was lost.
         if not transient(error):
             raise
-        state = queue_state(repository, args.pr)
+        state = queue_state(repository, pr)
         if not (state["mergeQueueEntry"] or state["autoMergeRequest"]):
             if state.get("mergeable") == "CONFLICTING":
                 raise ValueError(
@@ -2542,6 +2997,34 @@ def enqueue(args: argparse.Namespace) -> str:
                 ) from error
             print("gh pr merge: transient GitHub error; trying once more", flush=True)
             gh(*merge, "--match-head-commit", head)
+
+
+def enqueue(args: argparse.Namespace) -> str:
+    """Queue a PR whose head has green Quick and requested runs; report the entry."""
+    no_recheck: str | None = args.no_recheck
+    if no_recheck is not None and not no_recheck.strip():
+        raise ValueError("--no-recheck requires a non-empty REASON")
+    repository = repository_of(args.repo)
+    pull = api(repository, f"pulls/{args.pr}")
+    head, read, reports, used_no_recheck = checked_gate(
+        repository, args.pr, pull, options=GateOptions(no_recheck=no_recheck)
+    )
+    for line in found_by_lines(read.comparison, reports):
+        print(line, flush=True)
+    requeue_gate(repository, args.pr, head, args.retry)
+    if used_no_recheck and no_recheck is not None:
+        log = preflight_stamp.log_override(
+            "no-recheck", f"PR #{args.pr}", head, no_recheck
+        )
+        print(f"Queueing PR #{args.pr} without re-check; logged in {log}", flush=True)
+    # Without the required status, gh pr merge arms auto-merge and GitHub never
+    # queues the PR. This writes, so it stays out of enqueue_checks.
+    if reason := ensure_full_status(repository, args.pr, head):
+        raise ValueError(f"{reason}; then run ci.py enqueue {args.pr} again")
+    # The base can move during the reads and the wait; --match-head-commit sees
+    # only the head.
+    pull_checks(args.pr, still_at(repository, args.pr, head))
+    merge_pull(repository, args.pr, head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:
         return entry_text(entry)
@@ -2554,7 +3037,12 @@ def enqueue(args: argparse.Namespace) -> str:
 
 
 def enqueue_assessment(
-    repository: str, pr: int, pull: dict, read: PrRuns | Exception
+    repository: str,
+    pr: int,
+    pull: dict,
+    read: PrRuns | Exception,
+    *,
+    discussion: Discussion | None = None,
 ) -> str:
     """What enqueue's current checks say of the PR, without queueing or logging:
     `pass` or `blocked: <reason>`. Passing them is not permission to merge."""
@@ -2563,7 +3051,7 @@ def enqueue_assessment(
         pull_checks(pr, pull)
         if isinstance(read, Exception):
             raise read
-        head = enqueue_checks(repository, pr, pull, read)
+        head = enqueue_checks(repository, pr, pull, read, discussion=discussion)
         requeue_gate(repository, pr, head, None)
     except (ValueError, subprocess.CalledProcessError) as error:
         return f"blocked: {error}"
@@ -2695,7 +3183,9 @@ def pull_state(repository: str, pr: int) -> PullState:
         newest_request=newest_on_commits(shown.runs, shown.commits),
         queue=queue_fact(repository, pr),
         reports=reports,
-        enqueue_checks=enqueue_assessment(repository, pr, pull, read),
+        enqueue_checks=enqueue_assessment(
+            repository, pr, pull, read, discussion=(comments, reviews)
+        ),
     )
     end = api(repository, f"pulls/{pr}")["head"]["sha"]
     if end != head:
@@ -3249,6 +3739,11 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
         "--retry",
         metavar="REASON",
         help="queue an unchanged head once more after a runner or network failure; logged",
+    )
+    entered.add_argument(
+        "--no-recheck",
+        metavar="REASON",
+        help="queue after rule-exempt post-review fixes without a re-check; logged",
     )
     counted = commands.add_parser(
         "failures", help=f"count failed runs, leaving out {CONTROL} negative controls"

@@ -32,6 +32,10 @@ is not an orphan; it leaves with that fixture (docs/porting.md, callees and shar
 accessors). tools/kept-fixture-exports.txt lists each such export with its fixture
 and the issue that retires the fixture. A listed export counts as used only while
 its fixture still names it.
+
+Permanent ABI layout check exports in PERMANENT_ABI_EXPORTS are exempt from
+`no production user` only while declared in their required boundary header and
+referenced outside declarations in at least one listed ABI probe source.
 """
 
 import argparse
@@ -79,6 +83,14 @@ GENERATED_CALLERS = {
     "MirrorRoadBits": "tools/simulation/signals.py",
 }
 KEPT_FIXTURES = "tools/kept-fixture-exports.txt"
+# Permanent ABI layout check infrastructure: exempt from "no production user"
+# only while declared in its boundary header and used by an ABI probe source.
+PERMANENT_ABI_EXPORTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "openttd_rust_abi_layout_named": (
+        "src/rust/abi_ffi.h",
+        ("src/tests/abi_layout.hpp", "tools/migration/windows-abi.cpp"),
+    ),
+}
 # Neither defines functions this fork calls by name: vendored code, and the
 # script API, whose Squirrel bindings are generated.
 NO_FREE_DEFINITIONS = ("src/3rdparty/", "src/script/api/", "src/tests/")
@@ -396,6 +408,14 @@ def kept_fixture_file() -> tuple[KeptFixture, ...]:
     return kept_fixtures(path.read_text()) if path.exists() else ()
 
 
+def _fixture_references(files: dict[str, str], path: str) -> set[str]:
+    """Export names used (not merely declared) in a fixture or probe source."""
+    fixture = without_comments(files.get(path, ""), path, strings=True)
+    fixture = re.sub(r'\bextern\s+"C"\s*\{', ";", fixture)
+    fixture = FIXTURE_DECLARATION.sub("", re.sub(r"\bextern\s+(?=\w)", "", fixture))
+    return set(re.findall(NAME, fixture))
+
+
 def apply_kept_fixtures(
     result: dict[str, set[str]], files: dict[str, str], kept: tuple[KeptFixture, ...]
 ) -> None:
@@ -405,17 +425,41 @@ def apply_kept_fixtures(
     scan strips declarations.
     """
     for row in kept:
-        fixture = without_comments(
-            files.get(row.fixture, ""), row.fixture, strings=True
-        )
-        fixture = re.sub(r'\bextern\s+"C"\s*\{', ";", fixture)
-        fixture = FIXTURE_DECLARATION.sub("", re.sub(r"\bextern\s+(?=\w)", "", fixture))
         if not re.search(r"#\d+", row.owner):
             result[f"kept fixture row names no owner issue | {row.export}"] = set()
-        elif row.export not in re.findall(NAME, fixture):
+        elif row.export not in _fixture_references(files, row.fixture):
             result[f"kept fixture no longer uses its export | {row.export}"] = set()
         else:
             result.pop(f"no production user | {row.export}", None)
+
+
+def apply_permanent_abi_exports(
+    result: dict[str, set[str]], prepared: "PreparedScan", files: dict[str, str]
+) -> None:
+    """Exempt permanent ABI exports only while declared in their header and probed."""
+    for name, (header, probes) in PERMANENT_ABI_EXPORTS.items():
+        key = f"no production user | {name}"
+        if key not in result:
+            continue
+        declared_in_header = name in DECLARATION.findall(
+            prepared.sources.get(header, "")
+        )
+        probed = any(name in _fixture_references(files, probe) for probe in probes)
+        if declared_in_header and probed:
+            result.pop(key, None)
+
+
+def _extra_fixture_files(
+    files: dict[str, str], kept: tuple[KeptFixture, ...]
+) -> dict[str, str]:
+    """Load kept fixtures and ABI probes absent from the narrow src/ and rust/ set."""
+    paths = [row.fixture for row in kept]
+    paths += [probe for _, probes in PERMANENT_ABI_EXPORTS.values() for probe in probes]
+    return {
+        path: (ROOT / path).read_text(errors="replace")
+        for path in paths
+        if path not in files and (ROOT / path).is_file()
+    }
 
 
 def violations(
@@ -425,17 +469,12 @@ def violations(
 
 
 def gate_violations(files: dict[str, str], kept: tuple[KeptFixture, ...]) -> set[str]:
-    """The gate's violations over its src/ and rust/ input, with each kept row's fixture.
+    """The gate's violations over its src/ and rust/ input, with fixtures and ABI probes.
 
-    The ratchet reads src/ and rust/ only; a kept fixture outside them, such as an ABI
-    probe under tools/, is read from the tree so that its uses count.
+    The ratchet reads src/ and rust/ only; a kept fixture or ABI probe outside them,
+    such as tools/migration/windows-abi.cpp, is read from the tree so its uses count.
     """
-    fixtures = {
-        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
-        for row in kept
-        if row.fixture not in files and (ROOT / row.fixture).is_file()
-    }
-    return violations({**files, **fixtures}, kept=kept)
+    return violations({**files, **_extra_fixture_files(files, kept)}, kept=kept)
 
 
 class PreparedScan(NamedTuple):
@@ -473,6 +512,7 @@ def _scan_prepared(
         if name not in references:
             result[f"no production user | {name}"] = owners.get(name, set())
     apply_kept_fixtures(result, files, kept)
+    apply_permanent_abi_exports(result, prepared, files)
     return result
 
 
@@ -678,11 +718,7 @@ def _stash_shared_gate(prepared: PreparedScan, files: dict[str, str]) -> None:
     gate_files = {
         path: text for path, text in files.items() if Path(path).suffix in gate_suffixes
     }
-    fixtures = {
-        row.fixture: (ROOT / row.fixture).read_text(errors="replace")
-        for row in kept
-        if row.fixture not in gate_files and (ROOT / row.fixture).is_file()
-    }
+    fixtures = _extra_fixture_files(gate_files, kept)
     # Prepare member sets from the exact files the narrow gate scans: membership
     # in gate_files, plus any kept fixture loaded under src/ outside src/tests/.
     extra_src = any(
