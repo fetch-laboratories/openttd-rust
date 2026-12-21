@@ -20,7 +20,7 @@
       "abi-record-old_order.h": 6,
       "abi-record-order.h": 16,
       "abi-record-order_list.h": 11,
-      "abi-table-orders.h": 46
+      "abi-table-orders.h": 45
     },
     "counter": "generated_records",
     "existing_alternatives": "The hand-written OpenTTDOrderFields, OpenTTDOrderListState, OldOrderSaveLoadItem and OpenTTDOrdersLeaves declarations they replace duplicated every field across Rust and C++ (storage ports: define each moved record once in Rust).",
