@@ -4,7 +4,7 @@
 #define RUST_NEWGRF_LOADING_TABLE_H
 #include "newgrf_loading_ffi.h"
 #include "../gfx_type.h"
-struct ObjectSpec;
+struct OpenTTDObjectServices;
 struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
 struct OpenTTDStationDefinitionServices;
