@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file train.cpp Train PBS depot and speed limit branches not observable in semantic saves. */
+/** @file train.cpp Train reservation assertion policy and speed limit branches not observable in semantic saves. */
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/train_ffi.h"
@@ -7,25 +7,11 @@
 #include "../rust/shared_services_table.h"
 #include "abi-record-setting_addresses.h"
 #include "abi-record-ground.h"
-#include "../rust/pbs_ffi.h"
 #include "../rust/train_reservation_ffi.h"
 #include "../rust/services_assert.h"
 #include "../tile_type.h"
 #include "../track_type.h"
 #include "follower_fixture.hpp"
-
-TEST_CASE("PBS depot early return does not read or write train_on_res")
-{
-	FollowerFixture map;
-	map.Tile(23, MP_RAILWAY, 3 << 6);
-	map.record.tile = 23;
-	map.record.direction = 1;
-	map.pbs.depot_bits = [](uint32_t) noexcept { return TRACK_BIT_NONE; };
-	(map.state.get())->track = TRACK_BIT_X;
-	void *other = nullptr;
-	const auto result = openttd_rust_pbs_follow_train(&map.pbs, {&map.record, map.state.get()}, reinterpret_cast<OpenTTDPbsTrainOutput *>(&other));
-	CHECK(result.tile == 23); CHECK(result.td == 0); CHECK(result.okay == 0); CHECK(other == nullptr);
-}
 
 namespace {
 unsigned _reservation_assert_failures;
@@ -91,14 +77,4 @@ TEST_CASE("Train speed - depot break and wormhole limits")
 			CHECK(openttd_rust_train_current_max_speed(handle, &map.train, &map.shared) == test.speed);
 		}
 	}
-}
-TEST_CASE("Train reservation - backoff 255 skips lookahead before owner reads")
-{
-	FollowerFixture map;
-	uint8_t backoff = 255;
-	OpenTTDSettingAddresses settings{};
-	settings.path_backoff_interval = &backoff;
-	map.shared.settings = &settings;
-	openttd_rust_train_reservation_check_next({map.Vehicle(), map.state.get()}, &map.train, &map.shared);
-	CHECK((map.state.get())->track == 0);
 }

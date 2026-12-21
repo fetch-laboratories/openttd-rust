@@ -45,6 +45,7 @@ static void RestoreObjectFirstTile(HiddenObjectArea h) { _cleared_object_areas[h
 static bool IsObjectIndirectlyCleared(TileIndex t) { auto *p = FindClearedObject(t); return p != nullptr && p->first_tile != t; }
 #endif
 #include "grf-file-fixture.hpp"
+#include "object-spec-fixture.hpp"
 static int cancellation = -1;
 void ObjectProbeSetProgress(GenWorldProgress kind, uint total)
 {
@@ -174,10 +175,9 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 {
 	Backup<Randomizer> interactive(_interactive_random); _interactive_random.SetSeed(0x430);
 	const Randomizer interactive_before = _interactive_random;
-	extern std::vector<ObjectSpec> _object_specs;
-	const auto saved_count = _object_specs.size(); const ObjectType kind = saved_count;
-	ObjectSpec fixture = *ObjectSpec::Get(OBJECT_TRANSMITTER); _object_specs.push_back(fixture);
-	ObjectSpec *spec = &_object_specs.back();
+	/* The probe dresses the transmitter's published spec through ObjectSpec::Get and restores it after. */
+	const ObjectType kind = OBJECT_TRANSMITTER;
+	ObjectSpec *spec = const_cast<ObjectSpec *>(GetObjectSpec(kind)); const ObjectSpec saved_spec = *spec;
 	std::array<uint8_t, 4> heights{}; uint corner = 0;
 	for (TileIndex t : TileArea(tile, 2, 2)) { heights[corner++] = TileHeight(t); SetTileHeight(t, 4); }
 	FixtureGRFFile file; file.grfid = 0x43004300; file.grf_version = 8;
@@ -246,9 +246,16 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	fmt::print(stderr, "OBJECT invocation-parent-callback {} {} {} {} {}\n", writable_result, readonly_result, townless_result, written, read);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(live_root)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(purchase_root));
 	Backup<bool> autosloping(_settings_game.construction.autoslope, true);
-	auto allowed = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope", allowed);
-	autoslope->result = 1; auto disabled = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope-disabled", disabled);
-	ObjectNeed(allowed.Succeeded() && disabled.Succeeded() && allowed.GetCost() != disabled.GetCost(), __LINE__); autoslope->result = 0;
+	/* TerraformTile_Object skips the autoslope callback of transmitters and lighthouses: the object
+	 * stands as a statue, whose published spec takes the dressed one, for these two terraforms. */
+	{
+		Backup<ObjectType> retyped(object->type, OBJECT_STATUE);
+		ObjectSpec *statue = const_cast<ObjectSpec *>(GetObjectSpec(OBJECT_STATUE)); Backup<ObjectSpec> statue_spec(*statue); *statue = *spec;
+		auto allowed = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope", allowed);
+		autoslope->result = 1; auto disabled = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope-disabled", disabled);
+		ObjectNeed(allowed.Succeeded() && disabled.Succeeded() && allowed.GetCost() != disabled.GetCost(), __LINE__); autoslope->result = 0;
+		statue_spec.Restore(); retyped.Restore();
+	}
 	spec->flags.Set(ObjectFlag::Animation); spec->animation.frames = 3; spec->animation.status = AnimationStatus::Looping; spec->animation.speed = 0;
 	spec->animation.triggers = {ObjectAnimationTrigger::Built};
 	ObjectNeed(TriggerObjectAnimation(object, ObjectAnimationTrigger::Built, spec) && GetAnimationFrame(tile) == 1, __LINE__);
@@ -273,13 +280,13 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 		auto test = Command<CMD_BUILD_OBJECT>::Do({}, tile, kind, 0);
 		auto execute = Command<CMD_BUILD_OBJECT>::Do(DoCommandFlag::Execute, tile, kind, 0);
 		ObjectNeed(test.Succeeded() == execute.Succeeded(), __LINE__);
-		fmt::print(stderr, "OBJECT invocation-eligibility {} {} {} {} {} {} {} {}\n", to_underlying(mode), generating, boundary, spec->IsEnabled(), spec->IsEverAvailable(), spec->WasEverAvailable(), spec->IsAvailable(), execute.Succeeded());
+		fmt::print(stderr, "OBJECT invocation-eligibility {} {} {} {} {} {} {} {}\n", to_underlying(mode), generating, boundary, IsObjectSpecEnabled(spec), IsObjectSpecEverAvailable(spec), WasObjectSpecEverAvailable(spec), IsObjectSpecAvailable(spec), execute.Succeeded());
 		if (execute.Succeeded()) ObjectNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded(), __LINE__);
 		company.Restore(); world.Restore(); game_mode.Restore();
 	}
 	/* Leave a real object in the save with transient groups/specs detached. The
 	 * inspect path repeats this installation after native load, never serializes it. */
-	_object_specs.resize(saved_count);
+	*spec = saved_spec;
 	ObjectNeed(Object::CanAllocateItem(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
 	corner = 0; for (TileIndex t : TileArea(tile, 2, 2)) SetTileHeight(t, heights[corner++]);
 	for (auto *group : groups) FixtureDelete(group);
@@ -342,7 +349,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "OBJECT scratch-growth {} {}\n", !IsObjectIndirectlyCleared(tile), first.index == hidden.index && first.first_tile == tile.base());
 		Result("scratch-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile));
 		FixtureGRFFile file; file.grf_version = 8;
-		ObjectSpec *spec = const_cast<ObjectSpec *>(ObjectSpec::Get(OBJECT_TRANSMITTER));
+		ObjectSpec *spec = const_cast<ObjectSpec *>(GetObjectSpec(OBJECT_TRANSMITTER));
 		Backup<ObjectSpec> backup(*spec);
 		spec->flags = {}; spec->callback_mask = {ObjectCallbackMask::SlopeCheck, ObjectCallbackMask::Colour}; spec->grf_prop.grffile = &file;
 		ObjectNeed(FixtureCanAllocateGroups(), __LINE__); auto *clear_group = new ObjectClearOrderGroup();

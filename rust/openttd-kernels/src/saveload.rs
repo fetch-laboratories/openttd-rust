@@ -56,6 +56,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod storage_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
 pub(crate) mod test_codec;
@@ -254,6 +255,8 @@ impl SaveLoadVersion {
     const SLV_151: Self = Self(151);
     /// 157   21862
     const SLV_157: Self = Self(157);
+    /// 161   22567
+    const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
     /// 169  23816
@@ -264,6 +267,8 @@ impl SaveLoadVersion {
     const SLV_182: Self = Self(182);
     /// 199  PR#6802 Extend cargotypes to 64
     const SLV_EXTEND_CARGOTYPES: Self = Self(199);
+    /// 201  PR#6885 Extend `NewGRF` persistent storages.
+    const SLV_EXTEND_PERSISTENT_STORAGE: Self = Self(201);
     /// 207  PR#7175 v1.9  Cargo monitor data packing fix to support 64 cargotypes.
     const SLV_FIX_CARGO_MONITOR: Self = Self(207);
     /// 293  PR#9374 Consistency in list length with `SL_STRUCT` / `SL_STRUCTLIST` /

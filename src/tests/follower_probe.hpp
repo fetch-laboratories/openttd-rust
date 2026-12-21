@@ -31,17 +31,6 @@ inline OpenTTDTestFollowerPtr OpenTTDTestFollowerNew(TransportType mode, OpenTTD
 {
 	return {openttd_test_follower_new(mode, v, owner, types, allow90, from_vehicle), openttd_test_follower_delete};
 }
-/** Typed outputs of one production follow; failure clears the trackdirs. */
-struct OpenTTDTestFollow {
-	TileIndex new_tile;
-	TrackdirBits new_td_bits;
-	int tiles_skipped;
-};
-inline OpenTTDTestFollow OpenTTDTestFollowOnce(const OpenTTDSharedServices &shared, TransportType mode, OpenTTDVehicle *v, uint8_t owner, uint64_t types, bool from_vehicle, uint32_t tile, uint8_t td)
-{
-	const auto out = openttd_test_follower_follow(&shared, OpenTTDTestFollowerNew(mode, v, owner, types, true, from_vehicle).get(), tile, td);
-	return {TileIndex{out.new_tile}, out.followed ? static_cast<TrackdirBits>(out.new_td_bits) : TRACKDIR_BIT_NONE, out.tiles_skipped};
-}
 /** Evidence adapter calling the unchanged Rust follower implementation. */
 template <TransportType Ttr_type_, typename VehicleType, bool T90deg_turns_allowed_ = true, bool Tmask_reserved_tracks = false>
 struct FollowerProbeT {

@@ -181,8 +181,8 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 			const Company *company = Company::GetIfValid(CompanyID(founder));
 			return {company == nullptr ? uint8_t{0} : RustCompanyRecolour(company, true), company != nullptr && company->is_ai};
 		},
-		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->rust_storage; },
-		.set_psa = [](Industry *industry, BasePersistentStorageArray *psa) noexcept { industry->psa = static_cast<PersistentStorage *>(psa); },
+		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->record; },
+		.set_psa = [](Industry *industry, PersistentStorage *psa) noexcept { industry->psa = psa; },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {
 			if (missing) Debug(grf, 1, "Unhandled variable 0x{:X} (no available industry) in callback 0x{:x}", variable, callback);
 			else if (tile) Debug(grf, 1, "Unhandled industry tile variable 0x{:X}", variable);

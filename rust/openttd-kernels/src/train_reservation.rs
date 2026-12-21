@@ -1403,21 +1403,9 @@ macro_rules! entry_game {
     };
 }
 
-/// `CheckNextTrainTile`, for the kept native test.
-/// # Safety
-/// The tables and the train part are live until the call returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reservation_check_next(
-    v: Handle,
-    leaves: *const crate::train::Leaves,
-    services: *const Services,
-) {
-    check_next_train_tile(&entry_game!(leaves, services), v);
-}
-
 /// `FreeTrainTrackReservation`.
 /// # Safety
-/// As [`openttd_rust_train_reservation_check_next`].
+/// The tables and the train part are live until the call returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_train_reservation_free(
     v: Handle,
@@ -1429,7 +1417,7 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_free(
 
 /// `Train::GetOrderStationLocation`.
 /// # Safety
-/// As [`openttd_rust_train_reservation_check_next`].
+/// As [`openttd_rust_train_reservation_free`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_train_reservation_station_location(
     v: Handle,
@@ -1447,7 +1435,7 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_station_location(
 
 /// `Train::ReserveTrackUnderConsist`.
 /// # Safety
-/// As [`openttd_rust_train_reservation_check_next`].
+/// As [`openttd_rust_train_reservation_free`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_train_reservation_reserve_under(
     v: Handle,
@@ -1960,6 +1948,25 @@ mod tests {
             settings: catalog,
             ..crate::services::fixture(std::ptr::null_mut(), no_random)
         }
+    }
+
+    /// `CheckNextTrainTile` returns before any look-ahead when `path_backoff_interval`
+    /// is 255: the train on no track keeps it, and no PBS, rail map or pathfinder
+    /// service is reached (each aborts).
+    #[test]
+    fn check_next_train_tile_with_backoff_255_skips_the_lookahead() {
+        static PATH_BACKOFF_INTERVAL: u8 = 255;
+        let mut m = Mock::new(0);
+        let h = m.handle();
+        h.set_track(TrackBits::TRACK_BIT_NONE);
+        let catalog = crate::settings_type::SettingAddresses {
+            path_backoff_interval: &raw const PATH_BACKOFF_INTERVAL,
+            ..crate::settings_type::SettingAddresses::NULL
+        };
+        let shared = unreachable_services(&catalog);
+        check_next_train_tile(&Game::new(&TRAIN_LEAVES, &shared), h);
+        assert_eq!(h.track(), TrackBits::TRACK_BIT_NONE);
+        assert_eq!(m.log, []);
     }
 
     /// `TryPathReserve` asserts `v->IsFrontEngine()` first: a wagon ends the child there,

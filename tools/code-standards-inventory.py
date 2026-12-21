@@ -903,13 +903,13 @@ KEPT_FIXTURE_CALLS = (
         f"{RUST}/pbs.rs",
         "openttd_rust_station_randomisation",
         "tools/simulation/pbs-console.cpp",
-        "#725",
+        "#656",
     ),
     KeptFixtureCall(
         f"{RUST}/pbs.rs",
         "openttd_rust_trigger_station",
         "tools/simulation/pbs-console.cpp",
-        "#725",
+        "#656",
     ),
 )
 # Standard-library calls named like raw adapters, which no pass can retire.

@@ -4,47 +4,17 @@
 //!
 //! Expectations are read from `PersistentStorageArray::StoreValue`, `ClearChanges`,
 //! `BasePersistentStorageArray::SwitchMode` and `TemporaryStorageArray` of the pinned
-//! original. The shells below stand in for the C++ `PersistentStorage` records: the
-//! storage table's member leaves read them, as the C++ leaves read the real records.
+//! original. The shells below stand in for the C++ objects that own the arrays; the
+//! arrays hold the base members.
 use super::*;
-use crate::tile_type::TileIndex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// A C++ `BasePersistentStorageArray`'s members, which the leaves read.
-#[repr(C)]
+/// The base members a test gives an array.
 struct Shell {
     grfid: u32,
     feature: u8,
     tile: TileIndex,
 }
-extern "C" fn unused_can_allocate_item() -> u8 {
-    unreachable!("the policy test creates no pool item")
-}
-extern "C" fn unused_new(_: u32, _: u8, _: u32) -> *mut PersistentStorageArray<256> {
-    unreachable!("the policy test creates no pool item")
-}
-#[allow(unsafe_code, reason = "a load of the test's live shell")]
-extern "C" fn shell_grfid(shell: *const BasePersistentStorageArray) -> u32 {
-    // SAFETY: every array's shell is a live `Shell`.
-    unsafe { (*shell.cast::<Shell>()).grfid }
-}
-#[allow(unsafe_code, reason = "a load of the test's live shell")]
-extern "C" fn shell_feature(shell: *const BasePersistentStorageArray) -> u8 {
-    // SAFETY: as `shell_grfid`.
-    unsafe { (*shell.cast::<Shell>()).feature }
-}
-#[allow(unsafe_code, reason = "a load of the test's live shell")]
-extern "C" fn shell_tile(shell: *const BasePersistentStorageArray) -> u32 {
-    // SAFETY: as `shell_grfid`.
-    unsafe { (*shell.cast::<Shell>()).tile.base() }
-}
-static SERVICES: Services = Services {
-    can_allocate_item: unused_can_allocate_item,
-    new: unused_new,
-    grfid: shell_grfid,
-    feature: shell_feature,
-    tile: shell_tile,
-};
 
 static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
 extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -88,7 +58,8 @@ fn store_rollback_and_ownership_policy() {
         return;
     }
     discarded();
-    // Two shells in one allocation, so their address order is known.
+    // Two shells in one allocation, so their address order is known. The old array keeps
+    // the base members' defaults.
     let shells = [
         Shell {
             grfid: 0x1234_5678,
@@ -96,18 +67,19 @@ fn store_rollback_and_ownership_policy() {
             tile: TileIndex::from_base(7),
         },
         Shell {
-            grfid: 0x0102_0304,
-            feature: 13,
-            tile: TileIndex::from_base(9),
+            grfid: 0,
+            feature: 0xFF,
+            tile: TileIndex::INVALID_TILE,
         },
     ];
-    let shell = |index: usize| {
-        (&raw const shells[index])
-            .cast_mut()
-            .cast::<BasePersistentStorageArray>()
-    };
-    let first = openttd_rust_storage256_new(shell(0), &raw const SERVICES);
-    let old = openttd_rust_storage16_new(shell(1), &raw const SERVICES);
+    let shell = |index: usize| (&raw const shells[index]).cast_mut();
+    let first = openttd_rust_storage256_new(
+        shell(0).cast(),
+        shells[0].grfid,
+        shells[0].feature,
+        shells[0].tile.base(),
+    );
+    let old = openttd_rust_storage16_new(shell(1).cast());
     // SAFETY: both arrays live until their deletion below.
     let (store, get, store16, get16) = unsafe {
         (
@@ -156,7 +128,7 @@ fn store_rollback_and_ownership_policy() {
     // The saver's `ClearChanges` rolls back and keeps the array in the set.
     store(1, -3);
     // SAFETY: the array is live.
-    unsafe { openttd_rust_storage256_clear(first) };
+    unsafe { PersistentStorageRef::of_live(first) }.clear_changes();
     assert_eq!(get(1), i32::MAX);
     switch_mode(PersistentStorageMode::PSM_LEAVE_GAMELOOP, true);
     assert_eq!(discarded(), [message(&shells[0])]);
@@ -208,20 +180,15 @@ fn temporary_storage_key_wraps() {
     assert_eq!(temporary.get_value(0x10F), 0);
 }
 
-/// Stand-in `PersistentStorage` records for the tests of the `StorePSA` bodies, which
-/// create storages through the storage table and store them in their records.
+/// Stand-in `PersistentStorage` shells for the tests of the `StorePSA` bodies, which
+/// create storages through the storage table and store them in their shells.
 pub(crate) mod fixture {
-    use super::{
-        BasePersistentStorageArray, PersistentStorageArray, Services, Shell,
-        openttd_rust_storage256_new, shell_feature, shell_grfid, shell_tile,
-    };
+    use super::{PersistentStorage, PersistentStorageArray, Services, openttd_rust_storage256_new};
     use crate::tile_type::TileIndex;
     use std::sync::Mutex;
 
-    /// A `PersistentStorage`: its members, then the array it owns.
-    #[repr(C)]
+    /// A `PersistentStorage`: the record it owns.
     struct Record {
-        shell: Shell,
         array: *mut PersistentStorageArray<256>,
     }
     /// The members of each storage `new` created, in a process each test of the bodies
@@ -230,44 +197,45 @@ pub(crate) mod fixture {
     extern "C" fn can_allocate_item() -> u8 {
         1
     }
-    extern "C" fn new(grfid: u32, feature: u8, tile: u32) -> *mut PersistentStorageArray<256> {
+    extern "C" fn new_storage(
+        grfid: u32,
+        feature: u8,
+        tile: u32,
+    ) -> *mut super::PersistentStorageRecord {
         CREATED.lock().unwrap().push((grfid, feature, tile));
-        storage(grfid, feature, TileIndex::from_base(tile))
+        storage(grfid, feature, TileIndex::from_base(tile)).cast()
     }
-    /// The storage table over the stand-in records.
-    pub(crate) static STORAGE: Services = Services {
+    /// The storage table over the stand-in shells, which has no pool.
+    pub(crate) struct Table(pub(crate) Services);
+    // SAFETY: the table's pool pointer is null; its leaves are thread-safe.
+    #[expect(unsafe_code, reason = "a table whose only pointer is null")]
+    unsafe impl Sync for Table {}
+    /// The storage table over the stand-in shells.
+    pub(crate) static STORAGE: Table = Table(Services {
         can_allocate_item,
-        new,
-        grfid: shell_grfid,
-        feature: shell_feature,
-        tile: shell_tile,
-    };
-    /// A storage with these members, which lives for the process, as its array.
+        new_storage,
+        ..Services::TEST_TABLE
+    });
+    /// A storage with these members, which lives for the process, as its record.
     pub(crate) fn storage(
         grfid: u32,
         feature: u8,
         tile: TileIndex,
     ) -> *mut PersistentStorageArray<256> {
         let record = Box::leak(Box::new(Record {
-            shell: Shell {
-                grfid,
-                feature,
-                tile,
-            },
             array: std::ptr::null_mut(),
         }));
-        record.array = openttd_rust_storage256_new((&raw mut *record).cast(), &raw const STORAGE);
+        record.array =
+            openttd_rust_storage256_new((&raw mut *record).cast(), grfid, feature, tile.base());
         record.array
     }
     /// The members of each storage the table's `new` created since the last call.
     pub(crate) fn created() -> Vec<(u32, u8, u32)> {
         std::mem::take(&mut *CREATED.lock().unwrap())
     }
-    /// The array of a storage this fixture made, from its shell.
-    #[allow(unsafe_code, reason = "a load of a live stand-in record")]
-    pub(crate) fn array_of(
-        shell: *mut BasePersistentStorageArray,
-    ) -> *mut PersistentStorageArray<256> {
+    /// The record of a storage this fixture made, from its shell.
+    #[expect(unsafe_code, reason = "a load of a live stand-in shell")]
+    pub(crate) fn array_of(shell: *mut PersistentStorage) -> *mut PersistentStorageArray<256> {
         // SAFETY: every shell this fixture hands out is a leaked `Record`.
         unsafe { (*shell.cast::<Record>()).array }
     }

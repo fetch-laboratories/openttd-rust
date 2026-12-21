@@ -16,7 +16,6 @@
 #include "rust/fleet_ffi.h"
 #include "rust/settings_table_ffi.h"
 #include "rust/movement_ffi.h"
-#include "rust/road_yapf_ffi.h"
 #include "tests/effect_protocol.hpp"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/linkgraph_table.h"

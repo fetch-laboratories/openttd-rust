@@ -15,7 +15,7 @@ struct OpenTTDResolverObject;
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
-	OpenTTDStorage256 *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
+	OpenTTDPersistentStorage *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
 	Station *(*by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(by_tile);
 	const AirportFTAClass *dummy_fta;
 	const AirportSpec *dummy_spec;
@@ -25,7 +25,7 @@ struct OpenTTDAirportResolverServices {
 	Station *(*get_station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station);
 	uint8_t (*layout)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(layout);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	void (*set_airport_psa)(BaseStation *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
+	void (*set_airport_psa)(BaseStation *, PersistentStorage *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStorageServices *storage;
 	const OpenTTDVehicleServices *vehicles;

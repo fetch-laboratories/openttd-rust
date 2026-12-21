@@ -406,7 +406,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _autoreplace_chunk_handlers;
 	extern const ChunkHandlerTable _linkgraph_chunk_handlers;
 	extern const ChunkHandlerTable _object_chunk_handlers;
-	extern const ChunkHandlerTable _persistent_storage_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
@@ -434,7 +433,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_autoreplace_chunk_handlers,
 		_linkgraph_chunk_handlers,
 		_object_chunk_handlers,
-		_persistent_storage_chunk_handlers,
 	};
 
 	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;

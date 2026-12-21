@@ -40,7 +40,6 @@ public:
 	uint GetSpecCount() const { return Ops::spec_count(this->Index()); }
 	uint GetUISpecCount() const requires requires { Ops::ui_spec_count; } { return Ops::ui_spec_count(this->Index()); }
 	const Tspec *GetSpec(uint index) const { return Ops::spec(this->Index(), index); }
-	static const OpenTTDGRFClassServices<Tspec> &GetServices() requires (!requires { Ops::reset(); });
 	static void Reset();
 	static Tindex Allocate(uint32_t global_id);
 	static void Assign(Tspec *spec) requires requires { Ops::assign; } { Ops::assign(spec); }

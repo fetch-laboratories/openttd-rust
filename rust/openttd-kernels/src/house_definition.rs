@@ -489,7 +489,7 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
             || unsafe { (*next).building_flags }.any(BuildingFlags::BUILDING_HAS_1_TILE)
     };
     // SAFETY: The module's contract: a live spec, read or written one field at a time.
-    let local_id = move || unsafe { (*hs).grf_prop.local_id };
+    let local_id = move || unsafe { (*hs).grf_prop.props.local_id };
     if (flags.any(BuildingFlags::BUILDING_HAS_2_TILES) && missing(next1))
         || (flags.any(BuildingFlags::BUILDING_HAS_4_TILES) && (missing(next2) || missing(next3)))
     {
@@ -657,8 +657,8 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
     // either is live.
     let (local_id, grfid, subst_id) = unsafe {
         (
-            (*hs).grf_prop.local_id,
-            (*hs).grf_prop.grfid,
+            (*hs).grf_prop.props.local_id,
+            (*hs).grf_prop.props.grfid,
             (*hs).grf_prop.subst_id,
         )
     };
