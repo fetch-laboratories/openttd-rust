@@ -85,7 +85,7 @@ impl TriggerArea {
 
 /// `GetRailTileArea`: get the tile area of a rail station with trigger area type. `st` is the
 /// rail station or rail waypoint, `tile` the origin tile and `ta` the trigger area type.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "TileArea(start, w, h) keeps the original's implicit uint to uint16_t conversion"
 )]
@@ -147,7 +147,7 @@ pub(crate) fn get_rail_tile_area(
 /// - P = Position along platform from start, p = from end
 ///
 /// If centered, C/P start from the centre and c/p are not available.
-#[allow(
+#[expect(
     clippy::cast_sign_loss,
     reason = "SB(retval, ...) stores the original's int values into uint32_t bits"
 )]
@@ -253,7 +253,7 @@ fn find_rail_station_end(
 }
 
 /// `GetPlatformInfoHelper`.
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "int tx = TileX(tile) keeps the original's implicit uint to int conversions"
 )]
@@ -290,7 +290,7 @@ fn get_platform_info_helper(
 }
 
 /// `GetRailContinuationInfo`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SetBit(res, i + 8) keeps the original's uint loop index as the bit position"
 )]
@@ -580,7 +580,7 @@ static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 ///
 /// # Safety
 /// `native` is null or a table that lives until it is exchanged again.
-#[allow(unsafe_code, reason = "installs the caller's process-lifetime table")]
+#[expect(unsafe_code, reason = "installs the caller's process-lifetime table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_resolver_exchange(
     native: *const Services,
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn openttd_rust_station_resolver_exchange(
 }
 
 /// The station table.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the installed table, under the module's contract"
 )]
@@ -600,7 +600,7 @@ pub(crate) fn services<'a>() -> &'a Services {
 
 impl Services {
     /// The shared table.
-    #[allow(unsafe_code, reason = "the process-lifetime shared table")]
+    #[expect(unsafe_code, reason = "the process-lifetime shared table")]
     pub(crate) fn shared(&self) -> &Shared {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
@@ -612,14 +612,14 @@ impl Services {
 }
 
 /// The station command table.
-#[allow(unsafe_code, reason = "the process-lifetime station command table")]
+#[expect(unsafe_code, reason = "the process-lifetime station command table")]
 pub(crate) fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesTable {
     // SAFETY: The shared table returns the process-lifetime command table.
     unsafe { &*(shared.station_commands)() }
 }
 
 /// The station records' table (`Station::IsExpected`, the goods and the owner).
-#[allow(unsafe_code, reason = "the process-lifetime station table")]
+#[expect(unsafe_code, reason = "the process-lifetime station table")]
 pub(crate) fn stations(shared: &Shared) -> &crate::station_service::World {
     // SAFETY: The command table points at the process-lifetime station table.
     unsafe { &*commands(shared).station }
@@ -627,7 +627,7 @@ pub(crate) fn stations(shared: &Shared) -> &crate::station_service::World {
 
 /// `st->goods[cargo].TotalCount()`: the amount of cargo waiting at `st`, or 0 where the goods
 /// entry has no data. The road-stop resolver reads it too.
-#[allow(unsafe_code, reason = "the goods entry's live cargo list")]
+#[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
     let list = (services().cargo_owner)(st, cargo.base());
     if list.is_null() {
@@ -713,7 +713,7 @@ impl StationScopeResolver {
 ///
 /// # Safety
 /// `scope` is the C++ scope's writable record.
-#[allow(unsafe_code, reason = "writes the C++ scope's record")]
+#[expect(unsafe_code, reason = "writes the C++ scope's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_scope_new(
     scope: *mut StationScopeResolver,
@@ -735,7 +735,7 @@ pub unsafe extern "C" fn openttd_rust_station_scope_new(
 ///
 /// # Safety
 /// `scope` is a live record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 {
     let s = services();
     // SAFETY: The caller's contract.
@@ -755,7 +755,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
 ///
 /// # Safety
 /// As [`get_random_bits`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_random_bits(
     scope: *const StationScopeResolver,
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn openttd_rust_station_random_bits(
 ///
 /// # Safety
 /// `scope` is a live record.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> u32 {
     // SAFETY: The caller's contract.
     let st = unsafe { (*scope).st };
@@ -783,7 +783,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
 ///
 /// # Safety
 /// As [`get_random_triggers`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_random_triggers(
     scope: *const StationScopeResolver,
@@ -805,12 +805,12 @@ pub(crate) fn clamp_build_date(date: CalendarDate) -> u32 {
 ///
 /// # Safety
 /// `scope` and `ro` are the evaluating object's live records and `available` is writable.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::too_many_lines,
     reason = "one arm for each variable of the original's switch"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GetNearbyTile(parameter, ...) keeps the original's implicit uint32_t to uint8_t conversion"
 )]
@@ -1126,7 +1126,7 @@ pub(crate) unsafe fn get_variable(
 ///
 /// # Safety
 /// As [`get_variable`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_variable(
     scope: *mut StationScopeResolver,
@@ -1144,7 +1144,7 @@ pub unsafe extern "C" fn openttd_rust_station_variable(
 ///
 /// # Safety
 /// `available` is writable.
-#[allow(unsafe_code, reason = "the caller's writable flag")]
+#[expect(unsafe_code, reason = "the caller's writable flag")]
 unsafe fn unhandled_variable(variable: u8, available: *mut bool) -> u32 {
     debug!(grf, 1, "Unhandled station variable 0x{:X}", variable);
 
@@ -1158,7 +1158,7 @@ unsafe fn unhandled_variable(variable: u8, available: *mut bool) -> u32 {
 ///
 /// # Safety
 /// `st` is a live station, `object` a live record and `available` writable.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn base_station_get_newgrf_variable(
     st: *mut BaseStation,
     object: *const ResolverObject,
@@ -1181,12 +1181,12 @@ pub(crate) unsafe fn base_station_get_newgrf_variable(
 ///
 /// # Safety
 /// As [`base_station_get_newgrf_variable`], with `st` a `Station`.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
+#[expect(unsafe_code, reason = "the module's contract")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "uint32_t value = GetAcceptanceMask(this) and return this->airport.blocks.base() keep the original's implicit conversions"
 )]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one arm for each case of the original's three switches, in its order"
 )]
@@ -1339,7 +1339,7 @@ unsafe fn station_get_newgrf_variable(
 
 /// `(this->truck_stops != nullptr) ? this->truck_stops->status.base() : 0` for `truck`, else
 /// the same of `bus_stops`.
-#[allow(unsafe_code, reason = "the live station's road stops")]
+#[expect(unsafe_code, reason = "the live station's road stops")]
 fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
     // SAFETY: The shared table returns the process-lifetime road-stop table.
     let stops = unsafe { &*(shared.road_stops)() };
@@ -1353,7 +1353,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
 }
 
 /// `this->airport.blocks.base()`.
-#[allow(unsafe_code, reason = "the live station's airport field")]
+#[expect(unsafe_code, reason = "the live station's airport field")]
 fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
     let c = commands(shared);
     // SAFETY: The aircraft table lives for the process; one field-sized load.
@@ -1366,7 +1366,7 @@ fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
 }
 
 /// `ge->HasData() ? ge->GetData().cargo.PeriodsInTransit() : 0`.
-#[allow(unsafe_code, reason = "the goods entry's live cargo list")]
+#[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
     let list = (services().cargo_owner)(st, cargo.base());
     if list.is_null() {
@@ -1378,7 +1378,7 @@ fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
 }
 
 /// `(g->HasData() ? g->GetData().cargo.GetFirstStation() : StationID::Invalid())`.
-#[allow(unsafe_code, reason = "the goods entry's live cargo list")]
+#[expect(unsafe_code, reason = "the goods entry's live cargo list")]
 fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type::StationID {
     let s = services();
     let list = (s.cargo_owner)(st, cargo.base());
@@ -1395,8 +1395,8 @@ fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type:
 ///
 /// # Safety
 /// `available` is writable.
-#[allow(unsafe_code, reason = "the caller's writable flag")]
-#[allow(
+#[expect(unsafe_code, reason = "the caller's writable flag")]
+#[expect(
     clippy::match_same_arms,
     reason = "the original's switch gives each variable its own case and comment"
 )]
@@ -1450,7 +1450,7 @@ impl RandomTriggersBase for StationRandomTriggers {
     fn base(self) -> u32 {
         u32::from(self.base())
     }
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "static_cast<StationRandomTriggers> keeps the original's implicit C++ integer conversion"
     )]
@@ -1475,7 +1475,7 @@ impl StationResolverObject {
     /// the %Tile of the station, `callback` the callback ID, and `callback_param1` and
     /// `callback_param2` the first (var 10) and second (var 18) parameters of the callback.
     /// The caller writes the original's defaults, `CBID_NO_CALLBACK`, `0` and `0`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn new(
         statspec: *const StationSpec,
         base_station: *mut BaseStation,
@@ -1502,7 +1502,7 @@ impl StationResolverObject {
     }
 
     /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn set_waiting_random_triggers(&mut self, triggers: StationRandomTriggers) {
         // SAFETY: The object's own record.
         unsafe {
@@ -1511,7 +1511,7 @@ impl StationResolverObject {
     }
 
     /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
+    #[expect(unsafe_code, reason = "the object's own record")]
     pub(crate) fn get_used_random_triggers(&self) -> StationRandomTriggers {
         // SAFETY: The object's own record.
         unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
@@ -1528,8 +1528,8 @@ impl StationResolverObject {
     /// # Safety
     /// `station_scope` is the evaluating object's live scope, and `group` a live
     /// `RealSpriteGroup`.
-    #[allow(unsafe_code, reason = "the module's contract")]
-    #[allow(
+    #[expect(unsafe_code, reason = "the module's contract")]
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "static_cast<uint>(group.loading.size()) and static_cast<uint>(group.loaded.size()) keep the original's conversions"
     )]
@@ -1638,7 +1638,7 @@ impl ResolverObjectMethods<'static> for StationResolverObject {
 ///
 /// # Safety
 /// `ro` and `station_scope` are the object's live records, whose station is null or live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 unsafe fn station_resolver_object_body(
     ro: *mut ResolverObject,
     station_scope: *mut StationScopeResolver,
@@ -1689,7 +1689,7 @@ unsafe fn station_resolver_object_body(
 ///
 /// # Safety
 /// As [`station_resolver_object_body`].
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_resolver_object(
     ro: *mut ResolverObject,
@@ -1710,7 +1710,7 @@ pub(crate) fn native_town_holder(ro: *mut c_void) -> NativeTownHolder {
 ///
 /// # Safety
 /// `station_scope` is the object's live scope, whose station is null or live.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_town<H: TownHolder>(
     station_scope: *const StationScopeResolver,
     mut holder: H,
@@ -1737,7 +1737,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
 ///
 /// # Safety
 /// Live C++ station resolver `ro` whose scope's record is `station_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_town_scope(
     station_scope: *const StationScopeResolver,
@@ -1767,7 +1767,7 @@ pub(crate) fn station_get_scope<T>(
 ///
 /// # Safety
 /// Live C++ station resolver `ro`, whose scope is `own` with the record `station_scope`.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_scope(
     station_scope: *const StationScopeResolver,
@@ -1789,7 +1789,7 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
 ///
 /// # Safety
 /// `station_scope` is a live scope.
-#[allow(unsafe_code, reason = "the module's contract")]
+#[expect(unsafe_code, reason = "the module's contract")]
 pub(crate) unsafe fn get_debug_id(station_scope: *const StationScopeResolver) -> u32 {
     // SAFETY: The caller's contract.
     let statspec = unsafe { (*station_scope).statspec };
@@ -1817,11 +1817,7 @@ pub(crate) fn get_station_callback(
 /// # Safety
 /// `statspec` is live, `st` null or live, and `regs` holds `count` writable values or is null
 /// with `count` zero.
-#[allow(unsafe_code, reason = "the module's contract")]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the C++ facade passes GetStationCallback's seven parameters with the span as two"
-)]
+#[expect(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_callback(
     callback: u16,
@@ -1930,7 +1926,7 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
 /// the northern tile of the station rect, `cur_tile` the tile to check, `statspec` the station
 /// spec, `axis` the axis of the new station, `plat_len` the platform length and `numtracks`
 /// the number of platforms. The succeeded or failed command is written to `out`.
-#[allow(unsafe_code, reason = "the caller's live CommandCost")]
+#[expect(unsafe_code, reason = "the caller's live CommandCost")]
 pub(crate) fn perform_station_tile_slope_check(
     out: *mut CommandCost,
     north_tile: TileIndex,
@@ -2000,7 +1996,7 @@ pub(crate) fn perform_station_tile_slope_check(
 }
 
 /// `PerformStationTileSlopeCheck`, for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_slope_check(
     out: *mut CommandCost,
@@ -2050,7 +2046,7 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
 }
 
 /// [`animate_station_tile`], for the C++ facade.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_station(tile: u32) {
     animate_station_tile(TileIndex::from_base(tile));
@@ -2058,8 +2054,8 @@ pub extern "C" fn openttd_rust_animate_station(tile: u32) {
 
 /// `TriggerStationAnimation`: trigger the station animation of `st` that `trigger` with
 /// `cargo_type` reaches, over the trigger's coverage area around `trigger_tile`.
-#[allow(unsafe_code, reason = "the spec's live file")]
-#[allow(
+#[expect(unsafe_code, reason = "the spec's live file")]
+#[expect(
     clippy::cast_possible_truncation,
     reason = "uint16_t random_bits = Random() and var18_extra |= cargo_map[cargo_type] << 8 keep the original's implicit narrowing"
 )]
@@ -2132,7 +2128,7 @@ pub(crate) fn trigger_station_animation(
 /// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
 /// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
 #[inline(never)]
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_trigger_station(
     st: *mut BaseStation,
@@ -2151,7 +2147,7 @@ pub extern "C" fn openttd_rust_trigger_station(
 /// `TriggerStationRandomisation`: trigger station randomisation. `st` is the station being
 /// triggered, `trigger_tile` the specific tile of platform to trigger, `trigger` the trigger
 /// type and `cargo_type` the cargo type causing the trigger.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "random_bits &= ~reseed and st->random_bits &= ~whole_reseed keep the original's implicit narrowing"
 )]
@@ -2278,7 +2274,7 @@ pub(crate) fn trigger_station_randomisation(
 /// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
 /// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
 #[inline(never)]
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_randomisation(
     st: *mut BaseStation,
@@ -2316,7 +2312,7 @@ crate::abi::layouts! {
 }
 
 /// `GetStationLayoutKey`, for the C++ callers: axis-independent layout dimensions.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_station_layout_key(platforms: u8, length: u8) -> u16 {
     get_station_layout_key(platforms, length)
@@ -2329,7 +2325,7 @@ pub(crate) const fn get_station_layout_key(platforms: u8, length: u8) -> u16 {
 }
 
 /// `IsWaypointClass`, for the C++ callers.
-#[allow(unsafe_code, reason = "a C ABI export")]
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_is_waypoint_class_abi(global_id: u32) -> u8 {
     u8::from(is_waypoint_class(global_id))
@@ -2422,7 +2418,7 @@ impl ClassSpec for StationSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlag(u8);
-#[allow(
+#[expect(
     non_upper_case_globals,
     reason = "the original's enum class StationSpecFlag names its values in CamelCase"
 )]

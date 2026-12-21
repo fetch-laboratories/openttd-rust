@@ -57,7 +57,10 @@ pub struct SettingDesc {
 
 /// Native `VehicleDefaultSettings`: default settings for vehicles, read and written in place.
 #[repr(C)]
-#[allow(clippy::struct_field_names)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "matches original VehicleDefaultSettings servint_* field names"
+)]
 pub struct VehicleDefaults {
     /// Service intervals are in percents.
     pub servint_ispercent: bool,
@@ -122,7 +125,7 @@ pub struct Services {
 
 /// `Vehicle::Iterate()`: each live vehicle in pool order. Each step ends before the loop body
 /// runs.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "walks the live vehicle pool under the module contract"
 )]
@@ -138,7 +141,7 @@ fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> {
 }
 
 /// The train leaves of the movement registry.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "borrows the movement registry's process-lifetime train leaves"
 )]
@@ -194,11 +197,11 @@ fn update_consists(s: &Services) {
 /// `UpdateAllServiceInterval`: check and update if needed all vehicle service intervals.
 /// `new_value` contains 0 if service intervals are in time (days or real-world minutes),
 /// otherwise intervals use percents.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "stores the defaults record's four fields in place under the module contract"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`VehicleDefaultSettings::servint_*` and `SetServiceInterval` take `uint16_t` from the `uint` defaults and the `int` of `CompanyServiceInterval`"
@@ -252,7 +255,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
 }
 
 /// `CanUpdateServiceInterval`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads one field of the defaults record in place under the module contract"
 )]
@@ -268,7 +271,7 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
 }
 
 /// `UpdateServiceInterval`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`Vehicle::SetServiceInterval(uint16_t)` takes the `int32_t` setting value"
@@ -295,11 +298,11 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
 
 /// `GetDefaultServiceInterval`: checks if the service intervals in the settings are specified as
 /// percentages and corrects the default value accordingly. `def` is the descriptor's `sd.def`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads one field of the defaults record in place under the module contract"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "the `order_func.h` defaults are small `uint` constants returned as `int32_t`"
 )]
@@ -324,11 +327,11 @@ fn get_default_service_interval(s: &Services, def: i32, kind: VehicleType) -> i3
 }
 
 /// `GetServiceIntervalRange`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads one field of the defaults record in place under the module contract"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_wrap,
     reason = "the `order_func.h` minimums are small `uint` constants stored as the range's `int32_t`"
 )]
@@ -421,7 +424,7 @@ fn road_veh_slope_steepness_changed(s: &Services) {
 }
 
 /// `DifficultyNoiseChange`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "calls the station owner's `UpdateAirportsNoise` with its process-lifetime table"
 )]
@@ -448,7 +451,7 @@ fn check_road_side(s: &Services) -> bool {
 }
 
 /// `CheckFreeformEdges`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "borrows the shared registry's process-lifetime catchment and station tables"
 )]
@@ -475,7 +478,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
         let stations = unsafe { &*catchment.station };
         for id in 0..(stations.pool_size)() {
             // BaseStation pool IDs are bounded by their u16 representation.
-            #[allow(
+            #[expect(
                 clippy::cast_possible_truncation,
                 reason = "`StationID` is `uint16_t`; `BaseStation::Iterate()` stays in the pool"
             )]
@@ -596,7 +599,7 @@ fn check_max_height_level(s: &Services, new_value: i32) -> bool {
     let w = World::new(s.shared);
     for t in Map::iterate(w.types.count()) {
         // `(int32_t)TileHeight(t)` of a byte height.
-        #[allow(
+        #[expect(
             clippy::cast_possible_wrap,
             reason = "`(int32_t)TileHeight(t)` in `CheckMaxHeightLevel`; a height is one byte"
         )]
@@ -612,7 +615,7 @@ fn check_max_height_level(s: &Services, new_value: i32) -> bool {
 }
 
 /// `StationCatchmentChanged`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "builds the catchment context over the shared registry's process-lifetime table"
 )]
@@ -626,13 +629,12 @@ fn station_catchment_changed(s: &Services) {
 }
 
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads the client defaults and stores the new-game minutes in place under the module contract"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     reason = "`minutes_per_calendar_year` is `uint16_t`; `CalendarTime::DEF_MINUTES_PER_YEAR` is 12"
 )]
 fn change_timekeeping_units(s: &Services) {
@@ -693,11 +695,11 @@ fn change_timekeeping_units(s: &Services) {
 
 /// `ChangeMinutesPerYear`: callback after the player changes the minutes per year. `new_value`
 /// is the intended new value of the setting, used for clamping.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "reads and stores the new-game economy settings in place under the module contract"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "`minutes_per_calendar_year = clamped` stores the `int` in the `uint16_t` setting"
@@ -856,21 +858,21 @@ pub(crate) fn cmd_change_company_setting(
 }
 
 /// [`update_consists`] for `UpdateConsists`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_update_consists(s: &Services) {
     update_consists(s);
 }
 
 /// [`update_all_service_interval`] for `UpdateAllServiceInterval`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_update_all_service_interval(s: &Services, new_value: i32) {
     update_all_service_interval(s, new_value);
 }
 
 /// [`can_update_service_interval`] for `CanUpdateServiceInterval`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_can_update_service_interval_abi(
     s: &Services,
@@ -880,7 +882,7 @@ pub extern "C" fn openttd_rust_settings_can_update_service_interval_abi(
 }
 
 /// [`update_service_interval`] for `UpdateServiceInterval`, which passes the type's base.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_update_service_interval(
     s: &Services,
@@ -892,7 +894,7 @@ pub extern "C" fn openttd_rust_settings_update_service_interval(
 
 /// [`get_default_service_interval`] for `GetDefaultServiceInterval`, which passes `sd.def` and
 /// the type's base.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_default_service_interval(
     s: &Services,
@@ -903,56 +905,56 @@ pub extern "C" fn openttd_rust_settings_default_service_interval(
 }
 
 /// [`get_service_interval_range`] for `GetServiceIntervalRange`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_service_interval_range(s: &Services) -> Range {
     get_service_interval_range(s)
 }
 
 /// [`train_acceleration_model_changed`] for `TrainAccelerationModelChanged`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_train_acceleration_model_changed(s: &Services) {
     train_acceleration_model_changed(s);
 }
 
 /// [`train_slope_steepness_changed`] for `TrainSlopeSteepnessChanged`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_train_slope_steepness_changed(s: &Services) {
     train_slope_steepness_changed(s);
 }
 
 /// [`road_veh_acceleration_model_changed`] for `RoadVehAccelerationModelChanged`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_road_acceleration_model_changed(s: &Services) {
     road_veh_acceleration_model_changed(s);
 }
 
 /// [`road_veh_slope_steepness_changed`] for `RoadVehSlopeSteepnessChanged`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_road_slope_steepness_changed(s: &Services) {
     road_veh_slope_steepness_changed(s);
 }
 
 /// [`difficulty_noise_change`] for `DifficultyNoiseChange`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_difficulty_noise_change(s: &Services) {
     difficulty_noise_change(s);
 }
 
 /// [`check_road_side`] for `CheckRoadSide`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_check_road_side_abi(s: &Services) -> u8 {
     u8::from(check_road_side(s))
 }
 
 /// [`check_freeform_edges`] for `CheckFreeformEdges`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_check_freeform_edges_abi(
     s: &Services,
@@ -962,21 +964,21 @@ pub extern "C" fn openttd_rust_settings_check_freeform_edges_abi(
 }
 
 /// [`update_freeform_edges`] for `UpdateFreeformEdges`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_update_freeform_edges(s: &Services, new_value: i32) {
     update_freeform_edges(s, new_value);
 }
 
 /// [`check_dynamic_engines`] for `CheckDynamicEngines`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_check_dynamic_engines_abi(s: &Services) -> u8 {
     u8::from(check_dynamic_engines(s))
 }
 
 /// [`check_max_height_level`] for `CheckMaxHeightLevel`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_check_max_height_level_abi(
     s: &Services,
@@ -986,35 +988,35 @@ pub extern "C" fn openttd_rust_settings_check_max_height_level_abi(
 }
 
 /// [`station_catchment_changed`] for `StationCatchmentChanged`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_station_catchment_changed(s: &Services) {
     station_catchment_changed(s);
 }
 
 /// [`change_timekeeping_units`] for `ChangeTimekeepingUnits`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_change_timekeeping_units(s: &Services) {
     change_timekeeping_units(s);
 }
 
 /// [`change_minutes_per_year`] for `ChangeMinutesPerYear`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_change_minutes_per_year(s: &Services, new_value: i32) {
     change_minutes_per_year(s, new_value);
 }
 
 /// [`get_minutes_per_year_range`] for `GetMinutesPerYearRange`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_minutes_per_year_range(s: &Services) -> Range {
     get_minutes_per_year_range(s)
 }
 
 /// [`can_change_timetable_mode`] for `CanChangeTimetableMode`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi(s: &Services) -> u8 {
     u8::from(can_change_timetable_mode(s))
@@ -1025,7 +1027,7 @@ pub extern "C" fn openttd_rust_settings_can_change_timetable_mode_abi(s: &Servic
 ///
 /// # Safety
 /// `cost` is the facade's live native `CommandCost`; `name` denotes live bytes for this call.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
     s: &Services,
@@ -1047,7 +1049,7 @@ pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
 ///
 /// # Safety
 /// As for `openttd_rust_cmd_change_setting`.
-#[allow(unsafe_code, reason = "exports the shim under its C name")]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
     s: &Services,
