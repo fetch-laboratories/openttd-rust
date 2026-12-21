@@ -435,8 +435,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
             crate::vehicle::EngineRef::of(e),
         ));
         let engine = crate::vehicle::EngineRef::of(e);
-        crate::train::Handle::from_vehicle(Ctx::vref(v))
-            .set_railtypes(engine.rail_veh_info().railtypes());
+        crate::train::Handle::from_record(v).set_railtypes(engine.rail_veh_info().railtypes());
         Ctx::vref(v).set_service_interval(
             x.t.interval_default(CompanyID::from_base(company), VehicleType::VEH_TRAIN) as u16,
         );
