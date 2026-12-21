@@ -100,10 +100,6 @@ pub(crate) fn log(level: ScriptLogType, message: &[u8]) {
     );
 }
 
-/// [`log`] for the native facades and frames.
-///
-/// # Safety
-/// `message` is readable for `size` bytes during the call.
 /// `ScriptLog::Warning`: print a warning message to the logs.
 pub(crate) fn warning(message: &[u8]) {
     log(ScriptLogType::LOG_WARNING, message);
@@ -114,6 +110,10 @@ pub(crate) fn error(message: &[u8]) {
     log(ScriptLogType::LOG_ERROR, message);
 }
 
+/// [`log`] for the native facades and frames.
+///
+/// # Safety
+/// `message` is readable for `size` bytes during the call.
 #[expect(unsafe_code, reason = "the exported symbol and its byte span")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_log(level: i32, message: *const u8, size: usize) {

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Story page element types and button data from `story_base.h`, with the four
-//! `StoryPageButtonData::Validate*` bodies of `story.cpp`. The native members forward to the
-//! exports below; the setters and their assertions stay native.
+//! `StoryPageButtonData::Validate*` and `Set*` bodies of `story.cpp`. The native `Validate*`
+//! members forward to the exports below; the setters, with their assertions, are Rust's only.
 use crate::bitmath_func::{gb, sb};
 use crate::gfx_type::Colours;
 use crate::services_assert::native_assert;

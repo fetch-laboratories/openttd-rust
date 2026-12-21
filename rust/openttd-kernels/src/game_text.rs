@@ -12,7 +12,7 @@
 //! bound once for the process before `main`; its two leaves run `GetGameStringName` and
 //! `GetGameStringParams` and return views into `_current_gamestrings_data`. The game strings
 //! are compiled when a game script registers its translation and replaced only outside script
-//! API calls, so a view stays valid for the script API call that reads it.
+//! API calls, so [`GameStrings`] scopes each view to the call that reads it.
 
 use crate::game_state::ServiceSlot;
 use crate::services::ByteSpan;
@@ -99,24 +99,38 @@ fn services() -> &'static Services {
     unsafe { &*table }
 }
 
-/// `GetGameStringName`: get the name of a particular game string; `STR_UNDEFINED` for an
-/// unknown one.
-#[expect(unsafe_code, reason = "a view of the native game strings")]
-pub(crate) fn get_game_string_name(id: StringIndexInTab) -> &'static [u8] {
-    let name = (services().string_name)(id.base());
-    // SAFETY: The module's contract: the name lives until the game strings are replaced,
-    // which no script API call does.
-    unsafe { crate::game_state::ffi_slice(name.data, name.size) }
+/// A view of the current game strings for one script API call. The strings are replaced only
+/// when a game script registers its translation, never during a call, so the views it gives
+/// live as long as it does and no longer.
+pub(crate) struct GameStrings {
+    _call: (),
 }
 
-/// `GetGameStringParams`: get the string parameters of a particular game string; empty for
-/// an unknown one.
-#[expect(unsafe_code, reason = "a view of the native game strings")]
-pub(crate) fn get_game_string_params(id: StringIndexInTab) -> &'static [StringParam] {
-    let mut count = 0;
-    let params = (services().string_params)(id.base(), &raw mut count);
-    // SAFETY: As in `get_game_string_name`.
-    unsafe { crate::game_state::ffi_slice(params, count) }
+impl GameStrings {
+    /// The current game strings, for the calling entry.
+    pub(crate) fn current() -> Self {
+        Self { _call: () }
+    }
+
+    /// `GetGameStringName`: get the name of a particular game string; `STR_UNDEFINED` for an
+    /// unknown one.
+    #[expect(unsafe_code, reason = "a view of the native game strings")]
+    pub(crate) fn name(&self, id: StringIndexInTab) -> &[u8] {
+        let name = (services().string_name)(id.base());
+        // SAFETY: The type's contract: the name lives until the game strings are replaced,
+        // which no call holding this view does.
+        unsafe { crate::game_state::ffi_slice(name.data, name.size) }
+    }
+
+    /// `GetGameStringParams`: get the string parameters of a particular game string; empty
+    /// for an unknown one.
+    #[expect(unsafe_code, reason = "a view of the native game strings")]
+    pub(crate) fn params(&self, id: StringIndexInTab) -> &[StringParam] {
+        let mut count = 0;
+        let params = (services().string_params)(id.base(), &raw mut count);
+        // SAFETY: As in `name`.
+        unsafe { crate::game_state::ffi_slice(params, count) }
+    }
 }
 
 /// Test-only: game strings bound for one test.

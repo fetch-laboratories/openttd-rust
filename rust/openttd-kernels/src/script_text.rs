@@ -30,15 +30,16 @@ use crate::control_codes::{
     SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR,
 };
 use crate::game_state::GameState;
-use crate::game_text::{self, ParamType, StringParam};
-use crate::industrytype::NativeVec;
+use crate::game_text::{GameStrings, ParamType, StringParam};
+use crate::news_func::Sink;
 use crate::script_host::ScriptObject;
 use crate::script_log;
 use crate::script_object::{self, FatalError};
 use crate::services::ByteSpan;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::string_validation;
-use crate::strings_type::{StringIndexInTab, StringParameterData};
+use crate::strings_type::{EncodedBytes, EncodedString, StringIndexInTab, StringParameterData};
+use std::ffi::c_void;
 
 /// `ScriptText::Param`: a parameter of a text.
 #[derive(Debug)]
@@ -188,7 +189,7 @@ impl<'a> ParamCheck<'a> {
     }
 
     /// `ParamCheck::Encode`: write the parameter, once.
-    fn encode(&mut self, builder: &mut Vec<u8>, cmd: &'static [u8]) {
+    fn encode(&mut self, builder: &mut EncodedBytes, cmd: &'static [u8]) {
         if self.cmd.is_empty() {
             self.cmd = cmd;
         }
@@ -230,13 +231,13 @@ const ENCODE_SETTINGS: StringValidationSettings =
         ));
 
 /// `StringBuilder::PutUtf8`.
-fn put_utf8(builder: &mut Vec<u8>, codepoint: u32) {
+fn put_utf8(builder: &mut EncodedBytes, codepoint: u32) {
     let encoded = crate::utf8::encode(codepoint);
     builder.extend_from_slice(&encoded.bytes[..encoded.length]);
 }
 
 /// `StringBuilder::PutIntegerBase(value, 16)`: lower-case hex digits without padding.
-fn put_hex(builder: &mut Vec<u8>, value: u64) {
+fn put_hex(builder: &mut EncodedBytes, value: u64) {
     let formatted = crate::builder::integer(value, false, 16);
     builder.extend_from_slice(&formatted.bytes[..formatted.length]);
 }
@@ -289,13 +290,14 @@ impl ScriptTextOwner {
     /// the texts it holds, padded at the top level.
     fn fill_param_list<'a>(
         &'a self,
+        strings: &GameStrings,
         params: &mut Vec<ParamCheck<'a>>,
         seen_texts: &mut Vec<*const Self>,
     ) -> Result<(), FatalError> {
         if seen_texts.contains(&std::ptr::from_ref(self)) {
             return Err(FatalError(
                 Message::new()
-                    .bytes(game_text::get_game_string_name(self.string))
+                    .bytes(strings.name(self.string))
                     .bytes(b": Circular reference detected")
                     .0,
             ));
@@ -305,7 +307,7 @@ impl ScriptTextOwner {
         for (idx, p) in (0..).zip(&self.param) {
             params.push(ParamCheck::new(self.string, idx, Some(p)));
             let Param::Text(text) = p else { continue };
-            text.text().fill_param_list(params, seen_texts)?;
+            text.text().fill_param_list(strings, params, seen_texts)?;
         }
 
         seen_texts.pop();
@@ -328,21 +330,23 @@ impl ScriptTextOwner {
     /// commands consume from `args`.
     fn encode_into(
         &self,
-        builder: &mut Vec<u8>,
+        strings: &GameStrings,
+        builder: &mut EncodedBytes,
         param_count: &mut i32,
         args: &mut [ParamCheck<'_>],
         first: bool,
     ) -> Result<(), FatalError> {
-        let name = game_text::get_game_string_name(self.string);
+        let name = strings.name(self.string);
 
         if first {
             put_utf8(builder, SCC_ENCODED);
             put_hex(builder, u64::from(self.string.base()));
         }
 
-        let params = game_text::get_game_string_params(self.string);
+        let params = strings.params(self.string);
 
         let mut cx = Encoding {
+            strings,
             string: self.string,
             name,
             builder,
@@ -383,12 +387,14 @@ fn size_t(value: i32) -> usize {
 
 /// The locals of one `_GetEncodedText` call.
 struct Encoding<'b, 'p> {
+    /// The game strings of this encoding.
+    strings: &'b GameStrings,
     /// `this->string`.
     string: StringIndexInTab,
     /// `GetGameStringName(this->string)`.
-    name: &'static [u8],
+    name: &'b [u8],
     /// The output.
-    builder: &'b mut Vec<u8>,
+    builder: &'b mut EncodedBytes,
     /// The caller's parameter count.
     param_count: &'b mut i32,
     /// The parameters this text may consume.
@@ -421,7 +427,7 @@ impl Encoding<'_, '_> {
                 &self
                     .at(0)
                     .bytes(b": Consumes ")
-                    .bytes(game_text::get_game_string_name(owner))
+                    .bytes(self.strings.name(owner))
                     .bytes(b"(")
                     .number(idx + 1)
                     .bytes(b")")
@@ -470,7 +476,13 @@ impl Encoding<'_, '_> {
                 let mut count = 0;
                 let child = reference.text();
                 child
-                    .encode_into(self.builder, &mut count, &mut self.args[self.idx..], false)
+                    .encode_into(
+                        self.strings,
+                        self.builder,
+                        &mut count,
+                        &mut self.args[self.idx..],
+                        false,
+                    )
                     .map_err(Thrown::Fatal)?;
                 count += 1;
                 if count != consumes {
@@ -479,7 +491,7 @@ impl Encoding<'_, '_> {
                             .expects(cmd, b"} expects ")
                             .number(consumes - 1)
                             .bytes(b" to be consumed, but ")
-                            .bytes(game_text::get_game_string_name(child.string))
+                            .bytes(self.strings.name(child.string))
                             .bytes(b" consumes ")
                             .number(count - 1)
                             .0,
@@ -524,14 +536,15 @@ impl Encoding<'_, '_> {
 
 /// `ScriptText::GetEncodedText`: the encoded string of `text` and its parameters, or the
 /// fatal error the original throws. Log lines written before a fatal error stay written.
-pub(crate) fn get_encoded_text(text: &ScriptTextOwner) -> Result<Vec<u8>, FatalError> {
+pub(crate) fn get_encoded_text(text: &ScriptTextOwner) -> Result<EncodedString, FatalError> {
+    let strings = GameStrings::current();
     let mut seen_texts = Vec::new();
     let mut params = Vec::new();
     let mut param_count = 0;
-    let mut result = Vec::new();
-    text.fill_param_list(&mut params, &mut seen_texts)?;
-    text.encode_into(&mut result, &mut param_count, &mut params, true)?;
-    Ok(result)
+    let mut result = EncodedBytes::default();
+    text.fill_param_list(&strings, &mut params, &mut seen_texts)?;
+    text.encode_into(&strings, &mut result, &mut param_count, &mut params, true)?;
+    Ok(EncodedString::from_encoded(result))
 }
 
 crate::abi::shared_records! {
@@ -556,16 +569,14 @@ impl TextInput {
 /// `text->GetEncodedText()` of a non-null `Text *`: `RawText`'s `GetEncodedString` or
 /// [`get_encoded_text`].
 #[expect(unsafe_code, reason = "the text the wrapper's caller holds")]
-pub(crate) fn encode(text: &TextInput) -> Result<Vec<u8>, FatalError> {
+pub(crate) fn encode(text: &TextInput) -> Result<EncodedString, FatalError> {
     if text.owner.is_null() {
         // SAFETY: The wrapper's `ScriptObjectRef` keeps the `RawText` alive for the call.
         let raw = unsafe { crate::game_state::ffi_slice(text.raw.data, text.raw.size) };
         return Ok(crate::strings_func::get_encoded_string(
             crate::table::strings::STR_JUST_RAW_STRING,
             &[StringParameterData::String(raw)],
-        )
-        .as_bytes()
-        .to_vec());
+        ));
     }
     // SAFETY: As above, for the `ScriptText` that holds the owner.
     get_encoded_text(unsafe { &*text.owner.cast::<ScriptTextOwner>() })
@@ -691,25 +702,30 @@ pub extern "C" fn openttd_rust_script_text_set_pad_parameter_count(count: i32) {
     set_pad_parameter_count(count);
 }
 
-/// `ScriptText::GetEncodedText` for its native callers: 1 with the encoded string in
-/// `result`, or 0 with the fatal error's message there. The caller copies and empties it.
+/// `ScriptText::GetEncodedText` for its native callers: 1 with the encoded string written to
+/// `sink`, or 0 with the fatal error's message written there, for the caller to throw.
 ///
 /// # Safety
-/// The module's contract: `owner` is live; `result` is the caller's empty vector.
+/// The module's contract: `owner` is live; `sink` appends to `target` during the call.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_text_get_encoded_text(
     owner: *const ScriptTextOwner,
-    result: *mut NativeVec<u8>,
+    sink: Sink,
+    target: *mut c_void,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let (encoded, bytes) = match get_encoded_text(unsafe { &*owner }) {
-        Ok(bytes) => (1, bytes),
-        Err(FatalError(message)) => (0, message),
-    };
-    // SAFETY: This function's contract.
-    unsafe { *result = NativeVec::from_vec(bytes) };
-    encoded
+    match get_encoded_text(unsafe { &*owner }) {
+        Ok(encoded) => {
+            let bytes = encoded.as_bytes();
+            sink(target, bytes.as_ptr(), bytes.len());
+            1
+        }
+        Err(FatalError(message)) => {
+            sink(target, message.as_ptr(), message.len());
+            0
+        }
+    }
 }
 
 #[cfg(test)]

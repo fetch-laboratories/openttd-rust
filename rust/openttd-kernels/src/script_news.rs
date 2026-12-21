@@ -138,7 +138,7 @@ pub(crate) fn create(
         return Ok(false);
     }
     let encoded = script_text::encode(args.text)?;
-    if !enforce_precondition_encoded_text(&encoded) {
+    if !enforce_precondition_encoded_text(encoded.as_bytes()) {
         return Ok(false);
     }
     if !enforce_precondition(
@@ -176,7 +176,7 @@ pub(crate) fn create(
         r#type: args.r#type.news_type(),
         company: c,
         reference: create_reference(args.ref_type, reference),
-        text: &encoded,
+        text: encoded.as_bytes(),
     });
     Ok(true)
 }

@@ -13,7 +13,6 @@
 #include "script_text.hpp"
 #include "../script_fatalerror.hpp"
 #include "../../core/string_consumer.hpp"
-#include "../../rust/owned_bytes.h"
 
 #include "table/strings.h"
 
@@ -199,15 +198,10 @@ void ScriptText::SetPadParameterCount(HSQUIRRELVM vm)
 
 EncodedString ScriptText::GetEncodedText()
 {
-	RustVector<uint8_t> result{};
-	if (openttd_rust_script_text_get_encoded_text(this->owner, &result) == 0) {
-		std::string message{RustBytesView(result)};
-		RustBytesAssign(result, {});
-		throw Script_FatalError(message);
-	}
-	::EncodedString encoded{std::string{RustBytesView(result)}};
-	RustBytesAssign(result, {});
-	return encoded;
+	std::string result;
+	auto append = [](void *target, const uint8_t *bytes, size_t length) noexcept { static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), length); };
+	if (openttd_rust_script_text_get_encoded_text(this->owner, append, &result) == 0) throw Script_FatalError(result);
+	return ::EncodedString{std::move(result)};
 }
 
 const std::string Text::GetDecodedText()

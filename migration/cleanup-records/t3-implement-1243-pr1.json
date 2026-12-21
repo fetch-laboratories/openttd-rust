@@ -58,7 +58,7 @@
     "existing_alternatives": "A hand-written C++ declaration of StringParam, the text input or the two tables would be a second field list of Rust-defined types.",
     "kind": "growth",
     "reason": "Generated declarations of the records and tables this PR defines once in Rust: StringParam (replacing game_text.hpp's struct), OpenTTDScriptTextInput, the plan's spill vector, OpenTTDGameTextServices and OpenTTDScriptObjectServices.",
-    "retirement_condition": "With the native readers of each: StringParam and the game-text table with game_text.cpp, the text input and object table with the script API shells and VM.",
+    "retirement_condition": "With the native readers of each: StringParam and the game-text table with game_text.cpp, the text input and object table with the script API shells and VM; the plan's spill field and its layout fragment with the phase 6 command driver (`ScriptObject::DoPlanned`).",
     "retiring_owner": "Phase 4 strgen (game_text.cpp); phase 6 script API shells and VM"
   },
   {
@@ -73,7 +73,7 @@
     "existing_alternatives": "Tables and records without generated layout fragments and visitors would leave their field order and slot completeness unchecked.",
     "kind": "growth",
     "reason": "The generated layout fragments and completeness visitors of the records and tables above.",
-    "retirement_condition": "With the records and tables they check.",
+    "retirement_condition": "With the records and tables they check; the plan's spill field and its layout fragment with the phase 6 command driver (`ScriptObject::DoPlanned`).",
     "retiring_owner": "Phase 4 strgen (game_text.cpp); phase 6 script API shells and VM"
   }
 ]

@@ -87,8 +87,8 @@ fn game_vehicle_type(vehtype: VehicleType) -> crate::vehicle_type::VehicleType {
     crate::vehicle_type::VehicleType::from_underlying(vehtype.to_underlying() as u8)
 }
 
-/// The colour and flags of a button, set and validated as each `Make*ButtonReference` does
-/// first.
+/// A button's data with its colour and flags set, as each `Make*ButtonReference` sets them
+/// first; the caller validates the finished record.
 fn colour_and_flags(
     colour: StoryPageButtonColour,
     flags: StoryPageButtonFlags,

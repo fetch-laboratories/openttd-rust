@@ -195,7 +195,7 @@ fn free(owners: &[*mut ScriptTextOwner]) {
 )]
 fn encoded(owner: *const ScriptTextOwner) -> Result<Vec<u8>, FatalError> {
     // SAFETY: The test's owner is live.
-    get_encoded_text(unsafe { &*owner })
+    get_encoded_text(unsafe { &*owner }).map(|encoded| encoded.as_bytes().to_vec())
 }
 
 /// The log lines of the active instance, with their levels.
