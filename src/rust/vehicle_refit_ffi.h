@@ -38,7 +38,6 @@ struct OpenTTDVehicleConstructServices {
 	void *(*new_road)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_road);
 	void (*road_front)(void *, RoadType, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(road_front);
 	const OpenTTDStation *(*station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
-	uint32_t (*hangar_tile)(const OpenTTDStation *, uint32_t, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(hangar_tile);
 	void *(*new_aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(new_aircraft);
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);

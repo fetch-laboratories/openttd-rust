@@ -22,7 +22,6 @@ struct alignas(16) TemporarySpriteFile {
 	std::byte storage[1024];
 };
 struct OpenTTDGrfLoadingServices {
-	const OpenTTDAirportClassServices *airport_classes;
 	const OpenTTDAirportDefinitionServices *airports;
 	const OpenTTDCargoRegistryServices *cargo;
 	const OpenTTDClockServices *clocks;

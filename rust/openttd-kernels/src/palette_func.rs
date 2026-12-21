@@ -5,22 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file newgrf_sl_compat.h Loading of newgrf chunks before table headers were added. */
+//! Functions related to palettes (`palette_func.h`).
 
-#ifndef SAVELOAD_COMPAT_NEWGRF_H
-#define SAVELOAD_COMPAT_NEWGRF_H
+use crate::gfx_type::Colours;
 
-#include "../saveload.h"
-
-/** Original field order for _newgrf_desc. */
-const SaveLoadCompat _grfconfig_sl_compat[] = {
-	SLC_VAR("filename"),
-	SLC_VAR("ident.grfid"),
-	SLC_VAR("ident.md5sum"),
-	SLC_VAR("version"),
-	SLC_VAR("param"),
-	SLC_VAR("num_params"),
-	SLC_VAR("palette"),
-};
-
-#endif /* SAVELOAD_COMPAT_NEWGRF_H */
+/// `IsValidColours`: checks if a `Colours` value is valid.
+pub(crate) fn is_valid_colours(colours: Colours) -> bool {
+    colours < Colours::COLOUR_END
+}

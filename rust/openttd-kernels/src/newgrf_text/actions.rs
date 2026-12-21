@@ -195,7 +195,6 @@ pub(crate) fn feature_new_name(
         (u32::from(feature.to_underlying()) + 1) << 16
     };
 
-    let specs = s.shared().specs();
     let add = |stringid: u32, new_scheme: bool, allow_newlines: bool, name: &[u8], def_string| {
         add_grf_string(
             s.text(),
@@ -360,9 +359,7 @@ pub(crate) fn feature_new_name(
                                 let string =
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
-                                unsafe {
-                                    (specs.airport_tile().name)(spec).write(string.base());
-                                }
+                                unsafe { (*spec).name = string };
                             }
                         }
 

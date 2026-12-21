@@ -1150,6 +1150,16 @@ pub(crate) mod fixture {
                 .expect("in-bounds test map tile");
         }
 
+        /// Set a tile's `m6` field (`ExtendedTileLayout::m6`).
+        pub(crate) fn set_m6(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
+            assert!(
+                tile.base() < self.allocation.count,
+                "tile index out of bounds"
+            );
+            self.with_world(|w| w.types.set_m6(tile, value))
+                .expect("in-bounds test map tile");
+        }
+
         /// Set a tile's `m7` field (`ExtendedTileLayout::m7`).
         pub(crate) fn set_m7(&mut self, tile: crate::tile_type::TileIndex, value: u8) {
             assert!(

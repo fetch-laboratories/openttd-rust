@@ -25,6 +25,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::fileio_func::{TarScannerMode, TarScannerModes};
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
+use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_NATIVE, Status};
 use crate::script_event::ScriptTextEvent;
 use crate::script_event_types::ScriptEvent;
 use crate::script_host::Host;
@@ -104,7 +105,7 @@ pub(crate) fn instance(company: CompanyID) -> *mut Host {
 }
 
 /// `Company::IsValidAiID(company)`.
-fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
+pub(crate) fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
     let c = (s.identity.company_if_valid)(company);
     !c.is_null() && (s.identity.is_ai)(c)
 }
@@ -115,7 +116,7 @@ fn assert_company_get(company: CompanyID) {
 }
 
 /// `_networking && !_network_server`: the game is a network client.
-fn is_client(s: &crate::company::Services) -> bool {
+pub(crate) fn is_client(s: &crate::company::Services) -> bool {
     (s.finance.networking)() && !(s.network_server)()
 }
 
@@ -591,8 +592,10 @@ pub(crate) fn broadcast_new_text_event(event: &ScriptTextEvent<'_>, skip_company
     crate::script_event::release(event);
 }
 
-/// `AI::Save`: save data from an AI to a savegame.
-pub(crate) fn save(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
+/// `AI::Save`: save data from an AI to a savegame. The script's `Save` frame writes through
+/// the codec, which it reenters; what it raises is in the codec's exception slot, and the
+/// codec's native status is returned.
+pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
     let l = services();
     let s = l.companies();
     if !(s.finance.networking)() || (s.network_server)() {
@@ -603,20 +606,14 @@ pub(crate) fn save(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwound {
         let host = instance(company);
         if !host.is_null() {
             let cur_company = CompanyBackup::with(s, company);
-            completed((l.save)(unwind, shell(host)))?;
+            completed((l.save)(sl.native_exception, shell(host)))
+                .map_err(|Raised| SL_STATUS_NATIVE)?;
             cur_company.restore();
             return Ok(());
         }
     }
 
-    completed((l.save_empty)(unwind))
-}
-
-/// [`save`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_save(unwind: *mut ScriptUnwind, company: CompanyID) {
-    let _ = save(unwind, company);
+    crate::script_instance::save_empty(sl)
 }
 
 /// The script members of `Company::~Company`, in the order they were destroyed: the

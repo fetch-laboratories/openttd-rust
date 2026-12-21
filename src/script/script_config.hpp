@@ -150,8 +150,6 @@ public:
 	 * @return The filename for the textfile.
 	 */
 	std::optional<std::string> GetTextfile(TextfileType type, CompanyID slot) const;
-
-	void SetToLoadData(ScriptInstance::ScriptData *data);
 };
 
 static_assert(std::is_trivially_copyable_v<ScriptConfig> && std::is_trivially_destructible_v<ScriptConfig>);

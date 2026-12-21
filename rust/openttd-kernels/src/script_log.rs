@@ -100,6 +100,16 @@ pub(crate) fn log(level: ScriptLogType, message: &[u8]) {
     );
 }
 
+/// `ScriptLog::Warning`: print a warning message to the logs.
+pub(crate) fn warning(message: &[u8]) {
+    log(ScriptLogType::LOG_WARNING, message);
+}
+
+/// `ScriptLog::Error`: print an error message to the logs.
+pub(crate) fn error(message: &[u8]) {
+    log(ScriptLogType::LOG_ERROR, message);
+}
+
 /// [`log`] for the native facades and frames.
 ///
 /// # Safety

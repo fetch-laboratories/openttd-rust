@@ -9,8 +9,7 @@
 //! table per spec type, reached through `Services::newgrf_specs`. Specs stay
 //! native and live for each synchronous call; every table is process-lifetime.
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::station_cmd::AirportSpec;
-use crate::{newgrf_airport::AirportTileSpec, objects::ObjectSpec};
+use crate::objects::ObjectSpec;
 
 /// C++ `std::vector<BadgeID>`, a spec's `badges`.
 #[repr(C)]
@@ -79,23 +78,6 @@ pub struct StandardServices<S> {
         extern "C" fn(*const S, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
 }
 
-/// Leaves of specs carrying `SubstituteGRFFileProps` and an `enabled` flag.
-#[repr(C)]
-pub struct SubstituteServices<S> {
-    /// `enabled`.
-    pub enabled: extern "C" fn(*const S) -> bool,
-    /// `grf_prop.override_id`.
-    pub override_id: extern "C" fn(*const S) -> u16,
-    /// Store `enabled`.
-    pub set_enabled: extern "C" fn(*mut S, bool),
-    /// Store `grf_prop.override_id`.
-    pub set_override_id: extern "C" fn(*mut S, u16),
-    /// Store `grf_prop.subst_id`.
-    pub set_subst_id: extern "C" fn(*mut S, u16),
-    /// `grf_prop.subst_id`.
-    pub subst_id: extern "C" fn(*const S) -> u16,
-}
-
 /// Reads of specs carrying an `AnimationInfo` with `frames` and a `callback_mask`, which
 /// `AnimationBase` makes.
 #[repr(C)]
@@ -127,7 +109,7 @@ pub struct AnimationServices<S, T> {
     pub set_triggers: extern "C" fn(*mut S, T),
 }
 
-/// Leaves of every spec. A capability table (`animated`, `animation`, `standard`, `substitute`) is
+/// Leaves of every spec. A capability table (`animated`, `animation`, `standard`) is
 /// null for a spec type without that capability, and a caller names only spec types
 /// that have it; every table is process-lifetime.
 #[repr(C)]
@@ -153,7 +135,6 @@ pub struct SpecServices<S, T> {
     /// Store `grf_prop.local_id`.
     pub set_local_id: extern "C" fn(*mut S, u16),
     standard: *const StandardServices<S>,
-    substitute: *const SubstituteServices<S>,
 }
 
 #[allow(
@@ -176,18 +157,11 @@ impl<S, T> SpecServices<S, T> {
         // SAFETY: the type's contract: the caller names a spec type with them.
         unsafe { &*self.standard }
     }
-    /// Substitute leaves, of a spec with `SubstituteGRFFileProps`.
-    pub fn substitute(&self) -> &SubstituteServices<S> {
-        // SAFETY: the type's contract: the caller names a spec type with them.
-        unsafe { &*self.substitute }
-    }
 }
 
 /// One table per native spec type.
 #[repr(C)]
 pub struct Specs {
-    airport: *const SpecServices<AirportSpec, u8>,
-    airport_tile: *const SpecServices<AirportTileSpec, u8>,
     object: *const SpecServices<ObjectSpec, u16>,
 }
 
@@ -206,62 +180,14 @@ macro_rules! spec_tables {
     };
 }
 spec_tables! {
-    airport: AirportSpec, u8;
-    airport_tile: AirportTileSpec, u8;
     object: ObjectSpec, u16;
-}
-
-/// Spec tables whose only reachable airport-tile leaves are `badges` and
-/// `grf_prop.override_id`.
-#[cfg(test)]
-pub(crate) fn airport_tile_test_specs(
-    badges: extern "C" fn(*const AirportTileSpec) -> BadgeSpan,
-    override_id: extern "C" fn(*const AirportTileSpec) -> u16,
-) -> &'static Specs {
-    use crate::test_tables::{unreachable1, unreachable2};
-    let substitute = Box::leak(Box::new(SubstituteServices {
-        enabled: unreachable1,
-        override_id,
-        set_enabled: unreachable2,
-        set_override_id: unreachable2,
-        set_subst_id: unreachable2,
-        subst_id: unreachable1,
-    }));
-    let airport_tile = Box::leak(Box::new(SpecServices {
-        animated: std::ptr::null(),
-        animation: std::ptr::null(),
-        badge_list: unreachable1,
-        badges,
-        grffile: unreachable1,
-        grfid: unreachable1,
-        has_grf_file: unreachable1,
-        local_id: unreachable1,
-        name: unreachable1,
-        set_grf_file: unreachable2,
-        set_local_id: unreachable2,
-        standard: std::ptr::null(),
-        substitute,
-    }));
-    Box::leak(Box::new(Specs {
-        airport: std::ptr::null(),
-        airport_tile,
-        object: std::ptr::null(),
-    }))
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, object };
-    "OpenTTDAirportSpecServices" ["probe"] => SpecServices<AirportSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDAirportTileSpecServices" ["probe"] => SpecServices<AirportTileSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDAirportTileSpecAnimated" ["probe"] => AnimatedServices<AirportTileSpec> { callback_mask, frames, speed, status };
+    "OpenTTDNewGRFSpecs" ["probe"] => Specs { object };
+    "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard };
     "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
-    "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
-    "OpenTTDAirportSpecStandard" ["probe"] => StandardServices<AirportSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
-    "OpenTTDAirportTileSpecStandard" ["probe"] => StandardServices<AirportTileSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDObjectSpecStandard" ["probe"] => StandardServices<ObjectSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
-    "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
-    "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
 }

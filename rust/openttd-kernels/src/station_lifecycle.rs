@@ -44,7 +44,6 @@ use crate::services_assert::native_assert;
 crate::abi::service_table! {
     fn abi_service_table;
     "OpenTTDStationLifecycleServices" ["station_lifecycle"] => pub struct Services {
-        pub airport_maintenance: extern "C" fn(*const crate::station_cmd::AirportSpec) -> u16,
         pub catchment: &'static crate::station::CatchmentServices = &crate::test_tables::CATCHMENT,
         pub cleaning_pool: extern "C" fn() -> bool,
         pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
@@ -698,7 +697,9 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
                 crate::station_base::station_airport_get_spec(st, crate::newgrf_airport::runtime());
             total = total.saturating_add(
                 crate::company::price(crate::economy_type::Price::PR_INFRASTRUCTURE_AIRPORT)
-                    .saturating_mul(i64::from((s.airport_maintenance)(spec))),
+                    // SAFETY: A slot of the static array or the dummy constant; a field-sized
+                    // load.
+                    .saturating_mul(i64::from(unsafe { (*spec).maintenance_cost })),
             );
         }
     }

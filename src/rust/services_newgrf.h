@@ -51,15 +51,10 @@ inline uint32_t *RustSpecName(Spec *spec) noexcept
 	else if constexpr (requires { spec->building_name; }) return &spec->building_name;
 	else return nullptr;
 }
-template <typename Spec> inline bool RustSpecEnabled(const Spec *spec) noexcept { return spec->enabled; }
-template <typename Spec> inline void RustSpecSetEnabled(Spec *spec, bool value) noexcept { spec->enabled = value; }
-template <typename Spec> inline void RustSpecSetOverride(Spec *spec, uint16_t value) noexcept { spec->grf_prop.override_id = value; }
-template <typename Spec> inline void RustSpecSetSubstitute(Spec *spec, uint16_t value) noexcept { spec->grf_prop.subst_id = value; }
 template <typename Spec> inline void RustSpecAnimationFrames(Spec *spec, uint8_t value) noexcept { spec->animation.frames = static_cast<decltype(spec->animation.frames)>(value); }
 template <typename Spec> inline void RustSpecAnimationStatus(Spec *spec, uint8_t value) noexcept { spec->animation.status = static_cast<decltype(spec->animation.status)>(value); }
 template <typename Spec> inline void RustSpecAnimationSpeed(Spec *spec, uint8_t value) noexcept { spec->animation.speed = static_cast<decltype(spec->animation.speed)>(value); }
 template <typename Spec, typename Value = uint8_t> inline void RustSpecAnimationTriggers(Spec *spec, Value value) noexcept { spec->animation.triggers = static_cast<decltype(spec->animation.triggers)>(value); }
-template <typename Spec> inline void RustSpecClearAnimation(Spec *spec) noexcept { spec->animation = {}; }
 template <typename Spec> inline std::vector<BadgeID> *RustSpecBadgeList(Spec *spec) noexcept { return &spec->badges; }
 template <typename Spec>
 inline void RustSpecSetLocalID(Spec *spec, uint16_t id) noexcept { spec->grf_prop.local_id = id; }
@@ -80,8 +75,6 @@ inline uint32_t RustCompanyInfo(uint8_t owner, const Livery *livery) noexcept { 
 /* Native frame address only; Rust retains common/feature scope selection. */
 inline ScopeResolver *RustResolverBaseScope(ResolverObject *resolver, uint8_t, uint8_t) noexcept { return &resolver->default_scope; }
 
-template <typename Spec> inline uint16_t RustSpecOverride(const Spec *spec) noexcept { return spec->grf_prop.override_id; }
-template <typename Spec> inline uint16_t RustSpecSubstitute(const Spec *spec) noexcept { return spec->grf_prop.subst_id; }
 template <typename Spec> inline uint32_t RustSpecGRFID(const Spec *spec) noexcept { return spec->grf_prop.grfid; }
 template <typename Spec> inline uint16_t RustSpecLocalID(const Spec *spec) noexcept { return spec->grf_prop.local_id; }
 template <typename Spec> inline const SpriteGroup *RustSpecSpriteGroup(const Spec *spec, bool live) noexcept { return spec->grf_prop.GetSpriteGroup(live); }

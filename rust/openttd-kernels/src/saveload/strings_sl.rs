@@ -66,7 +66,7 @@ fn with_old_name_array<R>(f: impl FnOnce(&mut Option<Box<[Vec<u8>]>>) -> R) -> R
 }
 
 /// Run `f` on `_old_name_array`, which `InitializeOldNames` has made.
-fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
+pub(super) fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
     with_old_name_array(|array| {
         f(array
             .as_deref_mut()
@@ -214,20 +214,6 @@ pub extern "C" fn openttd_rust_old_names_initialize() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_names_reset() {
     reset_old_names();
-}
-
-/// `_old_name_array[index] = std::string(data, length)`, of the old loader's
-/// `LoadOldCustomString`. Data is stored in fixed size "cells", read completely; validation
-/// and conversion to UTF-8 are happening at a later stage.
-///
-/// # Safety
-/// `data` holds `length` readable bytes.
-#[allow(unsafe_code, reason = "a C ABI export and the caller's bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_old_name_store(index: usize, data: *const u8, length: usize) {
-    // SAFETY: The caller's contract.
-    let bytes = unsafe { std::slice::from_raw_parts(data, length) }.to_vec();
-    with_old_names(|names| names[index] = bytes);
 }
 
 #[cfg(test)]

@@ -134,9 +134,8 @@ pub(crate) fn release(company: CompanyID) {
 
 /// `Company::Get(index)->ai_config = std::make_unique<AIConfig>()`: the `AIPL` load's new
 /// running configuration.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_load_running(company: CompanyID) -> *mut ScriptConfig {
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn load_running(company: CompanyID) -> *mut ScriptConfig {
     // SAFETY: As `release`.
     unsafe { configs() }.running.0[usize::from(company.base())]
         .set(ScriptConfig::new(ScriptInfoKind::AI_INFO))
@@ -277,7 +276,7 @@ mod tests {
         assert_ne!(game, newgame);
         assert_eq!(get_in(GameMode::GM_MENU, c(3), GAME), game);
 
-        let loaded = openttd_rust_ai_config_load_running(c(3));
+        let loaded = load_running(c(3));
         assert_eq!(running(c(3)), loaded);
         assert_eq!(
             get_in(GameMode::GM_NORMAL, c(3), DEFAULT),

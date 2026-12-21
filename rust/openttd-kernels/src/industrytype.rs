@@ -238,6 +238,44 @@ impl<T: Clone> Clone for NativeVec<T> {
     }
 }
 
+/// A `std::span<const T>` viewed in place: its data pointer, then its length. A span has no
+/// named members; the ABI probe of `DrawTileSpriteSpan` (`tools/migration/windows-abi/sprite.inc`)
+/// checks this word order on every target. Copying a span copies the view, never the elements.
+#[repr(C)]
+#[derive(Debug)]
+pub struct NativeSpan<T> {
+    /// `data()`.
+    pub data: *const T,
+    /// `size()`.
+    pub len: usize,
+}
+impl<T> Clone for NativeSpan<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for NativeSpan<T> {}
+impl<T> NativeSpan<T> {
+    /// `std::span<const T>{}`: no elements.
+    pub const EMPTY: Self = Self {
+        data: std::ptr::null(),
+        len: 0,
+    };
+
+    /// The elements the span views.
+    ///
+    /// # Safety
+    /// The span views `len` live elements, such as a constant native table, for the borrow.
+    #[expect(unsafe_code, reason = "views the native span's elements")]
+    pub unsafe fn as_slice<'a>(&self) -> &'a [T] {
+        if self.len == 0 {
+            return &[];
+        }
+        // SAFETY: The caller's contract.
+        unsafe { std::slice::from_raw_parts(self.data, self.len) }
+    }
+}
+
 /// `IndustryTileLayoutTile`.
 #[repr(C)]
 #[derive(Clone, Copy)]

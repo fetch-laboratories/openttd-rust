@@ -5,19 +5,18 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file ai_sl_compat.h Loading for ai chunks before table headers were added. */
+//! Types related to viewports (`viewport_type.h`).
 
-#ifndef SAVELOAD_COMPAT_AI_H
-#define SAVELOAD_COMPAT_AI_H
-
-#include "../saveload.h"
-
-/** Original field order for _ai_company_desc. */
-const SaveLoadCompat _ai_company_sl_compat[] = {
-	SLC_VAR("name"),
-	SLC_VAR("settings"),
-	SLC_VAR("version"),
-	SLC_VAR("is_random"),
-};
-
-#endif /* SAVELOAD_COMPAT_AI_H */
+/// `ViewportScrollTarget`: target of the viewport scrolling GS method.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewportScrollTarget(u8);
+crate::enum_type::impl_underlying!(ViewportScrollTarget, u8; to_underlying);
+impl ViewportScrollTarget {
+    /// All players.
+    pub const VST_EVERYONE: Self = Self(0);
+    /// All players in specific company.
+    pub const VST_COMPANY: Self = Self(1);
+    /// Single player.
+    pub const VST_CLIENT: Self = Self(2);
+}

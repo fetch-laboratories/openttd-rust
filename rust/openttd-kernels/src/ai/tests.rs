@@ -314,12 +314,11 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
         crate::script_config::tests::settings_script(40, ScriptInfoKind::AI_INFO, b"Raiser", 1);
     // SAFETY: The running configuration, live until the release.
     unsafe { (*config).info = info };
-    let data = std::ptr::without_provenance_mut(0x40);
-    DELETED_DATA.set(0);
-    // SAFETY: As above; the fixture value is a handle `delete_data` counts.
-    unsafe { (*config).to_load_data = data };
+    crate::script_instance::tests::FREED.with(|f| f.borrow_mut().clear());
     // SAFETY: As above.
-    unsafe { (*config).delete_to_load_data = delete_data };
+    unsafe { (*config).set_to_load_data(Some(crate::script_instance::tests::script_data(0x40))) };
+    // SAFETY: As above.
+    let data = unsafe { (*config).to_load_data };
     raise("ai_initialize");
     CURRENT.set(7);
     assert_eq!(
@@ -335,7 +334,7 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     // SAFETY: As above.
     let kept = unsafe { (*config).to_load_data };
     assert_eq!(kept, data, "the load data stays");
-    assert_eq!(DELETED_DATA.get(), 0);
+    assert_eq!(crate::script_config::tests::freed(), [0; 0]);
 
     // The tick of company 4 raises: company 5's does not run.
     company(5, true);
@@ -344,17 +343,12 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     assert_eq!(take(), ["game_loop"]);
     assert_eq!(CURRENT.get(), 7);
     openttd_rust_ai_release(CompanyID::from_base(4));
-    assert_eq!(DELETED_DATA.get(), 1, "the release frees the load data");
+    assert_eq!(
+        crate::script_config::tests::freed(),
+        [0x40],
+        "the release frees the load data"
+    );
     crate::script_config::tests::free_info_record(info);
-}
-
-#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
-thread_local! {
-    static DELETED_DATA: Cell<u32> = const { Cell::new(0) };
-}
-/// Count the deletion of the fixture's load data.
-extern "C" fn delete_data(_: *mut crate::script_config::OpenTTDScriptData) {
-    DELETED_DATA.set(DELETED_DATA.get() + 1);
 }
 
 /// Test 4: a running AI whose script the rescan lost is stopped, its slot's settings reset,
@@ -430,20 +424,55 @@ fn reset_config_restarts_a_lost_running_ai_with_a_random_pick() {
     crate::session::set_game_mode(saved_mode);
 }
 
-/// Test 6: a client, and a server without an instance, save the empty data.
+/// Test 6: a client, and a server without an instance, save the empty data, one zero byte;
+/// a server with an instance runs its `Save` frame, which writes nothing here.
 #[test]
 fn save_without_an_instance_or_as_a_client_is_empty() {
     let _fixture = Fixture::new();
+    let codec = crate::saveload::test_codec::TestCodec::new(
+        crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
+    );
+    let save = |company| codec.write(|services| save(services, CompanyID::from_base(company)));
     company(1, false);
-    assert_eq!(save(std::ptr::null_mut(), CompanyID::from_base(1)), Ok(()));
-    assert_eq!(take(), ["save_empty"]);
+    assert_eq!(save(1), (Ok(()), vec![0]));
+    assert_eq!(take(), [""; 0]);
     company(1, true);
     NETWORKING.set(true);
-    assert_eq!(save(std::ptr::null_mut(), CompanyID::from_base(1)), Ok(()));
-    assert_eq!(take(), ["save_empty"]);
+    assert_eq!(save(1), (Ok(()), vec![0]));
+    assert_eq!(take(), [""; 0]);
     SERVER.set(true);
     CURRENT.set(9);
-    assert_eq!(save(std::ptr::null_mut(), CompanyID::from_base(1)), Ok(()));
+    assert_eq!(save(1), (Ok(()), vec![]));
+    assert_eq!(take(), ["save"]);
+    assert_eq!(CURRENT.get(), 9);
+}
+
+/// Test 6b: under `SlAutolength`, a raise in the `Save` frame returns the codec's native
+/// status at once: nothing after the save in the procedure runs, the second pass does not
+/// start and the backup restores the current company.
+#[test]
+fn a_raised_save_frame_ends_the_autolength_block() {
+    let _fixture = Fixture::new();
+    let codec = crate::saveload::test_codec::TestCodec::new(
+        crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
+    );
+    company(1, true);
+    SERVER.set(true);
+    CURRENT.set(9);
+    raise("save");
+    let mut passes = 0;
+    let mut after = false;
+    let (status, bytes) = codec.write(|services| {
+        crate::saveload::autolength(services, || {
+            passes += 1;
+            save(services, CompanyID::from_base(1))?;
+            after = true;
+            Ok(())
+        })
+    });
+    assert_eq!(status, Err(SL_STATUS_NATIVE));
+    assert_eq!((passes, after), (1, false));
+    assert_eq!(bytes, Vec::<u8>::new());
     assert_eq!(take(), ["save"]);
     assert_eq!(CURRENT.get(), 9);
 }

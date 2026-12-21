@@ -8,6 +8,7 @@
 #include "newgrf_industrytiles.h"
 #include "newgrf_station.h"
 #include "newgrf_airporttiles.h"
+#include "airport-spec-fixture.hpp"
 #include "newgrf_roadstop.h"
 #include "timer/timer_game_tick.h"
 #ifdef WITH_RUST
@@ -327,10 +328,10 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 		auto *st = Station::GetByTile(tile);
 		const auto airport_tile = st->airport.tile; Backup<TileIndex> origin(st->airport.tile);
 		Backup<uint16_t> width(st->airport.w, st->airport.w + 1); // Include nonmembers; the real traversal must filter them.
-		std::vector<std::pair<AirportTileSpec *, AirportTileSpec>> saved;
+		std::vector<std::pair<AirportTileSpec *, std::unique_ptr<FixtureSavedSpec<AirportTileSpec>>>> saved;
 		for (TileIndex t : st->airport) if (st->TileBelongsToAirport(t)) {
-			auto *ats = const_cast<AirportTileSpec *>(AirportTileSpec::GetByTile(t));
-			if (std::ranges::none_of(saved, [ats](const auto &entry) { return entry.first == ats; })) saved.emplace_back(ats, *ats);
+			auto *ats = const_cast<AirportTileSpec *>(GetAirportTileSpecByTile(t));
+			if (std::ranges::none_of(saved, [ats](const auto &entry) { return entry.first == ats; })) saved.emplace_back(ats, std::make_unique<FixtureSavedSpec<AirportTileSpec>>(*ats));
 		}
 		if (saved.size() < 3) std::abort();
 		group->next = 0xFD; file.cargo_map[0] = 37;
@@ -358,7 +359,7 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 			bool accepted = TriggerAirportAnimation(st, AirportAnimationTrigger::NewCargo, 0);
 			fmt::print(stderr, "OBJECT animation-airport {} {} {} {}\n", phase, accepted, _random.state[0], _random.state[1]);
 		}
-		for (auto &[ats, old] : saved) *ats = old;
+		for (auto &[ats, old] : saved) old->RestoreTo(*ats);
 		group->observation = {};
 	}
 	SetAnimationFrame(tile, old_frame); SetAnimatedTileState(tile, state); RestoreAnimationQueue(queue);
@@ -401,7 +402,7 @@ static void AnimationBindingsProbe()
 	const auto rail_index = GetCustomStationSpecIndex(tiles[2]); st->speclist.resize(2); st->speclist[1].spec = &rail; SetCustomStationSpecIndex(tiles[2], 1);
 	AnimationBindingProbe("station", tiles[2], static_cast<StationSpec *>(&rail), StationCallbackMask::AnimationSpeed, StationCallbackMask::AnimationNextFrame, AnimateStationTile, frame(tiles[2]), [&rail](bool bits) { rail.flags.Set(StationSpecFlag::Cb141RandomBits, bits); });
 	SetCustomStationSpecIndex(tiles[2], rail_index);
-	auto *a = const_cast<AirportTileSpec *>(AirportTileSpec::GetByTile(tiles[3]));
+	auto *a = const_cast<AirportTileSpec *>(GetAirportTileSpecByTile(tiles[3]));
 	AnimationBindingProbe("airport", tiles[3], a, AirportTileCallbackMask::AnimationSpeed, AirportTileCallbackMask::AnimationNextFrame, AnimateAirportTile, frame(tiles[3]), [a](bool bits) { AssignBit(a->animation_special_flags, 0, bits); });
 	auto *rs = BaseStation::GetByTile(tiles[4]); FixtureRoadStopSpec road{};
 	Backup<std::vector<SpecMapping<RoadStopSpec>>> road_specs(rs->roadstop_speclist);

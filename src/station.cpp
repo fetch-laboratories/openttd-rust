@@ -233,7 +233,6 @@ Money AirportMaintenanceCost(Owner owner)
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept
 {
 	static const OpenTTDStationLifecycleServices services{
-		.airport_maintenance = RustAirportSpecMaintenance,
 		.catchment = &GetRustStationCatchmentServices(),
 		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
 		.industry_type = RustStationIndustryType,

@@ -19,19 +19,19 @@
 
 /* static */ bool ScriptAirport::IsValidAirportType(AirportType type)
 {
-	return IsAirportInformationAvailable(type) && ::AirportSpec::Get(type)->IsAvailable();
+	return IsAirportInformationAvailable(type) && IsAirportSpecAvailable(GetAirportSpec(type));
 }
 
 /* static */ bool ScriptAirport::IsAirportInformationAvailable(AirportType type)
 {
-	return type >= 0 && type < (AirportType)NUM_AIRPORTS && AirportSpec::Get(type)->enabled;
+	return type >= 0 && type < (AirportType)NUM_AIRPORTS && GetAirportSpec(type)->enabled;
 }
 
 /* static */ Money ScriptAirport::GetPrice(AirportType type)
 {
 	if (!IsValidAirportType(type)) return -1;
 
-	const AirportSpec *as = ::AirportSpec::Get(type);
+	const AirportSpec *as = GetAirportSpec(type);
 	return _price[PR_BUILD_STATION_AIRPORT] * as->size_x * as->size_y;
 }
 
@@ -53,21 +53,21 @@
 {
 	if (!IsAirportInformationAvailable(type)) return -1;
 
-	return ::AirportSpec::Get(type)->size_x;
+	return GetAirportSpec(type)->size_x;
 }
 
 /* static */ SQInteger ScriptAirport::GetAirportHeight(AirportType type)
 {
 	if (!IsAirportInformationAvailable(type)) return -1;
 
-	return ::AirportSpec::Get(type)->size_y;
+	return GetAirportSpec(type)->size_y;
 }
 
 /* static */ SQInteger ScriptAirport::GetAirportCoverageRadius(AirportType type)
 {
 	if (!IsAirportInformationAvailable(type)) return -1;
 
-	return _settings_game.station.modified_catchment ? ::AirportSpec::Get(type)->catchment : (uint)CA_UNMODIFIED;
+	return _settings_game.station.modified_catchment ? GetAirportSpec(type)->catchment : (uint)CA_UNMODIFIED;
 }
 
 /* static */ bool ScriptAirport::BuildAirport(TileIndex tile, AirportType type, StationID station_id)
@@ -133,8 +133,8 @@
 	if (!::IsValidTile(tile)) return -1;
 	if (!IsAirportInformationAvailable(type)) return -1;
 
-	const AirportSpec *as = ::AirportSpec::Get(type);
-	if (!as->IsWithinMapBounds(0, tile)) return -1;
+	const AirportSpec *as = GetAirportSpec(type);
+	if (!IsAirportSpecWithinMapBounds(as, 0, tile)) return -1;
 
 	if (_settings_game.economy.station_noise_level) {
 		uint dist;
@@ -151,8 +151,8 @@
 	if (!::IsValidTile(tile)) return TownID::Invalid();
 	if (!IsAirportInformationAvailable(type)) return TownID::Invalid();
 
-	const AirportSpec *as = AirportSpec::Get(type);
-	if (!as->IsWithinMapBounds(0, tile)) return TownID::Invalid();
+	const AirportSpec *as = GetAirportSpec(type);
+	if (!IsAirportSpecWithinMapBounds(as, 0, tile)) return TownID::Invalid();
 
 	uint dist;
 	const auto &layout = as->layouts[0];
@@ -163,7 +163,7 @@
 {
 	if (!IsAirportInformationAvailable(type)) return 0;
 
-	return AirportSpec::Get(type)->maintenance_cost;
+	return GetAirportSpec(type)->maintenance_cost;
 }
 
 /* static */ Money ScriptAirport::GetMonthlyMaintenanceCost(AirportType type)
@@ -177,5 +177,5 @@
 {
 	if (!IsAirportInformationAvailable(type)) return -1;
 
-	return ::AirportSpec::Get(type)->fsm->num_helipads;
+	return GetAirportSpec(type)->fsm->num_helipads;
 }

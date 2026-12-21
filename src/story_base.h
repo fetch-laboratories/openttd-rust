@@ -124,10 +124,6 @@ inline bool IsValidStoryPageButtonCursor(StoryPageButtonCursor cursor)
 struct StoryPageButtonData {
 	uint32_t referenced_id = 0;
 
-	void SetColour(Colours button_colour);
-	void SetFlags(StoryPageButtonFlags flags);
-	void SetCursor(StoryPageButtonCursor cursor);
-	void SetVehicleType(VehicleType vehtype);
 	Colours GetColour() const;
 	StoryPageButtonFlags GetFlags() const;
 	StoryPageButtonCursor GetCursor() const;

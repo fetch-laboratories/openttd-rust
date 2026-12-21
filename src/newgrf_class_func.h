@@ -15,7 +15,7 @@
 #include "rust/services_newgrf.h"
 
 template <typename Tspec, typename Tindex, Tindex Tmax>
-const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServices()
+const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServices() requires (!requires { Ops::reset(); })
 {
 	static const OpenTTDGRFClassServices<Tspec> services{
 		.class_index = [](const Tspec *spec) noexcept { return static_cast<uint16_t>(spec->class_index); },
@@ -29,7 +29,7 @@ const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServi
 template <typename Tspec, typename Tindex, Tindex Tmax>
 void NewGRFClass<Tspec, Tindex, Tmax>::Reset()
 {
-	/* The station and road-stop classes read their Rust specs' fields and take no table. */
+	/* The station, road-stop and airport classes read their Rust specs' fields and take no table. */
 	if constexpr (requires { Ops::reset(); }) {
 		Ops::reset();
 	} else {

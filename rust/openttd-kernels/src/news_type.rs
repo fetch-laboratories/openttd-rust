@@ -18,6 +18,7 @@ use crate::vehicle_type::VehicleID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsType(u8);
+crate::enum_type::impl_underlying!(NewsType, u8; to_underlying, from_underlying);
 #[allow(non_upper_case_globals, reason = "NewsType enumerator spelling")]
 impl NewsType {
     /// First vehicle arrived for company
@@ -191,6 +192,48 @@ impl NewsReference {
             Self::Engine(engine) => (6, u32::from(engine.base())),
         };
         NewsReferenceRecord { value, index }
+    }
+}
+
+impl NewsReference {
+    /// `EndianBufferWriter::operator <<(const std::variant<...> &)`: the alternative's index,
+    /// then its value at the width of its type.
+    pub(crate) fn pack<D: crate::endian_buffer::Destination>(
+        self,
+        w: &mut crate::endian_buffer::EndianBufferWriter<D>,
+    ) {
+        let record = self.record();
+        w.write_variant(record.index, |w| match self {
+            Self::None => {}
+            Self::Tile(tile) => {
+                w.write_u32(tile.base());
+            }
+            Self::Vehicle(vehicle) => {
+                w.write_u32(vehicle.base());
+            }
+            Self::Station(station) => {
+                w.write_u16(station.base());
+            }
+            Self::Industry(industry) => {
+                w.write_u16(industry.base());
+            }
+            Self::Town(town) => {
+                w.write_u16(town.base());
+            }
+            Self::Engine(engine) => {
+                w.write_u16(engine.base());
+            }
+        });
+    }
+
+    /// The bytes [`pack`](Self::pack) writes.
+    #[cfg(test)]
+    pub(crate) fn packed_size(self) -> usize {
+        1 + match self {
+            Self::None => 0,
+            Self::Tile(_) | Self::Vehicle(_) => 4,
+            Self::Station(_) | Self::Industry(_) | Self::Town(_) | Self::Engine(_) => 2,
+        }
     }
 }
 

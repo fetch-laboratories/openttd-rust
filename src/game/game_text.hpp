@@ -13,20 +13,18 @@
 #include "../string_type.h"
 #include "../strings_type.h"
 
-struct StringParam {
-	enum ParamType : uint8_t {
-		UNUSED,
-		RAW_STRING,
-		STRING,
-		OTHER
-	};
-
-	ParamType type;
-	uint8_t consumes;
-	std::string_view cmd;
-
-	StringParam(ParamType type, uint8_t consumes, std::string_view cmd = {}) : type(type), consumes(consumes), cmd(cmd) {}
+/** StringParam::ParamType: the kind of a game string's parameter. */
+enum class StringParamType : uint8_t {
+	UNUSED,
+	RAW_STRING,
+	STRING,
+	OTHER
 };
+
+/* StringParam, a parameter of a game string whose type is a StringParamType, is defined in Rust (game_text.rs). */
+#include "../rust/byte_span_ffi.h"
+#include "abi-record-game_text.h"
+
 using StringParams = std::vector<StringParam>;
 using StringParamsList = std::vector<StringParams>;
 

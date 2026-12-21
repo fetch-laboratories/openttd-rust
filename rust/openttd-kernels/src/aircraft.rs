@@ -359,9 +359,6 @@ pub struct Leaves {
     pub fta_next_position: unsafe extern "C" fn(*const c_void) -> u8,
     /// `AirportFTA::position`.
     pub fta_position: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `Airport::GetHangarExitDirection(tile)`.
-    pub hangar_exit:
-        unsafe extern "C" fn(*const Station, u32, *const crate::station_cmd::AirportSpec) -> u8,
     /// `AirportFTAClass::num_helipads`.
     pub helipads: unsafe extern "C" fn(*const c_void) -> u8,
     /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
@@ -592,14 +589,29 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         // SAFETY: As this function's contract.
         unsafe { reset_airport_blocks(blocks, reset) };
     }
-    /// `st->airport.GetSpec()`.
-    fn airport_spec(st: *const Station) -> *const crate::station_cmd::AirportSpec {
-        Self::call(|| {
-            crate::station_base::station_airport_get_spec(
-                st.cast_mut().cast(),
+    /// `st->airport`'s hangar members, its tile and rotation, with `st->airport.GetSpec()`
+    /// selected from the same read of the tile.
+    fn airport_hangars(
+        &self,
+        st: *const Station,
+    ) -> (
+        crate::station_base::AirportHangars,
+        *const crate::newgrf_airport::AirportSpec,
+    ) {
+        let tile = self.airport_tile(st);
+        let spec = Self::call(|| {
+            crate::station_base::airport_get_spec(
+                tile,
+                || self.airport_type(st).to_underlying(),
                 crate::newgrf_airport::runtime(),
             )
-        })
+        });
+        let airport = crate::station_base::AirportHangars {
+            tile,
+            rotation: self.airport_rotation(st),
+            map: self.dims(),
+        };
+        (airport, spec)
     }
     /// `st->airport.GetFTA()`.
     fn airport_get_fta(st: *const Station) -> *const c_void {
@@ -1877,10 +1889,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 {
                     /* HasHangar() runs only where the native build asserts. */
                     native_assert!(self.map.assertions() => Self::airport_has_hangar(st));
-                    let runtime = crate::newgrf_airport::runtime();
-                    let hangar_tile = TileIndex::from_base(Self::call(|| {
-                        (runtime.hangar_tile)(st.cast(), 0, Self::airport_spec(st))
-                    }));
+                    /* st->airport.GetHangarTile(0) */
+                    let (airport, spec) = self.airport_hangars(st);
+                    // SAFETY: A slot of the static array or the dummy constant, which the
+                    // read alone reaches.
+                    let hangar_tile = airport.get_hangar_tile(0, unsafe { &*spec });
                     airport_z = self.map.tile_max_pixel_z(hangar_tile) + 1; // To avoid clashing with the shadow
                 }
 
@@ -2443,9 +2456,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
         let tile = v.base().tile();
         let st = Self::station_get(self.map.get_station_index(tile));
-        let exit_dir = Direction::from_underlying(Self::station_call(|| unsafe {
-            (self.leaves.hangar_exit)(st, tile.base(), Self::airport_spec(st))
-        }));
+        /* st->airport.GetHangarExitDirection(tile) */
+        let (airport, spec) = self.airport_hangars(st);
+        // SAFETY: A slot of the static array or the dummy constant, which the read alone
+        // reaches.
+        let exit_dir = airport.get_hangar_exit_direction(tile, unsafe { &*spec });
         self.aircraft_leave_hangar(v, exit_dir);
         self.airport_move(v, apc);
     }
@@ -3717,7 +3732,6 @@ crate::abi::layouts! {
         fta_next,
         fta_next_position,
         fta_position,
-        hangar_exit,
         helipads,
         mass,
         moving,

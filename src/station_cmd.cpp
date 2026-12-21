@@ -813,7 +813,7 @@ static void DrawTile_Station(TileInfo *ti)
 	if (IsAirport(ti->tile)) {
 		gfx = GetAirportGfx(ti->tile);
 		if (gfx >= NEW_AIRPORTTILE_OFFSET) {
-			const AirportTileSpec *ats = AirportTileSpec::Get(gfx);
+			const AirportTileSpec *ats = GetAirportTileSpec(gfx);
 			if (ats->grf_prop.HasSpriteGroups() && DrawNewAirportTile(ti, Station::GetByTile(ti->tile), ats)) {
 				return;
 			}
@@ -1127,7 +1127,7 @@ void FillTileDescAirport(TileIndex tile, TileDesc &td)
 	td.airport_class = AirportClass::Get(as->class_index)->name;
 	td.airport_name = as->name;
 
-	const AirportTileSpec *ats = AirportTileSpec::GetByTile(tile);
+	const AirportTileSpec *ats = GetAirportTileSpecByTile(tile);
 	td.airport_tile_name = ats->name;
 
 	if (as->grf_prop.HasGrfFile()) {

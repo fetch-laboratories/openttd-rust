@@ -4,22 +4,15 @@
 #include "vehicle-record-fixture.hpp"
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
-static AirportSpec *AirportFixtureBaseSpec(uint8_t type)
-{
-#ifdef WITH_RUST
-	return AirportSpec::RustRawSpec(type);
-#else
-	return AirportSpec::GetWithoutOverride(type);
-#endif
-}
+#include "airport-spec-fixture.hpp"
 static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoCommandFlags exec, bool reloaded = false)
 {
 	FixtureGRFFile file; FixtureAssign(file.badge_list, {BadgeID{0}, BadgeID{1}}); file.grfid = 0x41503418; file.grf_version = 8;
-	auto *spec = AirportFixtureBaseSpec(AT_SMALL); AirportSpec saved = *spec;
-	spec->badges = {BadgeID{0}}; spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 41;
+	auto *spec = FixtureAirportSpecAt(AT_SMALL); FixtureSavedSpec<AirportSpec> saved(*spec);
+	FixtureAssign(spec->badges, {BadgeID{0}}); spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 41;
 	auto gfx = spec->layouts[0].tiles.front().gfx;
-	auto *ats = const_cast<AirportTileSpec *>(AirportTileSpec::Get(gfx)); AirportTileSpec saved_tile = *ats;
-	ats->badges = {BadgeID{1}}; ats->grf_prop.grffile = &file; ats->grf_prop.grfid = file.grfid; ats->grf_prop.local_id = 18;
+	auto *ats = FixtureAirportTileSpecAt(gfx); FixtureSavedSpec<AirportTileSpec> saved_tile(*ats);
+	FixtureAssign(ats->badges, {BadgeID{1}}); ats->grf_prop.grffile = &file; ats->grf_prop.grfid = file.grfid; ats->grf_prop.local_id = 18;
 	StationNeed(FixtureCanAllocateGroups(6), __LINE__);
 	auto *result = FixtureNew<CallbackResultSpriteGroup>(3), *other = FixtureNew<CallbackResultSpriteGroup>(4);
 	auto *parent = FixtureNew<DeterministicSpriteGroup>(); parent->var_scope = VSG_SCOPE_PARENT; parent->size = DSG_SIZE_DWORD;
@@ -44,11 +37,11 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 		for (Direction rotation : {DIR_N, DIR_E, DIR_S, DIR_W}) {
 			spec->layouts[0].rotation = rotation;
 			for (uint8_t layout : {0, 1, 255}) for (uint x : {Map::SizeX() - 5, Map::SizeX() - 4, Map::SizeX() - 3}) {
-				TileIndex edge = TileXY(x, Map::SizeY() - 5); fmt::print(stderr, "STCMD airport-bounds {} {} {} {}\n", rotation, layout, x, spec->IsWithinMapBounds(layout, edge));
-				if (!spec->IsWithinMapBounds(layout, edge)) for (DoCommandFlags flags : {test, exec}) check("airport-bounds-reject", flags, edge, layout, false);
+				TileIndex edge = TileXY(x, Map::SizeY() - 5); fmt::print(stderr, "STCMD airport-bounds {} {} {} {}\n", rotation, layout, x, IsAirportSpecWithinMapBounds(spec, layout, edge));
+				if (!IsAirportSpecWithinMapBounds(spec, layout, edge)) for (DoCommandFlags flags : {test, exec}) check("airport-bounds-reject", flags, edge, layout, false);
 			}
 		}
-		spec->layouts[0].rotation = saved.layouts[0].rotation;
+		spec->layouts[0].rotation = saved->layouts[0].rotation;
 		/* Temporary admission builds have no PSA; install the program for the
 		 * retained airport whose storage is saved and reloaded. */
 		ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
@@ -155,14 +148,14 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	ats->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(det));
 	/* IDs: nonmember, original, overridden same/foreign, custom with/without
 	 * groups. Restore tile/spec metadata before saving. */
-	auto *custom = const_cast<AirportTileSpec *>(AirportTileSpec::Get(NEW_AIRPORTTILE_OFFSET)); AirportTileSpec saved_custom = *custom;
+	auto *custom = FixtureAirportTileSpecAt(NEW_AIRPORTTILE_OFFSET); FixtureSavedSpec<AirportTileSpec> saved_custom(*custom);
 	custom->grf_prop = ats->grf_prop; custom->grf_prop.subst_id = 12; custom->grf_prop.override_id = INVALID_AIRPORTTILE;
 	FixtureAssign(det->adjusts, {{.operation = DSGA_OP_RST, .variable = 0x62, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}});
 	for (bool foreign : {false, true}) for (bool groups : {false, true}) for (bool over : {false, true}) {
 		custom->grf_prop.grfid = file.grfid + foreign; custom->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, groups ? FixtureBase(result) : nullptr); ats->grf_prop.override_id = over ? NEW_AIRPORTTILE_OFFSET : INVALID_AIRPORTTILE;
 		for (StationGfx id : {gfx, StationGfx{NEW_AIRPORTTILE_OFFSET}}) { SetStationGfx(tile, id); AirportTileResolverObject query(ats, tile, st); std::array<int32_t, 1> regs{}; query.ResolveCallback(regs); fmt::print(stderr, "STCMD airport-id {} {} {} {} {} {}\n", id, foreign, groups, over, GetTranslatedAirportTileID(id), regs[0]); }
 	}
-	SetStationGfx(tile, gfx); *custom = std::move(saved_custom);
+	SetStationGfx(tile, gfx); saved_custom.RestoreTo(*custom);
 	for (uint8_t offset : {0, 0x11, 0x88, 0xFF}) for (uint8_t var : {0x43, 0x60, 0x61, 0x62}) {
 		det->adjusts[0].variable = var; det->adjusts[0].parameter = offset; AirportTileResolverObject query(ats, tile, st); std::array<int32_t, 1> regs{}; query.ResolveCallback(regs);
 		fmt::print(stderr, "STCMD airport-offset {} {} {}\n", var, offset, regs[0]);
@@ -176,14 +169,14 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	}
 	st->airport.tile = north;
 	/* Live selection: missing/disabled custom, substitute and its override. */
-	std::vector<EntityIDMapping> mappings(_airport_mngr.mappings.begin(), _airport_mngr.mappings.end()); auto *new_spec = AirportFixtureBaseSpec(NEW_AIRPORT_OFFSET); AirportSpec saved_new = *new_spec;
+	std::vector<EntityIDMapping> mappings(_airport_mngr.mappings.begin(), _airport_mngr.mappings.end()); auto *new_spec = FixtureAirportSpecAt(NEW_AIRPORT_OFFSET); FixtureSavedSpec<AirportSpec> saved_new(*new_spec);
 	for (bool enabled : {false, true}) for (uint32_t grfid : {0U, file.grfid}) for (uint16_t substitute : {uint16_t{AT_INVALID}, uint16_t{AT_SMALL}}) {
 		new_spec->enabled = enabled; new_spec->grf_prop.override_id = AT_INVALID; _airport_mngr.mappings[NEW_AIRPORT_OFFSET] = {grfid, 0, substitute};
-		for (uint16_t over : {uint16_t{AT_INVALID}, uint16_t{AT_LARGE}}) { spec->grf_prop.override_id = over; fmt::print(stderr, "STCMD airport-selection {} {} {} {} {}\n", enabled, grfid, substitute, over, AirportSpec::Get(NEW_AIRPORT_OFFSET)->GetIndex()); }
+		for (uint16_t over : {uint16_t{AT_INVALID}, uint16_t{AT_LARGE}}) { spec->grf_prop.override_id = over; fmt::print(stderr, "STCMD airport-selection {} {} {} {} {}\n", enabled, grfid, substitute, over, GetAirportSpecIndex(GetAirportSpec(NEW_AIRPORT_OFFSET))); }
 	}
-	std::copy(mappings.begin(), mappings.end(), _airport_mngr.mappings.begin()); *new_spec = std::move(saved_new);
+	std::copy(mappings.begin(), mappings.end(), _airport_mngr.mappings.begin()); saved_new.RestoreTo(*new_spec);
 	fmt::print(stderr, "STCMD airport-state {} {} {} {} {}\n", st->index.base(), st->random_bits, st->airport.psa->GetValue(7), _random.state[0], _random.state[1]);
-	*ats = std::move(saved_tile); *spec = std::move(saved);
+	saved_tile.RestoreTo(*ats); saved.RestoreTo(*spec);
 	FixtureDelete(random); FixtureDelete(det); FixtureDelete(parent); FixtureDelete(other); FixtureDelete(result);
 }
 
@@ -212,7 +205,7 @@ static void AirportDefinitionPartialReads()
 	StationNeed(!read(false, 0, 1, 8, zero).second, __LINE__);
 	auto *spec = &*file.airportspec[0]; auto fsm = spec->fsm;
 	StationNeed(!read(false, 0, 1, 8, one).second && &*file.airportspec[0] == spec && spec->grf_prop.subst_id == 0 && spec->fsm == fsm, __LINE__);
-	StationNeed(!read(false, 7, 8, 8, disable).second && !AirportFixtureBaseSpec(7)->enabled, __LINE__);
+	StationNeed(!read(false, 7, 8, 8, disable).second && !FixtureAirportSpecAt(7)->enabled, __LINE__);
 	std::array<uint8_t, 4> years{0x34, 0x12, 0xff, 0xff};
 	for (size_t n = 0; n <= years.size(); n++) {
 		spec->min_year = TimerGameCalendar::Year{1}; spec->max_year = TimerGameCalendar::Year{2};
@@ -247,7 +240,7 @@ static void AirportDefinitionLoad(std::string_view folder)
 	StationNeed(FillGRFDetails(*exhausted, false, NO_DIRECTORY), __LINE__);
 	exhausted->flags.Reset(GRFConfigFlag::InitOnly); FixtureAppend(_grfconfig, std::move(exhausted));
 	ReloadNewGRFData();
-	StationNeed(AirportTileSpec::Get(0)->animation.frames == 19 && AirportTileSpec::Get(0)->grf_prop.local_id == 182 && _airport_mngr.GetID(118, AirportDefinitionID('E')) == AT_INVALID, __LINE__);
+	StationNeed(GetAirportTileSpec(0)->animation.frames == 19 && GetAirportTileSpec(0)->grf_prop.local_id == 182 && _airport_mngr.GetID(118, AirportDefinitionID('E')) == AT_INVALID, __LINE__);
 	fmt::print(stderr, "STCMD airport-def-exhaustion narrowed-tile-zero airport-rejected\n");
 	ClearGRFConfigList(_grfconfig);
 	_airport_mngr.ResetMapping(); _airporttile_mngr.ResetMapping();
@@ -266,14 +259,14 @@ static void AirportDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 	StationNeed(file != nullptr && GetGRFConfig(grfid)->status == GCS_ACTIVATED && file->airportspec.empty() && file->airtspec.empty(), __LINE__);
 	uint16_t type = _airport_mngr.GetID(0, grfid), gfx = _airporttile_mngr.GetID(0, grfid);
 	StationNeed(type == NEW_AIRPORT_OFFSET && gfx == NEW_AIRPORTTILE_OFFSET, __LINE__);
-	const auto *spec = AirportSpec::Get(type); const auto *tile_spec = AirportTileSpec::Get(gfx);
-	StationNeed(AirportFixtureBaseSpec(0)->grf_prop.override_id == type && !AirportFixtureBaseSpec(0)->enabled && spec->grf_prop.subst_id == 0 && spec->size_x == 4 && spec->size_y == 3 && spec->layouts.size() == 1 && spec->layouts[0].rotation == DIR_N && spec->layouts[0].tiles.size() == 12 && spec->layouts[0].tiles[0].gfx == gfx, __LINE__);
-	StationNeed(spec->min_year == 0 && spec->max_year == CalendarTime::MAX_YEAR && spec->catchment == MAX_CATCHMENT && spec->noise_level == 7 && spec->maintenance_cost == 123 && spec->IsAvailable() && GetString(spec->name) == "Airport 492", __LINE__);
-	StationNeed(AirportTileSpec::Get(0)->grf_prop.override_id == gfx && !AirportTileSpec::Get(0)->enabled && tile_spec->animation.frames == 8 && tile_spec->animation.speed == 0 && tile_spec->grf_prop.subst_id == 0 && tile_spec->badges == spec->badges && tile_spec->badges.size() == 1 && GetBadge(tile_spec->badges[0])->features.Test(GSF_TRAMTYPES), __LINE__);
+	const auto *spec = GetAirportSpec(type); const auto *tile_spec = GetAirportTileSpec(gfx);
+	StationNeed(FixtureAirportSpecAt(0)->grf_prop.override_id == type && !FixtureAirportSpecAt(0)->enabled && spec->grf_prop.subst_id == 0 && spec->size_x == 4 && spec->size_y == 3 && spec->layouts.size() == 1 && spec->layouts[0].rotation == DIR_N && spec->layouts[0].tiles.size() == 12 && spec->layouts[0].tiles[0].gfx == gfx, __LINE__);
+	StationNeed(spec->min_year == 0 && spec->max_year == CalendarTime::MAX_YEAR && spec->catchment == MAX_CATCHMENT && spec->noise_level == 7 && spec->maintenance_cost == 123 && IsAirportSpecAvailable(spec) && GetString(spec->name) == "Airport 492", __LINE__);
+	StationNeed(GetAirportTileSpec(0)->grf_prop.override_id == gfx && !GetAirportTileSpec(0)->enabled && tile_spec->animation.frames == 8 && tile_spec->animation.speed == 0 && tile_spec->grf_prop.subst_id == 0 && std::ranges::equal(tile_spec->badges, spec->badges) && tile_spec->badges.size() == 1 && GetBadge(tile_spec->badges[0])->features.Test(GSF_TRAMTYPES), __LINE__);
 	for (char initial : {'B', 'T'}) { auto *config = GetGRFConfig(AirportDefinitionID(initial)); StationNeed(config != nullptr && config->status == GCS_DISABLED && config->errors.size() == 1 && config->errors[0].message == STR_NEWGRF_ERROR_READ_BOUNDS, __LINE__); }
 	fmt::print(stderr, "STCMD airport-def-registry {} {} {} {} {}\n", type, gfx, spec->index, spec->class_index, AirportClass::GetClassCount());
-	for (AirportClassID c = APC_BEGIN; c < AirportClass::GetClassCount(); c++) { const auto *klass = AirportClass::Get(c); for (uint i = 0; i < klass->GetSpecCount(); i++) fmt::print(stderr, "STCMD airport-def-class {} {} {}\n", c, i, klass->GetSpec(i)->GetIndex()); }
-	for (uint id = 0; id < NUM_AIRPORTS; id++) { auto *value = AirportFixtureBaseSpec(id); if (value->grf_prop.grfid || value->grf_prop.override_id != AT_INVALID) fmt::print(stderr, "STCMD airport-def-spec {} {} {} {} {} {}\n", id, value->enabled, value->grf_prop.grfid, value->grf_prop.local_id, value->grf_prop.subst_id, value->grf_prop.override_id); }
+	for (AirportClassID c = APC_BEGIN; c < AirportClass::GetClassCount(); c++) { const auto *klass = AirportClass::Get(c); for (uint i = 0; i < klass->GetSpecCount(); i++) fmt::print(stderr, "STCMD airport-def-class {} {} {}\n", c, i, GetAirportSpecIndex(klass->GetSpec(i))); }
+	for (uint id = 0; id < NUM_AIRPORTS; id++) { auto *value = FixtureAirportSpecAt(id); if (value->grf_prop.grfid || value->grf_prop.override_id != AT_INVALID) fmt::print(stderr, "STCMD airport-def-spec {} {} {} {} {} {}\n", id, value->enabled, value->grf_prop.grfid, value->grf_prop.local_id, value->grf_prop.subst_id, value->grf_prop.override_id); }
 	for (const auto &part : spec->layouts[0].tiles) fmt::print(stderr, "STCMD airport-def-layout {} {} {}\n", part.ti.x, part.ti.y, part.gfx);
 	for (uint id = 0; id < NUM_AIRPORTTILES; id++) { const auto &map = _airporttile_mngr.mappings[id]; if (map.grfid) fmt::print(stderr, "STCMD airport-def-tile-map {} {} {} {}\n", id, map.grfid, map.entity_id, map.substitute_id); }
 	Station *station = nullptr;

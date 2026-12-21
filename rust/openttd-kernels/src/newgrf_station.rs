@@ -1223,12 +1223,9 @@ unsafe fn station_get_newgrf_variable(
             } else {
                 // SAFETY: The command table's airport table lives for the process.
                 let airports = unsafe { &*c.airport_runtime };
-                u32::from(
-                    (airports.ttd_airport_type)(crate::station_base::station_airport_get_spec(
-                        st, airports,
-                    ))
-                    .to_underlying(),
-                )
+                let spec = crate::station_base::station_airport_get_spec(st, airports);
+                // SAFETY: A slot of the static array or the dummy constant; a field-sized load.
+                u32::from(unsafe { (*spec).ttd_airport_type }.to_underlying())
             };
         }
         0xF2 => return stop_status(shared, st, true),
