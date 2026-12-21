@@ -252,14 +252,9 @@ pub fn calculate_hash_v1(
     *out = hash.finalize().into();
 }
 
-/// `crypto_wipe`: overwrites `data` with zeros using a barrier against dead-store elimination.
-pub fn wipe(data: &mut [u8]) {
-    data.zeroize();
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Hash, calculate_hash_v1, ct_is_zero_key, generate_uid_hash, wipe};
+    use super::{Hash, Zeroize, calculate_hash_v1, ct_is_zero_key, generate_uid_hash};
     use std::cell::Cell;
 
     #[test]
@@ -343,13 +338,13 @@ mod tests {
     }
 
     #[test]
-    fn wipe_zeroes_non_empty_and_accepts_empty() {
+    fn zeroize_wipes_non_empty_and_accepts_empty() {
         let mut buf = [0x5A_u8; 32];
-        wipe(&mut buf);
+        buf.zeroize();
         assert_eq!(buf, [0_u8; 32]);
 
         let empty: &mut [u8] = &mut [];
-        wipe(empty);
+        empty.zeroize();
     }
 
     #[test]

@@ -16,6 +16,7 @@
 
 use super::{calculate_hash_v1, ed25519_check, generate_uid_hash, public_key};
 use crate::services::{ffi_slice, ffi_slice_mut};
+use openttd_crypto::Zeroize;
 use std::{ffi::c_void, ptr};
 
 /// `crypto_x25519_public_key`.
@@ -42,7 +43,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_crypto_public_key(out: *mut u8, sec
 pub(crate) unsafe extern "C" fn openttd_rust_crypto_wipe(data: *mut u8, length: usize) {
     // SAFETY: Caller guarantees `data` is exclusively accessible and initialized for `length`
     // bytes (null only when `length == 0`, which `ffi_slice_mut` handles without dereferencing).
-    openttd_crypto::wipe(unsafe { ffi_slice_mut(data, length) });
+    unsafe { ffi_slice_mut(data, length) }.zeroize();
 }
 
 /// `crypto_ed25519_check`, for `ValidateSignature` (`signature.cpp`).
