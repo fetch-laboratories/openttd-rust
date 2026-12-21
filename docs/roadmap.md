@@ -78,19 +78,20 @@ Root's first actions:
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
 Planned, reviewed and ready now (dispatched entries are in the [resume checkpoint](#resume-checkpoint)):
-1. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
-2. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; unblocks #635 and #1227 PR 4; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)).
-3. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; waits on #1312, which edits the same old-loader files; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
+1. **#638 PR 1** (persistent storage + `ObjectSpec` #498; 160–210; first because #1227 PR 4, phase 3's last PR, waits on its #498; also unblocks #635; no fixture export pair, by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7906163032)).
+2. **#906 PR 1** (order lists, `ORDR`/`ORDL`, Rust struct-list codec; 150–200; unblocks vehicles).
+3. **#725 PR 2** (YAPF fixtures: seven Catch2 files and `road_yapf_ffi.h` go, eleven native cases become fourteen Rust tests; about 540 net; closes #725; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/725#issuecomment-7907924225)).
+4. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; waits on #1312, which edits the same old-loader files; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
 
 Plans predate merges 238 to 255: each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
 
 Ready to plan (in order):
+- **#717** (link graphs) and **#656/#598/#599** (vehicles, which also takes `pbs-console.cpp`, `follower_probe.hpp` and `train.cpp`'s kept cases from #725), once #906 PR 1 is dispatched.
 - **#638 PRs 4–5** (depot/sign and goal/story/league pools; #1243 PR 2 goes before both).
 
 Queued behind in-flight PRs (plan when predecessor is in review):
-- **#717** (link graphs) and **#656/#598/#599** (vehicles) after #906 PR 1.
 - **#906 PR 2** (`BKOR`, 170–230), **#638 PRs 2–3**, **#1243 PR 2**, **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch), and **#1227 PR 4** (after #498 in #638 PR 1).
-- **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#907** (companies/groups, unblocked by #1264); **#565** (map remainder, last in #716).
+- **#634** (stations, after #1227 PR 3 and #717); **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
@@ -133,9 +134,9 @@ Running since 2026-12-21 08:13Z at merge 255 with the implementer limit lifted t
 | **#1227 PR 3** (airport/airport-tile definitions; 90–135; unblocks #634) | Dispatched at merge 255 | Implementer reports to root if net removal is under 100 |
 | **#1243 PR 1** (script text encoding + story button/news/viewport wrappers; 125–180) | Dispatched at merge 255 | Implementer carries it to merge |
 | **#1192 PR 6** (sprite-group records and `SpriteGroupPool`; recounted to 40–100 net, dispatched as the owner's last PR by [root's ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1192#issuecomment-7906452141); closes #1192) | Dispatched at merge 255 | Implementer asks root only if fork C++ would rise |
-| **#725 PR 2** (~900 lines of YAPF fixtures) | Planner running | Root settles open questions, then queues it |
-| Planned queue (3 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
-| Ready to plan (1 entry) | Queued | One planner each in queue order as agent slots free |
+| **#907** (companies and groups) | Planner running | Root settles open questions, then queues it |
+| Planned queue (4 entries) | Plans on issues | Dispatch in [ready-queue](#ready-queue) order as slots free (all four are held) |
+| Ready to plan | #717 and #656 once #906 PR 1 is dispatched; #638 PRs 4–5 once #1243 PR 2 is planned | One planner at a time while four implementers run |
 | Platform cadence | Passed at merge 255 (run 50758472274); the five earlier reds were macOS jobs, retired by #1282 | Next at merge 260 |
 | Speed set & stocktake | Stocktake taken at merge 255; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor when the host is quiet; next stocktake after merge 263 |
 
