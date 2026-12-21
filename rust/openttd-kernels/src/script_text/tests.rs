@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::company_type::CompanyID;
-use crate::game_text::ParamType;
 use crate::game_text::test_support::{GameString, bind, param};
 use crate::script_log::ScriptLogType;
 use crate::script_object::ObjectServices;
@@ -58,7 +57,12 @@ extern "C" fn release(object: *mut ScriptObject) {
     unsafe { (*CALLS.get()).push(Count::Release(object as usize, first)) };
 }
 
-static OBJECTS: ObjectServices = ObjectServices { add_ref, release };
+static OBJECTS: ObjectServices = {
+    let mut table = ObjectServices::TEST_TABLE;
+    table.add_ref = add_ref;
+    table.release = release;
+    table
+};
 
 /// The calls recorded since the last take.
 #[expect(

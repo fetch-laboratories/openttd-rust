@@ -12,7 +12,6 @@
 //! check, as the original does. A fatal error of the encoder reaches `ScriptObject::DoPlanned`,
 //! which throws it once no Rust frame is on the stack.
 
-use crate::company_type::CompanyID as GameCompanyID;
 use crate::industry_type::IndustryID;
 use crate::news_cmd::CmdCustomNewsItem;
 use crate::news_type::NewsReference;
@@ -171,7 +170,7 @@ pub(crate) fn create(
         return Ok(false);
     }
 
-    let c: GameCompanyID = script_company::from_script_company_id(args.company);
+    let c = script_company::from_script_company_id(args.company);
 
     plan.write(&CmdCustomNewsItem {
         r#type: args.r#type.news_type(),

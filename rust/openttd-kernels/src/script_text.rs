@@ -397,7 +397,7 @@ struct Encoding<'b, 'p> {
     idx: usize,
 }
 
-impl<'p> Encoding<'_, 'p> {
+impl Encoding<'_, '_> {
     /// `name(param_count + 1)`, the start of each message.
     fn at(&self, offset: i32) -> Message {
         Message::new()

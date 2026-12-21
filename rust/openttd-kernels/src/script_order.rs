@@ -122,21 +122,11 @@ pub(crate) fn get_order_type_by_tile(w: &World<'_>, t: TileIndex) -> OrderType {
             return OrderType::OT_GOTO_STATION;
         }
 
-        TileType::MP_WATER => {
-            if w.is_ship_depot(t) {
-                return OrderType::OT_GOTO_DEPOT;
-            }
+        TileType::MP_WATER if w.is_ship_depot(t) => return OrderType::OT_GOTO_DEPOT,
+        TileType::MP_ROAD if w.get_road_tile_type(t) == RoadTileType::Depot => {
+            return OrderType::OT_GOTO_DEPOT;
         }
-        TileType::MP_ROAD => {
-            if w.get_road_tile_type(t) == RoadTileType::Depot {
-                return OrderType::OT_GOTO_DEPOT;
-            }
-        }
-        TileType::MP_RAILWAY => {
-            if w.is_rail_depot(t) {
-                return OrderType::OT_GOTO_DEPOT;
-            }
-        }
+        TileType::MP_RAILWAY if w.is_rail_depot(t) => return OrderType::OT_GOTO_DEPOT,
         _ => {}
     }
 

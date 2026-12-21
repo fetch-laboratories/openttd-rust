@@ -82,8 +82,8 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_game_text_bind(services: *const Services) {
-    // SAFETY: This function's contract.
-    SERVICES.exchange(unsafe { &*services });
+    // The caller's contract: the table lives for the process.
+    SERVICES.exchange(services);
 }
 
 /// The bound table; a call before the native table binds aborts.
@@ -153,17 +153,17 @@ pub(crate) mod test_support {
 
     #[expect(unsafe_code, reason = "the leaf's out-parameter")]
     extern "C" fn string_params(id: u32, count: *mut usize) -> *const StringParam {
-        let params = strings()
-            .get(id as usize)
-            .map_or(&[][..], |s| &s.params[..]);
+        let params = strings().get(id as usize).map_or(&[][..], |s| &*s.params);
         // SAFETY: The caller passes its live count.
         unsafe { *count = params.len() };
         params.as_ptr()
     }
 
-    static TABLE: Services = Services {
-        string_name,
-        string_params,
+    static TABLE: Services = {
+        let mut table = Services::TEST_TABLE;
+        table.string_name = string_name;
+        table.string_params = string_params;
+        table
     };
 
     /// A parameter of `kind` consuming `consumes`, written by `cmd`.
@@ -184,6 +184,6 @@ pub(crate) mod test_support {
     pub(crate) fn bind(strings: Vec<GameString>) -> ServiceGuard<Services> {
         // SAFETY: Serialized by the test lock; no view of the old strings is live.
         unsafe { *STRINGS.get() = strings };
-        SERVICES.guard(&TABLE)
+        SERVICES.guard(&raw const TABLE)
     }
 }
