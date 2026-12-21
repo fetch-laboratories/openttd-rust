@@ -671,6 +671,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_record_delete(record: *mut Vehicle
 ///
 /// # Safety
 /// `v` is a live record.
+#[expect(
+    unsafe_code,
+    reason = "the native export over the caller's live record"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_shift_dates(v: *mut VehicleRecord, interval: i32) {
     crate::vehicle::VehicleRef::of(v).shift_dates(EconomyDate::from_base(interval));
@@ -748,6 +752,7 @@ macro_rules! record_accessors {
     (@get $(#[$doc:meta])* $field:ident: $type:ty) => {
         $(#[$doc])*
         #[inline]
+        #[expect(unsafe_code, reason = "reads the live record's field in place")]
         pub(crate) fn $field(self) -> $type {
             read_field!(self.0.as_ptr(), $field)
         }
@@ -755,6 +760,7 @@ macro_rules! record_accessors {
     (@set $(#[$doc:meta])* $field:ident, $set:ident: $type:ty) => {
         $(#[$doc])*
         #[inline]
+        #[expect(unsafe_code, reason = "writes the live record's field in place")]
         pub(crate) fn $set(self, value: $type) {
             write_field!(self.0.as_ptr(), $field, value);
         }

@@ -639,36 +639,42 @@ pub(crate) unsafe fn set_disaster_vehicle(s: *mut State, disaster_vehicle: Vehic
 /// `RoadVehicle::roadtype`.
 /// # Safety
 /// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "reads the road owner's field in place")]
 pub(crate) unsafe fn roadtype(s: *const State) -> RoadType {
     read_field!(s, fields.roadtype)
 }
 /// Store `RoadVehicle::roadtype`.
 /// # Safety
 /// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "writes the road owner's field in place")]
 pub(crate) unsafe fn set_roadtype(s: *mut State, roadtype: RoadType) {
     write_field!(s, fields.roadtype, roadtype);
 }
 /// `RoadVehicle::compatible_roadtypes`.
 /// # Safety
 /// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "reads the road owner's field in place")]
 pub(crate) unsafe fn compatible_roadtypes(s: *const State) -> RoadTypes {
     read_field!(s, fields.compatible_roadtypes)
 }
 /// Store `RoadVehicle::compatible_roadtypes`.
 /// # Safety
 /// As [`crashed_ctr`].
+#[expect(unsafe_code, reason = "writes the road owner's field in place")]
 pub(crate) unsafe fn set_compatible_roadtypes(s: *mut State, roadtypes: RoadTypes) {
     write_field!(s, fields.compatible_roadtypes, roadtypes);
 }
 
 impl VehicleRef {
     /// `RoadVehicle::roadtype` of a live road vehicle: roadtype of this vehicle.
+    #[expect(unsafe_code, reason = "reads the live road vehicle's owner")]
     pub(crate) fn roadtype(self) -> RoadType {
         // SAFETY: The road vehicle's live owner.
         unsafe { roadtype(self.road()) }
     }
     /// `RoadVehicle::compatible_roadtypes` of a live road vehicle: roadtypes this consist is
     /// powered on.
+    #[expect(unsafe_code, reason = "reads the live road vehicle's owner")]
     pub(crate) fn compatible_roadtypes(self) -> RoadTypes {
         // SAFETY: The road vehicle's live owner.
         unsafe { compatible_roadtypes(self.road()) }

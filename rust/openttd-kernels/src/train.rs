@@ -382,9 +382,11 @@ impl Handle {
         write_field!(self.owner, cached_tilt, cached_tilt);
     }
     /// `TrainCache::cached_override`: cached wagon override spritegroup.
+    #[expect(unsafe_code, reason = "reads the live train owner's field in place")]
     pub(crate) fn cached_override(self) -> *const crate::newgrf_spritegroup::SpriteGroup {
         read_field!(self.owner, cached_override)
     }
+    #[expect(unsafe_code, reason = "writes the live train owner's field in place")]
     pub(crate) fn set_cached_override(
         self,
         cached_override: *const crate::newgrf_spritegroup::SpriteGroup,

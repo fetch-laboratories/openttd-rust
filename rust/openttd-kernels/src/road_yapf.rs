@@ -930,9 +930,9 @@ mod tests {
     /// A search for a road vehicle record that lives for the test process, whose current
     /// order's stored type byte is `order_type` and its destination `dest`: a road vehicle of
     /// `ROADTYPE_ROAD`, powered on road.
-    #[allow(
+    #[expect(
         unsafe_code,
-        reason = "attaches the leaked order state to the live record"
+        reason = "attaches the leaked order and road states to the live record"
     )]
     fn search_to(s: &Services, input: Input, order_type: OrderType, dest: u16) -> CYapfRoad<'_> {
         let record = crate::vehicle_base::VehicleRecord::new(
