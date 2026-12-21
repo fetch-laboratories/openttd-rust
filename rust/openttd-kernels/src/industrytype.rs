@@ -58,8 +58,10 @@ impl<T> NativeVec<T> {
         unsafe { ((*this).items.cast_const(), (*this).count) }
     }
     /// Replace the vector at `this`, whose elements are plain data of `size` bytes aligned to
-    /// `align` (`T`'s), with `count` elements copied from `items`, allocated as this owner's
-    /// `from_vec` would, so that its drop frees them.
+    /// `align`, the layout of the element type of the vector's real owner, with `count` elements
+    /// copied from `items`, allocated as that owner's `from_vec` would, so that its drop frees
+    /// them. `this` may be any `NativeVec` view of the vector, as every element type shares the
+    /// header.
     ///
     /// # Safety
     /// `this` is a live vector of such elements, which have no destructor, and `items` is

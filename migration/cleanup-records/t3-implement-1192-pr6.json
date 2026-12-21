@@ -23,7 +23,7 @@
     "existing_alternatives": "Each of the 27 fixture files converting its own group construction, deletion, vector writes and pool reads per role would repeat the role split; rewriting the consoles as Rust tests here would move other owners' class-2 files that #736 retires with those owners.",
     "kind": "growth",
     "reason": "#1192 PR 6: one dual-role fixture header (sprite-group-fixture.hpp) is the original expression in the reference role and the Rust records, pool and vectors in the candidate; the loading console observes the pool's count, extent and graph indices in every phase (the plan's one new observation), and two consoles rebuild a vector the record cannot insert into.",
-    "retirement_condition": "Retires with the last console fixture that builds a sprite group, as each owner on #736 retires its consoles.",
-    "retiring_owner": "#736 (last: #565's landscape-console.hpp)"
+    "retirement_condition": "The fixtures' C++ groups and the native dispatch retire with the last fixture that derives from NativeSpriteGroup (#565's landscape-console.hpp); the header's remaining helpers retire with the last console that builds a group, the loading console, which stays until phase 5's NewGRF resolver and drawing owner.",
+    "retiring_owner": "#736: #565 (native dispatch) and phase 5 (newgrf-loading-console.cpp)"
   }
 ]

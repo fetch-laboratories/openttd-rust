@@ -2680,8 +2680,9 @@ unsafe fn resolve_real_sprite_group(
     unsafe { SpriteGroup::resolve(s, ResolverObject::resolve_real(s, ro, group), ro, false) }
 }
 
-/// The sprite-group table: the group-member leaves, the profiler, the bindings of a C++-built
-/// object and the unported classes' virtuals, and the features' tables.
+/// The sprite-group table: the profiler, the bindings of a C++-built object, the unported
+/// classes' virtuals, the native groups' `Resolve`, the native divisions, and the features'
+/// tables.
 #[repr(C)]
 pub struct Services {
     /// The file's active profiler, or null (`std::ranges::find` with the `active` test).
