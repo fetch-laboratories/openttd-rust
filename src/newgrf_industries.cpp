@@ -41,8 +41,6 @@
 /* Since the industry IDs defined by the GRF file don't necessarily correlate
  * to those used by the game, the IDs used for overriding old industries must be
  * translated when the idustry spec is set. */
-IndustryOverrideManager _industry_mngr(NEW_INDUSTRYOFFSET, NUM_INDUSTRYTYPES, IT_INVALID);
-IndustryTileOverrideManager _industile_mngr(NEW_INDUSTRYTILEOFFSET, NUM_INDUSTRYTILES, INVALID_INDUSTRYTILE);
 
 
 /* virtual */ uint32_t IndustriesScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
@@ -99,7 +97,7 @@ GrfSpecFeature IndustriesResolverObject::GetFeature() const
 
 uint32_t IndustriesResolverObject::GetDebugID() const
 {
-	return RustSpecLocalID(GetIndustrySpec(this->industries_scope.context.type));
+	return GetIndustrySpec(this->industries_scope.context.type)->grf_prop.local_id;
 }
 
 /**

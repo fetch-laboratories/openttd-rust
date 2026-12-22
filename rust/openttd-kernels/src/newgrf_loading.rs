@@ -110,8 +110,8 @@ crate::abi::layouts! {
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         add_badge_classes_to_configuration,
-        industry_legend, initialize_sounds, linkstats_legend, reset_bridges, reset_currencies,
-        reset_faces, sort_industries
+        industry_legend, linkstats_legend, reset_bridges, reset_currencies,
+        reset_faces, snd_copy_to_pool, sort_industries
     };
 }
 
@@ -428,8 +428,6 @@ pub struct Services {
     add_badge_classes_to_configuration: extern "C" fn(),
     /// `BuildIndustriesLegend` (`smallmap_gui.cpp`).
     industry_legend: extern "C" fn(),
-    /// `InitializeSoundPool` (`newgrf_sound.cpp`).
-    initialize_sounds: extern "C" fn(),
     /// `BuildLinkStatsLegend` (`smallmap_gui.cpp`).
     linkstats_legend: extern "C" fn(),
     /// `ResetBridges` (`tunnelbridge_cmd.cpp`).
@@ -438,6 +436,8 @@ pub struct Services {
     reset_currencies: extern "C" fn(),
     /// `ResetFaces` (`newgrf_badge.cpp`'s neighbour `company_manager_face.h`).
     reset_faces: extern "C" fn(),
+    /// `SndCopyToPool` (`sound.cpp`), which allocates its entries from the Rust pool.
+    pub(crate) snd_copy_to_pool: extern "C" fn(),
     /// `SortIndustryTypes` (`industry_gui.cpp`).
     sort_industries: extern "C" fn(),
 }
@@ -876,9 +876,34 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Clear all GRF overrides
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
 
-    (s.initialize_sounds)();
+    crate::newgrf_sound::initialize_sound_pool(s);
     crate::newgrf_spritegroup::clean_pool();
     crate::newgrf_act2::reset_callbacks(false);
+}
+
+/// `ResetPersistentNewGRFData`: reset `NewGRF` data which is stored persistently in savegames.
+#[expect(
+    unsafe_code,
+    reason = "the process-wide override managers (the module's contract)"
+)]
+pub(crate) fn reset_persistent_new_grf_data(s: &Services) {
+    // Reset override managers
+    crate::engine_loading::reset_to_default_mapping(s.engine());
+    // SAFETY: The module's contract; each borrow of a manager ends with its call.
+    unsafe {
+        (*crate::override_manager::house_mngr()).reset_mapping();
+        (*crate::override_manager::industry_mngr()).reset_mapping();
+        (*crate::override_manager::industile_mngr()).reset_mapping();
+        (*crate::override_manager::airport_mngr()).reset_mapping();
+        (*crate::override_manager::airporttile_mngr()).reset_mapping();
+    }
+}
+
+/// [`reset_persistent_new_grf_data`] for C++'s `ResetPersistentNewGRFData` facade.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_grf_reset_persistent(s: &Services) {
+    reset_persistent_new_grf_data(s);
 }
 
 /// [`reset_new_grf_data`] for C++'s `ResetNewGRFData` facade.
@@ -3422,13 +3447,22 @@ pub(crate) const TEST_TABLE: Services = Services {
 
     add_badge_classes_to_configuration: crate::test_tables::unreachable0,
     industry_legend: crate::test_tables::unreachable0,
-    initialize_sounds: crate::test_tables::unreachable0,
     linkstats_legend: crate::test_tables::unreachable0,
     reset_bridges: crate::test_tables::unreachable0,
     reset_currencies: crate::test_tables::unreachable0,
     reset_faces: crate::test_tables::unreachable0,
+    snd_copy_to_pool: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };
+
+/// [`TEST_TABLE`] over `engine`, for the engine loader's tests.
+#[cfg(test)]
+pub(crate) fn table_with_engine(engine: &crate::engine_loading::Services) -> Services {
+    Services {
+        engine,
+        ..TEST_TABLE
+    }
+}
 
 #[cfg(test)]
 mod param_set_tests {

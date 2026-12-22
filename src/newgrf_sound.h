@@ -13,6 +13,7 @@
 #include "sound_type.h"
 #include "tile_type.h"
 #include "vehicle_type.h"
+#include "rust/rust_vector.h"
 
 /** Events at which a sound might be played. */
 enum VehicleSoundEvent : uint8_t {
@@ -28,12 +29,15 @@ enum VehicleSoundEvent : uint8_t {
 };
 
 
+/* The sound pool is defined in Rust (newgrf_sound.rs) and read in place. */
+extern "C" RustVector<SoundEntry> *openttd_rust_sounds();
+inline RustVector<SoundEntry> &_sounds = *openttd_rust_sounds();
+inline SoundEntry *GetSound(SoundID index) { return index >= _sounds.size() ? nullptr : &_sounds[index]; }
+inline uint GetNumSounds() { return (uint)_sounds.size(); }
+
 SoundEntry *AllocateSound(uint num);
-void InitializeSoundPool();
 bool LoadNewGRFSound(SoundEntry &sound, SoundID sound_id);
 SoundID GetNewGRFSoundID(const struct GRFFile *file, SoundID sound_id);
-SoundEntry *GetSound(SoundID sound_id);
-uint GetNumSounds();
 size_t GetSoundPoolAllocatedMemory();
 bool PlayVehicleSound(const Vehicle *v, VehicleSoundEvent event, bool force  = false);
 void PlayTileSound(const struct GRFFile *file, SoundID sound_id, TileIndex tile);

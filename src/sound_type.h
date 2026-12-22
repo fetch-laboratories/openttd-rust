@@ -16,19 +16,8 @@ enum class SoundSource : uint8_t {
 	NewGRF,
 };
 
-struct SoundEntry {
-	std::shared_ptr<std::vector<std::byte>> data;
-	class RandomAccessFile *file;
-	size_t file_offset;
-	size_t file_size;
-	uint16_t rate;
-	uint8_t bits_per_sample;
-	uint8_t channels;
-	uint8_t volume;
-	uint8_t priority;
-	SoundSource source;
-	uint8_t grf_container_ver; ///< NewGRF container version if the sound is from a NewGRF.
-};
+/* SoundEntry is defined in Rust (sound_type.rs) and read in place. */
+#include "abi-record-sound_entry.h"
 
 /**
  * Sound effects from baseset.

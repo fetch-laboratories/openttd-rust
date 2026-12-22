@@ -19,11 +19,11 @@
 #include "random_access_file_type.h"
 #include "debug.h"
 #include "settings_type.h"
+#include "rust/services_ffi.h"
 
 #include "safeguards.h"
 
-static std::vector<SoundEntry> _sounds;
-
+extern "C" SoundEntry *openttd_rust_allocate_sound(const OpenTTDSharedServices *, uint32_t);
 
 /**
  * Allocate sound slots.
@@ -32,31 +32,7 @@ static std::vector<SoundEntry> _sounds;
  */
 SoundEntry *AllocateSound(uint num)
 {
-	size_t pos = _sounds.size();
-	_sounds.insert(_sounds.end(), num, SoundEntry());
-	return &_sounds[pos];
-}
-
-
-void InitializeSoundPool()
-{
-	_sounds.clear();
-
-	/* Copy original sound data to the pool */
-	SndCopyToPool();
-}
-
-
-SoundEntry *GetSound(SoundID index)
-{
-	if (index >= _sounds.size()) return nullptr;
-	return &_sounds[index];
-}
-
-
-uint GetNumSounds()
-{
-	return (uint)_sounds.size();
+	return openttd_rust_allocate_sound(&GetRustSharedServices(), num);
 }
 
 /**

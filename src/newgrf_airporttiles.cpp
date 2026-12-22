@@ -41,7 +41,6 @@ const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
 	return services;
 }
 
-AirportTileOverrideManager _airporttile_mngr(NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES, INVALID_AIRPORTTILE);
 
 /**
  * Do airporttile gfx ID translation for NewGRFs.

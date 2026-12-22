@@ -1,0 +1,46 @@
+[
+  {
+    "retires": [
+      "ctest:NewGRF - canonical manager virtual dispatch and reset lifetimes"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It called the C++ OverrideManagerBase shell over its Rust owner: the shell's copies, its virtual GetID and the two resets. #1227 PR 4 deletes the shell, so its copy and dispatch have no counterpart; the resets and searches, whose expectations are the original's bodies in newgrf_commons.cpp, are a Rust test of the record (ADR 0023).",
+    "observations": {
+      "ResetMapping clears the mappings and leaves the overrides; ResetOverride clears the overrides and leaves the mappings; GetGRFID and GetSubstituteID read the mapping; the industry manager's GetID also searches the overrides": [
+        "rust:lib:override_manager::tests::resets_clear_one_table_and_the_industry_search_reads_both"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:NewGRF - temporary managers preserve canonical industry owner"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It checked that a temporary or copied C++ industry manager did not take over the registration of the canonical one. #1227 PR 4 deletes the registration and the class: _industry_mngr is a Rust static. The lookup through industry variable 0x67 and GetID that it used as its observation is a Rust test (ADR 0023).",
+    "observations": {
+      "Variable 0x67 counts the industries of the type _industry_mngr maps for the GRF ID in register 0x100 and the parameter's local ID, and GetID returns that type": [
+        "rust:lib:industry::resolver::tests::the_mapped_industry_type_is_shared_across_serialized_threads"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:NewGRF - temporary managers preserve canonical tile owner"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It checked that a temporary C++ industry tile manager did not take over the registration of the canonical one. #1227 PR 4 deletes the registration and the class: _industile_mngr is a Rust static. The property 0x08 definitions it used as its observation are a Rust test (ADR 0023).",
+    "observations": {
+      "Property 0x08 for industry tiles 0 and 1 of a version 8 file succeeds and maps them to the first two IDs from NEW_INDUSTRYTILEOFFSET": [
+        "rust:lib:newgrf_act0::tests::defined_industry_tiles_reserve_ids_from_the_offset"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:NewGRF - industry mapping is shared across serialized threads"
+    ],
+    "oracle": "Fork-only native case, absent from the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. It read a mapping of _industry_mngr on a second thread. #1227 PR 4 makes the manager a Rust static, and the observation a Rust test (ADR 0023).",
+    "observations": {
+      "A mapping stored on one thread is found by variable 0x67 and by GetID on another": [
+        "rust:lib:industry::resolver::tests::the_mapped_industry_type_is_shared_across_serialized_threads"
+      ]
+    }
+  }
+]
