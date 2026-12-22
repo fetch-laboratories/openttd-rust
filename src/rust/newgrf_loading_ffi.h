@@ -38,7 +38,7 @@ struct OpenTTDGrfLoadingServices;
 extern "C" {
 void openttd_rust_grf_load(const OpenTTDGrfLoadingServices *, SpriteID, uint32_t);
 void openttd_rust_grf_reset(const OpenTTDGrfLoadingServices *);
-void openttd_rust_grf_reset_persistent(const OpenTTDGrfLoadingServices *);
+void openttd_rust_grf_reset_persistent();
 uint8_t openttd_rust_fill_grf_details(const OpenTTDGrfLoadingServices *, GRFConfig *, bool, Subdirectory);
 uint8_t openttd_rust_grf_scanner_add_file(const OpenTTDGrfLoadingServices *, OpenTTDByteSpan, uint32_t *, bool);
 void openttd_rust_update_newgrf_config_palette(const struct OpenTTDSharedServices *);

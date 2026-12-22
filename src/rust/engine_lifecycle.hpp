@@ -34,7 +34,7 @@ struct GRFFile;
 using OpenTTDEngineLifecycle = OpenTTDEngine;
 extern "C" {
 OpenTTDEngineLifecycle *openttd_rust_engine_new();
-void openttd_rust_engine_construct(OpenTTDEngineLifecycle *, const OpenTTDEngineDefaults *, VehicleType, uint16_t);
+void openttd_rust_engine_construct(OpenTTDEngineLifecycle *, VehicleType, uint16_t);
 void openttd_rust_engine_destroy(OpenTTDEngineLifecycle *);
 }
 #endif /* RUST_ENGINE_LIFECYCLE_HPP */

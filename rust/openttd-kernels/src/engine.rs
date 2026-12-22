@@ -54,6 +54,10 @@ use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
 use crate::strings_type::{EncodedString, StringID};
+use crate::table::engines::{
+    ORIG_AIRCRAFT_VEHICLE_INFO, ORIG_ENGINE_INFO, ORIG_RAIL_VEHICLE_INFO, ORIG_ROAD_VEHICLE_INFO,
+    ORIG_SHIP_VEHICLE_INFO,
+};
 use crate::table::strings::{
     STR_ERROR_NAME_MUST_BE_UNIQUE, STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL,
     STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL_EXPLANATION, STR_ERROR_NO_VEHICLES_AVAILABLE_YET,
@@ -78,6 +82,34 @@ use crate::witness::{
     ENGINE_OFFER, ENGINE_PENALTY, ENGINE_RENAME, ENGINE_RETIRE, ENGINE_SYNC, ENGINE_VISIBILITY,
     hit,
 };
+
+/// `_engine_counts`: number of engines of each vehicle type in original engine data.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's `uint8_t` table of the original tables' lengths"
+)]
+pub(crate) const ENGINE_COUNTS: [u8; 4] = [
+    ORIG_RAIL_VEHICLE_INFO.len() as u8,
+    ORIG_ROAD_VEHICLE_INFO.len() as u8,
+    ORIG_SHIP_VEHICLE_INFO.len() as u8,
+    ORIG_AIRCRAFT_VEHICLE_INFO.len() as u8,
+];
+
+/// `_engine_offsets`: offset of the first engine of each vehicle type in original engine data.
+pub(crate) const ENGINE_OFFSETS: [u8; 4] = [
+    0,
+    ENGINE_COUNTS[0],
+    ENGINE_COUNTS[0] + ENGINE_COUNTS[1],
+    ENGINE_COUNTS[0] + ENGINE_COUNTS[1] + ENGINE_COUNTS[2],
+];
+
+const _: () = assert!(
+    ORIG_RAIL_VEHICLE_INFO.len()
+        + ORIG_ROAD_VEHICLE_INFO.len()
+        + ORIG_SHIP_VEHICLE_INFO.len()
+        + ORIG_AIRCRAFT_VEHICLE_INFO.len()
+        == ORIG_ENGINE_INFO.len()
+);
 
 crate::abi::shared_records! {
     fn abi_record;

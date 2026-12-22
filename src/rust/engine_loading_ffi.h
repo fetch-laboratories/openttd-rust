@@ -16,10 +16,6 @@ struct OpenTTDEngineLoadingServices {
 	const OpenTTDVehicleResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 
-	const OpenTTDEngineDefaults *defaults;
-	const uint8_t *engine_counts;
-	const uint8_t *engine_offsets;
-
 	void (*clean_pool)() noexcept OPENTTD_SERVICE_DEFAULT(clean_pool);
 	const OpenTTDEngine *(*construct)(VehicleType, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct);
 	void (*construct_at)(VehicleType, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct_at);
@@ -27,11 +23,9 @@ struct OpenTTDEngineLoadingServices {
 	bool (*is_valid_image_index_road)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_road);
 	bool (*is_valid_image_index_ship)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_ship);
 	bool (*is_valid_image_index_train)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_train);
-	void (*order_sort)(uint16_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(order_sort);
 	void (*reload_newgrf_data)() noexcept OPENTTD_SERVICE_DEFAULT(reload_newgrf_data);
 };
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
-void RustVehicleOrderSort(uint16_t *, size_t) noexcept;
 extern "C" {
 uint8_t openttd_rust_engine_reset_config_abi(const OpenTTDEngineLoadingServices *);
 extern "C++" inline bool openttd_rust_engine_reset_config(const OpenTTDEngineLoadingServices *a0) { return openttd_rust_engine_reset_config_abi(a0) != 0; }

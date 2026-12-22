@@ -276,11 +276,8 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
     return env
 
 
-def type_load_wraps(build: Path) -> tuple[str, ...]:
-    # Rust owns town-name and vehicle-order finalization; its pre-sort is the first native call.
-    if (build / "openttd-rust").exists():
-        return ("_Z20RustVehicleOrderSortPtm",)
-    return ("_Z29CommitVehicleListOrderChangesv",)
+# Both loaders call BuildLinkStatsLegend from newgrf.cpp, before they initialize the types.
+TYPE_LOAD_WRAPS = ("_Z20BuildLinkStatsLegendv",)
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -292,7 +289,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ADAPTER,
         "engines",
         native_test_support=True,
-        wraps=type_load_wraps(build),
+        wraps=TYPE_LOAD_WRAPS,
         replace_objects=("saveload.cpp.o", "/newgrf.cpp.o", "/newgrf_act0_cargo.cpp.o"),
     )
 

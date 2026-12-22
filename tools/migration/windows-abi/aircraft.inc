@@ -77,8 +77,7 @@ static void AircraftDirectBoundary()
 	resolver.vehicle = &vehicle;
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	engine_record = openttd_rust_engine_new();
-	const OpenTTDEngineDefaults defaults{};
-	openttd_rust_engine_construct(engine_record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
+	openttd_rust_engine_construct(engine_record, VEH_AIRCRAFT, UINT16_MAX);
 	engine_record->vehicle_info.aircraft.max_range = 41;
 	engine_record->info.cargo_age_period = 71;
 	static FixtureEnginePool engines;

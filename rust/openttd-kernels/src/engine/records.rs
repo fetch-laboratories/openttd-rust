@@ -2,10 +2,15 @@
 //! `EngineInfo` and the four `*VehicleInfo` records of `engine_type.h`, the variant that
 //! holds one of them, and `Engine::Engine(type, local_id)` over the original engine data.
 //! The variant's active tag, `vehicle_info_type`, gates every read of its payload.
+use super::{ENGINE_COUNTS, ENGINE_OFFSETS};
 use crate::cargo_type::{CargoLabel, CargoType};
 use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::newgrf::CargoLabelChoice;
 use crate::rail_type::{RailType, RailTypes};
+use crate::table::engines::{
+    ORIG_AIRCRAFT_VEHICLE_INFO, ORIG_ENGINE_INFO, ORIG_RAIL_VEHICLE_INFO, ORIG_ROAD_VEHICLE_INFO,
+    ORIG_SHIP_VEHICLE_INFO,
+};
 use crate::table::strings::{
     STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52, STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS,
     STR_VEHICLE_NAME_SHIP_MPS_OIL_TANKER, STR_VEHICLE_NAME_TRAIN_ENGINE_RAIL_KIRBY_PAUL_TANK_STEAM,
@@ -114,16 +119,6 @@ crate::abi::shared_records! {
         pub ship: ShipVehicleInfo,
         pub aircraft: AircraftVehicleInfo,
     }
-    /// Borrowed original tables, retained by native phase-4 data consumers.
-    "OpenTTDEngineDefaults" ["engine_spec"] => pub struct Defaults {
-        pub info: *const EngineInfo,
-        pub rail: *const RailVehicleInfo,
-        pub road: *const RoadVehicleInfo,
-        pub ship: *const ShipVehicleInfo,
-        pub aircraft: *const AircraftVehicleInfo,
-        pub counts: [u8; 4] => "std::array<uint8_t, 4>",
-        pub offsets: [u8; 4] => "std::array<uint8_t, 4>",
-    }
 }
 impl Default for RailVehicleInfo {
     fn default() -> Self {
@@ -224,24 +219,18 @@ impl Default for VehicleInfo {
 }
 impl super::Lifecycle {
     /// `Engine::Engine(type, local_id)`, into the shell's freshly allocated `record`, from the
-    /// original engine data in `defaults`.
+    /// original engine data of `table/engines.h`.
     ///
     /// # Safety
     /// `record` is the shell's unique live record with its default fields, and no observer
-    /// runs during construction. `defaults` borrows the original tables at their original
-    /// sizes.
-    #[allow(unsafe_code)] // The unique record and the original tables' elements.
+    /// runs during construction.
+    #[expect(unsafe_code, reason = "the constructor's unique live record")]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
     )]
-    pub(crate) unsafe fn construct(
-        record: *mut Self,
-        defaults: &Defaults,
-        r#type: VehicleType,
-        local_id: u16,
-    ) {
+    pub(crate) unsafe fn construct(record: *mut Self, r#type: VehicleType, local_id: u16) {
         // SAFETY: The constructor's unique live record (the caller's contract).
         let this = unsafe { &mut *record };
         this.r#type = r#type;
@@ -250,7 +239,7 @@ impl super::Lifecycle {
         this.preview_company = crate::company_type::CompanyID::Invalid.base();
 
         /* Check if this base engine is within the original engine data range */
-        if local_id >= u16::from(defaults.counts[usize::from(r#type.to_underlying())]) {
+        if local_id >= u16::from(ENGINE_COUNTS[usize::from(r#type.to_underlying())]) {
             /* Initialise default type-specific information. */
             match r#type {
                 VehicleType::VEH_TRAIN => {
@@ -299,19 +288,14 @@ impl super::Lifecycle {
         }
 
         /* Copy the original engine info for this slot */
-        // SAFETY: The offset and local ID index the original `_orig_engine_info`.
-        this.info = unsafe {
-            *defaults.info.add(
-                usize::from(defaults.offsets[usize::from(r#type.to_underlying())])
-                    + usize::from(local_id),
-            )
-        };
+        this.info =
+            ORIG_ENGINE_INFO[usize::from(ENGINE_OFFSETS[usize::from(r#type.to_underlying())])
+                + usize::from(local_id)];
 
         /* Copy the original engine data for this slot */
         match r#type {
             VehicleType::VEH_TRAIN => {
-                // SAFETY: The local ID indexes the original `_orig_rail_vehicle_info`.
-                let rvi = unsafe { *defaults.rail.add(usize::from(local_id)) };
+                let rvi = ORIG_RAIL_VEHICLE_INFO[usize::from(local_id)];
                 this.vehicle_info = VehicleInfo { rail: rvi };
                 this.vehicle_info_type = r#type;
                 this.original_image_index = rvi.image_index;
@@ -328,8 +312,7 @@ impl super::Lifecycle {
             }
 
             VehicleType::VEH_ROAD => {
-                // SAFETY: The local ID indexes the original `_orig_road_vehicle_info`.
-                let rvi = unsafe { *defaults.road.add(usize::from(local_id)) };
+                let rvi = ORIG_ROAD_VEHICLE_INFO[usize::from(local_id)];
                 this.vehicle_info = VehicleInfo { road: rvi };
                 this.vehicle_info_type = r#type;
                 this.original_image_index = rvi.image_index;
@@ -339,8 +322,7 @@ impl super::Lifecycle {
             }
 
             VehicleType::VEH_SHIP => {
-                // SAFETY: The local ID indexes the original `_orig_ship_vehicle_info`.
-                let svi = unsafe { *defaults.ship.add(usize::from(local_id)) };
+                let svi = ORIG_SHIP_VEHICLE_INFO[usize::from(local_id)];
                 this.vehicle_info = VehicleInfo { ship: svi };
                 this.vehicle_info_type = r#type;
                 this.original_image_index = svi.image_index;
@@ -350,8 +332,7 @@ impl super::Lifecycle {
             }
 
             VehicleType::VEH_AIRCRAFT => {
-                // SAFETY: The local ID indexes the original `_orig_aircraft_vehicle_info`.
-                let avi = unsafe { *defaults.aircraft.add(usize::from(local_id)) };
+                let avi = ORIG_AIRCRAFT_VEHICLE_INFO[usize::from(local_id)];
                 this.vehicle_info = VehicleInfo { aircraft: avi };
                 this.vehicle_info_type = r#type;
                 this.original_image_index = avi.image_index;
@@ -373,25 +354,12 @@ impl super::Lifecycle {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_construct(
     record: *mut super::Lifecycle,
-    defaults: &Defaults,
     r#type: VehicleType,
     local_id: u16,
 ) {
     // SAFETY: The caller's contract is the constructor's.
-    unsafe { super::Lifecycle::construct(record, defaults, r#type, local_id) };
+    unsafe { super::Lifecycle::construct(record, r#type, local_id) };
 }
-
-/// The original table sizes with no tables, for test tables that construct no engine.
-#[cfg(test)]
-pub(crate) const NO_DEFAULTS: Defaults = Defaults {
-    info: std::ptr::null(),
-    rail: std::ptr::null(),
-    road: std::ptr::null(),
-    ship: std::ptr::null(),
-    aircraft: std::ptr::null(),
-    counts: [116, 88, 11, 41],
-    offsets: [0, 116, 204, 215],
-};
 
 #[cfg(test)]
 mod tests {
@@ -403,9 +371,7 @@ mod tests {
     fn out_of_range_prototypes_match_original() {
         // Frozen Engine(type, UINT16_MAX) observations from unchanged 15.3,
         // 14ec60f248547d4d062a1160f0fc26d742319888, GNU/Linux x86_64.
-        // All inputs take the out-of-range path; the production constructor must
-        // return before reading any of the original specification table pointers.
-        let tables = NO_DEFAULTS;
+        // All inputs take the out-of-range path.
         let mut observed = String::new();
         for kind in [
             VehicleType::VEH_TRAIN,
@@ -415,9 +381,9 @@ mod tests {
         ] {
             let mut record = super::super::Lifecycle::default();
             // SAFETY: A unique live record, a company vehicle type and an index
-            // outside every original table. The constructor reads no table data.
+            // outside every original table.
             unsafe {
-                openttd_rust_engine_construct(&raw mut record, &tables, kind, u16::MAX);
+                openttd_rust_engine_construct(&raw mut record, kind, u16::MAX);
             }
             assert_eq!(
                 record.vehicle_info_type.to_underlying(),
