@@ -12,9 +12,9 @@
 //!
 //! `_sounds` is a process-wide static that C++ reads in place (`newgrf_sound.h`). Rust owns
 //! its allocation, count, growth and clear, under the game-state mutex. An entry's `data` is a
-//! `std::shared_ptr`, so its lifetime begins, moves and ends only in the shared table's
-//! `sound_entries_*` leaves and it is copied only by `sound_data_assign`; Rust accesses every
-//! other member as a field. No pointer into the pool is held across [`allocate_sound`] or
+//! `std::shared_ptr`, so Rust begins, moves and ends its lifetime only through the shared table's
+//! `sound_entries_*` leaves and copies it only through `sound_data_assign`; Rust accesses every
+//! other member as a field. The C++ sound bodies assign whole entries themselves. No pointer into the pool is held across [`allocate_sound`] or
 //! [`initialize_sound_pool`].
 
 use crate::game_state::GameState;

@@ -68,5 +68,16 @@
     "reason": "#1227 PR 4: sound_entries_relocate runs std::uninitialized_move_n and std::destroy_n, the entries _sounds moves as it grows. data is a std::shared_ptr, whose owners only the C++ library can count. The PR replaces ten sound slots with four.",
     "retirement_condition": "Retires when the sample data's owner moves to Rust.",
     "retiring_owner": "#1320 (the sound bodies and sample data, phase 4)"
+  },
+  {
+    "added": {
+      "newgrf_loading_table.h | snd_copy_to_pool": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "SndCopyToPool copies _original_sounds through _sound_idx and _sound_base_vol, native baseset state of sound.cpp with live std::shared_ptr samples; Rust has none of it.",
+    "kind": "growth",
+    "reason": "#1227 PR 4: snd_copy_to_pool calls the original SndCopyToPool (sound.cpp) from the Rust InitializeSoundPool. It takes the place of the initialize_sounds slot.",
+    "retirement_condition": "Retires when the baseset sound arrays move to Rust.",
+    "retiring_owner": "#1320 (the sound bodies and sample data, phase 4)"
   }
 ]

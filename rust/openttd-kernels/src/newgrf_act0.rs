@@ -628,24 +628,29 @@ mod tests {
         let mut record = GRFFile::new();
         record.grfid = 0x47_5475;
         record.grf_version = 8;
+        let engine = crate::engine_loading::TEST_TABLE;
+        let s = crate::newgrf_loading::table_with_engine(&engine);
+        // SAFETY: The child's loader state; `record` is live for the calls.
+        unsafe { (*crate::newgrf_loading::cur_gps()).grffile = &raw mut record };
         for id in 0..2_u16 {
             let substitute = [0_u8];
-            // SAFETY: `record` and `substitute` are live for the calls, and the child's
-            // storage and manager are reached by nothing else.
+            // SAFETY: `substitute` is live for the call, and the child's storage and manager
+            // are reached by nothing else.
             unsafe {
-                let file = GRFFileRef::of(&crate::test_tables::SHARED, &raw const record);
                 let mut reader = ByteReader::new(substitute.as_ptr(), substitute.len());
                 let first = u32::from(id);
-                let result = crate::industry::definitions::properties::industrytiles_change_info(
-                    file,
+                let result = super::invoke_grf_change_info_handler(
+                    &s,
+                    GrfSpecFeature::GSF_INDUSTRYTILES,
                     first,
                     first + 1,
                     8,
                     &mut reader,
+                    crate::newgrf::GrfLoadingStage::GLS_ACTIVATION,
                 );
                 assert!(matches!(result, Ok(ChangeInfoResult::CIR_SUCCESS)));
                 assert_eq!(
-                    (*crate::override_manager::industile_mngr()).get_id(id, record.grfid),
+                    (*crate::override_manager::industile_mngr()).get_id(id, 0x47_5475),
                     IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() + id
                 );
             }
