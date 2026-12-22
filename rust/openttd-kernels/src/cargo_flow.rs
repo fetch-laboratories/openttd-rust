@@ -1061,13 +1061,7 @@ unsafe fn apply_flows(
                 flow.swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
-            } else if
-            // SAFETY: The station table names the process-lifetime shared table.
-            unsafe { &*stations.shared }
-                .settings()
-                .distribution_type(cargo)
-                != DistributionType::DT_MANUAL
-            {
+            } else if stations.distribution_type(cargo) != DistributionType::DT_MANUAL {
                 // SAFETY: The station's flows, borrowed for this call.
                 let live = unsafe { &mut *geflows };
                 live.find_mut(origin).expect("iterated origin").invalidate();

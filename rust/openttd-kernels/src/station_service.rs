@@ -502,6 +502,13 @@ pub struct World {
     pub(crate) shared: *const crate::services::Services,
 }
 impl World {
+    /// `_settings_game.linkgraph.GetDistributionType(cargo)`, read at each call.
+    #[expect(unsafe_code, reason = "one borrow of the process-lifetime table")]
+    pub(crate) fn distribution_type(&self, cargo: CargoType) -> DistributionType {
+        // SAFETY: The station table names the process-lifetime shared table.
+        unsafe { &*self.shared }.settings().distribution_type(cargo)
+    }
+
     /// `Station::GetIfValid`: the station with ID `id`, or null where there is none or the
     /// base station is a waypoint.
     pub(crate) fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
@@ -1377,8 +1384,7 @@ pub(crate) unsafe fn reroute_cargo(
 unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-        let auto_distributed = unsafe { &*w.shared }.settings().distribution_type(cargo)
-            != DistributionType::DT_MANUAL;
+        let auto_distributed = w.distribution_type(cargo) != DistributionType::DT_MANUAL;
         let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
             continue;
