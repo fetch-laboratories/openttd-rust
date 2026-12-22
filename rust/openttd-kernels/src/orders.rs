@@ -21,7 +21,7 @@
 //! freed by the native shell's operations (`allocate_list`, `allocate_list_at`,
 //! `delete_list`). `saveload/order_sl.rs` holds the chunks of the lists and the backups.
 //!
-//! The order backup pool is a process-wide [`PoolCore`] whose items are the `OrderBackup`
+//! The order backup pool is a process-wide [`RecordPool`] whose items are the `OrderBackup`
 //! records themselves; no C++ shell exists. Every body goes by the slot a backup sits in,
 //! which its `index` member does not always name ([`OrderBackup::index`]).
 //!
@@ -37,7 +37,6 @@ use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
-use crate::game_state::GameState;
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
@@ -50,9 +49,7 @@ use crate::order_type::{
     OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
     OrderUnloadType, VehicleOrderID,
 };
-use crate::pool::{
-    AllocationError, NativeOps, PoolConfig, PoolCore, PoolDescriptor, PoolId, TypedPool,
-};
+use crate::pool::{PoolCore, PoolDescriptor, PoolId, PoolRecord, RecordPool};
 use crate::raw_field::{read_field, write_field};
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
@@ -1800,152 +1797,46 @@ impl OrderListRef {
     }
 }
 
-/// `_order_backup_pool`: the pool with order backups, made at its first use and never freed,
-/// as the original's static.
-static ORDER_BACKUP_POOL: GameState<*mut PoolCore> = GameState::new(ptr::null_mut());
+impl PoolRecord for OrderBackup {
+    type Index = OrderBackupID;
+    const NAME: &'static str = "BackupOrder";
+    const MAX_SIZE: usize = OrderBackupID::End.base() as usize;
+    const GROWTH_STEP: usize = 1;
 
-/// `OrderBackupPool`'s `Tgrowth_step`.
-const ORDER_BACKUP_GROWTH_STEP: usize = 1;
-
-/// The pool's `allocate`: a backup's bytes, not zeroed.
-#[expect(unsafe_code, reason = "the pool's allocation leaf")]
-unsafe extern "C" fn allocate_order_backup_bytes(_: *mut c_void, _: usize) -> *mut c_void {
-    let layout = std::alloc::Layout::new::<OrderBackup>();
-    // SAFETY: A backup's size is nonzero.
-    let bytes = unsafe { std::alloc::alloc(layout) };
-    if bytes.is_null() {
-        std::alloc::handle_alloc_error(layout);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+    )]
+    fn id(index: usize) -> OrderBackupID {
+        OrderBackupID::from_base(index as u8)
     }
-    bytes.cast()
-}
 
-/// The pool's `deallocate`.
-#[expect(unsafe_code, reason = "the pool's deallocation leaf")]
-unsafe extern "C" fn deallocate_order_backup_bytes(_: *mut c_void, ob: *mut c_void, _: usize) {
-    // SAFETY: The pool frees bytes `allocate_order_backup_bytes` returned.
-    unsafe { std::alloc::dealloc(ob.cast(), std::alloc::Layout::new::<OrderBackup>()) };
-}
-
-/// The pool's `set_index`: a store to the new backup, whose other bytes are not yet written.
-#[expect(unsafe_code, reason = "a field-sized store to the new backup")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
-)]
-unsafe extern "C" fn set_order_backup_index(_: *mut c_void, ob: *mut c_void, index: usize) {
-    // SAFETY: `ob` is the pool's new allocation.
-    unsafe {
-        (&raw mut (*ob.cast::<OrderBackup>()).index).write(OrderBackupID::from_base(index as u8));
+    #[expect(unsafe_code, reason = "the address of the pool item's field")]
+    fn index_address(item: *mut Self) -> *mut OrderBackupID {
+        // SAFETY: The pool passes the address of an item; no reference is formed.
+        unsafe { &raw mut (*item).index }
     }
 }
 
-/// The pool's `destroy`: `delete ob`, whose slot is the one its `index` names, or is searched
-/// for where a loaded backup's `index` does not name it.
-#[expect(unsafe_code, reason = "reads the live item and its pool")]
-unsafe extern "C" fn destroy_order_backup(_: *mut c_void, ob: *mut c_void) {
-    let ob = ob.cast::<OrderBackup>();
-    let index = read_field!(ob, index);
-    // SAFETY: The pool destroys a live item of its own.
-    let slot = unsafe {
-        if order_backups().shell(index) == ob {
-            index.index()
-        } else {
-            order_backups()
-                .iter()
-                .find(|&(_, item, _)| item == ob)
-                .map(|(slot, _, _)| slot)
-                .expect("a live backup sits in a slot of the pool")
-        }
-    };
-    OrderBackupRef { ob, slot }.delete();
-}
-
-/// The pool's `post_destructor`: `OrderBackup` has none.
-extern "C" fn order_backup_post_destructor(_: *mut c_void, _: usize) {}
-
-/// The order backup pool, made at its first use.
-#[expect(unsafe_code, reason = "the process-wide pool's slot")]
-fn order_backup_pool() -> *mut PoolCore {
-    // SAFETY: The module's contract: the game-state mutex serializes the slot.
-    unsafe {
-        let slot = ORDER_BACKUP_POOL.get();
-        if (*slot).is_null() {
-            let config = PoolConfig {
-                max_size: OrderBackupID::End.index(),
-                growth_step: ORDER_BACKUP_GROWTH_STEP,
-                cache: false,
-                item_size: size_of::<OrderBackup>(),
-                assertions: crate::services_assert::asserting(),
-            };
-            let ops = NativeOps {
-                context: ptr::null_mut(),
-                allocate: allocate_order_backup_bytes,
-                deallocate: deallocate_order_backup_bytes,
-                set_index: set_order_backup_index,
-                destroy: destroy_order_backup,
-                post_destructor: order_backup_post_destructor,
-            };
-            *slot = Box::into_raw(PoolCore::new(config, ops));
-        }
-        *slot
-    }
-}
-
-/// The order backup pool's descriptor.
-#[expect(unsafe_code, reason = "the process-wide pool")]
-pub(crate) fn order_backup_pool_descriptor() -> *const PoolDescriptor {
-    // SAFETY: The pool is never freed.
-    unsafe { PoolCore::descriptor(order_backup_pool()) }
-}
-
-/// The typed view of the order backup pool.
-#[expect(unsafe_code, reason = "a view of the process-wide pool")]
-fn order_backups() -> TypedPool<OrderBackupID, OrderBackup, OrderBackup> {
-    // SAFETY: The pool is never freed.
-    unsafe { TypedPool::from_descriptor(order_backup_pool_descriptor()) }
-}
-
-/// `OrderBackup::CanAllocateItem()`.
-#[expect(unsafe_code, reason = "the process-wide pool")]
-fn order_backup_can_allocate_item() -> bool {
-    // SAFETY: The module's contract: the game-state mutex serializes the pool.
-    unsafe { PoolCore::can_allocate(order_backup_pool(), 1) }
-}
+/// `_order_backup_pool`: the pool with order backups.
+static ORDER_BACKUP_POOL: RecordPool<OrderBackup> = RecordPool::new();
 
 /// `OrderBackup::Iterate()`: each live backup in ascending slot order, the pool's live extent
 /// reread at each step, so that a body may delete the backup it visits.
-#[expect(unsafe_code, reason = "iterates the live order backup pool")]
 pub(crate) fn iterate_order_backups() -> impl Iterator<Item = OrderBackupRef> {
-    // SAFETY: The pool is never freed; each step's reads end before the caller's body runs.
-    unsafe { order_backups().iter() }.map(|(slot, _, ob)| OrderBackupRef { ob, slot })
+    ORDER_BACKUP_POOL
+        .iter_slots()
+        .map(|(slot, ob)| OrderBackupRef { ob, slot })
 }
 
 /// `new (index) OrderBackup()`: a backup with the default members in slot `index`, for the
-/// chunk that loads it. The pool's failures are returned for the caller to raise.
-#[expect(unsafe_code, reason = "allocates and initialises a pool item")]
-pub(crate) fn allocate_order_backup_at(
-    index: OrderBackupID,
-) -> Result<OrderBackupRef, AllocationError> {
-    let pool = order_backup_pool();
-    // SAFETY: The module's contract; the allocation is the pool's, of a backup's size, and
-    // the record is written before it is bound.
-    unsafe {
-        let ob = PoolCore::allocate_at(pool, size_of::<OrderBackup>(), index.index())?;
-        ob.cast::<OrderBackup>()
-            .write(OrderBackup::new(OrderBackupID::Begin));
-        PoolCore::bind_record(pool, index.index(), ob);
-        Ok(OrderBackupRef {
-            ob: ob.cast(),
-            slot: index.index(),
-        })
-    }
-}
-
-/// `_order_backup_pool.CleanPool()`: delete every backup and reset the pool.
-#[expect(unsafe_code, reason = "the process-wide pool")]
-pub(crate) fn clean_order_backup_pool() {
-    // SAFETY: The module's contract: the game-state mutex serializes the pool.
-    unsafe { PoolCore::clean(order_backup_pool()) };
+/// chunk that loads it; `Err` holds the pool's message for the caller to raise.
+pub(crate) fn allocate_order_backup_at(index: OrderBackupID) -> Result<OrderBackupRef, String> {
+    let ob = ORDER_BACKUP_POOL.allocate_at(index, |_| OrderBackup::new(OrderBackupID::Begin))?;
+    Ok(OrderBackupRef {
+        ob,
+        slot: index.index(),
+    })
 }
 
 /// The orders of the live backup `ob`, addressed in place: for the codec, which passes the
@@ -2043,19 +1934,9 @@ impl OrderBackupRef {
     /// `delete this`: the backup's name and orders, then its slot. The backup is dead
     /// afterwards.
     pub(crate) fn delete(self) {
-        let pool = order_backup_pool();
-        let index = self.index();
-        // SAFETY: The module's contract: the game-state mutex serializes the pool, whose live
-        // item this is; it is unbound before it is dropped, and freed last.
-        unsafe {
-            PoolCore::retire_record(pool, self.slot);
-            ptr::drop_in_place(self.ob);
-            // `PoolItem::operator delete` frees the slot the item's `index` names, which it
-            // asserts is this item's. Past a disabled assertion that is undefined where a loaded
-            // backup sits in another slot (#1322); the slot freed here is the backup's own.
-            native_assert!(order_backups().shell(index) == self.ob);
-            PoolCore::free_item(pool, size_of::<OrderBackup>(), self.slot);
-        }
+        // SAFETY: The module's contract: the live item in `slot` of the pool, not read after. A
+        // loaded backup's `index` may name another slot (#1322).
+        unsafe { ORDER_BACKUP_POOL.delete_at(self.ob, self.slot) };
     }
 }
 
@@ -6824,7 +6705,6 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
 ///
 /// The pool's exhaustion is fatal, as `new OrderBackup(v, user)` makes it; `CanAllocateItem`
 /// is tested first.
-#[expect(unsafe_code, reason = "allocates and initialises a pool item")]
 pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
     /* Don't use reset as that broadcasts over the network to reset the variable,
      * which is what we are doing at the moment. */
@@ -6833,23 +6713,13 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
             ob.delete();
         }
     }
-    if order_backup_can_allocate_item() {
-        let pool = order_backup_pool();
-        // SAFETY: The module's contract; the allocation is the pool's, of a backup's size, and
-        // `set_index` stored its slot. The record is written before it is bound.
-        let ob = unsafe {
-            let Ok(item) = PoolCore::allocate(pool, size_of::<OrderBackup>()) else {
-                crate::error_func::fatal_error(s.shared(), "BackupOrder: no more free items");
-            };
-            let ob = item.cast::<OrderBackup>();
-            let index = (&raw const (*ob).index).read();
-            ob.write(OrderBackup::new(index));
-            PoolCore::bind_record(pool, index.index(), item);
-            OrderBackupRef {
-                ob,
-                slot: index.index(),
-            }
-        };
+    if ORDER_BACKUP_POOL.can_allocate(1) {
+        let mut slot = 0;
+        let ob = ORDER_BACKUP_POOL.allocate(s.shared(), |index| {
+            slot = index.index();
+            OrderBackup::new(index)
+        });
+        let ob = OrderBackupRef { ob, slot };
         order_backup_construct(ob, v, user, s);
     }
 }
@@ -7626,11 +7496,11 @@ pub extern "C" fn openttd_rust_timetable_autofill(
     );
 }
 
-/// `_order_backup_pool.CleanPool()`, for the C++ pool facade that `PoolBase::Clean` reaches.
+/// `_order_backup_pool`, for its place in `PoolBase::Clean`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_backup_pool_clean() {
-    clean_order_backup_pool();
+pub extern "C" fn openttd_rust_order_backup_pool() -> *mut PoolCore {
+    ORDER_BACKUP_POOL.core()
 }
 /// `OrderBackup::Backup`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

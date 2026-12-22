@@ -31,7 +31,7 @@ use crate::orders::{
     OrderVectorRef, allocate_order_backup_at, iterate_order_backups, native_storage,
     order_backup_vector,
 };
-use crate::pool::{AllocationError, PoolId};
+use crate::pool::PoolId;
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -629,19 +629,7 @@ impl RustChunkHandler for Bkor {
             }
             /* set num_orders to 0 so it's a valid OrderList */
             let id = OrderBackupID::from_base(index as u8);
-            let ob = allocate_order_backup_at(id).map_err(|error| {
-                corrupt(match error {
-                    AllocationError::AlreadyUsed => {
-                        format!("BackupOrder index {} already in use", id.base())
-                    }
-                    // `allocate_at` is never exhausted: it takes the given slot or fails on it.
-                    AllocationError::OutOfRange | AllocationError::Exhausted => format!(
-                        "BackupOrder index {} out of range ({})",
-                        id.base(),
-                        OrderBackupID::End.base()
-                    ),
-                })
-            })?;
+            let ob = allocate_order_backup_at(id).map_err(corrupt)?;
             sl_object(services, ob.as_ptr().cast(), &slt)?;
         }
         Ok(())

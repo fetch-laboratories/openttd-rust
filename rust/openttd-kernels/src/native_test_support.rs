@@ -830,11 +830,6 @@ pub extern "C" fn openttd_test_sprite_group_can_allocate(n: usize) -> u8 {
 pub extern "C" fn openttd_test_sprite_group_pool() -> *const crate::pool::PoolDescriptor {
     crate::newgrf_spritegroup::pool_descriptor()
 }
-/// The order backup pool's descriptor, for `orders-console.cpp`'s count of the backups.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_order_backup_pool() -> *const crate::pool::PoolDescriptor {
-    crate::orders::order_backup_pool_descriptor()
-}
 /// `e->grf_prop.SetSpriteGroup(cargo, group)` of the live engine record `engine`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_engine_sprite(
