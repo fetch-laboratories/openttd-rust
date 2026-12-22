@@ -87,11 +87,10 @@ Planned and reviewed; each waits for #638 PR 2 or PR 3, whichever merges first:
 3. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
 4. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
 
-Planned and reviewed; waits for #637 PR 1 (#1328) to merge:
+Planned and reviewed; each waits for #637 PR 1 (#1328):
 
 5. **#637 PR 2** (`table/engines.h` and `order_sort`; the order of tied sort keys reaches no multiplayer, save or mod, so no user question; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7942392280)).
-
-Planning now: **#638 PR 5** (#1058).
+6. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #1327 and #1328, not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
 
 Ready to plan (in order):
 - **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
@@ -126,7 +125,7 @@ Provisional for Steering 45 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-3 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1324 (tools batch for merges 264 to 275), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #860 (process record), #1058 (`CargoSpec::array`, queued with #638/#498).
+- **Process & maintenance:** #1324 (tools batch for merges 264 to 275), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #860 (process record), #1058 (`CargoSpec::array`, planned as #638 PR 5).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
