@@ -87,11 +87,16 @@ Planned and reviewed; each waits for #638 PR 2 or PR 3, whichever merges first:
 3. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
 4. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
 
+Planned and reviewed; waits for #637 PR 1 (#1328) to merge:
+
+5. **#637 PR 2** (`table/engines.h` and `order_sort`; the order of tied sort keys reaches no multiplayer, save or mod, so no user question; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7942392280)).
+
+Planning now: **#638 PR 5** (#1058).
+
 Ready to plan (in order):
-- **#637 PR 2** once PR 1 is in review; **#656 PR 2** (dispatched after #634 PR 1 merges); **#638 PR 5** (#1058); **#634 PR 2** (the station record) once its PR 1 is in review.
+- **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
 
 Queued behind other work (plan when the predecessor is in review):
-- **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
 - **#907 PRs 2–4** (groups after #637 PR 1; `PLYR` and the face; conversions; #907 PR 1 is merge 266), and **#656 PRs 3–5**, each planned when its predecessor is in review.
 - **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
