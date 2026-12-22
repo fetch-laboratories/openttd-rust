@@ -769,6 +769,66 @@ mod tests {
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
     }
 
+    /// The resets and searches of `OverrideManagerBase` (`newgrf_commons.cpp`): `ResetMapping`
+    /// clears the mappings and leaves the overrides `Add` made, and `ResetOverride` sets every
+    /// override to the invalid ID and leaves the mappings. `IndustryOverrideManager::GetID`
+    /// falls back to the overrides, which `OverrideManagerBase::GetID` does not search.
+    #[test]
+    #[expect(unsafe_code, reason = "the test's own manager")]
+    fn resets_clear_one_table_and_the_industry_search_reads_both() {
+        let mut manager = OverrideManagerBase::new(2, 6, 99);
+        // SAFETY: The live manager; each ID is below its maximum.
+        unsafe {
+            *manager.mappings(2) = EntityIDMapping {
+                grfid: 17,
+                entity_id: 5,
+                substitute_id: 1,
+            };
+            *manager.mappings(4) = EntityIDMapping {
+                grfid: 17,
+                entity_id: 6,
+                substitute_id: 0,
+            };
+        }
+        assert_eq!(
+            (manager.get_grfid(2), manager.get_substitute_id(2)),
+            (17, 1)
+        );
+        assert_eq!((manager.get_id(5, 17), manager.get_id(6, 17)), (2, 4));
+
+        manager.add(5, 17, 0);
+        manager.add(6, 18, 1);
+        assert_eq!(manager.entity_overrides(0), 5);
+        // A mapping comes before an override; only the industry search finds an override.
+        assert_eq!(manager.industry_get_id(5, 17), 2);
+        assert_eq!(
+            (manager.get_id(6, 18), manager.industry_get_id(6, 18)),
+            (99, 1)
+        );
+
+        manager.reset_override();
+        for id in 0..2 {
+            assert_eq!(
+                (manager.entity_overrides(id), manager.grfid_overrides(id)),
+                (99, 0)
+            );
+        }
+        assert_eq!(
+            (manager.get_id(5, 17), manager.industry_get_id(6, 18)),
+            (2, 99)
+        );
+
+        manager.add(5, 17, 0);
+        manager.reset_mapping();
+        assert_eq!(manager.get_id(5, 17), 99);
+        assert_eq!((manager.get_grfid(2), manager.get_substitute_id(2)), (0, 0));
+        assert_eq!(
+            (manager.entity_overrides(0), manager.grfid_overrides(0)),
+            (5, 17)
+        );
+        assert_eq!(manager.industry_get_id(5, 17), 0);
+    }
+
     /// `OverrideManagerBase::AddEntityID` returns the ID `GetID` found, and otherwise takes the
     /// first ID from the offset whose mapping is free and that `CheckValidNewID` accepts,
     /// storing the local ID, GRF ID and substitute there; with none left it returns the invalid

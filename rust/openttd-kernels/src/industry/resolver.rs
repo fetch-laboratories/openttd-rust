@@ -2162,6 +2162,83 @@ mod tests {
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
     }
 
+    /// Variable `0x67` (`newgrf_industries.cpp`) finds the industry type `_industry_mngr` maps
+    /// from the GRF ID in register `0x100` and the local ID of the parameter, on the test's
+    /// thread and on another: the manager is a process-wide static, as the original's global
+    /// is. It counts the current industry and excludes it from the closest distance.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "a stand-in industry, its builder and the industry manager in an isolated child"
+    )]
+    fn the_mapped_industry_type_is_shared_across_serialized_threads() {
+        fn check() {
+            let owner = crate::industry::openttd_rust_industry_new();
+            let builder = crate::industry::openttd_rust_industry_builder_new();
+            let context = ResolverContext {
+                owner,
+                industry: ptr::null_mut(),
+                town: ptr::null_mut(),
+                tile: crate::tile_type::TileIndex::INVALID_TILE.base(),
+                random_bits: 0,
+                id: 0,
+                kind: 0,
+            };
+            let object = crate::newgrf_spritegroup::ResolverObject::new(
+                ptr::null(),
+                crate::newgrf_callbacks::CallbackID::CBID_NO_CALLBACK,
+                0,
+                0,
+            );
+            let map = crate::map_func::fixture::TestMap::new(1, 1);
+            let s = ResolverServices {
+                shared: map.shared(),
+                ..crate::test_tables::INDUSTRY_RESOLVER
+            };
+            let mut available = true;
+            let last = IndustryType::from_base(IndustryType::NUM_INDUSTRYTYPES.base() - 1);
+            // SAFETY: The live builder and context, which only this call reaches, and the
+            // child's manager.
+            let (count, id) = unsafe {
+                crate::industry::industry_registry_insert(builder, last, IndustryID::from_base(0));
+                (
+                    super::industries_get_variable(
+                        &context,
+                        &raw const object,
+                        0x67,
+                        126,
+                        &raw mut available,
+                        builder,
+                        &s,
+                    ),
+                    (*crate::override_manager::industry_mngr()).industry_get_id(126, 0x47_5475),
+                )
+            };
+            assert_eq!((count, available), (0x1_FFFF, true));
+            assert_eq!(id, u16::from(last.base()));
+        }
+
+        const NAME: &str = "industry::resolver::tests::the_mapped_industry_type_is_shared_across_serialized_threads";
+        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+            return;
+        }
+        let _managers = crate::override_manager::fixture::Managers::install();
+        crate::newgrf_spritegroup::set_register(0x100, 0x47_5475);
+        // SAFETY: The child's manager; the last type is below its maximum.
+        unsafe {
+            *(*crate::override_manager::industry_mngr())
+                .mappings(u16::from(IndustryType::NUM_INDUSTRYTYPES.base()) - 1) =
+                crate::override_manager::EntityIDMapping {
+                    grfid: 0x47_5475,
+                    entity_id: 126,
+                    substitute_id: 0,
+                };
+        }
+        check();
+        std::thread::spawn(check).join().unwrap();
+        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
+    }
+
     /// `IndustriesScopeResolver::StorePSA`: an industry whose live index is invalid stores
     /// nothing and reads no storage, whatever index its scope captured; a zero value
     /// creates none; the first other value creates the storage with the spec's GRFID,

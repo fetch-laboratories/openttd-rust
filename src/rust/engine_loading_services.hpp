@@ -5,7 +5,6 @@
 #include "engine_capabilities_ffi.h"
 #include "engine_services.h"
 #include "../engine_func.h"
-#include "../newgrf_sound.h"
 #include "../vehicle_func.h"
 
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept

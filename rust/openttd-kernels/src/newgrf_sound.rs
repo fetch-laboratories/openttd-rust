@@ -266,3 +266,117 @@ extern "C" fn openttd_rust_sounds() -> *mut Sounds {
 pub extern "C" fn openttd_rust_allocate_sound(shared: &Shared, num: u32) -> *mut SoundEntry {
     allocate_sound(shared, num).base
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{SOUNDS, allocate_sound, clear, get_new_grf_sound_id, get_num_sounds, get_sound};
+    use crate::newgrf::{GRFFile, GRFFileRef};
+    use crate::raw_field::read_field;
+    use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundID};
+    use std::cell::RefCell;
+
+    /// `GetNewGRFSoundID` (`newgrf_sound.cpp`): an ID below `ORIGINAL_SAMPLE_COUNT` is global,
+    /// also without a file; a local ID below the file's `num_sounds` is offset by its
+    /// `sound_offset`; any other is `INVALID_SOUND`.
+    #[test]
+    #[expect(unsafe_code, reason = "a live record the test owns")]
+    fn sound_ids_translate_from_the_file() {
+        let mut record = GRFFile::new();
+        record.sound_offset = 500;
+        record.num_sounds = 3;
+        // SAFETY: `record` is live for the test, and only the handle reaches it.
+        let file = Some(unsafe { GRFFileRef::of(&crate::test_tables::SHARED, &raw const record) });
+        let original = u16::try_from(ORIGINAL_SAMPLE_COUNT).unwrap();
+        let get = |file, id| get_new_grf_sound_id(file, SoundID::from_base(id)).base();
+        for id in [0, original - 1] {
+            assert_eq!((get(file, id), get(None, id)), (id, id));
+        }
+        assert_eq!([0, 1, 2].map(|i| get(file, original + i)), [500, 501, 502]);
+        let invalid = SoundID::INVALID_SOUND.base();
+        assert_eq!(
+            (get(file, original + 3), get(None, original)),
+            (invalid, invalid)
+        );
+    }
+
+    thread_local! {
+        /// The range leaves' calls: the leaf, its first entry (the source of a move) and count.
+        static CALLS: RefCell<Vec<(&'static str, usize, usize)>> = const { RefCell::new(Vec::new()) };
+    }
+    fn record(leaf: &'static str, first: *mut SoundEntry, count: usize) {
+        CALLS.with_borrow_mut(|calls| calls.push((leaf, first.addr(), count)));
+    }
+    #[expect(
+        unsafe_code,
+        reason = "zero entries, as value construction leaves them"
+    )]
+    extern "C" fn construct(first: *mut SoundEntry, count: usize) {
+        record("construct", first, count);
+        // SAFETY: The pool's `count` unused slots.
+        unsafe { first.write_bytes(0, count) };
+    }
+    extern "C" fn destroy(first: *mut SoundEntry, count: usize) {
+        record("destroy", first, count);
+    }
+    #[expect(unsafe_code, reason = "a byte move of entries that own nothing")]
+    extern "C" fn relocate(target: *mut SoundEntry, source: *mut SoundEntry, count: usize) {
+        record("relocate", source, count);
+        // SAFETY: The pool's live entries and the unused slots of its new block.
+        unsafe { target.copy_from_nonoverlapping(source, count) };
+    }
+
+    /// `AllocateSound`'s `_sounds.insert` and `InitializeSoundPool`'s `_sounds.clear`
+    /// (`newgrf_sound.cpp`): growth moves each live entry once and then constructs each new one
+    /// once, entries keep their members at the new address, and the clear ends each live entry
+    /// once and keeps the storage. This is the only test that uses the pool.
+    #[test]
+    #[expect(unsafe_code, reason = "field reads of the pool's live entries")]
+    fn growth_and_clear_begin_and_end_each_entry_once() {
+        let shared = crate::services::Services {
+            sound_entries_construct: construct,
+            sound_entries_destroy: destroy,
+            sound_entries_relocate: relocate,
+            ..crate::test_tables::SHARED
+        };
+        let first = allocate_sound(&shared, 2);
+        first.set_volume(0, 11);
+        first.set_priority(1, 12);
+        CALLS.take();
+        let old = first.base;
+        let capacity = read_field!(SOUNDS.get(), capacity);
+        let num = u32::try_from(capacity).unwrap();
+
+        let added = allocate_sound(&shared, num);
+        let base = get_sound(SoundID::from_base(0)).base;
+        assert_ne!(base, old);
+        assert_eq!(added.base, base.wrapping_add(2));
+        assert_eq!(
+            CALLS.take(),
+            [
+                ("relocate", old.addr(), 2),
+                ("construct", added.base.addr(), capacity)
+            ]
+        );
+        assert_eq!(
+            (
+                read_field!(base, volume),
+                read_field!(base.wrapping_add(1), priority)
+            ),
+            (11, 12)
+        );
+        let count = num + 2;
+        assert_eq!(get_num_sounds(), count);
+        let end = SoundID::from_base(u16::try_from(count).unwrap());
+        assert!(get_sound(end).base.is_null());
+
+        clear(&shared);
+        assert_eq!(CALLS.take(), [("destroy", base.addr(), capacity + 2)]);
+        assert_eq!(get_num_sounds(), 0);
+        assert!(get_sound(SoundID::from_base(0)).base.is_null());
+        // The storage stays: the next allocation constructs in it and moves nothing.
+        assert_eq!(allocate_sound(&shared, 1).base, base);
+        assert_eq!(CALLS.take(), [("construct", base.addr(), 1)]);
+        clear(&shared);
+        CALLS.take();
+    }
+}

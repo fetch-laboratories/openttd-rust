@@ -605,6 +605,53 @@ mod tests {
     use crate::newgrf_badge_type::BadgeID;
     use crate::newgrf_bytereader::ByteReader;
 
+    /// Property `0x08` of an industry tile (`newgrf/newgrf_act0_industries.cpp`) reserves a
+    /// slot of `_industile_mngr` for each local ID it defines: from an empty mapping, IDs 0 and
+    /// 1 of a version 8 file take the first two IDs from the offset.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "the handler over the test's file and the tile manager in an isolated child"
+    )]
+    fn defined_industry_tiles_reserve_ids_from_the_offset() {
+        use crate::industry_type::IndustryGfx;
+        use crate::newgrf_internal::ChangeInfoResult;
+
+        extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("no assertion fails");
+        }
+        const NAME: &str = "newgrf_act0::tests::defined_industry_tiles_reserve_ids_from_the_offset";
+        if crate::services_assert::isolate_test_check(NAME, no_assertion) {
+            return;
+        }
+        let _managers = crate::override_manager::fixture::Managers::install();
+        let mut record = GRFFile::new();
+        record.grfid = 0x47_5475;
+        record.grf_version = 8;
+        for id in 0..2_u16 {
+            let substitute = [0_u8];
+            // SAFETY: `record` and `substitute` are live for the calls, and the child's
+            // storage and manager are reached by nothing else.
+            unsafe {
+                let file = GRFFileRef::of(&crate::test_tables::SHARED, &raw const record);
+                let mut reader = ByteReader::new(substitute.as_ptr(), substitute.len());
+                let first = u32::from(id);
+                let result = crate::industry::definitions::properties::industrytiles_change_info(
+                    file,
+                    first,
+                    first + 1,
+                    8,
+                    &mut reader,
+                );
+                assert!(matches!(result, Ok(ChangeInfoResult::CIR_SUCCESS)));
+                assert_eq!(
+                    (*crate::override_manager::industile_mngr()).get_id(id, record.grfid),
+                    IndustryGfx::NEW_INDUSTRYTILEOFFSET.base() + id
+                );
+            }
+        }
+    }
+
     /// One badge list: its bytes; the list read, or none where the read fails, and the bytes
     /// it leaves; the badges marked; whether the skip succeeds, and the bytes it leaves.
     type Case<'a> = (

@@ -3455,6 +3455,15 @@ pub(crate) const TEST_TABLE: Services = Services {
     sort_industries: crate::test_tables::unreachable0,
 };
 
+/// [`TEST_TABLE`] over `engine`, for the engine loader's tests.
+#[cfg(test)]
+pub(crate) fn table_with_engine(engine: &crate::engine_loading::Services) -> Services {
+    Services {
+        engine,
+        ..TEST_TABLE
+    }
+}
+
 #[cfg(test)]
 mod param_set_tests {
     use super::param_set_operation;
