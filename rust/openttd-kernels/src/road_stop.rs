@@ -790,14 +790,22 @@ mod tests {
         let s = map.shared();
         for base_first in [true, false] {
             assert!(ROADSTOP_POOL.can_allocate(2));
-            let stops = tiles.map(|tile| RoadStop::create(s, tile));
+            // The northern stop of the line becomes the base in either order, so cleaning, which
+            // goes by slot, reaches the owner of the entries first or last.
+            let mut stops = if base_first {
+                tiles.map(|tile| RoadStop::create(s, tile))
+            } else {
+                [tiles[1], tiles[0]].map(|tile| RoadStop::create(s, tile))
+            };
             HEAD.set(stops[0]);
             set_next(stops[0], stops[1]);
-            // The northern stop of the line becomes the base in either order.
-            let order = if base_first { [0, 1] } else { [1, 0] };
-            for stop in order {
-                make_drive_through(s, stops[stop]);
+            for stop in stops {
+                make_drive_through(s, stop);
             }
+            if !base_first {
+                stops.reverse();
+            }
+            assert_eq!(stops.map(|rs| xy(rs)), tiles);
             assert_eq!(
                 stops.map(|rs| status(rs).test(StatusFlag::BaseEntry)),
                 [true, false]
@@ -809,7 +817,10 @@ mod tests {
                 2 * TILE_UNITS
             );
 
-            ROADSTOP_POOL.clean();
+            let frees = crate::test_alloc::frees_during(entries(stops[0]), || {
+                ROADSTOP_POOL.clean();
+            });
+            assert_eq!(frees, 1, "base first: {base_first}");
             assert_eq!(ROADSTOP_POOL.num_items(), 0);
 
             assert!(ROADSTOP_POOL.can_allocate(1));
