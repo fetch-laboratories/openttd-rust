@@ -308,6 +308,25 @@ pub(crate) unsafe fn goods_get_via(
     };
     flow.get_via_excluded(excluded, excluded2, random_range)
 }
+/// `GoodsEntry::GetVia(source)`: get the best next hop for a cargo packet from station
+/// `source`. Returns the chosen next hop or `StationID::Invalid()` if none was found. `flows`
+/// and `random_range` are as in [`goods_get_via`].
+/// # Safety
+/// As [`goods_get_via`].
+#[expect(unsafe_code, reason = "the caller's live flow map")]
+pub(crate) unsafe fn goods_get_via_source(
+    flows: *mut crate::cargo_flow::FlowStatMap,
+    source: StationID,
+    random_range: impl FnMut(u32) -> u32,
+) -> StationID {
+    if flows.is_null() {
+        return StationID::Invalid;
+    }
+    // SAFETY: The caller's live flows.
+    unsafe { &*flows }
+        .find(source)
+        .map_or(StationID::Invalid, |flow| flow.get_via(random_range))
+}
 /// `Station::TileBelongsToRailStation` and its `Waypoint` override: whether
 /// `tile` is a rail station (or rail waypoint) tile of station `index`.
 pub(crate) fn tile_belongs_to_rail_station(

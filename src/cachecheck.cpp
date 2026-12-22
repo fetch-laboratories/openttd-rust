@@ -71,12 +71,7 @@ void CheckCaches()
 	}
 
 	/* Strict checking of the road stop cache entries */
-	for (const RoadStop *rs : RoadStop::Iterate()) {
-		if (IsBayRoadStopTile(rs->xy)) continue;
-
-		openttd_rust_road_stop_check_integrity(&GetRustSharedServices(), rs->xy.base(), rs->GetRustState(), DIAGDIR_NE);
-		openttd_rust_road_stop_check_integrity(&GetRustSharedServices(), rs->xy.base(), rs->GetRustState(), DIAGDIR_NW);
-	}
+	openttd_rust_road_stop_check_caches(&GetRustSharedServices());
 
 	std::vector<NewGRFCache> grf_cache;
 	/* VehicleCache values: the record's cached max speed and cargo-age period, then the visual effect. */

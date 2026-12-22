@@ -21,7 +21,6 @@ struct OpenTTDClockServices;
 struct OpenTTDTownCommandServices {
 	const OpenTTDTownFoundingServices *founding;
 	const OpenTTDRailMapServices *rail;
-	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDSubsidyServices *subsidies;
 	bool (*fund_roads)() noexcept OPENTTD_SERVICE_DEFAULT(fund_roads);

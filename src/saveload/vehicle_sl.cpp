@@ -208,7 +208,7 @@ void UpdateOldAircraft()
 			Vehicle *v = *iter;
 			if (v->GetType() == VEH_AIRCRAFT && !v->current_order.IsType(OT_LOADING)) {
 				iter = st->loading_vehicles.erase(iter);
-				delete v->cargo_payment;
+				DeleteCargoPayment(v->cargo_payment);
 			} else {
 				++iter;
 			}
@@ -1199,9 +1199,9 @@ struct VEHSChunkHandler : ChunkHandler {
 
 			SlObject(v, slt);
 
-			if (_cargo_count != 0 && IsCompanyBuildableVehicleType(v) && CargoPacket::CanAllocateItem()) {
+			if (_cargo_count != 0 && IsCompanyBuildableVehicleType(v) && CanAllocateCargoPacket()) {
 				/* Don't construct the packet with station here, because that'll fail with old savegames */
-				CargoPacket *cp = new CargoPacket(_cargo_count, _cargo_periods, _cargo_source, _cargo_source_xy, _cargo_feeder_share);
+				CargoPacket *cp = NewCargoPacket(_cargo_count, _cargo_periods, _cargo_source, _cargo_source_xy, _cargo_feeder_share);
 				v->cargo.Append(cp);
 			}
 

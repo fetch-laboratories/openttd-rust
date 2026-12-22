@@ -10,41 +10,57 @@
 //! and autoreplace transfers.
 
 use super::*;
+use crate::cargopacket::openttd_rust_cargo_packet_new;
 use std::cell::{Cell, RefCell};
+use std::sync::MutexGuard;
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
 thread_local! {
     static CAPACITY_CALLS: RefCell<Vec<(&'static str, u8)>> = const { RefCell::new(Vec::new()) };
-    static ALLOCATE: Cell<bool> = const { Cell::new(true) };
-    static POOL: RefCell<Vec<*mut NativeCargoPacket>> = const { RefCell::new(Vec::new()) };
     /// The raw draws `random_range` scales, in order; zero once they run out.
     static DRAWS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
-extern "C" fn can_allocate() -> u8 {
-    ALLOCATE.with(|flag| u8::from(flag.get()))
+/// The production packet pool in a test: it holds the lock of the process-wide state, starts
+/// empty and is checked and left empty.
+pub(crate) struct Packets {
+    _lock: MutexGuard<'static, ()>,
 }
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-extern "C" fn create(fields: *const CargoPacket) -> *mut NativeCargoPacket {
-    // SAFETY: `fields` is a valid pointer to an initialized `CargoPacket` for this call.
-    let shell = Box::into_raw(Box::new(unsafe { *fields })).cast();
-    POOL.with(|pool| pool.borrow_mut().push(shell));
-    shell
+/// Take the packet pool. The caller holds no `GLOBAL_LOCK`.
+pub(crate) fn packets() -> Packets {
+    let lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert_eq!(CARGOPACKET_POOL.num_items(), 0);
+    Packets { _lock: lock }
 }
-extern "C" fn owner(shell: *mut NativeCargoPacket) -> *mut CargoPacket {
-    shell.cast()
-}
-#[expect(
-    unsafe_code,
-    reason = "the fixture builds, reads or frees raw lists, packets and records"
-)]
-extern "C" fn destroy(shell: *mut NativeCargoPacket) {
-    POOL.with(|pool| pool.borrow_mut().retain(|&entry| entry != shell));
-    // SAFETY: `shell` was allocated by `create` as a `Box<CargoPacket>` and is destroyed once.
-    unsafe {
-        drop(Box::from_raw(shell.cast::<CargoPacket>()));
+impl Drop for Packets {
+    fn drop(&mut self) {
+        let left = CARGOPACKET_POOL.num_items();
+        CARGOPACKET_POOL.clean();
+        if !std::thread::panicking() {
+            assert_eq!(left, 0, "every packet of the test was deleted");
+        }
     }
+}
+/// Run `operation` on the packet pool with its maximum lowered to the packets it holds, which
+/// must be some: a full pool.
+#[expect(
+    unsafe_code,
+    reason = "the fixture builds, reads or frees raw lists, packets and records"
+)]
+fn while_full<T>(operation: impl FnOnce() -> T) -> T {
+    let items = CARGOPACKET_POOL.num_items();
+    assert!(items > 0);
+    // SAFETY: The pool's live descriptor, serialised by the lock the test holds.
+    let set_max_size = |size| unsafe {
+        std::mem::replace(
+            &mut (*crate::pool::PoolCore::descriptor(CARGOPACKET_POOL.core())).max_size,
+            size,
+        )
+    };
+    let max_size = set_max_size(items);
+    let result = operation();
+    set_max_size(max_size);
+    result
 }
 /// A goods entry is its flows in these fixtures; null has no data.
 extern "C" fn flow_map(ge: *const GoodsEntry) -> *mut FlowStatMap {
@@ -70,17 +86,6 @@ extern "C" fn draw(_: *mut c_void) -> u32 {
 thread_local! {
     static SHARED: crate::services::Services = crate::services::fixture(std::ptr::null_mut(), draw);
 }
-extern "C" fn next_packet(shell: *mut NativeCargoPacket) -> *mut NativeCargoPacket {
-    POOL.with(|pool| {
-        let pool = pool.borrow();
-        let index = if shell.is_null() {
-            0
-        } else {
-            pool.iter().position(|&entry| entry == shell).unwrap() + 1
-        };
-        pool.get(index).copied().unwrap_or(std::ptr::null_mut())
-    })
-}
 fn install_map() {
     crate::map_func::fixture::set(
         crate::map_func::TileTypeAllocation {
@@ -95,18 +100,16 @@ fn install_map() {
 pub(crate) fn services() -> Services {
     install_map();
     Services {
-        can_allocate,
-        create,
-        destroy,
         flow_map,
-        packet: owner,
-        packet_next: next_packet,
         shared: SHARED.with(std::ptr::from_ref),
         ..crate::test_tables::CARGO_STORAGE
     }
 }
-fn cargo(count: u16, first: u16, feeder: i64) -> *mut NativeCargoPacket {
-    let fields = CargoPacket {
+/// A new packet of the pool; the test holds [`packets`].
+fn cargo(count: u16, first: u16, feeder: i64) -> *mut CargoPacket {
+    assert!(CARGOPACKET_POOL.can_allocate(1));
+    CARGOPACKET_POOL.allocate(&crate::test_tables::SHARED, |index| CargoPacket {
+        index,
         feeder_share: feeder,
         source_xy: 5,
         count,
@@ -118,19 +121,18 @@ fn cargo(count: u16, first: u16, feeder: i64) -> *mut NativeCargoPacket {
         travelled_y: 0,
         source_type: 0,
         in_vehicle: 1,
-    };
-    create(&raw const fields)
+    })
 }
 /// A packet waiting at a station: not yet in a vehicle (`UpdateLoadingTile`'s precondition).
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-pub(crate) fn station_cargo(count: u16, first: u16, feeder: i64) -> *mut NativeCargoPacket {
-    let shell = cargo(count, first, feeder);
-    // SAFETY: the fixture shell was just created and owns its live packet.
-    unsafe { (*owner(shell)).in_vehicle = 0 };
-    shell
+pub(crate) fn station_cargo(count: u16, first: u16, feeder: i64) -> *mut CargoPacket {
+    let cp = cargo(count, first, feeder);
+    // SAFETY: the live packet created directly above.
+    unsafe { (*cp).in_vehicle = 0 };
+    cp
 }
 pub(crate) fn list(vehicle: bool) -> *mut CargoList {
     Box::into_raw(Box::new(CargoList::new(vehicle)))
@@ -146,31 +148,28 @@ fn station(l: *mut CargoList) -> *mut StationCargoList {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 pub(crate) unsafe fn clean(list: *mut CargoList) {
-    let service = services();
     // SAFETY: `list` is a live `CargoList` owned by the caller and not used after `clean`.
-    unsafe {
-        openttd_rust_cargo_list_destroy(list, &raw const service);
-    }
+    unsafe { openttd_rust_cargo_list_destroy(list) };
 }
-/// `StationCargoList::Append` with this module's table, for another module's fixture.
+/// `StationCargoList::Append`, for another module's fixture.
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-pub(crate) unsafe fn append_to(list: *mut CargoList, shell: *mut NativeCargoPacket, key: u16) {
-    // SAFETY: `list` is a live station `CargoList` and `shell` is a live fixture packet transferred to it.
+pub(crate) unsafe fn append_to(list: *mut CargoList, cp: *mut CargoPacket, key: u16) {
+    // SAFETY: `list` is a live station `CargoList` and `cp` is a live fixture packet transferred to it.
     unsafe {
-        StationCargoList::append(station(list), &services(), shell, StationID::from_base(key));
+        StationCargoList::append(station(list), cp, StationID::from_base(key));
     }
 }
-/// `VehicleCargoList::Append` of `shell` to keep.
+/// `VehicleCargoList::Append` of `cp` to keep.
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-unsafe fn keep(list: *mut CargoList, s: &Services, shell: *mut NativeCargoPacket) {
-    // SAFETY: `list` is a live vehicle `CargoList` and `shell` is a live fixture packet transferred to it.
-    unsafe { VehicleCargoList::append(vehicle(list), s, shell, MoveToAction::MTA_KEEP) }
+unsafe fn keep(list: *mut CargoList, cp: *mut CargoPacket) {
+    // SAFETY: `list` is a live vehicle `CargoList` and `cp` is a live fixture packet transferred to it.
+    unsafe { VehicleCargoList::append(vehicle(list), cp, MoveToAction::MTA_KEEP) }
 }
 /// The list's nodes, in list order.
 #[expect(
@@ -188,14 +187,14 @@ unsafe fn nodes(list: *const CargoList) -> Vec<Node> {
     }
     out
 }
-/// The record of the fixture shell `shell`.
+/// A copy of the packet `cp`.
 #[expect(
     unsafe_code,
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
-unsafe fn packet(shell: *mut NativeCargoPacket) -> CargoPacket {
-    // SAFETY: `shell` is a live fixture packet owning an initialized `CargoPacket`.
-    unsafe { *owner(shell) }
+unsafe fn packet(cp: *mut CargoPacket) -> CargoPacket {
+    // SAFETY: `cp` is a live fixture packet.
+    unsafe { *cp }
 }
 #[expect(
     unsafe_code,
@@ -215,19 +214,10 @@ pub(crate) unsafe fn counts_and_keys(list: *const CargoList) -> Vec<(u16, u16)> 
     unsafe { nodes(list) }
         .iter()
         .map(|node| {
-            // SAFETY: each node in `list` holds a live fixture packet shell.
-            (unsafe { packet(node.shell) }.count, node.key.base())
+            // SAFETY: each node in `list` holds a live fixture packet.
+            (unsafe { packet(node.cp) }.count, node.key.base())
         })
         .collect()
-}
-
-extern "C" fn deny_allocation() -> u8 {
-    CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("packet", 0)));
-    0
-}
-
-extern "C" fn unexpected_allocation(_: *const CargoPacket) -> *mut NativeCargoPacket {
-    panic!("denied Split must return before allocating a packet")
 }
 
 #[test]
@@ -239,11 +229,9 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
     // Captured from the unchanged 15.3 CargoPacket::Split body at
     // 14ec60f248547d4d062a1160f0fc26d742319888 using the retiring
     // cargo-split-reference.cpp reference branch, before its deletion.
-    let service = Services {
-        can_allocate: deny_allocation,
-        create: unexpected_allocation,
-        ..services()
-    };
+    let _pool = packets();
+    let service = services();
+    let held = cargo(1, 10, 0);
     let mut cases = 0;
     for row in include_str!("split-denied-oracle.txt").lines() {
         let row: Vec<i64> = row.split_whitespace().map(|v| v.parse().unwrap()).collect();
@@ -253,20 +241,31 @@ fn split_denied_preserves_packet_before_share_arithmetic() {
         let mut packet = CargoPacket {
             count: u16::try_from(count).unwrap(),
             feeder_share: feeder,
-            ..CargoPacket::default()
+            ..CargoPacket::new(CargoPacketID::Invalid)
         };
-        CAPACITY_CALLS.with(|log| log.borrow_mut().clear());
+        let tests = Cell::new(0);
         // SAFETY: The stack packet and synchronous fixture table remain live.
-        let part = unsafe {
-            CargoPacket::split(&raw mut packet, &service, u32::try_from(amount).unwrap())
-        };
+        let part = while_full(|| unsafe {
+            CargoPacket::split(
+                &raw mut packet,
+                &service,
+                u32::try_from(amount).unwrap(),
+                || {
+                    tests.set(tests.get() + 1);
+                    CARGOPACKET_POOL.can_allocate(1)
+                },
+            )
+        });
         assert!(part.is_null());
         assert_eq!(i64::from(packet.count), count);
         assert_eq!(packet.feeder_share, feeder);
-        CAPACITY_CALLS.with(|log| assert_eq!(i64::try_from(log.borrow().len()).unwrap(), calls));
+        assert_eq!(tests.get(), calls);
+        assert_eq!(CARGOPACKET_POOL.num_items(), 1);
         cases += 1;
     }
     assert_eq!(cases, 48);
+    // SAFETY: The live packet created above, which no list holds.
+    unsafe { CargoPacket::delete(held) };
 }
 
 #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
@@ -301,12 +300,13 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
     ) {
         return;
     }
+    let _pool = packets();
     let service = services();
     let shared = service.shared();
     let mut packet = CargoPacket {
         count: 4,
         feeder_share: 8,
-        ..CargoPacket::default()
+        ..CargoPacket::new(CargoPacketID::Invalid)
     };
     let p = &raw mut packet;
     // SAFETY: the stack packet and the fixture map outlive each synchronous call.
@@ -349,14 +349,20 @@ fn cargo_packet_preconditions_call_the_native_check_once() {
             1
         );
         assert_eq!(distance.get(), 0);
-        // The split constructor: count != 0.
-        (*p).count = 0;
-        let copy = Cell::new(std::ptr::null_mut());
-        assert_eq!(
-            failed_checks(|| copy.set(openttd_rust_cargo_packet_new(p))),
-            1
-        );
-        openttd_rust_cargo_packet_destroy(copy.get());
+        // The three constructors: count != 0. The split one of no pieces.
+        let source = (*p).get_source();
+        let station = StationID::Invalid;
+        let create: [&dyn Fn() -> *mut CargoPacket; 3] = [
+            &|| CargoPacket::split(p, &service, 0, || CARGOPACKET_POOL.can_allocate(1)),
+            &|| CargoPacket::create(shared, station, 0, source),
+            &|| openttd_rust_cargo_packet_new(shared, 0, 0, station.base(), at, 0),
+        ];
+        for create in create {
+            let made = Cell::new(std::ptr::null_mut());
+            assert!(CARGOPACKET_POOL.can_allocate(1));
+            assert_eq!(failed_checks(|| made.set(create())), 1);
+            CargoPacket::delete(made.get());
+        }
     }
     assert_eq!(FAILED_CHECKS.get(), 0);
 }
@@ -386,9 +392,9 @@ fn check_stage_and_append_list_assertions(s: &Services) {
         let valid = list(true);
         assert_eq!(
             failed_checks(|| {
-                keep(valid, s, cargo(8, 10, 0));
+                keep(valid, cargo(8, 10, 0));
                 no_unload(valid);
-                VehicleCargoList::truncate(vehicle(valid), s, 3);
+                VehicleCargoList::truncate(vehicle(valid), 3);
             }),
             0
         );
@@ -398,25 +404,15 @@ fn check_stage_and_append_list_assertions(s: &Services) {
         // `Append`: a packet to keep while the list holds a reserved one; the merge with
         // the reserved packet then needs no other check.
         let reserved = list(true);
-        VehicleCargoList::append(
-            vehicle(reserved),
-            s,
-            cargo(8, 10, 0),
-            MoveToAction::MTA_LOAD,
-        );
-        assert_eq!(failed_checks(|| keep(reserved, s, cargo(8, 10, 0))), 1);
+        VehicleCargoList::append(vehicle(reserved), cargo(8, 10, 0), MoveToAction::MTA_LOAD);
+        assert_eq!(failed_checks(|| keep(reserved, cargo(8, 10, 0))), 1);
         clean(reserved);
 
         // `Stage` on a consistent list with a reserved packet: `action_counts[MTA_LOAD] ==
         // 0` at entry, and the closing `AssertCountConsistency` once the packet is kept
         // beside its uncleared reservation.
         let reserved = list(true);
-        VehicleCargoList::append(
-            vehicle(reserved),
-            s,
-            cargo(8, 10, 0),
-            MoveToAction::MTA_LOAD,
-        );
+        VehicleCargoList::append(vehicle(reserved), cargo(8, 10, 0), MoveToAction::MTA_LOAD);
         assert_eq!(failed_checks(|| no_unload(reserved)), 2);
         clean(reserved);
     }
@@ -432,7 +428,7 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
         // `CargoReturn`: a returned packet larger than the station's reserved count.
         let from = list(true);
         let to = list(false);
-        VehicleCargoList::append(vehicle(from), s, cargo(8, 10, 0), MoveToAction::MTA_LOAD);
+        VehicleCargoList::append(vehicle(from), cargo(8, 10, 0), MoveToAction::MTA_LOAD);
         (*to).fields.reserved_count = 3;
         assert_eq!(
             failed_checks(|| {
@@ -454,7 +450,7 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
         // `VehicleCargoReroute`'s constructor, which `Reroute` clamps before: more than the
         // transfer count.
         let rerouted = list(true);
-        keep(rerouted, s, cargo(8, 10, 0));
+        keep(rerouted, cargo(8, 10, 0));
         assert_eq!(
             failed_checks(|| {
                 VehicleCargoReroute::new(
@@ -481,7 +477,7 @@ fn check_return_and_reroute_list_assertions(s: &Services) {
             MoveToAction::MTA_DELIVER,
             5,
         );
-        let cp = owner(nodes(rerouted)[0].shell);
+        let cp = nodes(rerouted)[0].cp;
         assert_eq!(
             failed_checks(|| (*vehicle(rerouted)).remove_from_meta(
                 &*cp,
@@ -510,6 +506,7 @@ fn list_assertions_reach_the_native_policy() {
     ) {
         return;
     }
+    let _pool = packets();
     let s = services();
     check_stage_and_append_list_assertions(&s);
     check_return_and_reroute_list_assertions(&s);
@@ -533,10 +530,8 @@ fn canonical_packet_defaults_and_rectangular_map_coordinates() {
         9,
     );
     let shared = service.shared();
-    // SAFETY: null selects default construction without reading an input packet.
-    let packet = unsafe { openttd_rust_cargo_packet_new(std::ptr::null()) };
-    // SAFETY: this test owns the live packet until its final destruction.
-    let observed = unsafe { *packet };
+    let mut observed = CargoPacket::new(CargoPacketID::Begin);
+    let packet = &raw mut observed;
     assert_eq!(observed.source_xy, u32::MAX);
     assert_eq!(observed.first_station, StationID::Invalid.base());
     assert_eq!(observed.next_hop, StationID::Invalid.base());
@@ -568,7 +563,6 @@ fn canonical_packet_defaults_and_rectangular_map_coordinates() {
         unsafe { openttd_rust_cargo_packet_distance(packet, &raw const service, 5 + 10 * 512) };
     assert_eq!(distance, 0);
     // SAFETY: this test destroys its owned packet exactly once, after all reads.
-    unsafe { openttd_rust_cargo_packet_destroy(packet) };
 }
 
 #[test]
@@ -577,6 +571,7 @@ fn canonical_packet_defaults_and_rectangular_map_coordinates() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn partial_reserve_load_return_and_feeder_rounding() {
+    let _pool = packets();
     let s = services();
     let st = list(false);
     let veh = list(true);
@@ -634,7 +629,7 @@ fn partial_reserve_load_return_and_feeder_rounding() {
 /// leaves saw.
 mod payment {
     use super::*;
-    use crate::cargo_payment::CargoPayment;
+    use crate::cargo_payment::CARGO_PAYMENT_POOL;
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
     thread_local! {
         /// The list whose total the income callback reads.
@@ -711,9 +706,6 @@ mod payment {
     }
     extern "C" fn town_acceptance_effect(_: *const crate::cargotype::CargoSpec) -> u8 {
         0
-    }
-    extern "C" fn payment_state(payment: *mut NativePayment) -> *mut CargoPayment {
-        payment.cast()
     }
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
@@ -845,11 +837,11 @@ mod payment {
             (*front).owner = crate::company_type::CompanyID::from_base(0);
             (*front).last_station_visited = StationID::from_base(200);
         }
-        let state = crate::cargo_payment::openttd_rust_cargo_payment_new(front.cast());
+        assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+        let state = CargoPayment::create(shared, VehicleRef::of(front));
         (
             Services {
                 payment,
-                payment_state,
                 shared,
                 ..*s
             },
@@ -870,9 +862,8 @@ mod payment {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn stage_order_and_payment_getter_reentry() {
-    let _guard = crate::town::tests::GLOBAL_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Holds the lock of the process-wide pools.
+    let _pool = packets();
     let industries = crate::industry::record::fixture::TestIndustries::new();
     industries.add_at(9, |_| ());
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
@@ -888,11 +879,10 @@ fn stage_order_and_payment_getter_reentry() {
         );
     }
     let flows = Box::into_raw(Box::new(map));
-    let native: *mut crate::cargo_payment::NativePayment = state.cast();
     // SAFETY: `veh`, `st`, `flows`, `state`, and `front` are live allocations owned by this test until freed below.
     unsafe {
         for first in [10, 11, 12] {
-            keep(veh, &service, cargo(8, first, 0));
+            keep(veh, cargo(8, first, 0));
         }
         let next = [StationID::from_base(100)];
         let args = StageArgs {
@@ -902,19 +892,19 @@ fn stage_order_and_payment_getter_reentry() {
             unload_type: OrderUnloadType::UnloadIfPossible,
             ge: flows.cast(),
             cargo: CargoType::from_base(0),
-            payment: native,
+            payment: state,
             current_tile: TileIndex::from_base(5),
         };
         assert!(VehicleCargoList::stage(vehicle(veh), &service, &args));
         assert_eq!(fields(veh).action_counts, [8, 8, 8, 0]);
         let order: Vec<u16> = nodes(veh)
             .iter()
-            .map(|node| packet(node.shell).first_station)
+            .map(|node| packet(node.cp).first_station)
             .collect();
         assert_eq!(order, [12, 11, 10]);
         // The transfer of 8 at distance 0 earns `1024 * 7 * 8 / 8192`, all of it shared.
         assert_eq!(fields(veh).feeder_share, 7);
-        assert_eq!((*state).fields.visual_transfer, 7);
+        assert_eq!((*state).visual_transfer, 7);
         // A transfer delivers nothing.
         assert!(!payment::DELIVERY.get());
         assert!(crate::cargo_payment::cargo_delivery_destinations_is_empty());
@@ -925,7 +915,7 @@ fn stage_order_and_payment_getter_reentry() {
                 12,
                 station(st),
                 CargoType::from_base(0),
-                native,
+                state,
                 TileIndex::from_base(5)
             ),
             12
@@ -939,14 +929,11 @@ fn stage_order_and_payment_getter_reentry() {
         // no industry is near to receive any.
         assert_eq!(payment::delivered(), 4);
         assert!(crate::cargo_payment::cargo_delivery_destinations_is_empty());
-        assert_eq!(
-            ((*state).fields.route_profit, (*state).fields.visual_profit),
-            (3, 3)
-        );
+        assert_eq!(((*state).route_profit, (*state).visual_profit), (3, 3));
         clean(veh);
         clean(st);
         drop(Box::from_raw(flows));
-        crate::cargo_payment::openttd_rust_cargo_payment_destroy(state, std::ptr::null(), 1);
+        crate::cargo_payment::CARGO_PAYMENT_POOL.delete(state);
         crate::vehicle_base::openttd_rust_vehicle_record_delete(front);
     }
 }
@@ -956,6 +943,7 @@ fn stage_order_and_payment_getter_reentry() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn same_list_reroute_and_partial_packet_identity() {
+    let _pool = packets();
     let s = services();
     // SAFETY: each list, flow map, and packet is owned by this test and remains live until cleaned or freed.
     unsafe {
@@ -979,7 +967,7 @@ fn same_list_reroute_and_partial_packet_identity() {
             let selected: u32 = nodes(st)
                 .iter()
                 .filter(|node| node.key == StationID::from_base(via))
-                .map(|node| u32::from(packet(node.shell).count))
+                .map(|node| u32::from(packet(node.cp).count))
                 .sum();
             assert_eq!(selected, 10);
             assert_eq!(fields(st).count, 16);
@@ -988,8 +976,8 @@ fn same_list_reroute_and_partial_packet_identity() {
         }
         let veh = list(true);
         let original = cargo(8, 10, 0);
-        (*owner(original)).next_hop = 70;
-        keep(veh, &s, original);
+        (*original).next_hop = 70;
+        keep(veh, original);
         (*veh).fields.action_counts = [8, 0, 0, 0];
         let via = 90_u16;
         let flows = flow_fixture(via);
@@ -1005,8 +993,8 @@ fn same_list_reroute_and_partial_packet_identity() {
             ),
             3
         );
-        assert_eq!((*owner(original)).next_hop, 90);
-        assert_eq!(packet(nodes(veh)[0].shell).next_hop, 70);
+        assert_eq!((*original).next_hop, 90);
+        assert_eq!(packet(nodes(veh)[0].cp).next_hop, 70);
         assert_eq!(fields(veh).action_counts, [8, 0, 0, 0]);
         clean(veh);
         drop(Box::from_raw(flows));
@@ -1018,6 +1006,7 @@ fn same_list_reroute_and_partial_packet_identity() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn merge_age_invalidation_and_pool_failure_fallback() {
+    let _pool = packets();
     let s = services();
     // SAFETY: `st`, `veh`, and `destination` are live lists owned by this test until cleaned at the end.
     unsafe {
@@ -1035,25 +1024,19 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
             &next,
             TileIndex::from_base(5),
         );
-        VehicleCargoList::age_cargo::<false>(vehicle(veh), &s);
+        VehicleCargoList::age_cargo::<false>(vehicle(veh));
         assert_eq!(fields(veh).cargo_periods_in_transit, 51);
-        CargoPacket::invalidate_all_from_source(
-            &s,
-            Source::industry(crate::industry_type::IndustryID::from_base(9)),
-        );
-        assert_eq!(
-            packet(nodes(veh)[0].shell).source_id,
-            Source::Invalid.base()
-        );
-        ALLOCATE.with(|flag| flag.set(false));
+        CargoPacket::invalidate_all_from_source(Source::industry(
+            crate::industry_type::IndustryID::from_base(9),
+        ));
+        assert_eq!(packet(nodes(veh)[0].cp).source_id, Source::Invalid.base());
         let destination = list(true);
         assert_eq!(
-            VehicleCargoList::shift(vehicle(veh), &s, 3, vehicle(destination)),
+            while_full(|| VehicleCargoList::shift(vehicle(veh), &s, 3, vehicle(destination))),
             3
         );
         assert_eq!(fields(veh).count, 0);
         assert_eq!(fields(destination).count, 17); // original whole-packet fallback
-        ALLOCATE.with(|flag| flag.set(true));
         clean(destination);
         clean(veh);
         clean(st);
@@ -1065,6 +1048,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn all_forced_unloading_selectors() {
+    let _pool = packets();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let (s, state, front) = payment::fixture(&services());
     for (unload_type, action) in [
@@ -1076,7 +1060,7 @@ fn all_forced_unloading_selectors() {
         payment::LIST.set(veh);
         // SAFETY: `veh`, `state`, and `front` are live allocations owned by this test until cleaned or freed.
         unsafe {
-            keep(veh, &s, cargo(8, 10, 0));
+            keep(veh, cargo(8, 10, 0));
             let args = StageArgs {
                 accepted: true,
                 current_station: StationID::from_base(200),
@@ -1084,7 +1068,7 @@ fn all_forced_unloading_selectors() {
                 unload_type,
                 ge: std::ptr::null(),
                 cargo: CargoType::from_base(0),
-                payment: state.cast(),
+                payment: state,
                 current_tile: TileIndex::from_base(5),
             };
             VehicleCargoList::stage(vehicle(veh), &s, &args);
@@ -1096,7 +1080,7 @@ fn all_forced_unloading_selectors() {
     }
     // SAFETY: `state` and `front` were allocated by `payment::fixture` and are freed once here.
     unsafe {
-        crate::cargo_payment::openttd_rust_cargo_payment_destroy(state, std::ptr::null(), 1);
+        crate::cargo_payment::CARGO_PAYMENT_POOL.delete(state);
         crate::vehicle_base::openttd_rust_vehicle_record_delete(front);
     }
 }
@@ -1112,6 +1096,7 @@ fn all_forced_unloading_selectors() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn truncate_fills_the_per_source_map() {
+    let _pool = packets();
     let s = services();
     // SAFETY: `st` is a live station list owned by this test until cleaned at the end.
     unsafe {
@@ -1337,6 +1322,7 @@ fn destination_count_keeps_empty_imported_keys() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
+    let _pool = packets();
     let service = services();
     let resolver = capacity_services(&service);
     let source: Vec<_> = (0..5).map(|_| part(1)).collect();
@@ -1361,7 +1347,6 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
         for (index, entry) in source.iter().enumerate() {
             keep(
                 entry.list(),
-                &service,
                 cargo(1, u16::try_from(index).unwrap() + 10, 0),
             );
         }
@@ -1402,14 +1387,15 @@ fn capacity_autoreplace_single_engine_skips_foreign_parts_in_order() {
     reason = "the fixture builds, reads or frees raw lists, packets and records"
 )]
 fn capacity_shrink_and_autoreplace_consist_transfer() {
+    let _pool = packets();
     let service = services();
     let resolver = capacity_services(&service);
     let source = [part(3), part(6)];
     link(&source);
     // SAFETY: every part in `source` and `replacement` owns live records and lists until dropped.
     unsafe {
-        keep(source[0].list(), &service, cargo(8, 10, 8));
-        keep(source[1].list(), &service, cargo(1, 11, 1));
+        keep(source[0].list(), cargo(8, 10, 8));
+        keep(source[1].list(), cargo(1, 11, 1));
         check_cargo_capacity(Some(source[0].head()), &resolver);
         assert_eq!(fields(source[0].list()).count, 3);
         assert_eq!(fields(source[1].list()).count, 6);

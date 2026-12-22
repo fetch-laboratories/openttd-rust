@@ -37,7 +37,8 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 1. **No out-of-line record↔shell call:** Rust typed ID resolution returns the record directly; slot iteration reaches the record in one load; C++ reads inline via `Record()` (`this->record->field`). Routing a Rust-called service through `Record()` is a [design fault](../porting.md#design-faults).
 2. **No stored references:** replace every reference member (e.g. `GoodsEntry` / town / industry reference blocks).
 
-- **Beside:** station, waypoint, `GoodsEntry`, airport, road stop, town, subsidy, vehicles (retire remaining `VehicleRecordFromShell` in `#656`/`#275`), cargo packet/payment (co-allocation decided at `#634` pool completion).
+- **Beside:** station, waypoint, `GoodsEntry`, airport, town, subsidy, vehicles (retire remaining `VehicleRecordFromShell` in `#656`/`#275`).
+- **No shell:** cargo packets, cargo payments, road stops and industries; the record is the pool item ([below](#cargo-packets-cargo-payments-and-road-stops-634)).
 - **If inside placement is ever chosen:** allocate in the pool slot immediately before the shell, never as a C++ member or base class (base-class tail padding differs between Itanium and MSVC).
 - **Revisit trigger:** record↔shell hops reach 0.5% of loop Ir (#275) or cache profiling shows record-line misses.
 
@@ -57,6 +58,14 @@ Pool records sit **beside** their shells (measurements on [#634](https://github.
 - `LinkGraphSchedule::schedule` and `running` are `VecDeque`s of record pointers in a process-wide Rust static. `LGRS` reads and writes them in place (`SL_REFLIST` over a Rust list), so a failed load leaves what it read and the null-pointers pass clears them; between load and pointer fixing they hold reference numbers.
 - `LGRP`, `LGRJ`, `LGRS` and `AfterLoadLinkGraphs` are Rust. The job's description copies the settings rows the native settings table gives once (a leaf that retires with the settings owner, #1321) and adds the job's own members.
 - **Flow publication boundary (#634):** the one entry is `cargo_flow::link_graph_job_destruct`, reached only from `~LinkGraphJob` after the join on the game thread. It returns while the job pool is cleaning, asserts that the job was not aborted, and hands over the job's snapshot, its nodes' flow maps and its edge flows. It writes only the stations' `GoodsEntry` flows (`GetOrCreateData`, `ClearData`), the reroute and the station windows; no flow borrow spans a station call. `automatic_distribution` stays a live settings query, which leaves with the settings owner (#1321).
+
+## Cargo packets, cargo payments and road stops (#634)
+
+- `CargoPacket`, `CargoPayment` and `RoadStop` are `RecordPool` items, and their generated declarations are C++'s types of those names. An item's `index` is always its slot. Only the packet pool caches freed items.
+- **Packets** (`cargopacket.rs`, `cargo_storage.rs`). A cargo list's node holds the packet's address; while a save loads it holds the reference number until pointer fixing resolves `REF_CARGO_PACKET`, and nothing dereferences it before. `CARGOPACKET_POOL.can_allocate` runs where the original calls `CanAllocateItem`, before `Split` computes the feeder share.
+- **Payments** (`cargo_payment.rs`). `CargoPayment::delete` settles, then frees, and does nothing for null; cleaning the pool frees without settling. `Vehicle::cargo_payment` stays a C++ member, null or a live payment, read by `get_payment` and written by `set_payment` until #656 PR 2.
+- **Road stops** (`roadstop_base.rs`, `road_stop.rs`). `next` holds a stop, or the reference number until pointer fixing. Every stop of a drive-through line points at one `Entries` box, which the `BaseEntry` stop frees when it is dropped, in cleaning too. `Station::bus_stops` and `truck_stops` stay C++ members until #634 PR 2, reached through `primary`, `head` and `set_stop_head`.
+- `CAPA`, `CAPY`, `ROAD`, `CargoPacket::AfterLoad` and both payment loops of `AfterLoadGame` are Rust. C++ makes packets for `STNS`, `VEHS` and the old loader and road stops for the `SLV_6` conversion, and deletes payments in `vehicle.cpp` and `vehicle_sl.cpp`, through free functions; the station window and two script files read packets in place.
 
 ## Shared pool policy (#716)
 

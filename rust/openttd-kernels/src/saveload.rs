@@ -40,6 +40,7 @@ pub(crate) mod airport_sl;
 pub(crate) mod animated_tile_sl;
 pub(crate) mod autoreplace_sl;
 pub(crate) mod cargomonitor_sl;
+pub(crate) mod cargopacket_sl;
 pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
 pub(crate) mod containers;
@@ -62,6 +63,7 @@ pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
 mod staged_texts;
+pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
 pub(crate) mod story_sl;
 pub(crate) mod strings_sl;
@@ -219,17 +221,25 @@ impl SaveLoadVersion {
     /// 6.0  1721
     /// 6.1  1768
     const SLV_6: Self = Self(6);
+    /// 9.0  1909
+    const SLV_9: Self = Self(9);
     /// 10.0  2030
     const SLV_10: Self = Self(10);
     /// 11.0  2033
     /// 11.1  2041
     const SLV_11: Self = Self(11);
+    /// 25    4259
+    const SLV_25: Self = Self(25);
+    /// 26    4466
+    const SLV_26: Self = Self(26);
     /// 31    5999
     const SLV_31: Self = Self(31);
     /// 36    6624
     const SLV_36: Self = Self(36);
     /// 37    7182
     const SLV_37: Self = Self(37);
+    /// 44    8144
+    const SLV_44: Self = Self(44);
     /// 45    8501
     const SLV_45: Self = Self(45);
     /// 46    8705
@@ -244,6 +254,8 @@ impl SaveLoadVersion {
     const SLV_65: Self = Self(65);
     /// 67   10236
     const SLV_67: Self = Self(67);
+    /// 68   10266
+    const SLV_68: Self = Self(68);
     /// 69   10319
     const SLV_69: Self = Self(69);
     /// 70   10541
@@ -276,6 +288,8 @@ impl SaveLoadVersion {
     const SLV_120: Self = Self(120);
     /// 121   16694
     const SLV_121: Self = Self(121);
+    /// 125   17113
+    const SLV_125: Self = Self(125);
     /// 126   17433
     const SLV_126: Self = Self(126);
     /// 136   18764
@@ -306,6 +320,8 @@ impl SaveLoadVersion {
     const SLV_179: Self = Self(179);
     /// 180   24998   1.3.x
     const SLV_180: Self = Self(180);
+    /// 181   25012
+    const SLV_181: Self = Self(181);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
     /// 185   25620 Storybooks
@@ -352,6 +368,8 @@ impl SaveLoadVersion {
     /// 304  PR#10314 Explicitly store link graph edges destination, PR#10471 `int64_t` instead
     /// of `uint64_t` league rating
     const SLV_LINKGRAPH_EDGES: Self = Self(304);
+    /// 307  PR#10596 Track cargo age for a longer period.
+    const SLV_MORE_CARGO_AGE: Self = Self(307);
     /// 309  PR#10653 Removal of individual AI start dates and added a generic one.
     const SLV_AI_START_DATE: Self = Self(309);
     /// 311  PR#10672 Extend entity mapping range.
@@ -360,6 +378,12 @@ impl SaveLoadVersion {
     const SLV_SAVEGAME_ID: Self = Self(313);
     /// 315  PR#10853 Industry accepts/produced data reorganised.
     const SLV_INDUSTRY_CARGO_REORGANISE: Self = Self(315);
+    /// 316  PR#11112 Rename days in transit to (cargo) periods in transit.
+    const SLV_PERIODS_IN_TRANSIT_RENAME: Self = Self(316);
+    /// 318  PR#11276 Remove `loaded_at_xy` variable from `CargoPacket`.
+    const SLV_REMOVE_LOADED_AT_XY: Self = Self(318);
+    /// 319  PR#11283 `CargoPacket` now tracks how far it travelled inside a vehicle.
+    const SLV_CARGO_TRAVELLED: Self = Self(319);
     /// 320  PR#11346 Add cheat to fix station ratings at 100%.
     const SLV_STATION_RATING_CHEAT: Self = Self(320);
     /// 322  PR#11557 Fix for missing convert timetable start from a date to ticks.
@@ -605,14 +629,10 @@ pub struct OpenTTDSaveLoadServices {
     pub finish: extern "C" fn(filter: *mut c_void) -> bool,
     /// Pool references: `index` returns `obj->index`; `get` returns `T::Get(index)` when
     /// `T::IsValidID(index)`, otherwise null.
-    pub cargo_packet_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub cargo_packet_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The orders table, whose pool resolves `REF_ORDERLIST` and whose leaf saves it.
     pub orders: *const crate::orders::Leaves,
     pub persistent_storage_get: extern "C" fn(index: usize) -> *mut c_void,
     pub persistent_storage_index: extern "C" fn(obj: *const c_void) -> u32,
-    pub road_stop_get: extern "C" fn(index: usize) -> *mut c_void,
-    pub road_stop_index: extern "C" fn(obj: *const c_void) -> u32,
     /// The link graph schedule table, whose pools resolve `REF_LINK_GRAPH` and
     /// `REF_LINK_GRAPH_JOB` and whose leaves the link graph chunks call.
     pub schedule: *const crate::linkgraph_schedule::Services,
@@ -1616,12 +1636,20 @@ fn reference_to_int(
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => services.vehicle_index,
         SLRefType::REF_STATION => services.station_index,
         SLRefType::REF_TOWN => services.town_index,
-        SLRefType::REF_ROADSTOPS => services.road_stop_index,
+        SLRefType::REF_ROADSTOPS => {
+            // SAFETY: A non-null road stop reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::roadstop_base::RoadStop>()).index };
+            return usize::from(index.base()) + 1;
+        }
         SLRefType::REF_ENGINE_RENEWS => {
             return crate::fleet::EngineRenewRef::of(obj.cast_mut().cast())
                 .map_or(0, |er| usize::from(er.index().base()) + 1);
         }
-        SLRefType::REF_CARGO_PACKET => services.cargo_packet_index,
+        SLRefType::REF_CARGO_PACKET => {
+            // SAFETY: A non-null packet reference is a live record.
+            let index = unsafe { (*obj.cast::<crate::cargopacket::CargoPacket>()).index };
+            return index.base() as usize + 1;
+        }
         SLRefType::REF_STORAGE => services.persistent_storage_index,
         SLRefType::REF_LINK_GRAPH => {
             // SAFETY: A non-null graph reference is a live record.
@@ -1636,6 +1664,19 @@ fn reference_to_int(
         _ => not_reached(services),
     };
     index(obj) as usize + 1
+}
+
+/// `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width `index`, for a pool whose
+/// items are Rust records, with `IntToReference`'s error for a null result.
+fn record_reference<T: crate::pool::PoolRecord>(
+    pool: &crate::pool::RecordPool<T>,
+    index: usize,
+) -> Result<*mut c_void, OpenTTDRustSaveLoadStatus> {
+    // SAFETY: The pool is never freed, and nothing mutates it while the pointers are fixed.
+    let record = unsafe { pool.view().resolve_saveload_record(index.wrapping_add(1)) };
+    record
+        .map(<*mut T>::cast)
+        .map_err(|_index| corrupt(format!("Referencing invalid {}", T::NAME)))
 }
 
 /// `IntToReference`: pointers cannot be loaded from a savegame, so this function gets the
@@ -1713,6 +1754,12 @@ fn int_to_reference(
             Err(_) => Err(corrupt("Referencing invalid EngineRenew")),
         };
     }
+    if rt == SLRefType::REF_ROADSTOPS {
+        return record_reference(&crate::roadstop_base::ROADSTOP_POOL, index);
+    }
+    if rt == SLRefType::REF_CARGO_PACKET {
+        return record_reference(&crate::cargopacket::CARGOPACKET_POOL, index);
+    }
     if rt == SLRefType::REF_LINK_GRAPH || rt == SLRefType::REF_LINK_GRAPH_JOB {
         // `T::IsValidID(index) ? T::Get(index) : nullptr` on the full-width index, resolved
         // to the record.
@@ -1748,8 +1795,6 @@ fn int_to_reference(
         SLRefType::REF_VEHICLE_OLD | SLRefType::REF_VEHICLE => (services.vehicle_get, "Vehicle"),
         SLRefType::REF_STATION => (services.station_get, "Station"),
         SLRefType::REF_TOWN => (services.town_get, "Town"),
-        SLRefType::REF_ROADSTOPS => (services.road_stop_get, "RoadStop"),
-        SLRefType::REF_CARGO_PACKET => (services.cargo_packet_get, "CargoPacket"),
         SLRefType::REF_STORAGE => (services.persistent_storage_get, "PersistentStorage"),
         _ => not_reached(services),
     };
@@ -2582,13 +2627,9 @@ crate::abi::layouts! {
         read,
         write,
         finish,
-        cargo_packet_get,
-        cargo_packet_index,
         orders,
         persistent_storage_get,
         persistent_storage_index,
-        road_stop_get,
-        road_stop_index,
         schedule,
         station_get,
         station_index,
@@ -2721,13 +2762,9 @@ mod tests {
         read: unused_read,
         write: unused_write,
         finish: unused_filter,
-        cargo_packet_get: unused_get,
-        cargo_packet_index: unused_index,
         orders: std::ptr::null(),
         persistent_storage_get: unused_get,
         persistent_storage_index: unused_index,
-        road_stop_get: unused_get,
-        road_stop_index: unused_index,
         schedule: std::ptr::null(),
         station_get: unused_get,
         station_index: unused_index,

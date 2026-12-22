@@ -59,7 +59,6 @@ crate::abi::service_table! {
 }
 #[repr(C)]
 pub struct Tables {
-    pub cargo: *const cargo_storage::Services,
     pub group: *const fleet::GroupServices,
     pub loading: *const station_service::Loading,
     pub refit_cost: *mut services::CommandCost,
@@ -346,11 +345,7 @@ fn load_stations<const COUNTED: bool>(tables: &Tables) {
 /// The cargo ageing of a transport vehicle that survived its `Tick`. `newgrf` is the vehicle
 /// resolver, whose slot reads the vehicle's cargo list.
 #[allow(unsafe_code)]
-fn age_cargo<const COUNTED: bool>(
-    tables: &Tables,
-    newgrf: &newgrf_vehicle::Services,
-    v: VehicleRef,
-) {
+fn age_cargo<const COUNTED: bool>(newgrf: &newgrf_vehicle::Services, v: VehicleRef) {
     if load!(COUNTED, v.cached_cargo_age_period()) != 0 {
         let counter =
             load!(COUNTED, v.cargo_age_counter()).min(load!(COUNTED, v.cached_cargo_age_period()));
@@ -365,8 +360,8 @@ fn age_cargo<const COUNTED: bool>(
             if COUNTED {
                 crate::witness::hit(crate::witness::VEHICLE_CARGO_AGES);
             }
-            // SAFETY: The surviving vehicle's live list and the process-lifetime cargo table.
-            unsafe { cargo_storage::VehicleCargoList::age_cargo::<COUNTED>(cargo, &*tables.cargo) };
+            // SAFETY: The surviving vehicle's live list.
+            unsafe { cargo_storage::VehicleCargoList::age_cargo::<COUNTED>(cargo) };
             store!(
                 COUNTED,
                 v.set_cargo_age_counter(load!(COUNTED, v.cached_cargo_age_period()))
@@ -378,7 +373,6 @@ fn age_cargo<const COUNTED: bool>(
 /// The loop body of [`call_vehicle_ticks`] after `v->Tick()` returned true: its
 /// `switch (v->type)`.
 fn after_tick<const COUNTED: bool>(
-    tables: &Tables,
     vs: &VehicleServices,
     newgrf: &newgrf_vehicle::Services,
     v: VehicleRef,
@@ -408,7 +402,7 @@ fn after_tick<const COUNTED: bool>(
     }
     let front = load!(COUNTED, v.first());
 
-    age_cargo::<COUNTED>(tables, newgrf, v);
+    age_cargo::<COUNTED>(newgrf, v);
 
     // Do not play any sound when crashed
     if load!(COUNTED, front.vehstatus()).test(VehState::Crashed) {
@@ -586,7 +580,7 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
         // `Tick` can delete or allocate vehicles, so the slot is read again.
         native_assert!(unsafe { pool.shell(vehicle_index) } == shell);
 
-        after_tick::<COUNTED>(tables, vs, newgrf, v);
+        after_tick::<COUNTED>(vs, newgrf, v);
     }
 
     // SAFETY: No pool or record borrow survives into the fleet commands.
@@ -625,7 +619,6 @@ pub(crate) unsafe fn ticks(tables: *const Tables) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleSchedulerTables" ["scheduler"] => Tables {
-        cargo,
         group,
         loading,
         refit_cost,

@@ -9,20 +9,23 @@
 //! industries and towns, `CargoPayment` and the production triggered by the industries that
 //! received cargo.
 //!
-//! C++ keeps the payment pool and its shell, whose save aliases address [`CargoPayment::fields`]
-//! in place between Rust calls, and the world records the services read. A payment or packet
-//! pointer names a live record. A payment's front is a live vehicle from the constructor to the
+//! The payment pool's items are the [`CargoPayment`] records themselves, with no C++ shell. C++
+//! keeps `Vehicle::cargo_payment`, which is null or a live payment, and the world records the
+//! services read. A payment or packet pointer names a live record. A payment's front is a live vehicle from the constructor to the
 //! destructor, and unresolved between loading and `AfterLoad`. The game-state mutex serialises
 //! every access. No reference to a payment or a station's list is alive across a callback, a
 //! leaf or a delivery, and each borrow of the delivery destinations is the list's only one and
 //! ends with the statement that takes it.
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
+use crate::cargopacket::CargoPacket;
 use crate::company_type::{CompanyID, Owner};
+use crate::economy_type::CargoPaymentID;
 use crate::industry::Industry;
 use crate::industry_type::IndustryID;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
+use crate::pool::{PoolCore, PoolRecord, RecordPool};
 use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
@@ -31,37 +34,17 @@ use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 
-/// Opaque live native `CargoPayment`; never dereferenced by Rust.
-#[repr(C)]
-pub struct NativePayment {
-    _private: [u8; 0],
-}
-
-/// The members of `CargoPayment` the save code aliases.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Fields {
-    /// The front vehicle to do the payment of.
-    pub(crate) front: *mut VehicleRecord,
-    /// The amount of money to add/remove from the bank account.
-    pub(crate) route_profit: i64,
-    /// The visual profit to show.
-    pub(crate) visual_profit: i64,
-    /// The transfer credits to be shown.
-    pub(crate) visual_transfer: i64,
-}
-
 /// The C++ services and tables the payment reaches.
 #[repr(C)]
 pub struct Services {
-    /// `this->front->cargo_payment = nullptr`: the store into the vehicle's C++ shell, whose
-    /// pool #634 owns.
-    pub(crate) detach_payment: extern "C" fn(*mut VehicleRecord),
     /// `ShowFeederIncomeAnimation`.
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
     pub(crate) registry: *const crate::cargo_registry::Services,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
+    /// `v->cargo_payment = payment`: the store into the vehicle's C++ shell, until the member
+    /// moves with the vehicle.
+    pub(crate) set_payment: extern "C" fn(*mut VehicleRecord, *mut CargoPayment),
     pub(crate) shared: *const crate::services::Services,
     /// `BaseStation::town`.
     pub(crate) station_town: extern "C" fn(*const Station) -> *const crate::town_type::TownHandle,
@@ -71,13 +54,55 @@ pub struct Services {
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
 }
 
-/// `CargoPayment`: helper class to perform the cargo payment. Rust allocates it with the
-/// `OpenTTDCargoPayment` C layout (ABI layout 60).
-#[repr(C)]
-pub struct CargoPayment {
-    pub(crate) fields: Fields,
-    /// NOSAVE: The current station.
-    pub(crate) current_station: StationID,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `CargoPayment`: helper class to perform the cargo payment.
+    "CargoPayment" ["economy_base"] => pub struct CargoPayment {
+        /// `PoolItem::index`: the payment's slot.
+        pub index: CargoPaymentID => "CargoPaymentID",
+        /// NOSAVE: The current station.
+        pub current_station: StationID => "StationID",
+        /// The front vehicle to do the payment of.
+        pub front: *mut VehicleRecord => "OpenTTDVehicle *",
+        /// The amount of money to add/remove from the bank account.
+        pub route_profit: i64 => "Money",
+        /// The visual profit to show.
+        pub visual_profit: i64 => "Money",
+        /// The transfer credits to be shown.
+        pub visual_transfer: i64 => "Money",
+    }
+}
+
+impl PoolRecord for CargoPayment {
+    type Index = CargoPaymentID;
+    const NAME: &'static str = "CargoPayment";
+    const MAX_SIZE: usize = CargoPaymentID::End.base() as usize;
+    const GROWTH_STEP: usize = 512;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+    )]
+    fn id(index: usize) -> CargoPaymentID {
+        CargoPaymentID::from_base(index as u32)
+    }
+
+    #[expect(unsafe_code, reason = "the address of the pool item's field")]
+    fn index_address(item: *mut Self) -> *mut CargoPaymentID {
+        // SAFETY: The pool passes the address of an item; no reference is formed.
+        unsafe { &raw mut (*item).index }
+    }
+}
+
+/// `_cargo_payment_pool`: the actual pool to store cargo payments in.
+pub(crate) static CARGO_PAYMENT_POOL: RecordPool<CargoPayment> = RecordPool::new();
+
+/// `_cargo_payment_pool`, for its place in `PoolBase::Clean`, which settles nothing, as
+/// `~CargoPayment` returns while the pool is cleaned.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cargo_payment_pool() -> *mut PoolCore {
+    CARGO_PAYMENT_POOL.core()
 }
 
 /// `SmallIndustryList`.
@@ -442,33 +467,59 @@ pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
 }
 
 impl CargoPayment {
-    /// `CargoPayment::CargoPayment(Vehicle *front)`: makes us a new cargo payment helper for
-    /// the front of the train.
-    fn new(front: VehicleRef) -> Self {
+    /// `CargoPayment()`: the members' defaults, in slot `index`.
+    pub(crate) const fn new(index: CargoPaymentID) -> Self {
         Self {
-            fields: Fields {
-                front: front.0.as_ptr(),
-                ..Fields::default()
-            },
+            index,
+            current_station: StationID::Invalid,
+            front: std::ptr::null_mut(),
+            route_profit: 0,
+            visual_profit: 0,
+            visual_transfer: 0,
+        }
+    }
+
+    /// `new CargoPayment(front)`: makes us a new cargo payment helper for `front`, the front of
+    /// the train.
+    pub(crate) fn create(shared: &crate::services::Services, front: VehicleRef) -> *mut Self {
+        CARGO_PAYMENT_POOL.allocate(shared, |index| Self {
+            front: front.0.as_ptr(),
             current_station: front.last_station_visited(),
+            ..Self::new(index)
+        })
+    }
+
+    /// `delete this`: settle the payment, then free it; nothing for null.
+    ///
+    /// # Safety
+    /// `this` is null or a live payment of the pool, not read after.
+    #[expect(unsafe_code, reason = "settles and deletes the caller's live payment")]
+    pub(crate) unsafe fn delete(this: *mut Self, s: &Services) {
+        if this.is_null() {
+            return;
+        }
+        // SAFETY: The caller's live payment, whose `index` is its slot.
+        unsafe {
+            settle(this, s);
+            CARGO_PAYMENT_POOL.delete(this);
         }
     }
 }
 
 /// `CargoPayment::~CargoPayment`, after its `CleaningPool()` return.
-#[allow(unsafe_code, reason = "settles the payment of its live front vehicle")]
+#[expect(unsafe_code, reason = "settles the payment of its live front vehicle")]
 unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     // SAFETY: The caller's live payment; each read ends before the next call.
-    (s.detach_payment)(unsafe { (*p).fields.front });
+    (s.set_payment)(unsafe { (*p).front }, std::ptr::null_mut());
 
-    if unsafe { (*p).fields.visual_profit == 0 && (*p).fields.visual_transfer == 0 } {
+    if unsafe { (*p).visual_profit == 0 && (*p).visual_transfer == 0 } {
         return;
     }
 
     // SAFETY: The table names the immutable process-lifetime tables.
     let (finance, vehicles, shared) = unsafe { (&*s.finance, &*s.vehicles, &*s.shared) };
     // SAFETY: The front is the payment's live vehicle until the destructor returns.
-    let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).fields.front) });
+    let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).front) });
 
     let cur_company = (shared.current_company)();
     (finance.set_current_company)(front.owner().base());
@@ -476,11 +527,10 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     crate::company::subtract_money_from_company(
         shared,
         finance,
-        unsafe { (*p).fields.route_profit }.saturating_neg(),
+        unsafe { (*p).route_profit }.saturating_neg(),
         front.get_expense_type(true),
     );
-    let (visual_profit, visual_transfer) =
-        unsafe { ((*p).fields.visual_profit, (*p).fields.visual_transfer) };
+    let (visual_profit, visual_transfer) = unsafe { ((*p).visual_profit, (*p).visual_transfer) };
     front.set_profit_this_year(
         front.profit_this_year().saturating_add(
             visual_profit
@@ -489,7 +539,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
         ),
     );
 
-    if unsafe { (*p).fields.route_profit } != 0
+    if unsafe { (*p).route_profit } != 0
         && crate::company::is_local_company(shared)
         && !(vehicles.play_vehicle_sound)(
             front,
@@ -537,7 +587,7 @@ pub(crate) unsafe fn pay_transfer(
     s: &Services,
     shared: &crate::services::Services,
     cargo: CargoType,
-    cp: *const crate::cargo_storage::CargoPacket,
+    cp: *const CargoPacket,
     count: u32,
     current_tile: TileIndex,
 ) -> i64 {
@@ -566,24 +616,23 @@ pub(crate) unsafe fn pay_transfer(
     // SAFETY: The caller's live payment.
     unsafe {
         // Accumulate transfer profits for whole vehicle.
-        (*payment).fields.visual_transfer =
-            (*payment).fields.visual_transfer.saturating_add(profit);
+        (*payment).visual_transfer = (*payment).visual_transfer.saturating_add(profit);
     }
     profit // account for the (virtual) profit already made for the cargo packet
 }
 
 /// The payment and tables `CargoPayment::PayFinalDelivery` reaches.
 pub(crate) struct FinalDelivery<'a> {
-    /// `CargoPayment::rust_state` of the paying vehicle.
+    /// The live payment of the paying vehicle.
     pub(crate) payment: *mut CargoPayment,
     pub(crate) services: &'a Services,
     pub(crate) shared: &'a crate::services::Services,
 }
 impl<'a> FinalDelivery<'a> {
-    /// The context of the native payment `payment`, from the storage table's slots.
-    pub(crate) fn of(s: &'a crate::cargo_storage::Services, payment: *mut NativePayment) -> Self {
+    /// The context of `payment`, from the storage table.
+    pub(crate) fn of(s: &'a crate::cargo_storage::Services, payment: *mut CargoPayment) -> Self {
         Self {
-            payment: (s.payment_state)(payment),
+            payment,
             services: s.payment(),
             shared: s.shared(),
         }
@@ -606,7 +655,7 @@ impl<'a> FinalDelivery<'a> {
 pub(crate) unsafe fn pay_final_delivery(
     ctx: &FinalDelivery<'_>,
     cargo: CargoType,
-    cp: *const crate::cargo_storage::CargoPacket,
+    cp: *const CargoPacket,
     count: u32,
     current_tile: TileIndex,
 ) {
@@ -614,7 +663,7 @@ pub(crate) unsafe fn pay_final_delivery(
     let (current_station, front, distance, periods_in_transit, source) = unsafe {
         (
             (*ctx.payment).current_station,
-            (*ctx.payment).fields.front,
+            (*ctx.payment).front,
             (*cp).get_distance(ctx.shared, current_tile),
             (*cp).get_periods_in_transit(),
             (*cp).get_source(),
@@ -638,79 +687,32 @@ pub(crate) unsafe fn pay_final_delivery(
     );
     // SAFETY: As above.
     unsafe {
-        (*ctx.payment).fields.route_profit =
-            (*ctx.payment).fields.route_profit.saturating_add(profit);
+        (*ctx.payment).route_profit = (*ctx.payment).route_profit.saturating_add(profit);
 
         /* The vehicle's profit is whatever route profit there is minus feeder shares. */
         let visual = profit.saturating_sub((*cp).get_feeder_share_part(count));
-        (*ctx.payment).fields.visual_profit =
-            (*ctx.payment).fields.visual_profit.saturating_add(visual);
+        (*ctx.payment).visual_profit = (*ctx.payment).visual_profit.saturating_add(visual);
     }
 }
 
-/// `CargoPayment::CargoPayment`: the payment of the live `front`, or for null the default
-/// constructor the loader calls.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut VehicleRecord) -> *mut CargoPayment {
-    let payment = match std::ptr::NonNull::new(front) {
-        Some(front) => CargoPayment::new(VehicleRef(front)),
-        None => CargoPayment {
-            fields: Fields::default(),
-            current_station: StationID::Invalid,
-        },
-    };
-    Box::into_raw(Box::new(payment))
-}
-/// `CargoPayment::front`.
+/// `delete payment`, for the vehicle's C++ destructor and loader.
 ///
 /// # Safety
-/// `p` is a live payment.
+/// `payment` is null or a live payment, not read after, and `s` the live payment table.
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's payment")]
-pub unsafe extern "C" fn openttd_rust_cargo_payment_front(
-    p: *const CargoPayment,
-) -> *mut VehicleRecord {
-    // SAFETY: The caller's live payment.
-    unsafe { (*p).fields.front }
-}
-/// `CargoPayment::AfterLoad`'s `this->current_station = this->front->last_station_visited`.
-///
-/// # Safety
-/// `p` is a live payment whose front the loader has resolved.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's payment")]
-pub unsafe extern "C" fn openttd_rust_cargo_payment_afterload(p: *mut CargoPayment) {
-    // SAFETY: The caller's live payment and its resolved front.
-    unsafe {
-        let front = VehicleRef(std::ptr::NonNull::new_unchecked((*p).fields.front));
-        (*p).current_station = front.last_station_visited();
-    }
-}
-/// `CargoPayment::~CargoPayment`: `cleaning` is `CleaningPool()`, which settles nothing; `s` may
-/// be null only then.
-///
-/// # Safety
-/// `p` is a live payment the constructor allocated, released here.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the caller's payment")]
-pub unsafe extern "C" fn openttd_rust_cargo_payment_destroy(
-    p: *mut CargoPayment,
+#[expect(unsafe_code, reason = "the exported symbol and the caller's payment")]
+pub unsafe extern "C" fn openttd_rust_cargo_payment_delete(
+    payment: *mut CargoPayment,
     s: *const Services,
-    cleaning: u8,
 ) {
-    if cleaning == 0 {
-        // SAFETY: The caller's live payment and process-lifetime table.
-        unsafe { settle(p, &*s) };
-    }
-    // SAFETY: The constructor's allocation.
-    drop(unsafe { Box::from_raw(p) });
+    // SAFETY: The caller's payment and table.
+    unsafe { CargoPayment::delete(payment, &*s) };
 }
 /// `CargoPayment::PayFinalDelivery`, for the consoles: `payment` pays for `count` items of the
-/// packet shell `cp` on `tile`.
+/// packet `cp` on `tile`.
 ///
 /// # Safety
-/// `s` is the live storage table, `payment` a live payment and `cp` a live packet shell.
+/// `s` is the live storage table, `payment` a live payment and `cp` a live packet.
 #[unsafe(no_mangle)]
 #[allow(
     unsafe_code,
@@ -718,9 +720,9 @@ pub unsafe extern "C" fn openttd_rust_cargo_payment_destroy(
 )]
 pub unsafe extern "C" fn openttd_rust_cargo_payment_final(
     s: *const crate::cargo_storage::Services,
-    payment: *mut NativePayment,
+    payment: *mut CargoPayment,
     cargo: u8,
-    cp: *mut crate::cargo_storage::NativeCargoPacket,
+    cp: *mut CargoPacket,
     count: u32,
     tile: u32,
 ) {
@@ -730,7 +732,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_payment_final(
         pay_final_delivery(
             &FinalDelivery::of(s, payment),
             CargoType::from_base(cargo),
-            (s.packet)(cp),
+            cp,
             count,
             TileIndex::from_base(tile),
         );
@@ -761,22 +763,12 @@ pub unsafe extern "C" fn openttd_rust_cargo_income(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDCargoPaymentFields" ["probe"] => Fields {
-        front,
-        route_profit,
-        visual_profit,
-        visual_transfer,
-    };
-    "OpenTTDCargoPayment" ["probe"] => CargoPayment {
-        fields,
-        current_station => station,
-    };
     "OpenTTDCargoServices" ["probe"] => Services {
-        detach_payment,
         feeder_animation,
         finance,
         registry,
         resolver,
+        set_payment,
         shared,
         station_town,
         stations,
@@ -1021,48 +1013,44 @@ mod income_tests {
     ) -> (String, String) {
         SHARE.set(share);
         CALLS.set(0);
-        let payment = openttd_rust_cargo_payment_new(ptr::null_mut());
+        let mut payment = CargoPayment {
+            route_profit: i64::MIN,
+            visual_profit: i64::MAX,
+            visual_transfer: initial,
+            ..CargoPayment::new(CargoPaymentID::Begin)
+        };
         // Loaded on tile 0 (`travelled` holds its coordinates, zero) and in transit 45 periods,
         // so `GetDistance` on tile 250 is 250.
-        let packet = crate::cargo_storage::CargoPacket {
+        let packet = CargoPacket {
             feeder_share: feeder,
             source_xy: 0,
             count: 65535,
             periods_in_transit: 45,
             in_vehicle: 1,
-            ..crate::cargo_storage::CargoPacket::default()
+            ..CargoPacket::new(crate::cargopacket::CargoPacketID::Begin)
         };
-        // SAFETY: Allocated above and released below; the packet is a local.
-        let (profit, fields) = unsafe {
-            (*payment).fields = Fields {
-                front: ptr::null_mut(),
-                route_profit: i64::MIN,
-                visual_profit: i64::MAX,
-                visual_transfer: initial,
-            };
-            let profit = pay_transfer(
-                payment,
+        // SAFETY: The payment and the packet are locals.
+        let profit = unsafe {
+            pay_transfer(
+                &raw mut payment,
                 s,
                 shared,
                 CargoType::from_base(0),
                 &raw const packet,
                 65535,
                 crate::tile_type::TileIndex::from_base(250),
-            );
-            let fields = (*payment).fields;
-            openttd_rust_cargo_payment_destroy(payment, ptr::null(), 1);
-            (profit, fields)
+            )
         };
         let inputs = format!("visual_transfer {initial} feeder_share {feeder} share {share}");
         // The fixture's own check: a transfer leaves the route and visual profits alone.
         assert_eq!(
-            (fields.route_profit, fields.visual_profit),
+            (payment.route_profit, payment.visual_profit),
             (i64::MIN, i64::MAX),
             "{inputs}: route and visual profit"
         );
         let output = format!(
             "{profit} {} {} {}",
-            fields.visual_transfer,
+            payment.visual_transfer,
             CALLS.get(),
             ARGUMENT.get()
         );
@@ -1192,7 +1180,8 @@ mod settlement_tests {
         );
         log(7, 0, 0);
     }
-    extern "C" fn detach_payment(_: *mut VehicleRecord) {
+    extern "C" fn set_payment(front: *mut VehicleRecord, payment: *mut CargoPayment) {
+        assert_eq!((front, payment), (FRONT.get(), ptr::null_mut()));
         log(0, 0, 0);
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.
@@ -1260,6 +1249,15 @@ mod settlement_tests {
         order
     }
 
+    /// The lock of the process-wide state, with an empty payment pool.
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        let lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
+        lock
+    }
+
     /// One fixture case: settle (or clean up) a payment whose route and visual profits are
     /// `INT64_MIN`, with a maximal or no transfer.
     #[allow(
@@ -1303,22 +1301,21 @@ mod settlement_tests {
             (*front).profit_this_year = 1000;
         }
         FRONT.set(front);
-        let payment = openttd_rust_cargo_payment_new(front);
-        // SAFETY: The payment allocated above; destroy releases it.
+        assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+        let payment = CargoPayment::create(&SHARED, VehicleRef::of(front));
+        // SAFETY: The live payment created above, which the delete or the cleaning frees.
         unsafe {
-            (*payment).fields = Fields {
-                front,
-                route_profit: i64::MIN,
-                visual_profit: i64::MIN,
-                visual_transfer: if transfer { i64::MAX } else { 0 },
-            };
-            assert_eq!(
-                openttd_rust_cargo_payment_front(payment),
-                front,
-                "{inputs}: front"
-            );
-            openttd_rust_cargo_payment_destroy(payment, s, u8::from(cleaning));
+            assert_eq!((*payment).front, front, "{inputs}: front");
+            (*payment).route_profit = i64::MIN;
+            (*payment).visual_profit = i64::MIN;
+            (*payment).visual_transfer = if transfer { i64::MAX } else { 0 };
+            if cleaning {
+                CARGO_PAYMENT_POOL.clean();
+            } else {
+                CargoPayment::delete(payment, s);
+            }
         }
+        assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0, "{inputs}: freed");
         let settlement = SETTLEMENT.with(|s| s.borrow().clone());
         // SAFETY: The settlement has ended; nothing else holds the record or the finances.
         let (money, revenue) = unsafe {
@@ -1361,6 +1358,7 @@ mod settlement_tests {
     )]
     #[test]
     fn settlement_order_money_boundaries_and_cleanup() {
+        let _lock = lock();
         let mut finance = FINANCE;
         finance.set_current_company = set_current_company;
         let companies = crate::test_kit::TestCompanies::new().leak();
@@ -1376,7 +1374,7 @@ mod settlement_tests {
         let mut s = CARGO;
         s.finance = &raw const finance;
         s.vehicles = &raw const vehicles;
-        s.detach_payment = detach_payment;
+        s.set_payment = set_payment;
         s.shared = &raw const shared;
         s.feeder_animation = feeder_animation;
         // Company 3's finances; every case rewrites them before use.
@@ -1390,19 +1388,65 @@ mod settlement_tests {
         }
         // A payment with neither visual profit nor transfer only detaches.
         SETTLEMENT.with(|s| s.borrow_mut().clear());
-        let payment = openttd_rust_cargo_payment_new(ptr::null_mut());
-        // SAFETY: The payment allocated above; destroy releases it.
-        unsafe {
-            (*payment).fields = Fields {
-                front: ptr::null_mut(),
-                route_profit: i64::MAX,
-                visual_profit: 0,
-                visual_transfer: 0,
-            };
-            openttd_rust_cargo_payment_destroy(payment, &raw const s, 0);
-        }
+        FRONT.set(ptr::null_mut());
+        assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+        let payment = CARGO_PAYMENT_POOL.allocate(&SHARED, |index| CargoPayment {
+            route_profit: i64::MAX,
+            ..CargoPayment::new(index)
+        });
+        // SAFETY: The live payment allocated above.
+        unsafe { CargoPayment::delete(payment, &s) };
         assert_eq!(SETTLEMENT.with(|s| s.borrow().clone()), [(0, 0, 0)]);
         FINANCES.set(ptr::null_mut());
+    }
+
+    /// `delete` of a payment clears its own front's link once and frees its slot, which the next
+    /// payment takes; `delete nullptr` does nothing; cleaning the pool calls no service.
+    #[test]
+    #[expect(unsafe_code, reason = "creates and deletes payments of the pool")]
+    fn deletion_settles_once_and_frees_the_slot() {
+        let _lock = lock();
+        SETTLEMENT.with(|s| s.borrow_mut().clear());
+        let s = Services {
+            set_payment,
+            ..CARGO
+        };
+        let fronts = [3, 7].map(|station| {
+            let front =
+                VehicleRecord::new(ptr::null_mut(), crate::vehicle_type::VehicleType::VEH_TRAIN);
+            VehicleRef::of(front).set_last_station_visited(StationID::from_base(station));
+            VehicleRef::of(front)
+        });
+        let create = |front| {
+            assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+            CargoPayment::create(&SHARED, front)
+        };
+        let payments = fronts.map(create);
+        // SAFETY: The live payments and records created above, each freed once.
+        unsafe {
+            assert_eq!(
+                payments.map(|p| ((*p).index.base(), (*p).current_station.base())),
+                [(0, 3), (1, 7)]
+            );
+
+            CargoPayment::delete(ptr::null_mut(), &s);
+            assert_eq!(SETTLEMENT.with(|s| s.borrow().len()), 0);
+            assert_eq!(CARGO_PAYMENT_POOL.num_items(), 2);
+
+            FRONT.set(fronts[0].0.as_ptr());
+            CargoPayment::delete(payments[0], &s);
+            assert_eq!(SETTLEMENT.with(RefCell::take), [(0, 0, 0)]);
+            assert_eq!(CARGO_PAYMENT_POOL.num_items(), 1);
+            assert_eq!((*create(fronts[1])).index.base(), 0);
+
+            CARGO_PAYMENT_POOL.clean();
+            assert_eq!(SETTLEMENT.with(|s| s.borrow().len()), 0);
+            assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
+            FRONT.set(ptr::null_mut());
+            for front in fronts {
+                VehicleRecord::delete(front.0.as_ptr());
+            }
+        }
     }
 }
 

@@ -50,6 +50,7 @@
 #include "object.h"
 #include "object_base.h"
 #include "object-spec-fixture.hpp"
+#include "cargo-pool-fixture.hpp"
 #include "clear_map.h"
 #include "bridge_map.h"
 #include "industry_cmd.h"
@@ -605,16 +606,16 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	Object *detached = nullptr;
 	for (TileIndex at{}; at < Map::Size(); ++at) if (IsTileType(at, MP_CLEAR) && GetTileSlope(at) == SLOPE_FLAT && !IsBridgeAbove(at)) { BuildObject(OBJECT_TRANSMITTER, at, OWNER_NONE, target); detached = GetObjectByTile(at); break; }
 	if (detached == nullptr) std::abort();
-	if (!PersistentStorage::CanAllocateItem() || !CargoPacket::CanAllocateItem() || !Subsidy::CanAllocateItem()) std::abort();
+	if (!PersistentStorage::CanAllocateItem() || !FixtureCanAllocatePackets() || !Subsidy::CanAllocateItem()) std::abort();
 	auto *storage = new PersistentStorage(0x12345678, GSF_FAKE_TOWNS, target->xy); auto storage_id = storage->index; target->psa_list.push_back(storage);
-	auto *packet = new CargoPacket(StationID::Invalid(), 7, {removed, SourceType::Town});
+	auto *packet = FixtureNewPacket(StationID::Invalid(), 7, {removed, SourceType::Town});
 	auto *subsidy = new Subsidy(CargoType{0}, {removed, SourceType::Town}, {id, SourceType::Town}, 12); auto subsidy_id = subsidy->index;
 	TownSpatial("before-delete", true);
 	const TileIndex deleted_xy = target->xy;
 	Cost("delete-test", CmdDeleteTown({}, removed));
 	CommandCost deleted = CmdDeleteTown(DoCommandFlag::Execute, removed); Cost("delete-exec", deleted);
 	TownSpatialQueries("deleted", deleted_xy);
-	fmt::print(stderr, "TOWN deleted-dependencies {} {} {}\n", !PersistentStorage::IsValidID(storage_id), !Subsidy::IsValidID(subsidy_id), !packet->GetSource().IsValid()); delete packet;
+	fmt::print(stderr, "TOWN deleted-dependencies {} {} {}\n", !PersistentStorage::IsValidID(storage_id), !Subsidy::IsValidID(subsidy_id), !FixturePacketSource(packet).IsValid()); FixtureDeletePacket(packet);
 	fmt::print(stderr, "TOWN deletion {} {} {}\n", deleted.Succeeded(), !Town::IsValidID(removed), detached->town != nullptr && detached->town != target);
 	/* Reuse the released ID through the actual founding command. */
 	auto [reused, extra, reused_id] = CmdFoundTown(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Reused town");

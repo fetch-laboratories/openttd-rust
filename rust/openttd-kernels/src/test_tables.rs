@@ -586,7 +586,6 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
 /// `crate::objects::ObjectServices` with every callback unreachable.
 pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
     authority: ptr::null(),
-    cargo: ptr::null(),
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
@@ -1057,11 +1056,11 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
 
 /// `crate::cargo_payment::Services` with every callback unreachable.
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
-    detach_payment: unreachable1,
     feeder_animation: unreachable5,
     finance: ptr::null(),
     registry: ptr::null(),
     resolver: ptr::null(),
+    set_payment: unreachable2,
     shared: ptr::null(),
     station_town: unreachable1,
     stations: ptr::null(),
@@ -1071,14 +1070,8 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
 
 /// `crate::cargo_storage::Services` with every callback unreachable.
 pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_storage::Services {
-    can_allocate: unreachable0,
-    create: unreachable1,
-    destroy: unreachable1,
     flow_map: unreachable1,
-    packet: unreachable1,
-    packet_next: unreachable1,
     payment: ptr::null(),
-    payment_state: unreachable1,
     shared: ptr::null(),
 };
 
@@ -1236,7 +1229,6 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
     crate::town::commands::CommandServices {
         founding: ptr::null(),
         rail: ptr::null(),
-        cargo: ptr::null(),
         objects: ptr::null(),
         subsidies: ptr::null(),
         fund_roads: unreachable0,
@@ -1310,15 +1302,11 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         vehicle: ptr::null(),
         stop_on_town_road: unreachable0,
         stop_on_competitor_road: unreachable0,
-        stops_available: unreachable1,
-        new_stop: unreachable1,
         set_stop_head: unreachable3,
-        set_stop_next: unreachable2,
         stop_area: unreachable2,
         clear_stop_area: unreachable2,
         make_drive_stop: unreachable9,
         make_bay_stop: unreachable7,
-        delete_stop: unreachable1,
         set_custom_road_index: unreachable2,
         custom_road_index: unreachable1,
         remove_stop_tile_data: unreachable2,
@@ -1412,7 +1400,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
         industry_field: unreachable2,
         disassociate_field: unreachable1,
         subsidies: unreachable0,
-        cargo: ptr::null(),
         random_triggers: unreachable1,
         set_random_triggers: unreachable2,
         random_bits: unreachable1,
@@ -1460,10 +1447,8 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     facilities: unreachable1,
     is_station: unreachable1,
     town_statue: unreachable1,
-    packet_available: unreachable0,
     rating_redraw: unreachable2,
     delete_station: unreachable1,
-    append_packet: unreachable4,
     station_list_invalidation: unreachable2,
     mark_tiles: unreachable2,
     cargo_registry: ptr::null(),
@@ -1488,8 +1473,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
         get_payment: unreachable1,
-        create_payment: unreachable1,
-        delete_payment: unreachable1,
     };
 
 /// `crate::station_service::Links` with every callback unreachable.

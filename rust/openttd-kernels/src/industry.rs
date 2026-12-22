@@ -2469,7 +2469,6 @@ crate::abi::layouts! {
         industry_field,
         disassociate_field,
         subsidies,
-        cargo,
         random_triggers,
         set_random_triggers,
         random_bits,

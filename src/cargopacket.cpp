@@ -9,16 +9,15 @@
 
 #include "stdafx.h"
 #include "station_base.h"
-#include "core/pool_func.hpp"
 #include "core/random_func.hpp"
 #include "economy_base.h"
 #include "order_type.h"
+#include "rust/pool.hpp"
 
 #include "safeguards.h"
 
-/* Initialize the cargopacket-pool */
-CargoPacketPool _cargopacket_pool("CargoPacket");
-INSTANTIATE_POOL_METHODS(CargoPacket)
+/** The cargo packet pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _cargopacket_pool_base(PoolType::Normal, openttd_rust_cargo_packet_pool());
 
 #include "rust/cargo_storage.hpp"
 

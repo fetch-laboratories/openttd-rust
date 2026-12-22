@@ -447,6 +447,7 @@ COMMAND_SOURCE = r"""
 #include "house-spec-fixture.hpp"
 #include "station-spec-fixture.hpp"
 #include "airport-spec-fixture.hpp"
+#include "cargo-pool-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -491,11 +492,11 @@ static void StationPathPush(RoadVehicle *v, Trackdir trackdir, TileIndex tile)
 /* #354: road stop status and drive-through entries, read through the native API. */
 static void StationRoadStops(const char *label)
 {
-	for (const RoadStop *rs : RoadStop::Iterate()) {
+	for (const RoadStop *rs : FixtureRoadStops()) {
 		fmt::print(stderr, "STCMD road-stop {} {} {} {}", label, rs->index.base(), rs->xy.base(), rs->status.base());
 		if (IsDriveThroughStopTile(rs->xy)) {
-			const auto &east = rs->GetEntry(DIAGDIR_NE), &west = rs->GetEntry(DIAGDIR_NW);
-			fmt::print(stderr, " east {} {} west {} {}", east.GetLength(), east.GetOccupied(), west.GetLength(), west.GetOccupied());
+			const FixtureEntry east = FixtureStopEntry(rs, DIAGDIR_NE), west = FixtureStopEntry(rs, DIAGDIR_NW);
+			fmt::print(stderr, " east {} {} west {} {}", east.length, east.occupied, west.length, west.occupied);
 		}
 		fmt::print(stderr, "\n");
 	}
@@ -604,7 +605,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	StationNeed(root() == 13, __LINE__);
 	if (!waypoint) {
 		Station *station = Station::From(st);
-		for (CargoType c : {1, 0}) { StationNeed(CargoPacket::CanAllocateItem(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(new CargoPacket(st->index, 7, Source{st->town->index, SourceType::Town}), StationID::Invalid()); }
+		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(FixtureNewPacket(st->index, 7, Source{st->town->index, SourceType::Town}), StationID::Invalid()); }
 		StationNeed(root() == 17, __LINE__);
 		station->goods[0].GetData().cargo.Truncate(); StationNeed(root() == 23, __LINE__);
 		station->goods[1].GetData().cargo.Truncate(); StationNeed(root() == 13, __LINE__);
@@ -672,7 +673,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	spec->cargo_triggers = 3; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::NewCargo, 2);
 	StationNeed(st->waiting_random_triggers.None() && std::ranges::equal(_random.state, before.state), __LINE__);
 	if (!waypoint) {
-		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(CargoPacket::CanAllocateItem(), __LINE__); cargo.Append(new CargoPacket(st->index, 1, Source{st->town->index, SourceType::Town}), StationID::Invalid());
+		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{st->town->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
 		StationNeed(st->waiting_random_triggers.Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}
@@ -1265,14 +1266,14 @@ static bool StationCommands(std::span<std::string_view> args)
 			/* Bays: first bay, busy refusal, second bay, full refusal. */
 			stop(tile(24, 4), false, AXIS_X, NEW_STATION);
 			RoadStop *bay = nullptr;
-			for (RoadStop *rs : RoadStop::Iterate()) if (rs->xy == tile(24, 4)) bay = rs;
+			for (RoadStop *rs : FixtureRoadStops()) if (rs->xy == tile(24, 4)) bay = rs;
 			StationNeed(bay != nullptr, __LINE__);
 			StationRoadEnter(buses[4], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadEnter(buses[5], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
-			bay->status.Reset(RoadStop::RoadStopStatusFlag::EntryBusy);
+			bay->status.Reset(RoadStopStatusFlag::EntryBusy);
 			StationRoadEnter(buses[5], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays");
-			bay->status.Reset(RoadStop::RoadStopStatusFlag::EntryBusy);
+			bay->status.Reset(RoadStopStatusFlag::EntryBusy);
 			StationRoadEnter(buses[6], tile(24, 4), DIR_SW, TRACKDIR_X_SW);
 			StationRoadStops("bays-full");
 			/* Free bay 1, then admit the previously refused vehicle into it. */

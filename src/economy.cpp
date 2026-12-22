@@ -40,7 +40,6 @@
 #include "station_base.h"
 #include "waypoint_base.h"
 #include "economy_base.h"
-#include "core/pool_func.hpp"
 #include "core/backup_type.hpp"
 #include "core/container_func.hpp"
 #include "cargo_type.h"
@@ -62,6 +61,7 @@
 #include "rust/services_industry.h"
 #include "rust/cargo_registry_ffi.h"
 #include "rust/station_loading_table.h"
+#include "rust/cargo_payment_table.h"
 #include "rust/services_cargo.h"
 #include "rust/company_adapter.h"
 #include "rust/presentation_services.h"
@@ -74,15 +74,15 @@
 #include "rust/services_station.h"
 #include "rust/vehicle_refit_ffi.h"
 #include "rust/command_cost_services.h"
+#include "rust/pool.hpp"
 
 #include "rust/clock_ffi.h"
 
 #include "safeguards.h"
 
 
-/* Initialize the cargo payment-pool */
-CargoPaymentPool _cargo_payment_pool("CargoPayment");
-INSTANTIATE_POOL_METHODS(CargoPayment)
+/** The cargo payment pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _cargo_payment_pool_base(PoolType::Normal, openttd_rust_cargo_payment_pool());
 
 
 /**
@@ -228,11 +228,11 @@ uint ScaleByInverseCargoScale(uint num, bool town)
  * NewGRF sprite-group resolution cannot reenter these owners or execute commands.
  * No exception crosses Rust; allocation/debug/UI failures terminate here. */
 static const OpenTTDCargoServices _cargo_services = {
-	.detach_payment = RustVehicleDetachPayment,
 	.feeder_animation = RustFeederIncomeAnimation,
 	.finance = &GetRustCompanyFinanceServices(),
 	.registry = &GetRustCargoRegistryServices(),
 	.resolver = &GetIndustryResolverServices(),
+	.set_payment = RustVehicleSetPayment,
 	.shared = &GetRustSharedServices(),
 	.station_town = RustStationStationTown<const Station>,
 	.stations = &GetRustStationServices(),
@@ -247,15 +247,8 @@ Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_per
 	return openttd_rust_cargo_income(&_cargo_services, num_pieces, dist, transit_periods, cargo_type);
 }
 
-CargoPayment::CargoPayment() : rust_state(openttd_rust_cargo_payment_new(nullptr)) {}
-CargoPayment::CargoPayment(Vehicle *front) : rust_state(openttd_rust_cargo_payment_new(RustVehicle(front))) {}
-CargoPayment::~CargoPayment() { openttd_rust_cargo_payment_destroy(this->rust_state, &_cargo_services, CleaningPool()); }
-Vehicle *CargoPayment::GetFront() const { return VehicleOf(openttd_rust_cargo_payment_front(this->rust_state)); }
-void CargoPayment::AfterLoad()
-{
-	this->GetFront()->cargo_payment = this;
-	openttd_rust_cargo_payment_afterload(this->rust_state);
-}
+/** Settle and delete a payment, or do nothing for nullptr (~CargoPayment). */
+void DeleteCargoPayment(CargoPayment *payment) { openttd_rust_cargo_payment_delete(payment, &_cargo_services); }
 
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
@@ -277,21 +270,8 @@ static const OpenTTDStationLoading _rust_station_loading = {
 			.improved = _settings_game.order.improved_load,
 		};
 	},
-	.create_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
-		Vehicle *v = VehicleOf(handle);
-		assert(v->cargo_payment == nullptr);
-		static_assert(CargoPaymentPool::MAX_SIZE == VehiclePool::MAX_SIZE);
-		assert(CargoPayment::CanAllocateItem());
-		v->cargo_payment = new CargoPayment(v);
-		return v->cargo_payment;
-	},
-	.delete_payment = [](OpenTTDNativeCargoPayment *handle) noexcept -> void {
-		delete static_cast<CargoPayment *>(handle);
-	},
 	.fill_percent_te_id = RustVehicleFillPercentTeId,
-	.get_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
-		return VehicleOf(handle)->cargo_payment;
-	},
+	.get_payment = RustVehicleGetPayment,
 	.part = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingPart {
 		Vehicle *v = VehicleOf(handle);
 		return {

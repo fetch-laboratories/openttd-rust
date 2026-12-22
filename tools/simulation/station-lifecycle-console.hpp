@@ -149,7 +149,7 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 		victim = Station562New(origin, "Owner562 victim"); survivor = Station562New(origin + TileDiffXY(4, 0), "Owner562 survivor");
 		victim->UpdateVirtCoord(); survivor->UpdateVirtCoord();
 		for (RoadVehicle *v : RoadVehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_type) == 0 && !v->IsInDepot()) { vehicle = v; break; }
-		StationNeed(vehicle != nullptr && vehicle->cargo_payment == nullptr && LinkGraph::CanAllocateItem(2) && CargoPacket::CanAllocateItem(2), __LINE__);
+		StationNeed(vehicle != nullptr && vehicle->cargo_payment == nullptr && LinkGraph::CanAllocateItem(2) && FixtureCanAllocatePackets(2), __LINE__);
 		vehicle->current_order.MakeLoading(false); vehicle->current_order.SetLoadType(OrderLoadType::NoLoad); vehicle->current_order.SetUnloadType(OrderUnloadType::NoUnload);
 		FIXTURE_SET(vehicle, LastStationVisited, last_station_visited, victim->index); FIXTURE_SET(vehicle, LastLoadingStation, last_loading_station, victim->index); victim->loading_vehicles.push_back(vehicle);
 		for (CargoType cargo : {0, 1}) {
@@ -158,11 +158,11 @@ static void Station562Delete(TileIndex origin, bool reload, bool stage)
 				survivor->goods[cargo].link_graph = graph->index; survivor->goods[cargo].node = graph->AddNode(survivor);
 				(*graph)[1].AddEdge(0, 12, 3, 8, {EdgeUpdateMode::Increase, EdgeUpdateMode::Unrestricted});
 				auto &data = survivor->goods[cargo].GetOrCreateData(); data.flows.emplace(victim->index, FlowStat(victim->index, 7)); FlowStat flow(victim->index, 7); flow.AppendShare(survivor->index, 9); data.flows.emplace(survivor->index, flow);
-				data.cargo.Append(new CargoPacket(survivor->index, 5, Source{survivor->town->index, SourceType::Town}), victim->index);
+				data.cargo.Append(FixtureNewPacket(survivor->index, 5, Source{survivor->town->index, SourceType::Town}), victim->index);
 			}
 			LinkGraphSchedule::instance.Queue(graph);
 		}
-		victim->goods[0].GetOrCreateData().cargo.Append(new CargoPacket(victim->index, 11, Source{victim->town->index, SourceType::Town}), survivor->index);
+		victim->goods[0].GetOrCreateData().cargo.Append(FixtureNewPacket(victim->index, 11, Source{victim->town->index, SourceType::Town}), survivor->index);
 	} else {
 		for (Station *st : Station::Iterate()) { if (st->name == "Owner562 victim") victim = st; if (st->name == "Owner562 survivor") survivor = st; }
 		StationNeed(victim != nullptr && survivor != nullptr && !victim->loading_vehicles.empty(), __LINE__);

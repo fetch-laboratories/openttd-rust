@@ -25,12 +25,12 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 		StationNeed(Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, waytile, RAILTYPE_RAIL, TRACK_X, false).Succeeded(), __LINE__);
 		StationNeed(Command<CMD_BUILD_RAIL_WAYPOINT>::Do(exec, waytile, AXIS_X, 1, 1, STAT_CLASS_WAYP, 0, StationID::Invalid(), false).Succeeded(), __LINE__);
 		wp = Waypoint::GetByTile(waytile); wp->name = "Resolver waypoint";
-		StationNeed(CargoPacket::CanAllocateItem(2), __LINE__);
-		st->goods[0].GetOrCreateData().cargo.Append(new CargoPacket(4133, 5, st->index, tile, 0), StationID::Invalid());
-		st->goods[1].GetOrCreateData().cargo.Append(new CargoPacket(9, 13, st->index, tile, 0), StationID::Invalid());
+		StationNeed(FixtureCanAllocatePackets(2), __LINE__);
+		st->goods[0].GetOrCreateData().cargo.Append(FixtureNewPacket(4133, 5, st->index, tile, 0), StationID::Invalid());
+		st->goods[1].GetOrCreateData().cargo.Append(FixtureNewPacket(9, 13, st->index, tile, 0), StationID::Invalid());
 	}
 	TileIndex tile = st->train_station.tile, waytile = wp->train_station.tile;
-	st->truck_stops->status.Reset(RoadStop::RoadStopStatusFlag::Bay0Free);
+	st->truck_stops->status.Reset(RoadStopStatusFlag::Bay0Free);
 	st->airport.blocks.Set({AirportBlock::Term1, AirportBlock::RunwayIn, AirportBlock::AirportClosed});
 
 	fmt::print(stderr, "STCMD resolver-reconstruction {} {} {} {}\n", reloaded, st->index.base(), st->goods[0].TotalCount(), st->goods[0].GetData().cargo.PeriodsInTransit());

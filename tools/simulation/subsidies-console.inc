@@ -16,6 +16,7 @@
 #include "town_map.h"
 #include "station_base.h"
 #include "economy_base.h"
+#include "cargo-pool-fixture.hpp"
 #include "economy_func.h"
 #include "timer/timer_game_economy.h"
 #ifdef WITH_RUST
@@ -75,20 +76,20 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 	for (uint8_t multiplier = 0; multiplier < 4; ++multiplier) {
 		SubsidyClean(); _settings_game.difficulty.subsidy_multiplier = multiplier;
 		for (Source dst : {town, other, industry, destination}) CmdCreateSubsidy(DoCommandFlag::Execute, cargo, town, dst);
-		if (!CargoPacket::CanAllocateItem() || !CargoPayment::CanAllocateItem()) FixtureAbort(__LINE__);
-		CargoPacket *cp = new CargoPacket(st->index, 10, town); cp->UpdateLoadingTile(st->xy); TileIndex tile = TileXY((TileX(st->xy) + 10) % Map::SizeX(), TileY(st->xy));
+		if (!FixtureCanAllocatePackets() || !FixtureCanAllocatePayment()) FixtureAbort(__LINE__);
+		CargoPacket *cp = FixtureNewPacket(st->index, 10, town); FixtureLoadPacket(cp, st->xy); TileIndex tile = TileXY((TileX(st->xy) + 10) % Map::SizeX(), TileY(st->xy));
 #ifdef WITH_RUST
 		/* CargoPacket::GetDistance and CargoPayment::PayFinalDelivery, whose bodies are Rust's. */
-		CargoPayment *payment = new CargoPayment(front); Money base = GetTransportedGoodsIncome(10, openttd_rust_cargo_packet_distance(cp->RustOwner(), CargoStorageServices(), tile.base()), cp->GetPeriodsInTransit(), cargo);
+		CargoPayment *payment = FixtureNewPayment(front); Money base = GetTransportedGoodsIncome(10, openttd_rust_cargo_packet_distance(cp, CargoStorageServices(), tile.base()), FixturePacketPeriods(cp), cargo);
 		openttd_rust_cargo_payment_final(CargoStorageServices(), payment, cargo, cp, 10, tile.base());
 #else
-		CargoPayment *payment = new CargoPayment(front); Money base = GetTransportedGoodsIncome(10, cp->GetDistance(tile), cp->GetPeriodsInTransit(), cargo);
+		CargoPayment *payment = FixtureNewPayment(front); Money base = GetTransportedGoodsIncome(10, cp->GetDistance(tile), FixturePacketPeriods(cp), cargo);
 		payment->PayFinalDelivery(cargo, cp, 10, tile);
 #endif
 		Money expected = multiplier == 0 ? base + (base >> 1) : base * (multiplier + 1);
 		multipliers &= base > 0 && payment->route_profit == expected;
 		for (Subsidy *s : Subsidy::Iterate()) multipliers &= (s->awarded == FIXTURE_GET(front, Owner, owner)) == (s->dst == town || s->dst == destination);
-		payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; delete payment; delete cp;
+		payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; FixtureDeletePayment(payment); FixtureDeletePacket(cp);
 	}
 	fmt::print(stderr, "SUBSIDY multipliers {}\n", multipliers);
 	SubsidyClean(); _settings_game.difficulty.subsidy_duration = 65535; Subsidy *s = FixtureSubsidy(cargo, town, town, 0); RebuildSubsidisedSourceAndDestinationCache(); CheckSubsidised(cargo, FIXTURE_GET(front, Owner, owner), town, st);
