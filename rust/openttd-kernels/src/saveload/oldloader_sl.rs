@@ -584,8 +584,13 @@ const TTO_ENGINES: usize = 103;
 
 /// `LoadTTOMain`'s array of 103 engines, which `_old_engines` addresses. The original leaves it
 /// uninitialized ("we don't want to call Engine constructor here"): `main_chunk` writes every
-/// field `FixTTOEngines` reads of each engine, or fails the load. The records have no native
-/// shell and are in no pool, and nothing reads their `index`.
+/// field `FixTTOEngines` reads of each of the 103 engines, or fails the load. The records have
+/// no native shell and are in no pool, and nothing reads their `index`.
+///
+/// The original's array lives for one `LoadTTOMain` call; this storage lives for the process,
+/// which needs no exports to open and close that scope. It is unobservable: only
+/// `LoadOldEngine` and `FixTTOEngines` reach the records, inside `LoadTTOMain`, and a load rewrites
+/// each field before reading it.
 struct OldEngines {
     engines: [Option<Lifecycle>; TTO_ENGINES],
 }
