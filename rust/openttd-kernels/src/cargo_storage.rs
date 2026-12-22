@@ -22,6 +22,7 @@ use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::{CARGOPACKET_POOL, CargoPacketID, MoveToAction};
 use crate::order_type::OrderUnloadType;
+use crate::raw_field::read_field;
 use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
 use crate::station_base::GoodsEntry;
@@ -409,7 +410,7 @@ impl CargoList {
 impl CargoPacket {
     /// `CargoPacket::Split`: split this packet in two and return the split off part, or null
     /// if no packet could be allocated! `can_allocate_item` is `CargoPacket::CanAllocateItem()`.
-    #[expect(unsafe_code, reason = "copies and writes the caller's live packet")]
+    #[expect(unsafe_code, reason = "reads and writes the caller's live packet")]
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the split constructor and `count -= new_size` narrow `uint` to the `uint16_t` count, as the original does"
@@ -424,7 +425,7 @@ impl CargoPacket {
             return std::ptr::null_mut();
         }
         // SAFETY: The caller's live packet; the reference ends before the allocation.
-        let (fs, original) = unsafe { ((*this).get_feeder_share_part(new_size), *this) };
+        let fs = unsafe { (*this).get_feeder_share_part(new_size) };
         // The split constructor `CargoPacket(new_size, fs, *this)`.
         let cp_new = CARGOPACKET_POOL.allocate(s.shared(), |index| {
             let count = new_size as u16;
@@ -432,8 +433,16 @@ impl CargoPacket {
             Self {
                 index,
                 count,
+                periods_in_transit: read_field!(this, periods_in_transit),
                 feeder_share: fs,
-                ..original
+                source_xy: read_field!(this, source_xy),
+                travelled_x: read_field!(this, travelled_x),
+                travelled_y: read_field!(this, travelled_y),
+                source_id: read_field!(this, source_id),
+                source_type: read_field!(this, source_type),
+                in_vehicle: read_field!(this, in_vehicle),
+                first_station: read_field!(this, first_station),
+                next_hop: read_field!(this, next_hop),
             }
         });
         // SAFETY: As above; the allocation made a new record and left this one in place.
