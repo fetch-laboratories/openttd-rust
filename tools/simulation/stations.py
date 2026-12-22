@@ -1042,7 +1042,7 @@ static void StationCatchmentFixture(TileIndex origin, const DoCommandFlags &test
 	CatchmentSetting("station.serve_neutral_industries", 0); CatchmentDump("rig-neutral");
 	CatchmentCargo("rig-neutral", tile(20, 20), 1, 1, 4);
 	CatchmentSetting("station.serve_neutral_industries", 1); CatchmentDump("rig-serve-again");
-	DeleteOilRig(tile(20, 20)); StationNeed(rig->neutral_station == nullptr, __LINE__); delete rig;
+	DeleteOilRig(tile(20, 20)); StationNeed(rig->neutral_station == nullptr, __LINE__); FixtureDeleteIndustry(rig);
 	CatchmentDump("rig-removed");
 	/* A hole in the platform, then an edge, then the remaining tiles. */
 	StationCost("catchment-hole", Command<CMD_REMOVE_FROM_RAIL_STATION>::Do(exec, tile(8, 6), tile(8, 6), true));
@@ -1399,7 +1399,7 @@ static bool StationCommands(std::span<std::string_view> args)
 		MakeIndustry(tile(20, 20), industry->index, 0, 0, WaterClass::Sea);
 		BuildOilRig(tile(20, 20)); StationNeed(IsOilRig(tile(20, 20)), __LINE__);
 		fmt::print(stderr, "STCMD oilrig {}\n", industry->neutral_station != nullptr);
-		DeleteOilRig(tile(20, 20)); StationNeed(industry->neutral_station == nullptr, __LINE__); delete industry;
+		DeleteOilRig(tile(20, 20)); StationNeed(industry->neutral_station == nullptr, __LINE__); FixtureDeleteIndustry(industry);
 		ChangeTileOwner(tile(1, 1), company->index, company->index);
 		fmt::print(stderr, "STCMD complete\n");
 		if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);

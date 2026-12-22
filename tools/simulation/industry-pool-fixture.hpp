@@ -6,21 +6,17 @@
 #include "industry.h"
 
 #ifdef WITH_RUST
+#include "rust/services_ffi.h"
 extern "C" {
-Industry *openttd_test_industry_new_at(uint16_t index, uint32_t tile);
+Industry *openttd_test_industry_new(const OpenTTDSharedServices *shared, uint32_t tile);
 void openttd_test_industry_default(Industry *industry);
 void openttd_test_industry_drop(Industry *industry);
 void openttd_test_industry_add_produced(Industry *industry, uint8_t cargo);
 }
 /** The pool of industries. */
 inline const auto &Industries() { return _industry_pool; }
-/** `new Industry()`, in the lowest free slot as the pool's own allocation. */
-inline Industry *FixtureNewIndustry()
-{
-	uint16_t index = 0;
-	while (_industry_pool.IsValidID(index)) ++index;
-	return openttd_test_industry_new_at(index, INVALID_TILE.base());
-}
+/** `new Industry()`. */
+inline Industry *FixtureNewIndustry() { return openttd_test_industry_new(&GetRustSharedServices(), INVALID_TILE.base()); }
 /** `delete i`. */
 inline void FixtureDeleteIndustry(Industry *i) { openttd_rust_industry_delete(i); }
 /** `Industry::industries[type].insert(id)`. */
