@@ -2021,7 +2021,6 @@ mod evidence_tests {
             group_default: group_all,
             use_free_group,
             next_waypoint: end,
-            next_sign: end,
             change_window_owner,
             close_company_windows,
             delete_company,

@@ -13,7 +13,7 @@
 #include "change-info-fixture.hpp"
 #include "vehicle_cmd.h"
 #include "order_cmd.h"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "station_base.h"
 #include "depot_map.h"
 #include "water_map.h"
@@ -282,7 +282,7 @@ static void LoadingBuild(uint16_t local = 300)
 		if (type == VEH_AIRCRAFT) {
 			for (Station *station : Station::Iterate()) if (station->owner == company->index && station->airport.GetNumHangars() != 0) { tile = station->airport.GetHangarTile(0); break; }
 		} else {
-			for (Depot *depot : Depot::Iterate()) {
+			for (Depot *depot : FixtureDepots()) {
 				if (GetTileOwner(depot->xy) != company->index) continue;
 				if ((type == VEH_TRAIN && IsRailDepotTile(depot->xy)) || (type == VEH_ROAD && IsRoadDepotTile(depot->xy)) || (type == VEH_SHIP && IsShipDepotTile(depot->xy))) { tile = depot->xy; break; }
 			}

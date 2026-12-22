@@ -70,7 +70,6 @@
 #include "townname_func.h"
 #include "core/random_func.hpp"
 #include "core/backup_type.hpp"
-#include "depot_base.h"
 #include "object_map.h"
 #include "object_base.h"
 #include "ai/ai.hpp"
@@ -628,7 +627,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 		.station_activity_owner = OpenTTDStationActivityOwner,
 		.local_company = RustIsLocalCompany,
 		.next_waypoint = [](uint32_t from) noexcept -> OpenTTDTownPoolRelation { if (const Waypoint *wp = OpenTTDNextWaypoint(from)) return {.next = RustBaseStationID(wp) + 1U, .town = OpenTTDBaseStationTown(wp)}; return {.next = UINT32_MAX, .town = nullptr}; },
-		.next_depot = [](uint32_t from) noexcept -> OpenTTDTownPoolRelation { for (const Depot *d : Depot::Iterate(from)) return {.next = d->index.base() + 1U, .town = d->town}; return {.next = UINT32_MAX, .town = nullptr}; },
 		.remove_town_sign = [](Town *t) noexcept { if (t->cache.sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeTown(t->index)); },
 		.delete_town = [](Town *town) noexcept { delete town; },
 		.cleaning_pool = []() noexcept { return Town::CleaningPool(); },

@@ -997,6 +997,13 @@ impl<T: PoolRecord> RecordPool<T> {
         (!item.is_null()).then_some(item)
     }
 
+    /// `T::GetPoolSize()`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn pool_size(&self) -> usize {
+        // SAFETY: The pool is never freed.
+        unsafe { self.view().pool_size() }
+    }
+
     /// `T::GetNumItems()`.
     #[expect(unsafe_code, reason = "reads the live pool")]
     pub(crate) fn num_items(&self) -> usize {

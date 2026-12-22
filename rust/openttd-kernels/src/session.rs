@@ -313,7 +313,7 @@ impl Services {
     }
     /// `_file_to_saveload.ftype.abstract`; one field-sized load.
     #[expect(unsafe_code, reason = "a load through the address C++ binds")]
-    fn file_to_saveload_abstract(&self) -> AbstractFileType {
+    pub(crate) fn file_to_saveload_abstract(&self) -> AbstractFileType {
         // SAFETY: As `set_cursor_fix_at`.
         unsafe { self.file_to_saveload_abstract.read() }
     }

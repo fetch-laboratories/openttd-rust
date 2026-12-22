@@ -44,6 +44,7 @@ pub(crate) mod cargopacket_sl;
 pub(crate) mod cheat_sl;
 pub(crate) mod chunks;
 pub(crate) mod containers;
+pub(crate) mod depot_sl;
 pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
 pub(crate) mod engine_sl;
@@ -62,6 +63,7 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+pub(crate) mod signs_sl;
 mod staged_texts;
 pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
@@ -272,6 +274,8 @@ impl SaveLoadVersion {
     const SLV_80: Self = Self(80);
     /// 82   11410
     const SLV_82: Self = Self(82);
+    /// 83   11589
+    const SLV_83: Self = Self(83);
     /// 84   11822
     const SLV_84: Self = Self(84);
     /// 101   14233
@@ -294,6 +298,10 @@ impl SaveLoadVersion {
     const SLV_126: Self = Self(126);
     /// 136   18764
     const SLV_136: Self = Self(136);
+    /// 141   19799
+    const SLV_141: Self = Self(141);
+    /// 142   20003
+    const SLV_142: Self = Self(142);
     /// 144   20334
     const SLV_144: Self = Self(144);
     /// 148   20659
@@ -308,8 +316,12 @@ impl SaveLoadVersion {
     const SLV_161: Self = Self(161);
     /// 162   22713
     const SLV_162: Self = Self(162);
+    /// 164   23290
+    const SLV_164: Self = Self(164);
     /// 169  23816
     const SLV_169: Self = Self(169);
+    /// 171   23835
+    const SLV_171: Self = Self(171);
     /// 172   23947
     const SLV_172: Self = Self(172);
     /// 175   24136

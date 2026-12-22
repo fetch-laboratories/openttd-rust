@@ -37,6 +37,7 @@ use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::depot_base::DepotRef;
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
@@ -630,8 +631,6 @@ crate::abi::service_table! {
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
         /// `delete list`, given the list's shell.
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
-        /// The depot table, for `Depot::GetIfValid`.
-        pub depots: *const crate::depot_cmd::Services,
         /// `GetVehicleCannotUseStationReason(v, st)`.
         pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
             v: *mut OpenTTDVehicleShell,
@@ -706,12 +705,6 @@ impl Leaves {
     fn cost(&self, out: *mut CommandCost) -> Cost<'static> {
         // SAFETY: The station command table names the process-lifetime cost table.
         Cost(out, unsafe { &*self.station_commands().cost })
-    }
-    /// The depot table.
-    #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
-    fn depots(&self) -> &'static crate::depot_cmd::Services {
-        // SAFETY: The table names the process-lifetime depot table.
-        unsafe { &*self.depots }
     }
     /// The vehicle transaction table.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
@@ -3165,13 +3158,6 @@ fn delete_order_warnings(v: VehicleRef, s: &Leaves) {
     crate::news_func::delete_vehicle_news(v.index(s.newgrf()), AdviceType::Order);
 }
 
-/// `Depot::Get(id)->xy`: the strict pool lookup, which asserts natively on an invalid
-/// index, and the member read from the depot it returns.
-fn depot_get_xy(id: crate::depot_type::DepotID, s: &Leaves) -> TileIndex {
-    let d = s.depots().get(id);
-    s.depots().xy(d)
-}
-
 /// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
 /// suitable for pathfinding). `airport` gets the airport tile and not the station location
 /// for aircraft. Returns the destination of the order, or `INVALID_TILE` if none.
@@ -3209,7 +3195,7 @@ pub(crate) fn get_location(
                     .cast(),
                 )
             } else {
-                depot_get_xy(order.get_destination().to_depot_id(), s)
+                DepotRef::get(order.get_destination().to_depot_id()).xy()
             }
         }
         _ => TileIndex::INVALID_TILE,
@@ -4009,7 +3995,7 @@ pub(crate) fn update_order_dest(
                 } else {
                     crate::vehicle_base::set_dest_tile(
                         v,
-                        depot_get_xy(order.get_destination().to_depot_id(), s),
+                        DepotRef::get(order.get_destination().to_depot_id()).xy(),
                     );
                 }
                 return true;
@@ -4424,15 +4410,13 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
                 } else {
-                    let dp = s
-                        .depots()
-                        .get_if_valid(new_order.get_destination().to_depot_id());
-
-                    if dp.is_null() {
+                    let Some(dp) =
+                        DepotRef::get_if_valid(new_order.get_destination().to_depot_id())
+                    else {
                         return crate::command_func::cmd_error(cost);
-                    }
+                    };
 
-                    let xy = s.depots().xy(dp);
+                    let xy = dp.xy();
                     let map = crate::map_func::World::new(s.shared());
                     cost.ownership(s.commands(), map.owner(xy), TileIndex::from_base(0));
                     if cost.failed() {

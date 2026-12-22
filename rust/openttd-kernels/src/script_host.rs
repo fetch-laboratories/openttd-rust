@@ -282,11 +282,6 @@ pub(crate) fn objectives(s: &Services) -> &'static crate::objectives::Services {
     (company_services(s).objectives)()
 }
 
-/// The sign table: the sign pool.
-pub(crate) fn signs(s: &Services) -> &'static crate::signs_cmd::Services {
-    (company_services(s).signs)()
-}
-
 /// Process-wide active-instance context, read in place natively.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]

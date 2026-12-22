@@ -2,8 +2,7 @@
 //! Class that handles all sign related functions (`script/api/script_sign.cpp`), except
 //! `ScriptSign::GetName`, which returns its native string to the VM.
 //!
-//! Signs stay in their native pool, read through the sign table ([`Signs`]) under its
-//! contract. A wrapper that takes a name keeps a native holder for it and hands its input to
+//! Signs are read in place in their pool (`signs_base.rs`). A wrapper that takes a name keeps a native holder for it and hands its input to
 //! the body, which encodes and decodes it at the original's point; a fatal error of the
 //! encoder reaches `ScriptObject::DoPlanned`, which throws it once no Rust frame is on the
 //! stack.
@@ -19,37 +18,35 @@ use crate::script_object::{CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
 use crate::services::ByteSpan;
-use crate::signs_cmd::{CmdPlaceSign, CmdRenameSign, Services as Signs, load, utf8_string_length};
+use crate::signs_base::SignRef;
+use crate::signs_cmd::{CmdPlaceSign, CmdRenameSign, utf8_string_length};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::tile_type::TileIndex;
 
-/// `ScriptSign::IsValidSign`: checks whether the given sign index is valid, in the sign
-/// table `t` the entry resolved.
-pub(crate) fn is_valid_sign(s: &Services, t: &Signs, sign_id: SignID) -> bool {
+/// `ScriptSign::IsValidSign`: checks whether the given sign index is valid.
+pub(crate) fn is_valid_sign(s: &Services, sign_id: SignID) -> bool {
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return false;
     }
-    let si = (t.sign)(sign_id);
-    if si.is_null() {
+    let Some(si) = SignRef::get_if_valid(sign_id) else {
         return false;
-    }
-    let owner = load((t.owner)(si));
+    };
+    let owner = si.owner();
     owner == script_host::get_company() || owner == Owner::OWNER_DEITY
 }
 
 /// `ScriptSign::GetOwner`: get the owner of a sign.
 pub(crate) fn get_owner(s: &Services, sign_id: SignID) -> CompanyID {
-    let t = script_host::signs(s);
-    if !is_valid_sign(s, t, sign_id) {
+    if !is_valid_sign(s, sign_id) {
         return CompanyID::COMPANY_INVALID;
     }
 
-    script_company::to_script_company_id(load((t.owner)((t.sign)(sign_id))))
+    script_company::to_script_company_id(SignRef::get(sign_id).owner())
 }
 
 /// `name->GetDecodedText()` and its checks, shared by `SetName` and `BuildSign`: the
 /// decoded text, or `None` when a check refused it.
-fn decoded_name(t: &Signs, name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
+fn decoded_name(s: &Services, name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
     if !enforce_precondition(!name.is_null()) {
         return Ok(None);
     }
@@ -58,7 +55,7 @@ fn decoded_name(t: &Signs, name: &TextInput) -> Result<Option<Vec<u8>>, FatalErr
         return Ok(None);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(t, ByteSpan::of(&text)) < MAX_LENGTH_SIGN_NAME_CHARS,
+        utf8_string_length(s.command.shared, ByteSpan::of(&text)) < MAX_LENGTH_SIGN_NAME_CHARS,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(None);
@@ -73,14 +70,13 @@ pub(crate) fn set_name(
     name: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    let t = script_host::signs(s);
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return Ok(false);
     }
-    if !enforce_precondition(is_valid_sign(s, t, sign_id)) {
+    if !enforce_precondition(is_valid_sign(s, sign_id)) {
         return Ok(false);
     }
-    let Some(text) = decoded_name(t, name)? else {
+    let Some(text) = decoded_name(s, name)? else {
         return Ok(false);
     };
 
@@ -93,13 +89,12 @@ pub(crate) fn set_name(
 
 /// `ScriptSign::GetLocation`: gets the location of the sign.
 pub(crate) fn get_location(s: &Services, sign_id: SignID) -> TileIndex {
-    let t = script_host::signs(s);
-    if !is_valid_sign(s, t, sign_id) {
+    if !is_valid_sign(s, sign_id) {
         return TileIndex::INVALID_TILE;
     }
 
-    let sign = (t.sign)(sign_id);
-    let (x, y) = (load((t.x)(sign)), load((t.y)(sign)));
+    let sign = SignRef::get(sign_id);
+    let (x, y) = (sign.x(), sign.y());
     script_host::world(s)
         .dimensions
         .tile_virt_xy(x.cast_unsigned(), y.cast_unsigned())
@@ -110,7 +105,7 @@ pub(crate) fn remove_sign(s: &Services, sign_id: SignID, plan: &mut CommandPlan)
     if !enforce_deity_or_company_mode_valid(s.command.shared) {
         return false;
     }
-    if !enforce_precondition(is_valid_sign(s, script_host::signs(s), sign_id)) {
+    if !enforce_precondition(is_valid_sign(s, sign_id)) {
         return false;
     }
     plan.write(&CmdRenameSign {
@@ -133,7 +128,7 @@ pub(crate) fn build_sign(
     if !enforce_precondition(script_host::world(s).is_valid_tile(location)) {
         return Ok(false);
     }
-    let Some(text) = decoded_name(script_host::signs(s), name)? else {
+    let Some(text) = decoded_name(s, name)? else {
         return Ok(false);
     };
 
@@ -148,7 +143,7 @@ pub(crate) fn build_sign(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_sign_is_valid_sign(s: &Services, sign_id: SignID) -> u8 {
-    u8::from(is_valid_sign(s, script_host::signs(s), sign_id))
+    u8::from(is_valid_sign(s, sign_id))
 }
 
 /// `ScriptSign::GetOwner`.

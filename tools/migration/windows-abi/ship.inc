@@ -60,7 +60,6 @@ static void ShipBoundary()
 	ship_vehicle.maintenance = &ship_maintenance;
 	auto *shell = &ship_probe.record;
 	OpenTTDShipLeaves leaves{
-		.next_depot = ShipProbeUnused<bool, uint32_t, OpenTTDShipDepot *>,
 		.update_viewport = ShipProbeUnused<void, OpenTTDVehicle *, bool, bool>,
 		.vehicle = &ship_vehicle
 	};
@@ -116,12 +115,9 @@ static void ShipBoundary()
 		CHECK(static_cast<void *>(v) == &ship_probe && reason == -2 && ship_probe.stage++ == 0);
 		ship_engines.Put(0, ship_engine);
 	};
-	/* The depot order's tile is `Depot::Get(dest)->xy`, through the shared depot table. */
-	static int ship_depot;
-	static OpenTTDDepotServices ship_depots{};
-	ship_depots.get = [](uint16_t destination) noexcept { CHECK(destination == 0x1234); return reinterpret_cast<Depot *>(&ship_depot); };
-	ship_depots.xy = [](const Depot *d) noexcept { CHECK(d == reinterpret_cast<const Depot *>(&ship_depot)); return uint32_t{SHIP_DEST}; };
-	orders.services.depots = &ship_depots;
+	/* The depot order's tile is that of the pool's one depot, which is not a ship depot tile. */
+	Depot *ship_depot = openttd_rust_depot_new(0x1234);
+	ship_depot->xy = TileIndex{SHIP_DEST};
 	leaves.update_viewport = [](OpenTTDVehicle *v, bool force_update, bool update_delta) noexcept {
 		/* The turn is the search's answer for the order's destination, behind the ship. */
 		CHECK(ship_probe.stage++ == 1 && v == &ship_probe.record && force_update && update_delta && ship_probe.record.dest_tile == SHIP_DEST);
@@ -165,7 +161,7 @@ static void ShipBoundary()
 	CHECK(ship_probe.stage == 2 && openttd_rust_ship_get_rotation(state.get()) == 3);
 	openttd_rust_occupancy_update(nullptr, shell, true);
 
-	/* The depot search: no depot, then the ship's own tile as a depot of its owner. */
+	/* The depot search: no ship depot, then the ship's own tile as a depot of its owner. */
 	OpenTTDOrdersClosest closest{};
 	openttd_rust_ship_find_depot(shell, &leaves, &ship_probe.services, &closest);
 	CHECK(closest.found == 0);
@@ -175,13 +171,10 @@ static void ShipBoundary()
 	ship_map.base[SHIP_TILE].m1 = 3;
 	/* The reverse search cached this tile's region as sea. */
 	openttd_rust_water_invalidate(regions.get(), &ship_probe.services, SHIP_TILE);
-	leaves.next_depot = [](uint32_t first, OpenTTDShipDepot *out) noexcept {
-		if (first != 0) return false;
-		*out = {0x1234, SHIP_TILE};
-		return true;
-	};
+	ship_depot->xy = TileIndex{SHIP_TILE};
 	openttd_rust_ship_find_depot(shell, &leaves, &ship_probe.services, &closest);
 	CHECK(closest.found == 1 && closest.tile == SHIP_TILE && closest.destination == 0x1234 && closest.reverse == 0);
+	openttd_rust_pool_clean(openttd_rust_depot_pool());
 	openttd_rust_engine_destroy(std::exchange(ship_engine, nullptr));
 	state.reset(openttd_rust_ship_state_new());
 	CHECK(openttd_rust_ship_get_rotation_x(state.get()) == 0 && openttd_rust_ship_get_rotation(state.get()) == 255);
