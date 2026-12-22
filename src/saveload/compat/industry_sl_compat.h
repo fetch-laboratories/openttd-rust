@@ -12,67 +12,6 @@
 
 #include "../saveload.h"
 
-const SaveLoadCompat _industry_accepts_sl_compat[] = {
-	SLC_VAR("cargo"),
-	SLC_VAR("waiting"),
-	SLC_VAR("last_accepted"),
-};
-
-const SaveLoadCompat _industry_produced_history_sl_compat[] = {
-	SLC_VAR("production"),
-	SLC_VAR("transported"),
-};
-
-const SaveLoadCompat _industry_produced_sl_compat[] = {
-	SLC_VAR("cargo"),
-	SLC_VAR("waiting"),
-	SLC_VAR("rate"),
-};
-
-/** Original field order for _industry_desc. */
-const SaveLoadCompat _industry_sl_compat[] = {
-	SLC_VAR("location.tile"),
-	SLC_VAR("location.w"),
-	SLC_VAR("location.h"),
-	SLC_VAR("town"),
-	SLC_VAR("neutral_station"),
-	SLC_NULL(2, SL_MIN_VERSION, SLV_61),
-	SLC_VAR("produced_cargo"),
-	SLC_VAR("incoming_cargo_waiting"),
-	SLC_VAR("produced_cargo_waiting"),
-	SLC_VAR("production_rate"),
-	SLC_NULL(3, SL_MIN_VERSION, SLV_61),
-	SLC_VAR("accepts_cargo"),
-	SLC_VAR("prod_level"),
-	SLC_VAR("this_month_production"),
-	SLC_VAR("this_month_transported"),
-	SLC_NULL(2, SL_MIN_VERSION, SLV_EXTEND_INDUSTRY_CARGO_SLOTS),
-	SLC_NULL(16, SLV_EXTEND_INDUSTRY_CARGO_SLOTS, SLV_INDUSTRY_CARGO_REORGANISE),
-	SLC_VAR("last_month_production"),
-	SLC_VAR("last_month_transported"),
-	SLC_VAR("counter"),
-	SLC_VAR("type"),
-	SLC_VAR("owner"),
-	SLC_VAR("random_colour"),
-	SLC_VAR("last_prod_year"),
-	SLC_VAR("was_cargo_delivered"),
-	SLC_VAR("ctlflags"),
-	SLC_VAR("founder"),
-	SLC_VAR("construction_date"),
-	SLC_VAR("construction_type"),
-	SLC_VAR("last_cargo_accepted_at[0]"),
-	SLC_VAR("last_cargo_accepted_at"),
-	SLC_VAR("selected_layout"),
-	SLC_VAR("exclusive_supplier"),
-	SLC_VAR("exclusive_consumer"),
-	SLC_VAR("storage"),
-	SLC_VAR("psa"),
-	SLC_NULL(1, SLV_82, SLV_197),
-	SLC_VAR("random"),
-	SLC_VAR("text"),
-	SLC_NULL(32, SLV_2, SLV_144),
-};
-
 /** Original field order for _industry_builder_desc. */
 const SaveLoadCompat _industry_builder_sl_compat[] = {
 	SLC_VAR("wanted_inds"),
