@@ -552,7 +552,7 @@ fn backup_destinations(backups: &TestBackups, slot: usize) -> Vec<u16> {
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's live consist")]
 fn bkor_saves_its_backups_as_a_network_server_only() {
-    let backups = TestBackups::new();
+    let mut backups = TestBackups::new();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     let fixture = leaves();
     let services = OpenTTDSaveLoadServices {
@@ -589,9 +589,8 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     assert_eq!(save(true, false), header_alone);
     assert_eq!(save(false, true), header_alone);
     let saved = save(true, true);
-    drop(backups);
+    backups.clear();
 
-    let backups = TestBackups::new();
     assert_eq!(
         TestCodec::load_with(&services, &BKOR, &header_alone).status,
         Ok(())
@@ -618,8 +617,7 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     crate::orders::openttd_rust_backup_clear_user(TileIndex::INVALID_TILE.base(), 101);
     assert_eq!(live_backups(&backups), [(1, 0, 102)]);
     let saved = save(true, true);
-    drop(backups);
-    let backups = TestBackups::new();
+    backups.clear();
     assert_eq!(
         TestCodec::load_with(&services, &BKOR, &saved).status,
         Ok(())

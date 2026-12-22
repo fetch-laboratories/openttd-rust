@@ -203,6 +203,15 @@ impl TestBackups {
             .map(|(slot, _, ob)| (slot, ob))
             .collect()
     }
+    /// Empty the pool, keeping the lock: a test that holds the codec must not take it again.
+    pub(crate) fn clear(&mut self) {
+        for (slot, ob) in self.live() {
+            // SAFETY: A live backup. Its member names its slot again, so that deleting a loaded
+            // backup passes the assertion `deleting_a_loaded_backup_past_slot_0_asserts` tests.
+            unsafe { (*ob).index = OrderBackupID::from_base(u8::try_from(slot).unwrap()) };
+        }
+        super::clean_order_backup_pool();
+    }
     /// The live backup in `slot`.
     pub(crate) fn at(&self, slot: usize) -> &OrderBackup {
         let live = self.live();
@@ -214,12 +223,7 @@ impl TestBackups {
 
 impl Drop for TestBackups {
     fn drop(&mut self) {
-        for (slot, ob) in self.live() {
-            // SAFETY: A live backup. Its member names its slot again, so that deleting a loaded
-            // backup passes the assertion `deleting_a_loaded_backup_past_slot_0_asserts` tests.
-            unsafe { (*ob).index = OrderBackupID::from_base(u8::try_from(slot).unwrap()) };
-        }
-        super::clean_order_backup_pool();
+        self.clear();
     }
 }
 
@@ -1274,44 +1278,64 @@ fn order_vector_grows_and_edits_as_the_standard_vector() {
     let growth = [1, 2, 3, 4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211, 316];
     #[cfg(not(target_env = "msvc"))]
     let growth = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
-    let station = |id| order_with(|o| o.make_go_to_station(StationID::from_base(id)));
-    let destinations = |orders: &super::Vector| -> Vec<u16> {
-        (0..orders.length)
+    // Every member differs from order to order.
+    let order = |id: u16| Order {
+        r#type: id as u8,
+        flags: (id >> 1) as u8,
+        dest: id,
+        refit_cargo: (id >> 2) as u8,
+        wait_time: id + 1,
+        travel_time: id + 2,
+        max_speed: id + 3,
+    };
+    let fields = |o: &Order| {
+        (
+            (o.r#type, o.flags, o.dest, o.refit_cargo),
+            (o.wait_time, o.travel_time, o.max_speed),
+        )
+    };
+    let assert_holds = |orders: &super::Vector, model: &[Order]| {
+        assert_eq!(orders.length, model.len());
+        for (index, expected) in model.iter().enumerate() {
             // SAFETY: An index below the length names a live stored order.
-            .map(|i| unsafe { (*orders.data().add(i)).dest })
-            .collect()
+            let stored = unsafe { &*orders.data().add(index) };
+            assert_eq!(fields(stored), fields(expected), "order {index}");
+        }
     };
 
     let mut orders = super::Vector::new();
     let mut model = Vec::new();
-    let mut capacities = Vec::new();
     for id in 0..300 {
+        let before = orders.data();
         // SAFETY: The test's own vector and order.
-        unsafe { openttd_rust_order_vector_insert(&raw mut orders, orders.length, &station(id)) };
-        model.push(id);
-        if capacities.last() != Some(&orders.capacity) {
-            capacities.push(orders.capacity);
-        }
+        unsafe { openttd_rust_order_vector_insert(&raw mut orders, orders.length, &order(id)) };
+        model.push(order(id));
+        // The append that needs a new capacity, and no other, moves the orders.
+        let grows = model.len() == 1 || growth.contains(&(model.len() - 1));
+        assert_eq!(orders.data() != before, grows, "append {id}");
+        let capacity = growth.iter().copied().find(|&c| c >= model.len());
+        assert_eq!(Some(orders.capacity), capacity, "append {id}");
     }
-    assert_eq!(capacities, growth);
-    assert_eq!(destinations(&orders), model);
+    assert_holds(&orders, &model);
 
     // Fill the capacity, so that the aliased insertion also reallocates.
     // SAFETY: As above; the source is a live order of the vector, which the export copies.
     unsafe {
         while orders.length < orders.capacity {
-            openttd_rust_order_vector_insert(&raw mut orders, orders.length, &station(999));
-            model.push(999);
+            openttd_rust_order_vector_insert(&raw mut orders, orders.length, &order(999));
+            model.push(order(999));
         }
+        let before = orders.data();
         let source = orders.data().add(7).cast_const();
         openttd_rust_order_vector_insert(&raw mut orders, 2, source);
-        model.insert(2, 7);
-        assert_eq!(destinations(&orders), model);
+        model.insert(2, order(7));
+        assert_ne!(orders.data(), before);
+        assert_holds(&orders, &model);
         orders.erase(1);
         model.remove(1);
         orders.rotate(2, 9);
         model[2..=9].rotate_left(1);
-        assert_eq!(destinations(&orders), model);
+        assert_holds(&orders, &model);
 
         let allocation = orders.data();
         orders.resize(0);
