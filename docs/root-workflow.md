@@ -27,7 +27,8 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | When | Who | What |
 | --- | --- | --- |
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
-| Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence`, then `gh workflow run ci-build.yml --ref rust-migration` (`red` or failed push `Quick validation` [stops merges](#merge-stops)). Run housekeeping alongside. |
+| Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
+| Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). Every 5th until merge 265; halved to cut paid minutes, since all 12 failures in December were macOS jobs that no longer run (#896). |
 | Every 12th merge | Root | Stocktake ([`/start-development` step 4](skills/start-development/SKILL.md)): `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections)), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection) (check #939). |
 | Phase-3 exit | Root | All-member deep check ([deep checks](deep-checks.md#policy)) |
 

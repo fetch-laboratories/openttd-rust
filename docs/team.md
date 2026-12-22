@@ -6,8 +6,8 @@ Specify model and effort from the table on every spawn; effort follows the role,
 
 | Role | Under Claude Code root | Under Codex root |
 | --- | --- | --- |
-| Implementation and fixes | `claude-opus-5-5`, medium; high for difficult analysis | `gpt-6.1-sol`, high |
-| Planning | `claude-fable-5-2`, medium | `gpt-6-astra`, high |
+| Implementation and fixes | `claude-opus-5-6`, low | `gpt-6.1-sol`, high |
+| Planning | `claude-opus-5-6`, medium | `gpt-6-astra`, high |
 | Plan review | `gpt-6.3-astra`, high | `gpt-6.3-astra`, high |
 | Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
 | Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |

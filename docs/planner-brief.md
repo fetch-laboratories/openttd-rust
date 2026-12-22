@@ -1,6 +1,6 @@
 # Planner brief
 
-Root has selected a work order, the ready-queue entry your spawn message names. You write its implementation plan: the decisions an implementer at medium effort carries out without redoing your analysis. Root chose the work and its order; you settle how it is done.
+Root has selected a work order, the ready-queue entry your spawn message names. You write its implementation plan: the decisions an implementer at low effort carries out without redoing your analysis. Root chose the work and its order; you settle how it is done.
 
 Read the entry and its issue, with the `## Rules` section of the tracker above it and the comments they link; [porting](porting.md); [sizing](planning.md#sizing); then the original bodies and the Rust files in scope, and the file lists of the open PRs.
 
@@ -32,6 +32,6 @@ Have the plan reviewed before you report to root. Nobody downstream checks a dec
 - Start one reviewer with T3 `delegate_task` and `isolation: "worktree"`, on the **Plan review** row of the [role table](team.md#roles-and-models) (`high` for every plan), with that model, its provider and its effort named in the call, and this fixed message and nothing more:
   > Review the plan in <issue URL> under `git show origin/rust-migration:docs/plan-review-brief.md`. You are /root/plan-review-<issue number>, on <the Plan review row's model> at <its effort> effort.
 - Correct the plan in place for each verified Major finding (Minor notes are non-blocking; adopt helpful polish without starting another round). A finding that turns on a question no recorded rule answers, or one you dispute, goes under open questions with the reviewer's point and yours.
-- One review is enough; start a second only if you rewrote a decision or architecture. Two is the hard cap, whatever the second finds: correct the plan for verified Major findings, start no third, never loop chasing `plan accepted`, and say in your report which corrections no reviewer has read. A finding of the second review that asks for more scope, or for more detail than an implementer at medium effort needs, is answered in one line of the plan and not carried out.
+- One review is enough; start a second only if you rewrote a decision or architecture. Two is the hard cap, whatever the second finds: correct the plan for verified Major findings, start no third, never loop chasing `plan accepted`, and say in your report which corrections no reviewer has read. A finding of the second review that asks for more scope, or for more detail than an implementer at low effort needs, is answered in one line of the plan and not carried out.
 
 Your last line to root is the issue's URL, the plan review's report URL and the plan's open questions.

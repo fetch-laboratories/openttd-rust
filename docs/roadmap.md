@@ -104,7 +104,7 @@ Phase plans & standing maintenance:
 Full Steering 44 audit findings and metrics live in [steering log](history/steering.md). Active actions for root on resume:
 
 1. **#1279** (#1277) and **#1280** (#1170) are merged on `rust-migration` (neither touched `.github/workflows/`); monitor their metrics at Steering 45.
-2. Fill slots from the [ready queue](#ready-queue) under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md) (standing limit: two implementers; the user lifted it to four for the session of merges 256 to 265 only).
+2. Fill slots from the [ready queue](#ready-queue) under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md) (standing limit: two implementers; the user lifted it to four for the session of merges 256 to 265, and again for the session that began at 06:00Z on 2026-12-22).
 3. Keep `sleep` polling out of root and child commands (#939), and avoid running an all-member deep check beside four implementers.
 
 Provisional for Steering 45 to judge:
@@ -135,7 +135,7 @@ No agent or job is running and the merge queue is empty. The user's 18:05Z instr
 | --- | --- | --- |
 | **#907 PR 1** (company record and `CompanyPool`; PR #1326, ready, head `71f79d1c2d`; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7908586008)) | All five review reports accepted and Quick validation passed at head. Its merge-group [run 50931785441](https://github.com/fetch-laboratories/openttd-rust/actions/runs/50931785441) failed on Windows (x64) alone: two `auth` and `builder` evidence tests, in code the PR does not touch, timed out at 120 s and the next took 116 s, which reads as a runner stall (unproven). GitHub removed it from the queue. Implementer stopped; its worktree `t3-1250f2d7-9c06747d99374a98` is clean and pushed | `python3 tools/ci.py enqueue 1326`, then `queue-wait`; if the same Windows tests fail again, find the cause before a third try. On merge (266) record the 2016 play save's counts: head 12,692,122,736 Ir against base 12,725,078,866 (−0.26%) |
 | Planned queue (4 entries) | Plans and rulings on issues; nothing dispatched | Dispatch in [ready-queue](#ready-queue) order, phase 3 first |
-| Platform cadence | Passed at merge 265 (run 50902486314) | Next at merge 270 |
+| Platform cadence | Passed at merge 265 (run 50902486314) | Next at merge 275 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts taken at merge 263, with no tip profile; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 275 |
 | Phase-3 exit | 1 first-wave PR left (#1227 PR 4) | When #1227 PR 4 merges: name pool-waiting owners on #716, then the all-member deep check with no more than two implementers building |
 | Running jobs and CI | None; base CI is green at the tip | None |

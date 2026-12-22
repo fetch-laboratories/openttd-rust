@@ -69,7 +69,7 @@ Paid Blacksmith ownership/spend: [ADR 0008](adr/0008-paid-ci-cost-needs-approval
 | Variable | Selects | Unset fallback |
 | --- | --- | --- |
 | `CI_LINUX_HEAVY` | Native build / platform ref | `ubuntu-24.04` |
-| `CI_LINUX_SIMULATION` | Simulation shards | `ubuntu-24.04` |
+| `CI_LINUX_SIMULATION` | Simulation shards (unset since merge 265 to cut spend, #896) | `ubuntu-24.04` |
 | `CI_LINUX_COMPARISONS` | Component comparisons | `ubuntu-24.04` |
 | `CI_LINUX_PLATFORM` | Linux Clang | `ubuntu-24.04` |
 | `CI_WINDOWS_HEAVY` | Windows | `windows-2022` |
