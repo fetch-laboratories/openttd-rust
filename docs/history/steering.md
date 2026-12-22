@@ -4,6 +4,39 @@ Archive of steering reviews, closed cleanup-stage inventories, historical metric
 
 ---
 
+## Steering 45 (merge 277, `860be5a5cd` / `2ec2fa0c3a`, 2026-12-22)
+
+Agent: /root/steering | Model: claude-opus-5-6 | Reasoning effort: high
+
+Reviewed merges 238 to 277 with root stopped. The user's focus: "i am open to breaking the '1 tool slot at a time' rule for the build speed improvements. they are sorely needed." Navigation at merge 277 had already checked the goal, phases, metrics and rate the same day, so this review did not repeat them.
+
+### Build speed
+
+- **The rule.** [Planning](../planning.md#selection) allowed one tools PR per stocktake interval, to stop a repeat of merges 238 to 255 (28 running hours, 3,289 tooling lines, no gain in pace). #1340 held that place, so #1348 and #1349 could not start. Build-speed PRs now run outside it, each with CPU-seconds measured before and after.
+- **The host runs out of CPU.** On 2026-12-22 from 16:40Z to 17:30Z, with four implementers, `sar` shows 0 to 0.2% idle and load 17 to 32 on 8 threads.
+- **Preflight's probe step costs 1,030 CPU-seconds:** 168 s on an idle host, a median 864 s under load in seven retained logs (six from #1337's worktree, one from #1341's). 108 of the 136 full preflights of the two port sessions got past the Rust checks and could reach it. Linking is about 40 of the 1,030, so a compile cache can reach nearly all of it. Split from #1340 as **#1350**, with the unit-test profile from #1348.
+- **Local game builds are C++:** about 95% of the recorded step time in the four open port worktrees' last builds, against about 4% for the Rust archives. **#1349** is the larger saving and #1348's single archive a small one.
+- **Ruled out by measurement:** more workers for the probe step (no idle CPU to use), a faster linker (1 CPU-second a link) and precompiled headers (20% a file, and they would cost the compiler cache). Splitting the crate was ruled out on #1348.
+
+### Verdicts
+
+- **#1170: sent back, cause found.** Passing median 485 s over 116 runs since #1280 (line 380 s), 727 s on 2026-12-22. Rust-check failures 77 s median and `--keep-going` 0 of 187 hold. Fix: #1350. Its new line is in CPU-seconds.
+- **#1277: open.** 10 records reviews in 30 PRs (3.3 in 10, line 5), but three on #1328 (line 2). #1340 item 1 addresses that.
+- **#1283 (#1278):** landed; #1077 closed, the `ship_yapf.rs` capacity checks relaxed, the `fiat-crypto` notice restored.
+- **Merges 238 to 255:** they bought no net pace ([navigation log](navigation.md)); the batch rule that followed held, with two tools PRs in the next 22 merges.
+- **Rule edits since Steering 44:** none loosened a user decision. The deep check's move to phase 2's exit and medium implementation effort are the user's.
+
+### Fidelity audit
+
+Two independent `gpt-6.2-sol` (high) passes read the production diff of four phase-2 pool ports by Opus 5.6 line by line: #1328 and #1329 (engines, order backups), #1338 and #1331 (cargo, payments and road stops; objects). **No reachable divergence in 9,771 changed lines, and three minor findings (0.31 per 1,000, against 0.72 to 0.92 at Steering 44).** So the change of model and effort let no known defect through; four ports are too few to credit it with the lower rate.
+
+- An allocation per named engine in the `ENGN` save and the destruction order of `OrderBackup`'s name and orders: both on #1340.
+- The tile-loop fixtures miss a repeated visit of one object tile: on #1038.
+
+Not covered: the other 16 ports since merge 237, and test, tool and probe code.
+
+---
+
 ## Steering 44 (merge 237, `613e35c5f6` / `7caf364b98`, 2026-12-19)
 
 Reviewed merges 201 to 237 (37 merges, 72 running hours) and root's sessions `6f44fe4c` (Dec 16–17) and `9e3f03c4` (Dec 18; 27 implementer PRs, `6,831.0` slot-minutes), with eight independent Gemini Helium (xhigh) audits (`A`, `B`, `C1`–`C5`, `D`) in `.local/steering-44/audits/`; full findings are in the Steering 44 commit message on `rust-migration`.
