@@ -19,6 +19,7 @@
 use super::{VehicleRef, VehicleServices};
 use crate::base_consist::VehicleFlag;
 use crate::base_station_base;
+use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::MoveToAction;
 use crate::debug::debug;
@@ -987,8 +988,8 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     native_assert!(v.current_order().is_type(OrderType::OT_LOADING));
 
     let l = s.loading;
-    // `delete this->cargo_payment`.
-    (l.delete_payment)((l.get_payment)(v));
+    // SAFETY: The vehicle's payment, null or live, whose deletion clears the vehicle's link.
+    unsafe { CargoPayment::delete((l.get_payment)(v), l.storage().payment()) };
     native_assert!((l.get_payment)(v).is_null()); // cleared by ~CargoPayment
 
     let o = s.orders();

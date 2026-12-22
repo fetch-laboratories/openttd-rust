@@ -659,9 +659,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
             }
         }
     }
-    unsafe {
-        crate::cargo_storage::CargoPacket::invalidate_all_from_station(storage, id);
-    }
+    crate::cargo_storage::CargoPacket::invalidate_all_from_station(id);
     crate::station::spatial::remove(s.shared, id);
     if (s.sign_valid)(st) {
         (s.remove_sign)(id);

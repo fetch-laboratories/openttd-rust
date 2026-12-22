@@ -227,7 +227,7 @@ uint Vehicle::Crash(bool)
 	SetWindowDirty(WC_VEHICLE_DETAILS, this->index);
 	SetWindowDirty(WC_VEHICLE_DEPOT, this->GetTile());
 
-	delete this->cargo_payment;
+	DeleteCargoPayment(this->cargo_payment);
 	assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
 
 	return RandomRange(pass + 1); // Randomise deceased passengers.
@@ -514,7 +514,7 @@ void Vehicle::PreDestructor()
 
 		HideFillingPercent(&this->fill_percent_te_id);
 		this->CancelReservation(StationID::Invalid(), st);
-		delete this->cargo_payment;
+		DeleteCargoPayment(this->cargo_payment);
 		assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
 	}
 
@@ -599,7 +599,6 @@ Vehicle::~Vehicle()
 OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *refit_cost, OpenTTDCommandCost *temporary, OpenTTDRoadCommandSlot *road_slot) noexcept
 {
 	return {
-		.cargo = CargoStorageServices(),
 		.group = &FleetGroupServices(),
 		.loading = &GetRustStationLoading(),
 		.refit_cost = refit_cost,

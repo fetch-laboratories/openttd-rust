@@ -66,7 +66,7 @@ template <bool Tfrom, bool Tvia>
 						StationCargoList::ConstIterator(packets->end()));
 	for (StationCargoList::ConstIterator it = range.first; it != range.second; it++) {
 		const CargoPacket *cp = *it;
-		if (!Tfrom || cp->GetFirstStation() == from_station_id) cargo_count += cp->Count();
+		if (!Tfrom || cp->first_station == from_station_id) cargo_count += cp->count;
 	}
 
 	return cargo_count;

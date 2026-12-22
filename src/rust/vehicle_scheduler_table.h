@@ -5,7 +5,6 @@
 #include "vehicle_ffi.h"
 
 struct Vehicle;
-struct OpenTTDCargoStorageServices;
 struct OpenTTDSharedServices;
 struct OpenTTDStationServices;
 struct OpenTTDStationLoading;
@@ -21,7 +20,6 @@ struct OpenTTDTrainServices;
 struct OpenTTDCommandCost;
 struct OpenTTDVehicleVisits;
 struct OpenTTDVehicleSchedulerTables {
-	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDFleetGroupServices *group;
 	const OpenTTDStationLoading *loading;
 	OpenTTDCommandCost *refit_cost;

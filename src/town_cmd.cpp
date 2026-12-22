@@ -611,7 +611,6 @@ const OpenTTDTownCommandServices &GetRustTownCommandServices() noexcept
 	static const OpenTTDTownCommandServices services{
 		.founding = &GetRustTownFoundingServices(),
 		.rail = &GetRustRailMapServices(),
-		.cargo = CargoStorageServices(),
 		.objects = &GetRustObjectServices(),
 		.subsidies = &GetRustSubsidyServices(),
 		.fund_roads = OpenTTDFundRoads,

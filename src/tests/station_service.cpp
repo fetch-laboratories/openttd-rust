@@ -13,6 +13,7 @@
 #include "../rust/station_service_ffi.h"
 #include "../rust/station_service_table.h"
 #include "../rust/station_loading_table.h"
+#include "../rust/cargo_payment_table.h"
 #include "../rust/linkgraph_table.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/base_station_ffi.h"
@@ -27,6 +28,7 @@
 #include "../rust/orders_table.h"
 #include "../rust/roadstop_resolver_ffi.h"
 #include "../station_base.h"
+#include "../economy_base.h"
 #include "../newgrf_station.h"
 #include "../newgrf_roadstop.h"
 #include "../newgrf_airport.h"
@@ -218,9 +220,10 @@ TEST_CASE("Station service - goods state conversion reads canonical status")
 
 struct StationLoadingProbe {
 	OpenTTDStationService *owner;
-	int vehicle, payment, goods;
+	int vehicle, goods;
 	OpenTTDVehicleOrderState *orders;
 	bool staged = false;
+	CargoPayment *payment = nullptr;
 };
 static StationLoadingProbe *_station_loading_probe;
 static OpenTTDCargoList *_station_loading_cargo;
@@ -229,7 +232,7 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 {
 	std::unique_ptr<OpenTTDStationService, decltype(&openttd_rust_station_service_destroy)> owner(openttd_rust_station_service_new(), openttd_rust_station_service_destroy);
 	OpenTTDVehicleOrderState orders{};
-	StationLoadingProbe probe{owner.get(), 0, 0, 0, &orders};
+	StationLoadingProbe probe{owner.get(), 0, 0, &orders};
 	_station_loading_probe = &probe;
 	auto *cargo = openttd_rust_station_service_cargo(owner.get(), 0);
 	cargo->status = 2;
@@ -261,18 +264,22 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 		_station_loading_probe->staged = true;
 		return nullptr;
 	};
+	/* The payment the vehicle would hold, until it is deleted with nothing to settle. */
+	OpenTTDCargoServices payments = GetRustCargoServices();
+	payments.set_payment = [](OpenTTDVehicle *, CargoPayment *payment) noexcept { _station_loading_probe->payment = payment; };
+	storage.payment = &payments;
 	OpenTTDStationLoading loading{};
 	loading.vehicle = &vehicle;
 	loading.cargo = &storage;
 	/* The Rust-owned list holds one packet, kept since nothing accepts it. */
 	_station_loading_cargo = openttd_rust_cargo_list_new(true);
-	REQUIRE(CargoPacket::CanAllocateItem());
-	openttd_rust_vehicle_cargo_list_append(_station_loading_cargo, &storage, new CargoPacket(StationID::Invalid(), 1, {Source::Invalid, SourceType::Industry}), VehicleCargoList::MTA_KEEP);
+	REQUIRE(CanAllocateCargoPacket());
+	openttd_rust_vehicle_cargo_list_append(_station_loading_cargo, NewCargoPacket(1, 0, StationID::Invalid(), INVALID_TILE, 0), VehicleCargoList::MTA_KEEP);
 	loading.cargo_capacity = [](OpenTTDVehicle *) noexcept { return OpenTTDCargoCapacity{_station_loading_cargo}; };
 	loading.unload_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	loading.set_cargo_unloading = [](OpenTTDVehicle *, bool) noexcept {};
 	loading.set_loading_finished = [](OpenTTDVehicle *, bool) noexcept {};
-	loading.create_payment = [](OpenTTDVehicle *) noexcept -> OpenTTDNativeCargoPayment * { return reinterpret_cast<OpenTTDNativeCargoPayment *>(&_station_loading_probe->payment); };
+	loading.get_payment = [](OpenTTDVehicle *) noexcept { return _station_loading_probe->payment; };
 	OpenTTDVehicle record{};
 	record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&probe.vehicle);
 	record.orders = &orders;
@@ -282,7 +289,11 @@ TEST_CASE("Station service - direct prepare preserves native frames and same-own
 	CHECK(record.load_unload_ticks == 1);
 	/* The one packet is kept: nothing accepts it and the entry has no flows. */
 	CHECK((openttd_rust_cargo_list_count(_station_loading_cargo) == 1 && openttd_rust_cargo_list_action_count(_station_loading_cargo, VehicleCargoList::MTA_KEEP) == 1));
-	openttd_rust_cargo_list_destroy(_station_loading_cargo, CargoStorageServices());
+	openttd_rust_cargo_list_destroy(_station_loading_cargo);
+	REQUIRE(probe.payment != nullptr);
+	CHECK(probe.payment->front == &record);
+	openttd_rust_cargo_payment_delete(probe.payment, &payments);
+	CHECK(probe.payment == nullptr);
 	CHECK(probe.staged);
 	CHECK(cargo->rating == 6);
 	CHECK(openttd_rust_station_queue_value(openttd_rust_station_queue_first(owner.get())) == &probe.vehicle);

@@ -286,16 +286,9 @@ fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
     CompanyRef::get(s.identity(), company)
 }
 
-/// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up when the
-/// caller asks for it, from the index after the visited one, as the pool's iterator steps.
+/// `for (const Vehicle *v : Vehicle::Iterate())`.
 fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
-    let r = s.capabilities.vehicles.newgrf();
-    let mut from = 0_u32;
-    std::iter::from_fn(move || {
-        let v = (s.shared().vehicle_next)(from)?;
-        from = v.index(r).base() + 1;
-        Some(v)
-    })
+    crate::vehicle_base::vehicles(s.shared(), s.capabilities.vehicles.newgrf())
 }
 
 /// `_settings_game.vehicle.never_expire_vehicles`.

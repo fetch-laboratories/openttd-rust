@@ -9,33 +9,30 @@
 
 #include "stdafx.h"
 #include "roadveh.h"
-#include "core/pool_func.hpp"
 #include "core/container_func.hpp"
 #include "roadstop_base.h"
 #include "station_base.h"
 #include "vehicle_func.h"
+#include "rust/pool.hpp"
 #include "rust/services_road.h"
 #include "rust/services_station.h"
 #include "rust/vehicle_services.h"
 
 #include "safeguards.h"
 
-/** The pool of roadstops. */
-RoadStopPool _roadstop_pool("RoadStop");
-INSTANTIATE_POOL_METHODS(RoadStop)
+/** The road stop pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _roadstop_pool_base(PoolType::Normal, openttd_rust_road_stop_pool());
+
+/** Whether another road stop fits in the pool (RoadStop::CanAllocateItem). */
+bool CanAllocateRoadStop() { return openttd_rust_pool_can_allocate(openttd_rust_road_stop_pool(), 1) != 0; }
+/** A new road stop at @a tile, with both bays free. */
+RoadStop *NewRoadStop(TileIndex tile) { return openttd_rust_road_stop_new(&GetRustSharedServices(), tile.base()); }
 
 
 static constinit const OpenTTDRoadStopServices _rust_road_stop_services{
 	.primary = [](uint32_t tile, RoadStopType type) noexcept { return RustStationByTile(tile)->GetPrimaryRoadStop(type); },
 	.head = [](BaseStation *st, bool truck) noexcept { return truck ? Station::From(st)->truck_stops : Station::From(st)->bus_stops; },
 	.is_bus = RustVehicleRead<bool, RustRoadIsBus>,
-	.next = [](const RoadStop *stop) noexcept { return stop->next; },
-	.tile = [](const RoadStop *stop) noexcept { return stop->xy.base(); },
-	.state = [](const RoadStop *stop) noexcept { return stop->GetRustState(); },
-	.pool_next = [](uint32_t from) noexcept -> OpenTTDRoadStopPoolItem {
-		for (const RoadStop *rs : RoadStop::Iterate(from)) return {rs->GetRustState(), rs->xy.base(), rs->index.base()};
-		return {};
-	},
 };
 
 const OpenTTDRoadStopServices &GetRustRoadStopServices() noexcept

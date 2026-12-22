@@ -5,55 +5,30 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file cargo_storage.hpp Pool services and native cargo ownership facade. */
+/** @file cargo_storage.hpp Cargo services and the native facade of the cargo lists. */
 #include "services_ffi.h"
-static uint8_t CargoCanAllocate() noexcept { return CargoPacket::CanAllocateItem(); }
-static CargoPacket *CargoCreate(const OpenTTDCargoPacket *fields) noexcept { return new CargoPacket(*fields); }
-static OpenTTDCargoPacket *CargoOwner(CargoPacket *shell) noexcept { return shell->RustOwner(); }
-static void CargoDestroy(CargoPacket *shell) noexcept { delete shell; }
 static OpenTTDCargoFlowMap *CargoFlowMap(const GoodsEntry *ge) noexcept
 {
 	return ge->HasData() ? ge->GetData().flows.RustState() : nullptr;
 }
-static CargoPacket *CargoNextPacket(CargoPacket *shell) noexcept
-{
-	auto range = CargoPacket::Iterate(shell == nullptr ? 0 : shell->index.base() + 1);
-	auto it = range.begin();
-	return it == range.end() ? nullptr : *it;
-}
 static const OpenTTDCargoStorageServices _cargo_storage_services = {
-	.can_allocate = CargoCanAllocate,
-	.create = CargoCreate,
-	.destroy = CargoDestroy,
 	.flow_map = CargoFlowMap,
-	.packet = CargoOwner,
-	.packet_next = CargoNextPacket,
 	.payment = &GetRustCargoServices(),
-	.payment_state = [](CargoPayment *payment) noexcept { return payment->rust_state; },
 	.shared = &_rust_shared_services,
 };
 
-CargoPacket::CargoPacket() : state(openttd_rust_cargo_packet_new(nullptr)) {}
-CargoPacket::CargoPacket(const OpenTTDCargoPacket &fields) : state(openttd_rust_cargo_packet_new(&fields)) {}
-CargoPacket::CargoPacket(StationID first, uint16_t count, Source source) : CargoPacket()
+/** Whether @a count more cargo packets fit in the pool (CargoPacket::CanAllocateItem). */
+bool CanAllocateCargoPacket(size_t count) { return openttd_rust_pool_can_allocate(openttd_rust_cargo_packet_pool(), count) != 0; }
+/** A new cargo packet of the pool, as loading an old save makes one. */
+CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, StationID first_station, TileIndex source_xy, Money feeder_share)
 {
-	auto &f = *this->state;
-	f.first_station = first.base(); f.count = count; f.source_id = source.id; f.source_type = to_underlying(source.type);
-	assert(count != 0);
+	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
-CargoPacket::CargoPacket(uint16_t count, uint16_t periods, StationID first, TileIndex tile, Money feeder) : CargoPacket()
-{
-	auto &f = *this->state;
-	f.count = count; f.periods_in_transit = periods; f.first_station = first.base(); f.source_xy = tile.base(); f.feeder_share = feeder.base();
-	assert(count != 0);
-}
-CargoPacket::~CargoPacket() { openttd_rust_cargo_packet_destroy(this->state); }
-void CargoPacket::UpdateLoadingTile(TileIndex tile) { openttd_rust_cargo_packet_update_loading_tile(this->state, &_cargo_storage_services, tile.base()); }
 
 template <class Tinst, class Tcont>
 CargoList<Tinst, Tcont>::CargoList() : state(openttd_rust_cargo_list_new(std::is_same_v<Tinst, VehicleCargoList>)) {}
 template <class Tinst, class Tcont>
-CargoList<Tinst, Tcont>::~CargoList() { openttd_rust_cargo_list_destroy(this->state, &_cargo_storage_services); }
+CargoList<Tinst, Tcont>::~CargoList() { openttd_rust_cargo_list_destroy(this->state); }
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::OnCleanPool() { openttd_rust_cargo_list_clear(this->state); }
 template <class Tinst, class Tcont>
@@ -64,11 +39,11 @@ template <class Tinst, class Tcont>
 std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 {
 	auto result = std::make_unique<Tcont>();
-	openttd_rust_cargo_list_snapshot(this->state, result.get(), [](void *context, uint16_t key, CargoPacket *shell) noexcept {
-		if constexpr (std::is_same_v<Tinst, VehicleCargoList>) static_cast<Tcont *>(context)->push_back(shell);
+	openttd_rust_cargo_list_snapshot(this->state, result.get(), [](void *context, uint16_t key, CargoPacket *cp) noexcept {
+		if constexpr (std::is_same_v<Tinst, VehicleCargoList>) static_cast<Tcont *>(context)->push_back(cp);
 		else {
 			auto &packets = (*static_cast<Tcont *>(context))[StationID(key)];
-			if (shell != nullptr) packets.push_back(shell);
+			if (cp != nullptr) packets.push_back(cp);
 		}
 	});
 	return result;
@@ -87,14 +62,13 @@ void CargoList<Tinst, Tcont>::ImportPackets(const Tcont &packets)
 	}
 }
 template <class Tinst, class Tcont>
-void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state, &_cargo_storage_services); }
+void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }
 
-StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state, &_cargo_storage_services)); }
-StationID StationCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state, &_cargo_storage_services)); }
-void VehicleCargoList::Append(CargoPacket *cp, MoveToAction action) { openttd_rust_vehicle_cargo_list_append(this->state, &_cargo_storage_services, cp, action); }
-void StationCargoList::Append(CargoPacket *cp, StationID next) { openttd_rust_station_cargo_list_append(this->state, &_cargo_storage_services, cp, next.base()); }
-void VehicleCargoList::KeepAll() { openttd_rust_cargo_list_keep(this->state); }
-uint VehicleCargoList::Truncate(uint amount) { return openttd_rust_vehicle_cargo_list_truncate(this->state, &_cargo_storage_services, amount); }
+StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
+StationID StationCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
+void VehicleCargoList::Append(CargoPacket *cp, MoveToAction action) { openttd_rust_vehicle_cargo_list_append(this->state, cp, action); }
+void StationCargoList::Append(CargoPacket *cp, StationID next) { openttd_rust_station_cargo_list_append(this->state, cp, next.base()); }
+uint VehicleCargoList::Truncate(uint amount) { return openttd_rust_vehicle_cargo_list_truncate(this->state, amount); }
 uint StationCargoList::Truncate(uint amount) { return openttd_rust_station_cargo_list_truncate(this->state, &_cargo_storage_services, amount); }
 
 template class CargoList<VehicleCargoList, CargoPacketList>;

@@ -1344,8 +1344,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
     if stop.is_null() {
         0
     } else {
-        // A live stop's state; one byte-sized load.
-        u32::from(crate::road_stop::status((stops.state)(stop)).base())
+        u32::from(crate::road_stop::status(stop).base())
     }
 }
 
@@ -1384,7 +1383,7 @@ fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type:
     } else {
         // SAFETY: A goods entry's list lives while its station does, and the storage table
         // for the process.
-        unsafe { (*list).get_first_station(&*s.cargo) }
+        unsafe { (*list).get_first_station() }
     }
 }
 

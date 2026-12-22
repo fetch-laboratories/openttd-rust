@@ -57,6 +57,7 @@
 #endif
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
+#include "cargo-pool-fixture.hpp"
 /** A company's members: the candidate's record, the reference's company. */
 #ifdef WITH_RUST
 #include "rust/owned_bytes.h"
@@ -738,8 +739,8 @@ static void ResolverRealBoundaries(Train *v, Engine *engine)
 			for (auto [cap, count] : {std::pair{0, 0}, {0, 1}, {8, 0}, {8, 1}, {8, 2}, {8, 3}, {8, 5}, {8, 6}, {8, 7}, {8, 8}, {8, 9}}) {
 				capacity.Change(cap);
 				if (count != 0) {
-					if (!CargoPacket::CanAllocateItem()) FixtureAbort(__LINE__);
-					v->cargo.Append(new CargoPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
+					if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
+					v->cargo.Append(FixtureNewPacket(count, 3, StationID::Invalid(), FIXTURE_GET(v, Tile, tile), Money(133)));
 				}
 				fmt::print(stderr, "FLEET resolver-real-selection {} {} {} {} {} {}\n", mask, state, cap, count, v->cargo.StoredCount(), GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v));
 				v->cargo.Truncate();
@@ -1385,8 +1386,8 @@ static bool FleetScenario(std::span<std::string_view> args)
 		for (Vehicle *u = v; u != nullptr; u = u->Next()) {
 			if (FIXTURE_FIELD(u, cargo_cap) == 0) continue;
 			uint16_t amount = std::min<uint>(FIXTURE_FIELD(u, cargo_cap) + 7U, UINT16_MAX);
-			if (!CargoPacket::CanAllocateItem()) FixtureAbort(__LINE__);
-			u->cargo.Append(new CargoPacket(amount, 3, station, FIXTURE_GET(u, Tile, tile), Money(133)));
+			if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
+			u->cargo.Append(FixtureNewPacket(amount, 3, station, FIXTURE_GET(u, Tile, tile), Money(133)));
 			FIXTURE_FIELD(u, refit_cap) = amount;
 		}
 		uint before_count = CargoCount(v);
@@ -1749,8 +1750,8 @@ static bool FleetScenario(std::span<std::string_view> args)
 		for (Vehicle *u = v; u != nullptr; u = u->Next()) {
 			if (FIXTURE_FIELD(u, cargo_cap) == 0) continue;
 			uint16_t amount = std::min<uint16_t>(FIXTURE_FIELD(u, cargo_cap), 7);
-			if (!CargoPacket::CanAllocateItem()) FixtureAbort(__LINE__);
-			u->cargo.Append(new CargoPacket(amount, 3, first, FIXTURE_GET(u, Tile, tile), Money(133)));
+			if (!FixtureCanAllocatePackets()) FixtureAbort(__LINE__);
+			u->cargo.Append(FixtureNewPacket(amount, 3, first, FIXTURE_GET(u, Tile, tile), Money(133)));
 			injected += amount;
 		}
 		if (injected == 0) FixtureAbort(__LINE__);

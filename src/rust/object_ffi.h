@@ -35,7 +35,6 @@ struct OpenTTDBuildObjectCosts;
 struct OpenTTDBuildObjectAreaCosts;
 struct OpenTTDObjectServices {
 	const OpenTTDTownAuthorityServices *authority;
-	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;
