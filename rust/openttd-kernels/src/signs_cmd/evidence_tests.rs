@@ -60,6 +60,9 @@ thread_local! {
 enum Call {
     /// The `owner` member leaf: a read or a write of `si->owner`.
     OwnerAccess,
+    /// `GetSlopePixelZ`'s foundation leaf on [`RAIL`], with the stand-in's state while the
+    /// height is being calculated.
+    Height(Record),
     NewSign(Owner, i32, i32, i32),
     SetName(Record),
     UpdateVirtCoord(Record),
@@ -175,6 +178,17 @@ extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     unreachable!()
 }
+/// `ApplyFoundationToSlope`, on [`RAIL`] alone: one level up and flat.
+extern "C" fn apply_foundation(
+    _: crate::slope_type::Foundation,
+    _: crate::slope_type::Slope,
+) -> crate::services::FoundationSlope {
+    record(Call::Height(state()));
+    crate::services::FoundationSlope {
+        slope: crate::slope_type::Slope::SLOPE_FLAT,
+        z: 1,
+    }
+}
 extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
@@ -189,6 +203,7 @@ fn shared() -> &'static crate::services::Services {
     let shared = Box::into_raw(Box::new(crate::services::Services {
         current_company: company_three,
         utf8_length,
+        apply_foundation,
         ..crate::services::fixture(std::ptr::null_mut(), random)
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -204,22 +219,26 @@ fn shared() -> &'static crate::services::Services {
 
 /// A 4 by 4 map at height 2 of clear tiles and, at [`TILE`], the owned land that is object 0.
 /// The corner east of `TILE`'s own is at height 3, so `GetSlopePixelZ` at `TILE`'s own corner
-/// is 16 on owned land, whose height is its slope's, and 24 on another object.
+/// is 16 on owned land, whose height is its slope's, and 24 on another object. [`RAIL`] is
+/// plain rail with the corner east of it at height 3 too.
 fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     use crate::tile_type::TileType;
     let base: Vec<_> = (0..16_u32)
         .map(|index| BaseTileLayout {
-            kind: if index == TILE.base() {
-                TileType::MP_OBJECT.to_underlying() << 4
-            } else {
-                TileType::MP_CLEAR.to_underlying() << 4
-            },
-            height: if index == TILE.base() + 1 { 3 } else { 2 },
+            kind: match index {
+                5 => TileType::MP_OBJECT,
+                10 => TileType::MP_RAILWAY,
+                _ => TileType::MP_CLEAR,
+            }
+            .to_underlying()
+                << 4,
+            height: if matches!(index, 6 | 11) { 3 } else { 2 },
             m2: 0,
             m1: 0,
             m3: 0,
             m4: 0,
-            m5: 0,
+            // `TRACK_BIT_X` of plain rail.
+            m5: u8::from(index == RAIL.base()),
         })
         .collect();
     let extended: Vec<_> = (0..16)
@@ -251,6 +270,8 @@ const COSTS: crate::services::CommandCostServices = crate::services::CommandCost
 };
 /// Tile (1, 1) of the 4 by 4 map: pixel (16, 16), height 16.
 const TILE: TileIndex = TileIndex::from_base(5);
+/// Tile (2, 2): pixel (32, 32), height 16 below its foundation and 24 on it.
+const RAIL: TileIndex = TileIndex::from_base(10);
 /// `_current_company`.
 const COMPANY: CompanyID = CompanyID::from_base(3);
 /// The owner of the sign a rename or move edits.
@@ -309,30 +330,36 @@ fn placed(owner: Owner) -> Record {
     }
 }
 
-/// `CmdPlaceSign`: the height is calculated, the sign is made with the deity as owner in the
+/// `CmdPlaceSign`: the height is calculated, which the foundation of a rail tile observes, the sign is made with the deity as owner in the
 /// editor, else the current company, then `UpdateVirtCoord`, then the sign list is
 /// invalidated with data 0.
-fn check_place(s: &Services, editor: bool) {
+fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
     let actor = if editor { Owner::OWNER_DEITY } else { COMPANY };
     let before = placed(OTHER);
     RECORD.set(before);
     let cmd = CmdPlaceSign {
-        tile: TILE,
+        tile,
         text: text("Alpha"),
     };
     assert_eq!(
         cmd_place_sign(s, out(), execute(), cmd),
         SignID::from_base(7)
     );
-    assert_eq!(
-        take(),
-        [
-            Call::NewSign(actor, 16, 16, 16),
-            Call::UpdateVirtCoord(placed(actor)),
-            sign_list(0),
-        ],
-        "place, editor {editor}"
-    );
+    let mut expected = vec![];
+    if tile == RAIL {
+        expected.push(Call::Height(before));
+    }
+    expected.extend([
+        Call::NewSign(actor, at, at, z),
+        Call::UpdateVirtCoord(Record {
+            x: at,
+            y: at,
+            z,
+            ..placed(actor)
+        }),
+        sign_list(0),
+    ]);
+    assert_eq!(take(), expected, "place, editor {editor}");
 }
 
 /// `CmdRenameSign` with a name: `CompanyCanEditSign`'s owner read, the name, then the owner
@@ -391,9 +418,10 @@ fn check_delete(s: &Services, editor: bool) {
     }
 }
 
-/// `CmdMoveSign`: `CompanyCanEditSign`'s owner read; `x`, `y`, the height as `z`, and the owner outside the editor only, are stored before
-/// `UpdateVirtCoord`; no window is invalidated.
-fn check_move(s: &Services, editor: bool) {
+/// `CmdMoveSign`: `CompanyCanEditSign`'s owner read; `x` and `y` are stored before the height
+/// is calculated, which the foundation of a rail tile observes; then `z`, and the owner
+/// outside the editor only, are stored before `UpdateVirtCoord`; no window is invalidated.
+fn check_move(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
     let before = Record {
         owner: OTHER,
         x: 99,
@@ -405,10 +433,17 @@ fn check_move(s: &Services, editor: bool) {
     RECORD.set(before);
     let cmd = CmdMoveSign {
         sign_id: SignID::from_base(7),
-        tile: TILE,
+        tile,
     };
     cmd_move_sign(s, out(), execute(), cmd);
     let mut expected = vec![Call::OwnerAccess];
+    if tile == RAIL {
+        expected.push(Call::Height(Record {
+            x: at,
+            y: at,
+            ..before
+        }));
+    }
     let owner = if editor {
         OTHER
     } else {
@@ -417,9 +452,9 @@ fn check_move(s: &Services, editor: bool) {
     };
     expected.push(Call::UpdateVirtCoord(Record {
         owner,
-        x: 16,
-        y: 16,
-        z: 16,
+        x: at,
+        y: at,
+        z,
         ..before
     }));
     assert_eq!(take(), expected, "move, editor {editor}");
@@ -443,10 +478,12 @@ fn sign_commands_make_the_original_calls_in_order() {
         } else {
             GameMode::GM_NORMAL
         });
-        check_place(&s, editor);
+        check_place(&s, editor, TILE, 16, 16);
+        check_place(&s, editor, RAIL, 32, 24);
         check_rename(&s, editor);
         check_delete(&s, editor);
-        check_move(&s, editor);
+        check_move(&s, editor, TILE, 16, 16);
+        check_move(&s, editor, RAIL, 32, 24);
     }
     crate::window_func::testing::observe(None);
     crate::window_func::testing::take();
