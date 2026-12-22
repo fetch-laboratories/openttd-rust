@@ -52,7 +52,7 @@ static void CheckCommand(const char *name, const CommandCost &cost)
 
 static void State(const char *name, const Vehicle *v)
 {
-	fmt::print(stderr, "ORDERS state {} {} {} {} {} {} {} {} {} {} {}\n", name, v->index.base(), v->GetNumOrders(), v->orders == nullptr ? 0 : v->orders->GetNumVehicles(), v->cur_real_order_index, v->cur_implicit_order_index, v->round_trip_time, v->depot_unbunching_last_departure, v->depot_unbunching_next_departure, v->timetable_start, v->lateness_counter);
+	fmt::print(stderr, "ORDERS state {} {} {} {} {} {} {} {} {} {} {}\n", name, v->index.base(), v->GetNumOrders(), FIXTURE_GET(v, OrderList, orders) == nullptr ? 0 : FIXTURE_GET(v, OrderList, orders)->GetNumVehicles(), FIXTURE_CONSIST(v, cur_real_order_index), FIXTURE_CONSIST(v, cur_implicit_order_index), FIXTURE_CONSIST(v, round_trip_time), FIXTURE_CONSIST(v, depot_unbunching_last_departure), FIXTURE_CONSIST(v, depot_unbunching_next_departure), FIXTURE_CONSIST(v, timetable_start), FIXTURE_CONSIST(v, lateness_counter));
 }
 
 static void ReservedDeparture()
@@ -61,7 +61,7 @@ static void ReservedDeparture()
 	 * units, reserve them through the real cargo list, then leave by SkipToOrder. */
 	bool reservation = false;
 	for (Vehicle *u : Vehicle::Iterate()) {
-		if (!u->IsPrimaryVehicle() || !u->current_order.IsType(OT_LOADING) || FIXTURE_FIELD(u, cargo_cap) < u->cargo.TotalCount() + 7) continue;
+		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING) || FIXTURE_FIELD(u, cargo_cap) < u->cargo.TotalCount() + 7) continue;
 		Station *st = Station::Get(FIXTURE_GET(u, LastStationVisited, last_station_visited));
 		auto &cargo = st->goods[FIXTURE_FIELD(u, cargo_type)].GetOrCreateData().cargo;
 		if (!FixtureCanAllocatePackets()) std::abort();
@@ -78,7 +78,7 @@ static void ReservedDeparture()
 #endif
 		uint waiting = cargo.AvailableCount(), reserved = cargo.ReservedCount();
 		uint load = loading();
-		CheckCommand("reserved-skip", Command<CMD_SKIP_TO_ORDER>::Do(DoCommandFlag::Execute, u->index, u->orders->GetNext(u->cur_implicit_order_index)));
+		CheckCommand("reserved-skip", Command<CMD_SKIP_TO_ORDER>::Do(DoCommandFlag::Execute, u->index, FIXTURE_GET(u, OrderList, orders)->GetNext(FIXTURE_CONSIST(u, cur_implicit_order_index))));
 		reservation = amount == 7 && load == 7 && loading() == 0;
 		fmt::print(stderr, "VISITS reservation {} {} {} {} {}\n", u->index, amount, reservation, cargo.ReservedCount() + 7 == reserved, cargo.AvailableCount() == waiting + 7);
 		break;
@@ -166,7 +166,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 	/* Skipping a loading order returns any pre-existing reserved cargo. */
 	size_t reserved = 0;
 	for (Vehicle *u : Vehicle::Iterate()) {
-		if (!u->IsPrimaryVehicle() || !u->current_order.IsType(OT_LOADING)) continue;
+		if (!u->IsPrimaryVehicle() || !FIXTURE_GET(u, CurrentOrder, current_order).IsType(OT_LOADING)) continue;
 		bool any = false;
 #ifdef WITH_RUST
 		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= openttd_rust_cargo_list_action_count(part->cargo.RustOwner(), VehicleCargoList::MTA_LOAD) > 0;
@@ -174,10 +174,10 @@ static bool VisitsScenario(std::span<std::string_view> args)
 		for (const Vehicle *part = u; part != nullptr; part = part->Next()) any |= part->cargo.ActionCount(VehicleCargoList::MTA_LOAD) > 0;
 #endif
 		if (!any) continue;
-		CheckCommand("skip", Command<CMD_SKIP_TO_ORDER>::Do(DoCommandFlag::Execute, u->index, u->orders->GetNext(u->cur_implicit_order_index)));
+		CheckCommand("skip", Command<CMD_SKIP_TO_ORDER>::Do(DoCommandFlag::Execute, u->index, FIXTURE_GET(u, OrderList, orders)->GetNext(FIXTURE_CONSIST(u, cur_implicit_order_index))));
 		++reserved;
 	}
-	fmt::print(stderr, "VISITS setup {} {} {} {}\n", refit->GetNumOrders(), conditional->GetNumOrders(), full->orders->GetTotalDuration(), reserved);
+	fmt::print(stderr, "VISITS setup {} {} {} {}\n", refit->GetNumOrders(), conditional->GetNumOrders(), FIXTURE_GET(full, OrderList, orders)->GetTotalDuration(), reserved);
 	company.Restore();
 	return true;
 }
@@ -215,8 +215,8 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		InsertOrder(v, Order(implicit), 0);
 		InsertOrder(v, Order(station), 1);
 		InsertOrder(v, Order(implicit), 2);
-		v->cur_implicit_order_index = 2;
-		v->cur_real_order_index = 1;
+		FIXTURE_CONSIST(v, cur_implicit_order_index) = 2;
+		FIXTURE_CONSIST(v, cur_real_order_index) = 1;
 		ClrBit(v->GetGroundVehicleFlags(), GVF_SUPPRESS_IMPLICIT_ORDERS);
 		v->DeleteUnreachedImplicitOrders();
 		State("implicit-wrap", v);
@@ -232,8 +232,8 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		/* SlOrders accepts more than 255 stored orders. GetNumOrders narrows,
 		 * while GetOrderDistance indexes the full span. Supply that live
 		 * post-load shape through the same native storage API. */
-		v->orders = new OrderList(v);
-		for (size_t index = 0; index < 300; ++index) v->orders->InsertOrderAt(Order(station), 255);
+		FIXTURE_SET(v, OrderList, orders, new OrderList(v));
+		for (size_t index = 0; index < 300; ++index) FIXTURE_GET(v, OrderList, orders)->InsertOrderAt(Order(station), 255);
 		Order conditional;
 		conditional.MakeConditional(200);
 		conditional.SetConditionVariable(OrderConditionVariable::Unconditionally);
@@ -274,11 +274,11 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		order.MakeGoToDepot(depot->index, OrderDepotTypeFlag::PartOfOrders, {}, OrderDepotActionFlag::Unbunch, CARGO_NO_REFIT);
 		CheckCommand("unbunch", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, v->index, 2, order));
 		/* Declared typed inputs: both real depot peers have initialized trip samples. */
-		v->round_trip_time = 4000;
-		peer->round_trip_time = 6000;
-		v->depot_unbunching_last_departure = TimerGameTick::counter - 3000;
-		v->cur_real_order_index = v->cur_implicit_order_index = 2;
-		v->current_order = *v->GetOrder(2);
+		FIXTURE_CONSIST(v, round_trip_time) = 4000;
+		FIXTURE_CONSIST(peer, round_trip_time) = 6000;
+		FIXTURE_CONSIST(v, depot_unbunching_last_departure) = TimerGameTick::counter - 3000;
+		FIXTURE_CONSIST(v, cur_real_order_index) = FIXTURE_CONSIST(v, cur_implicit_order_index) = 2;
+		FIXTURE_GET(v, CurrentOrder, current_order) = *v->GetOrder(2);
 		FIXTURE_SET(v, DestTile, dest_tile, FIXTURE_GET(v, Tile, tile));
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Reset(VehState::Stopped));
 		FIXTURE_SET(peer, VehStatus, vehstatus, FIXTURE_GET(peer, VehStatus, vehstatus).Reset(VehState::Stopped));
@@ -286,7 +286,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Reset(VehState::Stopped));
 #ifdef WITH_RUST
 		/* Vehicle::LeaveUnbunchingDepot, whose body is Rust's. */
-		openttd_rust_leave_unbunching(v, &GetRustOrdersLeaves());
+		openttd_rust_leave_unbunching(v->record, &GetRustOrdersLeaves());
 #else
 		v->LeaveUnbunchingDepot();
 #endif
@@ -336,13 +336,13 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		Order implicit;
 		implicit.MakeImplicit(v->GetOrder(1)->GetDestination().ToStationID());
 		InsertOrder(v, std::move(implicit), 1);
-		v->cur_real_order_index = v->cur_implicit_order_index = 0;
-		v->current_order.Free();
+		FIXTURE_CONSIST(v, cur_real_order_index) = FIXTURE_CONSIST(v, cur_implicit_order_index) = 0;
+		FIXTURE_GET(v, CurrentOrder, current_order).Free();
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Reset(VehState::Stopped));
 		ProcessOrders(v);
 		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Set(VehState::Stopped));
 		State("conditional-active", v);
-		fmt::print(stderr, "ORDERS active {} {} {}\n", v->GetOrder(0)->GetType(), v->GetOrder(1)->GetType(), v->current_order.GetType());
+		fmt::print(stderr, "ORDERS active {} {} {}\n", v->GetOrder(0)->GetType(), v->GetOrder(1)->GetType(), FIXTURE_GET(v, CurrentOrder, current_order).GetType());
 	}
 	company.Restore();
 	return true;

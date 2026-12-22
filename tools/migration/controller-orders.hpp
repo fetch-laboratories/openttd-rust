@@ -14,7 +14,7 @@
  * members to `vehicle` and supply the observable native effects; none replaces
  * ProcessOrders with a test callback. */
 struct ControllerOrders {
-	std::unique_ptr<OpenTTDVehicleOrderState, decltype(&openttd_rust_vehicle_orders_delete)> vehicle{openttd_rust_vehicle_orders_new(), openttd_rust_vehicle_orders_delete};
+	std::unique_ptr<OpenTTDVehicleOrderState> vehicle = std::make_unique<OpenTTDVehicleOrderState>();
 	std::unique_ptr<OpenTTDOrderListRecord, decltype(&openttd_rust_order_list_delete)> list{openttd_rust_order_list_new(), openttd_rust_order_list_delete};
 	OpenTTDConsistState consist{};
 	OpenTTDStationCommandServices commands{};

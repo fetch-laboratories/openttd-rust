@@ -73,7 +73,8 @@ static void AirportGoToNextPosition(Aircraft *) {}
 struct Fixture {
 	OpenTTDVehicle record{}, shadow{};
 	Aircraft aircraft;
-	std::unique_ptr<OpenTTDAircraftState, decltype(&openttd_rust_aircraft_state_destroy)> state{openttd_rust_aircraft_state_new(), openttd_rust_aircraft_state_destroy};
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> states{openttd_rust_vehicle_record_new(nullptr, 3), openttd_rust_vehicle_record_delete};
+	OpenTTDAircraftState *state = states->aircraft;
 	uint64_t blocks = 0;
 	std::array<unsigned, 4> messages{};
 };
@@ -225,7 +226,7 @@ int main()
 		const auto leaves = RangeLeaves();
 		f.record.orders = range_orders->vehicle.get();
 		f.record.consist = &range_orders->consist;
-		openttd_test_aircraft_event(&leaves, {&f.record, f.state.get(), 17}, false);
+		openttd_test_aircraft_event(&leaves, {&f.record, f.state, 17}, false);
 		if ((f.state->flags & 1) != (f.aircraft.flags & 1) || f.messages != expected) { std::fprintf(stderr, "range mismatch range=%u dest=%u state=%u flags=%u validity=%u\n", range, destination, state, flag, validity); return 1; }
 		openttd_rust_occupancy_update(nullptr, &f.record, true);
 		openttd_rust_occupancy_update(nullptr, &fixture->shadow, true);
