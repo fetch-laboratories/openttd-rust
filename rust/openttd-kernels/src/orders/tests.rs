@@ -162,16 +162,6 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
     })
 }
 static FAKE_COSTS: CommandCostServices = crate::test_kit::FAKE_COMMAND_COSTS;
-/// `Group::GetIfValid` over an empty group pool.
-extern "C" fn no_group(_: GroupID) -> crate::fleet::GroupRecord {
-    crate::fleet::GroupRecord {
-        shell: null_mut(),
-        group: null_mut(),
-        statistics: null_mut(),
-        index: 0,
-    }
-}
-
 /// Name the fixture vehicle `index`.
 pub(crate) fn set_name(index: usize, name: &[u8]) {
     NAMES.with_borrow_mut(|names| names[index] = name.to_vec());
@@ -313,10 +303,7 @@ pub(crate) fn leaves() -> Fixture {
     });
     let maintenance = leak(crate::vehicle::maintenance::Services {
         shared,
-        group: leak(crate::fleet::GroupServices {
-            group_get_if_valid: no_group,
-            ..crate::test_tables::FLEET_GROUPS
-        }),
+        group: &crate::test_tables::FLEET_GROUPS,
         ..crate::test_tables::MAINTENANCE
     });
     let base = leak(crate::vehicle::VehicleServices {

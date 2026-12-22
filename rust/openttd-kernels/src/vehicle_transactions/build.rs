@@ -32,12 +32,10 @@ pub struct Services {
     pub refit: &'static refit::Services,
     pub mass: &'static mass::Services,
     pub random: &'static RandomServices,
-    pub free_unit: extern "C" fn(VehicleType) -> u16,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
     pub new_ship: extern "C" fn() -> *mut (),
     pub presentation: extern "C" fn(*mut (), VehicleType),
-    pub use_unit: extern "C" fn(*mut ()),
 }
 
 /// `CmdBuildVehicle`'s arguments.
@@ -155,7 +153,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     {
         0
     } else {
-        (s.free_unit)(kind)
+        crate::vehicle_func::get_free_unit_number(b.shared, kind)
     };
     if unit == u16::MAX {
         value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
@@ -308,7 +306,9 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     );
                 }
             }
-            (s.use_unit)(v);
+            crate::company::CompanyRef::get(b.shared, record.owner())
+                .freeunits(record.r#type())
+                .use_id(record.unitnumber());
         }
         /* If we are not in DoCommandFlag::Execute undo everything */
         if flags != subflags {
@@ -380,7 +380,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
         refit, mass, random,
-        free_unit, construct, rail, new_ship,
-        presentation, use_unit,
+        construct, rail, new_ship,
+        presentation,
     };
 }

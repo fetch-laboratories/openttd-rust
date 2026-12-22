@@ -32,7 +32,7 @@ extern EngineRenewPool _enginerenew_pool;
  * placed here so the only exception to this rule, the saveload code, can use
  * it.
  */
-#include "rust/fleet_owner.hpp"
+#include "rust/fleet_ffi.h"
 #include "abi-record-fleet.h"
 struct EngineRenew : EngineRenewPool::PoolItem<&_enginerenew_pool> {
 	EngineRenew() : record(_enginerenew_pool, this->index.base(), this, openttd_rust_fleet_renew_create()) { this->record->index = this->index; }

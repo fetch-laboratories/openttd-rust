@@ -17,7 +17,7 @@
 
 use super::{
     EngineRenewRule, add_engine_replacement, add_profit_last_year, cmd_add_vehicle_group,
-    group_get_if_valid, remove_engine_replacement, update_autoreplace,
+    remove_engine_replacement, update_autoreplace,
 };
 use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -31,7 +31,7 @@ use crate::engine_capabilities::{
     get_cargo_types_of_articulated_vehicle, get_union_of_articulated_refit_masks, is_valid_id,
 };
 use crate::engine_type::{AircraftSubTypeBits, EngineID, EngineMiscFlag, RailVehicleTypes};
-use crate::group::{GroupFlag, is_all_group_id, is_default_group_id};
+use crate::group::{GroupFlag, GroupRef, is_all_group_id, is_default_group_id};
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
@@ -472,7 +472,6 @@ fn get_new_engine_type(
     let groups = company.identity.groups;
     let mut replace_when_old = false;
     e = crate::autoreplace_func::engine_replacement_for_company(
-        company.identity,
         c,
         v.engine_type(),
         v.group_id(),
@@ -1520,7 +1519,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let c = CompanyRef::get(w.company(), groups.current_company());
     let mut wagon_removal = c.renew_keep_length();
 
-    if let Some(g) = group_get_if_valid(groups, v.group_id()) {
+    if let Some(g) = GroupRef::get_if_valid(v.group_id()) {
         wagon_removal = g.flags().test(GroupFlag::ReplaceWagonRemoval);
     }
 
@@ -1677,7 +1676,7 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     };
 
-    let g = group_get_if_valid(groups, id_g);
+    let g = GroupRef::get_if_valid(id_g);
     if match g {
         Some(g) => g.owner() != current_company,
         None => !is_all_group_id(id_g) && !is_default_group_id(id_g),

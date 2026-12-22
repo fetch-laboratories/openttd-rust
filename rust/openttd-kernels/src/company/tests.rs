@@ -1081,14 +1081,6 @@ mod startup_tests {
     extern "C" fn style(_: *mut CompanyManagerFace) -> u32 {
         0
     }
-    extern "C" fn no_group(_: u32) -> crate::fleet::GroupRecord {
-        crate::fleet::GroupRecord {
-            shell: std::ptr::null_mut(),
-            group: std::ptr::null_mut(),
-            statistics: std::ptr::null_mut(),
-            index: 0,
-        }
-    }
     extern "C" fn legend() {
         trace("legend");
     }
@@ -1252,10 +1244,7 @@ mod startup_tests {
                 // One vehicle whose colour map `ResetVehicleColourMap` resets.
                 let (groups, vehicle) = crate::test_tables::groups_over_one_vehicle(COLOURED_MAP);
                 COLOURED.set(Some(vehicle));
-                leak(crate::fleet::GroupServices {
-                    next_group: no_group,
-                    ..*groups
-                })
+                groups
             },
             face,
             pool: pool().slot(),
@@ -1708,10 +1697,7 @@ mod evidence_tests {
         static CURRENT: Cell<u8> = const { Cell::new(0) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static TOWNS: RefCell<Vec<*mut crate::town::State>> = const { RefCell::new(Vec::new()) };
-        /// The one group's Rust owner, which also stands for its shell.
-        static GROUP: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
         static STATION_OWNER: Cell<u8> = const { Cell::new(0) };
-        static STATS: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
         /// The vehicle pool: each record, null once destroyed.
         static VEHICLES: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> =
             const { RefCell::new(Vec::new()) };
@@ -1861,51 +1847,11 @@ mod evidence_tests {
             crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
         std::ptr::from_ref(&TABLE)
     }
-    extern "C" fn next_group(from: u32) -> crate::fleet::GroupRecord {
-        let group = GROUP.get();
-        if from == 0 && !group.is_null() {
-            crate::fleet::GroupRecord {
-                shell: group.cast(),
-                group: group.cast(),
-                statistics: STATS.get().cast(),
-                index: 0,
-            }
-        } else {
-            crate::fleet::GroupRecord {
-                shell: std::ptr::null_mut(),
-                group: std::ptr::null_mut(),
-                statistics: std::ptr::null_mut(),
-                index: 0,
-            }
-        }
-    }
-    extern "C" fn delete_group(shell: *mut crate::fleet::OpenTTDGroup) {
-        assert_eq!(shell.cast(), GROUP.get());
-        trace("delete group 0");
-        GROUP.set(std::ptr::null_mut());
-    }
-    extern "C" fn stats(
-        _: CompanyID,
-        _: crate::group_type::GroupID,
-        _: crate::vehicle_type::VehicleType,
-    ) -> *mut crate::fleet::StatsFields {
-        STATS.get().cast()
-    }
     extern "C" fn fleet_company() -> *const Services {
         thread_local! {
             static TABLE: &'static Services = leak(services());
         }
         TABLE.with(|t| std::ptr::from_ref(*t))
-    }
-    extern "C" fn group_all(
-        _: *mut OpenTTDCompany,
-        _: crate::vehicle_type::VehicleType,
-    ) -> *mut () {
-        STATS.get()
-    }
-    extern "C" fn use_free_group(c: *mut OpenTTDCompany) -> u16 {
-        trace(format!("free group of {}", index(c).base()));
-        7
     }
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         thread_local! {
@@ -2009,9 +1955,6 @@ mod evidence_tests {
                 commands: leak(crate::services::CommandServices { shared, ..COMMANDS }),
                 groups: leak(crate::fleet::GroupServices {
                     shared,
-                    next_group,
-                    group_statistics_get: stats,
-                    group_delete: delete_group,
                     ..FLEET_GROUPS
                 }),
                 pool: pool().slot(),
@@ -2021,9 +1964,6 @@ mod evidence_tests {
             subsidies,
             settings,
             objectives,
-            group_all,
-            group_default: group_all,
-            use_free_group,
             next_waypoint: end,
             change_window_owner,
             close_company_windows,
@@ -2037,8 +1977,9 @@ mod evidence_tests {
     /// The world's records, owned for one test; dropped in place.
     struct World {
         towns: Vec<crate::town::State>,
-        group: *mut (),
-        stats: *mut (),
+        /// Group 0, a train group of company 1 with number 3, and the pool it is alone in.
+        group: crate::group::GroupRef,
+        groups: crate::group::fixture::TestGroups,
     }
     impl World {
         fn new() -> Self {
@@ -2059,21 +2000,21 @@ mod evidence_tests {
                     };
                 });
             }
+            // Company 0 has the group numbers 1 to 6 in use.
+            for number in 1..=6 {
+                record(0).freegroups().use_id(number);
+            }
+            let groups = crate::group::fixture::TestGroups::new();
             let world = Self {
                 towns: Vec::new(),
-                group: {
-                    let g = crate::fleet::openttd_rust_fleet_group_create();
-                    let fields = g.cast::<crate::fleet::GroupFields>();
-                    write_field!(fields, owner, 1);
-                    write_field!(fields, vehicle_type, 0);
-                    write_field!(fields, number, 3);
-                    g
-                },
-                stats: crate::fleet::openttd_rust_fleet_stats_create(),
+                group: groups.add(|g| {
+                    g.owner = CompanyID::from_base(1);
+                    g.vehicle_type = crate::vehicle_type::VehicleType::VEH_TRAIN;
+                    g.number = 3;
+                }),
+                groups,
             };
             FINANCES.set(std::array::from_fn(|i| record(i).finances()));
-            GROUP.set(world.group);
-            STATS.set(world.stats);
             STATION_OWNER.set(1);
             CURRENT.set(0);
             LOCAL.set(0);
@@ -2102,19 +2043,12 @@ mod evidence_tests {
             crate::window_func::testing::observe(None);
             crate::window_func::testing::take();
             FINANCES.set([std::ptr::null_mut(); COUNT]);
-            GROUP.set(std::ptr::null_mut());
-            STATS.set(std::ptr::null_mut());
             TOWNS.set(Vec::new());
             for v in VEHICLES.take() {
                 if !v.is_null() {
                     // SAFETY: Created by the test; no access is live.
                     unsafe { crate::vehicle_base::VehicleRecord::delete(v) };
                 }
-            }
-            // SAFETY: Created by `World::new`; no access is live.
-            unsafe {
-                crate::fleet::openttd_rust_fleet_stats_destroy(self.stats);
-                crate::fleet::openttd_rust_fleet_group_destroy(self.group);
             }
         }
     }
@@ -2202,14 +2136,9 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        [
-            "free group of 0",
-            "station owner 0",
-            "window owner 1 0",
-            "screen",
-        ]
-        .map(str::to_owned)
-        .to_vec()
+        ["station owner 0", "window owner 1 0", "screen"]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
@@ -2435,10 +2364,9 @@ mod evidence_tests {
             towns,
             [(0b001, 500, initial, 0, 3), (0b001, 700, initial, 2, 5)]
         );
-        let group = world.group.cast::<crate::fleet::GroupFields>();
         assert_eq!(
-            (read_field!(group, owner), read_field!(group, number)),
-            (0, 7)
+            (world.group.owner(), world.group.number()),
+            (CompanyID::from_base(0), 7)
         );
         assert_eq!(STATION_OWNER.get(), 0);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4 + 5);
@@ -2504,14 +2432,9 @@ mod evidence_tests {
         );
         assert_eq!(
             traced(),
-            [
-                "destroy vehicle 0",
-                "delete group 0",
-                "station owner 16",
-                "screen"
-            ]
-            .map(str::to_owned)
+            ["destroy vehicle 0", "station owner 16", "screen"].map(str::to_owned)
         );
+        assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
@@ -2826,7 +2749,7 @@ mod evidence_tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         let s = month_services();
-        GROUP.set(std::ptr::null_mut());
+        world.groups.clear();
         write_field!(finances_of(0), money, 1_000_000);
         bankrupt(1);
         bankrupt(2);
@@ -2855,7 +2778,7 @@ mod evidence_tests {
         // The local company is not deleted offline: it is asked of everyone.
         let world = World::new();
         let s = month_services();
-        GROUP.set(std::ptr::null_mut());
+        world.groups.clear();
         bankrupt(1);
         LOCAL.set(1);
         CURRENT.set(18);
@@ -2922,12 +2845,6 @@ mod evidence_tests {
                 ));
             });
         }
-    }
-    extern "C" fn use_free_unit(
-        _: *mut OpenTTDCompany,
-        _: crate::vehicle_type::VehicleType,
-    ) -> u16 {
-        1
     }
     /// `_current_company`, traced: `CheckOwnership` reads it once per validation.
     extern "C" fn traced_current() -> u8 {
@@ -3044,7 +2961,6 @@ mod evidence_tests {
                 ..*base.identity
             }),
             settings: takeover_settings,
-            use_free_unit,
             ..base
         });
         let takeover = crate::test_kit::ScopedTls::set(&TAKEOVER, s);
@@ -3120,7 +3036,7 @@ mod evidence_tests {
         }
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
-        GROUP.set(std::ptr::null_mut());
+        world.groups.clear();
         road_vehicle(CompanyID::from_base(1), true);
         SHELLS.with_borrow(|shells| {
             let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
@@ -3175,7 +3091,7 @@ mod evidence_tests {
     fn takeover_resets_each_non_custom_service_interval() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
-        GROUP.set(std::ptr::null_mut());
+        world.groups.clear();
         road_vehicle(CompanyID::from_base(1), false);
         road_vehicle(CompanyID::from_base(1), true);
         road_vehicle(CompanyID::from_base(2), false);

@@ -4,7 +4,6 @@
 //! observed call pushes one line to the thread's trace, so an order across services is one
 //! trace. Expectations follow `company_cmd.cpp`.
 use super::*;
-use crate::livery::Livery;
 use crate::news_func::testing::Effect as News;
 use crate::news_func::testing::{Param, encoded};
 use crate::test_tables::{COMMANDS, COMPANY_IDENTITY, FINANCE, SHARED};
@@ -110,15 +109,6 @@ extern "C" fn draw(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(draw + 1);
     draw
 }
-extern "C" fn no_group(_: u32) -> crate::fleet::GroupRecord {
-    crate::fleet::GroupRecord {
-        shell: std::ptr::null_mut(),
-        group: std::ptr::null_mut(),
-        statistics: std::ptr::null_mut(),
-        index: 0,
-    }
-}
-
 /// The fixture's `CommandCost`: success and the error message.
 #[derive(Clone, Copy)]
 struct FixtureCost {
@@ -266,7 +256,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     COLOURED.set(Some(vehicle));
     let mut groups = crate::fleet::GroupServices { ..*fleet };
     groups.shared = shared;
-    groups.next_group = no_group;
     let mut s = COMPANY_IDENTITY;
     s.shared = shared;
     s.commands = commands;
@@ -783,7 +772,8 @@ extern "C" fn livery_cargo_classes(cs: *const crate::cargotype::CargoSpec) -> u1
 
 /// `GetEngineLiveryScheme` chooses the passenger or freight livery of a ship, bus and tram by
 /// `IsCargoInClass(cargo_type, CargoClass::Passengers)` on the engine's default cargo, which
-/// it reads through the cargo registry's `classes` member.
+/// it reads through the cargo registry's `classes` member; `GetEngineLivery` gives that
+/// scheme's livery once the company's default livery is in use, and the default one before.
 #[test]
 fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
@@ -801,6 +791,9 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     caps.pool = crate::test_kit::TestEngines::one(EngineID::from_base(0), engine);
     let mut s = COMPANY_IDENTITY;
     s.capabilities = leak(caps);
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let c = companies.add(CompanyID::from_base(0), |_| {});
+    s.pool = companies.slot();
     let mut schemes = Vec::new();
     for (kind, misc) in [
         (VehicleType::VEH_SHIP, 0),
@@ -825,6 +818,16 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
             ));
         }
     }
+    // The last engine, a freight tram, in the purchase list.
+    let livery = || {
+        let (id, company) = (EngineID::from_base(0), CompanyID::from_base(0));
+        get_engine_livery(&s, id, company, EngineID::Invalid, None, LIT_ALL)
+    };
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
+    assert_eq!(livery(), default);
+    let in_use = LiveryFlags::from_element(LiveryFlag::Primary);
+    write_field!(default, in_use, in_use);
+    assert_eq!(livery(), c.livery(LiveryScheme::LS_FREIGHT_TRAM));
     crate::cargo_registry::clear_test_labels();
     assert_eq!(
         schemes,
@@ -837,4 +840,60 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
             LiveryScheme::LS_FREIGHT_TRAM,
         ]
     );
+}
+
+/// `GetEngineLivery` of a vehicle: the first livery in use up its group's parents, else the
+/// company's; no group is read for another company's vehicle under `LIT_COMPANY`. The
+/// company's default livery is not in use, so no engine is.
+#[test]
+fn engine_livery_walks_the_groups_parents() {
+    use crate::group::fixture::TestGroups;
+    use crate::vehicle_type::VehicleType;
+    extern "C" fn local_company() -> u8 {
+        1
+    }
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let c = companies.add(CompanyID::from_base(0), |_| {});
+    let s = companies.identity(&Services {
+        shared: leak(Shared {
+            local_company,
+            ..SHARED
+        }),
+        ..COMPANY_IDENTITY
+    });
+    let groups = TestGroups::new();
+    let coloured = Livery {
+        in_use: LiveryFlags::from_element(LiveryFlag::Secondary),
+        ..Livery::default()
+    };
+    let top = groups.add(|g| g.livery = coloured);
+    let plain_top = groups.add(|_| {});
+    let child = groups.add(|g| g.parent = top.index());
+    let own = groups.add(|g| {
+        g.parent = top.index();
+        g.livery = coloured;
+    });
+    let plain_child = groups.add(|g| g.parent = plain_top.index());
+    let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_SHIP);
+    let v = VehicleRef::of(record);
+    let livery = |group, setting| {
+        v.set_group_id(group);
+        get_engine_livery(
+            s,
+            EngineID::from_base(0),
+            CompanyID::from_base(0),
+            EngineID::Invalid,
+            Some(v),
+            setting,
+        )
+    };
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
+    assert_eq!(livery(child.index(), LIT_ALL), top.livery());
+    assert_eq!(livery(own.index(), LIT_ALL), own.livery());
+    assert_eq!(livery(plain_child.index(), LIT_ALL), default);
+    assert_eq!(livery(GroupID::DEFAULT_GROUP, LIT_ALL), default);
+    assert_eq!(livery(child.index(), LIT_COMPANY), default);
+    // SAFETY: The test's own record, not read after.
+    unsafe { VehicleRecord::delete(record) };
 }
