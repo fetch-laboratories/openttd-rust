@@ -755,6 +755,68 @@ impl TestCompanies {
     }
 }
 
+/// Engines for a test, in a `TestPool` at their IDs, each with a distinct dangling shell
+/// handle. Tables reach the pool through [`Self::slot`].
+pub(crate) struct TestEngines {
+    pool: TestPool<
+        crate::engine_type::EngineID,
+        crate::engine::Lifecycle,
+        crate::engine_type::NativeEngine,
+    >,
+}
+
+impl TestEngines {
+    /// An empty engine pool, with the original's maximum.
+    pub(crate) fn new() -> Self {
+        Self {
+            pool: TestPool::new(usize::from(crate::engine_type::EngineID::End.base())),
+        }
+    }
+
+    /// Add `record` as engine `id`, leaked; returns it.
+    pub(crate) fn add(
+        &mut self,
+        id: crate::engine_type::EngineID,
+        mut record: crate::engine::Lifecycle,
+    ) -> crate::vehicle::EngineRef {
+        record.index = id;
+        let record = Box::into_raw(Box::new(record));
+        self.put(id, record);
+        crate::vehicle::EngineRef::of(record)
+    }
+
+    /// Place the test's own `record`, whose `index` the test sets, at `id`.
+    pub(crate) fn put(
+        &mut self,
+        id: crate::engine_type::EngineID,
+        record: *mut crate::engine::Lifecycle,
+    ) {
+        let index = usize::from(id.base());
+        self.pool
+            .insert(index, std::ptr::without_provenance_mut(index + 1), record);
+    }
+
+    /// The pool's descriptor slot, as a table's pool member holds it.
+    pub(crate) fn slot(&self) -> *const *const crate::pool::PoolDescriptor {
+        self.pool.descriptor_slot()
+    }
+
+    /// Remove every engine; their records stay readable.
+    pub(crate) fn clear(&mut self) {
+        self.pool.clear();
+    }
+
+    /// The descriptor slot of a leaked pool holding the test's own `record` alone, at `id`.
+    pub(crate) fn one(
+        id: crate::engine_type::EngineID,
+        record: *mut crate::engine::Lifecycle,
+    ) -> *const *const crate::pool::PoolDescriptor {
+        let engines = Box::leak(Box::new(Self::new()));
+        engines.put(id, record);
+        engines.slot()
+    }
+}
+
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// The identity table [`company_identity`] returns on this thread.

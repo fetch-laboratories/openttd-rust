@@ -209,13 +209,20 @@ def found_by_rows(
         ci.FOUND_BY_OUTSIDE: [],
         ci.FOUND_BY_NONE: [],
     }
+    exempt = 0  # Unmarked `Cleanup` and `Doc` commits, which owe no trailer.
     for commit in after:
-        forms[ci.found_by_form(commit["commit"]["message"])].append(commit)
+        message = commit["commit"]["message"]
+        form = ci.found_by_form(message)
+        if form == ci.FOUND_BY_NONE and not ci.owes_found_by(message):
+            exempt += 1
+        else:
+            forms[form].append(commit)
     lines = [
         f"#{number}: first report {first.posted} at {first.sha[:10]}; "
         f"{len(after)} commits after it: {len(forms[ci.FOUND_BY_TRAILER])} with "
         f"the trailer, {len(forms[ci.FOUND_BY_OUTSIDE])} outside the block, "
-        f"{len(forms[ci.FOUND_BY_NONE])} with none"
+        f"{len(forms[ci.FOUND_BY_NONE])} with none, "
+        f"{exempt} `Cleanup` or `Doc` with none"
     ]
     for form, label in (
         (ci.FOUND_BY_OUTSIDE, "outside the block (a fix Git does not read)"),

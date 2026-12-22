@@ -5,13 +5,15 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, object and order conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code
-//! updating the map array, the objects and the orders of an old savegame after it is loaded.
+//! The map, object, engine and order conversions of `AfterLoadGame`
+//! (`saveload/afterload.cpp`): code updating the map array, the objects, the engine pool and
+//! the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
-//! them. The order conversions walk the order pools the orders table names; the others follow
-//! this contract: each export runs over the loaded map through one `map_func::World`: a load
+//! them. The engine conversions walk the engine pool and the order conversions the order
+//! pools the orders table names; the others follow this contract: each export runs over the
+//! loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
 //! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads; the object conversions
@@ -30,8 +32,10 @@ use std::ffi::{CStr, c_char};
 use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
-use crate::company_type::{MAX_COMPANIES, Owner};
+use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_type::DiagDirection;
+use crate::engine_capabilities::{Services as Capabilities, iterate};
+use crate::engine_type::{EngineFlag, EngineFlags};
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
@@ -52,6 +56,7 @@ use crate::station_type::StationType;
 use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
+use crate::timer_game_calendar::CalendarTime;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
@@ -1646,6 +1651,62 @@ fn tree_water_class(s: &Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
     tree_water_class(s);
+}
+
+/// `SLV_31`: time starts at 0 instead of 1920. Account for this in older games by adding an
+/// offset, here to each engine's `intro_date`.
+fn engine_intro_dates(s: &Capabilities) {
+    for e in iterate(s) {
+        e.set_intro_date(e.intro_date() + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base());
+    }
+}
+
+/// [`engine_intro_dates`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_engine_intro_dates(s: &Capabilities) {
+    engine_intro_dates(s);
+}
+
+/// `SLV_104`: more companies ... an engine available to all eight is available to all.
+fn engine_company_avail(s: &Capabilities) {
+    for e in iterate(s) {
+        if e.company_avail().base() == 0xFF {
+            e.set_company_avail(*CompanyMask::default().set_all());
+        }
+    }
+}
+
+/// [`engine_company_avail`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_engine_company_avail(s: &Capabilities) {
+    engine_company_avail(s);
+}
+
+/// From `SLV_INCREASE_HOUSE_LIMIT` to `SLV_SCRIPT_SAVE_INSTANCES`: between these two versions
+/// (actually from f8b1e303 to 77236258) `EngineFlags` had an off-by-one. Depending on when the
+/// save was started, this may or may not affect existing engines. Here we try to detect invalid
+/// flags and reset them to what they should be.
+fn engine_flags(s: &Capabilities) {
+    for e in iterate(s) {
+        let flags = e.flags();
+        if flags.test(EngineFlag::Available) {
+            continue;
+        }
+        if flags.test(EngineFlag::OfferWindowOpen)
+            || (flags.test(EngineFlag::ExclusivePreview) && !e.preview_asked().any())
+        {
+            e.set_flags(EngineFlags::from_base(flags.base() >> 1));
+        }
+    }
+}
+
+/// [`engine_flags`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export attribute only")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_engine_flags(s: &Capabilities) {
+    engine_flags(s);
 }
 
 /// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.

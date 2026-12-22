@@ -279,7 +279,8 @@ def check(
             "aircraft",
             (
                 *(
-                    ("ticks", "station_resolutions")
+                    # Loading aircraft, or ticking stopped ones, need call no service.
+                    ("ticks", "services", "station_resolutions", "observation_bytes")
                     if scenario.get("aircraft_control")
                     or scenario.get("aircraft_fixture")
                     or "padhattan-ridge-2000" in scenario.get("name", "")
@@ -293,9 +294,7 @@ def check(
                     in ("industry-reset", "industry-release", "init-soak")
                     else ()
                 ),
-                "services",
                 "entries",
-                "observation_bytes",
             ),
         )
         if counts is not None:

@@ -1,9 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object and order conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, engine and order conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
 #include "town_ffi.h"
+struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDOrdersLeaves;
 /* A conversion that reached SlErrorCorrupt returns its message, null otherwise; the caller raises it. */
 extern "C" {
@@ -13,6 +14,9 @@ const char *openttd_rust_afterload_canal_water_class(const OpenTTDSharedServices
 void openttd_rust_afterload_canal_owner(const OpenTTDSharedServices *);
 void openttd_rust_afterload_count_objects();
 void openttd_rust_afterload_convert_town_owner(const OpenTTDSharedServices *);
+void openttd_rust_afterload_engine_company_avail(const OpenTTDEngineCapabilitiesServices *);
+void openttd_rust_afterload_engine_flags(const OpenTTDEngineCapabilitiesServices *);
+void openttd_rust_afterload_engine_intro_dates(const OpenTTDEngineCapabilitiesServices *);
 void openttd_rust_afterload_field_fences(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);

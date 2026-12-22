@@ -758,26 +758,6 @@ pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
     }
 }
 
-/// The native `ReadUint16` facade: 1 with the value in `value`, or 0 where the original throws.
-///
-/// # Safety
-/// `ls` is the live state of the running load and `value` is writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_read_uint16(
-    ls: *mut LoadgameState,
-    value: *mut u16,
-) -> u8 {
-    match read_uint16(State(ls)) {
-        Ok(read) => {
-            // SAFETY: The caller's contract.
-            unsafe { value.write(read) };
-            1
-        }
-        Err(Threw) => 0,
-    }
-}
-
 /// The native `LoadChunk` facade: [`OLD_CHUNK_DONE`], [`OLD_CHUNK_FAILED`], or
 /// [`OLD_CHUNK_THREW`] where the original throws.
 ///

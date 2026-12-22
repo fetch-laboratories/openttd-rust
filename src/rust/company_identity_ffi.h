@@ -8,7 +8,6 @@
 #include "engine_ffi.h"
 #include "../livery.h"
 struct Company;
-struct EngineRenew;
 struct OpenTTDCommandCost;
 struct OpenTTDCommandServices;
 struct OpenTTDEngineCapabilitiesServices;

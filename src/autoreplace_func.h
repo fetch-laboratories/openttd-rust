@@ -13,7 +13,6 @@
 #include "command_type.h"
 #include "company_base.h"
 
-void RemoveAllEngineReplacement(EngineRenewList *erl);
 EngineID EngineReplacement(EngineRenewList erl, EngineID engine, GroupID group, bool *replace_when_old = nullptr);
 
 /**

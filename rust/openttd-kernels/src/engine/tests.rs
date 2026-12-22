@@ -25,7 +25,8 @@ enum Call {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
-    static ENGINES: RefCell<Vec<*mut Lifecycle>> = const { RefCell::new(Vec::new()) };
+    static ENGINES: RefCell<crate::test_kit::TestEngines> =
+        RefCell::new(crate::test_kit::TestEngines::new());
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
     static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
 }
@@ -60,7 +61,7 @@ struct Settings {
 
 /// The fixture engine `id`.
 fn engine(id: EngineID) -> EngineRef {
-    EngineRef::of(ENGINES.with(|e| e.borrow()[usize::from(id.base())]))
+    ENGINES.with_borrow(|e| crate::engine_capabilities::get(e, id))
 }
 /// A fresh enabled engine record of `type` in the temperate climate.
 fn record(r#type: VehicleType) -> Lifecycle {
@@ -74,22 +75,6 @@ fn record(r#type: VehicleType) -> Lifecycle {
     e
 }
 
-extern "C" fn engine_by_id(id: u16) -> *const Lifecycle {
-    ENGINES.with(|e| {
-        e.borrow()
-            .get(usize::from(id))
-            .map_or(ptr::null(), |&e| e.cast_const())
-    })
-}
-extern "C" fn engine_id(record: *const Lifecycle) -> u16 {
-    ENGINES.with(|e| {
-        let index = e.borrow().iter().position(|&r| ptr::eq(r, record)).unwrap();
-        u16::try_from(index).unwrap()
-    })
-}
-extern "C" fn engine_next(from: u32) -> *const Lifecycle {
-    engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
-}
 extern "C" fn local_company() -> u8 {
     LOCAL.get().base()
 }
@@ -105,9 +90,6 @@ extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
             .unwrap();
         u32::try_from(index).unwrap()
     })
-}
-extern "C" fn vehicle_engine(_: VehicleRef) -> EngineRef {
-    engine(EngineID::from_base(0))
 }
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -153,11 +135,12 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     crate::window_func::testing::observe(Some(on_window));
     crate::news_func::testing::observe(Some(on_news));
     calls();
-    ENGINES.with(|e| {
-        *e.borrow_mut() = engines
-            .into_iter()
-            .map(|r| Box::into_raw(Box::new(r)))
-            .collect();
+    let engine_pool = ENGINES.with_borrow_mut(|pool| {
+        pool.clear();
+        for (id, engine) in (0_u16..).zip(engines) {
+            pool.add(EngineID::from_base(id), engine);
+        }
+        pool.slot()
     });
     // The fixture's companies, each with the original's member initialisers.
     let pool = crate::test_kit::TestCompanies::new().leak();
@@ -202,15 +185,12 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         }));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
         newgrf: vehicle_resolver,
-        engine: vehicle_engine,
+        engine_pool,
         ..crate::test_tables::VEHICLE
     }));
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.vehicles = vehicles;
-    capabilities.engine = engine_by_id;
-    capabilities.engine_if_valid = engine_by_id;
-    capabilities.id = engine_id;
-    capabilities.next = engine_next;
+    capabilities.pool = engine_pool;
     capabilities.shared = shared;
     let capabilities = Box::leak(Box::new(capabilities));
     let identity = Box::leak(Box::new(crate::company_identity::Services {
@@ -457,6 +437,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // SAFETY: The fresh record.
     unsafe {
         (*v).owner = CompanyID::from_base(1);
+        (*v).engine_type = EngineID::from_base(0);
     }
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
     let e = engine(EngineID::from_base(1));
@@ -571,4 +552,22 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     ));
     assert!(is_variant_hidden(s, engine(EngineID::from_base(2)), c));
     finish();
+}
+
+/// `Engine::IsEnabled`: an engine with the invalid name is disabled before the climate is
+/// read, which the table with no settings shows; any other is enabled in its climates.
+#[test]
+fn is_enabled_tests_the_name_before_the_climate() {
+    let mut e = road();
+    e.info.string_id = STR_NEWGRF_INVALID_ENGINE.base();
+    assert!(!is_enabled(
+        &crate::test_tables::ENGINE,
+        EngineRef::of(&raw const e)
+    ));
+    let (s, settings) = fixture(vec![road()], 0);
+    finish();
+    let e = engine(EngineID::from_base(0));
+    assert!(is_enabled(s, e));
+    settings.climate.set(LandscapeType::Arctic.to_underlying());
+    assert!(!is_enabled(s, e));
 }

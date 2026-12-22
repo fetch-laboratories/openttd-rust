@@ -56,6 +56,15 @@ impl VehicleRef {
         NonNull::new(record).map_or(std::ptr::null_mut(), |record| Self(record).shell())
     }
 
+    /// `Vehicle::GetEngine`: retrieves the engine of the vehicle.
+    /// `v.engine_type` names a valid engine.
+    pub(crate) fn get_engine(
+        self,
+        s: &(impl crate::engine_capabilities::EnginePoolSource + ?Sized),
+    ) -> EngineRef {
+        crate::engine_capabilities::get(s, self.engine_type())
+    }
+
     /// The record of a native shell.
     ///
     /// # Safety
@@ -83,8 +92,8 @@ pub struct VehicleServices {
     pub can_allocate: extern "C" fn(usize) -> bool,
     /// `delete v`; the handle and its owner are dead afterwards.
     pub destroy: extern "C" fn(VehicleRef),
-    /// `v->GetEngine()`.
-    pub engine: extern "C" fn(VehicleRef) -> EngineRef,
+    /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
+    pub engine_pool: *const *const crate::pool::PoolDescriptor,
     pub first_sprite: extern "C" fn(VehicleRef) -> u32,
     pub length_changed: extern "C" fn(VehicleRef),
     pub maintenance: *const maintenance::Services,
@@ -279,7 +288,7 @@ crate::abi::layouts! {
         base_viewport,
         can_allocate,
         destroy,
-        engine,
+        engine_pool,
         first_sprite,
         length_changed,
         maintenance,

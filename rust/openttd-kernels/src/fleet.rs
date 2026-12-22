@@ -18,6 +18,7 @@
 //! call inside it. A handle stays valid until its record is deleted; no body uses one after
 //! the deletion.
 
+use crate::autoreplace_base::EngineRenewID;
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -162,11 +163,32 @@ crate::abi::shared_records! {
     /// The Rust owner of an `EngineRenew`; the company owns the list head independently.
     #[derive(Clone, Copy)]
     "FleetRenewFields" ["fleet"] => pub struct Renew {
+        /// The native shell, which binds this record.
+        pub shell: *mut OpenTTDEngineRenew => "EngineRenew *",
+        /// `EngineRenew::index`, written once by the shell's constructor.
+        pub index: EngineRenewID => "EngineRenewID",
         pub from: u16 => "EngineID",
         pub to: u16 => "EngineID",
-        pub next: *mut () => "EngineRenew *",
+        /// The next renewal of the company's list, or null; between `ERNW`'s load and its
+        /// `FixPointers` it holds the saved reference number.
+        pub next: EngineRenewList => "FleetRenewFields *",
         pub group_id: u16 => "GroupID",
         pub replace_when_old: bool,
+    }
+}
+
+impl Default for Renew {
+    /// The original's member initialisers, with no shell and the invalid index.
+    fn default() -> Self {
+        Self {
+            shell: std::ptr::null_mut(),
+            index: EngineRenewID::Invalid,
+            from: EngineID::Invalid.base(),
+            to: EngineID::Invalid.base(),
+            next: std::ptr::null_mut(),
+            group_id: GroupID::Invalid.base(),
+            replace_when_old: false,
+        }
     }
 }
 
@@ -182,8 +204,8 @@ pub struct OpenTTDEngineRenew {
     _opaque: [u8; 0],
 }
 
-/// `EngineRenewList`: the C++ `EngineRenew` shell at the head of a renewal list, or null.
-pub(crate) type EngineRenewList = *mut OpenTTDEngineRenew;
+/// `EngineRenewList`: the renewal at the head of a renewal list, or null.
+pub type EngineRenewList = *mut Renew;
 
 /// One step of a group pool lookup: the C++ shell, its Rust owner, the owner of its
 /// `statistics` member and its index; the shell and owner are null for no group.
@@ -193,15 +215,6 @@ pub struct GroupRecord {
     pub shell: *mut OpenTTDGroup,
     pub group: *mut GroupFields,
     pub statistics: *mut StatsFields,
-    pub index: u16,
-}
-
-/// `EngineRenew::Iterate(from)`'s next step: the shell and its index; the shell is null after
-/// the last.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RenewRecord {
-    pub shell: *mut OpenTTDEngineRenew,
     pub index: u16,
 }
 
@@ -471,62 +484,78 @@ impl GroupStatisticsRef {
     }
 }
 
-/// A live `EngineRenew *`: the C++ shell and its Rust owner, resolved once through
-/// `renew_state`.
+/// A live `EngineRenew *`, as its record.
 #[derive(Clone, Copy)]
-pub(crate) struct EngineRenewRef {
-    shell: NonNull<OpenTTDEngineRenew>,
-    state: *mut Renew,
-}
+pub(crate) struct EngineRenewRef(NonNull<Renew>);
 
 impl EngineRenewRef {
-    /// The renewal `shell` names, or `None` for null.
-    fn of(w: &GroupServices, shell: EngineRenewList) -> Option<Self> {
-        let shell = NonNull::new(shell)?;
-        Some(Self {
-            shell,
-            state: (w.renew_state)(shell.as_ptr()),
-        })
+    /// The renewal a list link names, or `None` for null.
+    pub(crate) fn of(renew: EngineRenewList) -> Option<Self> {
+        NonNull::new(renew).map(Self)
+    }
+    /// The renewal's record.
+    pub(crate) const fn as_ptr(self) -> *mut Renew {
+        self.0.as_ptr()
+    }
+    /// The renewal's native shell.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
+    fn shell(self) -> *mut OpenTTDEngineRenew {
+        read_field!(self.as_ptr(), shell)
+    }
+    /// `EngineRenew::index`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
+    pub(crate) fn index(self) -> EngineRenewID {
+        read_field!(self.as_ptr(), index)
     }
     /// `EngineRenew::from`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn from(self) -> EngineID {
-        EngineID::from_base(read_field!(self.state, from))
+        EngineID::from_base(read_field!(self.as_ptr(), from))
+    }
+    /// Store `EngineRenew::from`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
+    fn set_from(self, from: EngineID) {
+        write_field!(self.as_ptr(), from, from.base());
     }
     /// `EngineRenew::to`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn to(self) -> EngineID {
-        EngineID::from_base(read_field!(self.state, to))
+        EngineID::from_base(read_field!(self.as_ptr(), to))
     }
     /// Store `EngineRenew::to`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_to(self, to: EngineID) {
-        write_field!(self.state, to, to.base());
+        write_field!(self.as_ptr(), to, to.base());
     }
     /// `EngineRenew::next`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn next(self) -> EngineRenewList {
-        read_field!(self.state, next).cast()
+        read_field!(self.as_ptr(), next)
     }
     /// Store `EngineRenew::next`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_next(self, next: EngineRenewList) {
-        write_field!(self.state, next, next.cast());
+        write_field!(self.as_ptr(), next, next);
     }
     /// `EngineRenew::group_id`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn group_id(self) -> GroupID {
-        GroupID::from_base(read_field!(self.state, group_id))
+        GroupID::from_base(read_field!(self.as_ptr(), group_id))
+    }
+    /// Store `EngineRenew::group_id`.
+    #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
+    pub(crate) fn set_group_id(self, group_id: GroupID) {
+        write_field!(self.as_ptr(), group_id, group_id.base());
     }
     /// `EngineRenew::replace_when_old`: do replacement only when vehicle is old.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     pub(crate) fn replace_when_old(self) -> bool {
-        read_field!(self.state, replace_when_old)
+        read_field!(self.as_ptr(), replace_when_old)
     }
     /// Store `EngineRenew::replace_when_old`.
     #[expect(unsafe_code, reason = "field-sized access to a live renewal owner")]
     fn set_replace_when_old(self, value: bool) {
-        write_field!(self.state, replace_when_old, value);
+        write_field!(self.as_ptr(), replace_when_old, value);
     }
 }
 
@@ -563,16 +592,14 @@ pub struct GroupServices {
         extern "C" fn(CompanyID, GroupID, VehicleType) -> *mut StatsFields,
 
     // `EngineRenew` pool.
-    /// `EngineRenew::Iterate(from)`'s next renewal.
-    pub(crate) next_renew: extern "C" fn(u32) -> RenewRecord,
-    /// `EngineRenew::CanAllocateItem()`.
-    pub(crate) renew_can_allocate: extern "C" fn() -> bool,
     /// `delete er` of a renewal shell.
     pub(crate) renew_delete: extern "C" fn(*mut OpenTTDEngineRenew),
-    /// `new EngineRenew()`: the shell, whose owner the caller fills.
-    pub(crate) renew_new: extern "C" fn() -> *mut OpenTTDEngineRenew,
-    /// The Rust owner a renewal shell holds.
-    pub(crate) renew_state: extern "C" fn(*mut OpenTTDEngineRenew) -> *mut Renew,
+    /// `new EngineRenew()`: the new renewal's record, which the caller fills.
+    pub(crate) renew_new: extern "C" fn() -> *mut Renew,
+    /// `new (EngineRenewID(index)) EngineRenew()` at a free index below the pool's maximum.
+    pub(crate) renew_new_at: extern "C" fn(EngineRenewID) -> *mut Renew,
+    /// `&_enginerenew_pool.descriptor`: the renewal pool's descriptor, Rust's own record.
+    pub(crate) renew_pool: *const *const crate::pool::PoolDescriptor,
 
     // `Vehicle` members.
     /// `Vehicle::IsEngineCountable()`.
@@ -630,7 +657,7 @@ impl GroupServices {
     /// `Engine::Get(engine)`.
     pub(crate) fn engine(&self, engine: EngineID) -> crate::vehicle::EngineRef {
         let capabilities = self.vehicles.newgrf().capabilities;
-        crate::vehicle::EngineRef::of((capabilities.engine)(engine.base()))
+        crate::engine_capabilities::get(capabilities, engine)
     }
 }
 
@@ -904,7 +931,7 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
 
     // SAFETY: The company's live renewal list slot; one pointer-sized load.
     let mut erl = unsafe { c.renewal_head().read() };
-    while let Some(er) = EngineRenewRef::of(w, erl) {
+    while let Some(er) = EngineRenewRef::of(erl) {
         let (from, group_id) = (er.from(), er.group_id());
         let e = w.engine(from);
         let stats = group_statistics_get(w, company, group_id, e.r#type());
@@ -1145,13 +1172,7 @@ pub(crate) fn cmd_delete_group(
             let c = CompanyRef::get(tables, g.owner());
 
             /* If we set an autoreplace for the group we delete, remove it. */
-            let mut from = 0_u32;
-            loop {
-                let record = (w.next_renew)(from);
-                let Some(er) = EngineRenewRef::of(w, record.shell) else {
-                    break;
-                };
-                from = u32::from(record.index) + 1;
+            for er in crate::autoreplace_base::iterate(w) {
                 if er.group_id() == g.index() {
                     // `RemoveEngineReplacementForCompany(c, ...)` is
                     // `RemoveEngineReplacement(&c->engine_renew_list, ...)`, whose result is
@@ -1955,7 +1976,7 @@ fn get_engine_replacement(
 ) -> Option<EngineRenewRef> {
     let mut er = erl;
 
-    while let Some(r) = EngineRenewRef::of(w, er) {
+    while let Some(r) = EngineRenewRef::of(er) {
         if r.from() == engine && group_is_in_group(w, group, r.group_id()) {
             return Some(r);
         }
@@ -1971,9 +1992,9 @@ pub(crate) fn remove_all_engine_replacement(w: &GroupServices, erl: *mut EngineR
     // SAFETY: The caller's live list slot; one pointer-sized load.
     let mut er = unsafe { erl.read() };
 
-    while let Some(r) = EngineRenewRef::of(w, er) {
+    while let Some(r) = EngineRenewRef::of(er) {
         let next = r.next();
-        (w.renew_delete)(r.shell.as_ptr());
+        (w.renew_delete)(r.shell());
         er = next;
     }
     // SAFETY: As above; one pointer-sized store.
@@ -2054,24 +2075,21 @@ pub(crate) fn add_engine_replacement(
         return;
     }
 
-    if !(w.renew_can_allocate)() {
+    if !crate::autoreplace_base::can_allocate_item(w) {
         return cmd_error(cost);
     }
 
     if flags.test(DoCommandFlag::Execute) {
         /* Insert before the first element */
-        let shell = (w.renew_new)();
-        let Some(er) = EngineRenewRef::of(w, shell) else {
-            crate::services_assert::not_reached()
-        };
-        write_field!(er.state, from, old_engine.base());
-        write_field!(er.state, to, new_engine.base());
+        let er = EngineRenewRef::of((w.renew_new)()).expect("`new EngineRenew` returns a renewal");
+        er.set_from(old_engine);
+        er.set_to(new_engine);
         // SAFETY: As above.
-        write_field!(er.state, next, unsafe { erl.read() }.cast());
-        write_field!(er.state, group_id, group.base());
-        write_field!(er.state, replace_when_old, replace_when_old);
+        er.set_next(unsafe { erl.read() });
+        er.set_group_id(group);
+        er.set_replace_when_old(replace_when_old);
         // SAFETY: As above; one pointer-sized store.
-        unsafe { erl.write(shell) };
+        unsafe { erl.write(er.as_ptr()) };
     }
 }
 
@@ -2091,7 +2109,7 @@ pub(crate) fn remove_engine_replacement(
     let mut er = unsafe { erl.read() };
     let mut prev: Option<EngineRenewRef> = None;
 
-    while let Some(r) = EngineRenewRef::of(w, er) {
+    while let Some(r) = EngineRenewRef::of(er) {
         if r.from() == engine && r.group_id() == group {
             if flags.test(DoCommandFlag::Execute) {
                 if let Some(prev) = prev {
@@ -2103,7 +2121,7 @@ pub(crate) fn remove_engine_replacement(
                     // SAFETY: As above; one pointer-sized store.
                     unsafe { erl.write(r.next()) };
                 }
-                (w.renew_delete)(r.shell.as_ptr());
+                (w.renew_delete)(r.shell());
             }
             return;
         }
@@ -2171,19 +2189,12 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p.cast::<Stats>())) }
 }
-/// Create the Rust owner of an `EngineRenew`, with the members' initialisers; C++ starts the
-/// scalar prefix's lifetime.
+/// Create an `EngineRenew`'s record, with the members' initialisers; the shell's constructor
+/// writes `shell` and `index` and binds it.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
-    Box::into_raw(Box::new(Renew {
-        from: EngineID::Invalid.base(),
-        to: EngineID::Invalid.base(),
-        next: std::ptr::null_mut(),
-        group_id: GroupID::Invalid.base(),
-        replace_when_old: false,
-    }))
-    .cast()
+pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut Renew {
+    Box::into_raw(Box::default())
 }
 /// Release an `EngineRenew` owner after the shell's accesses end.
 ///
@@ -2194,9 +2205,9 @@ pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
     reason = "exports an unmangled C ABI symbol and frees a Rust owner"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut ()) {
+pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut Renew) {
     // SAFETY: This function's contract.
-    unsafe { drop(Box::from_raw(p.cast::<Renew>())) }
+    unsafe { drop(Box::from_raw(p)) }
 }
 /// `GroupStatistics`' copy assignment: the members and the engine counts, without sharing the
 /// allocation.
@@ -2648,15 +2659,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_replacement(
     )
     .base()
 }
-/// `RemoveAllEngineReplacement`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_remove_all_replacements(
-    w: &'static GroupServices,
-    erl: *mut EngineRenewList,
-) {
-    remove_all_engine_replacement(w, erl);
-}
 
 crate::abi::layouts! {
     fn abi_layout;
@@ -2682,10 +2684,6 @@ crate::abi::layouts! {
         statistics,
         index,
     };
-    "OpenTTDFleetRenewRecord" ["fleet"] => RenewRecord {
-        shell,
-        index,
-    };
     "OpenTTDFleetGroupServices" ["fleet"] => GroupServices {
         selection,
         shared,
@@ -2697,11 +2695,10 @@ crate::abi::layouts! {
         group_new,
         next_group,
         group_statistics_get,
-        next_renew,
-        renew_can_allocate,
         renew_delete,
         renew_new,
-        renew_state,
+        renew_new_at,
+        renew_pool,
         is_engine_countable,
     };
 }

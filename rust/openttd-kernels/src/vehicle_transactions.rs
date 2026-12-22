@@ -870,7 +870,7 @@ impl CommonServices {
         unsafe {
             crate::newgrf::GRFFileRef::of(
                 self.base.shared,
-                (self.vehicles.engine)(v).grf_prop().grffile(),
+                v.get_engine(self.vehicles).grf_prop().grffile(),
             )
         }
         .grf_version()
@@ -879,7 +879,7 @@ impl CommonServices {
     fn grf_text(&self, v: VehicleRef, string: GRFStringID) -> StringID {
         let grfid = crate::engine_capabilities::get_grfid(
             self.vehicles.newgrf().capabilities,
-            (self.vehicles.engine)(v),
+            v.get_engine(self.vehicles),
         );
         crate::newgrf_text::get_grf_string_id(grfid, string)
     }

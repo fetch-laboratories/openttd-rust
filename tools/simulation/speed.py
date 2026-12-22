@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import statistics
 import sys
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 from types import ModuleType
-from typing import Any, NoReturn, cast
+from typing import Any, NamedTuple, NoReturn, cast
 
 from deep import LOCK_NAME
 from validation_execution import file_lock
@@ -37,31 +38,81 @@ HEAVY = set(
 )
 
 
-# A profile under another host's or toolchain's anchors fails only this check,
-# after its games compared equal and its counts were recorded; the pass replaces it.
-STALE_ANCHOR = "instruction anchor identity mismatch; quiet speed pass required"
-
-
-def profile_passed(report: dict[str, Any]) -> bool:
-    """Whether every result passed or failed only on a stale anchor identity."""
-    return bool(report["results"]) and all(
-        result["passed"]
-        or (
-            bool(result.get("instruction_speed"))
-            and not result["differences"]
-            and not result["known_failures"]
-            and bool(result["problems"])
-            and all(
-                problem == f"harness error: ValueError: {STALE_ANCHOR}"
-                for problem in result["problems"]
-            )
-        )
-        for result in report["results"]
-    )
-
-
 def speed_scenarios() -> list[core.Scenario]:
     return [s for s in core.scenario_list(False) if s["name"] in instructions.PROFILED]
+
+
+class Runtimes(NamedTuple):
+    """Both roles' frozen games and the environment they run in."""
+
+    binaries: dict[str, Path]
+    builds: dict[str, Path]
+    env: dict[str, str]
+
+
+class AnchorMismatch(NamedTuple):
+    """A scenario whose current identity is not its anchor's, and what changed."""
+
+    name: str
+    actual: str
+    expected: str | None  # None where the scenario has no anchor.
+    lines: list[str]
+
+
+def anchor_mismatches(
+    identities: dict[str, dict[str, Any]],
+    details: dict[str, dict[str, instructions.IdentityDetails]],
+    common_local: Path,
+) -> list[AnchorMismatch]:
+    found = []
+    for name, identity in identities.items():
+        record = instructions.SPEED_ANCHORS.get(name)
+        actual = identity["candidate"]["compatible"]
+        expected = record["anchor"]["identity"]["compatible"] if record else None
+        if actual != expected:
+            history = reference_counts.history_path(common_local, name)
+            lines = reference_counts.anchor_lines(
+                history, expected, details.get(name, {})
+            )
+            found.append(AnchorMismatch(name, actual, expected, lines))
+    return found
+
+
+def profile_refusal(
+    scenarios: list[core.Scenario], out: Path, runtimes: Runtimes, common_local: Path
+) -> str | None:
+    """Why a profile of these scenarios would fail, from its frozen runtimes before
+    any game runs, or None: scenarios whose anchor is stale, those that changed
+    alike together, and scenarios that cannot be prepared (#1324)."""
+    folder = out / "anchor-check"
+    failed: list[str] = []
+    alike: dict[tuple[str, ...], list[str]] = {}
+    for scenario in scenarios:
+        if scenario["name"] not in instructions.SPEED_ANCHORS:
+            continue
+        details: dict[str, dict[str, instructions.IdentityDetails]] = {}
+        try:
+            _, identities = prepare_inputs(folder, runtimes, details, [scenario])
+        except Exception as error:  # As run_scenario: every scenario is reported.
+            failed.append(
+                f"{scenario['name']}: harness error: {type(error).__name__}: {error}"
+            )
+            continue
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        for mismatch in anchor_mismatches(identities, details, common_local):
+            alike.setdefault(tuple(mismatch.lines), []).append(mismatch.name)
+    lines = ["No game ran: these scenarios cannot be prepared.", *failed]
+    lines = lines if failed else []
+    if alike:
+        lines.append("Instruction anchors are stale; no game ran.")
+        for changed, names in alike.items():
+            lines += [f"{', '.join(names)}:", *changed]
+        lines.append(
+            "Pass --stale-anchor to record both roles' counts without projections, "
+            "or run a quiet speed pass (docs/speed.md#speed-passes)."
+        )
+    return "\n".join(lines) or None
 
 
 def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
@@ -94,7 +145,11 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
     records: dict[str, Any] = {}
     if profile:
         report = json.loads(profile.read_text())
-        if not profile_passed(report) or report["candidate_commit"] != head:
+        if (
+            not report["results"]
+            or not report["passed"]
+            or report["candidate_commit"] != head
+        ):
             sys.exit(f"{profile} is not a passing profile of {head}")
         records = {r["scenario"]: r["instruction_speed"] for r in report["results"]}
     manifest = dict(
@@ -104,7 +159,7 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
         profile_sha256=instructions.digest(profile.read_bytes()) if profile else None,
     )
     details: dict[str, dict[str, instructions.IdentityDetails]] = {}
-    _, identities = prepare_inputs(out, binaries, builds, env, details)
+    _, identities = prepare_inputs(out, Runtimes(binaries, builds, env), details)
     if profile and any(
         records[name][role]["identity"] != identity[role]
         for name, identity in identities.items()
@@ -118,41 +173,31 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
         for name, identity in identities.items()
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    for name, identity in identities.items():
-        record = instructions.SPEED_ANCHORS.get(name)
-        actual = identity["candidate"]["compatible"]
-        expected = record["anchor"]["identity"]["compatible"] if record else None
-        if actual != expected:
+    for mismatch in anchor_mismatches(identities, details, migration.COMMON_LOCAL):
+        name, actual, expected, lines = mismatch
+        print(
+            f"{name}: instruction anchor identity mismatch "
+            f"(current {actual}, anchor {expected or 'missing'}). "
+            f"Inspect {out / 'manifest.json'} and frozen/*/instruction-build.json: "
+            "compare compiler/configuration, linked libraries, selected "
+            "Callgrind tool/core and scenario inputs before profiling. "
+            "A real input change requires a quiet speed pass."
+        )
+        print("\n".join(lines))
+        for role, fields in details.get(name, {}).items():
+            tool, version, dispatcher, hashes = fields["tool"]
             print(
-                f"{name}: instruction anchor identity mismatch "
-                f"(current {actual}, anchor {expected or 'missing'}). "
-                f"Inspect {out / 'manifest.json'} and frozen/*/instruction-build.json: "
-                "compare compiler/configuration, linked libraries, selected "
-                "Callgrind tool/core and scenario inputs before profiling. "
-                "A real input change requires a quiet speed pass."
+                f"  {role}: tool={tool}, reported version={version}, sha256={dispatcher}"
             )
-            history = reference_counts.history_path(migration.COMMON_LOCAL, name)
-            print(
-                "\n".join(
-                    reference_counts.anchor_lines(
-                        history, expected, details.get(name, {})
-                    )
-                )
-            )
-            for role, fields in details.get(name, {}).items():
-                tool, version, dispatcher, hashes = fields["tool"]
-                print(
-                    f"  {role}: tool={tool}, reported version={version}, sha256={dispatcher}"
-                )
-                for path, sha in zip(fields["tool_files"], hashes, strict=True):
-                    print(f"    selected {path}: sha256={sha}")
-                for line in fields["configuration"].splitlines():
-                    if re.match(
-                        r"(?:CMAKE_.*(?:COMPILER|FLAGS)|CMAKE_BUILD_TYPE|OPTION_|"
-                        r"RUST_|CARGO_|compiler=|cargo=|target=)",
-                        line,
-                    ):
-                        print(f"    {line}")
+            for path, sha in zip(fields["tool_files"], hashes, strict=True):
+                print(f"    selected {path}: sha256={sha}")
+            for line in fields["configuration"].splitlines():
+                if re.match(
+                    r"(?:CMAKE_.*(?:COMPILER|FLAGS)|CMAKE_BUILD_TYPE|OPTION_|"
+                    r"RUST_|CARGO_|compiler=|cargo=|target=)",
+                    line,
+                ):
+                    print(f"    {line}")
     proved = "matching the profile" if profile else "without a profile"
     print(f"Prepared {len(identities)} scenarios {proved}, no games: {out}")
     return 0
@@ -160,13 +205,14 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
 
 def prepare_inputs(
     out: Path,
-    binaries: dict[str, Path],
-    builds: dict[str, Path],
-    env: dict[str, str],
+    runtimes: Runtimes,
     details: dict[str, dict[str, instructions.IdentityDetails]] | None = None,
+    scenarios: list[core.Scenario] | None = None,
 ) -> tuple[list[core.Scenario], dict[str, dict[str, Any]]]:
-    """Resolve the exact profiled inputs without running any preparation game."""
-    scenarios: list[core.Scenario] = []
+    """Resolve the exact profiled inputs, of every speed scenario by default,
+    without running any preparation game."""
+    binaries, builds, env = runtimes
+    prepared: list[core.Scenario] = []
     identities: dict[str, dict[str, Any]] = {}
 
     def no_game(*args: object, **kwargs: object) -> NoReturn:
@@ -177,7 +223,7 @@ def prepare_inputs(
     for module in games:
         cast(Any, module).run_game = no_game
     try:
-        for scenario in speed_scenarios():
+        for scenario in speed_scenarios() if scenarios is None else scenarios:
             name = scenario["name"]
             identity: dict[str, Any] = {}
             if details is not None:
@@ -216,11 +262,11 @@ def prepare_inputs(
                 [identity["candidate"]["compatible"], identity["reference"]]
             )
             identities[name] = identity
-            scenarios.append(scenario)
+            prepared.append(scenario)
     finally:
         for module, run_game in zip(games, saved, strict=True):
             cast(Any, module).run_game = run_game
-    return scenarios, identities
+    return prepared, identities
 
 
 def processes() -> dict[int, dict[str, Any]]:
@@ -371,7 +417,7 @@ def collect(out: Path, migration: ModuleType) -> int:
     builds = {role: bundle / f"{role}-runtime" for role in ROLES}
     binaries = {role: builds[role] / NAMES[role] for role in ROLES}
     with collection_lock(migration):
-        scenarios, identities = prepare_inputs(out, binaries, builds, env)
+        scenarios, identities = prepare_inputs(out, Runtimes(binaries, builds, env))
         if identities != manifest["runtime_identities"]:
             sys.exit("runtime, libraries or inputs changed after preparation")
         collect_games(out, scenarios, binaries, builds, env)

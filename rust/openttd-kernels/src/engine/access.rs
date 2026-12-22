@@ -41,6 +41,11 @@ impl EngineRef {
         Self(unsafe { NonNull::new_unchecked(record.cast_mut()) })
     }
 
+    /// `Engine::index`: the engine's pool index, or a staged record's position.
+    pub(crate) fn index(self) -> EngineID {
+        read_field!(self.0.as_ptr(), index)
+    }
+
     /// `Engine::type`: vehicle type, ie `VEH_ROAD`, `VEH_TRAIN`, etc.
     pub(crate) fn r#type(self) -> VehicleType {
         read_field!(self.0.as_ptr(), r#type)
@@ -286,6 +291,12 @@ impl EngineRef {
             display_last_variant,
             display_last_variant.base()
         );
+    }
+    /// `Engine::name`, as its owned bytes.
+    pub(crate) fn name(self) -> Vec<u8> {
+        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned; the
+        // copy ends the borrow.
+        unsafe { (*self.0.as_ptr()).name.to_vec() }
     }
     /// `e->name = text`: the record takes the owned bytes, so the old name is dropped with no
     /// borrow of it live.

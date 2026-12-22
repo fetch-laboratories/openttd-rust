@@ -602,7 +602,7 @@ mod tests {
     type Error = (u16, u32, u32, GRFBug, bool);
     thread_local! {
         static SMOKE_AMOUNT: Cell<u8> = const { Cell::new(0) };
-        static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
+        static ENGINE: Cell<*mut Lifecycle> = const { Cell::new(std::ptr::null_mut()) };
         /// The visual effect callback's answer.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
         static ERRORS: RefCell<Vec<Error>> = const { RefCell::new(Vec::new()) };
@@ -673,9 +673,6 @@ mod tests {
         }
     }
 
-    extern "C" fn engine_by_id(_: u16) -> *const Lifecycle {
-        ENGINE.get()
-    }
     /// The engine's sprite group, which answers the visual effect callback.
     #[allow(unsafe_code, reason = "the evaluating record")]
     extern "C" fn answer(
@@ -703,7 +700,10 @@ mod tests {
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         let members = crate::newgrf_vehicle::test_table_with_members(unused_member, unused_owner);
         let capabilities: &'static _ = Box::leak(Box::new(
-            (crate::engine_capabilities::TEST_TABLE).with_engine(engine_by_id),
+            (crate::engine_capabilities::TEST_TABLE).with_pool(crate::test_kit::TestEngines::one(
+                crate::engine_type::EngineID::from_base(7),
+                ENGINE.get(),
+            )),
         ));
         Box::leak(Box::new(
             members
@@ -735,7 +735,7 @@ mod tests {
             VehicleCallbackMask::VisualEffect,
         )
         .base();
-        let ship: &'static _ = Box::leak(Box::new(ship));
+        let ship = std::ptr::from_mut(Box::leak(Box::new(ship)));
         crate::newgrf_vehicle::give_test_group(ship);
         ENGINE.set(ship);
         let vs = VehicleServices {

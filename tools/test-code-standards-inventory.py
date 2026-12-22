@@ -983,7 +983,61 @@ class TestCodeTests(unittest.TestCase):
 
 
 def function(name: str, scope: str, line: int, comments: int) -> object:
-    return INVENTORY.Function(RUST, name, line, line, line + 3, comments, "", [], scope)
+    remarks = [INVENTORY.Remark(f"absent {n}", 1) for n in range(comments)]
+    return INVENTORY.Function(
+        RUST, name, line, line, line + 3, comments, "", [], scope, remarks
+    )
+
+
+class MissingCommentTests(unittest.TestCase):
+    """#1324: an original comment is missing only where neither file holds it."""
+
+    CPP = "src/tile_cmd.cpp"
+    ORIGINAL = b"""
+void Moved(int a)
+{
+	/* First the tiles that
+	 * touch the coast. */
+	Coast(a);
+	switch (a) {
+		case 0: One(); // one tile
+		case 1: Two(); // two tiles
+	}
+}
+"""
+
+    def missing(self, rust: str, shell: str | None = None) -> list[int]:
+        """The missing lines per row where the candidate holds these two files."""
+        files = {RUST: rust.encode()}
+        if shell is not None:
+            files[self.CPP] = shell.encode()
+        trees = {"head": files, "original": {self.CPP: self.ORIGINAL}}
+        with (
+            patch.object(INVENTORY, "archive", side_effect=lambda r, *_: trees[r]),
+            patch.object(INVENTORY, "baseline_commit", return_value="original"),
+        ):
+            pairs, rows = INVENTORY.missing_rows("head", None, set())
+        self.assertEqual(pairs, 1)
+        return [row.amount for row in rows]
+
+    BODY = "/// Port of `Moved`.\nfn tile_cmd_moved(a: i32) {\n    coast(a);\n}\n"
+
+    def test_a_comment_kept_elsewhere_in_either_file_is_not_missing(self) -> None:
+        table = "fn table() {\n    one(); // One tile.\n    two(); // Two tiles\n}\n"
+        helper = "fn coast(a: i32) {\n    // First the tiles\n    // that touch the coast.\n}\n"
+        shell = "void Shell()\n{\n\t/* First the tiles that touch the coast. */\n}\n"
+        self.assertEqual(self.missing(self.BODY), [4])
+        self.assertEqual(self.missing(self.BODY + table), [2])
+        self.assertEqual(self.missing(self.BODY + helper), [2])
+        self.assertEqual(self.missing(self.BODY + table + helper), [])
+        self.assertEqual(self.missing(self.BODY + table, shell), [])
+        # A string or an identifier with the same words is no comment.
+        literal = 'const A: &str = "First the tiles that touch the coast";\n'
+        self.assertEqual(self.missing(self.BODY + table + literal), [2])
+
+    def test_a_reworded_comment_counts_through_the_difference_only(self) -> None:
+        reworded = self.BODY.replace("    coast", "    // Coastal ones.\n    coast")
+        self.assertEqual(self.missing(reworded), [3])
 
 
 class CompareTests(unittest.TestCase):

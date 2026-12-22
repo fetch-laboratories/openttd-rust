@@ -25,13 +25,13 @@ The three-pass record and 3%/1.5% thresholds are provisional.
 `R0 * (1 + 2 * max(0, I / I0 - 1))` (`R0`/`I0`: anchor ratio/count; `I`: tip count; factor 2 provisional). Recompute prior tips from retained counts after re-anchoring.
 
 ```sh
-python3 tools/migration.py simulate --instructions --jobs 2
+python3 tools/migration.py simulate --instructions --jobs 2  # with stale anchors, add --stale-anchor
 ```
 
 Single-pass base/head counts without an anchor: `simulate SCENARIO... --pass-count` ([implementer brief](implementer-brief.md#speed-check)). Build only: `migration.py build --instructions`. Identity check only: `python3 tools/simulate.py speed prepare DIR`.
 
 - Instruction counts compare across the 2026-11-23 [hardware](rust-migration.md#hardware) change; `R0` does not.
-- Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (excluding `[profile.test]`, members, deps, and lints). `simulate --instructions` rejects mismatch; `speed prepare` allows it for re-anchoring.
+- Anchors embed host, libs, CMake, Cargo config, and root `[profile]` identity (excluding `[profile.test]`, members, deps, and lints). On a mismatch `simulate --instructions` stops before its games and names what changed; `--stale-anchor` records both roles' counts, without a projection for the stale scenarios. `speed prepare` allows a mismatch for re-anchoring.
 - Reference counts cache only after two runs of one identity agree within 0.25% (`reference_measurements`); disagreement leaves no speed evidence until a later run agrees.
 - Identity diffs print by role in `instruction_speed.identity_change` and `speed prepare`.
 
@@ -45,7 +45,7 @@ Totals include startup, loading, serial link-graph, and save I/O (not frame late
 
 ## Speed passes
 
-- From a clean head checkout: run `simulate --instructions`, `python3 tools/simulate.py speed prepare DIR --profile REPORT`, then `python3 tools/simulate.py speed collect DIR` on a quiet host (rejected collections need a fresh dir). Paste `SPEED_HEAD`/`SPEED_PASS` into `tools/simulation/instructions.py`; first pass on new hardware clears prior ratios.
+- From a clean head checkout: run `simulate --instructions --stale-anchor`, `python3 tools/simulate.py speed prepare DIR --profile REPORT`, then `python3 tools/simulate.py speed collect DIR` on a quiet host (rejected collections need a fresh dir). Paste `SPEED_HEAD`/`SPEED_PASS` into `tools/simulation/instructions.py`; first pass on new hardware clears prior ratios.
 - `collect` holds the [shared lock](deep-checks.md#running) only while timed games run.
 - Do not reject solely for an uncalibrated CPU spike; exclude genuinely contaminated samples and note why.
 - Attribute boundary cost beyond inline original work (net cost over callback count). Batch candidates <0.5% on #275 until >=1% combined (provisional).

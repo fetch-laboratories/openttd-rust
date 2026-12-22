@@ -25,6 +25,7 @@ mod alternating;
 mod animated_tile;
 mod animated_tile_map;
 mod auth;
+mod autoreplace_base;
 mod autoreplace_func;
 mod autoslope;
 pub mod base_bitset_type;

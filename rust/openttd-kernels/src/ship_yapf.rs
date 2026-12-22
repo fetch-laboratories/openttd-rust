@@ -119,7 +119,9 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let tile = v.tile().base();
     let dest_tile = v.dest_tile().base();
     let direction = v.direction().to_underlying();
-    let svi = (crate::movement::table(s).vehicle().engine)(v).ship_veh_info();
+    let svi = v
+        .get_engine(crate::movement::table(s).vehicle())
+        .ship_veh_info();
     let settings = s.settings();
     // SAFETY: The settings catalog holds canonical process-lifetime addresses.
     let (ship_curve45_penalty, ship_curve90_penalty) = unsafe {
@@ -1278,13 +1280,6 @@ mod tests {
         )
     }
 
-    thread_local! {
-        static ENGINE: Cell<*mut crate::engine::Lifecycle> = const { Cell::new(ptr::null_mut()) };
-    }
-    extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
-        crate::vehicle::EngineRef::of(ENGINE.get())
-    }
-
     #[test]
     #[allow(unsafe_code, reason = "builds and releases a native vehicle record")]
     fn ship_input_reads_each_setting_and_vehicle_fact_into_its_own_field() {
@@ -1305,15 +1300,6 @@ mod tests {
         extern "C" fn newgrf_services() -> *const crate::newgrf_vehicle::Services {
             NEWGRF.get()
         }
-        let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            engine,
-            newgrf: newgrf_services,
-            ..crate::test_tables::VEHICLE
-        }));
-        let s = Services {
-            settings: &raw const settings,
-            ..shared(vehicles)
-        };
         let mut lifecycle = crate::engine::Lifecycle::default();
         lifecycle.vehicle_info_type = crate::vehicle_type::VehicleType::VEH_SHIP;
         lifecycle.vehicle_info.ship = crate::engine::records::ShipVehicleInfo {
@@ -1322,7 +1308,17 @@ mod tests {
             canal_speed_frac: 23,
             ..Default::default()
         };
-        ENGINE.set(&raw mut lifecycle);
+        let mut engines = crate::test_kit::TestEngines::new();
+        engines.add(crate::engine_type::EngineID::from_base(0), lifecycle);
+        let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
+            engine_pool: engines.slot(),
+            newgrf: newgrf_services,
+            ..crate::test_tables::VEHICLE
+        }));
+        let s = Services {
+            settings: &raw const settings,
+            ..shared(vehicles)
+        };
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_SHIP,
@@ -1333,6 +1329,7 @@ mod tests {
             (*record).dest_tile = TileIndex::from_base(2222);
             (*record).direction = crate::direction_type::Direction::from_underlying(5);
             (*record).unitnumber = 4242;
+            (*record).engine_type = crate::engine_type::EngineID::from_base(0);
         }
         let input = ship_input(&s, VehicleRef(NonNull::new(record).unwrap()));
         assert_eq!(
@@ -1356,7 +1353,6 @@ mod tests {
             "the 45 and 90 degree curve penalties"
         );
         assert_eq!(input.unit_number, 4242, "unit number");
-        ENGINE.set(ptr::null_mut());
         // SAFETY: The record came from `VehicleRecord::new` and is released once.
         unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
     }

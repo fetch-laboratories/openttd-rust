@@ -75,25 +75,10 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static ENGINES: RefCell<Vec<*mut Lifecycle>> = const { RefCell::new(Vec::new()) };
+    static ENGINES: RefCell<crate::test_kit::TestEngines> =
+        RefCell::new(crate::test_kit::TestEngines::new());
 }
 
-extern "C" fn engine_by_id(id: u16) -> *const Lifecycle {
-    ENGINES.with(|e| {
-        e.borrow()
-            .get(usize::from(id))
-            .map_or(ptr::null(), |&e| e.cast_const())
-    })
-}
-extern "C" fn engine_id(record: *const Lifecycle) -> u16 {
-    ENGINES.with(|e| {
-        let index = e.borrow().iter().position(|&r| ptr::eq(r, record)).unwrap();
-        u16::try_from(index).unwrap()
-    })
-}
-extern "C" fn engine_next(from: u32) -> *const Lifecycle {
-    engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
-}
 /// The `NewGRF` file of every fixture engine, named `fixture.grf`, live for the process.
 pub(super) fn file() -> *const crate::newgrf::GRFFile {
     use std::sync::atomic::{AtomicPtr, Ordering};
@@ -127,11 +112,12 @@ pub(super) fn fixture(
     engines: Vec<Lifecycle>,
     counts: [u8; 4],
 ) -> (&'static Services, &'static Settings) {
-    ENGINES.with(|e| {
-        *e.borrow_mut() = engines
-            .into_iter()
-            .map(|r| Box::into_raw(Box::new(r)))
-            .collect();
+    let engine_pool = ENGINES.with_borrow_mut(|pool| {
+        pool.clear();
+        for (id, engine) in (0_u16..).zip(engines) {
+            pool.add(EngineID::from_base(id), engine);
+        }
+        pool.slot()
     });
     let values: &'static Settings = Box::leak(Box::new(Settings {
         climate: Cell::new(LandscapeType::Temperate.to_underlying()),
@@ -152,10 +138,7 @@ pub(super) fn fixture(
     }));
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.vehicles = vehicles;
-    capabilities.engine = engine_by_id;
-    capabilities.engine_if_valid = engine_by_id;
-    capabilities.id = engine_id;
-    capabilities.next = engine_next;
+    capabilities.pool = engine_pool;
     capabilities.shared = shared;
     let capabilities = Box::leak(Box::new(capabilities));
     let identity = Box::leak(Box::new(crate::company_identity::Services {
@@ -204,7 +187,7 @@ fn train(
 
 /// The fixture engine `id`.
 pub(super) fn engine(id: u16) -> EngineRef {
-    EngineRef::of(engine_by_id(id))
+    ENGINES.with_borrow(|e| get(e, EngineID::from_base(id)))
 }
 
 /// `FinaliseEngineArray` sets `IsFolded` together with `HasVariants` on a variant's parent,

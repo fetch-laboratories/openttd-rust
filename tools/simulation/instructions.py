@@ -502,11 +502,17 @@ def projection(anchor: Anchor, value: int) -> float:
     return anchor["ratio"] * (1 + 2 * max(0, value / anchor["Ir"] - 1))
 
 
+def anchor_stale(measurement: Mapping[str, Any], record: SpeedAnchor) -> bool:
+    """Whether a candidate's combined identity is not the anchored one."""
+    anchored = record["anchor"]["identity"]["compatible"]
+    return measurement["identity"]["compatible"] != anchored
+
+
 def budget(
     name: str, measurement: Mapping[str, Any], record: SpeedAnchor
 ) -> dict[str, Any]:
     anchor, integrated = record["anchor"], record["integrated"]
-    if measurement["identity"]["compatible"] != anchor["identity"]["compatible"]:
+    if anchor_stale(measurement, record):
         raise ValueError(
             "instruction anchor identity mismatch; quiet speed pass required"
         )
@@ -519,16 +525,19 @@ def budget(
 
 
 class Profiling(enum.IntEnum):
-    """How a game pair is profiled; both profiling modes are true.
+    """How a game pair is profiled; every profiling mode is true.
 
     STOCKTAKE is `simulate --instructions`: both roles, their identities, the
     reference cache and the anchor guard. PASS_COUNT is `simulate --pass-count`
     (docs/implementer-brief.md, Speed check): the candidate alone under the same options, with no identity,
-    for a pass's count at its base and head. `True` is STOCKTAKE."""
+    for a pass's count at its base and head. STALE_ANCHOR is `simulate
+    --instructions --stale-anchor`: a stocktake that marks a scenario whose anchor
+    is stale in place of projecting it. `True` is STOCKTAKE."""
 
     OFF = 0
     STOCKTAKE = 1
     PASS_COUNT = 2
+    STALE_ANCHOR = 3
 
 
 class PassCount(TypedDict):
@@ -599,7 +608,7 @@ def prepare_role(
     command, folder = plan["command"], plan["dir"]
     reference = folder.name == "reference"
     command += ["-r", "x".join(map(str, PROFILED_SCREEN))]
-    if mode == Profiling.STOCKTAKE:
+    if mode != Profiling.PASS_COUNT:
         plan["command"], plan["instructions"] = prepare(
             scenario,
             command,
@@ -621,12 +630,17 @@ def record(
     """Store a finished pair's instruction record for the mode; raises when the
     pair is no evidence, which the runner records as a problem. A stocktake's
     counts are stored before its anchor guard runs."""
-    if mode == Profiling.STOCKTAKE:
+    if mode != Profiling.PASS_COUNT:
         measured = result["instruction_speed"] = finish(runs, result)
-        if name in SPEED_ANCHORS:
-            measured["budget"] = budget(
-                name, measured["candidate"], SPEED_ANCHORS[name]
-            )
+        anchor = SPEED_ANCHORS.get(name)
+        if anchor is None:
+            return
+        if mode == Profiling.STALE_ANCHOR and anchor_stale(
+            measured["candidate"], anchor
+        ):
+            measured["stale_anchor"] = anchor["anchor"]["identity"]["compatible"]
+        else:
+            measured["budget"] = budget(name, measured["candidate"], anchor)
         return
     # Known failures are the same at a pass's base and head and fail no run.
     if result["differences"] or result["problems"]:

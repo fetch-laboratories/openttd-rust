@@ -89,7 +89,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     v.set_refit_cap(0);
     v.set_last_station_visited(StationID::Invalid);
     v.set_last_loading_station(StationID::Invalid);
-    v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
+    v.set_engine_type(engine.index());
     v.gcache().set_first_engine(EngineID::Invalid); // needs to be set before first callback
     v.set_reliability(engine.reliability());
     v.set_reliability_spd_dec(engine.reliability_spd_dec());
@@ -179,7 +179,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let st = (k.station)(tile.base());
     /* Prevent building aircraft types at places which can't handle them */
     if !crate::vehicle_func::can_engine_use_station(
-        crate::engine_capabilities::index(r.capabilities, crate::vehicle::EngineRef::of(e)),
+        crate::vehicle::EngineRef::of(e).index(),
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
@@ -220,7 +220,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (b.clear_name)(v_shell);
     v.set_last_station_visited(StationID::Invalid);
     v.set_last_loading_station(StationID::Invalid);
-    v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
+    v.set_engine_type(engine.index());
     let subtype = if avi.subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying() != 0 {
         AircraftSubType::AIR_AIRCRAFT.to_underlying()
     } else {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         v_shell,
         u_shell,
         avi.acceleration(),
-        crate::engine_capabilities::index(r.capabilities, engine).base(),
+        engine.index().base(),
         subtype,
     );
     (c.vehicles.update_delta)(v);

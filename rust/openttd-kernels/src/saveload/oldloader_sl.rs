@@ -1,9 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
 //! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
-//! `LoadOldCustomString` and `LoadTTDPatchExtraChunks`.
+//! `LoadOldCustomString`, `LoadTTDPatchExtraChunks` and the engine procedures.
 //!
-//! The map, order, custom string and extra chunk procedures stand in the native `main_chunk` as their
+//! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
+//! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
+//! a call that can append to the staging.
+//!
+//! The map, order, custom string, engine and extra chunk procedures stand in the native `main_chunk` as their
 //! own exports; the native
 //! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
 //! their exports where the original calls them. Each body reads and writes the map through
@@ -14,19 +18,32 @@
 //! `construction.freeform_edges`, which the load cleared, at the call.
 
 use super::SavegameType;
+use super::engine_sl::get_temp_data_engine;
 use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
     read_uint16, read_uint32,
 };
 use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
+use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
-use crate::company_type::Owner;
+use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
+use crate::engine::{Lifecycle, calc_engine_reliability, startup_one_engine};
+use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
+use crate::game_state::GameState;
+use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
 use crate::order_type::OrderType;
 use crate::services::Services;
+use crate::strings_type::StringID;
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
+use crate::timer_game_calendar::{
+    CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
+};
+use crate::timer_game_common::{calendar_date, set_calendar_date};
+use crate::vehicle::EngineRef;
+use crate::vehicle_type::VehicleType;
 
 /// `FixOldMapArray`.
 fn fix_old_map_array(ls: State, w: &World<'_>) {
@@ -590,6 +607,215 @@ fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
     Ok(())
 }
 
+/// The number of engines in a TTO savegame.
+const TTO_ENGINES: usize = 103;
+
+/// `LoadTTOMain`'s array of 103 engines, which `_old_engines` addresses. The original leaves it
+/// uninitialized ("we don't want to call Engine constructor here"): `main_chunk` writes every
+/// field `FixTTOEngines` reads of each of the 103 engines, or fails the load. The records have
+/// no native shell and are in no pool, and nothing reads their `index`.
+///
+/// The original's array lives for one `LoadTTOMain` call; this storage lives for the process,
+/// which needs no exports to open and close that scope. It is unobservable: only
+/// `LoadOldEngine` and `FixTTOEngines` reach the records, inside `LoadTTOMain`, and a load rewrites
+/// each field before reading it.
+struct OldEngines {
+    engines: [Option<Lifecycle>; TTO_ENGINES],
+}
+
+/// `_old_engines`.
+static OLD_ENGINES: GameState<OldEngines> = GameState::new(OldEngines {
+    engines: [const { None }; TTO_ENGINES],
+});
+
+/// `&_old_engines[num]`.
+#[expect(unsafe_code, reason = "addresses the process-wide TTO engine data")]
+fn old_engine(num: usize) -> EngineRef {
+    // SAFETY: The game-state mutex serializes the old loader. The mutable borrow ends with the
+    // address of the record, which the handle writes through and nothing moves.
+    let engines = unsafe { &mut (*OLD_ENGINES.get()).engines };
+    EngineRef::of(std::ptr::from_mut(
+        engines[num].get_or_insert_with(Lifecycle::default),
+    ))
+}
+
+/// TTD->TTO remapping of engines; 255 means there is no equivalent. `SVXConverter` uses
+/// (almost) the same table.
+static TTD_TO_TTO: [u8; 256] = [
+    0, 255, 255, 255, 255, 255, 255, 255, 5, 7, 8, 9, 10, 11, 12, 13, 255, 255, 255, 255, 255, 255,
+    15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 28, 30, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 31, 255, 32, 33, 34, 35, 36, 37, 38, 39,
+    40, 41, 42, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 44, 45, 46, 255, 255, 255,
+    255, 47, 48, 255, 49, 50, 255, 255, 255, 255, 51, 52, 255, 53, 54, 255, 55, 56, 255, 57, 59,
+    255, 58, 60, 255, 61, 62, 255, 63, 64, 255, 65, 66, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 67, 68, 69, 70, 71, 255, 255, 76, 77, 255, 255, 78, 79, 80, 81, 82, 83, 84, 85,
+    86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 102, 255, 255,
+];
+
+/// TTO->TTD remapping of engines. `SVXConverter` uses the same table.
+static TTO_TO_TTD: [u8; TTO_ENGINES] = [
+    0, 0, 8, 8, 8, 8, 8, 9, 10, 11, 12, 13, 14, 15, 15, 22, 23, 24, 25, 26, 27, 29, 28, 30, 31, 32,
+    33, 34, 35, 36, 37, 55, 57, 59, 58, 60, 61, 62, 63, 64, 65, 66, 67, 116, 116, 117, 118, 123,
+    124, 126, 127, 132, 133, 135, 136, 138, 139, 141, 142, 144, 145, 147, 148, 150, 151, 153, 154,
+    204, 205, 206, 207, 208, 211, 212, 211, 212, 211, 212, 215, 216, 217, 218, 219, 220, 221, 222,
+    223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 253,
+];
+
+/// `FixTTOEngines`; false when a vehicle names an engine TTO does not have.
+#[expect(
+    unsafe_code,
+    reason = "walks the live vehicle pool, reads the process-lifetime engine loading table and constructs staged records"
+)]
+fn fix_tto_engines(s: &crate::engine::Services) -> bool {
+    let pool = s.capabilities.vehicles.orders().scheduler().pool();
+    let mut index = 0;
+    // SAFETY: The live vehicle pool; the loop body neither allocates nor frees a vehicle.
+    while let Some((id, _, v)) = unsafe { crate::vehicle_base::next_vehicle(&pool, index) } {
+        index = crate::pool::PoolId::index(id) + 1;
+        let engine_type = usize::from(v.engine_type().base());
+        if engine_type >= TTO_TO_TTD.len() {
+            return false;
+        }
+        v.set_engine_type(EngineID::from_base(u16::from(TTO_TO_TTD[engine_type])));
+    }
+
+    /* Load the default engine set. Many of them will be overridden later */
+    // SAFETY: The capabilities table names the process-lifetime engine loading table.
+    let loading = unsafe { &*(s.capabilities.loading)() };
+    let mut j = EngineID::Begin;
+    for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
+        for i in 0..u16::from(loading.engine_counts(r#type)) {
+            let e = get_temp_data_engine(j);
+            let mut engine = Lifecycle::default();
+            engine.index = e.index();
+            // SAFETY: The staged record the call above returned; nothing else reaches the
+            // staging until the construction ends, and `defaults` names the original tables.
+            unsafe {
+                *e.as_ptr().cast_mut() = engine;
+                Lifecycle::construct(e.as_ptr().cast_mut(), loading.defaults, r#type, i);
+            }
+            j.increment();
+        }
+    }
+
+    let aging_date = (calendar_date() + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base())
+        .min(convert_ymd_to_date(CalendarYear::from_base(2050), 0, 1));
+    let aging_ymd = convert_date_to_ymd(aging_date);
+
+    let mut i = EngineID::Begin;
+    for oi in TTD_TO_TTO {
+        let e = get_temp_data_engine(i);
+
+        if oi == 255 {
+            /* Default engine is used */
+            set_calendar_date(calendar_date() + CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base());
+            startup_one_engine(s, e, aging_ymd, 0);
+            calc_engine_reliability(s, e, false);
+            e.set_intro_date(e.intro_date() - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base());
+            set_calendar_date(calendar_date() - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base());
+
+            /* Make sure for example monorail and maglev are available when they should be */
+            if calendar_date() >= e.intro_date()
+                && e.info().climates().test(LandscapeType::Temperate)
+            {
+                e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
+                e.set_company_avail(*CompanyMask::default().set_all());
+                e.set_age(if calendar_date() > e.intro_date() {
+                    calendar_date().base().wrapping_sub(e.intro_date().base()) / 30
+                } else {
+                    0
+                });
+            }
+        } else {
+            /* Using data from TTO savegame */
+            let oe = old_engine(usize::from(oi));
+
+            e.set_intro_date(oe.intro_date());
+            e.set_age(oe.age());
+            e.set_reliability(oe.reliability());
+            e.set_reliability_spd_dec(oe.reliability_spd_dec());
+            e.set_reliability_start(oe.reliability_start());
+            e.set_reliability_max(oe.reliability_max());
+            e.set_reliability_final(oe.reliability_final());
+            e.set_duration_phase_1(oe.duration_phase_1());
+            e.set_duration_phase_2(oe.duration_phase_2());
+            e.set_duration_phase_3(oe.duration_phase_3());
+            e.set_flags(oe.flags());
+
+            e.set_company_avail(CompanyMask::default());
+
+            /* One or more engines were remapped to this one. Make this engine available
+             * if at least one of them was available. */
+            for (j, &ttd) in TTO_TO_TTD.iter().enumerate() {
+                if u16::from(ttd) == i.base() && old_engine(j).company_avail().any() {
+                    e.set_company_avail(*CompanyMask::default().set_all());
+                    e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
+                    break;
+                }
+            }
+
+            e.info()
+                .set_climates(LandscapeTypes::from_element(LandscapeType::Temperate));
+        }
+
+        e.set_preview_company(CompanyID::Invalid);
+        e.set_preview_asked(*CompanyMask::default().set_all());
+        e.set_preview_wait(0);
+        e.set_name(Vec::new());
+        i.increment();
+    }
+
+    true
+}
+
+/// `LoadOldEngine`: `engine_chunk`'s fields in table order. A read that fails leaves the
+/// fields read before it.
+#[expect(
+    clippy::cast_possible_wrap,
+    reason = "`OC_FILE_U16 | OC_VAR_U32` stores the widened value in an `int32_t` member"
+)]
+fn load_old_engine(ls: State, num: i32) -> Result<(), Threw> {
+    let e = if ls.savegame_type() == SavegameType::SGT_TTO {
+        old_engine(num as usize)
+    } else {
+        get_temp_data_engine(EngineID::from_base(num as u16))
+    };
+    e.set_company_avail(CompanyMask::from_base(read_uint16(ls)?));
+    e.set_intro_date(CalendarDate::from_base(u32::from(read_uint16(ls)?) as i32));
+    e.set_age(u32::from(read_uint16(ls)?) as i32);
+    e.set_reliability(read_uint16(ls)?);
+    e.set_reliability_spd_dec(read_uint16(ls)?);
+    e.set_reliability_start(read_uint16(ls)?);
+    e.set_reliability_max(read_uint16(ls)?);
+    e.set_reliability_final(read_uint16(ls)?);
+    e.set_duration_phase_1(read_uint16(ls)?);
+    e.set_duration_phase_2(read_uint16(ls)?);
+    e.set_duration_phase_3(read_uint16(ls)?);
+
+    ls.read_byte()?; // lifelength
+    e.set_flags(EngineFlags::from_base(ls.read_byte()?));
+    ls.read_byte()?; // preview_company_rank
+    e.set_preview_wait(ls.read_byte()?);
+
+    if ls.savegame_type() != SavegameType::SGT_TTO {
+        read_uint16(ls)?; // railtype + junk
+    }
+    Ok(())
+}
+
+/// `LoadOldEngineName`.
+fn load_old_engine_name(ls: State, num: i32) -> Result<(), Threw> {
+    let e = get_temp_data_engine(EngineID::from_base(num as u16));
+    let id = StringID::from_base(u32::from(read_uint16(ls)?));
+    e.set_name(copy_from_old_name(remap_old_string_id(id)));
+    Ok(())
+}
+
 /// `ReadTTDPatchFlags`, which `LoadOldVehicle` and `LoadTTDPatchExtraChunks` call.
 ///
 /// # Safety
@@ -676,6 +902,33 @@ pub extern "C" fn openttd_rust_oldloader_load_ttdpatch_extra_chunks(
     _num: i32,
 ) -> OldChunkStatus {
     load_ttdpatch_extra_chunks(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `FixTTOEngines`, which `LoadTTOMain` calls: 1 when converted, 0 when it returns false.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_fix_tto_engines(s: &crate::engine::Services) -> u8 {
+    u8::from(fix_tto_engines(s))
+}
+
+/// `LoadOldEngine`, the `main_chunk` procedure; `num` is the engine's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_engine(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_engine(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldEngineName`, the `main_chunk` procedure; `num` is the engine's index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_engine_name(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_engine_name(State(ls), num).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
 #[cfg(test)]
@@ -887,5 +1140,273 @@ mod tests {
             assert_eq!(name, data);
         }
         super::super::strings_sl::reset_old_names();
+    }
+
+    /// A load of a `savegame_type` savegame reading `data`, one literal run.
+    fn read<R>(
+        mut savegame_type: SavegameType,
+        data: &[u8],
+        f: impl FnOnce(State) -> R,
+    ) -> (R, u32) {
+        let mut ttdp_version = 0;
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            map_allocate: unused_allocate,
+            savegame_type: &raw mut savegame_type,
+            shared: std::ptr::null(),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let mut buffer = [0; BUFFER_SIZE];
+        buffer[0] = u8::try_from(data.len() - 1).expect("one literal run");
+        buffer[1..=data.len()].copy_from_slice(data);
+        let mut state = LoadgameState {
+            services: &raw const services,
+            file: std::ptr::null_mut(),
+            chunk_size: 0,
+            decoding: false,
+            decode_char: 0,
+            buffer_count: u32::try_from(data.len() + 1).expect("a short run"),
+            buffer_cur: 0,
+            buffer,
+            total_read: 0,
+            vehicle_multiplier: 1,
+            read_ttdpatch_flags: false,
+            old_extra_chunk_nums: 0,
+            bump_assert_value: 0,
+            vehicle_names: std::ptr::null_mut(),
+            vehicle_names_count: 0,
+        };
+        let result = f(State(&raw mut state));
+        (result, state.total_read)
+    }
+
+    /// One engine of an old savegame: `company_avail`, the ten words that follow it, and the
+    /// four bytes, the first and third of them skipped.
+    fn old_engine_bytes(company_avail: u16) -> Vec<u8> {
+        let mut data = company_avail.to_le_bytes().to_vec();
+        for word in [0xFFFE_u16, 0x8001, 1, 2, 3, 4, 5, 6, 7, 8] {
+            data.extend(word.to_le_bytes());
+        }
+        data.extend([0xEE, 2, 0xEE, 9]);
+        data
+    }
+
+    /// `LoadOldEngine`: a TTD engine is 28 bytes into the staging and a TTO one 26 bytes into
+    /// the TTO engines; `intro_date` and `age` widen unsigned.
+    #[test]
+    fn old_engines_read_engine_chunk_by_savegame_type() {
+        let _codec = super::super::test_codec::TestCodec::new(
+            super::super::SaveLoadVersion::SAVEGAME_VERSION,
+        );
+        super::super::engine_sl::reset_temp_engine_data();
+        for (savegame_type, length) in [(SavegameType::SGT_TTD, 28), (SavegameType::SGT_TTO, 26)] {
+            let mut data = old_engine_bytes(0x0105);
+            data.extend([0xEE; 3]);
+            let (status, read) = read(savegame_type, &data, |ls| {
+                openttd_rust_oldloader_load_old_engine(ls.0, 0)
+            });
+            assert_eq!((status, read), (OLD_CHUNK_DONE, length));
+            let e = if savegame_type == SavegameType::SGT_TTO {
+                old_engine(0)
+            } else {
+                get_temp_data_engine(EngineID::from_base(0))
+            };
+            assert_eq!(e.company_avail().base(), 0x0105);
+            assert_eq!((e.intro_date().base(), e.age()), (0xFFFE, 0x8001));
+            assert_eq!(
+                [
+                    e.reliability(),
+                    e.reliability_spd_dec(),
+                    e.reliability_start(),
+                    e.reliability_max(),
+                    e.reliability_final(),
+                    e.duration_phase_1(),
+                    e.duration_phase_2(),
+                    e.duration_phase_3()
+                ],
+                [1, 2, 3, 4, 5, 6, 7, 8]
+            );
+            assert_eq!((e.flags().base(), e.preview_wait()), (2, 9));
+        }
+        super::super::engine_sl::reset_temp_engine_data();
+    }
+
+    extern "C" fn failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
+    }
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+            const { std::cell::Cell::new(std::ptr::null()) };
+        static LOADING: std::cell::Cell<*const crate::engine_loading::Services> =
+            const { std::cell::Cell::new(std::ptr::null()) };
+    }
+    extern "C" fn orders() -> *const crate::orders::Leaves {
+        ORDERS.get()
+    }
+    extern "C" fn loading() -> *const crate::engine_loading::Services {
+        LOADING.get()
+    }
+    extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
+        0
+    }
+    unsafe extern "C" fn save_seeds() -> crate::services::RandomSeeds {
+        crate::services::RandomSeeds {
+            random: [0; 2],
+            interactive: [0; 2],
+        }
+    }
+    unsafe extern "C" fn restore_seeds(_: crate::services::RandomSeeds) {}
+    unsafe extern "C" fn set_seed(_: u32) {}
+
+    /// The engine table over original tables whose every engine is of the temperate climate,
+    /// with engines that never expire, and over `vehicles`.
+    fn engine_services(
+        vehicles: &[crate::vehicle::VehicleRef],
+    ) -> &'static crate::engine::Services {
+        use crate::engine::records::{
+            AircraftVehicleInfo, Defaults, EngineInfo, NO_DEFAULTS, RailVehicleInfo,
+            RoadVehicleInfo, ShipVehicleInfo,
+        };
+        use crate::test_kit::leak;
+        let info = EngineInfo {
+            climates: LandscapeTypes::from_element(LandscapeType::Temperate).base(),
+            variant_id: EngineID::Invalid,
+            ..EngineInfo::default()
+        };
+        let defaults: &'static Defaults = leak(Defaults {
+            info: leak([info; 256]).as_ptr(),
+            rail: leak([RailVehicleInfo::default(); 116]).as_ptr(),
+            road: leak([RoadVehicleInfo::default(); 88]).as_ptr(),
+            ship: leak([ShipVehicleInfo::default(); 11]).as_ptr(),
+            aircraft: leak([AircraftVehicleInfo::default(); 41]).as_ptr(),
+            ..NO_DEFAULTS
+        });
+        LOADING.set(leak(crate::engine_loading::test_table_with_defaults(
+            defaults,
+        )));
+        let settings = leak(crate::settings_type::SettingAddresses {
+            generation_seed: leak(0),
+            landscape: leak(LandscapeType::Temperate.to_underlying()),
+            never_expire_vehicles: leak(true),
+            starting_year: leak(1950),
+            ..crate::settings_type::SettingAddresses::NULL
+        });
+        let shared: &'static Services = leak(Services {
+            random: no_draw,
+            settings,
+            ..crate::test_tables::SHARED
+        });
+        let mut capabilities =
+            crate::engine_capabilities::test_table_with_loading_and_shared(loading, shared);
+        let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            std::ffi::c_void,
+        >::new(vehicles.len())));
+        for v in vehicles {
+            pool.push(std::ptr::without_provenance_mut(1), v.0.as_ptr());
+        }
+        ORDERS.set(leak(crate::orders::Leaves {
+            scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+                pool: pool.descriptor_slot(),
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            }),
+            ..crate::test_tables::ORDERS
+        }));
+        capabilities.vehicles = leak(crate::vehicle::VehicleServices {
+            orders,
+            ..crate::test_tables::VEHICLE
+        });
+        leak(crate::engine::Services {
+            capabilities: leak(capabilities),
+            rng: leak(crate::services::RandomServices {
+                restore: restore_seeds,
+                save: save_seeds,
+                set_seed,
+            }),
+            shared,
+            ..crate::test_tables::ENGINE
+        })
+    }
+
+    /// `FixTTOEngines`: vehicles take their TTD engines, and an engine TTO does not have stops
+    /// it; a remapped engine takes eleven fields of its TTO engine and is available to all
+    /// when any TTO engine remapped to it was available; an engine without an equivalent is
+    /// started 1920 years on, with the date restored after it.
+    #[test]
+    fn fix_tto_engines_remaps_and_starts_the_defaults() {
+        // The calendar date is process-wide, so the test runs in its own process.
+        if crate::services_assert::isolate_test_check(
+            "saveload::oldloader_sl::tests::fix_tto_engines_remaps_and_starts_the_defaults",
+            failed,
+        ) {
+            return;
+        }
+        let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_TRAIN,
+        ));
+        let s = engine_services(&[v]);
+        let days = CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base();
+        set_calendar_date(CalendarDate::from_base(100));
+        // Engines 2 to 6 of TTO are TTD's 8, whose equivalent is 5; 7 is 9 and not available.
+        for (num, avail) in [(5, 0), (6, 1), (7, 0)] {
+            let e = old_engine(num);
+            e.set_company_avail(CompanyMask::from_base(avail));
+            e.set_intro_date(CalendarDate::from_base(40));
+            e.set_age(41);
+            e.set_reliability(42);
+            e.set_reliability_spd_dec(43);
+            e.set_reliability_start(44);
+            e.set_reliability_max(45);
+            e.set_reliability_final(46);
+            e.set_duration_phase_1(47);
+            e.set_duration_phase_2(48);
+            e.set_duration_phase_3(49);
+            e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
+            e.set_preview_wait(50);
+        }
+
+        v.set_engine_type(EngineID::from_base(103));
+        assert_eq!(openttd_rust_oldloader_fix_tto_engines(s), 0);
+        v.set_engine_type(EngineID::from_base(102));
+        assert_eq!(openttd_rust_oldloader_fix_tto_engines(s), 1);
+        assert_eq!(v.engine_type(), EngineID::from_base(253));
+
+        for (id, avail, flags) in [(8, 0xFFFF, 0b11), (9, 0, 0b10)] {
+            let e = get_temp_data_engine(EngineID::from_base(id));
+            assert_eq!((e.intro_date().base(), e.age()), (40, 41));
+            assert_eq!(
+                [
+                    e.reliability(),
+                    e.reliability_spd_dec(),
+                    e.reliability_start(),
+                    e.reliability_max(),
+                    e.reliability_final(),
+                    e.duration_phase_1(),
+                    e.duration_phase_2(),
+                    e.duration_phase_3()
+                ],
+                [42, 43, 44, 45, 46, 47, 48, 49]
+            );
+            assert_eq!((e.company_avail().base(), e.flags().base()), (avail, flags));
+            assert_eq!(e.preview_wait(), 0);
+            assert_eq!(e.preview_company(), CompanyID::Invalid);
+            assert!(e.preview_asked().all());
+        }
+
+        // Engine 1 has no TTO equivalent: introduced on day 0, 1920 years before TTO's day 0.
+        let e = get_temp_data_engine(EngineID::from_base(1));
+        assert_eq!(e.intro_date().base(), -days);
+        assert_eq!(e.age(), (100 + days) / 30);
+        assert!(e.company_avail().all() && e.flags().test(EngineFlag::Available));
+        assert_eq!(calendar_date(), CalendarDate::from_base(100));
+        // The default set is trains, then road vehicles from 116.
+        assert_eq!(e.r#type(), VehicleType::VEH_TRAIN);
+        let bus = get_temp_data_engine(EngineID::from_base(116));
+        assert_eq!(bus.r#type(), VehicleType::VEH_ROAD);
+        assert_eq!(bus.grf_prop().local_id(), 0);
     }
 }

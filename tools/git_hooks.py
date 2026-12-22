@@ -360,10 +360,11 @@ def reviews_started() -> bool:
 
 def found_by_notice(text: str) -> str | None:
     """The notice for a commit made once a review has started, when it is not
-    a merge and its message has no `Found-by:` trailer. It never refuses:
-    recording speed medians or correcting a record's wording after review are
-    no fixes. It reads the ledger file only, never the network."""
-    if ci.has_found_by(text) or merge_heads() or not reviews_started():
+    a merge or a `Cleanup` or `Doc` commit and its message has no `Found-by:`
+    trailer. It never refuses: recording speed medians after review is no fix. It reads the ledger file only, never the network."""
+    if ci.has_found_by(text) or not ci.owes_found_by(text):
+        return None
+    if merge_heads() or not reviews_started():
         return None
     return FOUND_BY_NOTICE
 

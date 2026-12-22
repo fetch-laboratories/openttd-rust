@@ -729,7 +729,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
         SoundID::from_base(
-            Self::call(|| (self.vs.engine)(v.base()))
+            v.base()
+                .get_engine(self.vs)
                 .aircraft_veh_info()
                 .sfx()
                 .base(),
@@ -737,9 +738,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `AircraftVehInfo(v->engine_type)->subtype`.
     fn engine_subtype(&self, v: Vehicle) -> u8 {
-        Self::call(|| (self.vs.engine)(v.base()))
-            .aircraft_veh_info()
-            .subtype()
+        v.base().get_engine(self.vs).aircraft_veh_info().subtype()
     }
     /// `GetVehicleProperty(v, property, fallback)`.
     fn get_vehicle_property(&self, v: VehicleRef, property: PropertyID, fallback: i32) -> i32 {
@@ -829,7 +828,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let mut best: u32 = 0;
         let mut index = StationID::Invalid;
         let vtile = self.map.tile_virt_xy_clamped_to_map(b.x_pos(), b.y_pos());
-        let avi = Self::call(|| (self.vs.engine)(b));
+        let avi = b.get_engine(self.vs);
         let max_range = v.cached_max_range_sqr();
 
         /* Determine destinations where it's coming from and where it's heading to */
@@ -1186,22 +1185,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             b.set_cached_max_speed(max_speed as u16);
         } else {
             /* Use the default max speed of the vehicle. */
-            b.set_cached_max_speed(
-                Self::call(|| (self.vs.engine)(b))
-                    .aircraft_veh_info()
-                    .max_speed(),
-            );
+            b.set_cached_max_speed(b.get_engine(self.vs).aircraft_veh_info().max_speed());
         }
 
         /* Update cargo aging period. */
-        let cargo_age = Self::call(|| (self.vs.engine)(b)).info().cargo_age_period();
+        let cargo_age = b.get_engine(self.vs).info().cargo_age_period();
         b.set_cached_cargo_age_period(self.get_vehicle_property(
             b,
             PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD,
             i32::from(cargo_age),
         ) as u16);
         let u = next_part(b); // Shadow for mail
-        let cargo_age = Self::call(|| (self.vs.engine)(u)).info().cargo_age_period();
+        let cargo_age = u.get_engine(self.vs).info().cargo_age_period();
         u.set_cached_cargo_age_period(self.get_vehicle_property(
             u,
             PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD,
@@ -1210,9 +1205,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /* Update aircraft range. */
         if update_range {
-            let max_range = Self::call(|| (self.vs.engine)(b))
-                .aircraft_veh_info()
-                .max_range();
+            let max_range = b.get_engine(self.vs).aircraft_veh_info().max_range();
             v.set_cached_max_range(self.get_vehicle_property(
                 b,
                 PropertyID::PROP_AIRCRAFT_RANGE,
@@ -2478,7 +2471,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 b.set_date_of_last_service(crate::timer_game_common::economy_date());
                 b.set_date_of_last_service_newgrf(crate::timer_game_common::calendar_date());
                 b.set_breakdowns_since_last_service(0);
-                let reliability = Self::call(|| (self.vs.engine)(b)).reliability();
+                let reliability = b.get_engine(self.vs).reliability();
                 b.set_reliability(reliability);
                 Self::call(|| {
                     set_window_dirty(
@@ -3410,7 +3403,7 @@ macro_rules! with_world {
 )]
 pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     let r = vs.newgrf();
-    let e = (vs.engine)(v);
+    let e = v.get_engine(vs);
     let cost_factor = crate::newgrf_vehicle::get_vehicle_property(
         r,
         v,

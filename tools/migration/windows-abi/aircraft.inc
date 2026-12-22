@@ -3,6 +3,7 @@
 #include "rust/engine_capabilities_ffi.h"
 #include "rust/vehicle_visits_ffi.h"
 #include "aircraft-boundary.hpp"
+#include "engine-pool.hpp"
 #include "vehicle-callbacks.hpp"
 
 #include "vehicle_tables.inc"
@@ -71,7 +72,6 @@ static void AircraftDirectBoundary()
 	static OpenTTDEngine *engine_record;
 	static OpenTTDVehicleResolverServices resolver{};
 	auto &capabilities = AircraftTestCapabilities(vehicle, shared);
-	capabilities.engine = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine_record; };
 	resolver.capabilities = &capabilities;
 	resolver.shared = &shared;
 	resolver.vehicle = &vehicle;
@@ -81,7 +81,9 @@ static void AircraftDirectBoundary()
 	openttd_rust_engine_construct(engine_record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
 	engine_record->vehicle_info.aircraft.max_range = 41;
 	engine_record->info.cargo_age_period = 71;
-	vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * { return engine_record; };
+	static FixtureEnginePool engines;
+	engines.Put(0, engine_record);
+	vehicle.engine_pool = capabilities.pool = &engines.address;
 	/* GetVehicleProperty runs the production resolver over the engine's native group: its
 	 * speed callback answers 200, and the cargo age and range callbacks fail, so the caches
 	 * take the fallbacks 71 and 41. */
@@ -158,7 +160,7 @@ static void AircraftDirectBoundary()
 	CHECK(openttd_rust_aircraft_flight_level(&leaves, disaster, &disaster_flags, false) == 1 && disaster_flags == 4);
 	CHECK(openttd_rust_aircraft_flight_level(&leaves, disaster, &disaster_flags, true) == 2 && disaster_flags == 4);
 	std::printf("aircraft direct nested mutation, live block release/deletion and disaster flight identity passed\n");
-	vehicle.engine = nullptr;
+	vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(engine_record, nullptr));
 }
 /* Concrete gaps: native callbacks can replace order fields/rotor counters and

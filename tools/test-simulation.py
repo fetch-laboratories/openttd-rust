@@ -1984,7 +1984,13 @@ class InstructionSpeedTests(unittest.TestCase):
                 shutil.rmtree(out)
                 raise RuntimeError("collected frozen profiles")
 
-            cli = ["sim", "--instructions", f"--frozen-runtimes={root / 'bundle'}"]
+            # The scenario borrows an anchored name, which this fixture never matches.
+            cli = [
+                "sim",
+                "--instructions",
+                "--stale-anchor",
+                f"--frozen-runtimes={root / 'bundle'}",
+            ]
             with (
                 patch.object(simulation_cli, "scenario_list", return_value=[scenario]),
                 patch.object(simulation_cli, "run_scenario", side_effect=collect),
@@ -2465,9 +2471,7 @@ class SpeedPassTests(unittest.TestCase):
 
             def prepare_inputs(
                 out: Path,
-                binaries: dict[str, Path],
-                builds: dict[str, Path],
-                env: dict[str, str],
+                runtimes: speed.Runtimes,
                 details: dict[str, dict[str, ir.IdentityDetails]],
             ) -> tuple[list[simulate.Scenario], dict[str, dict[str, Any]]]:
                 details[name] = {"candidate": fields}
@@ -2491,6 +2495,20 @@ class SpeedPassTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as printed,
             ):
                 self.assertEqual(speed.prepare(out, None, migration), 0)
+                profile = out / "report.json"
+                for passed, results in ((False, [{}]), (True, [])):
+                    profile.write_text(
+                        json.dumps(
+                            dict(
+                                results=results, passed=passed, candidate_commit="head"
+                            )
+                        )
+                    )
+                    with (
+                        patch.object(migration, "git", side_effect=["head", ""]),
+                        self.assertRaisesRegex(SystemExit, "not a passing profile"),
+                    ):
+                        speed.prepare(out / f"refused-{passed}", profile, migration)
             game.assert_not_called()
             self.assertIn("current current, anchor anchor", printed.getvalue())
             self.assertIn("before profiling", printed.getvalue())
@@ -2616,45 +2634,123 @@ class SpeedPassTests(unittest.TestCase):
                     )
                 )
 
-    def test_preparation_accepts_only_stale_anchor_failures(self) -> None:
+    def test_a_stale_anchor_stops_a_profile_before_its_games(self) -> None:
+        """#1324: two profiles ran every game before the anchor guard failed them."""
         from simulation import speed
 
-        def result(
-            passed: bool,
-            problems: Sequence[str] = (),
-            differences: Sequence[dict[str, Any]] = (),
-            measured: bool = True,
-            known_failures: Sequence[dict[str, Any]] = (),
-        ) -> dict[str, Any]:
-            return {
-                "passed": passed,
-                "problems": list(problems),
-                "differences": list(differences),
-                "known_failures": list(known_failures),
-                "instruction_speed": {"candidate": {"Ir": 1}} if measured else None,
-            }
+        def fields(library: str) -> dict[str, Any]:
+            return dict(
+                executable=("/tmp/game", "exe"),
+                inputs={},
+                library_digests={"/lib/libtest-a.so": library},
+                configuration="same",
+                machine="x86_64",
+                tool=("valgrind",),
+                scenario={},
+            )
 
-        stale = (
-            "harness error: ValueError: instruction anchor identity mismatch; "
-            "quiet speed pass required"
+        names = list(ir.SPEED_ANCHORS)[:3]
+        checked: list[str] = []
+        broken = False
+
+        def prepare_inputs(
+            out: Path,
+            runtimes: speed.Runtimes,
+            details: dict[str, dict[str, Any]],
+            scenarios: list[simulate.Scenario],
+        ) -> tuple[list[simulate.Scenario], dict[str, dict[str, Any]]]:
+            out.mkdir()
+            if broken:
+                raise RuntimeError("different base graphics")
+            identities = {}
+            for scenario in scenarios:
+                name = scenario["name"]
+                checked.append(name)
+                anchor = ir.SPEED_ANCHORS[name]["anchor"]["identity"]["compatible"]
+                stale = name != names[2]
+                details[name] = {
+                    "reference": fields("new" if stale else "old"),
+                    "candidate": fields("old"),
+                }
+                identities[name] = {
+                    "candidate": {"compatible": "now" if stale else anchor}
+                }
+            return scenarios, identities
+
+        def main(*arguments: str) -> str:
+            printed = io.StringIO()
+            with (
+                patch.object(
+                    sys, "argv", ["simulate.py", "--instructions", *arguments]
+                ),
+                contextlib.redirect_stdout(printed),
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                simulate.main()
+            return str(stopped.exception.code)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in names:
+                anchor = ir.SPEED_ANCHORS[name]["anchor"]["identity"]["compatible"]
+                reference_counts.record(
+                    reference_counts.history_path(root, name),
+                    {"reference": "r", "candidate": "c"},
+                    anchor,
+                    {
+                        role: reference_counts.components(fields("old"))
+                        for role in simulate.ROLES
+                    },
+                )
+            listed = [{"name": name, "kind": "play"} for name in names]
+            with (
+                patch.object(migration, "LOCAL", root),
+                patch.object(migration, "COMMON_LOCAL", root),
+                patch.object(migration, "environment", return_value={}),
+                patch.object(simulation_cli, "scenario_list", return_value=listed),
+                patch.object(simulation_cli, "scenario_modules", return_value=[]),
+                patch.object(
+                    simulation_cli, "runtime_copies", return_value=({}, {}, {})
+                ),
+                patch.object(simulation_cli, "run_scenario") as game,
+                patch.object(speed, "prepare_inputs", side_effect=prepare_inputs),
+            ):
+                report = main()
+                game.assert_not_called()
+                self.assertEqual(checked, names)
+                self.assertEqual(list((root / "simulation").iterdir()), [])
+                broken = True
+                unprepared = main(names[2])
+                game.assert_not_called()
+                self.assertEqual(list((root / "simulation").iterdir()), [])
+                broken = False
+                game.side_effect = RuntimeError("a game ran")
+                for arguments in ([names[2]], ["--stale-anchor", names[0]]):
+                    with (
+                        self.subTest(arguments),
+                        patch.object(
+                            sys, "argv", ["simulate.py", "--instructions", *arguments]
+                        ),
+                        self.assertRaisesRegex(RuntimeError, "a game ran"),
+                    ):
+                        simulate.main()
+                    # Two runs of one process in one second share a name.
+                    shutil.rmtree(root / "simulation")
+        self.assertIn(
+            f"{names[2]}: harness error: RuntimeError: different base graphics",
+            unprepared.splitlines(),
         )
-        accepted = [[result(True)], [result(True), result(False, [stale])]]
-        rejected = [
-            [],
-            [result(False, ["harness error: OSError: copy failed"])],
-            [result(False, [stale, "harness error: OSError: copy failed"])],
-            [result(False, [stale + "; copy failed"])],
-            [result(False, ["copy failed: " + stale])],
-            [result(False, [stale.replace("ValueError", "OSError")])],
-            [result(False, [stale], differences=[{"field": "line"}])],
-            [result(False, [stale], known_failures=[{"issue": 1}])],
-            [result(False, [stale], measured=False)],
-            [result(False)],
-        ]
-        for results in accepted:
-            self.assertTrue(speed.profile_passed({"results": results}))
-        for results in rejected:
-            self.assertFalse(speed.profile_passed({"results": results}))
+        self.assertNotIn("anchors are stale", unprepared)
+        lines = report.splitlines()
+        # The two that changed alike are listed once, the matching one not at all.
+        self.assertIn(f"{names[0]}, {names[1]}:", lines)
+        self.assertEqual(
+            [line for line in lines if "libtest-a" in line],
+            ["    reference: library /lib/libtest-a.so"],
+        )
+        self.assertNotIn(names[2], report)
+        self.assertIn("--stale-anchor", report)
+        self.assertIn("quiet speed pass", report)
 
     def test_collection_rejects_changed_profile_and_runtime_before_hold(self) -> None:
         from simulation import speed
@@ -2761,9 +2857,11 @@ class SpeedPassTests(unittest.TestCase):
             patch.object(simulate, "prepare_run_dir"),
             patch.object(speed.instructions, "prepare", side_effect=prepare),
         ):
-            _, identities = speed.prepare_inputs(Path(directory), roles, roles, {})
+            _, identities = speed.prepare_inputs(
+                Path(directory), speed.Runtimes(roles, roles, {})
+            )
             _, diagnosed = speed.prepare_inputs(
-                Path(directory), roles, roles, {}, diagnostics
+                Path(directory), speed.Runtimes(roles, roles, {}), diagnostics
             )
         self.assertEqual(diagnosed, identities)
         self.assertEqual(
@@ -3106,6 +3204,34 @@ class PassCountTests(unittest.TestCase):
         self.assertEqual(stocktake["instruction_speed"]["reference"]["Ir"], 40)
         self.assertNotIn("budget", stocktake["instruction_speed"])
 
+    def test_a_stale_anchor_run_projects_only_matching_scenarios(self) -> None:
+        stale, matching = list(ir.SPEED_ANCHORS)[:2]
+        identity = {"compatible": "elsewhere", "executable": "x"}
+        anchor = ir.SPEED_ANCHORS[matching]
+        anchored = dict(
+            anchor["anchor"],
+            identity={"compatible": ir.digest(["elsewhere", identity])},
+        )
+        with (
+            patch.object(ir, "identity", return_value=identity),
+            patch.dict(
+                ir.SPEED_ANCHORS,
+                {matching: cast(ir.SpeedAnchor, dict(anchor, anchor=anchored))},
+            ),
+        ):
+            results = {
+                name: self.count(name, ir.Profiling.STALE_ANCHOR)
+                for name in (stale, matching)
+            }
+        for name, result in results.items():
+            with self.subTest(name):
+                self.assertTrue(result["passed"], result["problems"])
+                measured = result["instruction_speed"]
+                self.assertEqual(measured["candidate"]["Ir"], 50)
+                self.assertEqual(measured["reference"]["Ir"], 40)
+                self.assertEqual("budget" in measured, name == matching)
+                self.assertEqual("stale_anchor" in measured, name == stale)
+
     def test_an_unequal_pair_or_an_unusable_profile_is_not_counted(self) -> None:
         for case in ("difference", "incomplete", "zero"):
             with self.subTest(case):
@@ -3204,6 +3330,9 @@ class PassCountOptionTests(unittest.TestCase):
         code, _, errors = child("--instructions", "--list", "roads-commands-tram")
         self.assertEqual(code, 2)
         self.assertIn("no scenario matches", errors)
+        code, _, errors = child("--stale-anchor", "--list")
+        self.assertEqual(code, 2)
+        self.assertIn("--stale-anchor requires --instructions", errors)
         for option in (
             ["--instructions"],
             ["--benchmark", "1", "--jobs", "1"],
@@ -3860,7 +3989,9 @@ class InputViewportTests(unittest.TestCase):
                 patch.object(registry, "scenario_modules", return_value=[]),
                 patch.object(simulate, "prepare_scenario", return_value=scenario),
             ):
-                _, identities = speed.prepare_inputs(root / "speed", roles, builds, env)
+                _, identities = speed.prepare_inputs(
+                    root / "speed", speed.Runtimes(roles, builds, env)
+                )
                 # The stocktake's plain launch of each role (run_scenario).
                 profiled = {
                     role: game_module.prepare_game(

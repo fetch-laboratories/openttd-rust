@@ -7,6 +7,7 @@
 #include "rust/road_ffi.h"
 #include "rust/engine_capabilities_ffi.h"
 #include "rust/engine_loading_ffi.h"
+#include "engine-pool.hpp"
 #include "rust/clock_ffi.h"
 #include "rust/clock_state.h"
 #include "timer/timer_game_calendar.h"
@@ -48,7 +49,7 @@ struct RoadAbiProbe {
 	uint32_t visual_stage = 0;
 	uint16_t post_effect_max = 80;
 	bool visual_eligible = true, reset_status = false;
-	bool fallback_cache = false, engine_replaced = false;
+	bool fallback_cache = false;
 	bool hidden_viewport_tail = false;
 	OpenTTDConsistState consist{};
 	OpenTTDVehicleOrderState orders{};
@@ -102,9 +103,13 @@ static void RoadBoundary()
 	road_abi_new_engine->bindings.grf_prop.grffile = &road_abi_new_grf;
 	road_abi_grf.grf_version = road_abi_new_grf.grf_version = 8;
 	road_abi_engine->vehicle_info.road.visual_effect = road_abi_new_engine->vehicle_info.road.visual_effect = 0x40;
-	t.vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * {
-		return road_abi_probe->engine_replaced ? road_abi_new_engine : road_abi_engine;
-	};
+	/* The original engine and its replacement. The property callback moves the front to engine 9;
+	 * the part behind it is of engine 9 from the start, and its engine is not read before that. */
+	static FixtureEnginePool engines;
+	engines.Put(0, road_abi_engine);
+	engines.Put(9, road_abi_new_engine);
+	t.vehicle.engine_pool = &engines.address;
+	road_abi_second.engine_type = 9;
 	static uint8_t cache_visual_byte = 0;
 	road_abi_vehicle.visual = road_abi_second.visual = road_abi_hidden.visual = &cache_visual_byte;
 	probe.leaves = &t.leaves;
@@ -180,7 +185,7 @@ static void RoadBoundary()
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */
 	resolver.shared = &t.shared;
-	capabilities.engine = [](uint16_t id) noexcept -> const OpenTTDEngine * { return id == 9 ? road_abi_new_engine : road_abi_engine; };
+	capabilities.pool = &engines.address;
 	static constexpr auto answer = [](uint16_t property, OpenTTDVehicle *u) noexcept -> uint16_t {
 		auto &p = *road_abi_probe;
 		if (property == 0x22) { ++p.cargo_ages; return CALLBACK_FAILED; }
@@ -190,7 +195,6 @@ static void RoadBoundary()
 			/* A late read must use the captured Engine for length, then the replaced Engine for speed. */
 			if (property == 0x23 && u == RoadAbiHandle()) { CHECK(p.cache_properties == 1); road_abi_engine->vehicle_info.road.shorten_factor = 2; }
 			if (property == 0x15) { CHECK(p.cache_properties == 3); road_abi_new_engine->vehicle_info.road.max_speed = 99; }
-			p.engine_replaced = true;
 			RoadAbiHandle()->engine_type = 9;
 			return property == 0x23 ? (u == RoadAbiHandle() ? CALLBACK_FAILED : 9) : 0;
 		}
@@ -232,17 +236,13 @@ static void RoadBoundary()
 
 	road_abi_vehicle.next = nullptr;
 	/* Running-cost property callbacks can replace the vehicle's engine. Price retains the original engine. */
-	probe.engine_replaced = false;
-	t.vehicle.engine = [](OpenTTDVehicle *u) noexcept -> const OpenTTDEngine * {
-		CHECK(u == RoadAbiHandle() && !road_abi_probe->engine_replaced);
-		return road_abi_engine;
-	};
+	road_abi_vehicle.engine_type = 0;
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static uint16_t running_answer;
 	running_answer = 4;
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
 		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY && static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v == RoadAbiHandle() && ro->callback_param1 == 9);
-		road_abi_probe->engine_replaced = true;
+		road_abi_vehicle.engine_type = 9; // A late engine read finds the new one, which has no running cost.
 		road_abi_grf.price_base_multipliers[1] = -2; // Read only after the callback has run.
 		return FixtureCallbackResult(running_answer);
 	}>(t.shared, road_abi_engine);
@@ -259,7 +259,7 @@ static void RoadBoundary()
 	int64_t answered_three = 0;
 	for (uint16_t answer : {uint16_t{3}, uint16_t{CALLBACK_FAILED}}) {
 		running_answer = answer;
-		probe.engine_replaced = false;
+		road_abi_vehicle.engine_type = 0;
 		const int64_t cost = openttd_rust_road_running_cost(v, probe.state, &t.leaves);
 		if (answer == 3) answered_three = cost;
 		else CHECK(cost == answered_three && cost != 0);
@@ -465,7 +465,7 @@ static void RoadBoundary()
 	openttd_rust_effect_bind(previous_creation);
 	openttd_rust_effect_destroy(emission_owner);
 	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n"); _vehicle_start_stop_dirty = nullptr;
-	t.vehicle.engine = nullptr;
+	t.vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
 	openttd_rust_engine_destroy(std::exchange(road_abi_engine, nullptr));
 }
@@ -500,7 +500,9 @@ static void RoadServiceBoundary()
 	const OpenTTDEngineDefaults engine_defaults{};
 	openttd_rust_engine_construct(service_engine, &engine_defaults, VEH_ROAD, UINT16_MAX);
 	service_engine->reliability = 0x9876;
-	t.vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * { return service_engine; };
+	static FixtureEnginePool service_engines;
+	service_engines.Put(0, service_engine);
+	t.vehicle.engine_pool = &service_engines.address;
 	static const uint32_t depot_penalty = 300;
 	static OpenTTDSettingAddresses catalog{};
 	catalog.maximum_go_to_depot_penalty = &depot_penalty;
@@ -592,7 +594,7 @@ static void RoadServiceBoundary()
 	CHECK(serviced(RoadServiceHandle(0)) && untouched(RoadServiceHandle(1)) && probe.depot_orders == 2);
 	openttd_rust_road_destroy(probe.head);
 	openttd_rust_road_destroy(probe.tail);
-	t.vehicle.engine = nullptr;
+	t.vehicle.engine_pool = nullptr;
 	openttd_rust_engine_destroy(std::exchange(service_engine, nullptr));
 	std::printf("road_service_moving_partial_and_parked_branches passed\n"); _vehicle_start_stop_dirty = nullptr;
 }

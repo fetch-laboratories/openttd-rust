@@ -19,7 +19,7 @@
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::debug::{Bytes, debug, grf_msg};
-use crate::engine_capabilities::{index, iterate_type};
+use crate::engine_capabilities::iterate_type;
 use crate::engine_type::EngineMiscFlag;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
@@ -803,7 +803,9 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::type_registry::reset_road_types(s.types());
 
     // Allocate temporary refit/cargo class data
-    crate::engine_loading::resize_gted((engine.get_pool_size)());
+    crate::engine_loading::resize_gted(crate::engine_capabilities::get_pool_size(
+        engine.capabilities,
+    ));
 
     // Fill rail type label temporary data for default trains
     for e in iterate_type(engine.capabilities, VehicleType::VEH_TRAIN) {
@@ -3069,7 +3071,7 @@ fn after_load_grfs(s: &Services) {
     crate::type_registry::init_road_types();
 
     for e in iterate_type(engine.capabilities, VehicleType::VEH_ROAD) {
-        let g = crate::engine_loading::gted(index(engine.capabilities, e));
+        let g = crate::engine_loading::gted(e.index());
         // SAFETY (each `(*g)` of this loop): the engine loader's contract; each borrow ends
         // with its statement.
         if unsafe { (*g).rv_max_speed } != 0 {
@@ -3122,7 +3124,7 @@ fn after_load_grfs(s: &Services) {
     }
 
     for e in iterate_type(engine.capabilities, VehicleType::VEH_TRAIN) {
-        let g = crate::engine_loading::gted(index(engine.capabilities, e));
+        let g = crate::engine_loading::gted(e.index());
         let mut railtypes = RailTypes::EMPTY;
         let mut i = 0;
         // SAFETY: The engine loader's contract; each borrow ends with its statement.

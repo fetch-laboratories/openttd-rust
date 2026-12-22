@@ -80,28 +80,24 @@ mod tests {
         };
         /// Rule one replaces `OLD` by `NEW` in `PLAIN`, when old by setting; rule two replaces
         /// `OLD` by itself in `ALL_GROUP`, with the setting off.
-        static RULES: *mut () = {
+        static RULES: *mut Renew = {
             let second = Box::leak(Box::new(Renew {
                 from: OLD.base(),
                 to: OLD.base(),
-                next: ptr::null_mut(),
                 group_id: GroupID::ALL_GROUP.base(),
-                replace_when_old: false,
+                ..Renew::default()
             }));
             ptr::from_mut(Box::leak(Box::new(Renew {
                 from: OLD.base(),
                 to: NEW.base(),
-                next: ptr::from_mut(second).cast(),
+                next: second,
                 group_id: PLAIN.base(),
                 replace_when_old: true,
+                ..Renew::default()
             })))
-            .cast()
         };
     }
 
-    extern "C" fn renew_state(renew: *mut crate::fleet::OpenTTDEngineRenew) -> *mut Renew {
-        renew.cast()
-    }
     extern "C" fn group_of(id: GroupID) -> GroupRecord {
         let index = match id {
             PLAIN => Some(0),
@@ -127,7 +123,7 @@ mod tests {
         let c = crate::test_kit::TestCompanies::new().leak().add(
             crate::company_type::CompanyID::from_base(0),
             |c| {
-                c.renewal_head = RULES.with(|r| *r).cast();
+                c.renewal_head = RULES.with(|r| *r);
             },
         );
         let mut when_old = false;
@@ -147,7 +143,6 @@ mod tests {
         let groups: &'static GroupServices = Box::leak(Box::new(GroupServices {
             group_get: group_of,
             group_get_if_valid: group_of,
-            renew_state,
             ..FLEET_GROUPS
         }));
         // The group's own rule, with the player's setting.

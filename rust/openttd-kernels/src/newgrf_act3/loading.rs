@@ -17,7 +17,6 @@ use crate::debug::grf_msg;
 use crate::engine::bindings::{
     CargoGrfPropsSpec, set_custom_engine_sprites, set_engine_grf, set_wagon_override_sprites,
 };
-use crate::engine_capabilities;
 use crate::engine_loading::get_new_engine;
 use crate::engine_type::EngineID;
 use crate::game_state::GameState;
@@ -157,7 +156,7 @@ fn vehicle_map_sprite_group(
             return Ok(());
         };
 
-        engines.push((e, engine_capabilities::index(s.engine().capabilities, e)));
+        engines.push((e, e.index()));
         if !wagover {
             last_engines_set(i, engines[i].1);
         }

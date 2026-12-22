@@ -16,15 +16,13 @@ struct OpenTTDEngineLoadingServices {
 	const OpenTTDVehicleResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
 
+	const OpenTTDEngineDefaults *defaults;
 	const uint8_t *engine_counts;
 	const uint8_t *engine_offsets;
 
-	bool (*can_allocate_item)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_item);
 	void (*clean_pool)() noexcept OPENTTD_SERVICE_DEFAULT(clean_pool);
 	const OpenTTDEngine *(*construct)(VehicleType, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct);
 	void (*construct_at)(VehicleType, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct_at);
-	size_t (*get_num_items)() noexcept OPENTTD_SERVICE_DEFAULT(get_num_items);
-	size_t (*get_pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(get_pool_size);
 	bool (*is_valid_image_index_aircraft)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_aircraft);
 	bool (*is_valid_image_index_road)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_road);
 	bool (*is_valid_image_index_ship)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(is_valid_image_index_ship);
@@ -41,8 +39,6 @@ void openttd_rust_engine_set_override(uint32_t, uint32_t);
 const OpenTTDEngine *openttd_rust_get_new_engine(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t, bool);
 uint16_t openttd_rust_engine_new_id(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t);
 OpenTTDEngineMappingView openttd_rust_engine_mappings(uint8_t);
-void openttd_rust_engine_mapping_clear();
 uint16_t openttd_rust_engine_mapping_get(uint8_t, uint16_t, uint32_t);
-void openttd_rust_engine_mapping_set(uint8_t, uint16_t, uint32_t, uint8_t, uint16_t);
 }
 #endif

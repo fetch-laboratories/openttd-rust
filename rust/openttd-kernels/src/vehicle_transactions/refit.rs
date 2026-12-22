@@ -64,7 +64,7 @@ impl Services {
     }
     /// `v->GetEngine()`.
     pub(crate) fn vehicle_engine(&self, v: *mut VehicleRecord) -> crate::vehicle::EngineRef {
-        (self.common.vehicles.engine)(crate::vehicle::VehicleRef::of(v))
+        crate::vehicle::VehicleRef::of(v).get_engine(self.common.vehicles)
     }
 }
 #[derive(Clone, Copy)]

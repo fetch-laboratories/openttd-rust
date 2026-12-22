@@ -2,12 +2,10 @@ add_subdirectory(compat)
 
 add_files(
     afterload.cpp
-    autoreplace_sl.cpp
     cargopacket_sl.cpp
     company_sl.cpp
     depot_sl.cpp
     economy_sl.cpp
-    engine_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
     group_sl.cpp

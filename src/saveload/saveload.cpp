@@ -52,6 +52,7 @@
 #include "saveload_internal.h"
 #include "saveload_filter.h"
 #include "../rust/encoded_adapter.hpp"
+#include "../rust/engine_capabilities_ffi.h"
 #include "../rust/misc_sl_table.h"
 #include "../rust/saveload_ffi.h"
 #include "../rust/saveload_table.h"
@@ -270,8 +271,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
 	.cargo_packet_get = &RustSaveReferenceGet<CargoPacket>,
 	.cargo_packet_index = &RustSaveReferenceIndex<CargoPacket>,
-	.engine_renew_get = &RustSaveReferenceGet<EngineRenew>,
-	.engine_renew_index = &RustSaveReferenceIndex<EngineRenew>,
 	.orders = &GetRustOrdersLeaves(),
 	.persistent_storage_get = &RustSaveReferenceGet<PersistentStorage>,
 	.persistent_storage_index = &RustSaveReferenceIndex<PersistentStorage>,
@@ -382,7 +381,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _map_chunk_handlers;
 	extern const ChunkHandlerTable _setting_chunk_handlers;
 	extern const ChunkHandlerTable _company_chunk_handlers;
-	extern const ChunkHandlerTable _engine_chunk_handlers;
 	extern const ChunkHandlerTable _veh_chunk_handlers;
 	extern const ChunkHandlerTable _waypoint_chunk_handlers;
 	extern const ChunkHandlerTable _depot_chunk_handlers;
@@ -395,7 +393,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _game_chunk_handlers;
 	extern const ChunkHandlerTable _group_chunk_handlers;
 	extern const ChunkHandlerTable _cargopacket_chunk_handlers;
-	extern const ChunkHandlerTable _autoreplace_chunk_handlers;
 
 	/** The native chunks. */
 	static const ChunkHandlerTable _chunk_handler_tables[] = {
@@ -408,7 +405,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_industry_chunk_handlers,
 		_economy_chunk_handlers,
 		_subsidy_chunk_handlers,
-		_engine_chunk_handlers,
 		_town_chunk_handlers,
 		_sign_chunk_handlers,
 		_station_chunk_handlers,
@@ -416,7 +412,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_game_chunk_handlers,
 		_group_chunk_handlers,
 		_cargopacket_chunk_handlers,
-		_autoreplace_chunk_handlers,
 	};
 
 	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;
@@ -1257,7 +1252,7 @@ extern void ClearOldOrders();
 static void ResetSaveloadData()
 {
 	ClearOldOrders();
-	ResetTempEngineData();
+	openttd_rust_engine_reset_temp_data();
 	ClearRailTypeLabelList();
 	ClearRoadTypeLabelList();
 	ResetOldWaypoints();
