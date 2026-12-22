@@ -313,7 +313,7 @@ mod ship_yapf;
 mod signal;
 mod signal_func;
 pub mod signal_type;
-mod signs_base;
+pub mod signs_base;
 mod signs_cmd;
 pub mod signs_type;
 mod slope_func;

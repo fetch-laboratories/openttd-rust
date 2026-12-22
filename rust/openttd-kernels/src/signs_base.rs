@@ -5,10 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `signs_base.h`: base class for signs, with `Sign::~Sign` of `signs.cpp`. The sign pool's
-//! items are the [`Sign`] records themselves; no C++ shell exists, and the generated
-//! declaration is C++'s `Sign`, which C++ reads in place through a view of the pool. C++'s
-//! drawing (phase 5) alone writes `sign`, through `TrackedViewportSign`'s own methods.
+//! `signs_base.h`: base class for signs, with `Sign::~Sign` of `signs.cpp`.
+//!
+//! The sign pool's items are the [`Sign`] records themselves; no C++ shell exists, and the
+//! generated declaration is C++'s `Sign`, which C++ reads in place through a view of the pool.
+//! C++'s drawing (phase 5) alone writes `sign`, through `TrackedViewportSign`'s own methods.
 //!
 //! Contract: every access runs with the game-state mutex held. A [`SignRef`] is live from the
 //! lookup or allocation that returns it until its deletion, and each access is one field-sized
@@ -27,10 +28,6 @@ use crate::viewport_type::TrackedViewportSign;
 crate::abi::shared_records! {
     fn abi_record;
     /// `Sign`: a sign on the map.
-    #[expect(
-        clippy::struct_field_names,
-        reason = "`Sign::sign` keeps the original member's name, which C++ reads"
-    )]
     "Sign" ["signs_base"] => pub struct Sign {
         /// `PoolItem::index`: the sign's slot.
         pub index: SignID => "SignID",
@@ -108,8 +105,11 @@ pub extern "C" fn openttd_rust_sign_pool() -> *mut PoolCore {
     SIGN_POOL.core()
 }
 
-/// `new (index) Sign()`, for the old savegame loader, whose indices are below the pool's
-/// limit and used once in a cleaned pool.
+/// `new (index) Sign()`, for the old savegame loader.
+///
+/// # Panics
+/// Where `index` is past the pool's limit or used. The loader's indices are below the limit,
+/// and each is used once in a cleaned pool.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_sign_new(index: SignID) -> *mut Sign {
