@@ -421,6 +421,9 @@ impl GroupStatisticsRef {
         // SAFETY: The live record; the counts are borrowed for the clear only.
         unsafe { &mut (*self.0).num_engines }.clear();
     }
+}
+
+impl GroupStatisticsRef {
     /// `ClearProfits`.
     pub(crate) fn clear_profits(self) {
         self.set_profit_last_year(0);
