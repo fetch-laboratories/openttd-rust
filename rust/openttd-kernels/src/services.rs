@@ -941,7 +941,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_bits: set_three,
         set_road_directions: zone,
         // Stations and waypoints.
-        station_pool: std::ptr::null(),
+        station_pool: crate::test_tables::NO_STATIONS,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         // Towns.
         town_by_id: crate::test_tables::unreachable1,

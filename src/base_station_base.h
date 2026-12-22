@@ -253,6 +253,9 @@ struct SpecializedStation : public BaseStation {
 		return (T *)st;
 	}
 
+	/** The shell of a station record, with type checking. */
+	static inline T *From(OpenTTDBaseStation *st) { return From(st->shell); }
+
 	/**
 	 * Converts a const BaseStation to const SpecializedStation with type checking.
 	 * @param st BaseStation pointer

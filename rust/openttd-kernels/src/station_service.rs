@@ -2780,6 +2780,36 @@ pub(crate) unsafe fn modify_rating(st: *mut BaseStation, amount: i32) {
     }
 }
 
+/// Test access to the goods and the queue of a live station record.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{BaseStation, OpenTTDVehicleShell};
+    use crate::station_base::goods_entry::{State, States};
+
+    /// Give cargo 0 the rating `rating`.
+    pub(crate) fn rate(st: *mut BaseStation, rating: u8) {
+        let mut status = States::from_base(0);
+        status.set(State::Rating);
+        // SAFETY: The test's live station; field-sized stores.
+        unsafe {
+            (*st).cargo[0].status = status.base();
+            (*st).cargo[0].rating = rating;
+        }
+    }
+
+    /// The rating of cargo 0.
+    pub(crate) fn rating(st: *const BaseStation) -> u8 {
+        // SAFETY: The test's live station; a field-sized load.
+        unsafe { (*st).cargo[0].rating }
+    }
+
+    /// `st->loading_vehicles.push_back(vehicle)`.
+    pub(crate) fn queue(st: *mut BaseStation, vehicle: *mut OpenTTDVehicleShell) {
+        // SAFETY: The test's live station; the entry only carries the shell.
+        unsafe { super::loading_vehicles_push_back(st, vehicle) };
+    }
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoCapacity" ["probe"] => CargoCapacity {
@@ -2852,7 +2882,8 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{create, destroy, load_unload_station, loading_vehicles_size};
+    use super::{load_unload_station, loading_vehicles_size};
+    use crate::base_station_base::BaseStation;
     use crate::texteff::{INVALID_TE_ID, TextEffectID};
     use crate::vehicle::VehicleRef;
     use std::cell::{Cell, RefCell};
@@ -2923,12 +2954,11 @@ mod tests {
     /// table here is null, so a service call or table read before that return faults.
     #[test]
     fn empty_station_reaches_no_service() {
-        let st = create();
-        // SAFETY: `st` is a live owner; the empty queue returns before any table is read.
+        let st = &raw mut *Box::<BaseStation>::default();
+        // SAFETY: `st` is a live record; the empty queue returns before any table is read.
         unsafe {
             load_unload_station(st, null(), null(), null(), null_mut(), null_mut());
             assert_eq!(loading_vehicles_size(st), 0);
-            destroy(st);
         }
     }
 }

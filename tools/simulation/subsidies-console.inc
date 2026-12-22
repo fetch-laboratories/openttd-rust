@@ -77,7 +77,7 @@ static bool SubsidyScenario(std::span<std::string_view> args)
 		SubsidyClean(); _settings_game.difficulty.subsidy_multiplier = multiplier;
 		for (Source dst : {town, other, industry, destination}) CmdCreateSubsidy(DoCommandFlag::Execute, cargo, town, dst);
 		if (!FixtureCanAllocatePackets() || !FixtureCanAllocatePayment()) FixtureAbort(__LINE__);
-		CargoPacket *cp = FixtureNewPacket(st->index, 10, town); FixtureLoadPacket(cp, st->xy); TileIndex tile = TileXY((TileX(st->xy) + 10) % Map::SizeX(), TileY(st->xy));
+		CargoPacket *cp = FixtureNewPacket(st->index, 10, town); FixtureLoadPacket(cp, FIXTURE_FIELD(st, xy)); TileIndex tile = TileXY((TileX(FIXTURE_FIELD(st, xy)) + 10) % Map::SizeX(), TileY(FIXTURE_FIELD(st, xy)));
 #ifdef WITH_RUST
 		/* CargoPacket::GetDistance and CargoPayment::PayFinalDelivery, whose bodies are Rust's. */
 		CargoPayment *payment = FixtureNewPayment(front); Money base = GetTransportedGoodsIncome(10, openttd_rust_cargo_packet_distance(cp, CargoStorageServices(), tile.base()), FixturePacketPeriods(cp), cargo);

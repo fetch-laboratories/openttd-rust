@@ -843,40 +843,39 @@ mod tests {
     }
 
     thread_local! {
-        static CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
-            station_if_valid: no_station,
-            ..crate::test_tables::CATCHMENT
-        };
         static STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
             crate::station_cmd::CommandServicesTable {
-                tile_area: absent_area,
+                road_waypoint_tile_area: absent_area,
                 ..crate::test_tables::STATION_COMMANDS
             };
+        /// The pool of the stations below: a waypoint at the sign (7), without a tile area.
+        static STATIONS: *const *const crate::pool::PoolDescriptor =
+            crate::test_kit::TestStations::one(WAYPOINT, |st| {
+                crate::base_station_base::set_xy(st, TileIndex::from_base(7));
+                crate::base_station_base::add_facilities(
+                    st,
+                    crate::station_type::StationFacilities::from_element(
+                        crate::station_type::StationFacility::Waypoint,
+                    ),
+                );
+            })
+            .0;
     }
-    extern "C" fn no_station(
-        _: crate::station_type::StationID,
-    ) -> *mut crate::base_station_base::BaseStation {
-        ptr::null_mut()
-    }
+    const WAYPOINT: crate::station_type::StationID =
+        crate::station_type::StationID::from_base(4321);
     extern "C" fn absent_area(
-        _: *const crate::base_station_base::BaseStation,
-        _: u8,
-    ) -> crate::tilearea::TileArea {
-        crate::tilearea::TileArea::new(TileIndex::INVALID_TILE, 0, 0)
-    }
-    extern "C" fn some_station(_: u16) -> *mut crate::base_station_base::BaseStation {
-        NonNull::dangling().as_ptr()
-    }
-    fn station_sign(_: *const crate::base_station_base::BaseStation) -> TileIndex {
-        TileIndex::from_base(7)
+        wp: *mut crate::base_station_base::BaseStation,
+    ) -> *mut crate::tilearea::TileArea {
+        assert_eq!(crate::base_station_base::index(wp), WAYPOINT);
+        Box::into_raw(Box::new(crate::tilearea::TileArea::new(
+            TileIndex::INVALID_TILE,
+            0,
+            0,
+        )))
     }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         STATION_COMMANDS.with(ptr::from_ref)
     }
-    extern "C" fn catchment() -> *const crate::station::CatchmentServices {
-        CATCHMENT.with(ptr::from_ref)
-    }
-
     /// A 64 by 64 map with an empty allocation, with recorded native
     /// assertions. The tables live for the test process.
     fn shared() -> Services {
@@ -890,15 +889,13 @@ mod tests {
             6,
         );
         crate::services_assert::clear_failures();
-        crate::base_station_base::testing::set_xy(station_sign);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
         let s = Services {
             movement,
-            base_station: some_station,
             station_commands,
-            station_catchment: catchment,
+            station_pool: STATIONS.with(|pool| *pool),
             ..crate::services::fixture(ptr::null_mut(), unexpected_random)
         };
         movement.shared = Box::leak(Box::new(s));
@@ -1227,29 +1224,16 @@ mod tests {
         shared();
     }
 
-    thread_local! {
-        static ASKED_STATION: Cell<Option<u16>> = const { Cell::new(None) };
-    }
-    extern "C" fn asked_station(id: u16) -> *mut crate::base_station_base::BaseStation {
-        ASKED_STATION.set(Some(id));
-        NonNull::dangling().as_ptr()
-    }
-
     /// `SetDestination` reads the live order: a waypoint order, whose stored type byte carries
     /// a flag above the type bits, selects the waypoint of its destination as a road-waypoint
     /// destination, at the tile `CalcClosestStationTile` gives for an absent area (the sign).
     #[test]
     fn a_waypoint_order_selects_its_waypoint_as_the_destination() {
-        let s = Services {
-            base_station: asked_station,
-            ..shared()
-        };
-        ASKED_STATION.set(None);
+        let s = shared();
         let waypoint =
             OrderType::from_underlying(OrderType::OT_GOTO_WAYPOINT.to_underlying() | 0x40);
         let mut pf = search_to(&s, input(), waypoint, 4321);
         pf.set_destination();
-        assert_eq!(ASKED_STATION.get(), Some(4321));
         assert_eq!(
             pf.dest_station,
             crate::station_type::StationID::from_base(4321)

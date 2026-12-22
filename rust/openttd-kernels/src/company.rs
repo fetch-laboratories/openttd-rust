@@ -2255,10 +2255,6 @@ fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
 }
 
 /// `CalculateCompanyAssetValue`: calculate the value of the assets of a company.
-#[expect(
-    unsafe_code,
-    reason = "borrows the process-lifetime immutable station service table from commands.station"
-)]
 fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     let owner = c.index();
 

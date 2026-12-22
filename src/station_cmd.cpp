@@ -100,7 +100,6 @@
 #include "rust/vehicle_visits_ffi.h"
 #include "rust/services_linkgraph.h"
 #include "rust/station_lifecycle_ffi.h"
-#include "rust/base_station_ffi.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
 

@@ -16,6 +16,7 @@
 #include "core/backup_type.hpp"
 #include "core/random_func.hpp"
 #include "town.h"
+#include "vehicle-record-fixture.hpp"
 #include "signs_base.h"
 #include "fios.h"
 #include "heightmap.h"
@@ -459,7 +460,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 #else
 	_station_kdtree.Insert(station->index);
 #endif
-	station->town = town; station->owner = company->index;
+	FIXTURE_FIELD(station, town) = town; FIXTURE_FIELD(station, owner) = company->index;
 	TownActionMoney(town, company, other);
 	TownStatueSearch(town, company);
 	fmt::print(stderr, "TOWN action-mask {} {}\n", GetMaskOfTownActions(company->index, town).base(), GetMaskOfTownActions(COMPANY_SPECTATOR, town).base());
@@ -482,8 +483,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	_station_kdtree.Insert(stations[i]->index);
 #endif
 
-		stations[i]->town = i < 2 ? town : neighbour;
-		stations[i]->owner = i % 2 == 0 ? company->index : other->index;
+		FIXTURE_FIELD(stations[i], town) = i < 2 ? town : neighbour;
+		FIXTURE_FIELD(stations[i], owner) = i % 2 == 0 ? company->index : other->index;
 	}
 	Backup<CompanyID> local(_local_company, company->index);
 	/* Observe ShowErrorMessage without creating a GUI window under -vnull. */
@@ -552,7 +553,7 @@ static bool CommandsScenario(std::span<std::string_view> args)
 		if (industry == nullptr) std::abort();
 		industry->town = target; oilrig = industry->index;
 		for (TileIndex part : industry->location) if (IsTileType(part, MP_INDUSTRY) && GetIndustryGfx(part) == GFX_OILRIG_1 && IsTileType(part + TileDiffXY(0, 1), MP_INDUSTRY)) { BuildOilRig(part); break; }
-		for (Station *st : Station::Iterate()) if (st->industry == industry) st->town = target;
+		for (Station *st : Station::Iterate()) if (st->industry == industry) FIXTURE_FIELD(st, town) = target;
 		break;
 	}
 	restrictions.Restore();
@@ -567,11 +568,11 @@ static bool CommandsScenario(std::span<std::string_view> args)
 #else
 	_station_kdtree.Insert(veto->index);
 #endif
-	veto->town = target; veto->owner = company->index;
+	FIXTURE_FIELD(veto, town) = target; FIXTURE_FIELD(veto, owner) = company->index;
 	Cost("delete-station-veto", CmdDeleteTown(DoCommandFlag::Execute, removed));
 	delete veto;
 	if (!Waypoint::CanAllocateItem()) std::abort();
-	Waypoint *waypoint = new Waypoint(target->xy); waypoint->town = target; waypoint->owner = company->index;
+	Waypoint *waypoint = new Waypoint(target->xy); FIXTURE_FIELD(waypoint, town) = target; FIXTURE_FIELD(waypoint, owner) = company->index;
 	Cost("delete-waypoint-veto", CmdDeleteTown({}, removed)); delete waypoint;
 	if (!Depot::CanAllocateItem()) std::abort();
 	Depot *depot = new Depot(target->xy); depot->town = target;

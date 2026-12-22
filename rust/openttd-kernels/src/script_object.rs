@@ -331,27 +331,10 @@ pub unsafe extern "C" fn openttd_rust_script_object_initialize_randomizers(
 pub(crate) mod test_support {
     use crate::company_type::CompanyID;
     use crate::services::Services;
-    use crate::station::{BaseStation, CatchmentServices};
-    use crate::station_type::StationID;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     /// The company the fixture's company mode executes as; only it is valid.
     pub(crate) const COMPANY: CompanyID = CompanyID::from_base(0);
 
-    /// How many stations the bodies looked up since the fixture was made.
-    pub(crate) static STATION_LOOKUPS: AtomicU32 = AtomicU32::new(0);
-
-    extern "C" fn station_if_valid(_: StationID) -> *mut BaseStation {
-        STATION_LOOKUPS.fetch_add(1, Ordering::Relaxed);
-        std::ptr::null_mut()
-    }
-    const CATCHMENT: CatchmentServices = CatchmentServices {
-        station_if_valid,
-        ..crate::test_tables::CATCHMENT
-    };
-    extern "C" fn station_catchment() -> *const CatchmentServices {
-        &CATCHMENT
-    }
     extern "C" fn no() -> bool {
         false
     }
@@ -399,11 +382,9 @@ pub(crate) mod test_support {
     impl Fixture {
         pub(crate) fn new() -> Self {
             let map = crate::trees::tests::install(6, crate::tile_type::TileType::MP_CLEAR, false);
-            STATION_LOOKUPS.store(0, Ordering::Relaxed);
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
                 company_identity,
-                station_catchment,
                 type_availability,
                 ..crate::test_tables::SHARED
             }));

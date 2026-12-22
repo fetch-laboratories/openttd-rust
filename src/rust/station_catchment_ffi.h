@@ -82,7 +82,7 @@ public:
 		using pointer = TStation *const *;
 		using reference = TStation *;
 		explicit const_iterator(const OpenTTDStationListEntry *entry = nullptr) : entry(entry) {}
-		TStation *operator*() const { return TStation::From(this->entry->station->shell); }
+		TStation *operator*() const { return TStation::From(this->entry->station); }
 		const_iterator &operator++() { ++this->entry; return *this; }
 		const_iterator operator++(int) { const_iterator old = *this; ++this->entry; return old; }
 		bool operator==(const const_iterator &other) const = default;

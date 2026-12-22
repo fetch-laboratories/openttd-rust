@@ -1710,7 +1710,8 @@ mod evidence_tests {
         static TOWNS: RefCell<Vec<*mut crate::town::State>> = const { RefCell::new(Vec::new()) };
         /// The one group's Rust owner, which also stands for its shell.
         static GROUP: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
-        static STATION_OWNER: Cell<u8> = const { Cell::new(0) };
+        /// The one station's record, in the pool [`station_pool`] gives.
+        static STATION: Cell<*mut crate::base_station_base::BaseStation> = const { Cell::new(std::ptr::null_mut()) };
         static STATS: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
         /// The vehicle pool: each record, null once destroyed.
         static VEHICLES: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> =
@@ -1818,30 +1819,31 @@ mod evidence_tests {
             t.get()
         })
     }
-    /// `Station::Iterate()` over the one station, whose service record is never read here.
-    extern "C" fn for_each_station(context: *mut c_void, visit: crate::services::StationVisitor) {
-        // SAFETY: The visitor and its context come from `Services::for_each_station`.
-        unsafe {
-            visit(
-                context,
-                std::ptr::without_provenance(1),
-                std::ptr::null_mut(),
-                0,
-            );
+    /// The pool of the one station.
+    fn station_pool() -> *const *const crate::pool::PoolDescriptor {
+        thread_local! {
+            static STATION_POOL: *const *const crate::pool::PoolDescriptor = {
+                let (pool, station) = crate::test_kit::TestStations::one(
+                    crate::station_type::StationID::from_base(0),
+                    |_| (),
+                );
+                STATION.set(station);
+                pool
+            };
         }
+        STATION_POOL.with(|pool| *pool)
     }
-    extern "C" fn station_owner(_: *mut crate::station::BaseStation) -> u8 {
-        STATION_OWNER.get()
+    fn station_owner() -> CompanyID {
+        station_pool();
+        crate::base_station_base::owner(STATION.get())
     }
-    extern "C" fn set_station_owner(_: *mut crate::station::BaseStation, owner: u8) {
-        STATION_OWNER.set(owner);
-        trace(format!("station owner {owner}"));
+    fn set_station_owner(owner: CompanyID) {
+        station_pool();
+        crate::base_station_base::set_owner(STATION.get(), owner);
     }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-        const WORLD: crate::station_service::World = crate::station_service::World {
-            station_owner,
-            ..STATION_WORLD
-        };
+        const WORLD: crate::station_service::World =
+            crate::station_service::World { ..STATION_WORLD };
         // The command table whose company getter the group bodies reach the company table by.
         const COMMAND: crate::services::CommandServices = crate::services::CommandServices {
             company: fleet_company,
@@ -1850,7 +1852,6 @@ mod evidence_tests {
         const TABLE: crate::station_cmd::CommandServicesTable =
             crate::station_cmd::CommandServicesTable {
                 station: std::ptr::from_ref(&WORLD),
-                set_station_owner,
                 command: std::ptr::from_ref(&COMMAND),
                 ..STATION_COMMANDS
             };
@@ -1965,7 +1966,7 @@ mod evidence_tests {
                 vehicle_next,
                 screen_dirty,
                 company_identity,
-                for_each_station,
+                station_pool: station_pool(),
                 station_commands,
                 map: crate::map_func::fixture::statics(),
                 settings: leak(crate::settings_type::SettingAddresses {
@@ -2020,7 +2021,6 @@ mod evidence_tests {
             group_all,
             group_default: group_all,
             use_free_group,
-            next_waypoint: end,
             next_sign: end,
             change_window_owner,
             close_company_windows,
@@ -2071,7 +2071,7 @@ mod evidence_tests {
             FINANCES.set(std::array::from_fn(|i| record(i).finances()));
             GROUP.set(world.group);
             STATS.set(world.stats);
-            STATION_OWNER.set(1);
+            set_station_owner(CompanyID::from_base(1));
             CURRENT.set(0);
             LOCAL.set(0);
             crate::map_func::fixture::set_dimensions(0, 0);
@@ -2199,14 +2199,9 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        [
-            "free group of 0",
-            "station owner 0",
-            "window owner 1 0",
-            "screen",
-        ]
-        .map(str::to_owned)
-        .to_vec()
+        ["free group of 0", "window owner 1 0", "screen"]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
@@ -2437,7 +2432,7 @@ mod evidence_tests {
             (read_field!(group, owner), read_field!(group, number)),
             (0, 7)
         );
-        assert_eq!(STATION_OWNER.get(), 0);
+        assert_eq!(station_owner(), CompanyID::from_base(0));
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4 + 5);
         assert_eq!(
             read_field!(record(1).vehicle_defaults(), servint_trains),
@@ -2501,15 +2496,9 @@ mod evidence_tests {
         );
         assert_eq!(
             traced(),
-            [
-                "destroy vehicle 0",
-                "delete group 0",
-                "station owner 16",
-                "screen"
-            ]
-            .map(str::to_owned)
+            ["destroy vehicle 0", "delete group 0", "screen"].map(str::to_owned)
         );
-        assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
+        assert_eq!(station_owner(), Owner::OWNER_NONE);
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
         assert_eq!(objectives_left(), objectives_kept());

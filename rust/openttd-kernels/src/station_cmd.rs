@@ -6411,7 +6411,7 @@ mod docking_tests {
         let ctx = unsafe { super::Ctx::new(&raw const table) };
         let industries = crate::industry::record::fixture::TestIndustries::new();
         industries.add_at(0, |_| ());
-        let station = std::ptr::dangling_mut::<crate::station_type::Station>();
+        let station = std::ptr::dangling_mut::<crate::base_station_base::BaseStation>();
         industries.add_at(1, |i| i.neutral_station = station);
         // Each buoy's four neighbours in direction order, then the valid ones the path reads.
         let cases: [(u32, [u32; 4], &[u32]); 2] = [
@@ -6448,11 +6448,7 @@ mod docking_tests {
                     h: 0,
                 });
                 crate::map_func::with_native_debug(true, || ctx.check_for_docking_tile(tile));
-                assert_eq!(
-                    DOCKING_AREAS.take(),
-                    [station.cast()],
-                    "neighbour {neighbour}"
-                );
+                assert_eq!(DOCKING_AREAS.take(), [station], "neighbour {neighbour}");
                 let area = AREA.get();
                 assert_eq!((area.tile, area.w, area.h), (tile, 1, 1));
                 assert!(world.is_docking_tile(tile));

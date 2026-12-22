@@ -532,7 +532,6 @@ mod tests {
         });
         CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
             shared,
-            station_count: crate::test_tables::const_default0,
             ..crate::test_tables::CATCHMENT
         }));
         let (services, generation) = make_placement_services(shared);

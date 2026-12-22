@@ -65,7 +65,7 @@ static void ReservedDeparture()
 		Station *st = Station::Get(FIXTURE_GET(u, LastStationVisited, last_station_visited));
 		auto &cargo = st->goods[FIXTURE_FIELD(u, cargo_type)].GetOrCreateData().cargo;
 		if (!FixtureCanAllocatePackets()) std::abort();
-		cargo.Append(FixtureNewPacket(7, 3, st->index, st->xy, Money(133)), StationID::Invalid());
+		cargo.Append(FixtureNewPacket(7, 3, st->index, FIXTURE_FIELD(st, xy), Money(133)), StationID::Invalid());
 		const std::array<StationID, 1> next{StationID::Invalid()};
 #ifdef WITH_RUST
 		/* StationCargoList::Reserve and VehicleCargoList::ActionCount, whose bodies are Rust's. */
@@ -144,7 +144,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 	/* Depot orders at the depot nearest each first stop: a paid refit, a free one
 	 * (a bus cannot carry mail, so no part changes) and a halt. */
 	auto depot = [&](Vehicle *u, VehicleOrderID index, OrderDepotActionFlags action, CargoType cargo) {
-		TileIndex from = Station::Get(u->GetOrder(0)->GetDestination().ToStationID())->xy;
+		TileIndex from = FIXTURE_FIELD(Station::Get(u->GetOrder(0)->GetDestination().ToStationID()), xy);
 		const Depot *best = nullptr;
 		for (const Depot *d : Depot::Iterate()) {
 			if (GetTileOwner(d->xy) != FIXTURE_GET(u, Owner, owner) || !(FIXTURE_GET(u, Type, type) == VEH_TRAIN ? IsRailDepotTile(d->xy) : IsRoadDepotTile(d->xy))) continue;

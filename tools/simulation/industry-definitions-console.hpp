@@ -13,6 +13,7 @@
 #include "grf-file-fixture.hpp"
 #include "override-manager-fixture.hpp"
 #include "grf-config-fixture.hpp"
+#include "vehicle-record-fixture.hpp"
 
 static uint32_t DefinitionGRFID(const char *text)
 {
@@ -120,7 +121,7 @@ static bool IndustryDefinitionsScenario(std::span<std::string_view> args)
 	for (const Industry *source : Industries().Iterate()) {
 		if (source->type != 0) continue;
 		for (const Station *station : FixtureStationsNear(source)) {
-			AutoRestoreBackup company(_current_company, station->owner);
+			AutoRestoreBackup company(_current_company, FIXTURE_FIELD(station, owner));
 			for (TileIndex at{0}; at < Map::Size(); ++at) {
 				if (!station->TileIsInCatchment(at) || !IsTileType(at, MP_CLEAR) || CmdBuildIndustry({}, at, 0, 0, true, 0x475).Failed()) continue;
 				CommandCost result = Command<CMD_BUILD_INDUSTRY>::Do(DoCommandFlag::Execute, at, IndustryType{0}, 0, true, 0x475);

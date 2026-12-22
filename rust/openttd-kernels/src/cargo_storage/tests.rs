@@ -636,9 +636,8 @@ mod payment {
         pub(super) static LIST: Cell<*mut CargoList> = const { Cell::new(std::ptr::null_mut()) };
         /// Each income callback: final delivery, pieces, the list's total at the call.
         pub(super) static INCOME: RefCell<Vec<(bool, u32, u32)>> = const { RefCell::new(Vec::new()) };
-        /// Whether the final delivery's `Station::Get` was called.
+        /// Whether the final delivery reached its station's town.
         pub(super) static DELIVERY: Cell<bool> = const { Cell::new(false) };
-        static STATION: Cell<*mut crate::station_service::Service> = const { Cell::new(std::ptr::null_mut()) };
         static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(std::ptr::null_mut()) };
         static TOWN: Cell<*mut crate::town::State> = const { Cell::new(std::ptr::null_mut()) };
         static SUBSIDIES: Cell<*const crate::subsidy::Services> = const { Cell::new(std::ptr::null()) };
@@ -710,16 +709,6 @@ mod payment {
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
     }
-    /// `Station::Get(200)`: the fixture's station.
-    extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, 200);
-        DELIVERY.set(true);
-        crate::station_service::LoadingStation {
-            native: std::ptr::dangling_mut(),
-            base: std::ptr::dangling_mut(),
-            state: STATION.get(),
-        }
-    }
     extern "C" fn no_source_flag(
         _: crate::town_type::TownID,
         _: crate::subsidy_type::PartOfSubsidy,
@@ -729,12 +718,8 @@ mod payment {
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.get()
     }
-    extern "C" fn station_town(
-        _: *const crate::station::Station,
-    ) -> *const crate::town_type::TownHandle {
-        std::ptr::dangling()
-    }
     extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
+        DELIVERY.set(true);
         TOWN.get()
     }
     extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
@@ -767,6 +752,16 @@ mod payment {
         shared.station_catchment = station_catchment;
         shared.town_owner = town_owner;
         shared.sprite_groups = sprite_groups;
+        let (station_pool, station) =
+            crate::test_kit::TestStations::one(StationID::from_base(200), |st| {
+                crate::base_station_base::set_town(st, std::ptr::dangling());
+            });
+        // SAFETY: `station` is the live station record created directly above.
+        unsafe {
+            (*crate::station_service::openttd_rust_station_service_fields(station))
+                .always_accepted = 1;
+        }
+        shared.station_pool = station_pool;
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
         CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
             shared,
@@ -777,13 +772,6 @@ mod payment {
             has_source_flag: no_source_flag,
             ..crate::test_tables::SUBSIDY
         })));
-        let owner = crate::station_service::create();
-        // SAFETY: `owner` is the live station service created directly above.
-        unsafe {
-            (*crate::station_service::openttd_rust_station_service_fields(owner)).always_accepted =
-                1;
-        }
-        STATION.set(owner);
         // Company 0, whose finances the delivery counts.
         let companies = crate::test_kit::TestCompanies::new().leak();
         FINANCES.set(
@@ -814,7 +802,7 @@ mod payment {
                 ..crate::test_tables::INDUSTRY_RESOLVER
             }));
         let stations: &'static _ = Box::leak(Box::new(crate::station_service::World {
-            station,
+            shared,
             ..crate::test_tables::STATION_WORLD
         }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
@@ -822,7 +810,6 @@ mod payment {
             registry,
             resolver,
             shared,
-            station_town,
             stations,
             subsidies,
             ..crate::test_tables::CARGO

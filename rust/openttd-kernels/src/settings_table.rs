@@ -497,10 +497,6 @@ fn check_road_side(s: &Services) -> bool {
 }
 
 /// `CheckFreeformEdges`.
-#[expect(
-    unsafe_code,
-    reason = "borrows the shared registry's process-lifetime catchment and station tables"
-)]
 fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
     if game_mode() == GameMode::GM_MENU {
         return true;

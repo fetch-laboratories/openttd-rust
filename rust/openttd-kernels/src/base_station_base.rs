@@ -128,6 +128,16 @@ impl Default for BaseStation {
     }
 }
 
+#[cfg(test)]
+impl BaseStation {
+    /// A new shell's record as its constructor leaves it, for a test pool.
+    pub(crate) fn fixture(shell: *mut BaseStationShell, index: StationID) -> Self {
+        let mut st = Self::default();
+        (st.members.shell, st.members.index) = (shell, index);
+        st
+    }
+}
+
 impl Drop for BaseStation {
     #[expect(unsafe_code, reason = "frees the raw-owned queue nodes")]
     fn drop(&mut self) {

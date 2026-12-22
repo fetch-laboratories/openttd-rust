@@ -569,6 +569,19 @@ impl Services {
             waiting_random_triggers: unreachable1,
         }
     }
+
+    /// A table over `shared` whose animation trigger masks `cached_anim_triggers` answers; its
+    /// other entries terminate.
+    pub(crate) fn trigger_fixture(
+        shared: *const crate::services::Services,
+        cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
+    ) -> Self {
+        Self {
+            cached_anim_triggers,
+            shared,
+            ..Self::cargo_fixture(ptr::null(), crate::test_tables::unreachable2)
+        }
+    }
 }
 
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());

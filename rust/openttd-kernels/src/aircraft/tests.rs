@@ -141,9 +141,6 @@ fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
 /// `AircraftGetEntryPoint`'s `assert(apc != nullptr)`, before the target station is read.
 #[test]
 fn aircraft_get_entry_point_asserts_a_null_airport() {
-    extern "C" fn no_station(_: u16) -> *const crate::station::Station {
-        std::ptr::null()
-    }
     extern "C" fn entry(apc: *const c_void, dir: u8) -> u8 {
         assert!(apc.is_null());
         dir
@@ -154,7 +151,6 @@ fn aircraft_get_entry_point_asserts_a_null_airport() {
         return;
     }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
-    leaves.station = no_station;
     leaves.airport_entry = entry;
     let v = aircraft();
     take_checks();

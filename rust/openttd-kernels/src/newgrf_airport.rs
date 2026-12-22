@@ -2013,7 +2013,6 @@ pub(crate) mod fixture {
 mod tests {
     use super::{
         AirportScopeResolver, AirportTileScopeResolver, AirportTileSpec, BaseStation, Services,
-        Station,
     };
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_callbacks::CallbackID;

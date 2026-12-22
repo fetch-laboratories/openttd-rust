@@ -2901,7 +2901,6 @@ mod tests {
             try_track: unreachable2,
             unreserve_track: unreachable2,
             show_reservation: unreachable0,
-            station: unreachable1,
             read_train_on_res: unreachable1,
             write_train_on_res: unreachable2,
             assertions: true,

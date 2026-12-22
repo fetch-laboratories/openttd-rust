@@ -1834,7 +1834,6 @@ pub extern "C" fn openttd_rust_script_rail_maintenance_cost_factor(
 mod tests {
     use super::*;
     use crate::script_host::test_support::{last_error, with_active_host};
-    use crate::script_object::test_support::STATION_LOOKUPS;
     use crate::script_object::test_support::{COMPANY, Fixture};
     use crate::script_types::ScriptErrorType;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -1882,14 +1881,13 @@ mod tests {
         crate::cargo_registry::install_test_table(table);
         // Industry type 0's specification is not enabled.
         let disabled = IndustryType::from_base(0);
-        let cases: [(BuildNewGRFRailStation, u32, u32); 4] = [
-            (args(|a| a.station_id = StationID::from_base(5)), 1, 0),
-            (args(|a| a.cargo_type = CargoType::NUM_CARGO), 0, 0),
-            (args(|a| a.source_industry = disabled), 0, 1),
-            (args(|a| a.goal_industry = disabled), 0, 1),
+        let cases: [(BuildNewGRFRailStation, u32); 4] = [
+            (args(|a| a.station_id = StationID::from_base(5)), 0),
+            (args(|a| a.cargo_type = CargoType::NUM_CARGO), 0),
+            (args(|a| a.source_industry = disabled), 1),
+            (args(|a| a.goal_industry = disabled), 1),
         ];
-        for (args, lookups, spec_reads) in cases {
-            STATION_LOOKUPS.store(0, Ordering::Relaxed);
+        for (args, spec_reads) in cases {
             SPEC_READS.store(0, Ordering::Relaxed);
             with_active_host(COMPANY, || {
                 let mut spec_plan = CommandPlan::new();
@@ -1901,7 +1899,6 @@ mod tests {
                 assert_eq!(last_error(), ScriptErrorType::ERR_PRECONDITION_FAILED);
                 assert!(spec_plan.packed().is_empty() && default_plan.packed().is_empty());
             });
-            assert_eq!(STATION_LOOKUPS.load(Ordering::Relaxed), lookups);
             assert_eq!(SPEC_READS.load(Ordering::Relaxed), spec_reads);
         }
         crate::cargo_registry::clear_test_labels();

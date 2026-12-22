@@ -394,16 +394,13 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
 /// station may be absent.
 #[test]
 fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
-    extern "C" fn no_station(_: u16) -> *mut BaseStation {
-        std::ptr::null_mut()
-    }
     if crate::services_assert::isolate_test_check(
         "vehicle::visits::tests::percent_filled_asserts_that_a_colour_needs_a_valid_station",
         count_failed_check,
     ) {
         return;
     }
-    let s = visits(|_, station, _| station.get = no_station);
+    let s = visits(|_, _, _| {});
     CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(Box::into_raw(
         Box::new(crate::cargo_storage::CargoList::new(true)),
     )));
@@ -436,31 +433,17 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
         PAYMENT.set(payment);
         record(Call::DeletePayment);
     }
-    extern "C" fn no_station(_: u16) -> *mut BaseStation {
-        std::ptr::null_mut()
-    }
     #[cfg(test)]
     thread_local! {
-        static STATE: Cell<*mut crate::station_service::Service> =
-            const { Cell::new(std::ptr::null_mut()) };
         /// The vehicle's `cargo_payment`.
         static PAYMENT: Cell<*mut CargoPayment> = const { Cell::new(std::ptr::null_mut()) };
-    }
-    extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, 5);
-        crate::station_service::LoadingStation {
-            native: std::ptr::NonNull::dangling().as_ptr(),
-            base: std::ptr::NonNull::dangling().as_ptr(),
-            state: STATE.get(),
-        }
     }
     let _lock = crate::town::tests::GLOBAL_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    STATE.set(crate::station_service::create());
-    let s = visits(|_, world, loading| {
-        world.get = no_station;
-        world.station = station;
+    let s = visits(|shared, _, loading| {
+        (shared.station_pool, _) =
+            crate::test_kit::TestStations::one(StationID::from_base(5), |_| ());
         loading.cargo = leak(crate::cargo_storage::Services {
             payment: leak(crate::cargo_payment::Services {
                 set_payment,
