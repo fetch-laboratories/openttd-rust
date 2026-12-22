@@ -84,7 +84,10 @@ fn leae_reads_the_unsigned_rating_of_older_saves() {
             // SAFETY: A live item of the pool, which nothing changes during the read.
             let lte = unsafe { &*lte };
             assert_eq!((lte.table.base(), lte.company.base()), (4, 2));
-            assert_eq!((&lte.text[..], &lte.score[..]), (&b"t"[..], &b"sc"[..]));
+            assert_eq!(
+                (lte.text.as_slice(), lte.score.as_slice()),
+                (&b"t"[..], &b"sc"[..])
+            );
             assert_eq!((lte.link.r#type, lte.link.target), (LinkType::LT_TOWN, 9));
             lte.rating
         })

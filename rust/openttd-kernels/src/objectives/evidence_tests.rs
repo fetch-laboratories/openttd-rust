@@ -83,13 +83,13 @@ fn elements() -> Vec<(u16, u16)> {
 /// pools. None touches the counters.
 #[test]
 fn story_page_deletion_cascades_except_while_cleaning() {
-    let pools = TestObjectives::new();
+    let _pools = TestObjectives::new();
     set_story_page_next_sort_value(50);
     set_story_page_element_next_sort_value(60);
-    let kept = pools.add_page(CompanyID::Invalid);
-    let deleted = pools.add_page(CompanyID::from_base(1));
+    let kept = TestObjectives::add_page(CompanyID::Invalid);
+    let deleted = TestObjectives::add_page(CompanyID::from_base(1));
     for page in [deleted, kept, deleted, kept] {
-        pools.add_element(page);
+        TestObjectives::add_element(page);
     }
     deleted.delete();
     assert_eq!(elements(), [(1, 0), (3, 0)]);
@@ -99,7 +99,7 @@ fn story_page_deletion_cascades_except_while_cleaning() {
     assert_eq!(STORY_PAGE_POOL.num_items(), 0);
     assert_eq!(elements(), [(1, 0), (3, 0)]);
 
-    pools.add_page(CompanyID::Invalid);
+    TestObjectives::add_page(CompanyID::Invalid);
     crate::afterload::openttd_rust_afterload_trash_story_book();
     assert_eq!(STORY_PAGE_POOL.num_items(), 0);
     assert_eq!(elements(), []);

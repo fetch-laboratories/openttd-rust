@@ -2056,7 +2056,7 @@ pub(crate) mod fixture {
         }
 
         /// A goal of `company` in the lowest free slot.
-        pub(crate) fn add_goal(&self, company: CompanyID) {
+        pub(crate) fn add_goal(company: CompanyID) {
             assert!(GOAL_POOL.can_allocate(1));
             GOAL_POOL.allocate(&crate::test_tables::SHARED, |index| Goal {
                 company,
@@ -2065,7 +2065,7 @@ pub(crate) mod fixture {
         }
 
         /// A page of `company` with a one-byte title, in the lowest free slot.
-        pub(crate) fn add_page(&self, company: CompanyID) -> StoryPageRef {
+        pub(crate) fn add_page(company: CompanyID) -> StoryPageRef {
             assert!(STORY_PAGE_POOL.can_allocate(1));
             StoryPageRef(
                 STORY_PAGE_POOL.allocate(&crate::test_tables::SHARED, |index| StoryPage {
@@ -2077,7 +2077,7 @@ pub(crate) mod fixture {
         }
 
         /// An element of `page` in the lowest free slot.
-        pub(crate) fn add_element(&self, page: StoryPageRef) {
+        pub(crate) fn add_element(page: StoryPageRef) {
             assert!(STORY_PAGE_ELEMENT_POOL.can_allocate(1));
             STORY_PAGE_ELEMENT_POOL.allocate(&crate::test_tables::SHARED, |index| {
                 StoryPageElement {
