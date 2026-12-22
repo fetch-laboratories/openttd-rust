@@ -1574,6 +1574,7 @@ impl crate::vehicle::VehicleRef {
 pub(crate) struct GroundCacheRef(*mut crate::ground_vehicle::GroundCache);
 impl GroundCacheRef {
     /// The cache of a live train or road vehicle's resolved ground owner.
+    #[expect(unsafe_code, reason = "the address of a live ground owner's cache")]
     pub(crate) fn of(ground: *mut crate::ground_vehicle::GroundState) -> Self {
         // SAFETY: Ground shells bind a live owner before controller entries.
         Self(unsafe { std::ptr::addr_of_mut!((*ground).cache) })
