@@ -95,10 +95,6 @@ static mut _disaster_delay: u16 = 0;
 crate::abi::shared_records! {
     fn abi_record;
     /// The members `DisasterVehicle` adds to `Vehicle` (`disaster_vehicle.h`).
-    #[allow(
-        clippy::struct_field_names,
-        reason = "the member DisasterVehicle::state"
-    )]
     "OpenTTDDisasterState" ["disaster_state"] => pub struct DisasterState {
         /// Override for the default disaster vehicle sprite.
         pub image_override: SpriteID,

@@ -1245,7 +1245,7 @@ mod tests {
     /// the allocation returned, which C++ reads in place. Binds the process-wide creation table,
     /// so it runs in a child process.
     #[test]
-    #[allow(unsafe_code)]
+    #[expect(unsafe_code, reason = "reads the test's live record state")]
     fn created_effect_animation_setters_write_the_record_state() {
         if crate::services_assert::isolate_test_check(
             "effect::tests::created_effect_animation_setters_write_the_record_state",

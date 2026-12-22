@@ -297,7 +297,7 @@ mod controller {
             let v = VehicleRef::of(self.record);
             Part::new(v, v.road())
         }
-        #[allow(unsafe_code, reason = "borrows the fixture's road state")]
+        #[expect(unsafe_code, reason = "borrows the fixture's road state")]
         fn state(&mut self) -> &mut crate::road::OpenTTDRoadState {
             // SAFETY: The live record's own state; each borrow ends with its statement.
             unsafe { &mut *(*self.record).road }
