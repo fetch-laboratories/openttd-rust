@@ -109,7 +109,7 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    depot_id: u16,
+    depot_id: DepotID,
     text: ByteSpan,
 ) {
     cmd_rename_depot(
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
         Cost(out, s.costs),
         DoCommandFlags::from_base(flags),
         CmdRenameDepot {
-            depot_id: DepotID::from_base(depot_id),
+            depot_id,
             text,
         },
     );
