@@ -43,6 +43,7 @@ openttd_rust_saveload_save_chunk | tools/simulation/saveload-codec-console.hpp |
 openttd_rust_signal_inspect | tools/simulation/signals-console.cpp | #565
 openttd_rust_signal_workset_probe | tools/simulation/signals-console.cpp | #565
 openttd_rust_station_cargo_list_reserve | tools/simulation/orders-console.cpp | #736
+openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #736
 openttd_rust_subsidy_delete_with | tools/simulation/subsidies-console.inc | #635
 openttd_rust_train_reservation_free | src/tests/train.cpp | #656
 openttd_rust_visual_show | tools/simulation/fleet-console.cpp | #656

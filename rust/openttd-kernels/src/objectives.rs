@@ -2020,5 +2020,52 @@ mod packing {
     }
 }
 
+/// The production pools of the objectives in a test.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use crate::goal_base::GOAL_POOL;
+    use crate::league_base::{LEAGUE_TABLE_ELEMENT_POOL, LEAGUE_TABLE_POOL};
+    use crate::story_base::{
+        STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL, set_story_page_element_next_sort_value,
+        set_story_page_next_sort_value, story_page_element_next_sort_value,
+        story_page_next_sort_value,
+    };
+    use std::sync::{MutexGuard, PoisonError};
+
+    /// The lock of the process-wide state over the five empty pools, which are cleaned, and
+    /// the two story counters restored, when this is dropped.
+    pub(crate) struct TestObjectives {
+        counters: (u32, u32),
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    impl TestObjectives {
+        pub(crate) fn new() -> Self {
+            let lock = crate::town::tests::GLOBAL_LOCK
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            Self {
+                counters: (
+                    story_page_next_sort_value(),
+                    story_page_element_next_sort_value(),
+                ),
+                _lock: lock,
+            }
+        }
+    }
+
+    impl Drop for TestObjectives {
+        fn drop(&mut self) {
+            GOAL_POOL.clean();
+            STORY_PAGE_ELEMENT_POOL.clean();
+            STORY_PAGE_POOL.clean();
+            LEAGUE_TABLE_ELEMENT_POOL.clean();
+            LEAGUE_TABLE_POOL.clean();
+            set_story_page_next_sort_value(self.counters.0);
+            set_story_page_element_next_sort_value(self.counters.1);
+        }
+    }
+}
+
 #[cfg(test)]
 mod evidence_tests;

@@ -15,7 +15,6 @@
 #include "../company_gui.h"
 #include "../company_manager_face.h"
 #include "../economy_func.h"
-#include "../goal_base.h"
 #include "../network/network.h"
 #include "../network/network_admin.h"
 #include "../network/network_func.h"
@@ -24,7 +23,6 @@
 #include "../settings_func.h"
 #include "../signs_base.h"
 #include "../sound_func.h"
-#include "../story_base.h"
 #include "../table/strings.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_tick.h"
@@ -147,8 +145,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.delete_company = [](Company *c) noexcept { delete c; },
-		.delete_goal = [](Goal *g) noexcept { delete g; },
-		.delete_story_page = [](StoryPage *sp) noexcept { delete sp; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
 		.group_all = RustCompanyGroupAll,
 		.group_default = RustCompanyGroupDefault,
@@ -157,9 +153,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.next_goal = Co_next<Goal>,
 		.next_sign = Co_next<Sign>,
-		.next_story_page = Co_next<StoryPage>,
 		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.release_free_group = RustCompanyReleaseFreeGroup,

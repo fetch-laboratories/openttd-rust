@@ -1,8 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Class that handles league table related functions (`script/api/script_league.cpp`).
 //!
-//! League tables and their elements stay in their native pools, read through the objectives
-//! table ([`Objectives`]) under its contract. A wrapper keeps a native holder for each text it
+//! League tables and their elements are looked up in their pools (`league_base.rs`). A wrapper keeps a native holder for each text it
 //! takes and hands their inputs to the body, which encodes them at the original's points; a
 //! fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once no Rust
 //! frame is on the stack.

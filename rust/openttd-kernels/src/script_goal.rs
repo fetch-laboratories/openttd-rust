@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Class that handles some goal related functions (`script/api/script_goal.cpp`).
 //!
-//! Goals and story pages stay in their native pools, read through the objectives table
-//! ([`crate::objectives::Services`]) under its contract. A wrapper that takes a text keeps a
+//! Goals and story pages are read in place in their pools (`goal_base.rs`, `story_base.rs`). A
+//! wrapper that takes a text keeps a
 //! native holder for it and hands its input to the body, which encodes it at the original's
 //! point; a fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once
 //! no Rust frame is on the stack.

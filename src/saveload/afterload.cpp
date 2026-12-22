@@ -2619,7 +2619,7 @@ bool AfterLoadGame()
 	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
 	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
 	AfterLoadCompanyStats();
-	AfterLoadStoryBook();
+	if (IsSavegameVersionBefore(SLV_185)) openttd_rust_afterload_trash_story_book();
 
 	_gamelog.PrintDebug(1);
 

@@ -60,7 +60,6 @@ void AfterLoadVehiclesPhase2(bool part_of_load);
 void FixupTrainLengths();
 void AfterLoadStations();
 void AfterLoadRoadStops();
-void AfterLoadStoryBook();
 void AfterLoadCompanyStats();
 void UpdateHousesAndTowns();
 

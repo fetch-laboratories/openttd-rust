@@ -42,6 +42,7 @@ void openttd_rust_afterload_clear_order_backups(const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_order_timetabled_flags(const OpenTTDOrdersLeaves *);
 void openttd_rust_afterload_station_order_stop_location(const OpenTTDOrdersLeaves *);
 uint8_t openttd_rust_afterload_station_types(const OpenTTDSharedServices *);
+void openttd_rust_afterload_trash_story_book();
 void openttd_rust_afterload_tree_density(const OpenTTDSharedServices *);
 void openttd_rust_afterload_tree_water_class(const OpenTTDSharedServices *);
 void openttd_rust_afterload_update_void_tiles(const OpenTTDSharedServices *);

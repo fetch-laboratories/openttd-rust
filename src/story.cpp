@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "story_base.h"
-#include "core/pool_func.hpp"
 #include "command_func.h"
 #include "company_base.h"
 #include "company_func.h"
@@ -31,10 +30,9 @@
 #include "safeguards.h"
 
 
-StoryPageElementPool _story_page_element_pool("StoryPageElement");
-StoryPagePool _story_page_pool("StoryPage");
-INSTANTIATE_POOL_METHODS(StoryPageElement)
-INSTANTIATE_POOL_METHODS(StoryPage)
+/* The places in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _story_page_element_pool_base(PoolType::Normal, openttd_rust_story_page_element_pool());
+static RustRecordPoolBase _story_page_pool_base(PoolType::Normal, openttd_rust_story_page_pool());
 
 
 /** Get the button background colour. */
@@ -64,29 +62,6 @@ VehicleType StoryPageButtonData::GetVehicleType() const
 	return (VehicleType)GB(this->referenced_id, 16, 8);
 }
 
-/** Verify that the data stored a valid Colour value */
-bool StoryPageButtonData::ValidateColour() const
-{
-	return openttd_rust_story_button_validate_colour(this->referenced_id);
-}
-
-bool StoryPageButtonData::ValidateFlags() const
-{
-	return openttd_rust_story_button_validate_flags(this->referenced_id);
-}
-
-/** Verify that the data stores a valid StoryPageButtonCursor value */
-bool StoryPageButtonData::ValidateCursor() const
-{
-	return openttd_rust_story_button_validate_cursor(this->referenced_id);
-}
-
-/** Verity that the data stored a valid VehicleType value */
-bool StoryPageButtonData::ValidateVehicleType() const
-{
-	return openttd_rust_story_button_validate_vehicle_type(this->referenced_id);
-}
-
 /**
  * Create a new story page.
  * @param flags type of operation
@@ -97,7 +72,7 @@ bool StoryPageButtonData::ValidateVehicleType() const
 std::tuple<CommandCost, StoryPageID> CmdCreateStoryPage(DoCommandFlags flags, CompanyID company, const EncodedString &text)
 {
 	uint16_t result;
-	bool success = openttd_rust_create_story_page(&GetRustObjectivesServices(), flags.base(), company.base(), &text, &result);
+	bool success = openttd_rust_create_story_page(&GetRustObjectivesServices(), flags.base(), company.base(), RustEncodedSpan(text), &result);
 	return { success ? CommandCost() : CMD_ERROR, StoryPageID(result) };
 }
 
@@ -114,7 +89,7 @@ std::tuple<CommandCost, StoryPageID> CmdCreateStoryPage(DoCommandFlags flags, Co
 std::tuple<CommandCost, StoryPageElementID> CmdCreateStoryPageElement(DoCommandFlags flags, TileIndex tile, StoryPageID page_id, StoryPageElementType type, uint32_t reference, const EncodedString &text)
 {
 	uint16_t result;
-	const OpenTTDCmdCreateStoryPageElement args{.tile = tile.base(), .page_id = page_id.base(), .type = type, .reference = reference, .text = &text};
+	const OpenTTDCmdCreateStoryPageElement args{.tile = tile.base(), .page_id = page_id.base(), .type = type, .reference = reference, .text = RustEncodedSpan(text)};
 	bool success = openttd_rust_create_story_page_element(&GetRustObjectivesServices(), flags.base(), &args, &result);
 	return { success ? CommandCost() : CMD_ERROR, StoryPageElementID(result) };
 }
@@ -130,7 +105,7 @@ std::tuple<CommandCost, StoryPageElementID> CmdCreateStoryPageElement(DoCommandF
  */
 CommandCost CmdUpdateStoryPageElement(DoCommandFlags flags, TileIndex tile, StoryPageElementID page_element_id, uint32_t reference, const EncodedString &text)
 {
-	return openttd_rust_update_story_page_element(&GetRustObjectivesServices(), flags.base(), tile.base(), page_element_id.base(), reference, &text) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_update_story_page_element(&GetRustObjectivesServices(), flags.base(), tile.base(), page_element_id.base(), reference, RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -142,7 +117,7 @@ CommandCost CmdUpdateStoryPageElement(DoCommandFlags flags, TileIndex tile, Stor
  */
 CommandCost CmdSetStoryPageTitle(DoCommandFlags flags, StoryPageID page_id, const EncodedString &text)
 {
-	return openttd_rust_set_story_page_title(&GetRustObjectivesServices(), flags.base(), page_id.base(), &text) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_story_page_title(&GetRustObjectivesServices(), flags.base(), page_id.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**

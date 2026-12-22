@@ -7,8 +7,8 @@
 
 //! Class that handles story page related functions (`script/api/script_story_page.cpp`).
 //!
-//! Story pages, their elements and goals stay in their native pools, read through the
-//! objectives table ([`Objectives`]) under its contract. A wrapper that takes a text keeps a
+//! Story pages, their elements and goals are read in place in their pools (`story_base.rs`,
+//! `goal_base.rs`). A wrapper that takes a text keeps a
 //! native holder for it and hands its input to the body, which encodes it at the original's
 //! point; a fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once
 //! no Rust frame is on the stack.

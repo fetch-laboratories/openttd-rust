@@ -12,32 +12,13 @@
 
 #include "company_type.h"
 #include "goal_type.h"
-#include "core/pool_type.hpp"
-#include "strings_type.h"
+#include "rust/objectives_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
+#include "abi-record-goal_base.h"
+/* Goal, a goal with its text and progress, is defined in Rust (goal_base.rs). */
 
-using GoalPool = Pool<Goal, GoalID, 64>;
-extern GoalPool _goal_pool;
-
-/** Struct about goals, current and completed */
-struct Goal : GoalPool::PoolItem<&_goal_pool> {
-	CompanyID company = CompanyID::Invalid(); ///< Goal is for a specific company; CompanyID::Invalid() if it is global
-	GoalType type = GT_NONE; ///< Type of the goal
-	GoalTypeID dst = 0; ///< Index of type
-	EncodedString text{}; ///< Text of the goal.
-	EncodedString progress{}; ///< Progress text of the goal.
-	bool completed = false; ///< Is the goal completed or not?
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	Goal() { }
-	Goal(GoalType type, GoalTypeID dst, CompanyID company, const EncodedString &text) : company(company), type(type), dst(dst), text(text) {}
-
-	/**
-	 * (Empty) destructor has to be defined else operator delete might be called with nullptr parameter
-	 */
-	~Goal() { }
-
-};
+/** The pool with all goals: Rust's, read in place. */
+inline const RustPoolView<Goal, GoalID> _goal_pool{openttd_rust_goal_pool()};
 
 #endif /* GOAL_BASE_H */
