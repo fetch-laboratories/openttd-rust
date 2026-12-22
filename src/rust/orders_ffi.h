@@ -80,7 +80,7 @@ void openttd_rust_timetable_bulk(uint16_t, uint32_t, uint8_t, uint16_t, void *, 
 void openttd_rust_timetable_on_time(uint16_t, uint32_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
 void openttd_rust_timetable_start(uint16_t, uint32_t, uint8_t, uint64_t, void *, const OpenTTDOrdersLeaves *);
 void openttd_rust_timetable_autofill(uint16_t, uint32_t, uint8_t, uint8_t, void *, const OpenTTDOrdersLeaves *);
-void openttd_rust_order_backup_pool_clean();
+struct RustPoolCore *openttd_rust_order_backup_pool();
 void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);

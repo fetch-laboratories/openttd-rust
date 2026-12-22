@@ -605,17 +605,6 @@ pub(crate) const fn sleg_structlist(
     )
 }
 
-/// `SLE_REF`: a reference of type `rt` at `offset` of its object, saved in every version.
-pub(super) const fn sle_ref(name: &'static [u8], offset: usize, rt: super::SLRefType) -> SaveLoad {
-    sle_condref(
-        name,
-        offset,
-        rt,
-        SaveLoadVersion::SL_MIN_VERSION,
-        SaveLoadVersion::SL_MAX_VERSION,
-    )
-}
-
 /// `SLE_CONDREF`: a reference of type `rt` at `offset` of its object, saved between `from`
 /// and `to`.
 pub(super) const fn sle_condref(
@@ -632,6 +621,17 @@ pub(super) const fn sle_condref(
         VarTypes(rt.0 as u16),
         from,
         to,
+    )
+}
+
+/// `SLE_REF`: a reference of type `rt` at `offset` of its object, saved in every version.
+pub(super) const fn sle_ref(name: &'static [u8], offset: usize, rt: super::SLRefType) -> SaveLoad {
+    sle_condref(
+        name,
+        offset,
+        rt,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
     )
 }
 

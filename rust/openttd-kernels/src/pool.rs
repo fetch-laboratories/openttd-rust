@@ -866,43 +866,49 @@ unsafe extern "C" fn set_record_index<T: PoolRecord>(
     unsafe { T::index_address(item.cast()).write(T::id(index)) };
 }
 
-/// The pool's `destroy`: `delete item`, in the pool `context`.
+/// The pool's `destroy`: `delete item`, in the pool `context`. The item's slot is the one its
+/// `index` names, or is searched for where a record's `index` does not name it.
 #[expect(unsafe_code, reason = "the pool's destruction leaf")]
 unsafe extern "C" fn destroy_record<T: PoolRecord>(context: *mut c_void, item: *mut c_void) {
+    let item = item.cast::<T>();
     // SAFETY: Cleaning passes a live item of the pool that `context` is.
-    unsafe { delete_record::<T>(context.cast(), item.cast()) };
+    unsafe {
+        let view =
+            TypedPool::<T::Index, T, T>::from_descriptor(PoolCore::descriptor(context.cast()));
+        let index = T::index_address(item).read();
+        let slot = if view.shell(index) == item {
+            index.index()
+        } else {
+            view.iter()
+                .find(|&(_, live, _)| live == item)
+                .map(|(slot, _, _)| slot)
+                .expect("a live item sits in a slot of the pool")
+        };
+        delete_record(context.cast(), item, slot);
+    }
 }
 
 /// The pool's `post_destructor`: the items have none.
 extern "C" fn no_post_destructor(_: *mut c_void, _: usize) {}
 
-/// `delete item`: `PoolItem::operator delete`'s assertion that the item is the pool's at its
-/// `index`, then [`free_record`] of that slot.
+/// `delete item`: unbind and drop the item, then free its slot. `PoolItem::operator delete`
+/// frees the slot the item's `index` names, which it asserts is this item's; where a record's
+/// `index` names another slot, that is undefined past a disabled assertion, and the slot freed
+/// here is the item's own.
 ///
 /// # Safety
-/// `item` is a live item of the live pool `core`, not read after.
+/// `item` is the live item in slot `slot` of the live pool `core`, not read after.
 #[expect(unsafe_code, reason = "destroys a pool item")]
-unsafe fn delete_record<T: PoolRecord>(core: *mut PoolCore, item: *mut T) {
-    // SAFETY: The caller's contract.
+unsafe fn delete_record<T: PoolRecord>(core: *mut PoolCore, item: *mut T, slot: usize) {
+    // SAFETY: The caller's contract; the record is retired before it is dropped, and its index
+    // is read before.
     unsafe {
         let index = T::index_address(item).read();
+        PoolCore::retire_record(core, slot);
+        std::ptr::drop_in_place(item);
         let view = TypedPool::<T::Index, T, T>::from_descriptor(PoolCore::descriptor(core));
         native_assert!(view.shell(index) == item);
-        free_record(core, item, index.index());
-    }
-}
-
-/// Unbind the item in slot `index`, drop it, then free its slot.
-///
-/// # Safety
-/// `item` is the live item in slot `index` of the live pool `core`, not read after.
-#[expect(unsafe_code, reason = "destroys a pool item")]
-unsafe fn free_record<T: PoolRecord>(core: *mut PoolCore, item: *mut T, index: usize) {
-    // SAFETY: The caller's contract; the record is retired before it is dropped.
-    unsafe {
-        PoolCore::retire_record(core, index);
-        std::ptr::drop_in_place(item);
-        PoolCore::free_item(core, size_of::<T>(), index);
+        PoolCore::free_item(core, size_of::<T>(), slot);
     }
 }
 
@@ -989,10 +995,15 @@ impl<T: PoolRecord> RecordPool<T> {
 
     /// `T::Iterate()`: each live item in ascending slot order, the pool's live extent reread at
     /// each step, so that a body may delete the item it visits.
-    #[expect(unsafe_code, reason = "iterates the live pool")]
     pub(crate) fn iter(&self) -> impl Iterator<Item = *mut T> + use<T> {
+        self.iter_slots().map(|(_, item)| item)
+    }
+
+    /// [`Self::iter`], each item with its slot, for records whose `index` may name another.
+    #[expect(unsafe_code, reason = "iterates the live pool")]
+    pub(crate) fn iter_slots(&self) -> impl Iterator<Item = (usize, *mut T)> + use<T> {
         // SAFETY: The pool is never freed; each step's reads end before the caller's body runs.
-        unsafe { self.view().iter() }.map(|(_, _, item)| item)
+        unsafe { self.view().iter() }.map(|(slot, _, item)| (slot, item))
     }
 
     /// `T::CanAllocateItem(count)`: whether `count` more items fit, which the next `count`
@@ -1055,11 +1066,21 @@ impl<T: PoolRecord> RecordPool<T> {
     /// `delete item`. The item is dead afterwards.
     ///
     /// # Safety
-    /// `item` is a live item of this pool.
+    /// `item` is a live item of this pool, whose `index` is its slot.
     #[expect(unsafe_code, reason = "destroys a pool item")]
     pub(crate) unsafe fn delete(&self, item: *mut T) {
+        // SAFETY: The caller's contract; the item's `index` is its slot.
+        unsafe { delete_record(self.core(), item, T::index_address(item).read().index()) };
+    }
+
+    /// [`Self::delete`] of the item in `slot`, whose `index` may name another slot.
+    ///
+    /// # Safety
+    /// `item` is the live item in `slot` of this pool.
+    #[expect(unsafe_code, reason = "destroys a pool item")]
+    pub(crate) unsafe fn delete_at(&self, item: *mut T, slot: usize) {
         // SAFETY: The caller's contract.
-        unsafe { delete_record(self.core(), item) };
+        unsafe { delete_record(self.core(), item, slot) };
     }
 
     /// `CleanPool()`.

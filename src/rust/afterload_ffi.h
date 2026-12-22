@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, order and object conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object and order conversions, which AfterLoadGame calls behind each one's version gate (the order-backup one tests its own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"

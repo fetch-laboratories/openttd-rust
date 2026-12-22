@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, order and object conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code
-//! updating the map array, the orders and the objects of an old savegame after it is loaded.
+//! The map, object and order conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code
+//! updating the map array, the objects and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
