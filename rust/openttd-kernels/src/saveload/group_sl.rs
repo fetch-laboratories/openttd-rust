@@ -95,11 +95,7 @@ fn group_name() -> StagedTexts<Group, 1> {
 /// Original field order for `_group_desc`.
 static GROUP_SL_COMPAT: [SaveLoadCompat; 9] = [
     slc_var(b"name"),
-    slc_null(
-        2,
-        SaveLoadVersion::SL_MIN_VERSION,
-        SaveLoadVersion::SLV_164,
-    ),
+    slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_164),
     slc_var(b"owner"),
     slc_var(b"vehicle_type"),
     slc_var(b"flags"),

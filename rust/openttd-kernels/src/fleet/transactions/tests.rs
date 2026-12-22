@@ -9,7 +9,8 @@
 use super::*;
 use crate::company_type::CompanyMask;
 use crate::fleet::tests::{
-    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run, set_renewals, table, vehicle,
+    COSTS, CURRENT, SHARED_TABLE, World, call, calls, execute, finances, identity, renewals, run,
+    set_renewals, table, vehicle,
 };
 use crate::fleet::{GroupServices, OpenTTDEngineRenew, Renew};
 use crate::landscape_type::{LandscapeType, LandscapeTypes};

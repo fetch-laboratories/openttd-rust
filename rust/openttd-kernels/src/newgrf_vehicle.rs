@@ -24,11 +24,11 @@
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
+use crate::company_identity::get_engine_livery;
+use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
-use crate::company_identity::get_engine_livery;
-use crate::company_type::CompanyID;
 use crate::engine_type::EngineID;
 use crate::livery::LIT_ALL;
 use crate::map_func::World;

@@ -988,10 +988,7 @@ pub(crate) fn cmd_add_vehicle_group(
         vli,
     } = args;
     let mut new_g = group_id;
-    if !GroupRef::is_valid_id(new_g)
-        && !is_default_group_id(new_g)
-        && new_g != GroupID::NEW_GROUP
-    {
+    if !GroupRef::is_valid_id(new_g) && !is_default_group_id(new_g) && new_g != GroupID::NEW_GROUP {
         cmd_error(cost);
         return GroupID::Invalid;
     }
@@ -1282,7 +1279,7 @@ pub(crate) fn cmd_set_group_livery(
 
 /// `SetGroupFlag`: set group flag for a group and its sub-groups. `set` sets or clears the
 /// flag.
-fn set_group_flag(w: &GroupServices, g: GroupRef, flag: GroupFlag, set: bool, children: bool) {
+fn set_group_flag(g: GroupRef, flag: GroupFlag, set: bool, children: bool) {
     let mut flags = g.flags();
     if set {
         flags.set(flag);
@@ -1296,7 +1293,7 @@ fn set_group_flag(w: &GroupServices, g: GroupRef, flag: GroupFlag, set: bool, ch
     }
 
     for childgroup in g.children() {
-        set_group_flag(w, GroupRef::get(childgroup), flag, set, true);
+        set_group_flag(GroupRef::get(childgroup), flag, set, true);
     }
 }
 
@@ -1337,7 +1334,7 @@ pub(crate) fn cmd_set_group_flag(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        set_group_flag(w, g, flag, value, recursive);
+        set_group_flag(g, flag, value, recursive);
 
         set_window_dirty(
             get_window_class_for_vehicle_type(g.vehicle_type()),

@@ -235,12 +235,7 @@ pub(super) fn table() -> &'static GroupServices {
 }
 
 /// Add a group of `owner` and `vt` under `parent` to the pool; its index.
-fn add_group(
-    groups: &TestGroups,
-    owner: Owner,
-    vt: VehicleType,
-    parent: GroupID,
-) -> GroupID {
+fn add_group(groups: &TestGroups, owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
     let index = groups
         .add(|g| {
             g.owner = owner;
@@ -713,12 +708,7 @@ fn group_command_guards() {
             None,
         ),
         // `CmdDeleteGroup`.
-        (
-            "delete invalid",
-            Command::Delete(invalid),
-            false,
-            ERROR,
-        ),
+        ("delete invalid", Command::Delete(invalid), false, ERROR),
         (
             "delete other company's",
             Command::Delete(GroupID::from_base(2)),
@@ -912,12 +902,7 @@ fn group_command_guards() {
             None,
         ),
         // `CmdRemoveAllVehiclesGroup`.
-        (
-            "remove invalid",
-            Command::Remove(invalid),
-            false,
-            ERROR,
-        ),
+        ("remove invalid", Command::Remove(invalid), false, ERROR),
         (
             "remove other company's",
             Command::Remove(GroupID::from_base(2)),
@@ -1012,8 +997,16 @@ fn group_command_guards() {
         run(|cost| cmd_alter_group(w, cost, execute(), set_root)),
         None
     );
-    assert_eq!(GroupRef::get(GroupID::from_base(1)).parent(), GroupID::Invalid);
-    assert!(GroupRef::get(GroupID::from_base(0)).children().next().is_none());
+    assert_eq!(
+        GroupRef::get(GroupID::from_base(1)).parent(),
+        GroupID::Invalid
+    );
+    assert!(
+        GroupRef::get(GroupID::from_base(0))
+            .children()
+            .next()
+            .is_none()
+    );
 }
 
 /// A fixture vehicle record of `kind` with `subtype`, owned by company 0 and in no group.

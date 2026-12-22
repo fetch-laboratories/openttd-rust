@@ -2137,13 +2137,9 @@ mod evidence_tests {
 
     /// The walk's calls of a takeover of company 1 by company 0 after its towns, in order.
     fn takeover_walk() -> Vec<String> {
-        [
-            "station owner 0",
-            "window owner 1 0",
-            "screen",
-        ]
-        .map(str::to_owned)
-        .to_vec()
+        ["station owner 0", "window owner 1 0", "screen"]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// Evidence 3: `DoAcquireCompany`, hostile and not: the merger news with both names and, when not
@@ -2437,12 +2433,7 @@ mod evidence_tests {
         );
         assert_eq!(
             traced(),
-            [
-                "destroy vehicle 0",
-                "station owner 16",
-                "screen"
-            ]
-            .map(str::to_owned)
+            ["destroy vehicle 0", "station owner 16", "screen"].map(str::to_owned)
         );
         assert!(crate::group::GroupRef::iterate().next().is_none());
         assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());

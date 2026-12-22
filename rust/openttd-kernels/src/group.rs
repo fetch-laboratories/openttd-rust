@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `group.h`: base class for groups and group functions. The group pool's items are the
-//! [`Group`] records themselves; no C++ shell exists, and the generated declarations are C++'s
+//! `group.h`: base class for groups and group functions.
+//!
+//! The group pool's items are the [`Group`] records themselves; no C++ shell exists, and the generated declarations are C++'s
 //! `Group` and `GroupStatistics`, which C++ reads in place. `fleet.rs` holds the bodies of
 //! `group_cmd.cpp`.
 //!

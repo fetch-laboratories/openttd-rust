@@ -76,10 +76,7 @@ mod tests {
         };
     }
 
-    fn lookup(
-        engine: EngineID,
-        group: GroupID,
-    ) -> (EngineID, bool) {
+    fn lookup(engine: EngineID, group: GroupID) -> (EngineID, bool) {
         // The company record, whose renewal list head is the two rules.
         let c = crate::test_kit::TestCompanies::new().leak().add(
             crate::company_type::CompanyID::from_base(0),

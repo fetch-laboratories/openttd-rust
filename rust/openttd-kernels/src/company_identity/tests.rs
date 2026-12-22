@@ -827,3 +827,59 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
         ]
     );
 }
+
+/// `GetEngineLivery` of a vehicle: the first livery in use up its group's parents, else the
+/// company's; no group is read for another company's vehicle under `LIT_COMPANY`. The
+/// company's default livery is not in use, so no engine is.
+#[test]
+fn engine_livery_walks_the_groups_parents() {
+    use crate::group::fixture::TestGroups;
+    use crate::vehicle_type::VehicleType;
+    extern "C" fn local_company() -> u8 {
+        1
+    }
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let mut companies = crate::test_kit::TestCompanies::new();
+    let c = companies.add(CompanyID::from_base(0), |_| {});
+    let s = companies.identity(&Services {
+        shared: leak(Shared {
+            local_company,
+            ..SHARED
+        }),
+        ..COMPANY_IDENTITY
+    });
+    let groups = TestGroups::new();
+    let coloured = Livery {
+        in_use: LiveryFlags::from_element(LiveryFlag::Secondary),
+        ..Livery::default()
+    };
+    let top = groups.add(|g| g.livery = coloured);
+    let plain_top = groups.add(|_| {});
+    let child = groups.add(|g| g.parent = top.index());
+    let own = groups.add(|g| {
+        g.parent = top.index();
+        g.livery = coloured;
+    });
+    let plain_child = groups.add(|g| g.parent = plain_top.index());
+    let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_SHIP);
+    let v = VehicleRef::of(record);
+    let livery = |group, setting| {
+        v.set_group_id(group);
+        get_engine_livery(
+            s,
+            EngineID::from_base(0),
+            CompanyID::from_base(0),
+            EngineID::Invalid,
+            Some(v),
+            setting,
+        )
+    };
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
+    assert_eq!(livery(child.index(), LIT_ALL), top.livery());
+    assert_eq!(livery(own.index(), LIT_ALL), own.livery());
+    assert_eq!(livery(plain_child.index(), LIT_ALL), default);
+    assert_eq!(livery(GroupID::DEFAULT_GROUP, LIT_ALL), default);
+    assert_eq!(livery(child.index(), LIT_COMPANY), default);
+    // SAFETY: The test's own record, not read after.
+    unsafe { VehicleRecord::delete(record) };
+}
