@@ -266,8 +266,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
 	.vehicle = &GetRustVehicleServices(),
 };
-	},
-};
 
 
 /**
