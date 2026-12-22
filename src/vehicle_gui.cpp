@@ -1547,7 +1547,7 @@ static bool VehicleTimeToLiveSorter(const Vehicle * const &a, const Vehicle * co
 /** Sort vehicles by the timetable delay */
 static bool VehicleTimetableDelaySorter(const Vehicle * const &a, const Vehicle * const &b)
 {
-	int r = a->lateness_counter - b->lateness_counter;
+	int r = a->Record().consist->lateness_counter - b->Record().consist->lateness_counter;
 	return (r != 0) ? r < 0 : VehicleNumberSorter(a, b);
 }
 
@@ -1667,7 +1667,7 @@ static void DrawSmallOrderList(const Vehicle *v, int left, int right, int y, uin
 	VehicleOrderID oid = start;
 
 	do {
-		if (oid == v->cur_real_order_index) DrawString(left, right, y, rtl ? STR_JUST_LEFT_ARROW : STR_JUST_RIGHT_ARROW, TC_BLACK, SA_LEFT, false, FS_SMALL);
+		if (oid == v->Record().consist->cur_real_order_index) DrawString(left, right, y, rtl ? STR_JUST_LEFT_ARROW : STR_JUST_RIGHT_ARROW, TC_BLACK, SA_LEFT, false, FS_SMALL);
 
 		if (orders[oid].IsType(OT_GOTO_STATION)) {
 			DrawString(left + l_offset, right - r_offset, y, GetString(STR_STATION_NAME, orders[oid].GetDestination()), TC_BLACK, SA_LEFT, false, FS_SMALL);
@@ -1676,7 +1676,7 @@ static void DrawSmallOrderList(const Vehicle *v, int left, int right, int y, uin
 			if (++i == 4) break;
 		}
 
-		oid = v->orders->GetNext(oid);
+		oid = v->GetOrderList()->GetNext(oid);
 	} while (oid != start);
 }
 
@@ -1786,7 +1786,7 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 			case GB_NONE: {
 				const Vehicle *v = vehgroup.GetSingleVehicle();
 
-				if (v->vehicle_flags.Test(VehicleFlag::PathfinderLost)) {
+				if (v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) {
 					DrawSprite(SPR_WARNING_SIGN, PAL_NONE, vehicle_button_x, ir.top + GetCharacterHeight(FS_NORMAL) + WidgetDimensions::scaled.vsep_normal + profit.height);
 				}
 
@@ -1824,7 +1824,7 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 					DrawString(tr.left, tr.right, ir.top, GetString(STR_GROUP_NAME, v->GetGroupID()), TC_BLACK, SA_LEFT, false, FS_SMALL);
 				}
 
-				if (show_orderlist) DrawSmallOrderList(v, olr.left, olr.right, ir.top + GetCharacterHeight(FS_SMALL), this->order_arrow_width, v->cur_real_order_index);
+				if (show_orderlist) DrawSmallOrderList(v, olr.left, olr.right, ir.top + GetCharacterHeight(FS_SMALL), this->order_arrow_width, v->Record().consist->cur_real_order_index);
 
 				TextColour tc;
 				if (v->IsChainInDepot()) {
@@ -1845,7 +1845,7 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 					DrawVehicleImage(vehgroup.vehicles_begin[i], ir.WithX(image_left + WidgetDimensions::scaled.hsep_wide * i, image_right), selected_vehicle, EIT_IN_LIST, 0);
 				}
 
-				if (show_orderlist) DrawSmallOrderList(vehgroup.vehicles_begin[0]->orders, olr.left, olr.right, ir.top + GetCharacterHeight(FS_SMALL), this->order_arrow_width);
+				if (show_orderlist) DrawSmallOrderList(vehgroup.vehicles_begin[0]->GetOrderList(), olr.left, olr.right, ir.top + GetCharacterHeight(FS_SMALL), this->order_arrow_width);
 
 				DrawString(ir.left, ir.right, ir.top + WidgetDimensions::scaled.framerect.top, GetString(STR_JUST_COMMA, vehgroup.NumVehicles()), TC_BLACK);
 				break;
@@ -3101,7 +3101,7 @@ public:
 			this->SetWidgetDisabledState(WID_VV_TURN_AROUND, !is_localcompany);
 		}
 
-		this->SetWidgetDisabledState(WID_VV_ORDER_LOCATION, v->current_order.GetLocation(v) == INVALID_TILE);
+		this->SetWidgetDisabledState(WID_VV_ORDER_LOCATION, v->GetCurrentOrder().GetLocation(v) == INVALID_TILE);
 
 		const Window *mainwindow = GetMainWindow();
 		if (mainwindow->viewport->follow_vehicle == v->index) {
@@ -3130,29 +3130,29 @@ public:
 		if (v->GetVehStatus().Test(VehState::Stopped) && (!mouse_over_start_stop || v->IsStoppedInDepot())) {
 			if (v->GetType() != VEH_TRAIN) return GetString(STR_VEHICLE_STATUS_STOPPED);
 			if (v->Record().cur_speed != 0) return GetString(STR_VEHICLE_STATUS_TRAIN_STOPPING_VEL, PackVelocity(v->GetDisplaySpeed(), v->GetType()));
-			if (Train::From(v)->gcache.cached_power == 0) return GetString(STR_VEHICLE_STATUS_TRAIN_NO_POWER);
+			if (Train::From(v)->Record().ground->cache.cached_power == 0) return GetString(STR_VEHICLE_STATUS_TRAIN_NO_POWER);
 			return GetString(STR_VEHICLE_STATUS_STOPPED);
 		}
 
 		if (v->IsInDepot() && v->IsWaitingForUnbunching()) return GetString(STR_VEHICLE_STATUS_WAITING_UNBUNCHING);
 
-		if (v->GetType() == VEH_TRAIN && Train::From(v)->GetTrainFlags().Test(VehicleRailFlag::Stuck) && !v->current_order.IsType(OT_LOADING)) return GetString(STR_VEHICLE_STATUS_TRAIN_STUCK);
+		if (v->GetType() == VEH_TRAIN && Train::From(v)->GetTrainFlags().Test(VehicleRailFlag::Stuck) && !v->GetCurrentOrder().IsType(OT_LOADING)) return GetString(STR_VEHICLE_STATUS_TRAIN_STUCK);
 
-		if (v->GetType() == VEH_AIRCRAFT && HasBit(Aircraft::From(v)->flags, VAF_DEST_TOO_FAR) && !v->current_order.IsType(OT_LOADING)) return GetString(STR_VEHICLE_STATUS_AIRCRAFT_TOO_FAR);
+		if (v->GetType() == VEH_AIRCRAFT && HasBit(Aircraft::From(v)->Record().aircraft->flags, VAF_DEST_TOO_FAR) && !v->GetCurrentOrder().IsType(OT_LOADING)) return GetString(STR_VEHICLE_STATUS_AIRCRAFT_TOO_FAR);
 
 		/* Vehicle is in a "normal" state, show current order. */
 		if (mouse_over_start_stop) {
 			if (v->GetVehStatus().Test(VehState::Stopped)) {
 				text_colour = TC_RED | TC_FORCED;
-			} else if (v->GetType() == VEH_TRAIN && Train::From(v)->GetTrainFlags().Test(VehicleRailFlag::Stuck) && !v->current_order.IsType(OT_LOADING)) {
+			} else if (v->GetType() == VEH_TRAIN && Train::From(v)->GetTrainFlags().Test(VehicleRailFlag::Stuck) && !v->GetCurrentOrder().IsType(OT_LOADING)) {
 				text_colour = TC_ORANGE | TC_FORCED;
 			}
 		}
 
-		switch (v->current_order.GetType()) {
+		switch (v->GetCurrentOrder().GetType()) {
 			case OT_GOTO_STATION:
-				return GetString(v->vehicle_flags.Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_STATION_VEL : STR_VEHICLE_STATUS_HEADING_FOR_STATION_VEL,
-					v->current_order.GetDestination(), PackVelocity(v->GetDisplaySpeed(), v->GetType()));
+				return GetString(v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_STATION_VEL : STR_VEHICLE_STATUS_HEADING_FOR_STATION_VEL,
+					v->GetCurrentOrder().GetDestination(), PackVelocity(v->GetDisplaySpeed(), v->GetType()));
 
 			case OT_GOTO_DEPOT: {
 				/* This case *only* happens when multiple nearest depot orders
@@ -3161,18 +3161,18 @@ public:
 				 * It is primarily to guard for the case that there is no
 				 * depot with index 0, which would be used as fallback for
 				 * evaluating the string in the status bar. */
-				if (v->current_order.GetDestination() == DepotID::Invalid()) return {};
+				if (v->GetCurrentOrder().GetDestination() == DepotID::Invalid()) return {};
 
-				auto params = MakeParameters(v->GetType(), v->current_order.GetDestination(), PackVelocity(v->GetDisplaySpeed(), v->GetType()));
-				if (v->current_order.GetDepotActionType().Test(OrderDepotActionFlag::Halt)) {
-					return GetStringWithArgs(v->vehicle_flags.Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_VEL, params);
+				auto params = MakeParameters(v->GetType(), v->GetCurrentOrder().GetDestination(), PackVelocity(v->GetDisplaySpeed(), v->GetType()));
+				if (v->GetCurrentOrder().GetDepotActionType().Test(OrderDepotActionFlag::Halt)) {
+					return GetStringWithArgs(v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_VEL, params);
 				}
 
-				if (v->current_order.GetDepotActionType().Test(OrderDepotActionFlag::Unbunch)) {
-					return GetStringWithArgs(v->vehicle_flags.Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_UNBUNCH_VEL, params);
+				if (v->GetCurrentOrder().GetDepotActionType().Test(OrderDepotActionFlag::Unbunch)) {
+					return GetStringWithArgs(v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_UNBUNCH_VEL, params);
 				}
 
-				return GetStringWithArgs(v->vehicle_flags.Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_SERVICE_VEL, params);
+				return GetStringWithArgs(v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL : STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_SERVICE_VEL, params);
 			}
 
 			case OT_LOADING:
@@ -3180,8 +3180,8 @@ public:
 
 			case OT_GOTO_WAYPOINT:
 				assert(v->GetType() == VEH_TRAIN || v->GetType() == VEH_ROAD || v->GetType() == VEH_SHIP);
-				return GetString(v->vehicle_flags.Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_WAYPOINT_VEL : STR_VEHICLE_STATUS_HEADING_FOR_WAYPOINT_VEL,
-					v->current_order.GetDestination(),PackVelocity(v->GetDisplaySpeed(), v->GetType()));
+				return GetString(v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost) ? STR_VEHICLE_STATUS_CANNOT_REACH_WAYPOINT_VEL : STR_VEHICLE_STATUS_HEADING_FOR_WAYPOINT_VEL,
+					v->GetCurrentOrder().GetDestination(),PackVelocity(v->GetDisplaySpeed(), v->GetType()));
 
 			case OT_LEAVESTATION:
 				if (v->GetType() != VEH_AIRCRAFT) {
@@ -3208,7 +3208,7 @@ public:
 		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 
 		const Vehicle *v = Vehicle::Get(this->window_number);
-		SpriteID image = v->GetVehStatus().Test(VehState::Stopped) ? SPR_FLAG_VEH_STOPPED : (v->vehicle_flags.Test(VehicleFlag::PathfinderLost)) ? SPR_WARNING_SIGN : SPR_FLAG_VEH_RUNNING;
+		SpriteID image = v->GetVehStatus().Test(VehState::Stopped) ? SPR_FLAG_VEH_STOPPED : (v->GetVehicleFlags().Test(VehicleFlag::PathfinderLost)) ? SPR_WARNING_SIGN : SPR_FLAG_VEH_RUNNING;
 		DrawSpriteIgnorePadding(image, PAL_NONE, tr.WithWidth(icon_width, rtl), SA_CENTER);
 
 		tr = tr.Indent(icon_width + WidgetDimensions::scaled.imgbtn.Horizontal(), rtl);
@@ -3235,7 +3235,7 @@ public:
 
 			case WID_VV_ORDER_LOCATION: {
 				/* Scroll to current order destination */
-				TileIndex tile = v->current_order.GetLocation(v);
+				TileIndex tile = v->GetCurrentOrder().GetLocation(v);
 				if (tile == INVALID_TILE) break;
 
 				if (_ctrl_pressed) {

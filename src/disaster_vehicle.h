@@ -12,7 +12,6 @@
 
 #include "vehicle_base.h"
 #include "rust/disaster_ffi.h"
-#include <memory>
 
 /** Different sub types of disaster vehicles. */
 enum DisasterSubType : uint8_t {
@@ -37,17 +36,8 @@ enum DisasterSubType : uint8_t {
  * Disasters, like submarines, skyrangers and their shadows, belong to this class.
  */
 struct DisasterVehicle final : public SpecializedVehicle<DisasterVehicle, VEH_DISASTER> {
-	struct RustStateDeleter {
-		void operator()(OpenTTDDisasterState *state) const { openttd_rust_disaster_state_destroy(state); }
-	};
-	std::unique_ptr<OpenTTDDisasterState, RustStateDeleter> rust_state{openttd_rust_disaster_state_create()};
-	SpriteID &ImageOverride() { return this->rust_state->image_override; }
-	uint32_t &DestroyerTarget() { return this->rust_state->big_ufo_destroyer_target; }
-	uint8_t &Flags() { return this->rust_state->flags; }
-	uint16_t &State() { return this->rust_state->state; }
-
 	/** For use by saveload, and by Rust, which runs the original constructor's body. */
-	DisasterVehicle() : SpecializedVehicleBase() { this->record->disaster = this->rust_state.get(); }
+	DisasterVehicle() : SpecializedVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~DisasterVehicle() = default;
 

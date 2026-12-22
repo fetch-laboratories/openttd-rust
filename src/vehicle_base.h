@@ -54,30 +54,6 @@ enum NewGRFCacheValidValues : uint8_t {
 	NCVV_END,                           ///< End of the bits.
 };
 
-/** Cached often queried (NewGRF) values */
-struct NewGRFCache {
-	/* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
-	uint32_t position_consist_length = 0; ///< Cache for NewGRF var 40.
-	uint32_t position_same_id_length = 0; ///< Cache for NewGRF var 41.
-	uint32_t consist_cargo_information = 0; ///< Cache for NewGRF var 42. (Note: The cargotype is untranslated in the cache because the accessing GRF is yet unknown.)
-	uint32_t company_information = 0; ///< Cache for NewGRF var 43.
-	uint32_t position_in_vehicle = 0; ///< Cache for NewGRF var 4D.
-	uint8_t  cache_valid = 0; ///< Bitset that indicates which cache values are valid.
-
-	auto operator<=>(const NewGRFCache &) const = default;
-};
-
-/** Exactly one Rust allocation per shell, including indexed load construction.
- * Stable native aliases address the canonical bytes; cachecheck copies are
- * diagnostic values only. Pool cleanup/destruction releases the same owner. */
-struct VehicleGRFCacheOwner {
-	NewGRFCache *state;
-	VehicleGRFCacheOwner() : state(openttd_rust_vehicle_grf_cache_new()) { new (this->state) NewGRFCache(); }
-	VehicleGRFCacheOwner(const VehicleGRFCacheOwner &) = delete;
-	VehicleGRFCacheOwner &operator=(const VehicleGRFCacheOwner &) = delete;
-	~VehicleGRFCacheOwner() { openttd_rust_vehicle_grf_cache_delete(this->state); }
-};
-
 /** Models for spawning visual effects. */
 enum VisualEffectSpawnModel : uint8_t {
 	VESM_NONE              = 0, ///< No visual effect
@@ -100,26 +76,6 @@ enum GroundVehicleSubtypeFlags : uint8_t {
 	GVSF_ENGINE           = 3, ///< Engine that can be front engine, but might be placed behind another engine (not used for road vehicles).
 	GVSF_FREE_WAGON       = 4, ///< First in a wagon chain (in depot) (not used for road vehicles).
 	GVSF_MULTIHEADED      = 5, ///< Engine is multiheaded (not used for road vehicles).
-};
-
-/** Cached often queried values common to all vehicles; the shared record holds cached_max_speed and cached_cargo_age_period. */
-struct VehicleCache {
-private:
-	uint8_t copied_vis_effect = 0;
-public:
-	uint8_t &cached_vis_effect;
-	VehicleCache() : cached_vis_effect(this->copied_vis_effect) {}
-	explicit VehicleCache(uint8_t &visual) : cached_vis_effect(visual) {}
-	VehicleCache(const VehicleCache &other) : copied_vis_effect(other.cached_vis_effect), cached_vis_effect(this->copied_vis_effect) {}
-	VehicleCache &operator=(const VehicleCache &other)
-	{
-		this->cached_vis_effect = other.cached_vis_effect;
-		return *this;
-	}
-	bool operator==(const VehicleCache &other) const
-	{
-		return this->cached_vis_effect == other.cached_vis_effect;
-	}
 };
 
 /** Sprite sequence for a vehicle part. */
@@ -188,12 +144,7 @@ struct MutableSpriteCache {
 /** A vehicle pool for a little over 1 million vehicles (`VehiclePool` declared in `vehicle_type.h`). */
 extern VehiclePool _vehicle_pool;
 
-/* Some declarations of functions, so we can make them friendly */
 struct GroundVehicleCache;
-struct LoadgameState;
-extern bool LoadOldVehicle(LoadgameState &ls, int num);
-extern void FixOldVehicles(LoadgameState &ls);
-
 struct GRFFile;
 
 /**
@@ -224,25 +175,12 @@ struct ClosestDepot {
 };
 
 /** %Vehicle data structure. */
-struct Vehicle : VehiclePool::PoolItem<&_vehicle_pool>, BaseVehicle, BaseConsist {
+struct Vehicle : VehiclePool::PoolItem<&_vehicle_pool>, BaseVehicle {
 private:
 	typedef std::list<RefitDesc> RefitList;
 
-
-	std::unique_ptr<OpenTTDVehicleOrderState, decltype(&openttd_rust_vehicle_orders_delete)> rust_order_state{openttd_rust_vehicle_orders_new(), openttd_rust_vehicle_orders_delete};
-	Vehicle *&next_shared = *new (std::addressof(this->rust_order_state->next_shared)) Vehicle *{nullptr};
-	Vehicle *&previous_shared = *new (std::addressof(this->rust_order_state->previous_shared)) Vehicle *{nullptr};
-
 public:
-	friend void FixOldVehicles(LoadgameState &ls);
-	friend void AfterLoadVehiclesPhase1(bool part_of_load);       ///< So we can set the #previous and #first pointers while loading
-	friend bool LoadOldVehicle(LoadgameState &ls, int num);       ///< So we can set the proper next pointer while loading
-	/* So we can use private/protected variables in the saveload code */
-	friend class SlVehicleCommon;
-	friend class SlVehicleDisaster;
-	friend void Ptrs_VEHS();
-
-
+	std::string name{}; ///< Name of vehicle
 
 	/* The shared record holds tile, dest_tile, x/y/z_pos, direction, owner, engine_type,
 	 * cur_speed, subspeed, acceleration, motion_counter, progress, last_station_visited,
@@ -315,16 +253,24 @@ public:
 	TextEffectID fill_percent_te_id = INVALID_TE_ID; ///< a text-effect id to a loading indicator object
 
 	VehicleCargoList cargo{}; ///< The cargo this vehicle is carrying
-	/* Order construction also starts DestinationID's lifetime and all original
-	 * defaults, before controllers or loaders can obtain the facade reference. */
-	Order &current_order = *new (std::addressof(this->rust_order_state->current_order)) Order{};
-	OrderListLink &orders = this->rust_order_state->orders; ///< Pointer to the order list for this vehicle; its record, read inline.
 	uint32_t old_orders = 0; ///< Legacy load staging, committed by AfterLoadVehicles.
-	OpenTTDVehicleOrderState *GetRustOrderState() const { return this->rust_order_state.get(); }
 
-	VehicleGRFCacheOwner rust_grf_cache;
-	NewGRFCache &grf_cache = *this->rust_grf_cache.state;
-	VehicleCache vcache{*openttd_rust_vehicle_visual_cache(this->rust_grf_cache.state)};
+	/* The record also holds, each from its construction to its deletion, the consist (the plain
+	 * members of the original's BaseConsist), the order members, the NewGRF cache with the
+	 * visual effect, and the members of the vehicle's own type. */
+	/** @return The current order (+ status, like: loading), whose lifetime the constructor starts. */
+	inline Order &GetCurrentOrder() const { return static_cast<Order &>(this->record->orders->current_order); }
+	inline OrderList *GetOrderList() const { return this->record->orders->orders; } ///< Pointer to the order list for this vehicle.
+	inline void SetOrderList(OrderList *list) { this->record->orders->orders = list; }
+	inline VehicleFlags GetVehicleFlags() const { return VehicleFlags{this->record->consist->vehicle_flags}; } ///< Used for gradual loading and other miscellaneous things (@see VehicleFlags enum)
+	inline void SetVehicleFlags(VehicleFlags flags) { this->record->consist->vehicle_flags = flags.base(); }
+
+	/** The interval for (automatic) servicing; either in days or %. */
+	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
+	inline void SetServiceInterval(uint16_t interval) { this->record->consist->service_interval = interval; }
+
+	void CopyConsistPropertiesFrom(const Vehicle *src);
+	void ResetDepotUnbunching();
 
 	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
 
@@ -650,18 +596,18 @@ public:
 	 * Get the first order of the vehicles order list.
 	 * @return first order of order list.
 	 */
-	inline const Order *GetFirstOrder() const { return (this->orders == nullptr) ? nullptr : this->GetOrder(this->orders->GetFirstOrder()); }
+	inline const Order *GetFirstOrder() const { return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrder(this->GetOrderList()->GetFirstOrder()); }
 
 	inline std::span<const Order> Orders() const
 	{
-		if (this->orders == nullptr) return {};
-		return this->orders->GetOrders();
+		if (this->GetOrderList() == nullptr) return {};
+		return this->GetOrderList()->GetOrders();
 	}
 
 	inline std::span<Order> Orders()
 	{
-		if (this->orders == nullptr) return {};
-		return this->orders->GetOrders();
+		if (this->GetOrderList() == nullptr) return {};
+		return this->GetOrderList()->GetOrders();
 	}
 
 	void AddToShared(Vehicle *shared_chain);
@@ -670,37 +616,37 @@ public:
 	 * Get the next vehicle of the shared vehicle chain.
 	 * @return the next shared vehicle or nullptr when there isn't a next vehicle.
 	 */
-	inline Vehicle *NextShared() const { return this->next_shared; }
+	inline Vehicle *NextShared() const { return Vehicle::FromRecord(this->record->orders->next_shared); }
 
 	/**
 	 * Get the previous vehicle of the shared vehicle chain
 	 * @return the previous shared vehicle or nullptr when there isn't a previous vehicle.
 	 */
-	inline Vehicle *PreviousShared() const { return this->previous_shared; }
+	inline Vehicle *PreviousShared() const { return Vehicle::FromRecord(this->record->orders->previous_shared); }
 
 	/**
 	 * Get the first vehicle of this vehicle chain.
 	 * @return the first vehicle of the chain.
 	 */
-	inline Vehicle *FirstShared() const { return (this->orders == nullptr) ? this->First() : this->orders->GetFirstSharedVehicle(); }
+	inline Vehicle *FirstShared() const { return (this->GetOrderList() == nullptr) ? this->First() : this->GetOrderList()->GetFirstSharedVehicle(); }
 
 	/**
 	 * Check if we share our orders with another vehicle.
 	 * @return true if there are other vehicles sharing the same order
 	 */
-	inline bool IsOrderListShared() const { return this->orders != nullptr && this->orders->IsShared(); }
+	inline bool IsOrderListShared() const { return this->GetOrderList() != nullptr && this->GetOrderList()->IsShared(); }
 
 	/**
 	 * Get the number of orders this vehicle has.
 	 * @return the number of orders this vehicle has.
 	 */
-	inline VehicleOrderID GetNumOrders() const { return (this->orders == nullptr) ? 0 : this->orders->GetNumOrders(); }
+	inline VehicleOrderID GetNumOrders() const { return (this->GetOrderList() == nullptr) ? 0 : this->GetOrderList()->GetNumOrders(); }
 
 	/**
 	 * Get the number of manually added orders this vehicle has.
 	 * @return the number of manually added orders this vehicle has.
 	 */
-	inline VehicleOrderID GetNumManualOrders() const { return (this->orders == nullptr) ? 0 : this->orders->GetNumManualOrders(); }
+	inline VehicleOrderID GetNumManualOrders() const { return (this->GetOrderList() == nullptr) ? 0 : this->GetOrderList()->GetNumManualOrders(); }
 
 	/**
 	 * Get the next station the vehicle will stop at.
@@ -708,8 +654,8 @@ public:
 	 */
 	inline void GetNextStoppingStation(std::vector<StationID> &next_station) const
 	{
-		if (this->orders == nullptr) return;
-		this->orders->GetNextStoppingStation(next_station, this);
+		if (this->GetOrderList() == nullptr) return;
+		this->GetOrderList()->GetNextStoppingStation(next_station, this);
 	}
 
 
@@ -728,7 +674,7 @@ public:
 		this->ReleaseUnitNumber();
 		this->Record().unitnumber = src->Record().unitnumber;
 
-		this->current_order = src->current_order;
+		this->GetCurrentOrder() = src->GetCurrentOrder();
 		this->StoreDestTile(src->GetDestTile());
 
 		this->SetProfitThisYear(src->GetProfitThisYear());
@@ -770,13 +716,13 @@ public:
 	void UpdateBoundingBoxCoordinates(bool update_cache) const;
 	bool MarkAllViewportsDirty() const;
 
-	inline bool ServiceIntervalIsCustom() const { return this->vehicle_flags.Test(VehicleFlag::ServiceIntervalIsCustom); }
+	inline bool ServiceIntervalIsCustom() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsCustom); }
 
-	inline bool ServiceIntervalIsPercent() const { return this->vehicle_flags.Test(VehicleFlag::ServiceIntervalIsPercent); }
+	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }
 
-	inline void SetServiceIntervalIsCustom(bool on) { this->vehicle_flags.Set(VehicleFlag::ServiceIntervalIsCustom, on); }
+	inline void SetServiceIntervalIsCustom(bool on) { this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::ServiceIntervalIsCustom, on)); }
 
-	inline void SetServiceIntervalIsPercent(bool on) { this->vehicle_flags.Set(VehicleFlag::ServiceIntervalIsPercent, on); }
+	inline void SetServiceIntervalIsPercent(bool on) { this->SetVehicleFlags(this->GetVehicleFlags().Set(VehicleFlag::ServiceIntervalIsPercent, on)); }
 
 	bool IsWaitingForUnbunching() const;
 public:
@@ -816,7 +762,7 @@ public:
 	 */
 	inline Order *GetOrder(int index) const
 	{
-		return (this->orders == nullptr) ? nullptr : this->orders->GetOrderAt(index);
+		return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrderList()->GetOrderAt(index);
 	}
 
 	/**
@@ -825,7 +771,7 @@ public:
 	 */
 	inline const Order *GetLastOrder() const
 	{
-		return (this->orders == nullptr) ? nullptr : this->orders->GetOrderAt(this->orders->GetLastOrder());
+		return (this->GetOrderList() == nullptr) ? nullptr : this->GetOrderList()->GetOrderAt(this->GetOrderList()->GetLastOrder());
 	}
 
 	bool IsEngineCountable() const;

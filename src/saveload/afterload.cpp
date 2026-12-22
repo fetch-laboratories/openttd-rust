@@ -1171,7 +1171,7 @@ bool AfterLoadGame()
 		}
 
 		for (Vehicle *v : Vehicle::Iterate()) {
-			v->current_order.SetRefit(CARGO_NO_REFIT);
+			v->GetCurrentOrder().SetRefit(CARGO_NO_REFIT);
 		}
 	}
 
@@ -1202,7 +1202,7 @@ bool AfterLoadGame()
 		 * loading again, even if it didn't actually load anything, so now the
 		 * amount that has been paid is stored. */
 		for (Vehicle *v : Vehicle::Iterate()) {
-			v->vehicle_flags.Reset(VehicleFlag{2});
+			v->SetVehicleFlags(v->GetVehicleFlags().Reset(VehicleFlag{2}));
 		}
 	}
 
@@ -1273,12 +1273,12 @@ bool AfterLoadGame()
 		for (Vehicle *v : Vehicle::Iterate()) {
 			if ((v->GetType() != VEH_TRAIN || Train::From(v)->IsFrontEngine()) &&  // for all locs
 					!v->GetVehStatus().Any({VehState::Stopped, VehState::Crashed}) && // not stopped or crashed
-					v->current_order.IsType(OT_LOADING)) {         // loading
+					v->GetCurrentOrder().IsType(OT_LOADING)) {         // loading
 				Station::Get(v->GetLastStationVisited())->loading_vehicles.push_back(v);
 
 				/* The loading finished flag is *only* set when actually completely
 				 * finished. Because the vehicle is loading, it is not finished. */
-				v->vehicle_flags.Reset(VehicleFlag::LoadingFinished);
+				v->SetVehicleFlags(v->GetVehicleFlags().Reset(VehicleFlag::LoadingFinished));
 			}
 		}
 	} else if (IsSavegameVersionBefore(SLV_59)) {
@@ -1287,7 +1287,7 @@ bool AfterLoadGame()
 		for (Station *st : Station::Iterate()) {
 			for (auto iter = st->loading_vehicles.begin(); iter != st->loading_vehicles.end(); /* nothing */) {
 				Vehicle *v = *iter;
-				if (!v->current_order.IsType(OT_LOADING)) {
+				if (!v->GetCurrentOrder().IsType(OT_LOADING)) {
 					iter = st->loading_vehicles.erase(iter);
 				} else {
 					++iter;
@@ -1382,12 +1382,12 @@ bool AfterLoadGame()
 		}
 
 		for (Vehicle *v : Vehicle::Iterate()) {
-			if (v->orders != nullptr && v->GetFirstOrder() != nullptr && v->GetFirstOrder()->IsType(OT_NOTHING)) {
-				v->orders->FreeChain();
-				v->orders = nullptr;
+			if (v->GetOrderList() != nullptr && v->GetFirstOrder() != nullptr && v->GetFirstOrder()->IsType(OT_NOTHING)) {
+				v->GetOrderList()->FreeChain();
+				v->SetOrderList(nullptr);
 			}
 
-			v->current_order.ConvertFromOldSavegame();
+			v->GetCurrentOrder().ConvertFromOldSavegame();
 			if (v->GetType() == VEH_ROAD && v->IsPrimaryVehicle() && v->FirstShared() == v) {
 				for (Order &order : v->Orders()) order.SetNonStopType(OrderNonStopFlag::NoIntermediate);
 			}
@@ -1404,9 +1404,9 @@ bool AfterLoadGame()
 		}
 
 		for (Vehicle *v : Vehicle::Iterate()) {
-			if (v->current_order.GetUnloadType() == OrderUnloadType{3}) { // 3 used to mean transfer and don't load.
-				v->current_order.SetUnloadType(OrderUnloadType::Transfer);
-				v->current_order.SetLoadType(OrderLoadType::NoLoad);
+			if (v->GetCurrentOrder().GetUnloadType() == OrderUnloadType{3}) { // 3 used to mean transfer and don't load.
+				v->GetCurrentOrder().SetUnloadType(OrderUnloadType::Transfer);
+				v->GetCurrentOrder().SetLoadType(OrderLoadType::NoLoad);
 			}
 		}
 	} else if (IsSavegameVersionBefore(SLV_DEPOT_UNBUNCHING)) {
@@ -1419,8 +1419,8 @@ bool AfterLoadGame()
 		}
 
 		for (Vehicle *v : Vehicle::Iterate()) {
-			if (!v->current_order.IsType(OT_GOTO_DEPOT)) continue;
-			v->current_order.SetDepotActionType(static_cast<OrderDepotActionFlags>(v->current_order.GetDepotActionType().base() >> 1));
+			if (!v->GetCurrentOrder().IsType(OT_GOTO_DEPOT)) continue;
+			v->GetCurrentOrder().SetDepotActionType(static_cast<OrderDepotActionFlags>(v->GetCurrentOrder().GetDepotActionType().base() >> 1));
 		}
 	}
 
@@ -1614,7 +1614,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_121)) {
 		/* Delete small ufos heading for non-existing vehicles */
 		for (DisasterVehicle *v : DisasterVehicle::Iterate()) {
-			if (v->Record().subtype == 2 /* ST_SMALL_UFO */ && v->State() != 0) {
+			if (v->Record().subtype == 2 /* ST_SMALL_UFO */ && v->Record().disaster->state != 0) {
 				const Vehicle *u = Vehicle::GetIfValid(v->GetDestTile().base());
 				if (u == nullptr || u->GetType() != VEH_ROAD || !RoadVehicle::From(u)->IsFrontEngine()) {
 					delete v;
@@ -1748,11 +1748,11 @@ bool AfterLoadGame()
 	/* Wait counter and load/unload ticks got split. */
 	if (IsSavegameVersionBefore(SLV_136)) {
 		for (Aircraft *a : Aircraft::Iterate()) {
-			a->turn_counter = a->current_order.IsType(OT_LOADING) ? 0 : a->Record().load_unload_ticks;
+			a->Record().aircraft->turn_counter = a->GetCurrentOrder().IsType(OT_LOADING) ? 0 : a->Record().load_unload_ticks;
 		}
 
 		for (Train *t : Train::Iterate()) {
-			t->SetWaitCounter(t->current_order.IsType(OT_LOADING) ? 0 : t->Record().load_unload_ticks);
+			t->SetWaitCounter(t->GetCurrentOrder().IsType(OT_LOADING) ? 0 : t->Record().load_unload_ticks);
 		}
 	}
 
@@ -1803,8 +1803,8 @@ bool AfterLoadGame()
 		for (Aircraft *v : Aircraft::Iterate()) {
 			if (!v->IsNormalAircraft()) continue;
 			Station *st = GetTargetAirportIfValid(v);
-			if (st == nullptr && v->state != FLYING) {
-				v->state = FLYING;
+			if (st == nullptr && v->Record().aircraft->state != FLYING) {
+				v->Record().aircraft->state = FLYING;
 				UpdateAircraftCache(v);
 				AircraftNextAirportPos_and_Order(v);
 				/* get aircraft back on running altitude */
@@ -1915,7 +1915,7 @@ bool AfterLoadGame()
 		for (RoadVehicle *rv : RoadVehicle::Iterate()) {
 			if (rv->GetState() == RVSB_IN_DEPOT || rv->GetState() == RVSB_WORMHOLE) continue;
 
-			bool loading = rv->current_order.IsType(OT_LOADING) || rv->current_order.IsType(OT_LEAVESTATION);
+			bool loading = rv->GetCurrentOrder().IsType(OT_LOADING) || rv->GetCurrentOrder().IsType(OT_LEAVESTATION);
 			if (HasBit(rv->GetState(), RVS_IN_ROAD_STOP)) {
 				uint8_t state = rv->GetState();
 				SB(state, RVS_ENTERED_STOP, 1, loading || rv->GetFrame() > openttd_rust_road_stop_frame(rv->GetState() - RVSB_IN_ROAD_STOP + (_settings_game.vehicle.road_side << RVS_DRIVE_SIDE)));
@@ -1934,7 +1934,7 @@ bool AfterLoadGame()
 			if (!t->GetTrainFlags().Test(VehicleRailFlag{5})) continue;
 
 			t->ResetTrainFlag(VehicleRailFlag{5});
-			t->vehicle_flags.Set(VehicleFlag::PathfinderLost);
+			t->SetVehicleFlags(t->GetVehicleFlags().Set(VehicleFlag::PathfinderLost));
 		}
 
 		/* Introduced terraform/clear limits. */
@@ -1976,8 +1976,8 @@ bool AfterLoadGame()
 					t->ResetTrainFlag(VehicleRailFlag{2});
 
 					/* Clear both bits first. */
-					ClrBit(t->gv_flags, GVF_GOINGUP_BIT);
-					ClrBit(t->gv_flags, GVF_GOINGDOWN_BIT);
+					ClrBit(t->Record().ground->flags, GVF_GOINGUP_BIT);
+					ClrBit(t->Record().ground->flags, GVF_GOINGDOWN_BIT);
 
 					/* Crashed vehicles can't be going up/down. */
 					if (t->GetVehStatus().Test(VehState::Crashed)) break;
@@ -1985,13 +1985,13 @@ bool AfterLoadGame()
 					/* Only X/Y tracks can be sloped. */
 					if (t->GetTrack() != TRACK_BIT_X && t->GetTrack() != TRACK_BIT_Y) break;
 
-					t->gv_flags |= FixVehicleInclination(t, t->GetDirection());
+					t->Record().ground->flags |= FixVehicleInclination(t, t->GetDirection());
 					break;
 				}
 				case VEH_ROAD: {
 					RoadVehicle *rv = RoadVehicle::From(v);
-					ClrBit(rv->gv_flags, GVF_GOINGUP_BIT);
-					ClrBit(rv->gv_flags, GVF_GOINGDOWN_BIT);
+					ClrBit(rv->Record().ground->flags, GVF_GOINGUP_BIT);
+					ClrBit(rv->Record().ground->flags, GVF_GOINGDOWN_BIT);
 
 					/* Crashed vehicles can't be going up/down. */
 					if (rv->GetVehStatus().Test(VehState::Crashed)) break;
@@ -2015,7 +2015,7 @@ bool AfterLoadGame()
 						dir = INVALID_DIR;
 					}
 
-					rv->gv_flags |= FixVehicleInclination(rv, dir);
+					rv->Record().ground->flags |= FixVehicleInclination(rv, dir);
 					break;
 				}
 				case VEH_SHIP:
@@ -2051,9 +2051,9 @@ bool AfterLoadGame()
 			if (!v->IsPrimaryVehicle()) continue;
 
 			/* Older versions are less strict with indices being in range and fix them on the fly */
-			if (v->cur_implicit_order_index >= v->GetNumOrders()) v->cur_implicit_order_index = 0;
+			if (v->Record().consist->cur_implicit_order_index >= v->GetNumOrders()) v->Record().consist->cur_implicit_order_index = 0;
 
-			v->cur_real_order_index = v->cur_implicit_order_index;
+			v->Record().consist->cur_real_order_index = v->Record().consist->cur_implicit_order_index;
 			v->UpdateRealOrderIndex();
 		}
 	}
@@ -2068,7 +2068,7 @@ bool AfterLoadGame()
 		_settings_game.pf.reverse_at_signals = IsSavegameVersionBefore(SLV_100) || (_settings_game.pf.wait_oneway_signal != 255 && _settings_game.pf.wait_twoway_signal != 255 && _settings_game.pf.wait_for_pbs_path != 255);
 
 		for (Train *t : Train::Iterate()) {
-			_settings_game.vehicle.max_train_length = std::max<uint8_t>(_settings_game.vehicle.max_train_length, CeilDiv(t->gcache.cached_total_length, TILE_SIZE));
+			_settings_game.vehicle.max_train_length = std::max<uint8_t>(_settings_game.vehicle.max_train_length, CeilDiv(t->Record().ground->cache.cached_total_length, TILE_SIZE));
 		}
 	}
 
@@ -2424,7 +2424,7 @@ bool AfterLoadGame()
 	/* Use current order time to approximate last loading time */
 	if (IsSavegameVersionBefore(SLV_LAST_LOADING_TICK)) {
 		for (Vehicle *v : Vehicle::Iterate()) {
-			v->Record().last_loading_tick = std::max(TimerGameTick::counter, static_cast<uint64_t>(v->current_order_time)) - v->current_order_time;
+			v->Record().last_loading_tick = std::max(TimerGameTick::counter, static_cast<uint64_t>(v->Record().consist->current_order_time)) - v->Record().consist->current_order_time;
 		}
 	}
 

@@ -257,52 +257,15 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
 		return {RustVehicleCargoOwner(VehicleOf(handle))};
 	},
-	.control = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingControl {
-		Vehicle *v = VehicleOf(handle);
-		bool refit = v->current_order.IsRefit();
-		return {
-			.unload_type = to_underlying(RustVehicleOrderUnloadType(v)),
-			.load_type = to_underlying(RustVehicleOrderLoadType(v)),
-			.refit_cargo = refit ? v->current_order.GetRefitCargo() : uint8_t(0),
-			.refit = refit,
-			.full_load = v->current_order.IsFullLoadOrder(),
-			.stop = v->vehicle_flags.Test(VehicleFlag::StopLoading),
-			.gradual = _settings_game.order.gradual_loading,
-			.improved = _settings_game.order.improved_load,
-		};
-	},
 	.fill_percent_te_id = RustVehicleFillPercentTeId,
 	.get_payment = RustVehicleGetPayment,
-	.part = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingPart {
-		Vehicle *v = VehicleOf(handle);
-		return {
-			.unloading = v->vehicle_flags.Test(VehicleFlag::CargoUnloading),
-		};
-	},
-	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::CargoUnloading, value);
-	},
-	.set_loading_finished = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::LoadingFinished, value);
-	},
-	.set_stop = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::StopLoading, value);
-	},
 	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
 	.station_length_penalty = []() noexcept -> bool {
 		return _settings_game.order.station_length_loading_penalty;
 	},
-	.unload_type = RustVehicleRead<uint8_t, RustVehicleOrderUnloadType>,
 	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
 	.vehicle = &GetRustVehicleServices(),
-	.wait_observation = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingWait {
-		Vehicle *v = VehicleOf(handle);
-		return {
-			v->lateness_counter, v->current_order.GetTimetabledWait()
-		};
+};
 	},
 };
 

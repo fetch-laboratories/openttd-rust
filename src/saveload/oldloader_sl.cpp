@@ -148,8 +148,8 @@ void FixOldVehicles(LoadgameState &ls)
 		 * (loading) order which causes assertions and the like later on.
 		 */
 		if (!IsCompanyBuildableVehicleType(v) ||
-				(v->IsPrimaryVehicle() && v->current_order.IsType(OT_NOTHING))) {
-			v->current_order.MakeDummy();
+				(v->IsPrimaryVehicle() && v->GetCurrentOrder().IsType(OT_NOTHING))) {
+			v->GetCurrentOrder().MakeDummy();
 		}
 
 		/* Shared orders are fixed in AfterLoadVehicles now */
@@ -718,10 +718,10 @@ static const OldChunks vehicle_ship_chunk[] = {
 };
 
 static const OldChunks vehicle_air_chunk[] = {
-	OCL_SVAR(  OC_UINT8, Aircraft, pos ),
-	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Aircraft, targetairport ),
-	OCL_SVAR( OC_UINT16, Aircraft, crashed_counter ),
-	OCL_SVAR(  OC_UINT8, Aircraft, state ),
+	OCL_SVAR(  OC_UINT8, Aircraft, Record().aircraft->pos ),
+	OCL_SVAR(  OC_FILE_U8 | OC_VAR_U16, Aircraft, Record().aircraft->targetairport ),
+	OCL_SVAR( OC_UINT16, Aircraft, Record().aircraft->crashed_counter ),
+	OCL_SVAR(  OC_UINT8, Aircraft, Record().aircraft->state ),
 
 	OCL_NULL( 5 ), ///< Junk
 
@@ -738,8 +738,8 @@ static const OldChunks vehicle_effect_chunk[] = {
 };
 
 static const OldChunks vehicle_disaster_chunk[] = {
-	OCL_SVAR( OC_UINT16, DisasterVehicle, ImageOverride() ),
-	OCL_SVAR( OC_UINT16, DisasterVehicle, DestroyerTarget() ),
+	OCL_SVAR( OC_UINT16, DisasterVehicle, Record().disaster->image_override ),
+	OCL_SVAR( OC_UINT16, DisasterVehicle, Record().disaster->big_ufo_destroyer_target ),
 
 	OCL_NULL( 6 ), ///< Junk
 
@@ -808,11 +808,11 @@ static const OldChunks vehicle_chunk[] = {
 	OCL_VAR ( OC_UINT16,   1, &_old_order ),
 
 	OCL_NULL ( 1 ), ///< num_orders, now calculated
-	OCL_SVAR(  OC_UINT8, Vehicle, cur_implicit_order_index ),
+	OCL_SVAR(  OC_UINT8, Vehicle, Record().consist->cur_implicit_order_index ),
 	OCL_SVAR(   OC_TILE, Vehicle, Record().dest_tile ),
 	OCL_SVAR( OC_UINT16, Vehicle, Record().load_unload_ticks ),
 	OCL_SVAR( OC_FILE_U16 | OC_VAR_U32, Vehicle, Record().date_of_last_service ),
-	OCL_SVAR( OC_UINT16, Vehicle, rust_orders->service_interval ),
+	OCL_SVAR( OC_UINT16, Vehicle, Record().consist->service_interval ),
 	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Vehicle, Record().last_station_visited ),
 	OCL_SVAR( OC_TTD | OC_UINT8, Vehicle, Record().tick_counter ),
 	OCL_CNULL( OC_TTD, 2 ), ///< max_speed, now it is calculated.
@@ -1010,10 +1010,10 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 			uint old_id = RemapOrderIndex(_old_order_ptr);
 			if (old_id < max) v->old_orders = old_id + 1;
 		}
-		v->current_order.AssignOrder(UnpackOldOrder(_old_order));
+		v->GetCurrentOrder().AssignOrder(UnpackOldOrder(_old_order));
 
 		if (v->GetType() == VEH_DISASTER) {
-			DisasterVehicle::From(v)->State() = UnpackOldOrder(_old_order).GetDestination().value;
+			DisasterVehicle::From(v)->Record().disaster->state = UnpackOldOrder(_old_order).GetDestination().value;
 		}
 
 		v->Record().next = reinterpret_cast<OpenTTDVehicle *>(static_cast<size_t>(_old_next_ptr));

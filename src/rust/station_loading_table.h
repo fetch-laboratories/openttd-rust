@@ -12,18 +12,11 @@
 struct OpenTTDStationLoading {
 	const OpenTTDCargoStorageServices *cargo;
 	OpenTTDCargoCapacity (*cargo_capacity)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_capacity);
-	OpenTTDLoadingControl (*control)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(control);
 	uint16_t *(*fill_percent_te_id)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(fill_percent_te_id);
 	CargoPayment *(*get_payment)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(get_payment);
-	OpenTTDLoadingPart (*part)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(part);
-	void (*set_cargo_unloading)(OpenTTDVehicle *, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_cargo_unloading);
-	void (*set_loading_finished)(OpenTTDVehicle *, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_loading_finished);
-	void (*set_stop)(OpenTTDVehicle *, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_stop);
 	uint16_t (*show_filling_percent)(int32_t, int32_t, int32_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(show_filling_percent);
 	bool (*station_length_penalty)() noexcept OPENTTD_SERVICE_DEFAULT(station_length_penalty);
-	uint8_t (*unload_type)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(unload_type);
 	void (*update_filling_percent)(uint16_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(update_filling_percent);
 	const OpenTTDVehicleServices *vehicle;
-	OpenTTDLoadingWait (*wait_observation)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(wait_observation);
 };
 #endif /* RUST_STATION_LOADING_TABLE_H */

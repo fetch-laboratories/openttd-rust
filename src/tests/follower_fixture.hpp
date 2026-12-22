@@ -36,14 +36,16 @@ struct FollowerFixture {
 	OpenTTDRailMapServices rail{};
 	OpenTTDRailServices ground{};
 	OpenTTDPbsServices pbs{};
-	std::unique_ptr<OpenTTDTrainState, decltype(&openttd_rust_train_state_destroy)> state{openttd_rust_train_state_new(), openttd_rust_train_state_destroy};
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> train_record{openttd_rust_vehicle_record_new(nullptr, VEH_TRAIN), openttd_rust_vehicle_record_delete};
+	OpenTTDTrainState *state = train_record->train;
 	/** The road state the road cases read in place: a road vehicle of ROADTYPE_ROAD, powered on road. */
-	std::unique_ptr<OpenTTDRoadState, decltype(&openttd_rust_road_destroy)> road{openttd_rust_road_new(), openttd_rust_road_destroy};
+	std::unique_ptr<OpenTTDVehicle, decltype(&openttd_rust_vehicle_record_delete)> road_record{openttd_rust_vehicle_record_new(nullptr, VEH_ROAD), openttd_rust_vehicle_record_delete};
+	OpenTTDRoadState *road = road_record->road;
 	explicit FollowerFixture(uint32_t width = 64, uint32_t height = 64) : tiles(std::countr_zero(width), width * height) {
 		active = this;
 		record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this);
-		record.train = state.get();
-		record.road = road.get();
+		record.train = state;
+		record.road = road;
 		road->roadtype = ROADTYPE_ROAD;
 		road->compatible_roadtypes = 1;
 		record.first = &record;
@@ -68,14 +70,14 @@ struct FollowerFixture {
 		shared.rail_type_max_speed = [](const RailTypeInfo *) noexcept -> uint16_t { return 0; };
 		train.physics = &physics; train.vehicle = &vehicle;
 		pbs.shared = &shared; pbs.rail = &rail; pbs.train = &train;
-		pbs.handle = [](const ::Train *) noexcept -> OpenTTDTrainHandle { return {&active->record, active->state.get()}; };
+		pbs.handle = [](const ::Train *) noexcept -> OpenTTDTrainHandle { return {&active->record, active->state}; };
 		pbs.rail90 = [](uint8_t, uint8_t, bool def) noexcept { return def; };
 		/* The rail type is the stand-in record's address; each is compatible with itself. */
 		shared.rail_type_info = [](RailType type) noexcept { return reinterpret_cast<const RailTypeInfo *>(static_cast<uintptr_t>(type)); };
 		shared.rail_type_compatible_railtypes = [](const RailTypeInfo *info) noexcept -> uint64_t { return uint64_t{1} << reinterpret_cast<uintptr_t>(info); };
 		pbs.show_reservation = []() noexcept { return false; };
-		(state.get())->compatible_railtypes = 1;
-		(state.get())->railtypes = 1;
+		state->compatible_railtypes = 1;
+		state->railtypes = 1;
 	}
 	void Tile(uint32_t t, uint8_t kind, uint8_t bits = 0) { tiles.base[t] = {}; tiles.extended[t] = {}; tiles.base[t].type = kind << 4; tiles.base[t].m5 = bits; }
 	OpenTTDVehicle *Vehicle() { return &record; }

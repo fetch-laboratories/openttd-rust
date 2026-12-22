@@ -57,14 +57,12 @@
 #include "../company_func.h"
 #include "../effectvehicle_base.h"
 #include "../table/strings.h"
-OpenTTDAircraftState *RustVehicleAircraftOwner(const Vehicle *v) noexcept { return Aircraft::From(v)->rust_state.get(); }
 
 OpenTTDAircraftVehicle RustAircraftVehicle(Vehicle *v) noexcept
 {
 	if (v == nullptr) return {nullptr, nullptr, VehicleID::Invalid().base()};
-	return {RustVehicle(v), v->GetType() == VEH_AIRCRAFT ? RustVehicleAircraftOwner(v) : nullptr, RustVehicleIndexOpaque(v)};
+	return {RustVehicle(v), v->Record().aircraft, RustVehicleIndexOpaque(v)};
 }
-OpenTTDAircraftVehicle GetRustAircraftVehicle(OpenTTDVehicle *v) noexcept { return RustAircraftVehicle(VehicleOf(v)); }
 
 
 #include "../safeguards.h"

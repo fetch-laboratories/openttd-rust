@@ -24,10 +24,6 @@ struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDTrainServices;
 struct OpenTTDTunnelBridgeServices;
-/* Only consumed entry-local owner identities/scalars; never a Vehicle/map view.
- * Shells survive the selected depot/admission/sound/viewport calls. No pointer
- * is retained after this synchronous entry and no Rust borrow crosses a call. */
-struct OpenTTDMovementVehicle { OpenTTDTrainHandle train; OpenTTDRoadState *road; VehicleType kind; };
 struct OpenTTDMovementServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDOrdersLeaves *orders;
@@ -35,7 +31,6 @@ struct OpenTTDMovementServices {
 	const OpenTTDVehicleServices *vehicle;
 	const OpenTTDTunnelBridgeServices *tunnel_bridge;
 	uint16_t (*road_type_speed)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_type_speed);
-	OpenTTDMovementVehicle (*resolve)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(resolve);
 	const OpenTTDObjectServices *objects;
 	const OpenTTDTownLeaves *town;
 	const OpenTTDIndustryTileServices *industry_tiles;

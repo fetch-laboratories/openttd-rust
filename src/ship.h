@@ -42,45 +42,44 @@ public:
  * All ships have this type.
  */
 struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
-	std::unique_ptr<OpenTTDShipState, decltype(&openttd_rust_ship_state_destroy)> rust_state{openttd_rust_ship_state_new(), openttd_rust_ship_state_destroy};
-	ShipPathCache path{openttd_rust_ship_state_path(rust_state.get())}; ///< Cached path.
-	OpenTTDShipState *GetRustState() const { return this->rust_state.get(); }
+	OpenTTDShipState *GetRustState() const { return this->record->ship; }
+	ShipPathCache GetPath() const { return ShipPathCache(openttd_rust_ship_state_path(this->GetRustState())); } ///< Cached path.
 	TrackBits GetState() const
 	{
-		return static_cast<TrackBits>(openttd_rust_ship_get_state(this->GetRustState()));
+		return static_cast<TrackBits>(this->GetRustState()->state);
 	}
 	void SetState(TrackBits value)
 	{
-		openttd_rust_ship_set_state(this->GetRustState(), value);
+		this->GetRustState()->state = value;
 	}
 	Direction GetRotation() const
 	{
-		return static_cast<Direction>(openttd_rust_ship_get_rotation(this->GetRustState()));
+		return static_cast<Direction>(this->GetRustState()->rotation);
 	}
 	void SetRotation(Direction value)
 	{
-		openttd_rust_ship_set_rotation(this->GetRustState(), value);
+		this->GetRustState()->rotation = value;
 	}
 	int16_t GetRotationX() const
 	{
-		return static_cast<int16_t>(openttd_rust_ship_get_rotation_x(this->GetRustState()));
+		return this->GetRustState()->rotation_x_pos;
 	}
 	void SetRotationX(int16_t value)
 	{
-		openttd_rust_ship_set_rotation_x(this->GetRustState(), value);
+		this->GetRustState()->rotation_x_pos = value;
 	}
 	int16_t GetRotationY() const
 	{
-		return static_cast<int16_t>(openttd_rust_ship_get_rotation_y(this->GetRustState()));
+		return this->GetRustState()->rotation_y_pos;
 	}
 	void SetRotationY(int16_t value)
 	{
-		openttd_rust_ship_set_rotation_y(this->GetRustState(), value);
+		this->GetRustState()->rotation_y_pos = value;
 	}
 
 
 	/** We don't want GCC to zero our struct! It already is zeroed and has an index! */
-	Ship() : SpecializedVehicleBase() { this->record->ship = this->rust_state.get(); }
+	Ship() : SpecializedVehicleBase() {}
 	/** We want to 'destruct' the right class. */
 	virtual ~Ship() { this->PreDestructor(); }
 
@@ -92,7 +91,7 @@ struct Ship final : public SpecializedVehicle<Ship, VEH_SHIP> {
 	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const override;
 	int GetDisplaySpeed() const override { return this->Record().cur_speed / 2; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
-	int GetCurrentMaxSpeed() const override { return std::min<int>(this->Record().cached_max_speed, this->current_order.GetMaxSpeed() * 2); }
+	int GetCurrentMaxSpeed() const override { return std::min<int>(this->Record().cached_max_speed, this->GetCurrentOrder().GetMaxSpeed() * 2); }
 	Money GetRunningCost() const override;
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }
 	TileIndex GetOrderStationLocation(StationID station) override;

@@ -142,7 +142,7 @@ int Train::GetCurrentMaxSpeed() const
 
 int Train::GetCursorImageOffset() const
 {
-	if (this->gcache.cached_veh_length != 8 && this->GetTrainFlags().Test(VehicleRailFlag::Flipped) && !EngInfo(this->GetEngineType())->misc_flags.Test(EngineMiscFlag::RailFlips)) {
+	if (this->Record().ground->cache.cached_veh_length != 8 && this->GetTrainFlags().Test(VehicleRailFlag::Flipped) && !EngInfo(this->GetEngineType())->misc_flags.Test(EngineMiscFlag::RailFlips)) {
 		int reference_width = TRAININFO_DEFAULT_VEHICLE_WIDTH;
 
 		const Engine *e = this->GetEngine();
@@ -150,7 +150,7 @@ int Train::GetCursorImageOffset() const
 			reference_width = e->GetGRF()->traininfo_vehicle_width;
 		}
 
-		return ScaleSpriteTrad((this->gcache.cached_veh_length - (int)VEHICLE_LENGTH) * reference_width / (int)VEHICLE_LENGTH);
+		return ScaleSpriteTrad((this->Record().ground->cache.cached_veh_length - (int)VEHICLE_LENGTH) * reference_width / (int)VEHICLE_LENGTH);
 	}
 	return 0;
 }
@@ -173,13 +173,13 @@ int Train::GetDisplayImageWidth(Point *offset) const
 
 	if (offset != nullptr) {
 		if (this->GetTrainFlags().Test(VehicleRailFlag::Flipped) && !EngInfo(this->GetEngineType())->misc_flags.Test(EngineMiscFlag::RailFlips)) {
-			offset->x = ScaleSpriteTrad(((int)this->gcache.cached_veh_length - (int)VEHICLE_LENGTH / 2) * reference_width / (int)VEHICLE_LENGTH);
+			offset->x = ScaleSpriteTrad(((int)this->Record().ground->cache.cached_veh_length - (int)VEHICLE_LENGTH / 2) * reference_width / (int)VEHICLE_LENGTH);
 		} else {
 			offset->x = ScaleSpriteTrad(reference_width) / 2;
 		}
 		offset->y = ScaleSpriteTrad(vehicle_pitch);
 	}
-	return ScaleSpriteTrad(this->gcache.cached_veh_length * reference_width / VEHICLE_LENGTH);
+	return ScaleSpriteTrad(this->Record().ground->cache.cached_veh_length * reference_width / VEHICLE_LENGTH);
 }
 
 static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
@@ -335,7 +335,7 @@ void Train::UpdateDeltaXY()
 	/* Set if flipped and engine is NOT flagged with custom flip handling. */
 	int flipped = this->GetTrainFlags().Test(VehicleRailFlag::Flipped) && !EngInfo(this->GetEngineType())->misc_flags.Test(EngineMiscFlag::RailFlips);
 	/* If flipped and vehicle length is odd, we need to adjust the bounding box offset slightly. */
-	int flip_offs = flipped && (this->gcache.cached_veh_length & 1);
+	int flip_offs = flipped && (this->Record().ground->cache.cached_veh_length & 1);
 
 	Direction dir = this->GetDirection();
 	if (flipped) dir = ReverseDir(dir);
@@ -349,7 +349,7 @@ void Train::UpdateDeltaXY()
 			{ 1, -1}, // DIR_W
 		};
 
-		int half_shorten = (VEHICLE_LENGTH - this->gcache.cached_veh_length + flipped) / 2;
+		int half_shorten = (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length + flipped) / 2;
 
 		/* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
 		this->bounds.offset.x -= half_shorten * _sign_table[DirToDiagDir(dir)].x;
@@ -359,29 +359,29 @@ void Train::UpdateDeltaXY()
 				/* Shorten southern corner of the bounding box according the vehicle length
 				 * and center the bounding box on the vehicle. */
 			case DIR_NE:
-				this->bounds.origin.x = -(this->gcache.cached_veh_length + 1) / 2 + flip_offs;
-				this->bounds.extent.x = this->gcache.cached_veh_length;
+				this->bounds.origin.x = -(this->Record().ground->cache.cached_veh_length + 1) / 2 + flip_offs;
+				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
 				this->bounds.offset.x = 1;
 				break;
 
 			case DIR_NW:
-				this->bounds.origin.y = -(this->gcache.cached_veh_length + 1) / 2 + flip_offs;
-				this->bounds.extent.y = this->gcache.cached_veh_length;
+				this->bounds.origin.y = -(this->Record().ground->cache.cached_veh_length + 1) / 2 + flip_offs;
+				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
 				this->bounds.offset.y = 1;
 				break;
 
 				/* Move northern corner of the bounding box down according to vehicle length
 				 * and center the bounding box on the vehicle. */
 			case DIR_SW:
-				this->bounds.origin.x = -(this->gcache.cached_veh_length) / 2 - flip_offs;
-				this->bounds.extent.x = this->gcache.cached_veh_length;
-				this->bounds.offset.x = 1 - (VEHICLE_LENGTH - this->gcache.cached_veh_length);
+				this->bounds.origin.x = -(this->Record().ground->cache.cached_veh_length) / 2 - flip_offs;
+				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
+				this->bounds.offset.x = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
 				break;
 
 			case DIR_SE:
-				this->bounds.origin.y = -(this->gcache.cached_veh_length) / 2 - flip_offs;
-				this->bounds.extent.y = this->gcache.cached_veh_length;
-				this->bounds.offset.y = 1 - (VEHICLE_LENGTH - this->gcache.cached_veh_length);
+				this->bounds.origin.y = -(this->Record().ground->cache.cached_veh_length) / 2 - flip_offs;
+				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
+				this->bounds.offset.y = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
 				break;
 
 			default:

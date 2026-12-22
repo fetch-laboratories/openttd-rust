@@ -27,10 +27,4 @@ static_assert(static_cast<uint8_t>(VehicleEnterTileState::EnteredStation) == 0 &
 	static_cast<uint8_t>(VehicleEnterTileState::CannotEnter) == 2);
 static_assert(sizeof(decltype(TileIndex{}.base())) == sizeof(uint32_t) && sizeof(Track) == sizeof(uint8_t));
 
-inline OpenTTDMovementVehicle RustMovementResolve(OpenTTDVehicle *handle) noexcept
-{
-	Vehicle *v = VehicleOf(handle);
-	return {.train = v->GetType() == VEH_TRAIN ? TrainHandle(Train::From(v)) : OpenTTDTrainHandle{},
-		.road = v->GetType() == VEH_ROAD ? RoadStateOf(RoadVehicle::From(v)) : nullptr, .kind = v->GetType()};
-}
 #endif

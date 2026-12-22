@@ -75,8 +75,8 @@ void CheckCaches()
 
 	std::vector<NewGRFCache> grf_cache;
 	/* VehicleCache values: the record's cached max speed and cargo-age period, then the visual effect. */
-	using VehicleCacheValues = std::tuple<uint16_t, uint16_t, VehicleCache>;
-	auto vehicle_cache = [](const Vehicle *u) { return VehicleCacheValues{u->Record().cached_max_speed, u->Record().cached_cargo_age_period, u->vcache}; };
+	using VehicleCacheValues = std::tuple<uint16_t, uint16_t, uint8_t>;
+	auto vehicle_cache = [](const Vehicle *u) { return VehicleCacheValues{u->Record().cached_max_speed, u->Record().cached_cargo_age_period, u->Record().cached_vis_effect}; };
 	std::vector<VehicleCacheValues> veh_cache;
 	std::vector<GroundVehicleCache> gro_cache;
 	std::vector<TrainCache> tra_cache;
@@ -86,15 +86,15 @@ void CheckCaches()
 
 		for (const Vehicle *u = v; u != nullptr; u = u->Next()) {
 			FillNewGRFVehicleCache(u);
-			grf_cache.emplace_back(u->grf_cache);
+			grf_cache.emplace_back(u->Record().grf_cache);
 			veh_cache.emplace_back(vehicle_cache(u));
 			switch (u->GetType()) {
 				case VEH_TRAIN:
-					gro_cache.emplace_back(Train::From(u)->gcache);
+					gro_cache.emplace_back(Train::From(u)->Record().ground->cache);
 					tra_cache.emplace_back(Train::From(u)->CopyTrainCache());
 					break;
 				case VEH_ROAD:
-					gro_cache.emplace_back(RoadVehicle::From(u)->gcache);
+					gro_cache.emplace_back(RoadVehicle::From(u)->Record().ground->cache);
 					break;
 				default:
 					break;
@@ -112,7 +112,7 @@ void CheckCaches()
 		uint length = 0;
 		for (const Vehicle *u = v; u != nullptr; u = u->Next()) {
 			FillNewGRFVehicleCache(u);
-			if (grf_cache[length] != u->grf_cache) {
+			if (grf_cache[length] != u->Record().grf_cache) {
 				Debug(desync, 2, "warning: newgrf cache mismatch: type {}, vehicle {}, company {}, unit number {}, wagon {}", v->GetType(), v->index, v->GetOwner(), v->Record().unitnumber, length);
 			}
 			if (veh_cache[length] != vehicle_cache(u)) {
@@ -120,7 +120,7 @@ void CheckCaches()
 			}
 			switch (u->GetType()) {
 				case VEH_TRAIN:
-					if (openttd_rust_ground_cache_equal(&gro_cache[length], &Train::From(u)->gcache) == 0) {
+					if (openttd_rust_ground_cache_equal(&gro_cache[length], &Train::From(u)->Record().ground->cache) == 0) {
 						Debug(desync, 2, "warning: train ground vehicle cache mismatch: vehicle {}, company {}, unit number {}, wagon {}", v->index, v->GetOwner(), v->Record().unitnumber, length);
 					}
 					if (tra_cache[length] != Train::From(u)->CopyTrainCache()) {
@@ -128,7 +128,7 @@ void CheckCaches()
 					}
 					break;
 				case VEH_ROAD:
-					if (openttd_rust_ground_cache_equal(&gro_cache[length], &RoadVehicle::From(u)->gcache) == 0) {
+					if (openttd_rust_ground_cache_equal(&gro_cache[length], &RoadVehicle::From(u)->Record().ground->cache) == 0) {
 						Debug(desync, 2, "warning: road vehicle ground vehicle cache mismatch: vehicle {}, company {}, unit number {}, wagon {}", v->index, v->GetOwner(), v->Record().unitnumber, length);
 					}
 					break;

@@ -15,8 +15,7 @@ struct OrderList;
 struct Vehicle;
 #include <cstddef>
 #include <cstdint>
-#include "abi-record-order.h"
-#include "abi-record-order_list.h"
+struct OpenTTDOrderListRecord;
 /**
  * The vehicle's link to its order list: the record of a live list, or null. Rust reads the
  * record; C++ reaches the shell inline from it. While a save loads it holds the reference
@@ -28,11 +27,8 @@ struct OrderListLink {
 	inline OrderListLink &operator=(OrderList *list) noexcept;
 	inline OrderList *operator->() const noexcept;
 };
-struct OpenTTDVehicleOrderState {
-	OpenTTDOrder current_order;
-	OrderListLink orders;
-	void *next_shared, *previous_shared;
-};
+#include "abi-record-order.h"
+#include "abi-record-order_list.h"
 struct OldOrderSaveLoadItem;
 struct OpenTTDOrdersClosest { uint32_t tile; uint16_t destination; uint8_t reverse, found; };
 struct OpenTTDOrdersLeaves;
@@ -51,7 +47,7 @@ uint8_t openttd_rust_order_equals(const void *, const void *);
 void openttd_rust_order_assign(void *, const void *);
 uint32_t openttd_rust_order_location(const void *, OpenTTDVehicle *, uint8_t, const OpenTTDOrdersLeaves *);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
+void openttd_rust_list_init(OpenTTDOrderListRecord *, OpenTTDVehicle *);
 void openttd_rust_list_free(OpenTTDOrderListRecord *, uint8_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_stopping(OpenTTDOrderListRecord *, void *, OpenTTDVehicle *, uint8_t, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_insert(OpenTTDOrderListRecord *, const void *, uint8_t, const OpenTTDOrdersLeaves *);
@@ -59,7 +55,7 @@ uint8_t openttd_rust_list_complete(OpenTTDOrderListRecord *);
 void openttd_rust_add_shared(OpenTTDVehicle *, OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 void openttd_rust_delete_implicit(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 uint8_t openttd_rust_wait_unbunching(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
-void openttd_rust_leave_unbunching(void *, const OpenTTDOrdersLeaves *);
+void openttd_rust_leave_unbunching(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 void openttd_rust_increment_implicit(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 void openttd_rust_increment_real(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
 void openttd_rust_update_real(OpenTTDVehicle *);
@@ -86,15 +82,11 @@ void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrders
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);
 void openttd_rust_backup_reset(uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_tile_clear(uint32_t, uint8_t, const OpenTTDOrdersLeaves *);
-void openttd_rust_backup_vehicle_clear(OpenTTDVehicle *, const OpenTTDOrdersLeaves *);
+void openttd_rust_backup_vehicle_clear(OpenTTDVehicle *);
 uint64_t openttd_rust_orders_start_tick(int32_t, const OpenTTDOrdersLeaves *);
 int32_t openttd_rust_orders_start_date(uint64_t, const OpenTTDOrdersLeaves *);
-OpenTTDConsistState *openttd_rust_consist_new();
-void openttd_rust_consist_delete(OpenTTDConsistState *);
 void openttd_rust_consist_copy(OpenTTDConsistState *, const OpenTTDConsistState *);
 void openttd_rust_consist_reset(OpenTTDConsistState *);
-OpenTTDVehicleOrderState *openttd_rust_vehicle_orders_new();
-void openttd_rust_vehicle_orders_delete(OpenTTDVehicleOrderState *);
 OpenTTDOrderListRecord *openttd_rust_order_list_new();
 void openttd_rust_order_list_delete(OpenTTDOrderListRecord *);
 void openttd_rust_order_vector_insert(OpenTTDOrderVector *, size_t, const void *);

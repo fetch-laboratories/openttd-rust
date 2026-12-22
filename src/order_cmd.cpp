@@ -213,7 +213,7 @@ void Order::AssignOrder(const Order &other)
  */
 void OrderList::Initialize(Vehicle *v)
 {
-	openttd_rust_list_init(this->record.get(), RustVehicle(v), &_rust_orders_leaves);
+	openttd_rust_list_init(this->record.get(), RustVehicle(v));
 }
 
 /**
