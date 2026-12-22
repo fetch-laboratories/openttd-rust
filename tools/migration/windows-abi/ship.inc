@@ -99,8 +99,7 @@ static void ShipBoundary()
 	ship_probe.regions = regions.get();
 	static OpenTTDEngine *ship_engine;
 	ship_engine = openttd_rust_engine_new();
-	const OpenTTDEngineDefaults defaults{};
-	openttd_rust_engine_construct(ship_engine, &defaults, VEH_SHIP, UINT16_MAX);
+	openttd_rust_engine_construct(ship_engine, VEH_SHIP, UINT16_MAX);
 	ship_engine->vehicle_info.ship.max_speed = 100;
 
 	/* The list's one order is a plain depot order, whose tile is the ship's destination. */

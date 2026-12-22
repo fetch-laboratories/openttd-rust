@@ -19,6 +19,7 @@
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::debug::{Bytes, debug, grf_msg};
+use crate::engine::{ENGINE_COUNTS, ENGINE_OFFSETS};
 use crate::engine_capabilities::iterate_type;
 use crate::engine_type::EngineMiscFlag;
 use crate::fileio_type::Subdirectory;
@@ -888,9 +889,9 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     unsafe_code,
     reason = "the process-wide override managers (the module's contract)"
 )]
-pub(crate) fn reset_persistent_new_grf_data(s: &Services) {
+pub(crate) fn reset_persistent_new_grf_data() {
     // Reset override managers
-    crate::engine_loading::reset_to_default_mapping(s.engine());
+    crate::engine_loading::reset_to_default_mapping();
     // SAFETY: The module's contract; each borrow of a manager ends with its call.
     unsafe {
         (*crate::override_manager::house_mngr()).reset_mapping();
@@ -904,8 +905,8 @@ pub(crate) fn reset_persistent_new_grf_data(s: &Services) {
 /// [`reset_persistent_new_grf_data`] for C++'s `ResetPersistentNewGRFData` facade.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_reset_persistent(s: &Services) {
-    reset_persistent_new_grf_data(s);
+pub extern "C" fn openttd_rust_grf_reset_persistent() {
+    reset_persistent_new_grf_data();
 }
 
 /// [`reset_new_grf_data`] for C++'s `ResetNewGRFData` facade.
@@ -2077,19 +2078,18 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                     _ => src1 = 0,
                                 }
                             } else {
-                                let engine = s.engine();
-                                let vt = VehicleType::from_underlying(feature.to_underlying());
+                                let vt = usize::from(feature.to_underlying());
                                 // SAFETY: `_engine_offsets[feature]` is an index into
                                 // `_grm_engines`, as the original's span begins there.
                                 let grm = unsafe {
                                     (*GRM_ENGINES.get())
                                         .as_mut_ptr()
-                                        .add(usize::from(engine.engine_offsets(vt)))
+                                        .add(usize::from(ENGINE_OFFSETS[vt]))
                                 };
                                 src1 = perform_grm(
                                     s,
                                     grm,
-                                    usize::from(engine.engine_counts(vt)),
+                                    usize::from(ENGINE_COUNTS[vt]),
                                     count,
                                     op,
                                     target,

@@ -26,8 +26,8 @@ use crate::cargotype::{CargoClass, CargoClasses};
 use crate::container_func::slide;
 use crate::debug::{Bytes, grf_msg};
 use crate::economy_type::Price;
-use crate::engine::Lifecycle;
 use crate::engine::access::EngineInfoRef;
+use crate::engine::{ENGINE_COUNTS, Lifecycle};
 use crate::engine_capabilities::{can_allocate_item, get, get_num_items, get_pool_size, iterate};
 use crate::engine_type::{EngineDisplayFlag, EngineDisplayFlags, EngineID, RailVehicleTypes};
 use crate::game_state::GameState;
@@ -42,6 +42,7 @@ use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road_type::RoadType;
 use crate::services::Services as Shared;
 use crate::services_assert::{native_assert, not_reached};
+use crate::std_sort::sort;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::vehicle::EngineRef;
@@ -51,7 +52,7 @@ use crate::window_type::WindowClass;
 use std::collections::BTreeMap;
 pub(crate) mod properties;
 
-/// The engine loading table: the tables its bodies reach, `_engine_counts`, and the engine
+/// The engine loading table: the tables its bodies reach, and the engine
 /// pool's allocation and `NewGRF` file lookups, which stay C++.
 #[repr(C)]
 pub struct Services {
@@ -64,16 +65,6 @@ pub struct Services {
     pub(crate) resolver: *const crate::newgrf_vehicle::Services,
     /// The shared table.
     pub(crate) shared: *const Shared,
-
-    /// The original engine tables `Engine(type, local_id)` constructs from (`table/engines.h`),
-    /// process-lifetime C++ data.
-    pub(crate) defaults: &'static crate::engine::records::Defaults,
-    /// `_engine_counts`: the number of original engines of each vehicle type
-    /// (`table/engines.h`), C++ data indexed by `VehicleType`.
-    engine_counts: *const u8,
-    /// `_engine_offsets`: the index of each vehicle type's first original engine
-    /// (`engine.cpp`), C++ data indexed by `VehicleType`.
-    engine_offsets: *const u8,
 
     /// `_engine_pool.CleanPool()`.
     clean_pool: extern "C" fn(),
@@ -89,10 +80,6 @@ pub struct Services {
     pub(crate) is_valid_image_index_ship: extern "C" fn(u8) -> bool,
     /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
     pub(crate) is_valid_image_index_train: extern "C" fn(u8) -> bool,
-    /// `std::ranges::sort(ordering, EnginePreSort)` of `CommitVehicleListOrderChanges`. The
-    /// order of engines that compare equal is the standard library's, and two engines can
-    /// share type, GRF ID and local ID, so the sort stays the C++ library's.
-    order_sort: extern "C" fn(*mut u16, usize),
     /// `ReloadNewGRFData` (`saveload/afterload.cpp`).
     reload_newgrf_data: extern "C" fn(),
 }
@@ -111,30 +98,6 @@ impl Services {
         // SAFETY: The table names the process-lifetime resolver table (the module's contract).
         unsafe { &*self.resolver }
     }
-
-    /// `_engine_counts[type]`.
-    #[allow(unsafe_code, reason = "an element load of the C++ table")]
-    pub(crate) fn engine_counts(&self, r#type: VehicleType) -> u8 {
-        // SAFETY: `_engine_counts` has an element for each company-buildable vehicle type,
-        // which every caller passes.
-        unsafe {
-            self.engine_counts
-                .add(usize::from(r#type.to_underlying()))
-                .read()
-        }
-    }
-
-    /// `_engine_offsets[type]`.
-    #[allow(unsafe_code, reason = "an element load of the C++ table")]
-    pub(crate) fn engine_offsets(&self, r#type: VehicleType) -> u8 {
-        // SAFETY: `_engine_offsets` has an element for each company-buildable vehicle type,
-        // which every caller passes.
-        unsafe {
-            self.engine_offsets
-                .add(usize::from(r#type.to_underlying()))
-                .read()
-        }
-    }
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -144,9 +107,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     identity: &crate::test_tables::COMPANY_IDENTITY,
     resolver: std::ptr::null(),
     shared: &crate::test_tables::SHARED,
-    engine_counts: std::ptr::null(),
-    engine_offsets: std::ptr::null(),
-    defaults: &crate::engine::records::NO_DEFAULTS,
     clean_pool: crate::test_tables::unreachable0,
     construct: crate::test_tables::unreachable2,
     construct_at: crate::test_tables::unreachable3,
@@ -154,22 +114,8 @@ pub(crate) const TEST_TABLE: Services = Services {
     is_valid_image_index_road: crate::test_tables::unreachable1,
     is_valid_image_index_ship: crate::test_tables::unreachable1,
     is_valid_image_index_train: crate::test_tables::unreachable1,
-    order_sort: crate::test_tables::unreachable2,
     reload_newgrf_data: crate::test_tables::unreachable0,
 };
-
-/// `TEST_TABLE` over the original engine tables `defaults`, for tests outside this module.
-#[cfg(test)]
-pub(crate) const fn test_table_with_defaults(
-    defaults: &'static crate::engine::records::Defaults,
-) -> Services {
-    Services {
-        engine_counts: defaults.counts.as_ptr(),
-        engine_offsets: defaults.offsets.as_ptr(),
-        defaults,
-        ..TEST_TABLE
-    }
-}
 
 /* EngineOverrideManager (engine.cpp) */
 
@@ -221,13 +167,13 @@ pub(crate) fn mappings(r#type: VehicleType) -> &'static mut Vec<EngineIDMapping>
     clippy::cast_possible_truncation,
     reason = "the original's `uint` internal_id narrowed into the mapping's `uint16_t` and `uint8_t` members"
 )]
-pub(crate) fn reset_to_default_mapping(s: &Services) {
+pub(crate) fn reset_to_default_mapping() {
     let mut id = EngineID::Begin;
     let mut r#type = VehicleType::VEH_TRAIN;
     while r#type <= VehicleType::VEH_AIRCRAFT {
         let map = mappings(r#type);
         map.clear();
-        for internal_id in 0..u32::from(s.engine_counts(r#type)) {
+        for internal_id in 0..u32::from(ENGINE_COUNTS[usize::from(r#type.to_underlying())]) {
             map.push(EngineIDMapping {
                 grfid: INVALID_GRFID,
                 internal_id: internal_id as u16,
@@ -326,7 +272,7 @@ pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
     }
 
     // Reset the engines, they will get new EngineIDs
-    reset_to_default_mapping(s);
+    reset_to_default_mapping();
     (s.reload_newgrf_data)();
 
     true
@@ -340,7 +286,10 @@ pub(crate) fn setup_engines(s: &Services) {
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         // Verify that the engine override manager has at least been set up with the default
         // engines.
-        native_assert!(mappings(r#type).len() >= usize::from(s.engine_counts(r#type)));
+        native_assert!(
+            mappings(r#type).len()
+                >= usize::from(ENGINE_COUNTS[usize::from(r#type.to_underlying())])
+        );
 
         let mut i = 0;
         while let Some(&eid) = mappings(r#type).get(i) {
@@ -544,7 +493,7 @@ pub(crate) fn get_new_engine(
     e.grf_prop().set_grf_file(file.as_ptr());
 
     // Reserve the engine slot
-    let substitute_id = (internal_id as u8).min(s.engine_counts(r#type));
+    let substitute_id = (internal_id as u8).min(ENGINE_COUNTS[usize::from(r#type.to_underlying())]);
     set_id(r#type, internal_id, scope_grfid, substitute_id, e.index());
 
     if engine_pool_size != get_pool_size(s.capabilities) {
@@ -1486,6 +1435,26 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
     unsafe { &mut *LIST_ORDER_CHANGES.get() }.push(ListOrderChange { engine, target });
 }
 
+/// `EnginePreSort`: comparator function to sort engines via scope-GRFID and local ID. Two
+/// engines can compare equal, so their order is the sort's.
+fn engine_pre_sort(s: &Services, a: EngineID, b: EngineID) -> bool {
+    let engine_a = get(s.capabilities, a);
+    let engine_b = get(s.capabilities, b);
+
+    // 1. Sort by engine type
+    if engine_a.r#type() != engine_b.r#type() {
+        return engine_a.r#type() < engine_b.r#type();
+    }
+
+    // 2. Sort by scope-GRFID
+    if engine_a.grf_prop().grfid() != engine_b.grf_prop().grfid() {
+        return engine_a.grf_prop().grfid() < engine_b.grf_prop().grfid();
+    }
+
+    // 3. Sort by local ID
+    engine_a.grf_prop().local_id() < engine_b.grf_prop().local_id()
+}
+
 /// `CommitVehicleListOrderChanges`: determine default engine sorting and execute recorded
 /// `ListOrderChange`s from [`alter_vehicle_list_order`].
 #[allow(
@@ -1505,7 +1474,7 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
     }
 
     // Pre-sort engines by scope-grfid and local index
-    (s.order_sort)(ordering.as_mut_ptr().cast(), ordering.len());
+    sort(&mut ordering, |&a, &b| engine_pre_sort(s, a, b));
 
     // Apply Insertion-Sort operations
     let mut i = 0;
@@ -1562,9 +1531,6 @@ crate::abi::layouts! {
         identity,
         resolver,
         shared,
-        engine_counts,
-        engine_offsets,
-        defaults,
         clean_pool,
         construct,
         construct_at,
@@ -1572,7 +1538,6 @@ crate::abi::layouts! {
         is_valid_image_index_road,
         is_valid_image_index_ship,
         is_valid_image_index_train,
-        order_sort,
         reload_newgrf_data,
     };
     "EngineIDMapping" ["engine_loading"] => EngineIDMapping { grfid, internal_id, r#type => type, substitute_id, engine };

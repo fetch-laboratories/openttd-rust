@@ -65,29 +65,20 @@ static void InstallTypeInputs()
 	_roadtypes[59].flags.Set(RoadTypeFlag::Hidden); _roadtypes[59].flags.Set(RoadTypeFlag::TownBuild);
 	TypesInstalled = true;
 }
-/* The production loader initializes types after town-name finalization, before the vehicle-list order commit.
- * Rust owns both steps, so the candidate hooks the commit's first native call, its pre-sort. */
+/* Both loaders call BuildLinkStatsLegend a few steps before the vehicle-list order commit, after
+ * which they initialize the rail and road types; no step between the two reads a type. */
 static void TypeLoadPhase()
 {
 	if (std::getenv("OPENTTD_ENGINE_TYPES") == nullptr || RestoreTypeInputs) return;
 	InstallTypeInputs();
 	fmt::print(stderr, "ENGINE types-loadphase true\n");
 }
-#ifdef WITH_RUST
-extern "C" void __real__Z20RustVehicleOrderSortPtm(uint16_t *data, size_t size) noexcept;
-extern "C" void __wrap__Z20RustVehicleOrderSortPtm(uint16_t *data, size_t size) noexcept
+extern "C" void __real__Z20BuildLinkStatsLegendv();
+extern "C" void __wrap__Z20BuildLinkStatsLegendv()
 {
 	TypeLoadPhase();
-	__real__Z20RustVehicleOrderSortPtm(data, size);
+	__real__Z20BuildLinkStatsLegendv();
 }
-#else
-extern "C" void __real__Z29CommitVehicleListOrderChangesv();
-extern "C" void __wrap__Z29CommitVehicleListOrderChangesv()
-{
-	TypeLoadPhase();
-	__real__Z29CommitVehicleListOrderChangesv();
-}
-#endif
 static auto TypeTileState(Tile t)
 {
 	return std::tuple{t.type(), t.height(), t.m1(), t.m2(), t.m3(), t.m4(), t.m5(), t.m6(), t.m7(), t.m8()};

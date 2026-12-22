@@ -35,7 +35,6 @@
 #include "timer/timer_game_calendar.h"
 
 #include "table/strings.h"
-#include "table/engines.h"
 
 void ShowEnginePreviewWindow(EngineID engine);
 #include "rust/engine_adapter.hpp"
@@ -52,44 +51,10 @@ EnginePool _engine_pool("Engine");
 
 EngineOverrideManager _engine_mngr;
 
-/**
- * Year that engine aging stops. Engines will not reduce in reliability
- * and no more engines will be introduced
- */
-
-/** Number of engines of each vehicle type in original engine data */
-const uint8_t _engine_counts[4] = {
-	lengthof(_orig_rail_vehicle_info),
-	lengthof(_orig_road_vehicle_info),
-	lengthof(_orig_ship_vehicle_info),
-	lengthof(_orig_aircraft_vehicle_info),
-};
-
-/** Offset of the first engine of each vehicle type in original engine data */
-const uint8_t _engine_offsets[4] = {
-	0,
-	lengthof(_orig_rail_vehicle_info),
-	lengthof(_orig_rail_vehicle_info) + lengthof(_orig_road_vehicle_info),
-	lengthof(_orig_rail_vehicle_info) + lengthof(_orig_road_vehicle_info) + lengthof(_orig_ship_vehicle_info),
-};
-
-static_assert(lengthof(_orig_rail_vehicle_info) + lengthof(_orig_road_vehicle_info) + lengthof(_orig_ship_vehicle_info) + lengthof(_orig_aircraft_vehicle_info) == lengthof(_orig_engine_info));
-
-/** The original engine tables as Engine::Engine and the old loader construct from them. */
-const OpenTTDEngineDefaults _engine_defaults{
-	.info = _orig_engine_info,
-	.rail = _orig_rail_vehicle_info,
-	.road = _orig_road_vehicle_info,
-	.ship = _orig_ship_vehicle_info,
-	.aircraft = _orig_aircraft_vehicle_info,
-	.counts = {_engine_counts[0], _engine_counts[1], _engine_counts[2], _engine_counts[3]},
-	.offsets = {_engine_offsets[0], _engine_offsets[1], _engine_offsets[2], _engine_offsets[3]},
-};
-
 Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this->index.base(), this, openttd_rust_engine_new())
 {
 	this->record->index = this->index;
-	openttd_rust_engine_construct(this->record.get(), &_engine_defaults, type, local_id);
+	openttd_rust_engine_construct(this->record.get(), type, local_id);
 }
 
 /**

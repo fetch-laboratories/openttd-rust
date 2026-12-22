@@ -146,15 +146,27 @@ pub(super) fn fixture(
         shared,
         ..crate::test_tables::COMPANY_IDENTITY
     }));
-    let counts: &'static [u8; 4] = Box::leak(Box::new(counts));
     let s: &'static Services = Box::leak(Box::new(Services {
         capabilities,
         identity,
         shared,
-        engine_counts: counts.as_ptr(),
         ..TEST_TABLE
     }));
-    reset_to_default_mapping(s);
+    clear_mapping();
+    let mut id = EngineID::Begin;
+    for (r#type, count) in (0..).zip(counts) {
+        for internal_id in 0..count {
+            let r#type = VehicleType::from_underlying(r#type);
+            set_id(
+                r#type,
+                u16::from(internal_id),
+                INVALID_GRFID,
+                internal_id,
+                id,
+            );
+            id.increment();
+        }
+    }
     (s, values)
 }
 

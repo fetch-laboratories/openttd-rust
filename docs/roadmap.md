@@ -77,16 +77,12 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges), then **#1333** (the Rust test executable's first launch on Windows times out and removes PRs from the queue) and **#637 PR 2**. #637 PR 1 is merge 269 and the tools batch merge 270.
+Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges), then **#637 PR 2** (merged, 273), **#634 PR 1** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)) and **#638 PR 4** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)). Merged: #637 PR 1 (269), the tools batch (270), #638 PR 2 (271) and #1333's Windows test fix (272).
 
-Planned and reviewed; each waits for #638 PR 2 (#1331):
-1. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
-2. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
-
-Planned and reviewed:
-
-3. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; ready; not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
-4. **#907 PR 2** (the group pool on `RecordPool`, `GRPS` and the unit-number generator; 300–380; after #637 PR 1 and #638 PRs 2 and 3, not beside a #656 PR; [plan review and rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7946987540)).
+Planned and reviewed; the first two wait for #638 PR 3 (#1332):
+1. **#635 PR 1** (the `Industry` record and pool with `INDY` and its old loader; 420–560; after #638 PR 3; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/635#issuecomment-7949951611)).
+2. **#907 PR 2** (the group pool on `RecordPool`, `GRPS` and the unit-number generator; 300–380; after #637 PR 1 and #638 PRs 2 and 3, not beside a #656 PR; [plan review and rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7946987540)).
+3. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
 
 Ready to plan (in order):
 - **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
@@ -94,11 +90,12 @@ Ready to plan (in order):
 Queued behind other work (plan when the predecessor is in review):
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
 - **#907 PRs 3 and 4** (`PLYR` and the face; conversions), and **#656 PRs 3–5**, each planned when its predecessor is in review.
-- **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
+- **#635 PRs 2–4** (subsidies and the industry builder; towns; their save and script parts); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Tools batch:** opened at the merge-263 stocktake as **#1324** (stale-anchor check before `simulate --instructions` runs its games, the inventory regressions of merges 256 to 263, retiring the eleven merged [cleanup records](rust-migration.md#cleanup-records) files), planned.
+- **Next tools batch** (opened at the merge-275 stocktake): the Linux jobs also compile inside CTest's 120 s limit, 46 to 71 s of it, as Windows did (#1333); `evidence_replacements.py --build-rust` fixes it with the next workflow change.
+- **Last tools batch:** opened at the merge-263 stocktake as **#1324** (stale-anchor check before `simulate --instructions` runs its games, the inventory regressions of merges 256 to 263, retiring the eleven merged [cleanup records](rust-migration.md#cleanup-records) files), planned.
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions

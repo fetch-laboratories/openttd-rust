@@ -74,11 +74,10 @@ static void RoadBoundary()
 {
 	BindVehicleWindows();
 	RoadAbiProbe probe;
-	const OpenTTDEngineDefaults defaults{};
 	road_abi_engine = openttd_rust_engine_new();
 	road_abi_new_engine = openttd_rust_engine_new();
-	openttd_rust_engine_construct(road_abi_engine, &defaults, VEH_ROAD, UINT16_MAX);
-	openttd_rust_engine_construct(road_abi_new_engine, &defaults, VEH_ROAD, UINT16_MAX);
+	openttd_rust_engine_construct(road_abi_engine, VEH_ROAD, UINT16_MAX);
+	openttd_rust_engine_construct(road_abi_new_engine, VEH_ROAD, UINT16_MAX);
 	road_abi_vehicle = {}; road_abi_vehicle.progress = 255; road_abi_vehicle.tile = 100; road_abi_vehicle.direction = 1; road_abi_vehicle.type = VEH_ROAD; road_abi_vehicle.subtype = 1;
 	road_abi_second.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_second); road_abi_second.type = VEH_ROAD; road_abi_second.subtype = 1;
 	road_abi_hidden.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_hidden); road_abi_hidden.type = VEH_ROAD; road_abi_hidden.subtype = 1;
@@ -497,8 +496,7 @@ static void RoadServiceBoundary()
 	RoadTestTables t(&services);
 	static OpenTTDEngine *service_engine;
 	service_engine = openttd_rust_engine_new();
-	const OpenTTDEngineDefaults engine_defaults{};
-	openttd_rust_engine_construct(service_engine, &engine_defaults, VEH_ROAD, UINT16_MAX);
+	openttd_rust_engine_construct(service_engine, VEH_ROAD, UINT16_MAX);
 	service_engine->reliability = 0x9876;
 	static FixtureEnginePool service_engines;
 	service_engines.Put(0, service_engine);
