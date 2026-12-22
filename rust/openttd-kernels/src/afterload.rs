@@ -5,16 +5,18 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map-only and order-only conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code updating
-//! the map array and the orders of an old savegame after it is loaded.
+//! The map, order and object conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code
+//! updating the map array, the orders and the objects of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
 //! them. The order conversions walk the order pools the orders table names; the others follow
 //! this contract: each export runs over the loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
-//! or yields the game-state mutex. The only calls out of a body are `Random`,
-//! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads. `SetTileType`'s
+//! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
+//! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads; the object conversions
+//! also look up towns and companies, clear squares and allocate from the object pool
+//! (`object_base.rs`). `SetTileType`'s
 //! assertion, reached through `MakeVoid` and `MakeWater`, reads
 //! `construction.freeform_edges` at the call.
 //!
@@ -33,9 +35,11 @@ use crate::direction_type::DiagDirection;
 use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
-use crate::object_type::ObjectType;
+use crate::object_base::{OBJECT_POOL, Object, ObjectRef};
+use crate::object_type::{ObjectID, ObjectType};
 use crate::order_type::{OrderStopLocation, OrderType};
 use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
+use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
@@ -46,6 +50,7 @@ use crate::signal_type::{SignalType, SignalVariant};
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_type::StationType;
 use crate::tile_type::{TileIndex, TileType};
+use crate::tilearea::TileArea;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
@@ -1417,6 +1422,144 @@ pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
     animation_frame_to_m7(s);
 }
 
+/// Count number of objects per type, over the objects of `pool`.
+fn count_objects(pool: &RecordPool<Object>) {
+    for o in pool.iter().map(ObjectRef) {
+        crate::objects::inc_type_count(o.r#type());
+    }
+}
+
+/// [`count_objects`]'s export, which `InitializeWindowsAndCaches` calls after every
+/// conversion.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_count_objects() {
+    count_objects(&OBJECT_POOL);
+}
+
+/// `SLV_147`, where the save holds no object: make real objects for object tiles, in `pool`.
+/// False where the pool is full, with the tiles before that one converted.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "t.m2() = o->index.base() stores the uint32_t into the uint16_t m2"
+)]
+fn make_objects(s: &Services, pool: &RecordPool<Object>) -> bool {
+    if pool.num_items() != 0 {
+        return true;
+    }
+
+    let w = World::new(s);
+    let m = &w.types;
+    let map = w.dimensions;
+    for t in Map::iterate(m.count()) {
+        if !w.is_tile_type(t, TileType::MP_OBJECT) {
+            continue;
+        }
+
+        if (s.town_count)() == 0 {
+            /* No towns, so remove all objects! */
+            crate::ground::do_clear_square(t, s);
+        } else {
+            let offset = World::byte(m.m3(t));
+
+            /* Also move the animation state. */
+            let mut m6 = World::byte(m.m6(t));
+            let _ = m.set_m3(t, gb_u8(m6, 2, 4));
+            sb_u8(&mut m6, 2, 4, 0);
+            let _ = m.set_m6(t, m6);
+
+            if offset == 0 {
+                /* No offset, so make the object. */
+                let r#type = ObjectType::from_base(u16::from(World::byte(m.m5(t))));
+                let size = if r#type == ObjectType::OBJECT_HQ {
+                    2
+                } else {
+                    1
+                };
+
+                if !pool.can_allocate(1) {
+                    /* Nice... you managed to place 64k lighthouses and
+                     * antennae on the map... boohoo. */
+                    return false;
+                }
+
+                let o = ObjectRef(pool.allocate(s, Object::new));
+                o.set_location(TileArea::new(t, size, size));
+                o.set_build_date(crate::timer_game_common::calendar_date());
+                o.set_town(if r#type == ObjectType::OBJECT_STATUE {
+                    (s.town_by_id)(u32::from(World::word(m.m2(t))))
+                } else {
+                    crate::town::spatial::calc_closest_town_from_tile(s, t, u32::MAX).cast_mut()
+                });
+                let _ = m.set_m2(t, o.index().base() as u16);
+                crate::objects::inc_type_count(r#type);
+            } else {
+                /* We're at an offset, so get the ID from our "root". */
+                let northern_tile = t - map.tile_xy(
+                    u32::from(gb_u8(offset, 0, 4)),
+                    u32::from(gb_u8(offset, 4, 4)),
+                );
+                native_assert!(w.is_tile_type(northern_tile, TileType::MP_OBJECT));
+                let _ = m.set_m2(t, World::word(m.m2(northern_tile)));
+            }
+        }
+    }
+    true
+}
+
+/// [`make_objects`]'s export, behind its version gate in `AfterLoadGame`: 0 where the caller
+/// raises `SlError(STR_ERROR_TOO_MANY_OBJECTS)`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_make_objects(s: &Services) -> u8 {
+    u8::from(make_objects(s, &OBJECT_POOL))
+}
+
+/// `SLV_148`: add (random) colour to all objects of `pool`.
+fn object_colours(s: &Services, pool: &RecordPool<Object>) {
+    let w = World::new(s);
+    for o in pool.iter().map(ObjectRef) {
+        let owner = w.owner(o.location_tile());
+        o.set_colour(if owner == Owner::OWNER_NONE {
+            gb(s.random(), 0, 4).to_le_bytes()[0]
+        } else {
+            /* The livery's `colour1`. */
+            crate::company_base::get_company_recolour_offset(
+                crate::company::CompanyRef::get(s, owner),
+                crate::livery::LiveryScheme::LS_DEFAULT,
+                false,
+            )
+        });
+    }
+}
+
+/// [`object_colours`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_object_colours(s: &Services) {
+    object_colours(s, &OBJECT_POOL);
+}
+
+/// `SLV_186`: move `ObjectType` from map to `pool`.
+fn object_types_to_pool(s: &Services, pool: &RecordPool<Object>) {
+    let w = World::new(s);
+    let m = &w.types;
+    for t in Map::iterate(m.count()) {
+        if w.is_tile_type(t, TileType::MP_OBJECT) {
+            let o = ObjectRef(pool.get(ObjectID::from_base(u32::from(World::word(m.m2(t))))));
+            o.set_type(ObjectType::from_base(u16::from(World::byte(m.m5(t)))));
+            let _ = m.set_m5(t, 0); // zero upper bits of (now bigger) ObjectID
+        }
+    }
+}
+
+/// [`object_types_to_pool`]'s export, behind its version gate in `AfterLoadGame`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_object_types_to_pool(s: &Services) {
+    object_types_to_pool(s, &OBJECT_POOL);
+}
+
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
 fn field_fences(s: &Services) {
     use crate::clear_map::{ClearGround, is_clear_ground};
@@ -1671,5 +1814,294 @@ mod tests {
         assert_eq!(fields(s, 1), (0, 0, 0, 0xF0, 0));
         assert_eq!(fields(s, 2), (0, 0, 0, 0x05, 0));
         assert_eq!(crate::services_assert::take_failure_count(), 0);
+    }
+
+    use super::{count_objects, make_objects, object_colours, object_types_to_pool};
+    use crate::company_type::{CompanyID, Owner};
+    use crate::map_func::fixture::TestMap;
+    use crate::object_base::{Object, ObjectRef};
+    use crate::object_type::ObjectType;
+    use crate::pool::RecordPool;
+    use crate::town_type::{TownHandle, TownID};
+    use std::cell::{Cell, RefCell};
+
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        /// `Town::GetNumItems()`.
+        static TOWNS: Cell<usize> = const { Cell::new(0) };
+        /// The two fixture towns' tiles.
+        static TOWN_STATES: RefCell<[crate::town::State; 2]> = RefCell::new(Default::default());
+        /// The tiles `MakeClear` cleared.
+        static CLEARED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        /// The number of `Random` draws.
+        static DRAWS: Cell<u32> = const { Cell::new(0) };
+        /// The fixture map's water regions.
+        static REGIONS: RefCell<crate::water_regions::Regions> =
+            RefCell::new(crate::water_regions::Regions::new(64, 64));
+    }
+    extern "C" fn town_count() -> usize {
+        TOWNS.get()
+    }
+    /// `Town::Get(id)`: a distinct address for each town, which nothing reads.
+    extern "C" fn town_by_id(id: u32) -> *mut TownHandle {
+        std::ptr::without_provenance_mut(id as usize + 1)
+    }
+    extern "C" fn town_owner_by_id(id: u32) -> *mut crate::town::State {
+        TOWN_STATES.with_borrow_mut(|states| &raw mut states[id as usize])
+    }
+    /// The draws 0xF5, 0xF6 and so on, whose low nibbles are 5, 6 and so on.
+    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+        DRAWS.set(DRAWS.get() + 1);
+        0xF4 + DRAWS.get()
+    }
+    extern "C" fn mark_dirty(_: u32) {}
+    extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
+        CLEARED.with_borrow_mut(|tiles| tiles.push(tile));
+    }
+    extern "C" fn water_regions() -> *mut crate::water_regions::Regions {
+        REGIONS.with(RefCell::as_ptr)
+    }
+    extern "C" fn water_services() -> *const crate::water::WaterServices {
+        static CLEAR: crate::ground::ClearServices = crate::ground::ClearServices {
+            make_clear,
+            ..crate::test_tables::CLEAR_GROUND
+        };
+        static WATER: crate::game_state::GameState<crate::water::WaterServices> =
+            crate::game_state::GameState::new(crate::water::WaterServices {
+                aircraft: std::ptr::null(),
+                clear: &raw const CLEAR,
+                commands: std::ptr::null(),
+                company: std::ptr::null(),
+                cost: std::ptr::null(),
+                rail: std::ptr::null(),
+                rail_commands: std::ptr::null(),
+                road: std::ptr::null(),
+                set_tree_ground: crate::test_tables::unreachable3,
+                signal_context: crate::test_tables::unreachable0,
+                train: std::ptr::null(),
+                vehicles: std::ptr::null(),
+                water_regions,
+            });
+        WATER.get()
+    }
+    /// Companies 0 and 1; company 1's default livery is `COLOUR_GREEN` with `COLOUR_RED`.
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+        thread_local! {
+            static IDENTITY: &'static crate::company_identity::Services = {
+                let companies = crate::test_kit::TestCompanies::new().leak();
+                companies.add(CompanyID::from_base(0), |_| {});
+                companies.add(CompanyID::from_base(1), |c| {
+                    c.livery[0].colour1 = crate::gfx_type::Colours::COLOUR_GREEN;
+                    c.livery[0].colour2 = crate::gfx_type::Colours::COLOUR_RED;
+                });
+                companies.identity(&crate::test_tables::COMPANY_IDENTITY)
+            };
+        }
+        IDENTITY.with(|i| *i)
+    }
+
+    const HQ: u32 = 130;
+    /// Before the HQ in the map, so that the HQ's object is not object 0.
+    const STATUE: u32 = 120;
+    const TRANSMITTER: u32 = 150;
+
+    /// A 64 by 64 map of a save before `SLV_147`: an HQ over four tiles with their offsets, a
+    /// statue of town 0 and a transmitter, each with 0b1010 as animation state in `m6`.
+    fn old_objects() -> TestMap {
+        let mut map = TestMap::new(6, 6).with_shared(|s| {
+            s.company_identity = company_identity;
+            s.mark_dirty = mark_dirty;
+            s.random = random;
+            s.town_by_id = town_by_id;
+            s.town_count = town_count;
+            s.town_owner_by_id = town_owner_by_id;
+            s.water_services = water_services;
+        });
+        for (tile, r#type, offset, m2) in [
+            (HQ, ObjectType::OBJECT_HQ, 0x00, 0),
+            (HQ + 1, ObjectType::OBJECT_HQ, 0x01, 0),
+            (HQ + 64, ObjectType::OBJECT_HQ, 0x10, 0),
+            (HQ + 65, ObjectType::OBJECT_HQ, 0x11, 0),
+            (STATUE, ObjectType::OBJECT_STATUE, 0, 0),
+            (TRANSMITTER, ObjectType::OBJECT_TRANSMITTER, 0, 0),
+        ] {
+            let t = TileIndex::from_base(tile);
+            map.set_tile_type(t, TileType::MP_OBJECT);
+            map.set_m2(t, m2);
+            map.set_m3(t, offset);
+            map.set_m5(t, u8::try_from(r#type.base()).unwrap());
+            map.set_m6(t, 0b1110_1011);
+        }
+        map
+    }
+    /// The index in `m2`, `m3`, `m5` and `m6` of the tile `t`.
+    fn tile_fields(map: &TestMap, t: u32) -> (u16, u8, u8, u8) {
+        use crate::map_func::World;
+        let t = TileIndex::from_base(t);
+        map.with_world(|w| {
+            (
+                World::word(w.types.m2(t)),
+                World::byte(w.types.m3(t)),
+                World::byte(w.types.m5(t)),
+                World::byte(w.types.m6(t)),
+            )
+        })
+    }
+    /// Each object's tile, width, height and town.
+    fn made(pool: &RecordPool<Object>) -> Vec<(u32, u16, u16, usize)> {
+        pool.iter()
+            .map(ObjectRef)
+            .map(|o| {
+                let ta = o.location();
+                (ta.tile.base(), ta.w, ta.h, o.town().addr())
+            })
+            .collect()
+    }
+    /// The two towns: town 1 beside the objects, town 0 far from them.
+    struct Towns(crate::services::Services);
+    impl Towns {
+        fn new(map: &TestMap) -> Self {
+            TOWN_STATES.with_borrow_mut(|states| {
+                states[0].simulation.xy = 64 * 60 + 60;
+                states[1].simulation.xy = 64 * 2 + 20;
+            });
+            TOWNS.set(2);
+            for id in 0..2 {
+                crate::town::spatial::insert(map.shared(), TownID::from_base(id));
+            }
+            Self(*map.shared())
+        }
+    }
+    impl Drop for Towns {
+        fn drop(&mut self) {
+            for id in 0..2 {
+                crate::town::spatial::remove(&self.0, TownID::from_base(id));
+            }
+            TOWNS.set(0);
+        }
+    }
+
+    /// `SLV_147`, `SLV_148`, `SLV_186` and the count over one old map. Each root tile gets an
+    /// object of its size and town, the statue's by its `m2` and the others' the closest one;
+    /// offset tiles take their root's index and the animation state moves to `m3`. The colours
+    /// are one draw's low nibble for each object of no owner, in slot order, else the owner's
+    /// primary livery colour. `m5` then moves into `type`, and the count adds each object to
+    /// the one its creation counted.
+    #[test]
+    fn old_object_tiles_become_objects() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::objects::reset_type_counts();
+        let map = old_objects();
+        let towns = Towns::new(&map);
+        let pool = RecordPool::small(8);
+        assert!(make_objects(map.shared(), &pool));
+        assert_eq!(
+            made(&pool),
+            [(STATUE, 1, 1, 1), (HQ, 2, 2, 2), (TRANSMITTER, 1, 1, 2)]
+        );
+        let today = crate::timer_game_common::calendar_date();
+        for o in pool.iter().map(ObjectRef) {
+            assert!(o.r#type() == ObjectType::INVALID_OBJECT_TYPE && o.build_date() == today);
+        }
+        for (tile, index, r#type) in [
+            (HQ, 1, 4),
+            (HQ + 1, 1, 4),
+            (HQ + 64, 1, 4),
+            (HQ + 65, 1, 4),
+            (STATUE, 0, 2),
+            (TRANSMITTER, 2, 0),
+        ] {
+            assert_eq!(
+                tile_fields(&map, tile),
+                (index, 0b1010, r#type, 0b1100_0011)
+            );
+        }
+        // A map whose save held objects is left alone.
+        assert!(make_objects(map.shared(), &pool));
+        assert_eq!(pool.num_items(), 3);
+
+        for (tile, owner) in [
+            (HQ, Owner::OWNER_NONE),
+            (STATUE, CompanyID::from_base(1)),
+            (TRANSMITTER, Owner::OWNER_NONE),
+        ] {
+            map.with_world(|w| w.set_tile_owner(TileIndex::from_base(tile), owner));
+        }
+        DRAWS.set(0);
+        object_colours(map.shared(), &pool);
+        assert_eq!(DRAWS.get(), 2);
+        let green = crate::gfx_type::Colours::COLOUR_GREEN.to_underlying();
+        assert_eq!(
+            pool.iter()
+                .map(|o| ObjectRef(o).colour())
+                .collect::<Vec<_>>(),
+            [green, 5, 6]
+        );
+
+        object_types_to_pool(map.shared(), &pool);
+        assert_eq!(
+            pool.iter()
+                .map(|o| ObjectRef(o).r#type())
+                .collect::<Vec<_>>(),
+            [
+                ObjectType::OBJECT_STATUE,
+                ObjectType::OBJECT_HQ,
+                ObjectType::OBJECT_TRANSMITTER
+            ]
+        );
+        assert_eq!(tile_fields(&map, HQ + 65).2, 0);
+        count_objects(&pool);
+        for (r#type, count) in [(0, 2), (1, 0), (2, 2), (4, 2)] {
+            assert_eq!(
+                crate::objects::get_type_count(ObjectType::from_base(r#type)),
+                count,
+                "type {type}"
+            );
+        }
+        crate::objects::reset_type_counts();
+        drop(towns);
+        pool.clean();
+    }
+
+    /// `SLV_147` with a full pool stops at the object that does not fit, with the tiles before
+    /// it converted; with no town it clears every object tile and makes nothing.
+    #[test]
+    fn old_object_tiles_without_room_or_town() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::objects::reset_type_counts();
+        let map = old_objects();
+        let towns = Towns::new(&map);
+        let pool = RecordPool::small(2);
+        assert!(!make_objects(map.shared(), &pool));
+        assert_eq!(made(&pool), [(STATUE, 1, 1, 1), (HQ, 2, 2, 2)]);
+        assert_eq!(tile_fields(&map, HQ + 1).0, 1);
+        assert_eq!(tile_fields(&map, TRANSMITTER), (0, 0b1010, 0, 0b1100_0011));
+        // The HQ's tiles below its first row come after the tile that did not fit.
+        assert_eq!(tile_fields(&map, HQ + 64).1, 0x10);
+        drop(towns);
+        pool.clean();
+        crate::objects::reset_type_counts();
+
+        let map = old_objects();
+        let animated = crate::animated_tile::Services {
+            construction: std::ptr::null(),
+            industries: std::ptr::null(),
+            industry_tiles: std::ptr::null(),
+            shared: map.shared(),
+            town: std::ptr::null(),
+        };
+        let previous = crate::animated_tile::exchange(&raw const animated);
+        assert!(make_objects(map.shared(), &pool));
+        crate::animated_tile::exchange(previous);
+        assert_eq!(
+            CLEARED.take(),
+            [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
+        );
+        assert_eq!(pool.num_items(), 0);
     }
 }

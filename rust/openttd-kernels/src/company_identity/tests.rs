@@ -425,7 +425,13 @@ fn cache_bits() -> String {
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     if TRACE_ITERATION.get() {
-        trace(format!("Vehicle {from} caches {}", cache_bits()));
+        let colours: Vec<u8> = crate::object_base::iterate_objects()
+            .map(crate::object_base::ObjectRef::colour)
+            .collect();
+        trace(format!(
+            "Vehicle {from} caches {} objects {colours:?}",
+            cache_bits()
+        ));
     }
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
@@ -454,18 +460,11 @@ fn capabilities(
     capabilities.vehicles = leak(vehicles);
     leak(capabilities)
 }
-extern "C" fn no_object(_: u32) -> crate::company::PoolCursor {
-    // The vehicles' cache bits when object recolouring begins.
-    trace(format!("UpdateObjectColours caches {}", cache_bits()));
-    crate::company::PoolCursor {
-        item: std::ptr::null_mut(),
-        index: 0,
-    }
-}
 extern "C" fn object_services() -> *const crate::objects::ObjectServices {
     let mut objects = crate::test_tables::OBJECTS;
-    objects.shared = &SHARED;
-    objects.next = no_object;
+    let mut shared = SHARED;
+    shared.map = crate::map_func::fixture::statics();
+    objects.shared = leak(shared);
     leak(objects)
 }
 /// Every `NewGRFCache` variable valid: `(1 << NCVV_END) - 1`.
@@ -498,6 +497,27 @@ fn vehicles(owners: &[CompanyID]) {
     VEHICLES.with(|v| *v.borrow_mut() = records);
 }
 
+/// A map with owned land of companies 0 and 1, which are objects 0 and 1 of colour 0xEE.
+fn owned_land() -> (
+    crate::map_func::fixture::TestMap,
+    crate::object_base::fixture::TestObjects,
+) {
+    let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+    let objects = crate::object_base::fixture::TestObjects::new();
+    for index in [0_u8, 1] {
+        let tile = crate::tile_type::TileIndex::from_base(65 + u32::from(index));
+        map.set_tile_type(tile, crate::tile_type::TileType::MP_OBJECT);
+        map.set_m2(tile, u16::from(index));
+        map.with_world(|w| w.set_tile_owner(tile, CompanyID::from_base(index)));
+        objects.add(|o| {
+            o.r#type = crate::object_type::ObjectType::OBJECT_OWNED_LAND;
+            o.location = crate::tilearea::TileArea::new(tile, 1, 1);
+            o.colour = 0xEE;
+        });
+    }
+    (map, objects)
+}
+
 /// `CmdSetCompanyColour` of the default scheme's primary colour: the company colour and its
 /// cache, the admin update, `ResetVehicleColourMap`, the screen, the six graph windows with
 /// number and data 0, `BuildOwnerLegend` and `WC_SMALLMAP` with data 1, in the original's
@@ -517,6 +537,7 @@ fn set_company_colour_invalidates_in_order() {
         CompanyID::from_base(1),
         CompanyID::from_base(1),
     ]);
+    let _objects = owned_land();
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
     // SAFETY: The process-wide colour cache, serialized by the lock and restored below.
     let earlier = unsafe { saved.read() };
@@ -563,12 +584,18 @@ fn set_company_colour_invalidates_in_order() {
             ),
             // The iteration visits the vehicles in index order, each cache still valid until
             // its own vehicle of the current company is visited.
-            format!("Vehicle 0 caches {ALL_VALID} {ALL_VALID} {ALL_VALID}"),
-            format!("Vehicle 1 caches {ALL_VALID} {ALL_VALID} {ALL_VALID}"),
-            format!("Vehicle 2 caches {ALL_VALID} 0 {ALL_VALID}"),
-            format!("Vehicle 3 caches {ALL_VALID} 0 0"),
-            format!("UpdateObjectColours caches {ALL_VALID} 0 0"),
+            format!("Vehicle 0 caches {ALL_VALID} {ALL_VALID} {ALL_VALID} objects [238, 238]"),
+            format!("Vehicle 1 caches {ALL_VALID} {ALL_VALID} {ALL_VALID} objects [238, 238]"),
+            format!("Vehicle 2 caches {ALL_VALID} 0 {ALL_VALID} objects [238, 238]"),
+            format!("Vehicle 3 caches {ALL_VALID} 0 0 objects [238, 238]"),
         ]
+    );
+    // Only then do the company's own objects take its colour.
+    assert_eq!(
+        crate::object_base::iterate_objects()
+            .map(crate::object_base::ObjectRef::colour)
+            .collect::<Vec<_>>(),
+        [0xEE, Colours::COLOUR_GREEN.to_underlying()]
     );
     // The default scheme's primary colour; the colour of a scheme without its own follows.
     let c = record(1);

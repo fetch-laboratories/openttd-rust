@@ -26,7 +26,6 @@
 #include "object.h"
 #include "cargopacket.h"
 #include "core/random_func.hpp"
-#include "core/pool_func.hpp"
 #include "object_map.h"
 #include "object_base.h"
 #include "newgrf_config.h"
@@ -63,18 +62,8 @@
 
 #include "safeguards.h"
 
-ObjectPool _object_pool("Object");
-INSTANTIATE_POOL_METHODS(Object)
-
-/**
- * Get the object associated with a tile.
- * @param tile The tile to fetch the object for.
- * @return The object.
- */
-/* static */ Object *Object::GetByTile(TileIndex tile)
-{
-	return Object::Get(GetObjectIndex(tile));
-}
+/** The object pool's place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _object_pool_base(PoolType::Normal, openttd_rust_object_pool());
 
 /**
  * Gets the ObjectType of the given object tile
@@ -85,13 +74,13 @@ INSTANTIATE_POOL_METHODS(Object)
 ObjectType GetObjectType(Tile t)
 {
 	assert(IsTileType(t, MP_OBJECT));
-	return Object::GetByTile(t)->type;
+	return GetObjectByTile(t)->type;
 }
 
 /** Initialize/reset the objects. */
 void InitializeObjects()
 {
-	Object::ResetTypeCounts();
+	openttd_rust_object_counts_reset();
 }
 
 /**
@@ -197,7 +186,7 @@ static void DrawTile_Object(TileInfo *ti)
 		PaletteID palette = to == OWNER_NONE ? PAL_NONE : GetCompanyPalette(to);
 
 		if (type == OBJECT_HQ) {
-			TileIndex diff = ti->tile - Object::GetByTile(ti->tile)->location.tile;
+			TileIndex diff = ti->tile - GetObjectByTile(ti->tile)->location.tile;
 			dts = &_object_hq[GetCompanyHQSize(ti->tile) << 2 | TileY(diff) << 1 | TileX(diff)];
 		} else {
 			dts = &_objects[type];
@@ -246,7 +235,7 @@ static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 	const ObjectSpec *spec = GetObjectSpecByTile(tile);
 	td.str = spec->name;
 	td.owner[0] = GetTileOwner(tile);
-	td.build_date = Object::GetByTile(tile)->build_date;
+	td.build_date = GetObjectByTile(tile)->build_date;
 
 	if (spec->grf_prop.HasGrfFile()) {
 		td.grf = GetName(*GetGRFConfig(spec->grf_prop.grfid));
@@ -319,30 +308,16 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t) && sizeof(ObjectID) == sizeof(uint32_t) && sizeof(ObjectType) == sizeof(uint16_t));
 	static const OpenTTDObjectServices services{
 		.authority = &GetRustTownAuthorityServices(),
-		.build_date = [](Object *o) noexcept { return reinterpret_cast<int32_t *>(&o->build_date); },
-		.can_allocate_item = []() noexcept { return Object::CanAllocateItem(); },
 		.cargo = CargoStorageServices(),
-		.colour = [](Object *o) noexcept { return &o->colour; },
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
-		.delete_object = [](Object *o) noexcept { delete o; },
-		.get_by_tile = [](uint32_t tile) noexcept { return Object::GetByTile(TileIndex{tile}); },
-		.get_object_index = [](uint32_t tile) noexcept { return GetObjectIndex(TileIndex{tile}).base(); },
 		.get_object_random_bits = [](uint32_t tile) noexcept { return GetObjectRandomBits(TileIndex{tile}); },
-		.get_object_type = [](uint32_t tile) noexcept -> uint16_t { return GetObjectType(TileIndex{tile}); },
-		.index = [](Object *o) noexcept { return reinterpret_cast<const uint32_t *>(&o->index); },
-		.location = [](Object *o) noexcept { return &o->location; },
 		.make_object = [](uint32_t tile, uint8_t owner, uint32_t index, WaterClass wc, uint8_t random) noexcept { MakeObject(TileIndex{tile}, Owner{owner}, ObjectID{index}, wc, random); },
-		.new_object = [](uint16_t type, Town *town, const OrthogonalTileArea *location, int32_t build_date, uint8_t view) noexcept { return new Object(type, town, *location, TimerGameCalendar::Date{build_date}, view); },
-		.next = [](uint32_t from) noexcept -> OpenTTDCompanyPoolCursor { for (Object *o : Object::Iterate(from)) return {o, o->index.base()}; return {nullptr, 0}; },
 		.resolver = &GetObjectResolverServices(),
 		.restoration = &GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),
-		.town = [](Object *o) noexcept { return &o->town; },
 		.towns = &GetRustTownServices(),
-		.type = [](Object *o) noexcept { return &o->type; },
-		.view = [](Object *o) noexcept { return &o->view; },
 	};
 	return services;
 }

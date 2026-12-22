@@ -49,6 +49,7 @@
 #include "newgrf_roadstop.h"
 #include "newgrf_airport.h"
 #include "newgrf_object.h"
+#include "object_base.h"
 #include "newgrf_act5.h"
 #include "saveload/oldloader.h"
 #include "rust/string_validation_ffi.h"

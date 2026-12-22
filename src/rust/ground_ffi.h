@@ -41,7 +41,6 @@ struct OpenTTDRailServices {
 	TrackBits (*tracks)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tracks);
 	RailGroundType (*ground)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(ground);
 	void (*set_ground)(uint32_t, RailGroundType) noexcept OPENTTD_SERVICE_DEFAULT(set_ground);
-	bool (*owned_land)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(owned_land);
 };
 struct OpenTTDTunnelServices {
 	bool (*snow_or_desert)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(snow_or_desert);

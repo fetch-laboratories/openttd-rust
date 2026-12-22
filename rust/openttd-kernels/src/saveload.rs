@@ -252,8 +252,12 @@ impl SaveLoadVersion {
     const SLV_136: Self = Self(136);
     /// 144   20334
     const SLV_144: Self = Self(144);
+    /// 148   20659
+    const SLV_148: Self = Self(148);
     /// 151   20918
     const SLV_151: Self = Self(151);
+    /// 155   21453
+    const SLV_155: Self = Self(155);
     /// 157   21862
     const SLV_157: Self = Self(157);
     /// 161   22567
@@ -270,6 +274,8 @@ impl SaveLoadVersion {
     const SLV_180: Self = Self(180);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
+    /// 186   25833 Objects storage
+    const SLV_186: Self = Self(186);
     /// 187   25899 Linkgraph - restricted flows
     const SLV_187: Self = Self(187);
     /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
