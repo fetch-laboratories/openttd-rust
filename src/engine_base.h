@@ -190,7 +190,6 @@ struct EngineOverrideManager {
 	std::span<const EngineIDMapping> Mappings(VehicleType type) const;
 	void ClearMapping();
 
-	EngineID GetID(VehicleType type, uint16_t grf_local_id, uint32_t grfid);
 	void SetID(VehicleType type, uint16_t grf_local_id, uint32_t grfid, uint8_t substitute_id, EngineID engine);
 
 	static bool ResetToCurrentNewGRFConfig();

@@ -265,11 +265,11 @@ impl<T> NativeSpan<T> {
     };
 
     /// `std::span<T>{data, len}`, whose elements [`Self::as_mut_ptr`] writes.
-    pub(crate) const fn from_raw(data: *mut T, len: usize) -> Self {
+    pub(crate) const fn of_mut(data: *mut T, len: usize) -> Self {
         Self { data, len }
     }
 
-    /// `data()` of a span made by [`Self::from_raw`].
+    /// `data()` of a span made by [`Self::of_mut`].
     pub(crate) const fn as_mut_ptr(&self) -> *mut T {
         self.data.cast_mut()
     }

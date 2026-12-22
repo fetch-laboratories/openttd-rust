@@ -174,6 +174,8 @@ extern "C" OverrideManagerBase *openttd_rust_industile_mngr();
 extern "C" OverrideManagerBase *openttd_rust_airport_mngr();
 extern "C" OverrideManagerBase *openttd_rust_airporttile_mngr();
 extern "C" OverrideManagerBase *openttd_rust_object_mngr();
+extern "C" void openttd_rust_override_add(OverrideManagerBase *, uint16_t, uint32_t, uint32_t);
+extern "C" void openttd_rust_override_reset_mapping(OverrideManagerBase *);
 extern "C" uint16_t openttd_rust_override_get(const OverrideManagerBase *, uint16_t, uint32_t);
 extern "C" uint16_t openttd_rust_industry_definition_id(const OverrideManagerBase *, uint16_t, uint32_t);
 inline OverrideManagerBase &_house_mngr = *openttd_rust_house_mngr();

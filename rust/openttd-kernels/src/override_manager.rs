@@ -84,12 +84,12 @@ impl<const OFFSET: usize, const MAXIMUM: usize> Storage<OFFSET, MAXIMUM> {
     )]
     const fn manager(&'static self, invalid: u16) -> GameState<OverrideManagerBase> {
         GameState::new(OverrideManagerBase {
-            entity_overrides: NativeSpan::from_raw(self.entity_overrides.get().cast(), OFFSET),
-            grfid_overrides: NativeSpan::from_raw(self.grfid_overrides.get().cast(), OFFSET),
+            entity_overrides: NativeSpan::of_mut(self.entity_overrides.get().cast(), OFFSET),
+            grfid_overrides: NativeSpan::of_mut(self.grfid_overrides.get().cast(), OFFSET),
             max_offset: OFFSET as u16,
             max_entities: MAXIMUM as u16,
             invalid_id: invalid,
-            mappings: NativeSpan::from_raw(self.mappings.get().cast(), MAXIMUM),
+            mappings: NativeSpan::of_mut(self.mappings.get().cast(), MAXIMUM),
         })
     }
 }
@@ -100,7 +100,7 @@ impl OverrideManagerBase {
     pub(crate) fn new(offset: u16, maximum: u16, invalid: u16) -> Self {
         fn array<T: Clone>(value: T, len: u16) -> NativeSpan<T> {
             let array = vec![value; usize::from(len)].leak();
-            NativeSpan::from_raw(array.as_mut_ptr(), array.len())
+            NativeSpan::of_mut(array.as_mut_ptr(), array.len())
         }
         Self {
             entity_overrides: array(invalid, offset),

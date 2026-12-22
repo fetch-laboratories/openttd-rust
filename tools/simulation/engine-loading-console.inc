@@ -20,6 +20,15 @@
 #include "newgrf_spritegroup.h"
 #include "grf-file-fixture.hpp"
 #include "grf-config-fixture.hpp"
+/** `EngineOverrideManager::GetID`, whose candidate callers are Rust. */
+static EngineID LoadingEngineID(VehicleType type, uint16_t local_id, uint32_t grfid)
+{
+#ifdef WITH_RUST
+	return EngineID{openttd_rust_engine_mapping_get(type, local_id, grfid)};
+#else
+	return _engine_mngr.GetID(type, local_id, grfid);
+#endif
+}
 static void LoadingRequire(bool value, const char *name)
 {
 	fmt::print(stderr, "ENGINE loading-case {} {}\n", name, value);
@@ -66,7 +75,7 @@ static void LoadingInspect()
 		LoadingRequire((a->index != b->index) == dynamic && a == c, "scopes-overrides");
 		LoadingRequire(EngineFields(a).info.cargo_type == goods && EngineFields(a).info.refit_mask == ((CargoTypes{1} << goods) | (CargoTypes{1} << mail)), "custom-refit-v8");
 		LoadingRequire(EngineFields(b).info.cargo_type == (dynamic ? mail : goods), "local-slot-version");
-		LoadingRequire(_engine_mngr.GetID(type, 0, dynamic ? INVALID_GRFID : GetFileByGRFID(0x4700A001)->grfid) == EngineID::Invalid(), "reservation");
+		LoadingRequire(LoadingEngineID(type, 0, dynamic ? INVALID_GRFID : GetFileByGRFID(0x4700A001)->grfid) == EngineID::Invalid(), "reservation");
 		fmt::print(stderr, "ENGINE loading-engine {} {} {} {} {} {} {} {} {}\n", type, a->index, b->index, a->GetGRFID(), EngineFields(a).info.cargo_type, EngineFields(a).info.refit_mask, EngineFields(a).info.climates.base(), EngineFields(a).info.variant_id, EngineFields(a).info.callback_mask.base());
 		const auto map = LoadingMappings(type);
 		LoadingRequire(std::ranges::is_sorted(map, std::less{}, EngineIDMappingKeyProjection{}), "mapping-order");
@@ -83,7 +92,7 @@ static void LoadingInspect()
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.cargo_type == passengers && EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.refit_mask == _cargo_mask, "unset-refit");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.cargo_type == mail && EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.refit_mask == (CargoTypes{1} << mail), "required-classes");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 315)).info.cargo_type == mail, "missing-cargo-label");
-	const auto stale = _engine_mngr.GetID(VEH_TRAIN, 450, dynamic ? 0x4700A005 : INVALID_GRFID);
+	const auto stale = LoadingEngineID(VEH_TRAIN, 450, dynamic ? 0x4700A005 : INVALID_GRFID);
 	LoadingRequire(Engine::IsValidID(stale) && GetFileByGRFID(0x4700A005) == nullptr && EngineFields(Engine::Get(stale)).info.string_id == STR_NEWGRF_INVALID_ENGINE, "persistent-mapping");
 	fmt::print(stderr, "ENGINE loading-stale {}\n", stale);
 	LoadingRequire(LoadingEngine(1, VEH_TRAIN, 303)->VehInfo<RailVehicleInfo>().railtypes == RailTypes{RAILTYPE_RAIL, RAILTYPE_ELECTRIC}, "rail-label-list");
@@ -95,7 +104,7 @@ static void LoadingInspect()
 	const GRFFile *names = GetFileByGRFID(0x4700A004);
 	const auto size = Engine::GetNumItems();
 	LoadingRequire(names != nullptr && GetNewEngine(names, VEH_TRAIN, 65000, true) == nullptr && Engine::GetNumItems() == size, "static-no-allocation");
-	LoadingRequire(_engine_mngr.GetID(VEH_TRAIN, 1, INVALID_GRFID) == EngineID{1}, "static-no-reservation");
+	LoadingRequire(LoadingEngineID(VEH_TRAIN, 1, INVALID_GRFID) == EngineID{1}, "static-no-reservation");
 	LoadingRequire(GetNewEngineID(names, VEH_TRAIN, 1) == (dynamic ? EngineID::Invalid() : EngineID{1}), "static-lookup");
 	fmt::print(stderr, "ENGINE loading-liveries {}\n", _loaded_newgrf_features.used_liveries);
 }

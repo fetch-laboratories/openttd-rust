@@ -9,10 +9,6 @@
 #define OVERRIDE_MANAGER_FIXTURE_HPP
 #include "newgrf_commons.h"
 #ifdef WITH_RUST
-extern "C" {
-void openttd_rust_override_add(OverrideManagerBase *, uint16_t, uint32_t, uint32_t);
-void openttd_rust_override_reset_mapping(OverrideManagerBase *);
-}
 inline uint16_t FixtureOverrideGetID(const OverrideManagerBase &manager, uint16_t local_id, uint32_t grfid)
 {
 	return (&manager == &_industry_mngr ? openttd_rust_industry_definition_id : openttd_rust_override_get)(&manager, local_id, grfid);

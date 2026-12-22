@@ -87,16 +87,18 @@ pub(crate) struct SoundEntryRef {
     base: *mut SoundEntry,
 }
 
-#[expect(
-    unsafe_code,
-    reason = "field-sized accesses of pool entries (the module's contract)"
-)]
 impl SoundEntryRef {
     /// `base + index`.
     fn entry(self, index: usize) -> *mut SoundEntry {
         self.base.wrapping_add(index)
     }
+}
 
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses of pool entries (the module's contract)"
+)]
+impl SoundEntryRef {
     /// `*(base + index) = *source`, which shares the data as the original's assignment does.
     pub(crate) fn assign(self, shared: &Shared, index: usize, source: Self) {
         let (target, source) = (self.entry(index), source.base);

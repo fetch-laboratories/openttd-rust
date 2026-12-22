@@ -377,7 +377,7 @@ pub extern "C" fn openttd_rust_engine_mapping_clear() {
     clear_mapping();
 }
 
-/// [`get_id`] for `EngineOverrideManager::GetID`'s C++ callers.
+/// [`get_id`] for the engine loading console.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_mapping_get(
