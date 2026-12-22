@@ -110,7 +110,6 @@ static const OpenTTDScriptInstanceServices _rust_script_instance_services{
 	.ai_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<AIInstance *>(instance)->Initialize(static_cast<AIInfo *>(info)); }); },
 	.ai_new = RustNewInstance<AIInstance>,
 	.collect_garbage = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->CollectGarbage(); }); },
-	.company_pool_size = []() noexcept { return Company::GetPoolSize(); },
 	.decrease_ops = [](ScriptInstance *instance, uint32_t ops) noexcept { RustScriptInstanceFrames::DecreaseOps(*instance, ops); },
 	.game_initialize = [](ScriptUnwind *unwind, ScriptInstance *instance, ScriptInfo *info) noexcept { return RustScriptLeaf(unwind, [=] { static_cast<GameInstance *>(instance)->Initialize(static_cast<GameInfo *>(info)); }); },
 	.game_loop = [](ScriptUnwind *unwind, ScriptInstance *instance) noexcept { return RustScriptLeaf(unwind, [=] { instance->GameLoop(); }); },

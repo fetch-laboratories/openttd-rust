@@ -188,8 +188,9 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `Company *c = Company::Get(CompanyID::Begin()); c->settings = _settings_client.company`.
-    pub set_company_settings: extern "C" fn(),
+    /// `c->settings = _settings_client.company`, `settings` being the first company's
+    /// `&Company::Get(CompanyID::Begin())->settings`.
+    pub set_company_settings: extern "C" fn(*mut crate::settings_table::CompanySettings),
     /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
     pub set_sound_ini_set: extern "C" fn(),
     /// `SettingsDisableElrail(new_value)`.
@@ -807,7 +808,9 @@ impl<'a> Session<'a> {
         )
         .map_err(|crate::script_instance::Raised| ())?;
 
-        (s.set_company_settings)();
+        (s.set_company_settings)(
+            crate::company::CompanyRef::get(s.company(), CompanyID::Begin).settings(),
+        );
 
         /* Overwrite colour from settings if needed
          * COLOUR_END corresponds to Random colour */

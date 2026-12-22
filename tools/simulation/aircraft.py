@@ -433,6 +433,7 @@ def build_range_probe(
         "-I",
         str(folder),
         str(ROOT / "tools/migration/aircraft-range.cpp"),
+        str(ROOT / "tools/migration/aircraft-range-company.cpp"),
         str(archive),
         "-ldl",
         "-lpthread",

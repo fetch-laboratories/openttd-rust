@@ -137,7 +137,7 @@ void UpdateCompanyHQ(TileIndex tile, uint score)
  */
 void UpdateObjectColours(const Company *c)
 {
-	openttd_rust_object_colours(&GetRustObjectServices(), c, c->index.base());
+	openttd_rust_object_colours(&GetRustObjectServices(), c->record);
 }
 
 /**
@@ -328,7 +328,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.cost = &GetRustCommandCostServices(),
 		.delete_object = [](Object *o) noexcept { delete o; },
 		.get_by_tile = [](uint32_t tile) noexcept { return Object::GetByTile(TileIndex{tile}); },
-		.get_company_recolour_offset = RustCompanyRecolour,
 		.get_object_index = [](uint32_t tile) noexcept { return GetObjectIndex(TileIndex{tile}).base(); },
 		.get_object_random_bits = [](uint32_t tile) noexcept { return GetObjectRandomBits(TileIndex{tile}); },
 		.get_object_type = [](uint32_t tile) noexcept -> uint16_t { return GetObjectType(TileIndex{tile}); },

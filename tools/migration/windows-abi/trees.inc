@@ -41,7 +41,12 @@ static void Trees()
 	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices(nullptr, TreeRandom);
 	shared.mark_dirty = [](uint32_t) noexcept {};
 	shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
-	shared.company_valid = [](uint8_t) noexcept { return false; };
+	/* No company: an empty company pool. */
+	static const RustPoolDescriptor no_companies{};
+	static const RustPoolDescriptor *const no_companies_address = &no_companies;
+	static OpenTTDCompanyIdentityServices identity{};
+	identity.pool = &no_companies_address;
+	shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &identity; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;
 	/* Tile 1 is clear grass of density 2; tile 2 holds four trees. */
@@ -89,7 +94,7 @@ static void Trees()
 	costs.error = [](OpenTTDCommandCost *, uint32_t error) noexcept { tree_probe.error = error; };
 	costs.expense_money = [](OpenTTDCommandCost *, uint8_t expense, int64_t money) noexcept { tree_probe.expense = expense; tree_probe.cost = money; };
 	OpenTTDCompanyFinanceServices finance{};
-	finance.company_finances = [](uint8_t) noexcept -> CompanyFinances * { return nullptr; };
+	finance.pool = &no_companies_address;
 	OpenTTDCommandServices commands{};
 	commands.finance = &finance;
 	commands.cost = &costs;

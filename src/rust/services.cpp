@@ -152,12 +152,6 @@ static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropi
 static uint16_t MapSvcDepotIndex(uint32_t tile) noexcept { return GetDepotIndex(TileIndex(tile)).base(); }
 static uint16_t MapSvcBridgeSpeed(uint32_t tile) noexcept { return RustBridgeSpecSpeed(RustBridgeType(tile)); }
 
-static uint8_t SharedNextCompany(uint8_t from) noexcept
-{
-	/* The canonical iterator's UINT32_MAX sentinel narrows to this ABI's UINT8_MAX. */
-	return static_cast<uint8_t>(RustNextCompanyID(from));
-}
-
 static OpenTTDTownState *SharedTownOwner(const OpenTTDTownHandle *town) noexcept
 {
 	return reinterpret_cast<const Town *>(town)->growth_owner.get();
@@ -232,11 +226,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
 	/* Companies. */
-	.company_human = OpenTTDCompanyIsValidHuman,
-	.company_valid = OpenTTDCompanyIsValid,
 	.current_company = RustCurrentCompanyID,
 	.local_company = RustLocalCompanyID,
-	.next_company = SharedNextCompany,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
 	.cargo_name = RustCargoName,
@@ -319,7 +310,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.currency_spec_set_suffix = [](size_t index, const uint8_t *data, size_t size) noexcept { _currency_specs[index].suffix.assign(reinterpret_cast<const char *>(data), size); },
 	.currency_spec_set_symbol_pos = [](size_t index, uint8_t symbol_pos) noexcept { _currency_specs[index].symbol_pos = symbol_pos; },
 	.currency_spec_set_to_euro = [](size_t index, int32_t to_euro) noexcept { _currency_specs[index].to_euro = TimerGameCalendar::Year{to_euro}; },
-	.get_company_info = RustCompanyInfo,
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
 	.get_language = [](uint8_t newgrflangid) noexcept { return GetLanguage(newgrflangid); },
 	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },

@@ -317,7 +317,7 @@ static void Station602Crash(bool reload)
 		Station602CrashEvent(is_game ? 1 : 0, is_game ? "game-event" : "ai-event", event);
 	};
 	auto *ai_host = openttd_rust_script_host_new(nullptr), *game_host = openttd_rust_script_host_new(nullptr);
-	Backup<bool> is_ai(Company::Get(st->owner)->is_ai, true);
+	Backup<bool> is_ai(CompanyMembers(Company::Get(st->owner)).is_ai, true);
 	Backup<OpenTTDScriptHost *> ai_slot(RustAICore().companies[st->owner.base()].instance, ai_host), game_slot(RustGameCore().instance, game_host);
 	openttd_rust_script_event_bind(&events);
 	/* RoadVehicle::Tick through its kept export, with its own command slot. */

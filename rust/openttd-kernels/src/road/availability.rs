@@ -59,11 +59,10 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
         let flags = rti.flags();
         !flags.test(RoadTypeFlag::Hidden) || flags.test(RoadTypeFlag::TownBuild)
     } else {
-        let c = (s.identity().company_if_valid)(company);
-        if c.is_null() {
+        let Some(c) = crate::company::CompanyRef::get_if_valid(s.identity(), company) else {
             return false;
-        }
-        let avail = (s.avail_roadtypes)(c).reset(roadtypes_hidden_mask());
+        };
+        let avail = c.avail_roadtypes().reset(roadtypes_hidden_mask());
         avail.test(roadtype)
     }
 }
@@ -81,7 +80,9 @@ pub extern "C" fn openttd_rust_has_any_road_types_abi(
 }
 /// `HasAnyRoadTypesAvail`: test if any buildable `RoadType` is available for a company.
 pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramType) -> bool {
-    let avail = (s.avail_roadtypes)((s.identity().company)(company)).reset(roadtypes_hidden_mask());
+    let avail = crate::company::CompanyRef::get(s.identity(), company)
+        .avail_roadtypes()
+        .reset(roadtypes_hidden_mask());
     avail.any(get_mask_for_road_tram_type(rtt))
 }
 /// `ValParamRoadType`: validate functions for rail building; true if the current company may

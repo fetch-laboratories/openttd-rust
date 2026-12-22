@@ -186,7 +186,6 @@ inline OverrideManagerBase &_airporttile_mngr = *openttd_rust_airporttile_mngr()
 inline OverrideManagerBase &_object_mngr = *openttd_rust_object_mngr();
 
 uint32_t GetTerrainType(TileIndex tile, TileContext context = TCX_NORMAL);
-uint32_t GetCompanyInfo(CompanyID owner, const struct Livery *l = nullptr);
 CommandCost GetErrorMessageFromLocationCallbackResult(uint16_t cb_res, std::span<const int32_t> textstack, const GRFFile *grffile, StringID default_error);
 
 void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res);

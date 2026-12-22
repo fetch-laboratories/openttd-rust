@@ -610,7 +610,10 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            (self.cmd.finance.company_finances)((self.s.current_company)())
+            crate::company::finances_if_valid(
+                self.cmd.finance,
+                CompanyID::from_base((self.s.current_company)()),
+            )
         };
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null() && (gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32) < 1 {
@@ -654,7 +657,7 @@ impl<'a> World<'a> {
             if do_clear {
                 if self.map.is_water_tile(tile) && self.map.is_canal(tile) {
                     let owner = self.map.owner(tile);
-                    if (self.s.company_valid)(owner.base()) {
+                    if crate::company_base::is_valid_id(self.s, owner) {
                         // SAFETY: A valid company's live infrastructure record.
                         unsafe {
                             CompanyInfrastructure::add_water(
@@ -717,7 +720,10 @@ impl<'a> World<'a> {
         {
             std::ptr::null_mut()
         } else {
-            (self.cmd.finance.company_finances)((self.s.current_company)())
+            crate::company::finances_if_valid(
+                self.cmd.finance,
+                CompanyID::from_base((self.s.current_company)()),
+            )
         };
         let mut limit = if c.is_null() {
             i32::MAX
@@ -1005,7 +1011,10 @@ impl<'a> World<'a> {
             }
         }
 
-        let c = (self.cmd.finance.company_finances)((self.s.current_company)());
+        let c = crate::company::finances_if_valid(
+            self.cmd.finance,
+            CompanyID::from_base((self.s.current_company)()),
+        );
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null()
             && (gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as usize)
@@ -1119,7 +1128,10 @@ impl<'a> World<'a> {
         });
         let mut had_success = false;
 
-        let c = (self.cmd.finance.company_finances)((self.s.current_company)());
+        let c = crate::company::finances_if_valid(
+            self.cmd.finance,
+            CompanyID::from_base((self.s.current_company)()),
+        );
         let mut limit = if c.is_null() {
             i32::MAX
         } else {

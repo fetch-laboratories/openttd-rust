@@ -12,6 +12,12 @@
 #include "object_base.h"
 #include "object_map.h"
 #include "saveload/saveload.h"
+/** A company's members: the candidate's record, the reference's company. */
+#ifdef WITH_RUST
+template <class T> static auto &CompanyMembers(T *c) { return c->Record(); }
+#else
+template <class T> static auto &CompanyMembers(T *c) { return *c; }
+#endif
 #ifdef WITH_RUST
 extern "C" const OpenTTDCommandQueue *openttd_test_network_wait_queue();
 extern "C" void openttd_test_network_wait_queue_clear();
@@ -50,7 +56,7 @@ static uint command_callbacks = 0;
 static void CommandObserve(Commands cmd, const CommandCost &cost, TileIndex tile)
 {
 	if (cmd == CMD_BUILD_OBJECT && cost.Succeeded()) {
-		CommandNeed(IsObjectTypeTile(tile, OBJECT_OWNED_LAND) && Company::Get(_current_company)->last_build_coordinate == tile, __LINE__);
+		CommandNeed(IsObjectTypeTile(tile, OBJECT_OWNED_LAND) && CompanyMembers(Company::Get(_current_company)).last_build_coordinate == tile, __LINE__);
 	}
 	command_callbacks++;
 	fmt::print(stderr, "INVOCATION callback {} {} {} {}\n", cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), _current_company.base());
@@ -144,7 +150,7 @@ static bool CommandsScenario([[maybe_unused]] std::span<std::string_view> args)
 	} catch (const CommandStartupFailure &) { caught = true; }
 	command_throw = false;
 	CommandNeed(caught && command_diagnostics == 2 && command_callbacks == 2 && _current_company == actor && Company::GetNumItems() == count + 1, __LINE__);
-	CommandNeed(Company::IsValidID(command_allocated) && Company::Get(command_allocated)->is_ai, __LINE__);
+	CommandNeed(Company::IsValidID(command_allocated) && CompanyMembers(Company::Get(command_allocated)).is_ai, __LINE__);
 	{ RecursiveCommandCounter counter; CommandNeed(counter.IsTopLevel(), __LINE__); }
 	/* The original leaves command storage mode active on this exception. */
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_COMMAND);

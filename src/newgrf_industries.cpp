@@ -175,10 +175,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.clean_gfx = [](uint32_t tile) noexcept { return GetCleanIndustryGfx(TileIndex(tile)); },
 		.water_distance = RustClosestWaterDistance,
 		.town_id = RustTownAuthorityIndex,
-		.founder_info = [](uint8_t founder) noexcept -> OpenTTDIndustryFounderInfo {
-			const Company *company = Company::GetIfValid(CompanyID(founder));
-			return {company == nullptr ? uint8_t{0} : RustCompanyRecolour(company, true), company != nullptr && company->is_ai};
-		},
 		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->record; },
 		.set_psa = [](Industry *industry, PersistentStorage *psa) noexcept { industry->psa = psa; },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {

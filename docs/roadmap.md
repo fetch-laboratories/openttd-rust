@@ -77,21 +77,20 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 3 fills slots first; phase 2 fills any slot phase 3 has no ready entry for ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Planned, reviewed and ready now (all unblocked; none dispatched):
-1. **#1227 PR 4** (the six override managers to Rust statics, `SoundEntry` and `_sounds`; 100–150; phase 3's last first-wave PR; closes #1227; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7919204724)).
-2. **#637 PR 1** (engine and engine-renew pools, `EIDS`/`ENGN`/`ENGS`/`ERNW`, staging and old-loader procedures; 430–540; closes #497; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431)).
-3. **#906 PR 2** (order backups as a Rust pool item with no C++ shell, `BKOR`, `LoadOldOrder`; 200–270; closes #906; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038)).
-4. **#638 PR 2** (the `Object` pool; `objects-console.cpp` stays for phase 5 and is recorded on #736; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826)).
+Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1227#issuecomment-7919204724); phase 3's last first-wave PR, closes #1227), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/906#issuecomment-7920298038); closes #906) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736).
 
-The #1227, #637 and #906 plans predate merges 264 and 265 (the link-graph pools and the vehicle scalar records); the older plans also predate merges 238 to 255. Each spawn message names what those merges moved (`services.cpp` split #1298, `*_ffi.h` table split #1300, `service_table!` #1301/#1310, pool kit #1299, `test_kit` #1305, extracted test modules #1311).
+Planned, reviewed and ready for the next free slot:
+1. **#638 PR 3** (the goal, story-page, story-element, league-table and league-element pools with their five chunks; 250–320; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559)). It and #638 PR 2 share the pool view and the operations for a pool with no C++ shell; whichever merges first builds them.
+
+Planning now: **#634** (stations).
 
 Ready to plan (in order):
-- **#638 PRs 3–6** (goal/story/league pools next, then depot/sign; #1058 is the sixth); **#634** (stations; unblocked by #717's merge); **#656 PR 2**; the tools batch **#1324**.
+- **#656 PR 2**; **#638 PRs 4–6** (depot, then sign; #1058 is the sixth); the tools batch **#1324**.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#637 PR 2** (`table/engines.h`, `order_sort`; its planner establishes whether tied sort keys can reach multiplayer, saves or mods; if so root asks the user under [ADR 0002](adr/0002-original-game-is-the-specification.md)'s platform clause before dispatch).
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
-- **#907 PRs 2–4** (groups after #637 PR 1; `PLYR` and the face; conversions), after #907 PR 1 merges, and **#656 PRs 3–5**, each planned when its predecessor is in review.
+- **#907 PRs 2–4** (groups after #637 PR 1; `PLYR` and the face; conversions; #907 PR 1 is merge 266), and **#656 PRs 3–5**, each planned when its predecessor is in review.
 - **#635** (towns/industries, after #638 PR 1); **#565** (map remainder, last in #716).
 
 Phase plans & standing maintenance:

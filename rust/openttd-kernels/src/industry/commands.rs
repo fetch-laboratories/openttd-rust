@@ -26,7 +26,6 @@ pub struct IndustryCommandServices {
     pub shared: *const crate::services::Services,
     pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
     pub owner: unsafe extern "C" fn(*mut ShellHandle) -> *mut Industry,
-    pub valid_company: unsafe extern "C" fn(u8) -> bool,
 }
 /// `_current_company == OWNER_DEITY`.
 fn deity(s: &IndustryCommandServices) -> bool {
@@ -220,7 +219,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     if company_id != Owner::OWNER_NONE
         && company_id != Owner::INVALID_OWNER
         && company_id != Owner::OWNER_DEITY
-        && !unsafe { (s.valid_company)(company_id.base()) }
+        && !crate::company_base::is_valid_id(unsafe { &*s.shared }, company_id)
     {
         return false;
     }

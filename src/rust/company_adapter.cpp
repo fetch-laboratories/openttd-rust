@@ -63,11 +63,6 @@ static_assert(PCAT_NONE == 0 && PCAT_RUNNING == 1 && PCAT_CONSTRUCTION == 2 && L
 static_assert(sizeof(Owner) == sizeof(uint8_t));
 
 /* Finance services. */
-static CompanyFinances *Fin_company_finances(uint8_t id) noexcept
-{
-	Company *c = Company::GetIfValid(id);
-	return c == nullptr ? nullptr : &c->Finances();
-}
 /* InvalidateCompanyWindows by the company's ID, without the pool lookup: it reads only the index. */
 static void Fin_invalidate_company_windows(uint8_t id) noexcept { InvalidateCompanyWindows(CompanyID(id)); }
 
@@ -76,9 +71,8 @@ const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 	static const OpenTTDCompanyFinanceServices services{
 		.set_current_company = RustSetCurrentCompanyID,
 		.networking = RustNetworking,
-		.company_finances = Fin_company_finances,
-		.company_get_finances = RustCompanyGetFinances,
 		.invalidate_company_windows = Fin_invalidate_company_windows,
+		.pool = &_company_pool.descriptor,
 	};
 	return services;
 }
@@ -90,10 +84,10 @@ const OpenTTDClockCompany &GetRustClockCompanyServices() noexcept
 }
 
 /** Callees that hold no Rust borrow. */
-static Company *Co_allocate_company(uint8_t company, bool is_ai) noexcept
+static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) noexcept
 {
-	if (CompanyID(company) == CompanyID::Invalid()) return new Company(STR_SV_UNNAMED, is_ai);
-	return new (CompanyID(company)) Company(STR_SV_UNNAMED, is_ai);
+	if (CompanyID(company) == CompanyID::Invalid()) return (new Company(STR_SV_UNNAMED, is_ai))->record;
+	return (new (CompanyID(company)) Company(STR_SV_UNNAMED, is_ai))->record;
 }
 static bool Co_allow_list_add(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Add({reinterpret_cast<const char *>(key.data), key.size}); }
 static bool Co_allow_list_remove(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Remove({reinterpret_cast<const char *>(key.data), key.size}); }
@@ -148,19 +142,16 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.allocate_company = Co_allocate_company,
 		.allow_list_add = Co_allow_list_add,
 		.allow_list_remove = Co_allow_list_remove,
-		.can_allocate_company = []() noexcept { return Company::CanAllocateItem(); },
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
-		.company_count = []() noexcept { return Company::GetNumItems(); },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.delete_goal = [](Goal *g) noexcept { delete g; },
 		.delete_story_page = [](StoryPage *sp) noexcept { delete sp; },
 		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
 		.group_all = RustCompanyGroupAll,
 		.group_default = RustCompanyGroupDefault,
-		.location_of_hq = RustCompanyLocationOfHQ,
 		.network_admin_company_new = [](Company *c) noexcept { NetworkAdminCompanyNew(c); },
 		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
@@ -173,15 +164,11 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,
-		.set_avail_railtypes = [](Company *c, uint64_t types) noexcept { c->avail_railtypes = RailTypes{types}; },
-		.set_avail_roadtypes = [](Company *c, uint64_t types) noexcept { c->avail_roadtypes = RoadTypes{types}; },
-		.set_default_company_settings = [](uint8_t company) noexcept { SetDefaultCompanySettings(CompanyID(company)); },
-		.set_inaugurated_year = [](Company *c, int32_t year) noexcept { c->inaugurated_year = TimerGameEconomy::Year{year}; },
-		.set_inaugurated_year_calendar = [](Company *c, int32_t year) noexcept { c->inaugurated_year_calendar = TimerGameCalendar::Year{year}; },
+		.set_default_company_settings = [](uint8_t company, CompanySettings *settings) noexcept { SetDefaultCompanySettings(CompanyID(company), settings); },
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
-		.sync_company_settings = []() noexcept { SyncCompanySettings(); },
+		.sync_company_settings = [](const CompanySettings *settings) noexcept { SyncCompanySettings(settings); },
 		.use_free_group = [](Company *c) noexcept { return c->freegroups.UseID(c->freegroups.NextID()); },
 		.use_free_unit = Co_use_free_unit,
 	};

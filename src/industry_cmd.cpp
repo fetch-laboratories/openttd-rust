@@ -785,7 +785,6 @@ static const OpenTTDIndustryCommandServices &GetIndustryCommandServices()
 		.shared = &GetRustSharedServices(),
 		.get = IndustryIfValid,
 		.owner = RustIndustryCanonicalOwner<Industry *>,
-		.valid_company = [](uint8_t company) noexcept -> bool { return Company::IsValidID(CompanyID(company)); },
 	};
 	return services;
 }

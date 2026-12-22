@@ -20,7 +20,8 @@
 
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, MAX_COMPANIES, OpenTTDCompany, Owner};
+use crate::company::CompanyRef;
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
@@ -699,8 +700,8 @@ fn group_list(vtype: VehicleType, company: CompanyID) -> VehicleListIdentifier {
 }
 
 /// `&c->livery[LS_DEFAULT]`.
-fn default_livery(w: &GroupServices, c: *mut OpenTTDCompany) -> *mut Livery {
-    crate::company_identity::livery_at((w.identity().livery)(c), LiveryScheme::LS_DEFAULT)
+fn default_livery(c: CompanyRef) -> *mut Livery {
+    c.livery(LiveryScheme::LS_DEFAULT)
 }
 
 /// `UpdateGroupChildren`: update children list for each group.
@@ -760,8 +761,8 @@ pub(crate) fn update_after_load(w: &GroupServices) {
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
-            GroupStatisticsRef::of((company.group_all)(c, r#type)).clear();
-            GroupStatisticsRef::of((company.group_default)(c, r#type)).clear();
+            GroupStatisticsRef::of((company.group_all)(c.company(), r#type)).clear();
+            GroupStatisticsRef::of((company.group_default)(c.company(), r#type)).clear();
         }
         true
     });
@@ -784,7 +785,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
 
     let identity = company.identity;
     crate::company_identity::companies(identity, |c| {
-        update_autoreplace(w, (identity.index)(c));
+        update_autoreplace(w, c.index());
         true
     });
 }
@@ -860,8 +861,8 @@ pub(crate) fn update_profits(w: &GroupServices) {
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
         for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
-            GroupStatisticsRef::of((company.group_all)(c, r#type)).clear_profits();
-            GroupStatisticsRef::of((company.group_default)(c, r#type)).clear_profits();
+            GroupStatisticsRef::of((company.group_all)(c.company(), r#type)).clear_profits();
+            GroupStatisticsRef::of((company.group_default)(c.company(), r#type)).clear_profits();
         }
         true
     });
@@ -887,10 +888,10 @@ pub(crate) fn update_profits(w: &GroupServices) {
 pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     let tables = w.company();
     /* Set up the engine count for all companies */
-    let c = (tables.identity.company)(company);
+    let c = CompanyRef::get(tables, company);
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
-        GroupStatisticsRef::of((tables.group_all)(c, r#type)).clear_autoreplace();
-        GroupStatisticsRef::of((tables.group_default)(c, r#type)).clear_autoreplace();
+        GroupStatisticsRef::of((tables.group_all)(c.company(), r#type)).clear_autoreplace();
+        GroupStatisticsRef::of((tables.group_default)(c.company(), r#type)).clear_autoreplace();
     }
 
     /* Recalculate */
@@ -902,7 +903,7 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     }
 
     // SAFETY: The company's live renewal list slot; one pointer-sized load.
-    let mut erl = unsafe { (tables.identity.renewal_head)(c).read() };
+    let mut erl = unsafe { c.renewal_head().read() };
     while let Some(er) = EngineRenewRef::of(w, erl) {
         let (from, group_id) = (er.from(), er.group_id());
         let e = w.engine(from);
@@ -934,8 +935,7 @@ fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new
 /// `GetParentLivery`: the livery a group inherits, its parent's or its company's default.
 pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
     if g.parent() == GroupID::Invalid {
-        let c = (w.identity().company)(g.owner());
-        return default_livery(w, c);
+        return default_livery(CompanyRef::get(w.identity(), g.owner()));
     }
 
     let pg = group_get(w, g.parent());
@@ -985,9 +985,9 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
 )]
-pub(crate) fn update_company_group_liveries(w: &GroupServices, c: *mut OpenTTDCompany) {
-    let index = (w.identity().index)(c);
-    let default = default_livery(w, c);
+pub(crate) fn update_company_group_liveries(w: &GroupServices, c: CompanyRef) {
+    let index = c.index();
+    let default = default_livery(c);
     for g in groups(w) {
         if g.owner() == index && g.parent() == GroupID::Invalid {
             let livery = g.livery();
@@ -1053,8 +1053,8 @@ pub(crate) fn cmd_create_group(
         };
 
         let tables = w.company();
-        let c = (tables.identity.company)(g.owner());
-        g.set_number((tables.use_free_group)(c));
+        let c = CompanyRef::get(tables, g.owner());
+        g.set_number((tables.use_free_group)(c.company()));
         let livery = g.livery();
         if let Some(pg) = pg {
             g.set_parent(pg.index());
@@ -1064,10 +1064,10 @@ pub(crate) fn cmd_create_group(
             g.set_flags(pg.flags());
             pg.insert_child(g.index());
         } else {
-            let default = default_livery(w, c);
+            let default = default_livery(c);
             write_field!(livery, colour1, read_field!(default, colour1));
             write_field!(livery, colour2, read_field!(default, colour2));
-            if (tables.identity.renew_keep_length)(c) {
+            if c.renew_keep_length() {
                 let mut group_flags = g.flags();
                 group_flags.set(GroupFlag::ReplaceWagonRemoval);
                 g.set_flags(group_flags);
@@ -1142,7 +1142,7 @@ pub(crate) fn cmd_delete_group(
 
         if g.owner() < MAX_COMPANIES {
             let tables = w.company();
-            let c = (tables.identity.company)(g.owner());
+            let c = CompanyRef::get(tables, g.owner());
 
             /* If we set an autoreplace for the group we delete, remove it. */
             let mut from = 0_u32;
@@ -1156,7 +1156,7 @@ pub(crate) fn cmd_delete_group(
                     // `RemoveEngineReplacementForCompany(c, ...)` is
                     // `RemoveEngineReplacement(&c->engine_renew_list, ...)`, whose result is
                     // discarded.
-                    let erl = (tables.identity.renewal_head)(c);
+                    let erl = c.renewal_head();
                     // SAFETY: `with_cost` constructs and destroys the native result around the
                     // call.
                     unsafe {
@@ -1167,7 +1167,7 @@ pub(crate) fn cmd_delete_group(
                 }
             }
 
-            (tables.release_free_group)(c, g.number());
+            (tables.release_free_group)(c.company(), g.number());
         }
 
         if g.parent() != GroupID::Invalid {
@@ -2198,25 +2198,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut ()) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p.cast::<Renew>())) }
 }
-/// Create the Rust owner of a company's renewal list head, an empty `EngineRenewList`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_head_create() -> *mut () {
-    Box::into_raw(Box::new(std::ptr::null_mut::<()>())).cast()
-}
-/// Release a renewal list head after the shell's accesses end.
-///
-/// # Safety
-/// `p` is a live result of `openttd_rust_fleet_head_create`, destroyed once.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_head_destroy(p: *mut ()) {
-    // SAFETY: This function's contract.
-    unsafe { drop(Box::from_raw(p.cast::<EngineRenewList>())) }
-}
 /// `GroupStatistics`' copy assignment: the members and the engine counts, without sharing the
 /// allocation.
 ///
@@ -2235,22 +2216,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_copy(to: *mut (), from: *const
     let (from, to) = unsafe { (&*from.cast::<Stats>(), &mut *to.cast::<Stats>()) };
     to.fields = from.fields;
     to.num_engines.clone_from(&from.num_engines);
-}
-/// The company's renewal list copy: the head pointer, a shallow copy as the original's.
-///
-/// # Safety
-/// `to` and `from` are live renewal list heads.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and copies a live renewal list head"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_head_copy(to: *mut (), from: *const ()) {
-    // SAFETY: This function's contract; one pointer-sized load and store.
-    unsafe {
-        to.cast::<EngineRenewList>()
-            .write(from.cast::<EngineRenewList>().read());
-    }
 }
 /// `Group::name`, copied into `out` for `length` bytes; the name's length. A null `out` asks
 /// for the length only.

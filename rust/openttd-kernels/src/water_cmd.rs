@@ -231,10 +231,6 @@ impl<'a> Ctx<'a> {
 
 /// Shared readers and the native callees, each in the original's vocabulary.
 impl<'a> Ctx<'a> {
-    /// `&c->infrastructure` of the live company `c`.
-    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
-        c.infrastructure(self.company().identity)
-    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -251,7 +247,7 @@ impl<'a> Ctx<'a> {
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.base())
+        crate::company_base::is_valid_id(self.shared, c)
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
@@ -482,12 +478,12 @@ impl<'a> Ctx<'a> {
                 (self.rail.delete_depot)(tile.base());
 
                 if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
-                    let infrastructure = self.infrastructure(&c);
+                    let infrastructure = c.infrastructure();
                     Self::add_water(infrastructure, (2 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg());
                     if do_clear && world.get_water_class(tile) == WaterClass::Canal {
                         Self::add_water(infrastructure, u32::MAX);
                     }
-                    self.dirty_company_infrastructure_windows(c.index);
+                    self.dirty_company_infrastructure_windows(c.index());
                 }
 
                 if !do_clear {
@@ -616,7 +612,7 @@ impl<'a> Ctx<'a> {
         if flags.test(DoCommandFlag::Execute) {
             /* Update company infrastructure counts. */
             if let Some(c) = self.company_get_if_valid(self.current_company()) {
-                let infrastructure = self.infrastructure(&c);
+                let infrastructure = c.infrastructure();
                 /* Counts for the water. */
                 if !world.is_water_tile(tile - delta) {
                     Self::add_water(infrastructure, 1);
@@ -688,10 +684,10 @@ impl<'a> Ctx<'a> {
                 /* Remove middle part from company infrastructure count. */
                 if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
                     Self::add_water(
-                        self.infrastructure(&c),
+                        c.infrastructure(),
                         (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg(),
                     ); // three parts of the lock.
-                    self.dirty_company_infrastructure_windows(c.index);
+                    self.dirty_company_infrastructure_windows(c.index());
                 }
 
                 if world.get_water_class(tile) == WaterClass::River {

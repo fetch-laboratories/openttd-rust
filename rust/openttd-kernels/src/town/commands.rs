@@ -126,7 +126,7 @@ fn town_action_road_rebuild_news(minutes: bool, current: CompanyID, town: TownID
 /// `TimerGameEconomy::UsingWallclockUnits()`.
 fn town_action_buy_rights_news(
     minutes: bool,
-    c: *const crate::company_type::OpenTTDCompany,
+    c: crate::company::CompanyRef,
     current: CompanyID,
     town: TownID,
 ) {
@@ -913,7 +913,7 @@ pub(crate) unsafe fn cmd_town_rating(
     let Some(t) = c.deity(out, town_id) else {
         return;
     };
-    if !(c.shared.company_valid)(company_id.base()) {
+    if !crate::company_base::is_valid_id(c.shared, company_id) {
         c.error(out);
         return;
     }
@@ -1180,7 +1180,7 @@ impl Commands<'_> {
                     let company = unsafe { &*((*self.f.command).company)() };
                     town_action_buy_rights_news(
                         self.using_wallclock_units(),
-                        (company.identity.company)(current),
+                        crate::company::CompanyRef::get(company, current),
                         current,
                         t.id,
                     );
@@ -1416,12 +1416,11 @@ mod news_tests {
             (true, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES.base()),
             (false, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS.base()),
         ] {
-            town_action_buy_rights_news(
-                minutes,
-                company(3),
-                CompanyID::from_base(3),
-                TownID::from_base(7),
-            );
+            // Company 3's record, whose shell is the news recorder's handle `company(3)`.
+            let c = crate::test_kit::TestCompanies::new()
+                .leak()
+                .add(CompanyID::from_base(3), |_| {});
+            town_action_buy_rights_news(minutes, c, CompanyID::from_base(3), TownID::from_base(7));
             let name = company_news_name(company(3));
             let event = ScriptEvent::exclusive_transport_rights(
                 CompanyID::from_base(3),

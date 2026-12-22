@@ -467,23 +467,20 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     } else {
         let company_services = f.command.company;
         let id = crate::company::get_first_playable_company_id(company_services);
-        let company = (company_services.identity.company_if_valid)(id);
+        let company = crate::company::CompanyRef::get_if_valid(company_services, id);
         let info = crate::network_connection::ClientInfo::get_by_client_id(
             f.command.company.shared,
             ClientID::CLIENT_ID_SERVER,
         );
-        if !company.is_null() && !info.is_null() {
-            (s.set_info_company)(
-                info.as_ptr(),
-                (company_services.identity.index)(company).base(),
-            );
+        if let Some(company) = company
+            && !info.is_null()
+        {
+            (s.set_info_company)(info.as_ptr(), company.index().base());
             /*
              * If the company has not been named yet, the company was just started.
              * Otherwise it would have gotten a name already, so announce it as a new company.
              */
-            if (company_services.identity.name_1)(company) == STR_SV_UNNAMED
-                && (company_services.identity.name)(company).size == 0
-            {
+            if company.name_1() == STR_SV_UNNAMED && company.name().size == 0 {
                 // SAFETY: `info` is the server's own non-null pool record.
                 unsafe { crate::network_server::new_company(s, f, company, info) };
             }

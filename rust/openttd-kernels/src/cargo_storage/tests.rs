@@ -745,10 +745,6 @@ mod payment {
     extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
         0
     }
-    extern "C" fn company_finances(company: u8) -> *mut crate::company::Finances {
-        assert_eq!(company, 0);
-        FINANCES.get()
-    }
 
     /// The storage table `s` with the payment's tables and the shared table the transfer
     /// reads the feeder share through, and a payment by a fresh front
@@ -793,7 +789,13 @@ mod payment {
                 1;
         }
         STATION.set(owner);
-        FINANCES.set(crate::company::openttd_rust_company_state_create());
+        // Company 0, whose finances the delivery counts.
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        FINANCES.set(
+            companies
+                .add(crate::company_type::CompanyID::from_base(0), |_| {})
+                .finances(),
+        );
         TOWN.set(crate::town::openttd_rust_town_new());
         let mut registry = crate::cargo_registry::TEST_TABLE;
         registry.spec = registry_spec;
@@ -807,7 +809,7 @@ mod payment {
         registry.town_acceptance_effect = town_acceptance_effect;
         let registry: &'static _ = Box::leak(Box::new(registry));
         let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-            company_finances,
+            pool: companies.slot(),
             ..crate::test_tables::FINANCE
         }));
         let resolver: &'static _ =

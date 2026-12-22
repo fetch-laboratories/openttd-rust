@@ -376,7 +376,7 @@ void AfterLoadVehiclesPhase1(bool part_of_load)
 				int interval = CompanyServiceInterval(c, v->GetType());
 
 				v->SetServiceIntervalIsCustom(v->GetServiceInterval() != interval);
-				v->SetServiceIntervalIsPercent(c->settings.vehicle.servint_ispercent);
+				v->SetServiceIntervalIsPercent(c->Record().settings.vehicle.servint_ispercent);
 			}
 		}
 

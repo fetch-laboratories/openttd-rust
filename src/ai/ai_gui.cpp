@@ -195,7 +195,7 @@ struct AIConfigWindow : public Window {
 				int max_slot = GetGameSettings().difficulty.max_no_competitors;
 				if (_game_mode == GM_NORMAL) {
 					for (const Company *c : Company::Iterate()) {
-						if (c->is_ai) max_slot--;
+						if (c->Record().is_ai) max_slot--;
 					}
 					for (CompanyID cid = CompanyID::Begin(); cid < max_slot && cid < MAX_COMPANIES; ++cid) {
 						if (Company::IsValidID(cid)) max_slot++;

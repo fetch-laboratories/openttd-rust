@@ -863,7 +863,7 @@ mod pool {
         road: *const road::Leaves,
         cargo: *const cargo_storage::Services,
     ) {
-        static FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
+        const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
         };

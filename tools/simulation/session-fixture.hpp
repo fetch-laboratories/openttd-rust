@@ -64,7 +64,7 @@ struct SessionFixture {
 	OpenTTDAnimationServices animation{};
 	std::optional<RustAnimationScope> animation_scope;
 	std::optional<RustAnimationSave> animation_queue;
-	/* An empty vehicle pool, and a resolver table that no vehicle reaches. The tick entry
+	/* An empty vehicle and company pool, and a resolver table that no vehicle reaches. The tick entry
 	 * holds the resolver for the process, so it and the tables it links are static. */
 	static inline RustPoolDescriptor empty_pool{};
 	static inline const RustPoolDescriptor *const empty_pool_address = &empty_pool;
@@ -128,10 +128,11 @@ struct SessionFixture {
 		companies.shared = &shared;
 		companies.finance = &finance;
 		companies.new_competitor_timeout_has_fired = []() noexcept { return false; };
-		finance.company_finances = [](uint8_t) noexcept -> CompanyFinances * { return nullptr; };
-		company_identity.next_company = [](uint32_t) noexcept -> Company * { return nullptr; };
-		company_identity.company_if_valid = [](uint8_t) noexcept -> Company * { return nullptr; };
+		/* No company: the company pool is the empty pool too. */
+		finance.pool = &empty_pool_address;
+		company_identity.pool = &empty_pool_address;
 		companies.identity = &company_identity;
+		shared.company_identity = []() noexcept -> const OpenTTDCompanyIdentityServices * { return &active->company_identity; };
 		industries.shared = &shared;
 		industries.next_tick = [](uint32_t) noexcept { return OpenTTDIndustryEntry{}; };
 		world.industry = &industries;

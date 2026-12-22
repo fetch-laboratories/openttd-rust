@@ -8,6 +8,7 @@
 //! observation point. A name span a slot returns ends before the next call that can change
 //! that name.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::CompanyRef;
 use crate::company_manager_face::{is_valid_company_manager_face, set_company_manager_face_style};
 use crate::company_type::{
     CompanyID, CompanyManagerFace, MAX_COMPANIES, MAX_LENGTH_COMPANY_NAME_CHARS,
@@ -15,7 +16,7 @@ use crate::company_type::{
 };
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
-use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
+use crate::livery::{LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::raw_field::{read_field, write_field};
@@ -58,74 +59,14 @@ pub struct Services {
     pub admin_update: extern "C" fn(*mut OpenTTDCompany) -> (),
     /// `BuildOwnerLegend()`.
     pub build_owner_legend: extern "C" fn() -> (),
-    /// `Company::colour`.
-    pub colour: extern "C" fn(*mut OpenTTDCompany) -> Colours,
-    /// `Company::Get(index)`.
-    pub company: extern "C" fn(CompanyID) -> *mut OpenTTDCompany,
-    /// `Company::GetIfValid(index)`; null for an invalid index.
-    pub company_if_valid: extern "C" fn(CompanyID) -> *mut OpenTTDCompany,
-    /// `CompanySettings::engine_renew`.
-    pub engine_renew: extern "C" fn(*const OpenTTDCompany) -> bool,
-    /// `CompanySettings::engine_renew_money`.
-    pub engine_renew_money: extern "C" fn(*const OpenTTDCompany) -> u32,
-    /// `CompanySettings::engine_renew_months`.
-    pub engine_renew_months: extern "C" fn(*const OpenTTDCompany) -> i16,
     /// `&Company::face`.
     pub face: extern "C" fn(*mut OpenTTDCompany) -> *mut CompanyManagerFace,
-    /// `&c->Finances()`: the company's finance members, stored in Rust.
-    pub finances: extern "C" fn(*mut OpenTTDCompany) -> *mut crate::company::Finances,
-    /// `Company::index`.
-    pub index: extern "C" fn(*mut OpenTTDCompany) -> CompanyID,
-    /// `&c->infrastructure`: the company's infrastructure counts.
-    pub infrastructure:
-        extern "C" fn(*mut OpenTTDCompany) -> *mut crate::company_base::CompanyInfrastructure,
-    /// `Company::is_ai`.
-    pub is_ai: extern "C" fn(*mut OpenTTDCompany) -> bool,
     /// `CargoSpec::Get(cargo_type)->is_freight`.
     pub is_freight: extern "C" fn(crate::cargo_type::CargoType) -> bool,
-    /// `Company::last_build_coordinate`.
-    pub last_build_coordinate: extern "C" fn(*mut OpenTTDCompany) -> TileIndex,
-    /// `Company::livery`, the array's first element.
-    pub livery: extern "C" fn(*mut OpenTTDCompany) -> *mut Livery,
-    /// `Company::name`.
-    pub name: extern "C" fn(*mut OpenTTDCompany) -> ByteSpan,
-    /// `Company::name_1`.
-    pub name_1: extern "C" fn(*mut OpenTTDCompany) -> StringID,
-    /// `Company::name_2`.
-    pub name_2: extern "C" fn(*mut OpenTTDCompany) -> u32,
-    /// The first company from an index on, as `Company::Iterate` advances; null at the end.
-    pub next_company: extern "C" fn(u32) -> *mut OpenTTDCompany,
     /// The object table, resolved at the call: its initialiser reaches this table.
     pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
-    /// `Company::president_name`.
-    pub president_name: extern "C" fn(*mut OpenTTDCompany) -> ByteSpan,
-    /// `Company::president_name_1`.
-    pub president_name_1: extern "C" fn(*mut OpenTTDCompany) -> StringID,
-    /// `Company::president_name_2`.
-    pub president_name_2: extern "C" fn(*mut OpenTTDCompany) -> u32,
-    /// `CompanySettings::renew_keep_length`.
-    pub renew_keep_length: extern "C" fn(*const OpenTTDCompany) -> bool,
-    /// `&c->RenewalList()`: the Rust-owned slot holding the company's `EngineRenewList`.
-    pub renewal_head: extern "C" fn(*const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList,
-    /// `Company::colour = value`.
-    pub set_colour: extern "C" fn(*mut OpenTTDCompany, Colours) -> (),
-    /// `Company::last_build_coordinate = tile`.
-    pub set_last_build_coordinate: extern "C" fn(*mut OpenTTDCompany, TileIndex) -> (),
-    /// `Company::name = text`.
-    pub set_name: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> (),
-    /// `Company::name_1 = value`.
-    pub set_name_1: extern "C" fn(*mut OpenTTDCompany, StringID) -> (),
-    /// `Company::name_2 = value`.
-    pub set_name_2: extern "C" fn(*mut OpenTTDCompany, u32) -> (),
-    /// `Company::president_name = text`.
-    pub set_president_name: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> (),
-    /// `Company::president_name_1 = value`.
-    pub set_president_name_1: extern "C" fn(*mut OpenTTDCompany, StringID) -> (),
-    /// `Company::president_name_2 = value`.
-    pub set_president_name_2: extern "C" fn(*mut OpenTTDCompany, u32) -> (),
-    /// `&c->settings.vehicle`.
-    pub vehicle_defaults:
-        extern "C" fn(*mut OpenTTDCompany) -> *mut crate::settings_table::VehicleDefaults,
+    /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
+    pub pool: *const *const crate::pool::PoolDescriptor,
 }
 
 impl Services {
@@ -144,32 +85,13 @@ impl Services {
 
 /// `Company::Iterate()`: call `f` with each company in pool order until it returns false;
 /// returns whether the loop ran to the end.
-pub(crate) fn companies(s: &Services, mut f: impl FnMut(*mut OpenTTDCompany) -> bool) -> bool {
-    indexed_companies(s, |c, _| f(c))
-}
-
-/// [`companies`] that also passes each company's `index`, which the iteration reads anyway.
-pub(crate) fn indexed_companies(
-    s: &Services,
-    mut f: impl FnMut(*mut OpenTTDCompany, CompanyID) -> bool,
-) -> bool {
-    let mut from = 0;
-    loop {
-        let c = (s.next_company)(from);
-        if c.is_null() {
-            return true;
-        }
-        let index = (s.index)(c);
-        from = u32::from(index.base()) + 1;
-        if !f(c, index) {
+pub(crate) fn companies(s: &Services, mut f: impl FnMut(CompanyRef) -> bool) -> bool {
+    for c in crate::company_base::iterate(s, 0) {
+        if !f(CompanyRef(c)) {
             return false;
         }
     }
-}
-
-/// `&c->livery[scheme]`, given the array `Services::livery` returns.
-pub(crate) fn livery_at(livery: *mut Livery, scheme: LiveryScheme) -> *mut Livery {
-    livery.wrapping_add(usize::from(scheme.to_underlying()))
+    true
 }
 
 /// A span over `bytes`, live while they are, for a native string member's assignment or
@@ -264,7 +186,7 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
 
     // Move the colours that look similar to each company's colour to the side
     companies(s, |c| {
-        let pcolour = (s.colour)(c);
+        let pcolour = c.colour();
 
         for colour in &mut colours {
             if *colour == pcolour {
@@ -300,19 +222,16 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
 /// Generate the name of a company from the last build coordinate. `c` is the company to
 /// give a name.
 #[allow(unsafe_code)] // The town's name and field-sized name-field loads.
-pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
-    if (s.name_1)(c) != STR_SV_UNNAMED {
+pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
+    if c.name_1() != STR_SV_UNNAMED {
         return;
     }
-    if (s.last_build_coordinate)(c) == TileIndex::from_base(0) {
+    if c.last_build_coordinate() == TileIndex::from_base(0) {
         return;
     }
 
-    let t = crate::town::spatial::closest_town_from_tile(
-        s.shared,
-        (s.last_build_coordinate)(c),
-        u32::MAX,
-    );
+    let t =
+        crate::town::spatial::closest_town_from_tile(s.shared, c.last_build_coordinate(), u32::MAX);
     let town = (s.shared.town_owner)(t);
     let simulation = crate::town::simulation(town);
 
@@ -338,7 +257,7 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
         // verify_name:
         if let Some((str, strp)) = candidate {
             // No companies must have this name already
-            let unique = companies(s, |cc| (s.name_1)(cc) != str || (s.name_2)(cc) != strp);
+            let unique = companies(s, |cc| cc.name_1() != str || cc.name_2() != strp);
             if unique {
                 let name = get_string(str, [Integer(u64::from(strp))]);
                 if utf8_string_length(s, &name) < MAX_LENGTH_COMPANY_NAME_CHARS {
@@ -347,9 +266,9 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
             }
         }
         // bad_town_name:
-        if (s.president_name_1)(c) == SPECSTR_PRESIDENT_NAME {
+        if c.president_name_1() == SPECSTR_PRESIDENT_NAME {
             let str = SPECSTR_ANDCO_NAME;
-            let strp = (s.president_name_2)(c);
+            let strp = c.president_name_2();
             let name = get_string(str, [Integer(u64::from(strp))]);
             break 'set_name (str, strp, name);
         }
@@ -357,17 +276,17 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
     };
 
     // set_name:
-    (s.set_name_1)(c, str);
-    (s.set_name_2)(c, strp);
+    c.set_name_1(str);
+    c.set_name_2(strp);
 
     (s.shared.screen_dirty)();
     crate::ai::broadcast_new_text_event(
-        &ScriptTextEvent::company_renamed((s.index)(c), &name),
+        &ScriptTextEvent::company_renamed(c.index(), &name),
         CompanyID::Invalid,
     );
-    crate::game::new_text_event(&ScriptTextEvent::company_renamed((s.index)(c), &name));
+    crate::game::new_text_event(&ScriptTextEvent::company_renamed(c.index(), &name));
 
-    if (s.is_ai)(c) {
+    if c.is_ai() {
         let cni = CompanyNewsInformation::new(STR_NEWS_COMPANY_LAUNCH_TITLE, c, None);
         let company_name = cni.company_name();
         let headline = get_encoded_string(
@@ -378,7 +297,7 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
             ],
         );
         add_news_item(&AddNewsItemArgs {
-            ref1: NewsReference::Tile((s.last_build_coordinate)(c)).record(),
+            ref1: NewsReference::Tile(c.last_build_coordinate()).record(),
             data: cni.into_data(),
             ..AddNewsItemArgs::new(
                 &headline,
@@ -392,28 +311,23 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
 
 /// Generate a random president name of a company. `c` is the company that needs a new
 /// president name.
-pub(crate) fn generate_president_name(s: &Services, c: *mut OpenTTDCompany) {
+pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
     // restart:
     'restart: loop {
-        (s.set_president_name_2)(c, s.shared.random());
-        (s.set_president_name_1)(c, SPECSTR_PRESIDENT_NAME);
+        c.set_president_name_2(s.shared.random());
+        c.set_president_name_1(SPECSTR_PRESIDENT_NAME);
 
         // Reserve space for extra unicode character. We need to do this to be able
         // to detect too long president name.
-        let name = get_string(
-            STR_PRESIDENT_NAME,
-            [Integer(u64::from((s.index)(c).base()))],
-        );
+        let name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
         if utf8_string_length(s, &name) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
             continue;
         }
 
         let unique = companies(s, |cc| {
             if c != cc {
-                let other_name = get_string(
-                    STR_PRESIDENT_NAME,
-                    [Integer(u64::from((s.index)(cc).base()))],
-                );
+                let other_name =
+                    get_string(STR_PRESIDENT_NAME, [Integer(u64::from(cc.index().base()))]);
                 if name == other_name {
                     return false;
                 }
@@ -430,27 +344,26 @@ pub(crate) fn generate_president_name(s: &Services, c: *mut OpenTTDCompany) {
 /// Reset the livery schemes to the company's primary colour.
 /// This is used on loading games without livery information and on new company start up.
 #[allow(unsafe_code)] // The group table's iteration and the field-sized livery stores.
-pub(crate) fn reset_company_livery(s: &Services, c: *mut OpenTTDCompany) {
-    let livery = (s.livery)(c);
+pub(crate) fn reset_company_livery(s: &Services, c: CompanyRef) {
     for scheme in LiveryScheme::range(LiveryScheme::LS_BEGIN, LiveryScheme::LS_END) {
-        let l = livery_at(livery, scheme);
+        let l = c.livery(scheme);
         // `in_use.Reset()`, through one field-sized load and store.
         let mut in_use = read_field!(l, in_use);
         in_use.reset_all();
         write_field!(l, in_use, in_use);
-        write_field!(l, colour1, (s.colour)(c));
-        write_field!(l, colour2, (s.colour)(c));
+        write_field!(l, colour1, c.colour());
+        write_field!(l, colour2, c.colour());
     }
 
     for g in crate::fleet::groups(s.groups) {
-        if g.owner() == (s.index)(c) {
+        if g.owner() == c.index() {
             let l = g.livery();
             // `g->livery.in_use.Reset()`, through one field-sized load and store.
             let mut in_use = read_field!(l, in_use);
             in_use.reset_all();
             write_field!(l, in_use, in_use);
-            write_field!(l, colour1, (s.colour)(c));
-            write_field!(l, colour2, (s.colour)(c));
+            write_field!(l, colour1, c.colour());
+            write_field!(l, colour2, c.colour());
         }
     }
 }
@@ -458,11 +371,10 @@ pub(crate) fn reset_company_livery(s: &Services, c: *mut OpenTTDCompany) {
 /// Update liveries for a company. This is called when the `LS_DEFAULT` scheme is changed, to
 /// update schemes with colours set to default.
 #[allow(unsafe_code)] // The field-sized livery accesses and the group table's update.
-pub(crate) fn update_company_liveries(s: &Services, c: *mut OpenTTDCompany) {
-    let livery = (s.livery)(c);
-    let default = livery_at(livery, LiveryScheme::LS_DEFAULT);
+pub(crate) fn update_company_liveries(s: &Services, c: CompanyRef) {
+    let default = c.livery(LiveryScheme::LS_DEFAULT);
     for i in 1..LiveryScheme::LS_END.to_underlying() {
-        let l = livery_at(livery, LiveryScheme::from_underlying(i));
+        let l = c.livery(LiveryScheme::from_underlying(i));
         if !read_field!(l, in_use).test(LiveryFlag::Primary) {
             write_field!(l, colour1, read_field!(default, colour1));
         }
@@ -497,7 +409,7 @@ pub(crate) fn cmd_set_company_manager_face(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let cmf = (s.face)((s.company)(s.current_company()));
+        let cmf = (s.face)(CompanyRef::get(s, s.current_company()).company());
         set_company_manager_face_style(s.faces, cmf, style);
         crate::company_manager_face::set_face_bits(s.faces, cmf, bits);
 
@@ -547,21 +459,20 @@ pub(crate) fn cmd_set_company_colour(
         return;
     }
 
-    let c = (s.company)(s.current_company());
+    let c = CompanyRef::get(s, s.current_company());
 
     // Ensure no two companies have the same primary colour
     if scheme == LiveryScheme::LS_DEFAULT
         && primary
-        && !companies(s, |cc| cc == c || (s.colour)(cc) != colour)
+        && !companies(s, |cc| cc == c || cc.colour() != colour)
     {
         crate::command_func::cmd_error(out);
         return;
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let livery = (s.livery)(c);
-        let l = livery_at(livery, scheme);
-        let default = livery_at(livery, LiveryScheme::LS_DEFAULT);
+        let l = c.livery(scheme);
+        let default = c.livery(LiveryScheme::LS_DEFAULT);
         if primary {
             if scheme != LiveryScheme::LS_DEFAULT {
                 let mut in_use = read_field!(l, in_use);
@@ -578,8 +489,8 @@ pub(crate) fn cmd_set_company_colour(
             if scheme == LiveryScheme::LS_DEFAULT {
                 update_company_liveries(s, c);
                 set_company_colour(s.current_company(), colour);
-                (s.set_colour)(c, colour);
-                (s.admin_update)(c);
+                c.set_colour(colour);
+                (s.admin_update)(c.company());
             }
         } else {
             if scheme != LiveryScheme::LS_DEFAULT {
@@ -612,7 +523,7 @@ pub(crate) fn cmd_set_company_colour(
             write_field!(default, in_use, in_use);
             scheme = LiveryScheme::LS_DEFAULT;
             while scheme < LiveryScheme::LS_END {
-                if read_field!(livery_at(livery, scheme), in_use).any(both) {
+                if read_field!(c.livery(scheme), in_use).any(both) {
                     let mut in_use = read_field!(default, in_use);
                     in_use.set(LiveryFlag::Primary);
                     write_field!(default, in_use, in_use);
@@ -658,7 +569,7 @@ pub(crate) fn cmd_set_company_colour(
         }
 
         // SAFETY: The object table is the canonical process-lifetime table.
-        crate::objects::update_object_colours(unsafe { &*(s.objects)() }, c, (s.index)(c));
+        crate::objects::update_object_colours(unsafe { &*(s.objects)() }, c, c.index());
     }
     out.zero();
 }
@@ -667,7 +578,7 @@ pub(crate) fn cmd_set_company_colour(
 /// is, not in use), else false.
 fn is_unique_company_name(s: &Services, name: &[u8]) -> bool {
     companies(s, |c| {
-        let n = (s.name)(c);
+        let n = c.name();
         n.size == 0 || !n.same_bytes(span(name))
     })
 }
@@ -701,18 +612,18 @@ pub(crate) fn cmd_rename_company(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = (s.company)(s.current_company());
+        let c = CompanyRef::get(s, s.current_company());
         // An empty text clears the name (`c->name.clear()`), resetting it to the default.
-        (s.set_name)(c, span(text));
+        c.set_name(span(text));
         (s.shared.screen_dirty)();
-        (s.admin_update)(c);
+        (s.admin_update)(c.company());
 
-        let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from((s.index)(c).base()))]);
+        let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(c.index().base()))]);
         crate::ai::broadcast_new_text_event(
-            &ScriptTextEvent::company_renamed((s.index)(c), &new_name),
+            &ScriptTextEvent::company_renamed(c.index(), &new_name),
             CompanyID::Invalid,
         );
-        crate::game::new_text_event(&ScriptTextEvent::company_renamed((s.index)(c), &new_name));
+        crate::game::new_text_event(&ScriptTextEvent::company_renamed(c.index(), &new_name));
     }
 
     out.zero();
@@ -722,7 +633,7 @@ pub(crate) fn cmd_rename_company(
 /// unique (that is, not in use), else false.
 fn is_unique_president_name(s: &Services, name: &[u8]) -> bool {
     companies(s, |c| {
-        let n = (s.president_name)(c);
+        let n = c.president_name();
         n.size == 0 || !n.same_bytes(span(name))
     })
 }
@@ -757,11 +668,11 @@ pub(crate) fn cmd_rename_president(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let c = (s.company)(s.current_company());
+        let c = CompanyRef::get(s, s.current_company());
 
         // An empty text clears the name (`c->president_name.clear()`).
-        (s.set_president_name)(c, span(text));
-        if !reset && (s.name_1)(c) == STR_SV_UNNAMED && (s.name)(c).size == 0 {
+        c.set_president_name(span(text));
+        if !reset && c.name_1() == STR_SV_UNNAMED && c.name().size == 0 {
             // `Command<CMD_RENAME_COMPANY>::Do(DoCommandFlag::Execute, text + " Transport")`;
             // its result is dropped.
             let mut transport = text.to_vec();
@@ -789,17 +700,14 @@ pub(crate) fn cmd_rename_president(
 
         crate::window_func::invalidate_window_classes_data(WindowClass::WC_COMPANY, 1, false);
         (s.shared.screen_dirty)();
-        (s.admin_update)(c);
+        (s.admin_update)(c.company());
 
-        let new_name = get_string(
-            STR_PRESIDENT_NAME,
-            [Integer(u64::from((s.index)(c).base()))],
-        );
+        let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
         crate::ai::broadcast_new_text_event(
-            &ScriptTextEvent::president_renamed((s.index)(c), &new_name),
+            &ScriptTextEvent::president_renamed(c.index(), &new_name),
             CompanyID::Invalid,
         );
-        crate::game::new_text_event(&ScriptTextEvent::president_renamed((s.index)(c), &new_name));
+        crate::game::new_text_event(&ScriptTextEvent::president_renamed(c.index(), &new_name));
     }
 
     out.zero();
@@ -994,14 +902,14 @@ pub(crate) fn get_engine_livery_scheme(
 /// `ResetCompanyLivery`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_reset_livery(s: &Services, c: *mut OpenTTDCompany) {
+pub extern "C" fn openttd_rust_company_reset_livery(s: &Services, c: CompanyRef) {
     reset_company_livery(s, c);
 }
 
 /// `UpdateCompanyLiveries`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.
-pub extern "C" fn openttd_rust_company_update_liveries(s: &Services, c: *mut OpenTTDCompany) {
+pub extern "C" fn openttd_rust_company_update_liveries(s: &Services, c: CompanyRef) {
     update_company_liveries(s, c);
 }
 
@@ -1128,38 +1036,9 @@ crate::abi::layouts! {
         shared,
         admin_update,
         build_owner_legend,
-        colour,
-        company,
-        company_if_valid,
-        engine_renew,
-        engine_renew_money,
-        engine_renew_months,
         face,
-        finances,
-        index,
-        infrastructure,
-        is_ai,
         is_freight,
-        last_build_coordinate,
-        livery,
-        name,
-        name_1,
-        name_2,
-        next_company,
         objects,
-        president_name,
-        president_name_1,
-        president_name_2,
-        renew_keep_length,
-        renewal_head,
-        set_colour,
-        set_last_build_coordinate,
-        set_name,
-        set_name_1,
-        set_name_2,
-        set_president_name,
-        set_president_name_1,
-        set_president_name_2,
-        vehicle_defaults,
+        pool,
     };
 }

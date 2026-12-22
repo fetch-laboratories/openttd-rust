@@ -17,6 +17,7 @@
 #include "timer/timer_game_economy.h"
 #include "settings_type.h"
 #include "group.h"
+#include "rust/pool.hpp"
 
 static const Money COMPANY_MAX_LOAN_DEFAULT = INT64_MIN;
 
@@ -64,10 +65,10 @@ private:
 	std::vector<BitmapStorage> used_bitmap{};
 };
 
-typedef Pool<Company, CompanyID, 1> CompanyPool;
+using CompanyPool = RustPool<Company, CompanyID, 1>;
 extern CompanyPool _company_pool;
 
-/** Canonical finance fields, allocated and owned in Rust. */
+/** The finance members of a company, a member of its Rust record. */
 struct CompanyFinances {
 	Money money = 0; ///< Money owned by the company.
 	uint8_t money_fraction = 0; ///< Fraction of money of the company, too small to represent in #money.
@@ -90,69 +91,45 @@ struct CompanyFinances {
 };
 
 #include "rust/company_ffi.h"
-struct CompanyFinanceOwner {
-	CompanyFinances *state;
-	CompanyFinanceOwner() : state(static_cast<CompanyFinances *>(openttd_rust_company_state_create())) { new (state) CompanyFinances(); }
-	CompanyFinanceOwner(const CompanyFinanceOwner &other) : CompanyFinanceOwner() { *state = *other.state; }
-	CompanyFinanceOwner &operator=(const CompanyFinanceOwner &other) { *state = *other.state; return *this; }
-	~CompanyFinanceOwner() { state->~CompanyFinances(); openttd_rust_company_state_destroy(state); }
-};
+#include "rust/rust_vector.h"
+#include "abi-record-company_record.h"
 
-/** Statically loadable part of Company pool item */
+extern "C" {
+OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
+void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
+}
+
+/**
+ * Statically loadable part of Company pool item.
+ * The members Rust reads or writes are its record's (`OpenTTDCompanyRecord`), which this
+ * owns: a pooled company binds it at its index for its life, a load-check one never does.
+ */
 struct CompanyProperties {
-	CompanyFinanceOwner finances{};
-	CompanyFinances &Finances() { return *this->finances.state; }
-	const CompanyFinances &Finances() const { return *this->finances.state; }
-	uint32_t name_2 = 0; ///< Parameter of #name_1.
-	StringID name_1 = INVALID_STRING_ID; ///< Name of the company if the user did not change it.
-	std::string name{}; ///< Name of the company if the user changed it.
+	OpenTTDCompanyRecord *const record; ///< The Rust record of the members, owned.
 
-	StringID president_name_1 = INVALID_STRING_ID; ///< Name of the president if the user did not change it.
-	uint32_t president_name_2 = 0; ///< Parameter of #president_name_1
-	std::string president_name{}; ///< Name of the president if the user changed it.
+	CompanyProperties() : record(openttd_rust_company_record_new()) {}
+	~CompanyProperties() { openttd_rust_company_record_delete(this->record); }
+	CompanyProperties(const CompanyProperties &) = delete;
+	CompanyProperties &operator=(const CompanyProperties &) = delete;
+
+	OpenTTDCompanyRecord &Record() { return *this->record; }
+	const OpenTTDCompanyRecord &Record() const { return *this->record; }
+	CompanyFinances &Finances() { return this->record->finances; }
+	const CompanyFinances &Finances() const { return this->record->finances; }
+	EngineRenewList &RenewalList() { return this->record->renewal_head; }
+	const EngineRenewList &RenewalList() const { return this->record->renewal_head; }
 
 	NetworkAuthorizedKeys allow_list{}; ///< Public keys of clients that are allowed to join this company.
 
 	CompanyManagerFace face{}; ///< Face description of the president.
-
-
-	Colours colour = COLOUR_BEGIN; ///< Company colour.
-
-
-	TileIndex location_of_HQ = INVALID_TILE; ///< Northern tile of HQ; #INVALID_TILE when there is none.
-	TileIndex last_build_coordinate{}; ///< Coordinate of the last build thing by this company.
-
-	TimerGameEconomy::Year inaugurated_year{}; ///< Economy year of starting the company.
-	TimerGameCalendar::Year inaugurated_year_calendar{}; ///< Calendar year of starting the company. Used to display proper Inauguration year while in wallclock mode.
-
-
-
-	/**
-	 * If \c true, the company is (also) controlled by the computer (a NoAI program).
-	 * @note It is possible that the user is also participating in such a company.
-	 */
-	bool is_ai = false;
-
-
-	std::array<Livery, LS_END> livery{};
-
-	FleetOwner<EngineRenewList, openttd_rust_fleet_head_create, openttd_rust_fleet_head_destroy, openttd_rust_fleet_head_copy> renewal_head{};
-	EngineRenewList &RenewalList() { return *renewal_head.state; }
-	const EngineRenewList &RenewalList() const { return *renewal_head.state; }
-	CompanySettings settings{}; ///< settings specific for each company
 };
 
 struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	Company(StringID name_1 = {}, bool is_ai = false);
 	~Company();
 
-	RailTypes avail_railtypes{}; ///< Rail types available to this company.
-	RoadTypes avail_roadtypes{}; ///< Road types available to this company.
-
 	std::array<GroupStatistics, VEH_COMPANY_END> group_all{}; ///< NOSAVE: Statistics for the ALL_GROUP group.
 	std::array<GroupStatistics, VEH_COMPANY_END> group_default{};  ///< NOSAVE: Statistics for the DEFAULT_GROUP group.
-
-	CompanyInfrastructure infrastructure{}; ///< NOSAVE: Counts of company owned infrastructure.
 
 	std::array<FreeUnitIDGenerator, VEH_COMPANY_END> freeunits{};
 	FreeUnitIDGenerator freegroups{};
@@ -167,7 +144,7 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	static inline bool IsValidAiID(auto index)
 	{
 		const Company *c = Company::GetIfValid(index);
-		return c != nullptr && c->is_ai;
+		return c != nullptr && c->Record().is_ai;
 	}
 
 	/**
@@ -179,7 +156,7 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	static inline bool IsValidHumanID(auto index)
 	{
 		const Company *c = Company::GetIfValid(index);
-		return c != nullptr && !c->is_ai;
+		return c != nullptr && !c->Record().is_ai;
 	}
 
 	/**
@@ -191,7 +168,7 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	 */
 	static inline bool IsHumanID(auto index)
 	{
-		return !Company::Get(index)->is_ai;
+		return !Company::Get(index)->Record().is_ai;
 	}
 
 	/**
@@ -202,7 +179,7 @@ struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	 */
 	inline uint8_t GetCompanyRecolourOffset(LiveryScheme livery_scheme, bool use_secondary = true) const
 	{
-		const Livery &l = this->livery[livery_scheme];
+		const Livery &l = this->Record().livery[livery_scheme];
 		return use_secondary ? l.colour1 + l.colour2 * 16 : l.colour1;
 	}
 

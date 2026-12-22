@@ -15,6 +15,7 @@
 #include "newgrf_config.h"
 
 struct IniFile;
+struct CompanySettings;
 struct WindowDesc;
 
 void IConsoleSetSetting(std::string_view name, std::string_view value, bool force_newgame = false);
@@ -33,8 +34,8 @@ OwnedGRFConfigList LoadGRFPresetFromConfig(std::string_view config_name);
 void SaveGRFPresetToConfig(std::string_view config_name, GRFConfigList &config);
 void DeleteGRFPresetFromConfig(std::string_view config_name);
 
-void SetDefaultCompanySettings(CompanyID cid);
+void SetDefaultCompanySettings(CompanyID cid, CompanySettings *settings);
 
-void SyncCompanySettings();
+void SyncCompanySettings(const CompanySettings *settings);
 
 #endif /* SETTINGS_FUNC_H */
