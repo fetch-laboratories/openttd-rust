@@ -1024,9 +1024,7 @@ void Moved(int a)
 
     def test_a_comment_kept_elsewhere_in_either_file_is_not_missing(self) -> None:
         table = "fn table() {\n    one(); // One tile.\n    two(); // Two tiles\n}\n"
-        helper = (
-            "fn coast(a: i32) {\n    // First the tiles\n    // that touch the coast.\n}\n"
-        )
+        helper = "fn coast(a: i32) {\n    // First the tiles\n    // that touch the coast.\n}\n"
         shell = "void Shell()\n{\n\t/* First the tiles that touch the coast. */\n}\n"
         self.assertEqual(self.missing(self.BODY), [4])
         self.assertEqual(self.missing(self.BODY + table), [2])

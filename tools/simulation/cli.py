@@ -4,6 +4,7 @@ import argparse
 import concurrent.futures
 import os
 import shutil
+import sys
 import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
@@ -78,6 +79,14 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--instructions",
         action="store_true",
         help="profile the speed scenarios; no wall-speed samples",
+    )
+    parser.add_argument(
+        "--stale-anchor",
+        action="store_true",
+        help=(
+            "with --instructions: count although the anchors' host or inputs "
+            "changed, with no projection for those scenarios"
+        ),
     )
     parser.add_argument(
         "--pass-count",
@@ -173,6 +182,8 @@ def main(driver: ModuleType | None = None) -> int:
     if args.benchmark and args.jobs != 1:
         parser.error("--benchmark requires --jobs 1")
 
+    if args.stale_anchor and not args.instructions:
+        parser.error("--stale-anchor requires --instructions")
     if args.instructions and (args.benchmark or args.soak):
         parser.error("--instructions conflicts with --benchmark/--soak")
     if migration.SANITIZE and (
@@ -216,6 +227,10 @@ def main(driver: ModuleType | None = None) -> int:
     return runner(args, scenarios, migration, parser, stamp)
 
 
+class StaleAnchor(Exception):
+    """A profile stopped before its games, with the report to print."""
+
+
 def one_run(
     args: argparse.Namespace,
     scenarios: list[Scenario],
@@ -240,6 +255,10 @@ def one_run(
             prepare_aircraft_save(migration, out, args.timeout)
             return 0
         report = run_simulation(args, scenarios, migration, out, parser, stamp)
+    except StaleAnchor as stale:
+        # Pruning would take a directory without a report for an active run.
+        shutil.rmtree(out)
+        sys.exit(str(stale))
     finally:
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
@@ -376,6 +395,8 @@ def check_counted_build(
 def profiling(args: argparse.Namespace) -> Profiling:
     if args.pass_count:
         return Profiling.PASS_COUNT
+    if args.stale_anchor:
+        return Profiling.STALE_ANCHOR
     return Profiling.STOCKTAKE if args.instructions else Profiling.OFF
 
 
@@ -445,11 +466,20 @@ def run_simulation(
         for scenario in selected_ai:
             scenario["scenario_ai"] = str(frozen)
 
+    # The driver's environment supplies bootstrapped runtime libraries locally.
+    env = migration.environment()
+    if profiling(args) == Profiling.STOCKTAKE:
+        from . import speed  # It imports core, which imports this module.
+
+        stale = speed.stale_anchor_report(
+            scenarios, out, binaries, builds, env, migration.COMMON_LOCAL
+        )
+        if stale:
+            raise StaleAnchor(stale)
+
     started = time.monotonic()
     results = []
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        # The driver's environment supplies bootstrapped runtime libraries locally.
-        env = migration.environment()
         futures = {
             pool.submit(
                 reference_stops.run,

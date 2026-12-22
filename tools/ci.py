@@ -126,13 +126,13 @@ from ci_review_gate import (
     found_by_lines_of as found_by_lines_of,
 )
 from ci_review_gate import (
-    owes_found_by as owes_found_by,
-)
-from ci_review_gate import (
     independent_reviews as independent_reviews,
 )
 from ci_review_gate import (
     inspects_unsafe_code as inspects_unsafe_code,
+)
+from ci_review_gate import (
+    owes_found_by as owes_found_by,
 )
 from ci_review_gate import (
     posted_reports as posted_reports,
