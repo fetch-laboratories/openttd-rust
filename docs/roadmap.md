@@ -19,7 +19,7 @@ Snapshot at merge 265 (`dd63c22730`, 2026-12-22). Zero rollbacks since merge 32.
 | Exports / callback slots | 1,742 / 1,632 |
 
 - **Baselines:** 14 shared-accessor hits, 40 rebound-callee, 0 orphan-export (baseline retired by #1297), 19 uncalled-member-export, 0 uncalled-free-function.
-- **Closed cleanup inventories (m263):** 414 missing comments (405 at m255; nine new rows in the script wrappers and `script_text.rs`), 415 bare-integer sites, 46 export-only >7-param functions (45), 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics). The regressions go to the tools batch (#1324).
+- **Closed cleanup inventories (m263):** 414 missing comments (405 at m255; the rise is a counting error, as every comment is present, and #1324 corrects the count), 415 bare-integer sites, 46 export-only >7-param functions (45), 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 3's exit ([deep checks](deep-checks.md#policy)).
 
@@ -81,12 +81,11 @@ Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart;
 
 Planned, reviewed and ready for the next free slot:
 1. **#638 PR 3** (the goal, story-page, story-element, league-table and league-element pools with their five chunks; 250–320; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559)). It and #638 PR 2 share the pool view and the operations for a pool with no C++ shell; whichever merges first builds them, in [this form](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012).
+2. The tools batch **#1324** (about 300 changed lines; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324)).
 
 Planned and reviewed; each waits for #638 PR 2 or PR 3, whichever merges first:
-2. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
-3. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
-
-Planning now: the tools batch **#1324**.
+3. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
+4. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
 
 Ready to plan (in order):
 - **#637 PR 2** once PR 1 is in review; **#656 PR 2** (dispatched after #634 PR 1 merges); **#638 PR 5** (#1058); **#634 PR 2** (the station record) once its PR 1 is in review.
@@ -99,7 +98,7 @@ Queued behind other work (plan when the predecessor is in review):
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Tools batch:** opened at the merge-263 stocktake as **#1324** (stale-anchor check before `simulate --instructions` runs its games, the inventory regressions of merges 256 to 263, retiring the eleven merged [cleanup records](rust-migration.md#cleanup-records) files); it has no plan yet.
+- **Tools batch:** opened at the merge-263 stocktake as **#1324** (stale-anchor check before `simulate --instructions` runs its games, the inventory regressions of merges 256 to 263, retiring the eleven merged [cleanup records](rust-migration.md#cleanup-records) files), planned.
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions
