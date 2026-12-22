@@ -9,13 +9,13 @@
   3. Port readers of simulation data: save/load, script API and NewGRF.
   4. Port support code: core, strings, settings, viewport and graphics.
   5. Port the GUI, simulation drawing, networking and platform backends.
-  6. Replace or port vendored libraries in `src/3rdparty`.
+  6. Replace or port Squirrel, and delete the last C++.
 - Execution order: phase 2, then phases 4, 5 and 6 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phases 1 and 3 and the cleanup stage have exited. A pool's save/load chunks and single-pool afterload conversions move with that pool in phase 2.
-- Plan only the next phase in the execution order (active phase plans are linked from [the roadmap](roadmap.md)). Once the current phase's last wave of owners is dispatched, or when the current and next phases together hold fewer than three unstarted ownership items that wait on no open PR, root plans the newly adjacent phase in full from current base so it is ready before the ready queue runs dry without planning prematurely at the phase's start. Whether the browser (Emscripten) build remains part of the finished game is asked on #1344 ([ADR 0044](adr/0044-supported-targets-no-releases.md)); until the user answers, plan phase 4 with that build kept.
+- Plan only the next phase in the execution order (active phase plans are linked from [the roadmap](roadmap.md)). Once the current phase's last wave of owners is dispatched, or when the current and next phases together hold fewer than three unstarted ownership items that wait on no open PR, root plans the newly adjacent phase in full from current base so it is ready before the ready queue runs dry without planning prematurely at the phase's start.
 - A phase exits when its ownership is complete and every remaining body, shell, facade and generated declaration has a named later phase that removes it; an estimate or a forwarding facade is not completed ownership. Recount and place the remainder at each phase exit, each owner in an issue of its own (a tracker comment does not bring it up when its predecessor merges), and plan the newly adjacent phase before the ready queue runs dry.
 - The final exit retires all remaining fork C++, generated declarations and native glue, and removes C++ compilation and link targets from the candidate game, tools and tests, with needed evidence ported to Rust or the harness.
 - The first issue of each of phases 3 to 6 names the evidence for what the harness cannot see, such as network packets or script API results.
-- Replace a vendored library with a maintained Rust crate when it reproduces observed behavior; otherwise port it. Plan no Squirrel port ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)).
+- Replace each other library in `src/3rdparty` along the way: its last C++ user's owner deletes it, so each phase plan names the libraries its owners free. Use a maintained Rust crate when it reproduces observed behavior; otherwise port it. Build a C++ bridge to free a library sooner only when it deletes more C++ than it adds. Plan no Squirrel port ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)).
 
 ## Selection
 
@@ -35,7 +35,7 @@
 
 ## Issue placement and deferral
 
-- Place every open issue in the roadmap: in the work order, selected or queued behind the recorded condition that brings it up for selection; on a tracker's checklist; or excluded with what brings it back, such as an owned issue's result or the `vendored-last` or `deferred-improvement` policy.
+- Place every open issue in the roadmap: in the work order, selected or queued behind the recorded condition that brings it up for selection; on a tracker's checklist; or excluded with what brings it back, such as an owned issue's result or the `deferred-improvement` policy.
 - Create an issue before leaving a component out of the work order. Root places every unplaced issue, the user's included, at startup and each time it plans, and re-checks every exclusion condition; `python3 docs/skills/steer/issues.py` lists them. Return an excluded or paused item when its condition is met.
 - A historical mention or completed checklist entry does not place remaining work. Close an issue when its remaining scope finishes.
 - A deferral names an owned issue whose result can lift it; waiting on another deferred or unscheduled item is circular.

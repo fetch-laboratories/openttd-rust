@@ -19,7 +19,7 @@ Everything about how agents execute the work — porting rules, tooling, CI matr
 | [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is decided later |
 | [0008](0008-paid-ci-cost-needs-approval.md) | Paid CI spend and runner ownership require the user's approval |
 | [0015](0015-third-party-test-content.md) | Other people's test content is not committed or uploaded |
-| [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64, Windows x64, Emscripten TBD) and no releases |
+| [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64 and Windows x64) and no releases |
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
 | [0057](0057-networking-moves-to-phase-5.md) | Networking waits until Phase 5 |

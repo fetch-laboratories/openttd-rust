@@ -54,7 +54,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | Data tables | 17,295 | 12,263 | 56 | With last C++ consumer (phases 2–5) |
 | GUI | 52,179 | 51,416 | 816 | Phase 5 |
 | Platform | 11,941 | 11,933 | 2 | Phase 5 |
-| Vendored | 55,148 | 52,831 | 0 | Phase 6: Squirrel (8,774) is ported or replaced; the other 44,057 lines are deleted with their last C++ user |
+| Vendored | 55,148 | 52,831 | 0 | `nlohmann` (14,452) from phase 4 (#1347); `fmt`, `opengl`, `catch2` and three small ones (29,605) with their last C++ user; Squirrel (8,774) in phase 6 |
 | Upstream tests & fork test glue | 2,248 | 2,139 | 3,540 | With tested code / pools (#736); Catch2 at last C++ test |
 | Boundary layer | 0 | 0 | 11,765 | Each side's owner; final exit |
 | **Source total** | **284,355** | **207,585** | **25,442** | **233,027 compiled (+18,706 tools/ABI + 859 `COMMAND_SOURCE` = 252,592)** |
@@ -63,15 +63,15 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | ---: | --- | --- | --- | --- |
 | 1 | Phase 3: readers (#669) | First wave merged (#1227 closed at merge 267); pool-waiting owners [named on #716](https://github.com/fetch-laboratories/openttd-rust/issues/716) | Met; the user moved the deep check to phase 2's exit | **Exited at merge 267** |
 | 2 | Phase 2: storage (#716) | All pools with their save/load and afterload parts, the script APIs that waited on them (#1345), #736 pool fixtures, `COMMAND_SOURCE` (#634), and the map (#565), which waits on no pool. About 8,000 to 10,000 original lines ([basis](history/navigation.md)) | Rust owns every pool and map; no Rust-used field behind a native service | **Current** |
-| 3 | Phase 4: support | ~31,900 lines (support, graphics/viewport, `gamelog_sl`, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Next. Planned when fewer than three ready owners remain ([trigger](planning.md#goal-and-phases)); the browser-build question is #1344 |
+| 3 | Phase 4: support | ~31,900 lines (support, graphics/viewport, `gamelog_sl`, `newgrf_profiling`, `openttd.cpp` startup) | Per [planning](planning.md#goal-and-phases) | Next. Planned when fewer than three ready owners remain ([trigger](planning.md#goal-and-phases)), without the browser build ([ADR 0044](adr/0044-supported-targets-no-releases.md)). Holds #1320, #1321 and #1347 |
 | 4 | Phase 5: GUI, drawing, networking, platform | ~74,600 lines of its own areas (incl. #730, #1199, #668 reviewed network plans, [ADR 0057](adr/0057-networking-moves-to-phase-5.md)), and about 11,000 phase 2 leaves: type and map headers, command facades, simulation drawing | Per [planning](planning.md#goal-and-phases) | Plan when next |
-| 5 | Phase 6: vendored & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; deleting the other vendored libraries; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
+| 5 | Phase 6: Squirrel & final retirement | Squirrel with about 7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
 1. Follow the [resume checkpoint](#resume-checkpoint): finish the four draft PRs, then dispatch the ready queue under the implementer limit the user gives the new session, and start planners for the ready-to-plan entries as agent slots free ([slots](team.md#slots)).
 2. Finish phase 2's pools and map; its exit runs the all-member deep check ([deep checks](deep-checks.md#policy)).
 3. Enforce #736 retirement in every Phase-2 pool brief (#638, #906, #637/#497, #717, #656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and Phase-3 `*-fixture.hpp` headers inside the pool port.
-4. Plan phase 4 when its [trigger](planning.md#goal-and-phases) fires, which the next dispatch from the three ready entries does. When the user answers #1344, record it in [ADR 0044](adr/0044-supported-targets-no-releases.md).
+4. Plan phase 4 when its [trigger](planning.md#goal-and-phases) fires, which the next dispatch from the three ready entries does.
 
 ## Ready queue
 
@@ -79,6 +79,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Planned and reviewed:
 1. The tools batch **#1340**, next free slot (`content-protocol` misses on the free runners, what a base review covers, a cache for preflight's compiles; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
+
+Ready to plan once #1340 is dispatched: **#1346** (remove the browser build, with the held Linux half of #1333), before phase 4's first port.
 
 Ready to plan, waiting on nothing (in order):
 1. **#907 PR 3** (`PLYR` and the manager face): #907 PR 1 and #906 PR 1 are merged.
@@ -90,11 +92,11 @@ Ready to plan once an open draft moves:
 
 Queued behind other work (plan when the predecessor is in review):
 - **#656 PRs 3–5**, **#634 PRs 3–5**, **#635 PR 4**, **#907 PR 4** and **#1345 parts 2–5**, each on the predecessor its issue's table names.
-- **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
+- **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave) and **#1347** (the bundled JSON library, 14,452 lines), with phase 4's owners when phase 4 is planned.
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Tools batch:** **#1340**, opened at the merge-275 stocktake, planned. The Linux half of #1333 waits for the next PR that changes a workflow.
+- **Tools batch:** **#1340**, opened at the merge-275 stocktake, planned. The Linux half of #1333 goes with #1346.
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions
@@ -136,7 +138,7 @@ The session ran from 06:00Z to 17:30Z on 2026-12-22 and stopped at merge 277. Th
 | **#1342** (#656 PR 2a, vehicle records; draft, head `0485551ffe`, worktree `t3-4baff89b-a73a22b049c21d68`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-7956823469)) | 8 of 10 planned scenarios equal; ABI probe, 317 CTest cases and Rust tests pass. `fleet-transaction-rail` and `fleet-transaction-build-aircraft` and a compile check were finishing at the stop | Those two scenarios if they did not pass, preflight, ready with the speed check, `native`, both reviews |
 | **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Built on #1337's branch at `9a9ea7df5b`. 6,968 changed lines, past the ruling's 6,000 with `rect` and `delete_ctr` still in it. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Root first decides, from the lines it would save, whether `rect` and `delete_ctr` move to PR 2b; then check fixes and the native build; no review or `native` before #1337 merges. Shares two loading bodies in `station_service.rs` with #1342 |
 | Planned, not started | The tools batch #1340 | Next free slot, ahead of new ports ([ready queue](#ready-queue)) |
-| Waiting on the user | Whether the browser build stays (#1344); whether [housekeeping](root-workflow.md#housekeeping) may remove the 59 stale items listed at merge 275 (73.8 GB), and later lists without asking | Neither blocks work. Preflight's probe compile stays on the host by root's ruling on #1340 |
+| Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts and tip profile taken at merge 275; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 287 |
 | Phase-3 exit | Done at merge 267; owners named on #716 | None; the all-member deep check is at phase 2's exit |

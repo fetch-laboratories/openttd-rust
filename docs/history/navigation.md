@@ -95,6 +95,8 @@ Method as below: clock hours with a commit on any ref, boundary hours counted in
    | `#1170` preflight | Passing median `>= 380 s` over 30 runs; Rust-fail median `> 120 s`; `--keep-going` on 10% | Port sessions: **575.5 s** over 76 passing runs (553 s on 12-21, 727 s over 33 on 12-22). Rust-fail 77 s over 28. `--keep-going` 0 of 187 | **First line crossed;** the other two hold |
    | `#1277` records reviews | `> 5` in 10 ports, or `> 2` on one port | **7 in 20 ports** (3.5 in 10); **3 on #1328** | **Rate holds, maximum crossed once,** by bodies an automatic merge changed, which #1340 item 1 addresses |
 
+**After the report,** the user answered both questions on 2026-12-22. The browser build is dropped for the rewrite (ADR 0044, #1346), and housekeeping removes what its tool lists without asking in every session. The user also asked why bundled libraries wait for the end. No record gives a reason except for Squirrel, and Monocypher was replaced by crates on 2026-11-02. [Planning](../planning.md#goal-and-phases) now frees each library with its last C++ user; `nlohmann`, the largest, is #1347 in phase 4.
+
 ### Handed to Steering 45
 
 1. **Fidelity audit first.** No line-by-line audit has run since phase 2's first port and no all-member deep check since merge 210, and the next is at phase 2's exit. Twenty ports have merged since merge 237; Opus 5.6 wrote the last nine, four of them at low effort (#1327, #1328, #1329, #1331) and five at medium. That meets [steer](../skills/steer/SKILL.md)'s conditions (a) and (b). No divergence is known.
