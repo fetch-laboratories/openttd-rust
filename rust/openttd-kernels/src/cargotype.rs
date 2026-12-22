@@ -448,13 +448,6 @@ pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
     cargo_spec_get(cargo).classes().any(cc)
 }
 
-/// [`is_cargo_in_class`] over classes the caller has read and a class mask, for files no
-/// pass has finished.
-#[must_use]
-pub const fn is_cargo_in_class_raw(classes: u16, requested: u16) -> bool {
-    CargoClasses(classes).any(CargoClasses(requested))
-}
-
 /// Native `TownAcceptanceEffect`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
