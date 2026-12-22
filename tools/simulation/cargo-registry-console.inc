@@ -152,9 +152,9 @@ static void CargoProfitFixture()
 	CARGO_REQUIRE(front != nullptr);
 	Station *station = Station::Get(FIXTURE_GET(front, LastStationVisited, last_station_visited));
 	SubsidyClean(); SetBit(station->always_accepted, cargo);
-	CARGO_REQUIRE(CargoPayment::CanAllocateItem() && CargoPacket::CanAllocateItem());
-	auto *packet = new CargoPacket(station->index, 31, {station->town->index, SourceType::Town}); packet->UpdateLoadingTile(station->xy);
-	auto *payment = new CargoPayment(front);
+	CARGO_REQUIRE(FixtureCanAllocatePayment() && FixtureCanAllocatePackets());
+	auto *packet = FixtureNewPacket(station->index, 31, {station->town->index, SourceType::Town}); FixtureLoadPacket(packet, station->xy);
+	auto *payment = FixtureNewPayment(front);
 	TileIndex destination = TileXY((TileX(station->xy) + 17) % Map::SizeX(), TileY(station->xy));
 	observer.SetRegister(0x102, -1);
 #ifdef WITH_RUST
@@ -165,7 +165,7 @@ static void CargoProfitFixture()
 #endif
 	CARGO_REQUIRE(payment->route_profit == income && payment->visual_profit == income && observer.GetRegister(0x102) == CBID_CARGO_PROFIT_CALC);
 	fmt::print(stderr, "CARGO delivery {} {} {} {} {} {}\n", payment->route_profit.base(), payment->visual_profit.base(), observer.GetRegister(0x100), observer.GetRegister(0x102), _random.state[0], _random.state[1]);
-	payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; delete payment; delete packet;
+	payment->route_profit = payment->visual_profit = payment->visual_transfer = 0; FixtureDeletePayment(payment); FixtureDeletePacket(packet);
 	cs->group = nullptr; regs.fill(-7);
 	CARGO_REQUIRE(GetCargoCallback(CBID_CARGO_PROFIT_CALC, 7, 19, cs, regs) == CALLBACK_FAILED && regs[0] == -7 && GetCustomCargoSprite(cs) == 0);
 	CargoNullSpriteResult null_sprite; cs->group = &null_sprite;

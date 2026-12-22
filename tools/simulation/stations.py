@@ -447,6 +447,7 @@ COMMAND_SOURCE = r"""
 #include "house-spec-fixture.hpp"
 #include "station-spec-fixture.hpp"
 #include "airport-spec-fixture.hpp"
+#include "cargo-pool-fixture.hpp"
 // TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
@@ -603,7 +604,7 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	StationNeed(root() == 13, __LINE__);
 	if (!waypoint) {
 		Station *station = Station::From(st);
-		for (CargoType c : {1, 0}) { StationNeed(CargoPacket::CanAllocateItem(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(new CargoPacket(st->index, 7, Source{st->town->index, SourceType::Town}), StationID::Invalid()); }
+		for (CargoType c : {1, 0}) { StationNeed(FixtureCanAllocatePackets(), __LINE__); station->goods[c].GetOrCreateData().cargo.Append(FixtureNewPacket(st->index, 7, Source{st->town->index, SourceType::Town}), StationID::Invalid()); }
 		StationNeed(root() == 17, __LINE__);
 		station->goods[0].GetData().cargo.Truncate(); StationNeed(root() == 23, __LINE__);
 		station->goods[1].GetData().cargo.Truncate(); StationNeed(root() == 13, __LINE__);
@@ -671,7 +672,7 @@ static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 	spec->cargo_triggers = 3; RoadStopUpdateCachedTriggers(st); TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::NewCargo, 2);
 	StationNeed(st->waiting_random_triggers.None() && std::ranges::equal(_random.state, before.state), __LINE__);
 	if (!waypoint) {
-		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(CargoPacket::CanAllocateItem(), __LINE__); cargo.Append(new CargoPacket(st->index, 1, Source{st->town->index, SourceType::Town}), StationID::Invalid());
+		auto &cargo = Station::From(st)->goods[1].GetOrCreateData().cargo; StationNeed(FixtureCanAllocatePackets(), __LINE__); cargo.Append(FixtureNewPacket(st->index, 1, Source{st->town->index, SourceType::Town}), StationID::Invalid());
 		TriggerRoadStopRandomisation(st, tile, StationRandomTrigger::CargoTaken, 0);
 		StationNeed(st->waiting_random_triggers.Test(StationRandomTrigger::CargoTaken) && std::ranges::equal(_random.state, before.state), __LINE__); cargo.Truncate();
 	}

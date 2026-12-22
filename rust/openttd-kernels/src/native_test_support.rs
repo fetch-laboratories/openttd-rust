@@ -526,6 +526,21 @@ pub unsafe extern "C" fn openttd_test_station_prepare(
         unsafe { &*links },
     );
 }
+/// `delete cp`, for the consoles' packets no list holds.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
+    cp: *mut crate::cargo_storage::CargoPacket,
+) {
+    unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
+}
+/// `new CargoPayment(front)`, for the consoles, which leave the vehicle's link alone.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_cargo_payment_new(
+    s: *const Services,
+    front: VehicleRef,
+) -> *mut crate::cargo_payment::CargoPayment {
+    crate::cargo_payment::CargoPayment::create(unsafe { &*s }, front)
+}
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_station_primary_stop(

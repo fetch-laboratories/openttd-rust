@@ -257,9 +257,6 @@ static const OpenTTDStationServices _rust_station_services = {
 	.town_statue = [](OpenTTDBaseStation *handle) noexcept -> bool {
 		return Company::IsValidID(static_cast<BaseStation *>(handle)->owner) && OpenTTDBaseStationTown(static_cast<BaseStation *>(handle))->statues.Test(static_cast<BaseStation *>(handle)->owner);
 	},
-	.packet_available = []() noexcept -> bool {
-		return CargoPacket::CanAllocateItem();
-	},
 	.rating_redraw = [](OpenTTDBaseStation *handle, bool waiting_changed) noexcept -> void {
 		BaseStation *st = static_cast<BaseStation *>(handle);
 		if (waiting_changed) SetWindowDirty(WC_STATION_VIEW, st->index);
@@ -269,13 +266,6 @@ static const OpenTTDStationServices _rust_station_services = {
 		delete static_cast<BaseStation *>(handle);
 	},
 
-
-	.append_packet = [](OpenTTDBaseStation *handle, uint8_t cargo, uint32_t amount, OpenTTDCargoSource source) noexcept -> void {
-		Station *st = Station::From(static_cast<BaseStation *>(handle));
-		GoodsEntry &ge = st->goods[cargo];
-		StationID next = ge.GetVia(st->index);
-		ge.GetOrCreateData().cargo.Append(new CargoPacket(st->index, amount, Source(source.id, source.type)), next);
-	},
 	.station_list_invalidation = RustStationListInvalidation,
 
 

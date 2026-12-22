@@ -1594,7 +1594,7 @@ unsafe fn vehicle_get_variable(
         }
         0x3E => {
             // SAFETY: As 0x3C.
-            return u32::from(unsafe { (*v.cargo(s)).get_first_station(s.cargo_storage()) }.base());
+            return u32::from(unsafe { (*v.cargo(s)).get_first_station() }.base());
         }
         0x3F => {
             // SAFETY: As 0x3C.

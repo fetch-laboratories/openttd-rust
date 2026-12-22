@@ -183,7 +183,7 @@ unsafe fn truncate(s: &Services, v: VehicleRef, cap: u16) {
     if unsafe { (*owner).total_count() } > u32::from(cap) {
         let amount = unsafe { (*owner).total_count() }.wrapping_sub(u32::from(cap));
         unsafe {
-            crate::cargo_storage::VehicleCargoList::truncate(owner, s.cargo, amount);
+            crate::cargo_storage::VehicleCargoList::truncate(owner, amount);
         }
     }
 }

@@ -51,7 +51,6 @@ pub struct StationCursor {
 pub struct CommandServices {
     pub founding: *const FoundingServices,
     pub rail: *const crate::services::RailMapServices,
-    pub cargo: *const crate::cargo_storage::Services,
     pub objects: *const ObjectServices,
     pub subsidies: *const crate::subsidy::Services,
     pub fund_roads: extern "C" fn() -> bool,
@@ -1253,13 +1252,9 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
     // SAFETY: The canonical subsidy owner table outlives the synchronous call.
     unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(t.id));
     delete_newgrf_inspect_window(GrfSpecFeature::GSF_FAKE_TOWNS, u32::from(t.id.base()));
-    // SAFETY: Cargo's canonical process owner and native pool remain live; town ID is copied before shell removal.
-    unsafe {
-        crate::cargo_storage::CargoPacket::invalidate_all_from_source(
-            &*s.cargo,
-            crate::source_type::Source::town(t.id),
-        );
-    }
+    crate::cargo_storage::CargoPacket::invalidate_all_from_source(
+        crate::source_type::Source::town(t.id),
+    );
     (unsafe { &*(*s.founding).shared }.screen_dirty)();
     w::hit(w::TOWN_COMMAND_DESTRUCT);
 }
@@ -1305,7 +1300,6 @@ crate::abi::layouts! {
     "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
         founding,
         rail,
-        cargo,
         objects,
         subsidies,
         fund_roads,

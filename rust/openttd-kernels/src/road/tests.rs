@@ -70,6 +70,7 @@ fn tram_reversal_switches() {
 #[cfg(test)]
 mod controller {
     use super::super::*;
+    use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
     use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
@@ -757,8 +758,19 @@ mod controller {
     extern "C" fn set_loading_finished(v: VehicleRef, finished: bool) {
         assert_eq!((v.0.as_ptr(), finished), (RECORD.get().cast(), false));
     }
-    extern "C" fn create_payment(_: VehicleRef) -> *mut crate::cargo_payment::NativePayment {
-        std::ptr::dangling_mut()
+    extern "C" fn no_payment(_: VehicleRef) -> *mut CargoPayment {
+        std::ptr::null_mut()
+    }
+    /// `PrepareUnload` stores the payment it made for the vehicle.
+    #[expect(unsafe_code, reason = "reads the live payment")]
+    extern "C" fn set_payment(
+        front: *mut crate::vehicle_base::VehicleRecord,
+        payment: *mut CargoPayment,
+    ) {
+        assert_eq!(front, RECORD.get());
+        // SAFETY: The payment `PrepareUnload` made.
+        let (paid, station) = unsafe { ((*payment).front, (*payment).current_station) };
+        assert_eq!((paid, station), (front, STATION));
     }
     /// `GetNextStoppingStation` reads the record's order list, which the fixture leaves unset.
     extern "C" fn order_leaves() -> *const crate::orders::Leaves {
@@ -959,7 +971,15 @@ mod controller {
         }));
         let loading = Box::leak(Box::new(crate::station_service::Loading {
             set_loading_finished,
-            create_payment,
+            cargo: Box::leak(Box::new(crate::cargo_storage::Services {
+                payment: Box::leak(Box::new(crate::cargo_payment::Services {
+                    set_payment,
+                    ..crate::test_tables::CARGO
+                })),
+                shared: Box::leak(Box::new(SHARED)),
+                ..crate::test_tables::CARGO_STORAGE
+            })),
+            get_payment: no_payment,
             cargo_capacity,
             vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                 orders: order_leaves,
@@ -1097,6 +1117,7 @@ mod controller {
             crate::station_service::loading_vehicles_clear(bay_owners.station);
             crate::station_service::destroy(bay_owners.station);
             crate::road_stop::destroy(stop);
+            CARGO_PAYMENT_POOL.clean();
             crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
             crate::orders::openttd_rust_consist_delete(bay_owners.consist);
             crate::animated_tile::exchange(previous_animation);

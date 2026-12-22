@@ -155,7 +155,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     native_entry(*b"IBLD"),
     native_entry(*b"ITBL"),
     // _economy_chunk_handlers
-    native_entry(*b"CAPY"),
+    Entry::Rust(&super::economy_sl::CAPY),
     Entry::Rust(&super::economy_sl::PRIC),
     Entry::Rust(&super::economy_sl::CAPR),
     Entry::Rust(&super::economy_sl::ECMY),
@@ -199,7 +199,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _group_chunk_handlers
     native_entry(*b"GRPS"),
     // _cargopacket_chunk_handlers
-    native_entry(*b"CAPA"),
+    Entry::Rust(&super::cargopacket_sl::CAPA),
     // _autoreplace_chunk_handlers
     Entry::Rust(&super::autoreplace_sl::ERNW),
     // _labelmaps_chunk_handlers

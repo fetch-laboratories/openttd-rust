@@ -1384,7 +1384,7 @@ fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type:
     } else {
         // SAFETY: A goods entry's list lives while its station does, and the storage table
         // for the process.
-        unsafe { (*list).get_first_station(&*s.cargo) }
+        unsafe { (*list).get_first_station() }
     }
 }
 

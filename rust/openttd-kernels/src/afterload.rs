@@ -5,9 +5,9 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map, object, engine and order conversions of `AfterLoadGame`
-//! (`saveload/afterload.cpp`): code updating the map array, the objects, the engine pool and
-//! the orders of an old savegame after it is loaded.
+//! The map, object, cargo payment, engine and order conversions of `AfterLoadGame`
+//! (`saveload/afterload.cpp`): code updating the map array, the objects, the cargo payments,
+//! the engine pool and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
@@ -18,7 +18,8 @@
 //! or yields the game-state mutex. The only calls out of a map conversion are `Random`,
 //! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads; the object conversions
 //! also look up towns and companies, clear squares and allocate from the object pool
-//! (`object_base.rs`). `SetTileType`'s
+//! (`object_base.rs`), and the payment ones read and write the vehicles and allocate from the
+//! payment pool (`cargo_payment.rs`). `SetTileType`'s
 //! assertion, reached through `MakeVoid` and `MakeWater`, reads
 //! `construction.freeform_edges` at the call.
 //!
@@ -32,6 +33,7 @@ use std::ffi::{CStr, c_char};
 use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
+use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_type::DiagDirection;
 use crate::engine_capabilities::{Services as Capabilities, iterate};
@@ -45,6 +47,7 @@ use crate::order_type::{OrderStopLocation, OrderType};
 use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
 use crate::pool::RecordPool;
 use crate::rail_map::RailGroundType;
+use crate::raw_field::{read_field, write_field};
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::saveload::{SaveLoadVersion, version_before};
@@ -52,6 +55,9 @@ use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
+use crate::station_service::{
+    loading_vehicles_begin, loading_vehicles_next, loading_vehicles_value,
+};
 use crate::station_type::StationType;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
@@ -59,6 +65,7 @@ use crate::timer_game_calendar::CalendarTime;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
+use crate::vehicle::VehicleRef;
 use crate::water_map::{WaterClass, WaterTileType};
 
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
@@ -1425,6 +1432,58 @@ fn animation_frame_to_m7(s: &Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
     animation_frame_to_m7(s);
+}
+
+/// The storage and loading tables the payments and their vehicles are reached through.
+#[expect(unsafe_code, reason = "borrows the process-lifetime tables")]
+fn loading(s: &Services) -> &'static crate::station_service::Loading {
+    // SAFETY: The shared table names the process-lifetime catchment table, and that the visits
+    // table.
+    unsafe { (*(*(s.station_catchment)()).visits).loading }
+}
+
+/// Fix the cache for cargo payments.
+#[expect(unsafe_code, reason = "a C ABI export over the live payments")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_fix_cargo_payments(s: &Services) {
+    let payments = loading(s).storage().payment();
+    for cp in CARGO_PAYMENT_POOL.iter() {
+        let front = VehicleRef::of(read_field!(cp, front));
+        (payments.set_payment)(front.0.as_ptr(), cp);
+        write_field!(cp, current_station, front.last_station_visited());
+    }
+}
+
+/// `SLV_121`: we didn't store cargo payment yet, so make them for vehicles that are
+/// currently at a station and loading/unloading. If they don't get any
+/// payment anymore they just removed in the next load/unload cycle.
+/// However, some 0.7 versions might have cargo payment. For those we just
+/// add cargopayment for the vehicles that don't have it.
+#[expect(
+    unsafe_code,
+    reason = "a C ABI export over the stations' live loading queues"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
+    let l = loading(s);
+    // SAFETY: The loading table names the process-lifetime vehicle table.
+    let vehicles = unsafe { &*l.vehicle };
+    s.for_each_station(|_, st, _| {
+        // SAFETY: The station's live queue, which the body does not change; its entries hold
+        // live vehicle shells.
+        let mut node = unsafe { loading_vehicles_begin(st) };
+        while !node.is_null() {
+            let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), vehicles) };
+            /* There are always as many CargoPayments as Vehicles. We need to make the
+             * assert() in Pool::GetNew() happy by calling CanAllocateItem(). */
+            native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+            if (l.get_payment)(v).is_null() {
+                let payment = CargoPayment::create(s, v);
+                (l.storage().payment().set_payment)(v.0.as_ptr(), payment);
+            }
+            node = unsafe { loading_vehicles_next(node) };
+        }
+    });
 }
 
 /// Count number of objects per type, over the objects of `pool`.

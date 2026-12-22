@@ -711,7 +711,7 @@ bool AfterLoadGame()
 	 * vehicles we could give the wrong (cached) count of items in a
 	 * vehicle which causes different results when getting their caches
 	 * filled; and that could eventually lead to desyncs. */
-	CargoPacket::AfterLoad();
+	openttd_rust_cargo_packet_after_load(&GetRustSharedServices());
 
 	/* Update all vehicles: Phase 1 */
 	AfterLoadVehiclesPhase1(true);
@@ -734,9 +734,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_87)) openttd_rust_afterload_update_void_tiles(&GetRustSharedServices());
 
 	/* Fix the cache for cargo payments. */
-	for (CargoPayment *cp : CargoPayment::Iterate()) {
-		cp->AfterLoad();
-	}
+	openttd_rust_afterload_fix_cargo_payments(&GetRustSharedServices());
 
 
 	if (IsSavegameVersionBefore(SLV_WATER_TILE_TYPE)) {
@@ -1629,20 +1627,8 @@ bool AfterLoadGame()
 		}
 
 		/* We didn't store cargo payment yet, so make them for vehicles that are
-		 * currently at a station and loading/unloading. If they don't get any
-		 * payment anymore they just removed in the next load/unload cycle.
-		 * However, some 0.7 versions might have cargo payment. For those we just
-		 * add cargopayment for the vehicles that don't have it.
-		 */
-		for (Station *st : Station::Iterate()) {
-			for (Vehicle *v : st->loading_vehicles) {
-				/* There are always as many CargoPayments as Vehicles. We need to make the
-				 * assert() in Pool::GetNew() happy by calling CanAllocateItem(). */
-				static_assert(CargoPaymentPool::MAX_SIZE == VehiclePool::MAX_SIZE);
-				assert(CargoPayment::CanAllocateItem());
-				if (v->cargo_payment == nullptr) v->cargo_payment = new CargoPayment(v);
-			}
-		}
+		 * currently at a station and loading/unloading. */
+		openttd_rust_afterload_make_cargo_payments(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_122)) {

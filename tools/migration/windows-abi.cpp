@@ -8,6 +8,8 @@
 /** @file windows-abi.cpp Bounded first-32-bit layout and real C ABI call checks. */
 #include "stdafx.h"
 #include "autoreplace_base.h"
+#include "cargopacket.h"
+#include "economy_base.h"
 #include "tests/fixture_map.hpp"
 #include "ground_vehicle.hpp"
 #include "industry.h"
@@ -22,6 +24,7 @@
 #include "rust/cargo_flow_ffi.h"
 #include "rust/cargo_flow_table.h"
 #include "rust/cargo_payment_ffi.h"
+#include "rust/cargo_payment_table.h"
 #include "rust/cargo_storage_ffi.h"
 #include "rust/command_cost_ffi.h"
 #include "rust/command_services_ffi.h"

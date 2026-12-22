@@ -48,8 +48,6 @@ pub struct LifecycleServices {
     pub disassociate_field: unsafe extern "C" fn(u32),
     pub delete_storage: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle),
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-    /// The cargo packet table, for `CargoPacket::InvalidateAllFrom`.
-    pub cargo: *const crate::cargo_storage::Services,
     pub randomisation_spec: unsafe extern "C" fn(u32) -> RandomisationSpec,
     pub random_triggers: unsafe extern "C" fn(u32) -> u8,
     pub set_random_triggers: unsafe extern "C" fn(u32, u8),
@@ -212,7 +210,6 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.base()));
         (&*(w.subsidies)()).delete_with(crate::source_type::Source::industry(id));
         crate::cargo_storage::CargoPacket::invalidate_all_from_source(
-            &*w.cargo,
             crate::source_type::Source::industry(id),
         );
     }

@@ -118,19 +118,6 @@ struct GoodsEntry {
 	}
 
 	/**
-	 * Get the best next hop for a cargo packet from station source.
-	 * @param source Source of the packet.
-	 * @return The chosen next hop or StationID::Invalid() if none was found.
-	 */
-	inline StationID GetVia(StationID source) const
-	{
-		if (!this->HasData()) return StationID::Invalid();
-
-		FlowStatMap::const_iterator flow_it(this->GetData().flows.find(source));
-		return flow_it != this->GetData().flows.end() ? flow_it->second.GetVia() : StationID::Invalid();
-	}
-
-	/**
 	 * Test if this goods entry has optional cargo packet/flow data.
 	 * @returns true iff optional data is present.
 	 */

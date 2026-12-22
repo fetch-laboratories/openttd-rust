@@ -1611,19 +1611,19 @@ struct StationViewWindow : public Window {
 			const CargoPacket *cp = *it;
 			StationID next = it.GetKey();
 
-			const CargoDataEntry *source_entry = source_dest->Retrieve(cp->GetFirstStation());
+			const CargoDataEntry *source_entry = source_dest->Retrieve(cp->first_station);
 			if (source_entry == nullptr) {
-				this->ShowCargo(entry, cargo, cp->GetFirstStation(), next, StationID::Invalid(), cp->Count());
+				this->ShowCargo(entry, cargo, cp->first_station, next, StationID::Invalid(), cp->count);
 				continue;
 			}
 
 			const CargoDataEntry *via_entry = source_entry->Retrieve(next);
 			if (via_entry == nullptr) {
-				this->ShowCargo(entry, cargo, cp->GetFirstStation(), next, StationID::Invalid(), cp->Count());
+				this->ShowCargo(entry, cargo, cp->first_station, next, StationID::Invalid(), cp->count);
 				continue;
 			}
 
-			uint remaining = cp->Count();
+			uint remaining = cp->count;
 			for (CargoDataSet::iterator dest_it = via_entry->Begin(); dest_it != via_entry->End();) {
 				CargoDataEntry &dest_entry = **dest_it;
 
@@ -1637,10 +1637,10 @@ struct StationViewWindow : public Window {
 					 * not matching GoodsEntry::TotalCount() */
 					val = remaining;
 				} else {
-					val = std::min<uint>(remaining, DivideApprox(cp->Count() * dest_entry.GetCount(), via_entry->GetCount()));
+					val = std::min<uint>(remaining, DivideApprox(cp->count * dest_entry.GetCount(), via_entry->GetCount()));
 					remaining -= val;
 				}
-				this->ShowCargo(entry, cargo, cp->GetFirstStation(), next, dest_entry.GetStation(), val);
+				this->ShowCargo(entry, cargo, cp->first_station, next, dest_entry.GetStation(), val);
 			}
 		}
 		this->ShowCargo(entry, cargo, NEW_STATION, NEW_STATION, NEW_STATION, packets.ReservedCount());

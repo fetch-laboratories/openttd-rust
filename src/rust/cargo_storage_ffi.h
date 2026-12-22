@@ -20,43 +20,33 @@ struct OpenTTDCargoSource {
 	uint16_t id;
 	SourceType type;
 };
-#include "abi-record-cargo_storage.h"
 struct OpenTTDCargoListFields {
 	uint64_t cargo_periods_in_transit;
 	int64_t feeder_share;
 	uint32_t count, reserved_count, action_counts[4];
 };
-/* Handles are opaque owners; C++ pool shells keep IDs and allocation order, and list nodes hold
- * pool-shell handles. Payments run in Rust and may reenter packet and list getters; raw owner accesses
- * end before them, and metadata writes keep their source order. Save/load writes packet fields in place;
- * list import never dereferences unresolved IDs. Next-hop buffers borrow the caller's StationID span for one call.
- * Handles are live and serially accessed, create/destroy match once, and callbacks retain no arguments;
- * snapshot output is confined to local exports. */
+/* List handles are opaque owners. A list node holds a packet of Rust's pool, or while a save loads the
+ * reference number that pointer fixing resolves. Payments run in Rust and may reenter list getters; raw
+ * owner accesses end before them, and metadata writes keep their source order. Next-hop buffers borrow the
+ * caller's StationID span for one call. Handles are live and serially accessed, and create/destroy match
+ * once. */
 struct CargoPacket;
 struct GoodsEntry;
-struct OpenTTDCargoPayment;
 struct OpenTTDCargoServices;
 struct OpenTTDSharedServices;
-struct CargoPayment;
 struct OpenTTDCargoStorageServices {
-	uint8_t (*can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate);
-	CargoPacket *(*create)(const OpenTTDCargoPacket *) noexcept OPENTTD_SERVICE_DEFAULT(create);
-	void (*destroy)(CargoPacket *) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 	OpenTTDCargoFlowMap *(*flow_map)(const GoodsEntry *) noexcept OPENTTD_SERVICE_DEFAULT(flow_map);
-	OpenTTDCargoPacket *(*packet)(CargoPacket *) noexcept OPENTTD_SERVICE_DEFAULT(packet);
-	CargoPacket *(*packet_next)(CargoPacket *) noexcept OPENTTD_SERVICE_DEFAULT(packet_next);
 	const OpenTTDCargoServices *payment;
-	OpenTTDCargoPayment *(*payment_state)(CargoPayment *) noexcept OPENTTD_SERVICE_DEFAULT(payment_state);
 	const OpenTTDSharedServices *shared;
 };
 extern "C" {
-/* Null initializes original packet defaults; non-null is Split's copy constructor and asserts count != 0. */
-OpenTTDCargoPacket *openttd_rust_cargo_packet_new(const OpenTTDCargoPacket *);
-void openttd_rust_cargo_packet_destroy(OpenTTDCargoPacket *);
-void openttd_rust_cargo_packet_update_loading_tile(OpenTTDCargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
-uint32_t openttd_rust_cargo_packet_distance(const OpenTTDCargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
+struct RustPoolCore *openttd_rust_cargo_packet_pool();
+CargoPacket *openttd_rust_cargo_packet_new(const OpenTTDSharedServices *, uint16_t count, uint16_t periods_in_transit, uint16_t first_station, uint32_t source_xy, int64_t feeder_share);
+void openttd_rust_cargo_packet_after_load(const OpenTTDSharedServices *);
+void openttd_rust_cargo_packet_update_loading_tile(CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
+uint32_t openttd_rust_cargo_packet_distance(const CargoPacket *, const OpenTTDCargoStorageServices *, uint32_t);
 OpenTTDCargoList *openttd_rust_cargo_list_new(uint8_t);
-void openttd_rust_cargo_list_destroy(OpenTTDCargoList *, const OpenTTDCargoStorageServices *);
+void openttd_rust_cargo_list_destroy(OpenTTDCargoList *);
 void openttd_rust_cargo_list_clear(OpenTTDCargoList *);
 void openttd_rust_cargo_list_export(const OpenTTDCargoList *, OpenTTDCargoListFields *);
 void openttd_rust_cargo_list_import(OpenTTDCargoList *, const OpenTTDCargoListFields *);
@@ -71,12 +61,11 @@ uint32_t openttd_rust_cargo_list_stored(const OpenTTDCargoList *);
 size_t openttd_rust_cargo_list_key_count(const OpenTTDCargoList *);
 void openttd_rust_cargo_list_snapshot(const OpenTTDCargoList *, void *, void (*)(void *, uint16_t, CargoPacket *) noexcept);
 void openttd_rust_cargo_list_insert(OpenTTDCargoList *, uint16_t, CargoPacket *);
-void openttd_rust_cargo_list_rebuild(OpenTTDCargoList *, const OpenTTDCargoStorageServices *);
-uint16_t openttd_rust_cargo_list_first(const OpenTTDCargoList *, const OpenTTDCargoStorageServices *);
-void openttd_rust_cargo_list_keep(OpenTTDCargoList *);
-void openttd_rust_vehicle_cargo_list_append(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, CargoPacket *, uint8_t);
-void openttd_rust_station_cargo_list_append(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, CargoPacket *, uint16_t);
-uint32_t openttd_rust_vehicle_cargo_list_truncate(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, uint32_t);
+void openttd_rust_cargo_list_rebuild(OpenTTDCargoList *);
+uint16_t openttd_rust_cargo_list_first(const OpenTTDCargoList *);
+void openttd_rust_vehicle_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint8_t);
+void openttd_rust_station_cargo_list_append(OpenTTDCargoList *, CargoPacket *, uint16_t);
+uint32_t openttd_rust_vehicle_cargo_list_truncate(OpenTTDCargoList *, uint32_t);
 uint32_t openttd_rust_station_cargo_list_truncate(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, uint32_t);
 /* For the orders console only: StationCargoList::Reserve over `length` station IDs. */
 uint32_t openttd_rust_station_cargo_list_reserve(OpenTTDCargoList *, const OpenTTDCargoStorageServices *, uint32_t, OpenTTDCargoList *, const uint16_t *, size_t, uint32_t);

@@ -9,7 +9,7 @@
 //! unchanged `PoolIterator` oracle, and day/tick dispatch.
 
 /// The body after `Tick` over two live records, a part and its front, with recording sound,
-/// cargo-list and packet leaves. Each test asserts the stores and calls the original makes.
+/// cargo-list leaf. Each test asserts the stores and calls the original makes.
 mod post_tick {
     use super::super::*;
     use crate::newgrf_sound::VehicleSoundEvent;
@@ -39,9 +39,8 @@ mod post_tick {
         events: Vec<&'static str>,
         running: Option<bool>,
         sound_changes: u8,
-        packet_reloads: bool,
+        cargo_reloads: bool,
         cargo: *mut cargo_storage::VehicleCargoList,
-        packet: cargo_storage::CargoPacket,
         part: *mut VehicleRecord,
         front: *mut VehicleRecord,
     }
@@ -52,21 +51,8 @@ mod post_tick {
                 events: Vec::new(),
                 running: None,
                 sound_changes: 0,
-                packet_reloads: false,
+                cargo_reloads: false,
                 cargo: null_mut(),
-                packet: cargo_storage::CargoPacket {
-                    feeder_share: 0,
-                    source_xy: 0,
-                    count: 1,
-                    periods_in_transit: 0,
-                    first_station: 0,
-                    next_hop: 0,
-                    source_id: 0,
-                    travelled_x: 0,
-                    travelled_y: 0,
-                    source_type: 0,
-                    in_vehicle: 1,
-                },
                 part: null_mut(),
                 front: null_mut(),
             })
@@ -101,9 +87,8 @@ mod post_tick {
                 o.events.clear();
                 o.running = None;
                 o.sound_changes = 0;
-                o.packet_reloads = false;
+                o.cargo_reloads = false;
                 o.cargo = null_mut();
-                o.packet.periods_in_transit = 0;
                 o.part = part;
                 o.front = front;
             });
@@ -130,17 +115,12 @@ mod post_tick {
         }
         /// Run the body after `Tick` over the part.
         fn run(&self) {
-            let cargo_services = cargo_services();
-            let tables = Tables {
-                cargo: &raw const cargo_services,
-                ..null_tables()
-            };
             let vs = VehicleServices {
                 play_vehicle_sound: sound,
                 ..crate::test_tables::VEHICLE
             };
             let newgrf = newgrf_vehicle::TEST_TABLE.with_cargo(cargo_owner);
-            after_tick::<false>(&tables, &vs, &newgrf, VehicleRef::of(self.part));
+            after_tick::<false>(&vs, &newgrf, VehicleRef::of(self.part));
         }
     }
     impl Drop for Pair {
@@ -158,7 +138,6 @@ mod post_tick {
     }
     pub(super) fn null_tables() -> Tables {
         Tables {
-            cargo: null(),
             group: null(),
             loading: null(),
             refit_cost: null_mut(),
@@ -181,6 +160,10 @@ mod post_tick {
         observed(|o| {
             assert_eq!(v, o.part);
             o.events.push("age-owner");
+            if o.cargo_reloads {
+                // SAFETY: The pair's live part; no reference to it is live.
+                unsafe { (*o.part).cached_cargo_age_period = 17 };
+            }
             o.cargo
         })
     }
@@ -218,52 +201,6 @@ mod post_tick {
         });
         false
     }
-    /// The cargo list's packet lookup; a reloading packet changes the part's period.
-    #[expect(
-        unsafe_code,
-        reason = "updates cached_cargo_age_period on the live part VehicleRecord"
-    )]
-    extern "C" fn packet(
-        _: *mut cargo_storage::NativeCargoPacket,
-    ) -> *mut cargo_storage::CargoPacket {
-        observed(|o| {
-            if o.packet_reloads {
-                // SAFETY: The pair's live part; no reference to it is live.
-                unsafe { (*o.part).cached_cargo_age_period = 17 };
-                o.events.push("age-packet");
-            }
-            &raw mut o.packet
-        })
-    }
-    extern "C" fn can_allocate() -> u8 {
-        1
-    }
-    extern "C" fn create(
-        _: *const cargo_storage::CargoPacket,
-    ) -> *mut cargo_storage::NativeCargoPacket {
-        null_mut()
-    }
-    extern "C" fn flow_map(
-        _: *const crate::station_base::GoodsEntry,
-    ) -> *mut crate::cargo_flow::FlowStatMap {
-        null_mut()
-    }
-    extern "C" fn packet_next(
-        _: *mut cargo_storage::NativeCargoPacket,
-    ) -> *mut cargo_storage::NativeCargoPacket {
-        null_mut()
-    }
-    pub(super) fn cargo_services() -> cargo_storage::Services {
-        cargo_storage::Services {
-            can_allocate,
-            create,
-            destroy: crate::test_tables::noop1,
-            flow_map,
-            packet,
-            packet_next,
-            ..crate::test_tables::CARGO_STORAGE
-        }
-    }
     fn events() -> Vec<&'static str> {
         observed(|o| o.events.clone())
     }
@@ -292,28 +229,29 @@ mod post_tick {
         pair.part().cached_cargo_age_period = 4;
         pair.part().cargo_age_counter = 1;
         pair.front().vehstatus = CRASHED;
-        let cargo_services = cargo_services();
+        let _pool = cargo_storage::tests::packets();
+        let packet = cargo_storage::tests::station_cargo(1, 0, 0);
         let list = Box::into_raw(Box::new(cargo_storage::CargoList::new(true)));
-        // SAFETY: The fresh list; its one packet's shell is never dereferenced.
+        // SAFETY: The fresh list and packet.
         unsafe {
             cargo_storage::VehicleCargoList::append(
                 cargo_storage::VehicleCargoList::of(list),
-                &cargo_services,
-                pair.part.cast(),
+                packet,
                 crate::cargopacket::MoveToAction::MTA_KEEP,
             );
         };
         observed(|o| {
             o.cargo = cargo_storage::VehicleCargoList::of(list);
-            o.packet_reloads = true;
+            o.cargo_reloads = true;
         });
         pair.run();
-        assert_eq!(pair.part().cargo_age_counter, 17); // The packet changes the later read.
-        assert_eq!(observed(|o| o.packet.periods_in_transit), 1);
-        assert_eq!(events(), ["age-owner", "age-packet"]);
+        assert_eq!(pair.part().cargo_age_counter, 17); // The list's lookup changes the later read.
+        // SAFETY: The list's live packet, made with 2 periods.
+        assert_eq!(unsafe { (*packet).periods_in_transit }, 3);
+        assert_eq!(events(), ["age-owner"]);
         // SAFETY: The test's list, destroyed once.
         unsafe {
-            cargo_storage::openttd_rust_cargo_list_destroy(list, &raw const cargo_services);
+            cargo_storage::openttd_rust_cargo_list_destroy(list);
         }
     }
 
@@ -850,19 +788,14 @@ mod pool {
     /// Run `CallVehicleTicks` (outside normal play: no day work) over the effects' tables. It
     /// clears and drains the process-wide pending map, so it holds that map's test lock.
     fn run_ticks() {
-        run_ticks_with(&VEHICLES, null(), null());
+        run_ticks_with(&VEHICLES, null());
     }
-    /// `run_ticks` with the base vehicle table `vehicle`, the road controller's table `road`
-    /// and the cargo table `cargo`.
+    /// `run_ticks` with the base vehicle table `vehicle` and the road controller's table `road`.
     #[expect(
         unsafe_code,
         reason = "calls the unsafe ticks entry with synchronous test tables"
     )]
-    fn run_ticks_with(
-        vehicle: &VehicleServices,
-        road: *const road::Leaves,
-        cargo: *const cargo_storage::Services,
-    ) {
+    fn run_ticks_with(vehicle: &VehicleServices, road: *const road::Leaves) {
         const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
             set_current_company: crate::test_tables::noop1,
             ..crate::test_tables::FINANCE
@@ -883,7 +816,6 @@ mod pool {
         let mut group = FLEET_GROUPS;
         group.shared = &raw const shared;
         let tables = Tables {
-            cargo,
             group: &raw const group,
             scheduler: &raw const scheduler,
             transaction: &raw const transaction,
@@ -1144,13 +1076,12 @@ mod pool {
             newgrf: ageing_resolver,
             ..VEHICLES
         };
-        let cargo = super::post_tick::cargo_services();
         STEPS.with(|s| s.borrow_mut().clear());
         SPRITE.set(ordered_visit);
         framerate::take();
         FAILURES.store(0, Ordering::Relaxed);
         framerate::observe(Some(record_framerate_and_count));
-        run_ticks_with(&vehicles, day_scheduler(VEHICLES).road, &raw const cargo);
+        run_ticks_with(&vehicles, day_scheduler(VEHICLES).road);
         framerate::observe(None);
         assert_eq!(
             FAILURES.load(Ordering::Relaxed),

@@ -7,21 +7,20 @@
 
 //! Cargo packets and cargo lists (`cargopacket.h`, `cargopacket.cpp`), the cargo actions that
 //! move packets between lists (`cargoaction.cpp`), and the cargo transfers of autoreplace
-//! (`autoreplace_cmd.cpp`). The packet pool and its shells stay native: a list's node holds the
-//! shell C++ allocated, and the `packet` slot resolves the [`CargoPacket`] record the shell
-//! owns.
+//! (`autoreplace_cmd.cpp`). A packet is a [`CargoPacket`] record in the packet pool
+//! (`cargopacket.rs`), and a list's node holds the record's address.
 //!
 //! The contract every unsafe item here relies on: a list or packet pointer is a live
-//! allocation; a packet's record address is stable until `destroy`; access is serialised by the
-//! game-state mutex; and no reference to a list or a packet is alive across `create`,
-//! `destroy`, a payment or an operation on another list. A mover's source and destination may
+//! allocation; a packet's address is stable until its deletion; access is serialised by the
+//! game-state mutex; and no reference to a list or a packet is alive across a packet's
+//! allocation or deletion, a payment or an operation on another list. A mover's source and destination may
 //! be the same list, so movers and actions take raw pointers and never hold `&mut` to two lists
-//! at once. Save import stores shell handles without dereferencing them. Map reads use the
+//! at once. Save import stores reference numbers in the nodes without dereferencing them. Map reads use the
 //! shared game-loop and command interval: these coordinate operations cannot reset or yield.
 use crate::cargo_flow::FlowStatMap;
-use crate::cargo_payment::NativePayment;
+use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
-use crate::cargopacket::MoveToAction;
+use crate::cargopacket::{CARGOPACKET_POOL, CargoPacketID, MoveToAction};
 use crate::order_type::OrderUnloadType;
 use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
@@ -34,16 +33,18 @@ use std::ffi::c_void;
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// `CargoPacket`'s fields, the record its native shell owns and native readers share in
-    /// place.
+    /// `CargoPacket`: container for cargo from the same location and time, an item of the
+    /// packet pool that native readers read in place.
     #[derive(Clone, Copy)]
-    "OpenTTDCargoPacket" ["cargo_storage"] => pub struct CargoPacket {
-        pub feeder_share: i64,
+    "CargoPacket" ["cargopacket"] => pub struct CargoPacket {
+        /// `PoolItem::index`: the packet's slot.
+        pub index: CargoPacketID => "CargoPacketID",
         pub source_xy: u32,
+        pub feeder_share: i64 => "Money",
         pub count: u16,
         pub periods_in_transit: u16,
-        pub first_station: u16,
-        pub next_hop: u16,
+        pub first_station: u16 => "StationID",
+        pub next_hop: u16 => "StationID",
         pub source_id: u16,
         pub travelled_x: i16,
         pub travelled_y: i16,
@@ -51,14 +52,15 @@ crate::abi::shared_records! {
         pub in_vehicle: u8,
     }
 }
-impl Default for CargoPacket {
-    /// `CargoPacket()`: the member initialisers of `cargopacket.h`.
-    fn default() -> Self {
+impl CargoPacket {
+    /// `CargoPacket()`: the member initialisers of `cargopacket.h`, in slot `index`.
+    pub(crate) fn new(index: CargoPacketID) -> Self {
         let source = Source {
             id: Source::Invalid,
             r#type: crate::source_type::SourceType::Industry,
         };
         Self {
+            index,
             feeder_share: 0,
             source_xy: crate::tile_type::TileIndex::INVALID_TILE.base(),
             count: 0,
@@ -73,12 +75,6 @@ impl Default for CargoPacket {
         }
     }
 }
-/// Opaque live native `CargoPacket`, the pool shell that owns a [`CargoPacket`] record; never
-/// dereferenced by Rust.
-#[repr(C)]
-pub struct NativeCargoPacket {
-    _private: [u8; 0],
-}
 /// The cached fields of a cargo list, as the save code reads and writes them.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -89,26 +85,13 @@ pub struct Fields {
     pub(crate) reserved_count: u32,
     pub(crate) action_counts: [u32; MoveToAction::NUM_MOVE_TO_ACTION.to_underlying() as usize],
 }
-/// The native packet pool, the payment and the flows a cargo list reaches.
+/// The payment, the flows and the shared services a cargo list reaches.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {
-    /// `CargoPacket::CanAllocateItem()`.
-    pub(crate) can_allocate: extern "C" fn() -> u8,
-    /// `new CargoPacket(fields)`: a new shell owning a copy of the record.
-    pub(crate) create: extern "C" fn(*const CargoPacket) -> *mut NativeCargoPacket,
-    /// `delete cp`.
-    pub(crate) destroy: extern "C" fn(*mut NativeCargoPacket),
     /// `ge->HasData() ? &ge->GetData().flows : nullptr`.
     pub(crate) flow_map: extern "C" fn(*const GoodsEntry) -> *mut FlowStatMap,
-    /// `CargoPacket::state`: the record the shell owns.
-    pub(crate) packet: extern "C" fn(*mut NativeCargoPacket) -> *mut CargoPacket,
-    /// The next shell of `CargoPacket::Iterate()` after `shell`, from the first for null.
-    pub(crate) packet_next: extern "C" fn(*mut NativeCargoPacket) -> *mut NativeCargoPacket,
     pub(crate) payment: *const crate::cargo_payment::Services,
-    /// `CargoPayment::rust_state`.
-    pub(crate) payment_state:
-        extern "C" fn(*mut NativePayment) -> *mut crate::cargo_payment::CargoPayment,
     pub(crate) shared: *const crate::services::Services,
 }
 impl Services {
@@ -132,13 +115,14 @@ impl Services {
 /// `StationCargoAmountMap`: an amount of cargo by origin station.
 pub(crate) type StationCargoAmountMap = BTreeMap<StationID, u32>;
 
-/// `std::list` and `MultiMap` node: a packet shell between its neighbours.
+/// `std::list` and `MultiMap` node: a packet between its neighbours. While a save loads, the
+/// packet is the reference number until pointer fixing.
 #[derive(Clone, Copy)]
 struct Node {
     token: usize,
     /// The `MultiMap` key, a next hop; vehicle lists leave it unused.
     key: StationID,
-    shell: *mut NativeCargoPacket,
+    cp: *mut CargoPacket,
     previous: Option<usize>,
     next: Option<usize>,
 }
@@ -236,10 +220,10 @@ impl CargoList {
     fn after(&self, token: usize) -> Option<Node> {
         self.node(token).next.map(|token| self.node(token))
     }
-    /// Links a new node for `shell` between `previous` and `next`.
+    /// Links a new node for `cp` between `previous` and `next`.
     fn link(
         &mut self,
-        shell: *mut NativeCargoPacket,
+        cp: *mut CargoPacket,
         key: StationID,
         previous: Option<usize>,
         next: Option<usize>,
@@ -251,7 +235,7 @@ impl CargoList {
         self.nodes[token] = Some(Node {
             token,
             key,
-            shell,
+            cp,
             previous,
             next,
         });
@@ -297,6 +281,11 @@ impl CargoList {
         self.free.push(token);
         removed
     }
+    /// The packets, in list order; for a station list, `packets->begin()` to `packets->end()`.
+    fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
+        std::iter::successors(self.front(), |current| self.after(current.token))
+            .map(|current| current.cp)
+    }
     /// `packets.clear()`.
     fn clear(&mut self) {
         self.nodes.clear();
@@ -311,13 +300,14 @@ impl CargoList {
         unsafe_code,
         reason = "frees the caller's list and deletes its packets"
     )]
-    unsafe fn destroy(l: *mut Self, s: &Services) {
+    unsafe fn destroy(l: *mut Self) {
         // SAFETY: The caller's live list, which no other reference covers; each read of a
         // node ends before the deletion of its packet.
         let mut it = unsafe { (*l).front() };
         while let Some(current) = it {
             it = unsafe { (*l).after(current.token) };
-            (s.destroy)(current.shell);
+            // SAFETY: The list's live packet, which no other list holds.
+            unsafe { CargoPacket::delete(current.cp) };
         }
         // SAFETY: The list came from `openttd_rust_cargo_list_new` and is freed once.
         drop(unsafe { Box::from_raw(l) });
@@ -347,25 +337,23 @@ impl CargoList {
             .wrapping_add(u64::from(cp.periods_in_transit) * u64::from(cp.count));
     }
     /// `CargoList::TryMerge`: tries to merge the second packet into the first and return if
-    /// that was successful. `cp` is the shell of the packet to be eliminated and `cp_state` its
-    /// record; `are_mergable` is `Tinst::AreMergable`.
+    /// that was successful. `cp` is the packet to be eliminated; `are_mergable` is
+    /// `Tinst::AreMergable`.
     #[expect(unsafe_code, reason = "merges and deletes the caller's live packets")]
     unsafe fn try_merge(
-        s: &Services,
         icp: *mut CargoPacket,
-        cp: *mut NativeCargoPacket,
-        cp_state: *const CargoPacket,
+        cp: *mut CargoPacket,
         are_mergable: fn(&CargoPacket, &CargoPacket) -> bool,
     ) -> bool {
         // SAFETY: Two live, distinct packet records; the references end before the merge.
         let mergeable = unsafe {
-            are_mergable(&*icp, &*cp_state)
-                && u32::from((*icp).count) + u32::from((*cp_state).count)
+            are_mergable(&*icp, &*cp)
+                && u32::from((*icp).count) + u32::from((*cp).count)
                     <= u32::from(CargoPacket::MAX_COUNT)
         };
         if mergeable {
             // SAFETY: As above; the merge deletes `cp` last.
-            unsafe { CargoPacket::merge(icp, s, cp, cp_state) };
+            unsafe { CargoPacket::merge(icp, cp) };
             true
         } else {
             false
@@ -374,7 +362,7 @@ impl CargoList {
     /// `CargoList<Tinst, Tcont>::InvalidateCache`: invalidates the cached data and rebuilds it,
     /// with `Tinst`'s `AddToCache`.
     #[expect(unsafe_code, reason = "reads the live packets of the caller's list")]
-    unsafe fn invalidate_cache<Tinst: CargoListKind>(this: *mut Tinst, s: &Services) {
+    unsafe fn invalidate_cache<Tinst: CargoListKind>(this: *mut Tinst) {
         // `Tinst` is `#[repr(transparent)]` over the list.
         let l: *mut Self = this.cast();
         // SAFETY: The module's contract; each reference ends before the next call.
@@ -385,8 +373,7 @@ impl CargoList {
         let mut it = unsafe { (*l).front() };
         while let Some(current) = it {
             it = unsafe { (*l).after(current.token) };
-            let cp = CargoPacket::of(s, current.shell);
-            unsafe { (*this).add_to_cache(&*cp) };
+            unsafe { (*this).add_to_cache(&*current.cp) };
         }
     }
     /// `CargoList::PeriodsInTransit`: returns average number of cargo aging periods in
@@ -407,26 +394,21 @@ impl CargoList {
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
-    unsafe fn front_first_station(&self, s: &Services) -> StationID {
+    unsafe fn front_first_station(&self) -> StationID {
         if self.fields.count == 0 {
             StationID::Invalid
         } else {
             // SAFETY: A list with cargo has a live front packet.
             StationID::from_base(unsafe {
-                (*(s.packet)(self.front().expect("non-empty list has a front node").shell))
-                    .first_station
+                (*self.front().expect("non-empty list has a front node").cp).first_station
             })
         }
     }
 }
 
 impl CargoPacket {
-    /// The record of the native shell `cp`.
-    fn of(s: &Services, cp: *mut NativeCargoPacket) -> *mut Self {
-        (s.packet)(cp)
-    }
     /// `CargoPacket::Split`: split this packet in two and return the split off part, or null
-    /// if no packet could be allocated!
+    /// if no packet could be allocated! `can_allocate_item` is `CargoPacket::CanAllocateItem()`.
     #[expect(unsafe_code, reason = "copies and writes the caller's live packet")]
     #[expect(
         clippy::cast_possible_truncation,
@@ -436,43 +418,43 @@ impl CargoPacket {
         this: *mut Self,
         s: &Services,
         new_size: u32,
-    ) -> *mut NativeCargoPacket {
-        if (s.can_allocate)() == 0 {
+        can_allocate_item: impl FnOnce() -> bool,
+    ) -> *mut Self {
+        if !can_allocate_item() {
             return std::ptr::null_mut();
         }
-        // SAFETY: The caller's live packet; the reference ends before `create`.
-        let (fs, mut cp_new) = unsafe { ((*this).get_feeder_share_part(new_size), *this) };
+        // SAFETY: The caller's live packet; the reference ends before the allocation.
+        let (fs, original) = unsafe { ((*this).get_feeder_share_part(new_size), *this) };
         // The split constructor `CargoPacket(new_size, fs, *this)`.
-        cp_new.count = new_size as u16;
-        cp_new.feeder_share = fs;
-        let cp_new = (s.create)(&raw const cp_new);
-        // SAFETY: As above; `create` made a new record and left this one in place.
+        let cp_new = CARGOPACKET_POOL.allocate(s.shared(), |index| {
+            let count = new_size as u16;
+            native_assert!(count != 0);
+            Self {
+                index,
+                count,
+                feeder_share: fs,
+                ..original
+            }
+        });
+        // SAFETY: As above; the allocation made a new record and left this one in place.
         unsafe {
             (*this).feeder_share = (*this).feeder_share.saturating_sub(fs);
             (*this).count = (*this).count.wrapping_sub(new_size as u16);
         }
         cp_new
     }
-    /// `CargoPacket::Merge`: merge another packet into this one. `cp` is its shell and
-    /// `cp_state` its record.
+    /// `CargoPacket::Merge`: merge another packet into this one, which deletes `cp`.
     #[expect(
         unsafe_code,
         reason = "writes the caller's live packet and deletes the other"
     )]
-    unsafe fn merge(
-        this: *mut Self,
-        s: &Services,
-        cp: *mut NativeCargoPacket,
-        cp_state: *const Self,
-    ) {
-        // SAFETY: Two live, distinct packet records; the writes end before the deletion.
+    unsafe fn merge(this: *mut Self, cp: *mut Self) {
+        // SAFETY: Two live, distinct packets; the writes end before the deletion.
         unsafe {
-            (*this).count = (*this).count.wrapping_add((*cp_state).count);
-            (*this).feeder_share = (*this)
-                .feeder_share
-                .saturating_add((*cp_state).feeder_share);
+            (*this).count = (*this).count.wrapping_add((*cp).count);
+            (*this).feeder_share = (*this).feeder_share.saturating_add((*cp).feeder_share);
+            Self::delete(cp);
         }
-        (s.destroy)(cp);
     }
     /// `CargoPacket::Reduce`: reduce the packet by the given amount and remove the feeder
     /// share.
@@ -634,35 +616,28 @@ impl CargoPacket {
     }
     /// `CargoPacket::InvalidateAllFrom(Source)`: invalidates (sets `source_id` to
     /// `INVALID_SOURCE`) all cargo packets from given source.
-    #[expect(unsafe_code, reason = "writes each live packet of the native pool")]
-    pub(crate) unsafe fn invalidate_all_from_source(s: &Services, src: Source) {
-        let mut shell = (s.packet_next)(std::ptr::null_mut());
-        while !shell.is_null() {
-            let cp = Self::of(s, shell);
-            // SAFETY: Each pool shell owns a live record; the reference ends before the next
-            // call.
+    #[expect(unsafe_code, reason = "writes each live packet of the pool")]
+    pub(crate) fn invalidate_all_from_source(src: Source) {
+        for cp in CARGOPACKET_POOL.iter() {
+            // SAFETY: A live packet; the reference ends before the next step.
             let cp = unsafe { &mut *cp };
             if cp.get_source() == src {
                 let mut source = cp.get_source();
                 source.make_invalid();
                 cp.source_id = source.id.base();
             }
-            shell = (s.packet_next)(shell);
         }
     }
     /// `CargoPacket::InvalidateAllFrom(StationID)`: invalidates (sets source to
     /// `StationID::Invalid()`) all cargo packets from given station.
-    #[expect(unsafe_code, reason = "writes each live packet of the native pool")]
-    pub(crate) unsafe fn invalidate_all_from_station(s: &Services, sid: StationID) {
-        let mut shell = (s.packet_next)(std::ptr::null_mut());
-        while !shell.is_null() {
-            let cp = Self::of(s, shell);
+    #[expect(unsafe_code, reason = "writes each live packet of the pool")]
+    pub(crate) fn invalidate_all_from_station(sid: StationID) {
+        for cp in CARGOPACKET_POOL.iter() {
             // SAFETY: As in `invalidate_all_from_source`.
             let cp = unsafe { &mut *cp };
             if cp.get_first_station() == sid {
                 cp.first_station = StationID::Invalid.base();
             }
-            shell = (s.packet_next)(shell);
         }
     }
 }
@@ -676,17 +651,16 @@ trait CargoAction {
     /// # Safety
     /// The module's contract; `cp` is a live packet of the action's source list.
     #[expect(unsafe_code, reason = "each action moves the caller's live packet")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool;
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool;
 }
 /// `CargoRemoval`: abstract action of removing cargo from a vehicle or a station.
-struct CargoRemoval<'a, Tsource> {
-    s: &'a Services,
+struct CargoRemoval<Tsource> {
     /// Source of the cargo.
     source: *mut Tsource,
     /// Maximum amount of cargo to be removed with this action.
     max_move: u32,
 }
-impl<Tsource> CargoRemoval<'_, Tsource> {
+impl<Tsource> CargoRemoval<Tsource> {
     /// `CargoRemoval::Preprocess`: determines the amount of cargo to be removed from a packet
     /// and removes that from the metadata of the list.
     fn preprocess(&mut self, cp: &CargoPacket) -> u32 {
@@ -702,24 +676,20 @@ impl<Tsource> CargoRemoval<'_, Tsource> {
     /// `CargoRemoval::Postprocess`: finalize cargo removal. Either delete the packet or reduce
     /// it. Returns true if the packet was deleted, false if it was reduced.
     #[expect(unsafe_code, reason = "reduces or deletes the caller's live packet")]
-    unsafe fn postprocess(
-        &self,
-        cp: *mut NativeCargoPacket,
-        cp_state: *mut CargoPacket,
-        remove: u32,
-    ) -> bool {
+    unsafe fn postprocess(cp: *mut CargoPacket, remove: u32) -> bool {
         // SAFETY: The caller's live packet; the reference ends before the deletion.
-        if remove == u32::from(unsafe { (*cp_state).count() }) {
-            (self.s.destroy)(cp);
-            true
-        } else {
-            // SAFETY: As above.
-            unsafe { (*cp_state).reduce(remove) };
-            false
+        unsafe {
+            if remove == u32::from((*cp).count()) {
+                CargoPacket::delete(cp);
+                true
+            } else {
+                (*cp).reduce(remove);
+                false
+            }
         }
     }
 }
-impl CargoAction for CargoRemoval<'_, VehicleCargoList> {
+impl CargoAction for CargoRemoval<VehicleCargoList> {
     fn max_move(&self) -> u32 {
         self.max_move
     }
@@ -727,23 +697,23 @@ impl CargoAction for CargoRemoval<'_, VehicleCargoList> {
     /// `VehicleCargoList`. Returns true if the packet was completely delivered, false if only
     /// part of it was.
     #[expect(unsafe_code, reason = "removes the caller's live packet from its list")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
-        let cp_state = CargoPacket::of(self.s, cp);
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         // SAFETY: The module's contract; each reference ends before the next call.
-        let remove = self.preprocess(unsafe { &*cp_state });
+        let remove = self.preprocess(unsafe { &*cp });
         unsafe {
-            (*self.source).remove_from_meta(&*cp_state, MoveToAction::MTA_KEEP, remove);
-            self.postprocess(cp, cp_state, remove)
+            (*self.source).remove_from_meta(&*cp, MoveToAction::MTA_KEEP, remove);
+            Self::postprocess(cp, remove)
         }
     }
 }
 /// `CargoDelivery`: action of final delivery of cargo.
 struct CargoDelivery<'a> {
-    removal: CargoRemoval<'a, VehicleCargoList>,
+    s: &'a Services,
+    removal: CargoRemoval<VehicleCargoList>,
     /// Current tile cargo delivery is happening.
     current_tile: TileIndex,
     /// Payment object where payments will be registered.
-    payment: *mut NativePayment,
+    payment: *mut CargoPayment,
     /// The cargo type of the cargo.
     cargo: CargoType,
 }
@@ -757,21 +727,19 @@ impl CargoAction for CargoDelivery<'_> {
         unsafe_code,
         reason = "delivers the caller's live packet from its list"
     )]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
-        let s = self.removal.s;
-        let cp_state = CargoPacket::of(s, cp);
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         // SAFETY: The module's contract; each reference ends before the payment.
-        let remove = self.removal.preprocess(unsafe { &*cp_state });
+        let remove = self.removal.preprocess(unsafe { &*cp });
         unsafe {
-            (*self.removal.source).remove_from_meta(&*cp_state, MoveToAction::MTA_DELIVER, remove);
+            (*self.removal.source).remove_from_meta(&*cp, MoveToAction::MTA_DELIVER, remove);
             crate::cargo_payment::pay_final_delivery(
-                &crate::cargo_payment::FinalDelivery::of(s, self.payment),
+                &crate::cargo_payment::FinalDelivery::of(self.s, self.payment),
                 self.cargo,
-                cp_state,
+                cp,
                 remove,
                 self.current_tile,
             );
-            self.removal.postprocess(cp, cp_state, remove)
+            CargoRemoval::<VehicleCargoList>::postprocess(cp, remove)
         }
     }
 }
@@ -789,34 +757,21 @@ impl<Tsource, Tdest> CargoMovement<'_, Tsource, Tdest> {
     /// `CargoMovement::Preprocess`: decides if a packet needs to be split. Returns either new
     /// packet if splitting was necessary or the given one otherwise.
     #[expect(unsafe_code, reason = "splits the caller's live packet")]
-    unsafe fn preprocess(
-        &mut self,
-        cp: *mut NativeCargoPacket,
-        cp_state: *mut CargoPacket,
-    ) -> *mut NativeCargoPacket {
+    unsafe fn preprocess(&mut self, cp: *mut CargoPacket) -> *mut CargoPacket {
         // SAFETY: The caller's live packet; the read ends before the split.
-        let count = u32::from(unsafe { (*cp_state).count() });
+        let count = u32::from(unsafe { (*cp).count() });
         if self.max_move < count {
             // SAFETY: As above.
-            let cp = unsafe { CargoPacket::split(cp_state, self.s, self.max_move) };
+            let cp = unsafe {
+                CargoPacket::split(cp, self.s, self.max_move, || {
+                    CARGOPACKET_POOL.can_allocate(1)
+                })
+            };
             self.max_move = 0;
             cp
         } else {
             self.max_move -= count;
             cp
-        }
-    }
-    /// The record of `cp_new`, the packet `preprocess` returned for `cp`.
-    fn state(
-        &self,
-        cp: *mut NativeCargoPacket,
-        cp_state: *mut CargoPacket,
-        cp_new: *mut NativeCargoPacket,
-    ) -> *mut CargoPacket {
-        if cp_new == cp {
-            cp_state
-        } else {
-            CargoPacket::of(self.s, cp_new)
         }
     }
 }
@@ -833,25 +788,23 @@ impl CargoAction for CargoTransfer<'_> {
     /// `CargoTransfer::operator()`: transfers some cargo from a vehicle to a station. Returns
     /// true if the packet was completely reserved, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         let m = &mut self.movement;
-        let cp_state = CargoPacket::of(m.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        let cp_new = unsafe { m.preprocess(cp, cp_state) };
+        let cp_new = unsafe { m.preprocess(cp) };
         if cp_new.is_null() {
             return false;
         }
-        let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
-            (*new_state).update_unloading_tile(m.s.shared(), self.current_tile);
+            (*cp_new).update_unloading_tile(m.s.shared(), self.current_tile);
             (*m.source).remove_from_meta(
-                &*new_state,
+                &*cp_new,
                 MoveToAction::MTA_TRANSFER,
-                u32::from((*new_state).count()),
+                u32::from((*cp_new).count()),
             );
             // No transfer credits here as they were already granted during Stage().
-            let next = (*new_state).get_next_hop();
-            StationCargoList::append(m.destination, m.s, cp_new, next);
+            let next = (*cp_new).get_next_hop();
+            StationCargoList::append(m.destination, cp_new, next);
         }
         cp_new == cp
     }
@@ -869,21 +822,19 @@ impl CargoAction for CargoLoad<'_> {
     /// `CargoLoad::operator()`: loads some cargo onto a vehicle. Returns true if the packet
     /// was completely loaded, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         let m = &mut self.movement;
-        let cp_state = CargoPacket::of(m.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        let cp_new = unsafe { m.preprocess(cp, cp_state) };
+        let cp_new = unsafe { m.preprocess(cp) };
         if cp_new.is_null() {
             return false;
         }
-        let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
-            (*new_state).update_loading_tile(m.s.shared(), self.current_tile);
+            (*cp_new).update_loading_tile(m.s.shared(), self.current_tile);
             (*m.source)
                 .0
-                .remove_from_cache(&*new_state, u32::from((*new_state).count()));
-            VehicleCargoList::append(m.destination, m.s, cp_new, MoveToAction::MTA_KEEP);
+                .remove_from_cache(&*cp_new, u32::from((*cp_new).count()));
+            VehicleCargoList::append(m.destination, cp_new, MoveToAction::MTA_KEEP);
         }
         cp_new == cp
     }
@@ -899,23 +850,21 @@ impl CargoAction for CargoReservation<'_> {
     /// `CargoReservation::operator()`: reserves some cargo for loading. Returns true if the
     /// packet was completely reserved, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         let current_tile = self.load.current_tile;
         let m = &mut self.load.movement;
-        let cp_state = CargoPacket::of(m.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        let cp_new = unsafe { m.preprocess(cp, cp_state) };
+        let cp_new = unsafe { m.preprocess(cp) };
         if cp_new.is_null() {
             return false;
         }
-        let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
-            (*new_state).update_loading_tile(m.s.shared(), current_tile);
+            (*cp_new).update_loading_tile(m.s.shared(), current_tile);
             let source = &mut (*m.source).0;
-            let count = u32::from((*new_state).count());
+            let count = u32::from((*cp_new).count());
             source.fields.reserved_count = source.fields.reserved_count.wrapping_add(count);
-            source.remove_from_cache(&*new_state, count);
-            VehicleCargoList::append(m.destination, m.s, cp_new, MoveToAction::MTA_LOAD);
+            source.remove_from_cache(&*cp_new, count);
+            VehicleCargoList::append(m.destination, cp_new, MoveToAction::MTA_LOAD);
         }
         cp_new == cp
     }
@@ -935,24 +884,22 @@ impl CargoAction for CargoReturn<'_> {
     /// `CargoReturn::operator()`: returns some reserved cargo. Returns true if the packet was
     /// completely returned, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         let m = &mut self.movement;
-        let cp_state = CargoPacket::of(m.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        let mut cp_new = unsafe { m.preprocess(cp, cp_state) };
+        let mut cp_new = unsafe { m.preprocess(cp) };
         if cp_new.is_null() {
             cp_new = cp;
         }
-        let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
-            let count = u32::from((*new_state).count());
+            let count = u32::from((*cp_new).count());
             native_assert!(count <= (*m.destination).0.fields.reserved_count);
-            (*new_state).update_unloading_tile(m.s.shared(), self.current_tile);
-            (*m.source).remove_from_meta(&*new_state, MoveToAction::MTA_LOAD, count);
+            (*cp_new).update_unloading_tile(m.s.shared(), self.current_tile);
+            (*m.source).remove_from_meta(&*cp_new, MoveToAction::MTA_LOAD, count);
             let destination = &mut (*m.destination).0;
             destination.fields.reserved_count =
                 destination.fields.reserved_count.wrapping_sub(count);
-            StationCargoList::append(m.destination, m.s, cp_new, self.next);
+            StationCargoList::append(m.destination, cp_new, self.next);
         }
         cp_new == cp
     }
@@ -968,22 +915,20 @@ impl CargoAction for CargoShift<'_> {
     /// `CargoShift::operator()`: shifts some cargo from a vehicle to another one. Returns true
     /// if the packet was completely shifted, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         let m = &mut self.movement;
-        let cp_state = CargoPacket::of(m.s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        let mut cp_new = unsafe { m.preprocess(cp, cp_state) };
+        let mut cp_new = unsafe { m.preprocess(cp) };
         if cp_new.is_null() {
             cp_new = cp;
         }
-        let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
             (*m.source).remove_from_meta(
-                &*new_state,
+                &*cp_new,
                 MoveToAction::MTA_KEEP,
-                u32::from((*new_state).count()),
+                u32::from((*cp_new).count()),
             );
-            VehicleCargoList::append(m.destination, m.s, cp_new, MoveToAction::MTA_KEEP);
+            VehicleCargoList::append(m.destination, cp_new, MoveToAction::MTA_KEEP);
         }
         cp_new == cp
     }
@@ -1022,25 +967,22 @@ impl CargoAction for StationCargoReroute<'_> {
     /// `StationCargoReroute::operator()`: reroutes some cargo from one Station sublist to
     /// another. Returns true if the packet was completely rerouted, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
-        let s = self.movement.s;
-        let cp_state = CargoPacket::of(s, cp);
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         // SAFETY: The module's contract; each reference ends before the next call, and the
         // source and destination are each borrowed alone.
-        let mut cp_new = unsafe { self.movement.preprocess(cp, cp_state) };
+        let mut cp_new = unsafe { self.movement.preprocess(cp) };
         if cp_new.is_null() {
             cp_new = cp;
         }
-        let new_state = self.movement.state(cp, cp_state, cp_new);
-        let next = self.get_via(unsafe { (*new_state).get_first_station() });
+        let next = self.get_via(unsafe { (*cp_new).get_first_station() });
         native_assert!(next != self.avoid && next != self.avoid2);
         let m = &self.movement;
         unsafe {
             if m.source != m.destination {
                 (*m.source)
                     .0
-                    .remove_from_cache(&*new_state, u32::from((*new_state).count()));
-                (*m.destination).0.add_to_cache(&*new_state);
+                    .remove_from_cache(&*cp_new, u32::from((*cp_new).count()));
+                (*m.destination).0.add_to_cache(&*cp_new);
             }
             // Legal, as insert doesn't invalidate iterators in the MultiMap, however this might
             // insert the packet between range.first and range.second (which might be end()).
@@ -1086,31 +1028,28 @@ impl CargoAction for VehicleCargoReroute<'_> {
     /// `VehicleCargoReroute::operator()`: reroutes some cargo in a `VehicleCargoList`. Returns
     /// true if the packet was completely rerouted, false if part of it was.
     #[expect(unsafe_code, reason = "moves the caller's live packet between lists")]
-    unsafe fn call(&mut self, cp: *mut NativeCargoPacket) -> bool {
-        let s = self.movement.s;
-        let cp_state = CargoPacket::of(s, cp);
+    unsafe fn call(&mut self, cp: *mut CargoPacket) -> bool {
         // SAFETY: The module's contract; each reference ends before the next call, and the
         // source and destination are each borrowed alone.
-        let mut cp_new = unsafe { self.movement.preprocess(cp, cp_state) };
+        let mut cp_new = unsafe { self.movement.preprocess(cp) };
         if cp_new.is_null() {
             cp_new = cp;
         }
-        let new_state = self.movement.state(cp, cp_state, cp_new);
         unsafe {
-            let next_hop = (*new_state).get_next_hop();
+            let next_hop = (*cp_new).get_next_hop();
             if next_hop == self.avoid || next_hop == self.avoid2 {
-                let via = self.get_via((*new_state).get_first_station());
+                let via = self.get_via((*cp_new).get_first_station());
                 // The original sets the next hop on `cp`, even where `cp_new` is a split part.
-                (*cp_state).set_next_hop(via);
+                (*cp).set_next_hop(via);
             }
             let m = &self.movement;
             if m.source != m.destination {
                 (*m.source).remove_from_meta(
-                    &*new_state,
+                    &*cp_new,
                     MoveToAction::MTA_TRANSFER,
-                    u32::from((*new_state).count()),
+                    u32::from((*cp_new).count()),
                 );
-                (*m.destination).add_to_meta(&*new_state, MoveToAction::MTA_TRANSFER);
+                (*m.destination).add_to_meta(&*cp_new, MoveToAction::MTA_TRANSFER);
             }
             // Legal, as front pushing doesn't invalidate iterators in std::list.
             (*m.destination).push_front(cp_new);
@@ -1134,7 +1073,7 @@ pub(crate) struct StageArgs<'a> {
     /// The cargo type of the cargo.
     pub(crate) cargo: CargoType,
     /// Payment object for registering transfers.
-    pub(crate) payment: *mut NativePayment,
+    pub(crate) payment: *mut CargoPayment,
     /// Current tile the cargo handling is happening on.
     pub(crate) current_tile: TileIndex,
 }
@@ -1144,18 +1083,22 @@ impl VehicleCargoList {
     pub(crate) fn of(l: *mut CargoList) -> *mut Self {
         l.cast()
     }
+    /// `Packets()`: the packets in list order.
+    pub(crate) fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
+        self.0.packets()
+    }
     /// `packets.push_back(cp)`.
-    fn push_back(&mut self, cp: *mut NativeCargoPacket) {
+    fn push_back(&mut self, cp: *mut CargoPacket) {
         let previous = self.0.last;
         self.0.link(cp, StationID::from_base(0), previous, None);
     }
     /// `packets.push_front(cp)`.
-    fn push_front(&mut self, cp: *mut NativeCargoPacket) {
+    fn push_front(&mut self, cp: *mut CargoPacket) {
         let next = self.0.first;
         self.0.link(cp, StationID::from_base(0), None, next);
     }
     /// `packets.insert(it, cp)`: `cp` before `it`, `None` being `end()`.
-    fn insert(&mut self, it: Option<usize>, cp: *mut NativeCargoPacket) {
+    fn insert(&mut self, it: Option<usize>, cp: *mut CargoPacket) {
         let previous = it.map_or(self.0.last, |token| self.0.node(token).previous);
         self.0.link(cp, StationID::from_base(0), previous, it);
     }
@@ -1177,12 +1120,7 @@ impl VehicleCargoList {
         unsafe_code,
         reason = "adds the caller's live packet to the caller's list"
     )]
-    pub(crate) unsafe fn append(
-        this: *mut Self,
-        s: &Services,
-        cp: *mut NativeCargoPacket,
-        action: MoveToAction,
-    ) {
+    pub(crate) unsafe fn append(this: *mut Self, cp: *mut CargoPacket, action: MoveToAction) {
         native_assert!(!cp.is_null());
         // SAFETY: The module's contract; each reference ends before the next call.
         native_assert!(
@@ -1190,19 +1128,18 @@ impl VehicleCargoList {
                 || (action == MoveToAction::MTA_KEEP
                     && unsafe { (*this).action_count(MoveToAction::MTA_LOAD) } == 0)
         );
-        let cp_state = CargoPacket::of(s, cp);
         unsafe {
-            (*this).add_to_meta(&*cp_state, action);
-            if (*this).0.fields.count == u32::from((*cp_state).count()) {
+            (*this).add_to_meta(&*cp, action);
+            if (*this).0.fields.count == u32::from((*cp).count()) {
                 (*this).push_back(cp);
                 return;
             }
         }
-        let mut sum = u32::from(unsafe { (*cp_state).count() });
+        let mut sum = u32::from(unsafe { (*cp).count() });
         let mut it = unsafe { (*this).0.back() };
         while let Some(current) = it {
-            let icp = CargoPacket::of(s, current.shell);
-            if unsafe { CargoList::try_merge(s, icp, cp, cp_state, Self::are_mergable) } {
+            let icp = current.cp;
+            if unsafe { CargoList::try_merge(icp, cp, Self::are_mergable) } {
                 return;
             }
             sum = sum.wrapping_add(u32::from(unsafe { (*icp).count() }));
@@ -1226,7 +1163,7 @@ impl VehicleCargoList {
         while let Some(token) = it
             && action.max_move() > 0
         {
-            let cp = unsafe { (*this).0.node(token) }.shell;
+            let cp = unsafe { (*this).0.node(token) }.cp;
             if unsafe { action.call(cp) } {
                 it = unsafe { (*this).0.node(token) }.next;
                 unsafe { (*this).erase(token) };
@@ -1250,7 +1187,7 @@ impl VehicleCargoList {
             return;
         };
         while action.max_move() > 0 {
-            let cp = unsafe { (*this).0.node(it) }.shell;
+            let cp = unsafe { (*this).0.node(it) }.cp;
             if unsafe { action.call(cp) } {
                 if it != begin {
                     let previous = unsafe { (*this).0.node(it) }
@@ -1319,21 +1256,15 @@ impl VehicleCargoList {
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "writes the caller's live list and its packets")]
-    pub(crate) unsafe fn age_cargo<const COUNTED: bool>(this: *mut Self, s: &Services) {
+    pub(crate) unsafe fn age_cargo<const COUNTED: bool>(this: *mut Self) {
         // SAFETY: The module's contract; each reference ends before the next call.
         let mut it = unsafe { (*this).0.front() };
         while let Some(current) = it {
             it = unsafe { (*this).0.after(current.token) };
-            let cp = CargoPacket::of(s, current.shell);
             if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
                 crate::witness::hit(crate::witness::VEHICLE_PACKET_LOOKUPS);
-                crate::witness::add(
-                    crate::witness::VEHICLE_OBSERVED_BYTES,
-                    std::mem::size_of_val(&cp) as u64,
-                );
             }
-            let cp = unsafe { &mut *cp };
+            let cp = unsafe { &mut *current.cp };
             // If we're at the maximum, then we can't increase no more.
             if cp.periods_in_transit == u16::MAX {
                 continue;
@@ -1420,15 +1351,14 @@ impl VehicleCargoList {
             };
             it = current.next;
             unsafe { (*this).erase(current.token) };
-            let cp = current.shell;
-            let cp_state = CargoPacket::of(s, cp);
+            let cp = current.cp;
             let mut cargo_next = StationID::Invalid;
             let mut action;
             if force_keep {
                 action = MoveToAction::MTA_KEEP;
             } else if force_unload
                 && args.accepted
-                && unsafe { (*cp_state).get_first_station() } != args.current_station
+                && unsafe { (*cp).get_first_station() } != args.current_station
             {
                 action = MoveToAction::MTA_DELIVER;
             } else if force_transfer {
@@ -1436,7 +1366,7 @@ impl VehicleCargoList {
                 // We cannot send the cargo to any of the possible next hops and also not to the
                 // current station.
                 let flow_it =
-                    flows.and_then(|flows| flows.find(unsafe { (*cp_state).get_first_station() }));
+                    flows.and_then(|flows| flows.find(unsafe { (*cp).get_first_station() }));
                 if let Some(flow) = flow_it {
                     let mut new_shares = flow.clone();
                     new_shares.change_share(args.current_station, i32::MIN);
@@ -1457,19 +1387,19 @@ impl VehicleCargoList {
             } else {
                 // Rewrite an invalid source station to some random other one to avoid keeping
                 // the cargo in the vehicle forever.
-                if unsafe { (*cp_state).get_first_station() } == StationID::Invalid
+                if unsafe { (*cp).get_first_station() } == StationID::Invalid
                     && let Some(first) = flows.and_then(FlowStatMap::begin)
                 {
-                    unsafe { (*cp_state).first_station = first.base() };
+                    unsafe { (*cp).first_station = first.base() };
                 }
                 let mut restricted = false;
                 let flow_it =
-                    flows.and_then(|flows| flows.find(unsafe { (*cp_state).get_first_station() }));
+                    flows.and_then(|flows| flows.find(unsafe { (*cp).get_first_station() }));
                 cargo_next = flow_it.map_or(StationID::Invalid, |flow| {
                     flow.get_via_with_restricted(&mut restricted, |limit| s.random_range(limit))
                 });
                 action = Self::choose_action(
-                    unsafe { &*cp_state },
+                    unsafe { &*cp },
                     cargo_next,
                     args.current_station,
                     args.accepted,
@@ -1482,7 +1412,7 @@ impl VehicleCargoList {
                         .expect("restricted is only set when flow_it is Some")
                         .get_via(|limit| s.random_range(limit));
                     action = Self::choose_action(
-                        unsafe { &*cp_state },
+                        unsafe { &*cp },
                         cargo_next,
                         args.current_station,
                         args.accepted,
@@ -1503,25 +1433,25 @@ impl VehicleCargoList {
                     // Add feeder share here to allow reusing field for next station.
                     let share = unsafe {
                         crate::cargo_payment::pay_transfer(
-                            (s.payment_state)(args.payment),
+                            args.payment,
                             s.payment(),
                             s.shared(),
                             args.cargo,
-                            cp_state,
-                            u32::from((*cp_state).count()),
+                            cp,
+                            u32::from((*cp).count()),
                             args.current_tile,
                         )
                     };
                     unsafe {
-                        (*cp_state).add_feeder_share(share);
+                        (*cp).add_feeder_share(share);
                         let fields = &mut (*this).0.fields;
                         fields.feeder_share = fields.feeder_share.saturating_add(share);
-                        (*cp_state).next_hop = cargo_next.base();
+                        (*cp).next_hop = cargo_next.base();
                     }
                 }
                 _ => not_reached(),
             }
-            let count = u32::from(unsafe { (*cp_state).count() });
+            let count = u32::from(unsafe { (*cp).count() });
             unsafe {
                 let counts = &mut (*this).0.fields.action_counts;
                 counts[usize::from(action.to_underlying())] =
@@ -1536,12 +1466,15 @@ impl VehicleCargoList {
         }
     }
     /// `VehicleCargoList::InvalidateCache`: invalidates the cached data and rebuild it.
+    ///
+    /// # Safety
+    /// The module's contract.
     #[expect(unsafe_code, reason = "reads the live packets of the caller's list")]
-    unsafe fn invalidate_cache(this: *mut Self, s: &Services) {
+    pub(crate) unsafe fn invalidate_cache(this: *mut Self) {
         // SAFETY: The module's contract.
         unsafe {
             (*this).0.fields.feeder_share = 0;
-            CargoList::invalidate_cache(this, s);
+            CargoList::invalidate_cache(this);
         }
     }
     /// `VehicleCargoList::Reassign<Tfrom, Tto>`: moves some cargo from one designation to
@@ -1575,7 +1508,7 @@ impl VehicleCargoList {
                         .node(it.expect("list has nodes while sum < transfer + max_move"))
                 };
                 it = current.next;
-                let cp = CargoPacket::of(s, current.shell);
+                let cp = current.cp;
                 sum = sum.wrapping_add(u32::from(unsafe { (*cp).count() }));
                 if sum <= transfer {
                     continue;
@@ -1583,11 +1516,14 @@ impl VehicleCargoList {
                 if sum > transfer.wrapping_add(max_move) {
                     // The original writes `sum - action_counts[MTA_TRANSFER] + max_move`.
                     let cp_split = unsafe {
-                        CargoPacket::split(cp, s, sum.wrapping_sub(transfer).wrapping_add(max_move))
+                        CargoPacket::split(
+                            cp,
+                            s,
+                            sum.wrapping_sub(transfer).wrapping_add(max_move),
+                            || CARGOPACKET_POOL.can_allocate(1),
+                        )
                     };
-                    sum = sum.wrapping_sub(u32::from(unsafe {
-                        (*CargoPacket::of(s, cp_split)).count()
-                    }));
+                    sum = sum.wrapping_sub(u32::from(unsafe { (*cp_split).count() }));
                     unsafe { (*this).insert(it, cp_split) };
                 }
                 unsafe { (*cp).set_next_hop(StationID::Invalid) };
@@ -1682,7 +1618,7 @@ impl VehicleCargoList {
         max_move: u32,
         dest: *mut StationCargoList,
         cargo: CargoType,
-        payment: *mut NativePayment,
+        payment: *mut CargoPayment,
         current_tile: TileIndex,
     ) -> u32 {
         let mut moved = 0_u32;
@@ -1715,8 +1651,8 @@ impl VehicleCargoList {
                 Self::shift_cargo(
                     this,
                     CargoDelivery {
+                        s,
                         removal: CargoRemoval {
-                            s,
                             source: this,
                             max_move: r#move,
                         },
@@ -1737,14 +1673,13 @@ impl VehicleCargoList {
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "deletes packets of the caller's live list")]
-    pub(crate) unsafe fn truncate(this: *mut Self, s: &Services, max_move: u32) -> u32 {
+    pub(crate) unsafe fn truncate(this: *mut Self, max_move: u32) -> u32 {
         // SAFETY: The module's contract.
         let max_move = unsafe { (*this).0.fields.count }.min(max_move);
         unsafe {
             Self::pop_cargo(
                 this,
                 CargoRemoval {
-                    s,
                     source: this,
                     max_move,
                 },
@@ -1798,9 +1733,9 @@ impl VehicleCargoList {
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
-    pub(crate) unsafe fn get_first_station(&self, s: &Services) -> StationID {
+    pub(crate) unsafe fn get_first_station(&self) -> StationID {
         // SAFETY: The module's contract.
-        unsafe { self.0.front_first_station(s) }
+        unsafe { self.0.front_first_station() }
     }
     /// `VehicleCargoList::GetFeederShare`: returns total sum of the feeder share for all
     /// packets.
@@ -1859,8 +1794,21 @@ impl StationCargoList {
     pub(crate) fn of(l: *mut CargoList) -> *mut Self {
         l.cast()
     }
+    /// `Packets()`: the packets in list order.
+    pub(crate) fn packets(&self) -> impl Iterator<Item = *mut CargoPacket> + '_ {
+        self.0.packets()
+    }
+    /// `StationCargoList::InvalidateCache`: invalidates the cached data and rebuilds it.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[expect(unsafe_code, reason = "reads the live packets of the caller's list")]
+    pub(crate) unsafe fn invalidate_cache(this: *mut Self) {
+        // SAFETY: The module's contract.
+        unsafe { CargoList::invalidate_cache(this) };
+    }
     /// `packets.Insert(key, cp)`: insert `cp` at the end of the range with `key`.
-    fn insert(&mut self, key: StationID, cp: *mut NativeCargoPacket) {
+    fn insert(&mut self, key: StationID, cp: *mut CargoPacket) {
         let l = &mut self.0;
         let next = if let Some(ends) = l.destinations.get(&key) {
             l.node(ends.last).next
@@ -1914,21 +1862,15 @@ impl StationCargoList {
         unsafe_code,
         reason = "adds the caller's live packet to the caller's list"
     )]
-    pub(crate) unsafe fn append(
-        this: *mut Self,
-        s: &Services,
-        cp: *mut NativeCargoPacket,
-        next: StationID,
-    ) {
+    pub(crate) unsafe fn append(this: *mut Self, cp: *mut CargoPacket, next: StationID) {
         native_assert!(!cp.is_null());
-        let cp_state = CargoPacket::of(s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
-        unsafe { (*this).0.add_to_cache(&*cp_state) };
+        unsafe { (*this).0.add_to_cache(&*cp) };
         let mut it = unsafe { (*this).0.destinations.get(&next) }
             .map(|ends| unsafe { (*this).0.node(ends.last) });
         while let Some(current) = it {
-            let icp = CargoPacket::of(s, current.shell);
-            if unsafe { CargoList::try_merge(s, icp, cp, cp_state, Self::are_mergable) } {
+            let icp = current.cp;
+            if unsafe { CargoList::try_merge(icp, cp, Self::are_mergable) } {
                 return;
             }
             it = current
@@ -1960,7 +1902,7 @@ impl StationCargoList {
             if action.max_move() == 0 {
                 return false;
             }
-            if unsafe { action.call(current.shell) } {
+            if unsafe { action.call(current.cp) } {
                 it = unsafe { (*this).0.node(token) }.next;
                 unsafe { (*this).erase(token) };
             } else {
@@ -2022,7 +1964,7 @@ impl StationCargoList {
             let mut it = unsafe { (*this).0.first };
             while let Some(token) = it {
                 let current = unsafe { (*this).0.node(token) };
-                let cp = CargoPacket::of(s, current.shell);
+                let cp = current.cp;
                 if prev_count > max_move && s.random_range(prev_count) < prev_count - max_move {
                     if do_count && r#loop == 0 {
                         add_amount(
@@ -2069,7 +2011,7 @@ impl StationCargoList {
                     }
                     moved = moved.wrapping_add(u32::from(unsafe { (*cp).count }));
                     unsafe { (*this).0.remove_from_cache(&*cp, u32::from((*cp).count)) };
-                    (s.destroy)(current.shell);
+                    unsafe { CargoPacket::delete(cp) };
                 }
             }
             r#loop = r#loop.wrapping_add(1);
@@ -2200,9 +2142,9 @@ impl StationCargoList {
         unsafe_code,
         reason = "reads the first live packet of the caller's list"
     )]
-    pub(crate) unsafe fn get_first_station(&self, s: &Services) -> StationID {
+    pub(crate) unsafe fn get_first_station(&self) -> StationID {
         // SAFETY: The module's contract.
-        unsafe { self.0.front_first_station(s) }
+        unsafe { self.0.front_first_station() }
     }
     /// `StationCargoList::ReservedCount`: returns sum of cargo reserved for loading onto
     /// vehicles.
@@ -2332,7 +2274,7 @@ pub(crate) unsafe fn check_cargo_capacity(
         // Any left-overs will be thrown away, but not their feeder share.
         if u32::from(source.cargo_cap) < unsafe { (*source.cargo).total_count() } {
             let amount = unsafe { (*source.cargo).total_count() } - u32::from(source.cargo_cap);
-            unsafe { VehicleCargoList::truncate(source.cargo, storage, amount) };
+            unsafe { VehicleCargoList::truncate(source.cargo, amount) };
         }
         src = src_part.next();
     }
@@ -2433,52 +2375,16 @@ crate::abi::layouts! {
         action_counts,
     };
     "OpenTTDCargoStorageServices" ["probe"] => Services {
-        can_allocate,
-        create,
-        destroy,
         flow_map,
-        packet,
-        packet_next,
         payment,
-        payment_state,
         shared,
     };
 }
 
-/// `CargoPacket(...)`: a new record with the original's defaults for null, or a copy of `p`
-/// for the split constructor `CargoPacket(count, feeder_share, original)`.
-///
-/// # Safety
-/// A non-null `p` is a live record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
-pub unsafe extern "C" fn openttd_rust_cargo_packet_new(p: *const CargoPacket) -> *mut CargoPacket {
-    Box::into_raw(Box::new(if p.is_null() {
-        CargoPacket::default()
-    } else {
-        // SAFETY: The caller's live record.
-        let cp = unsafe { *p };
-        native_assert!(cp.count != 0);
-        cp
-    }))
-}
-/// `~CargoPacket`: frees a record `openttd_rust_cargo_packet_new` made.
-///
-/// # Safety
-/// `p` came from `openttd_rust_cargo_packet_new` and is freed once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the caller's allocation"
-)]
-pub unsafe extern "C" fn openttd_rust_cargo_packet_destroy(p: *mut CargoPacket) {
-    // SAFETY: The caller's own allocation, freed once.
-    drop(unsafe { Box::from_raw(p) });
-}
 /// `CargoPacket::UpdateLoadingTile`.
 ///
 /// # Safety
-/// `p` is a live record and `s` the live storage table.
+/// `p` is a live packet and `s` the live storage table.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
@@ -2492,7 +2398,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
 /// `CargoPacket::GetDistance`.
 ///
 /// # Safety
-/// `p` is a live record and `s` the live storage table.
+/// `p` is a live packet and `s` the live storage table.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's record")]
 pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
@@ -2512,15 +2418,15 @@ pub extern "C" fn openttd_rust_cargo_list_new(vehicle: u8) -> *mut CargoList {
 /// `~CargoList`.
 ///
 /// # Safety
-/// `l` came from `openttd_rust_cargo_list_new` and is destroyed once; `s` is the live table.
+/// `l` came from `openttd_rust_cargo_list_new` and is destroyed once.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
     reason = "the exported symbol and the caller's allocation"
 )]
-pub unsafe extern "C" fn openttd_rust_cargo_list_destroy(l: *mut CargoList, s: *const Services) {
-    // SAFETY: The caller's own list and live table.
-    unsafe { CargoList::destroy(l, &*s) };
+pub unsafe extern "C" fn openttd_rust_cargo_list_destroy(l: *mut CargoList) {
+    // SAFETY: The caller's own list.
+    unsafe { CargoList::destroy(l) };
 }
 /// `CargoList::OnCleanPool`, and the clear of `ImportPackets`.
 ///
@@ -2659,7 +2565,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_key_count(l: *const CargoList) 
 pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
     l: *const CargoList,
     context: *mut c_void,
-    output: extern "C" fn(*mut c_void, u16, *mut NativeCargoPacket),
+    output: extern "C" fn(*mut c_void, u16, *mut CargoPacket),
 ) {
     // SAFETY: The caller's live list, which `output` does not change.
     let l = unsafe { &*l };
@@ -2673,12 +2579,12 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
     let mut it = l.front();
     while let Some(current) = it {
         it = l.after(current.token);
-        output(context, current.key.base(), current.shell);
+        output(context, current.key.base(), current.cp);
     }
 }
 /// `CargoList::ImportPackets`' insertion: `packets.push_back(cp)` for a vehicle list;
-/// `packets.Insert(key, cp)` for a station list, or the key alone for a null `shell`. The shell
-/// is not dereferenced.
+/// `packets.Insert(key, cp)` for a station list, or the key alone for a null `cp`, which is not
+/// dereferenced.
 ///
 /// # Safety
 /// `l` is a live list.
@@ -2687,73 +2593,58 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
 pub unsafe extern "C" fn openttd_rust_cargo_list_insert(
     l: *mut CargoList,
     key: u16,
-    shell: *mut NativeCargoPacket,
+    cp: *mut CargoPacket,
 ) {
     // SAFETY: The caller's live list.
     match unsafe { CargoList::typed(l) } {
-        Typed::Vehicle(l) => unsafe { (*l).push_back(shell) },
-        Typed::Station(l) if shell.is_null() => unsafe {
+        Typed::Vehicle(l) => unsafe { (*l).push_back(cp) },
+        Typed::Station(l) if cp.is_null() => unsafe {
             (*l).0.keys.insert(StationID::from_base(key));
         },
-        Typed::Station(l) => unsafe { (*l).insert(StationID::from_base(key), shell) },
+        Typed::Station(l) => unsafe { (*l).insert(StationID::from_base(key), cp) },
     }
 }
 /// `CargoList::InvalidateCache`.
 ///
 /// # Safety
-/// `l` is a live list and `s` the live table.
+/// `l` is a live list.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_rebuild(l: *mut CargoList, s: *const Services) {
-    // SAFETY: The caller's live list and table.
+pub unsafe extern "C" fn openttd_rust_cargo_list_rebuild(l: *mut CargoList) {
+    // SAFETY: The caller's live list.
     match unsafe { CargoList::typed(l) } {
-        Typed::Vehicle(l) => unsafe { VehicleCargoList::invalidate_cache(l, &*s) },
-        Typed::Station(l) => unsafe { CargoList::invalidate_cache(l, &*s) },
+        Typed::Vehicle(l) => unsafe { VehicleCargoList::invalidate_cache(l) },
+        Typed::Station(l) => unsafe { StationCargoList::invalidate_cache(l) },
     }
 }
 /// `VehicleCargoList::GetFirstStation` and `StationCargoList::GetFirstStation`.
 ///
 /// # Safety
-/// `l` is a live list and `s` the live table.
+/// `l` is a live list.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_first(
-    l: *const CargoList,
-    s: *const Services,
-) -> u16 {
-    // SAFETY: The caller's live list and table.
+pub unsafe extern "C" fn openttd_rust_cargo_list_first(l: *const CargoList) -> u16 {
+    // SAFETY: The caller's live list.
     match unsafe { CargoList::typed(l.cast_mut()) } {
-        Typed::Vehicle(l) => unsafe { (*l).get_first_station(&*s) }.base(),
-        Typed::Station(l) => unsafe { (*l).get_first_station(&*s) }.base(),
+        Typed::Vehicle(l) => unsafe { (*l).get_first_station() }.base(),
+        Typed::Station(l) => unsafe { (*l).get_first_station() }.base(),
     }
-}
-/// `VehicleCargoList::KeepAll`.
-///
-/// # Safety
-/// `l` is a live vehicle list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
-pub unsafe extern "C" fn openttd_rust_cargo_list_keep(l: *mut CargoList) {
-    // SAFETY: The caller's live vehicle list.
-    unsafe { (*VehicleCargoList::of(l)).keep_all() };
 }
 /// `VehicleCargoList::Append`.
 ///
 /// # Safety
-/// `l` is a live vehicle list, `s` the live table and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
+/// `l` is a live vehicle list and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
     l: *mut CargoList,
-    s: *const Services,
-    cp: *mut NativeCargoPacket,
+    cp: *mut CargoPacket,
     action: u8,
 ) {
-    // SAFETY: The caller's live list, table and packet.
+    // SAFETY: The caller's live list and packet.
     unsafe {
         VehicleCargoList::append(
             VehicleCargoList::of(l),
-            &*s,
             cp,
             MoveToAction::from_underlying(action),
         );
@@ -2762,33 +2653,31 @@ pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
 /// `StationCargoList::Append`.
 ///
 /// # Safety
-/// `l` is a live station list, `s` the live table and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
+/// `l` is a live station list and `cp` a live packet that is in no node of this list; it may still be in a node of another list, which the caller erases after the call, and a merge may delete it.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
     l: *mut CargoList,
-    s: *const Services,
-    cp: *mut NativeCargoPacket,
+    cp: *mut CargoPacket,
     next: u16,
 ) {
-    // SAFETY: The caller's live list, table and packet.
+    // SAFETY: The caller's live list and packet.
     unsafe {
-        StationCargoList::append(StationCargoList::of(l), &*s, cp, StationID::from_base(next));
+        StationCargoList::append(StationCargoList::of(l), cp, StationID::from_base(next));
     }
 }
 /// `VehicleCargoList::Truncate`.
 ///
 /// # Safety
-/// `l` is a live vehicle list and `s` the live table.
+/// `l` is a live vehicle list.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_truncate(
     l: *mut CargoList,
-    s: *const Services,
     max_move: u32,
 ) -> u32 {
-    // SAFETY: The caller's live list and table.
-    unsafe { VehicleCargoList::truncate(VehicleCargoList::of(l), &*s, max_move) }
+    // SAFETY: The caller's live list.
+    unsafe { VehicleCargoList::truncate(VehicleCargoList::of(l), max_move) }
 }
 /// `StationCargoList::Truncate(max_move)`, counting no source.
 ///
