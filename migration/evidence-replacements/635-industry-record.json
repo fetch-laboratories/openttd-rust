@@ -22,8 +22,8 @@
       "a new industry holds the member defaults": [
         "rust:lib:industry::record::tests::deletion_frees_the_slot_before_the_window_calls_and_cleaning_makes_none"
       ],
-      "a stored text keeps any bytes and is replaced whole": [
-        "rust:lib:industry::record::tests::trimming_keeps_the_slots_up_to_the_last_cargo"
+      "CmdIndustrySetText stores every byte and an empty text clears the field": [
+        "rust:lib:industry::record::tests::setting_the_text_keeps_every_byte_and_an_empty_text_clears_it"
       ]
     }
   }

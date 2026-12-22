@@ -525,9 +525,21 @@ mod tests {
             (0, 0, 0)
         );
 
+        // An industry with a size, whose destructor would read its tile, delete its news and
+        // close its windows.
+        industries.add_at(2, |i| {
+            i.location = TileArea { tile, w: 1, h: 1 };
+        });
+        let animation = crate::test_kit::leak(crate::animated_tile::Services {
+            industries: crate::test_kit::leak(s),
+            ..crate::test_tables::ANIMATION
+        });
+        let previous = crate::animated_tile::exchange(animation);
+        news::take();
         drop(industries);
+        crate::animated_tile::exchange(previous);
         assert_eq!(INDUSTRY_POOL.num_items(), 0);
-        assert_eq!(windows::take(), []);
+        assert_eq!((windows::take(), news::take()), (vec![], vec![]));
     }
 
     /// An accepted slot's history is made once, zeroed, and keeps its address while the slots
@@ -544,19 +556,20 @@ mod tests {
             assert_eq!(*history, [AcceptedHistory::default(); HISTORY_RECORDS]);
             (*history)[2].waiting = 9;
         }
-        let first = slots.as_ptr();
-        for cargo in 4..40 {
-            slots.push(AcceptedCargo::new(CargoType::from_base(cargo)));
-        }
-        assert_ne!(slots.as_ptr(), first, "the slots moved");
-        assert_eq!(slots[0].get_or_create_history(), history);
+        // Move the slot to an allocation made while its first is still live.
+        let mut moved = NativeVec::new();
+        moved.reserve(2);
+        moved.push(AcceptedCargo::new(CargoType::from_base(4)));
+        assert_ne!(moved.as_ptr(), slots.as_ptr());
+        std::mem::swap(&mut moved[0], &mut slots[0]);
+        assert_eq!(moved[0].get_or_create_history(), history);
         // SAFETY: As above.
         let waiting = unsafe { (*history)[2].waiting };
         assert_eq!(waiting, 9);
     }
 
     /// Trimming drops the slots after the last that has a cargo, and a kept slot's history
-    /// stays where it was. The text holds any bytes, and an assignment replaces it whole.
+    /// stays where it was.
     #[test]
     #[expect(unsafe_code, reason = "trims and reads the test's own industry")]
     fn trimming_keeps_the_slots_up_to_the_last_cargo() {
@@ -576,12 +589,42 @@ mod tests {
         let produced: Vec<_> = industry.produced.iter().map(|p| p.cargo).collect();
         assert_eq!((accepted, produced), (vec![invalid, cargo], vec![cargo]));
         assert_eq!(industry.accepted[1].history, history);
+    }
 
-        let text = [0, 0xFF, 0x1E, b'a'];
-        industry.text = NativeVec::from_vec(text.to_vec());
-        assert_eq!(industry.text[..], text);
-        industry.text = NativeVec::new();
-        assert!(industry.text.is_empty());
+    /// `CmdIndustrySetText` stores every byte of the text, zero bytes included, and an empty
+    /// text clears the one before.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the test's live industry")]
+    fn setting_the_text_keeps_every_byte_and_an_empty_text_clears_it() {
+        extern "C" fn deity() -> u8 {
+            Owner::OWNER_DEITY.base()
+        }
+        let _lock = lock();
+        windows::take();
+        let shared = crate::services::Services {
+            current_company: deity,
+            ..crate::test_tables::SHARED
+        };
+        let industries = TestIndustries::new();
+        let i = industries.add_at(5, |_| ());
+        for bytes in [&[0, 0xFF, 0x1E, b'a'][..], &[]] {
+            let args = super::super::commands::CmdIndustrySetText {
+                ind_id: IndustryID::from_base(5),
+                text: ByteSpan {
+                    data: bytes.as_ptr().cast_mut(),
+                    size: bytes.len(),
+                },
+            };
+            let execute = crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            );
+            assert!(super::super::commands::cmd_industry_set_text(
+                execute, args, &shared
+            ));
+            // SAFETY: The test's live industry; the borrow ends here.
+            assert_eq!(unsafe { &(*i).text }[..], *bytes);
+        }
+        windows::take();
     }
 
     /// Formatting an industry's name can ask for that name: the inner request fills the empty
@@ -598,11 +641,21 @@ mod tests {
             // SAFETY: The test's live industry.
             news::bytes(unsafe { openttd_rust_industry_cached_name(i) })
         }
+        /// The outer call's text is asked for first.
+        fn answer() -> Vec<u8> {
+            let text = if INNER.get().is_null() {
+                b"inner"
+            } else {
+                b"outer"
+            };
+            text.to_vec()
+        }
         let _lock = lock();
         news::take();
         let industries = TestIndustries::new();
         let i = industries.add_at(6, |_| ());
         INNER.set(i);
+        news::answer_get_string(Some(answer));
         news::observe(Some(|_| {
             let i = INNER.replace(ptr::null_mut());
             if !i.is_null() {
@@ -611,15 +664,16 @@ mod tests {
         }));
         let outer = name(i);
         news::observe(None);
+        news::answer_get_string(None);
+        assert_eq!((NAME.take(), outer), (b"inner".to_vec(), b"outer".to_vec()));
         let id = crate::table::strings::STR_INDUSTRY_NAME.base();
-        let expected = news::formatted(id, &[6]);
-        assert_eq!((outer, NAME.take()), (expected.clone(), expected.clone()));
         let formatting = news::Effect::GetString(id, vec![6]);
         assert_eq!(news::take(), [formatting.clone(), formatting.clone()]);
-        assert_eq!(name(i), expected);
+        // The next read is the outer call's text, and formats nothing.
+        assert_eq!(name(i), b"outer");
         assert_eq!(news::take(), []);
         clear_all_industry_cached_names();
-        assert_eq!(name(i), expected);
+        assert_eq!(name(i), news::formatted(id, &[6]));
         assert_eq!(news::take(), [formatting]);
     }
 }
