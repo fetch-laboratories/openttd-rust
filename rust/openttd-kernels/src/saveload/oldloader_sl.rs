@@ -645,7 +645,6 @@ static TTO_TO_TTD: [u8; TTO_ENGINES] = [
     unsafe_code,
     reason = "reads the process-lifetime engine loading table and constructs staged records"
 )]
-#[expect(clippy::too_many_lines, reason = "the complete `FixTTOEngines` body")]
 fn fix_tto_engines(s: &crate::engine::Services) -> bool {
     for v in crate::engine::vehicles(s) {
         let engine_type = usize::from(v.engine_type().base());
@@ -1200,9 +1199,11 @@ mod tests {
             RoadVehicleInfo, ShipVehicleInfo,
         };
         use crate::test_kit::leak;
-        let mut info = EngineInfo::default();
-        info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).base();
-        info.variant_id = EngineID::Invalid;
+        let info = EngineInfo {
+            climates: LandscapeTypes::from_element(LandscapeType::Temperate).base(),
+            variant_id: EngineID::Invalid,
+            ..EngineInfo::default()
+        };
         let defaults: &'static Defaults = leak(Defaults {
             info: leak([info; 256]).as_ptr(),
             rail: leak([RailVehicleInfo::default(); 116]).as_ptr(),

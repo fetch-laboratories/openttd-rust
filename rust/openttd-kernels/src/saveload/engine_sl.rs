@@ -43,127 +43,134 @@ fn capabilities(services: &OpenTTDSaveLoadServices) -> &'static Capabilities {
     unsafe { &*((*services.shared).company_identity)() }.capabilities()
 }
 
+/// `_engine_desc`, but for its last entry, `name`.
+static ENGINE_DESC: [SaveLoad; 19] = [
+    sle_condvar(
+        b"intro_date",
+        offset_of!(Lifecycle, intro_date),
+        VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_31,
+    ),
+    sle_condvar(
+        b"intro_date",
+        offset_of!(Lifecycle, intro_date),
+        VarTypes::SLE_INT32,
+        SaveLoadVersion::SLV_31,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"age",
+        offset_of!(Lifecycle, age),
+        VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_31,
+    ),
+    sle_condvar(
+        b"age",
+        offset_of!(Lifecycle, age),
+        VarTypes::SLE_INT32,
+        SaveLoadVersion::SLV_31,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_var(
+        b"reliability",
+        offset_of!(Lifecycle, reliability),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"reliability_spd_dec",
+        offset_of!(Lifecycle, reliability_spd_dec),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"reliability_start",
+        offset_of!(Lifecycle, reliability_start),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"reliability_max",
+        offset_of!(Lifecycle, reliability_max),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"reliability_final",
+        offset_of!(Lifecycle, reliability_final),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"duration_phase_1",
+        offset_of!(Lifecycle, duration_phase_1),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"duration_phase_2",
+        offset_of!(Lifecycle, duration_phase_2),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(
+        b"duration_phase_3",
+        offset_of!(Lifecycle, duration_phase_3),
+        VarTypes::SLE_UINT16,
+    ),
+    sle_var(b"flags", offset_of!(Lifecycle, flags), VarTypes::SLE_UINT8),
+    sle_condvar(
+        b"preview_asked",
+        offset_of!(Lifecycle, preview_asked),
+        VarTypes::SLE_UINT16,
+        SaveLoadVersion::SLV_179,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"preview_company",
+        offset_of!(Lifecycle, preview_company),
+        VarTypes::SLE_UINT8,
+        SaveLoadVersion::SLV_179,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_var(
+        b"preview_wait",
+        offset_of!(Lifecycle, preview_wait),
+        VarTypes::SLE_UINT8,
+    ),
+    sle_condvar(
+        b"company_avail",
+        offset_of!(Lifecycle, company_avail),
+        VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_U16),
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SLV_104,
+    ),
+    sle_condvar(
+        b"company_avail",
+        offset_of!(Lifecycle, company_avail),
+        VarTypes::SLE_UINT16,
+        SaveLoadVersion::SLV_104,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+    sle_condvar(
+        b"company_hidden",
+        offset_of!(Lifecycle, company_hidden),
+        VarTypes::SLE_UINT16,
+        SaveLoadVersion::SLV_193,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+];
+
 /// `_engine_desc`; `name` is the staged `_engine_name` of the row, which the codec reads or
 /// writes and which outlives the table's use.
-fn engine_desc(name: *mut Vec<u8>) -> [SaveLoad; 20] {
-    [
-        sle_condvar(
-            b"intro_date",
-            offset_of!(Lifecycle, intro_date),
-            VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
-            SaveLoadVersion::SL_MIN_VERSION,
-            SaveLoadVersion::SLV_31,
-        ),
-        sle_condvar(
-            b"intro_date",
-            offset_of!(Lifecycle, intro_date),
-            VarTypes::SLE_INT32,
-            SaveLoadVersion::SLV_31,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_condvar(
-            b"age",
-            offset_of!(Lifecycle, age),
-            VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_I32),
-            SaveLoadVersion::SL_MIN_VERSION,
-            SaveLoadVersion::SLV_31,
-        ),
-        sle_condvar(
-            b"age",
-            offset_of!(Lifecycle, age),
-            VarTypes::SLE_INT32,
-            SaveLoadVersion::SLV_31,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_var(
-            b"reliability",
-            offset_of!(Lifecycle, reliability),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"reliability_spd_dec",
-            offset_of!(Lifecycle, reliability_spd_dec),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"reliability_start",
-            offset_of!(Lifecycle, reliability_start),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"reliability_max",
-            offset_of!(Lifecycle, reliability_max),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"reliability_final",
-            offset_of!(Lifecycle, reliability_final),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"duration_phase_1",
-            offset_of!(Lifecycle, duration_phase_1),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"duration_phase_2",
-            offset_of!(Lifecycle, duration_phase_2),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(
-            b"duration_phase_3",
-            offset_of!(Lifecycle, duration_phase_3),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(b"flags", offset_of!(Lifecycle, flags), VarTypes::SLE_UINT8),
-        sle_condvar(
-            b"preview_asked",
-            offset_of!(Lifecycle, preview_asked),
-            VarTypes::SLE_UINT16,
-            SaveLoadVersion::SLV_179,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_condvar(
-            b"preview_company",
-            offset_of!(Lifecycle, preview_company),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_179,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_var(
-            b"preview_wait",
-            offset_of!(Lifecycle, preview_wait),
-            VarTypes::SLE_UINT8,
-        ),
-        sle_condvar(
-            b"company_avail",
-            offset_of!(Lifecycle, company_avail),
-            VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_U16),
-            SaveLoadVersion::SL_MIN_VERSION,
-            SaveLoadVersion::SLV_104,
-        ),
-        sle_condvar(
-            b"company_avail",
-            offset_of!(Lifecycle, company_avail),
-            VarTypes::SLE_UINT16,
-            SaveLoadVersion::SLV_104,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sle_condvar(
-            b"company_hidden",
-            offset_of!(Lifecycle, company_hidden),
-            VarTypes::SLE_UINT16,
-            SaveLoadVersion::SLV_193,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-        sleg_condsstr(
-            b"name",
-            name,
-            VarTypes::SLE_STR,
-            SaveLoadVersion::SLV_84,
-            SaveLoadVersion::SL_MAX_VERSION,
-        ),
-    ]
+fn engine_desc(name: *mut Vec<u8>) -> Vec<SaveLoad> {
+    let name = sleg_condsstr(
+        b"name",
+        name,
+        VarTypes::SLE_STR,
+        SaveLoadVersion::SLV_84,
+        SaveLoadVersion::SL_MAX_VERSION,
+    );
+    ENGINE_DESC
+        .iter()
+        .map(SaveLoad::copy)
+        .chain([name])
+        .collect()
 }
 
 /// Original field order for `_engine_desc`.

@@ -55,7 +55,7 @@ fn staged_engines_copy_into_the_pool_and_the_staging_empties() {
     let first = get_temp_data_engine(id(0));
     assert_eq!(first.r#type(), VehicleType::VEH_INVALID);
     assert_eq!(first.preview_company(), CompanyID::Invalid);
-    assert!(first.name().is_empty());
+    assert_eq!(first.name(), b"");
     first.set_age(-123);
     first.set_name(b"name\0bytes".to_vec());
     for i in 1..3 {

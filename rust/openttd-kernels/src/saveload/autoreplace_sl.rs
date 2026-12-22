@@ -124,10 +124,9 @@ impl RustChunkHandler for ErnwChunkHandler {
             sl_object(services, er.as_ptr().cast(), &slt)?;
 
             /* Advanced vehicle lists, ungrouped vehicles got added */
-            if version_before(SaveLoadVersion::SLV_60) {
-                er.set_group_id(GroupID::ALL_GROUP);
-            } else if version_before(SaveLoadVersion::SLV_71)
-                && er.group_id() == GroupID::DEFAULT_GROUP
+            if version_before(SaveLoadVersion::SLV_60)
+                || (version_before(SaveLoadVersion::SLV_71)
+                    && er.group_id() == GroupID::DEFAULT_GROUP)
             {
                 er.set_group_id(GroupID::ALL_GROUP);
             }

@@ -165,8 +165,8 @@ fn asked() -> Vec<(u16, u32, u32)> {
 /// `GetPrice(price, factor, file, -8)` with the file's `shift`: the saturated `Money` product,
 /// shifted right arithmetically by `8 - shift`.
 fn price_of(base: i64, factor: u16, shift: i8) -> i64 {
-    let product = (i128::from(base) * i128::from(factor))
-        .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+    let product = i128::from(base) * i128::from(factor);
+    let product = i64::try_from(product).unwrap_or(if product < 0 { i64::MIN } else { i64::MAX });
     product >> (8 - i32::from(shift))
 }
 
@@ -308,9 +308,10 @@ fn life_length_wraps_as_the_originals_day_count() {
             record.info.lifelength = years;
             // The low 32 bits of the exact product.
             let exact = (i64::from(years) + i64::from(extension)) * 366;
+            let days = get_life_length_in_days(&s, EngineRef::of(&raw const record)).base();
             assert_eq!(
-                get_life_length_in_days(&s, EngineRef::of(&raw const record)).base(),
-                exact as i32,
+                i64::from(days).rem_euclid(1 << 32),
+                exact.rem_euclid(1 << 32),
                 "{years} {extension}"
             );
         }
