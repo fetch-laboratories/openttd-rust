@@ -24,6 +24,7 @@ use std::ptr;
 /// The tile of the industry.
 const TILE: TileIndex = TileIndex::from_base(0x500);
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// The news and script effects before each window call and before the tile is cleared, and
     /// the pool's items then.
@@ -57,7 +58,14 @@ thread_local! {
             ..crate::test_tables::STATION_COMMANDS
         });
     static CATCHMENT: &'static crate::station::CatchmentServices =
-        leak(crate::test_tables::CATCHMENT);
+        leak(crate::station::CatchmentServices {
+            // The map alone, which the test installs.
+            shared: leak(crate::services::Services {
+                map: crate::map_func::fixture::statics(),
+                ..crate::test_tables::SHARED
+            }),
+            ..crate::test_tables::CATCHMENT
+        });
     static SUBSIDIES: &'static crate::subsidy::Services = leak(crate::test_tables::SUBSIDY);
 }
 fn step() {
@@ -98,6 +106,7 @@ extern "C" fn yes() -> bool {
 /// The industry tables, over `shared`, that a deletion reads.
 fn industries(shared: &crate::services::Services) -> &'static crate::animated_tile::Services {
     leak(crate::animated_tile::Services {
+        shared,
         industries: leak(Services {
             shared,
             resolver: leak(resolver::ResolverServices {

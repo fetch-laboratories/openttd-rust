@@ -44,7 +44,7 @@
   {
     "added": {
       "tools/migration/windows-abi.cpp": 4,
-      "tools/simulation/industry-pool-fixture.hpp": 44
+      "tools/simulation/industry-pool-fixture.hpp": 39
     },
     "counter": "tools_cpp",
     "existing_alternatives": "An #ifdef WITH_RUST at each of the eleven consoles' pool calls. The consoles drive C++ command and resolver facades that a Rust test cannot reach.",
