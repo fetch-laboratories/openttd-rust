@@ -1,0 +1,595 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! `industry.h`: base of all industries. The industry pool's items are the [`Industry`] records
+//! themselves; no C++ shell exists, and the generated declaration is C++'s `Industry`, which C++
+//! reads in place through a view of the pool. The registry of each type's industries is the
+//! builder's (`industry.rs`).
+//!
+//! Contract: every access runs with the game-state mutex held. An industry is live from the
+//! lookup or allocation that returns it until its deletion. Services, resolvers and commands can
+//! revisit it, so no reference to a record or to its vectors spans one.
+#![deny(unsafe_code)]
+
+use super::{IndustryControlFlags, IndustryDirectoryInvalidateWindowData, Services};
+use crate::cargo_type::CargoType;
+use crate::company_type::Owner;
+use crate::gfx_type::Colours;
+use crate::history_type::{HISTORY_RECORDS, HistoryData, ValidHistoryMask};
+use crate::industry_type::{IndustryID, IndustryType};
+use crate::industrytype::NativeVec;
+use crate::map_func::TileTypeAccess;
+use crate::newgrf_storage::PersistentStorage;
+use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::services::ByteSpan;
+use crate::station::StationList;
+use crate::station_type::Station;
+use crate::strings_type::StringParameterData::Integer;
+use crate::subsidy_type::PartsOfSubsidy;
+use crate::tile_type::TileIndex;
+use crate::tilearea::TileArea;
+use crate::timer_game_calendar::CalendarDate;
+use crate::timer_game_economy::{EconomyDate, EconomyYear};
+use crate::town_type::TownHandle;
+use crate::window_func::{invalidate_window_data, set_window_dirty};
+use crate::window_type::{WindowClass, WindowNumber};
+use std::ptr;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `Industry::ProducedHistory`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    "IndustryProducedHistory" ["industry_history"] => pub struct ProducedHistory {
+        /// Total produced
+        pub production: u16,
+        /// Total transported
+        pub transported: u16,
+    }
+    /// `Industry::AcceptedHistory`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    "IndustryAcceptedHistory" ["industry_history"] => pub struct AcceptedHistory {
+        /// Total accepted.
+        pub accepted: u16,
+        /// Average waiting.
+        pub waiting: u16,
+    }
+    /// `Industry::ProducedCargo`.
+    #[derive(Clone)]
+    "IndustryProducedCargo" ["industry"] => pub struct ProducedCargo {
+        /// Cargo type
+        pub cargo: CargoType,
+        /// Amount of cargo produced
+        pub waiting: u16,
+        /// Production rate
+        pub rate: u8,
+        /// History of cargo produced and transported for this month and 24 previous months
+        pub history: HistoryData<ProducedHistory> => "HistoryData<IndustryProducedHistory>",
+    }
+    /// `Industry::AcceptedCargo`.
+    "IndustryAcceptedCargo" ["industry"] => pub struct AcceptedCargo {
+        /// Cargo type
+        pub cargo: CargoType,
+        /// Amount of cargo waiting to processed
+        pub waiting: u16,
+        /// Accumulated waiting total over the last month, used to calculate average.
+        pub accumulated_waiting: u32,
+        /// Last day cargo was accepted by this industry
+        pub last_accepted: EconomyDate => "TimerGameEconomy::Date",
+        /// History of accepted and waiting cargo: null until its first use, then the slot's own
+        /// allocation, which keeps its address while the slots move.
+        pub history: *mut HistoryData<AcceptedHistory> => "HistoryData<IndustryAcceptedHistory> *",
+    }
+    /// `Industry`: defines the internal data of a functional industry.
+    "Industry" ["industry"] => pub struct Industry {
+        /// `PoolItem::index`: the industry's slot, or `IndustryID::Invalid` of the unpooled
+        /// industry a construction check resolves.
+        pub index: IndustryID => "IndustryID",
+        /// Location of the industry
+        pub location: TileArea => "TileArea",
+        /// Nearest town: its native shell. While a save loads it holds the reference number
+        /// until pointer fixing.
+        pub town: *mut TownHandle => "Town *",
+        /// Associated neutral station: its native shell, or the reference number as `town`.
+        pub neutral_station: *mut Station => "Station *",
+        /// Mask of valid history records.
+        pub valid_history: ValidHistoryMask,
+        /// produced cargo slots
+        pub produced: NativeVec<ProducedCargo> => "RustVector<IndustryProducedCargo>",
+        /// accepted cargo slots
+        pub accepted: NativeVec<AcceptedCargo> => "RustVector<IndustryAcceptedCargo>",
+        /// general production level
+        pub prod_level: u8,
+        /// used for animation and/or production (if available cargo)
+        pub counter: u16,
+        /// type of industry.
+        pub r#type: IndustryType,
+        /// owner of the industry.  Which SHOULD always be (imho) `OWNER_NONE`
+        pub owner: Owner => "Owner",
+        /// randomized colour of the industry, for display purpose
+        pub random_colour: Colours => "Colours",
+        /// last economy year of production
+        pub last_prod_year: EconomyYear => "TimerGameEconomy::Year",
+        /// flag that indicate this has been the closest industry chosen for cargo delivery by a
+        /// station. see `DeliverGoodsToIndustry`
+        pub was_cargo_delivered: u8,
+        /// flags overriding standard behaviours
+        pub ctlflags: IndustryControlFlags => "IndustryControlFlags",
+        /// NOSAVE: is this industry a source/destination of a subsidy?
+        pub part_of_subsidy: PartsOfSubsidy => "PartsOfSubsidy",
+        /// NOSAVE: List of nearby stations.
+        pub stations_near: StationList => "OpenTTDStationList",
+        /// NOSAVE: Cache of the resolved name of the industry
+        pub cached_name: NativeVec<u8> => "RustVector<uint8_t>",
+        /// Founder of the industry
+        pub founder: Owner => "Owner",
+        /// Date of the construction of the industry
+        pub construction_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Way the industry was constructed (@see `IndustryConstructionType`)
+        pub construction_type: u8,
+        /// Which tile layout was used when creating the industry
+        pub selected_layout: u8,
+        /// Which company has exclusive rights to deliver cargo (`INVALID_OWNER` = anyone)
+        pub exclusive_supplier: Owner => "Owner",
+        /// Which company has exclusive rights to take cargo (`INVALID_OWNER` = anyone)
+        pub exclusive_consumer: Owner => "Owner",
+        /// General text with additional information.
+        pub text: NativeVec<u8> => "RustEncodedText",
+        /// Random value used for randomisation of all kinds of things
+        pub random: u16,
+        /// Persistent storage for `NewGRF` industries: its C++ pool item, or the reference
+        /// number as `town`.
+        pub psa: *mut PersistentStorage => "PersistentStorage *",
+    }
+}
+
+impl ProducedCargo {
+    /// `ProducedCargo{cargo, 0, 0, {}}`.
+    pub(crate) const fn new(cargo: CargoType) -> Self {
+        Self {
+            cargo,
+            waiting: 0,
+            rate: 0,
+            history: [ProducedHistory {
+                production: 0,
+                transported: 0,
+            }; HISTORY_RECORDS],
+        }
+    }
+}
+
+impl AcceptedCargo {
+    /// `AcceptedCargo{cargo, 0, 0, {}, {}}`.
+    pub(crate) const fn new(cargo: CargoType) -> Self {
+        Self {
+            cargo,
+            waiting: 0,
+            accumulated_waiting: 0,
+            last_accepted: EconomyDate::from_base(0),
+            history: ptr::null_mut(),
+        }
+    }
+
+    /// `AcceptedCargo::GetOrCreateHistory`: get history data, creating it if necessary.
+    pub(crate) fn get_or_create_history(&mut self) -> *mut HistoryData<AcceptedHistory> {
+        if self.history.is_null() {
+            self.history = Box::into_raw(Box::new([AcceptedHistory::default(); HISTORY_RECORDS]));
+        }
+        self.history
+    }
+}
+
+impl Drop for AcceptedCargo {
+    #[expect(unsafe_code, reason = "frees the slot's own history")]
+    fn drop(&mut self) {
+        if !self.history.is_null() {
+            // SAFETY: `get_or_create_history` made the slot's one allocation, and C++ copies no
+            // slot.
+            drop(unsafe { Box::from_raw(self.history) });
+        }
+    }
+}
+
+impl Industry {
+    /// `Industry(tile)`: the members' defaults, in slot `index`, at `tile`.
+    pub(crate) const fn new(index: IndustryID, tile: TileIndex) -> Self {
+        Self {
+            index,
+            location: TileArea { tile, w: 0, h: 0 },
+            town: ptr::null_mut(),
+            neutral_station: ptr::null_mut(),
+            valid_history: 0,
+            produced: NativeVec::new(),
+            accepted: NativeVec::new(),
+            prod_level: 0,
+            counter: 0,
+            r#type: IndustryType::from_base(0),
+            owner: Owner::INVALID_OWNER,
+            random_colour: Colours::COLOUR_BEGIN,
+            last_prod_year: EconomyYear::from_base(0),
+            was_cargo_delivered: 0,
+            ctlflags: IndustryControlFlags::EMPTY,
+            part_of_subsidy: PartsOfSubsidy::EMPTY,
+            stations_near: StationList::new(),
+            cached_name: NativeVec::new(),
+            founder: Owner::INVALID_OWNER,
+            construction_date: CalendarDate::from_base(0),
+            construction_type: 0,
+            selected_layout: 0,
+            exclusive_supplier: Owner::INVALID_OWNER,
+            exclusive_consumer: Owner::INVALID_OWNER,
+            text: NativeVec::new(),
+            random: 0,
+            psa: ptr::null_mut(),
+        }
+    }
+}
+
+impl PoolRecord for Industry {
+    type Index = IndustryID;
+    const NAME: &'static str = "Industry";
+    const MAX_SIZE: usize = IndustryID::End.base() as usize;
+    const GROWTH_STEP: usize = 64;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+    )]
+    fn id(index: usize) -> IndustryID {
+        IndustryID::from_base(index as u16)
+    }
+
+    #[expect(unsafe_code, reason = "the address of the pool item's field")]
+    fn index_address(item: *mut Self) -> *mut IndustryID {
+        // SAFETY: The pool passes the address of an item; no reference is formed.
+        unsafe { &raw mut (*item).index }
+    }
+}
+
+impl PoolId for IndustryID {
+    fn index(self) -> usize {
+        usize::from(self.base())
+    }
+}
+
+/// `_industry_pool`: the pool of industries.
+pub(crate) static INDUSTRY_POOL: RecordPool<Industry> = RecordPool::new();
+
+/// `_industry_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_pool() -> *mut PoolCore {
+    INDUSTRY_POOL.core()
+}
+
+/// `Industry::IsValidID(index)`, over the whole `size_t` a caller holds: no index beyond
+/// `IndustryID` is narrowed to a live one.
+pub(crate) fn is_valid_id(index: u32) -> bool {
+    u16::try_from(index).is_ok_and(|index| {
+        INDUSTRY_POOL
+            .get_if_valid(IndustryID::from_base(index))
+            .is_some()
+    })
+}
+
+/// `Industry::GetByTile`: get the industry of the given tile, which is an industry tile.
+/// `GetIndustryIndex` holds the one tile-type assertion, which a reporting reader reports.
+pub(crate) fn get_by_tile(m: &TileTypeAccess, tile: TileIndex) -> *mut Industry {
+    INDUSTRY_POOL.get(
+        m.with_native_assert(|m| crate::industry_map::get_industry_index(m, tile))
+            .expect("live map scalar"),
+    )
+}
+
+/// `delete i`: `~Industry`, then the slot is freed, then `Industry::PostDestructor`. The slot
+/// stays published through the destructor's body.
+///
+/// # Safety
+/// `i` is a live item of the pool, not read after, and no reference to it or to the registry
+/// is held.
+#[expect(unsafe_code, reason = "destroys a pool item")]
+pub(crate) unsafe fn delete_industry(i: *mut Industry, s: &Services) {
+    // SAFETY: The caller's contract.
+    unsafe {
+        super::lifecycle::industry_destruct(i, s, s.resolver().lifecycle());
+        INDUSTRY_POOL.delete(i);
+    }
+    post_destructor();
+}
+
+/// `Industry::PostDestructor`: invalidating some stuff after removing item from the pool.
+fn post_destructor() {
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.to_underlying()),
+        false,
+    );
+    set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
+}
+
+/// The industry table the animated-tile table holds for the process.
+#[expect(unsafe_code, reason = "a reference to a process-lifetime table")]
+pub(crate) fn industry_services() -> &'static Services {
+    // SAFETY: The installed animated-tile table points at the process-lifetime industry table.
+    unsafe { &*crate::animated_tile::services().industries }
+}
+
+/// `delete industry`, for the scenario editor's remove-all button.
+///
+/// # Safety
+/// As [`delete_industry`].
+#[expect(unsafe_code, reason = "an export that destroys a pool item")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_delete(industry: *mut Industry) {
+    // SAFETY: The caller's contract.
+    unsafe { delete_industry(industry, industry_services()) };
+}
+
+/// `Industry::GetCachedName`: the industry's name, which is resolved and cached while the
+/// cache is empty. The view lasts until the industry's name is cleared or filled again.
+///
+/// # Safety
+/// `industry` is a live item of the pool.
+#[expect(
+    unsafe_code,
+    reason = "an export that reads and fills the live record's cache"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_cached_name(industry: *mut Industry) -> ByteSpan {
+    // SAFETY: The caller's contract; the view is of the record's own bytes, and the borrow ends
+    // before the fill.
+    unsafe {
+        if (*industry).cached_name.is_empty() {
+            fill_cached_name(industry);
+        }
+        let name = &(*industry).cached_name;
+        ByteSpan {
+            data: name.as_mut_ptr(),
+            size: name.len(),
+        }
+    }
+}
+
+/// `Industry::FillCachedName`. Formatting `STR_INDUSTRY_NAME` reads the cached name again while
+/// it is still empty, which fills it with the full name first; this result replaces that one.
+///
+/// # Safety
+/// `industry` is a live item of the pool, to which no reference is held.
+#[expect(unsafe_code, reason = "reads and writes the live record")]
+unsafe fn fill_cached_name(industry: *mut Industry) {
+    // SAFETY: The caller's contract; no borrow of the record spans the formatting.
+    unsafe {
+        let index = (*industry).index;
+        let name = crate::strings_func::get_string(
+            crate::table::strings::STR_INDUSTRY_NAME,
+            [Integer(u64::from(index.base()))],
+        );
+        (*industry).cached_name = NativeVec::from_vec(name);
+    }
+}
+
+/// `ClearAllIndustryCachedNames`.
+#[expect(unsafe_code, reason = "writes the live records")]
+pub(crate) fn clear_all_industry_cached_names() {
+    for ind in INDUSTRY_POOL.iter() {
+        // SAFETY: A live item, to which no reference is held.
+        unsafe { (*ind).cached_name = NativeVec::new() };
+    }
+}
+
+/// `ClearAllIndustryCachedNames`, for C++.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_clear_cached_names() {
+    clear_all_industry_cached_names();
+}
+
+/// Industries for tests: an unpooled one, and those of the production pool, whose user holds the
+/// lock of the process-wide state.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::{INDUSTRY_POOL, Industry};
+    use crate::industry_type::IndustryID;
+    use crate::tile_type::TileIndex;
+
+    /// An unpooled default industry with this index.
+    pub(crate) fn industry(index: IndustryID) -> Industry {
+        Industry::new(index, TileIndex::INVALID_TILE)
+    }
+
+    /// The production pool's industries, which are cleaned when this is dropped.
+    pub(crate) struct TestIndustries(());
+
+    impl TestIndustries {
+        /// The production pool, which holds no industry.
+        pub(crate) fn new() -> Self {
+            assert_eq!(INDUSTRY_POOL.num_items(), 0);
+            Self(())
+        }
+
+        /// A new industry in slot `index`, changed by `edit`.
+        pub(crate) fn add_at(&self, index: u16, edit: impl FnOnce(&mut Industry)) -> *mut Industry {
+            INDUSTRY_POOL
+                .allocate_at(IndustryID::from_base(index), |index| {
+                    let mut i = industry(index);
+                    edit(&mut i);
+                    i
+                })
+                .unwrap()
+        }
+    }
+
+    impl Drop for TestIndustries {
+        fn drop(&mut self) {
+            INDUSTRY_POOL.clean();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::TestIndustries;
+    use super::*;
+    use crate::news_func::testing as news;
+    use crate::window_func::testing as windows;
+    use std::cell::{Cell, RefCell};
+
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `~Industry` of an industry without a size returns before it reaches the world, and its
+    /// slot is free when `PostDestructor`'s two window calls run. A walk goes on past the item
+    /// it deletes, and the next industry takes the lowest free slot with the members' defaults.
+    /// Cleaning the pool runs neither the destructor nor the window calls.
+    #[test]
+    #[expect(unsafe_code, reason = "reads and deletes the pool's industries")]
+    fn deletion_frees_the_slot_before_the_window_calls_and_cleaning_makes_none() {
+        thread_local! {
+            /// The pool's items at each window call.
+            static AT_WINDOWS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+        }
+        let _lock = lock();
+        let shared = crate::test_kit::leak(crate::test_tables::SHARED);
+        let s = Services {
+            shared,
+            resolver: crate::test_kit::leak(super::super::resolver::ResolverServices {
+                lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
+                ..crate::test_tables::INDUSTRY_RESOLVER
+            }),
+            ..Services::TEST_TABLE
+        };
+        let industries = TestIndustries::new();
+        windows::take();
+        for index in 0..4 {
+            industries.add_at(index, |i| i.counter = index);
+        }
+        windows::observe(Some(|_| {
+            AT_WINDOWS.with_borrow_mut(|w| w.push(INDUSTRY_POOL.num_items()));
+        }));
+        let mut walked = Vec::new();
+        for i in INDUSTRY_POOL.iter() {
+            // SAFETY: A live item, not read after its deletion.
+            unsafe {
+                walked.push((*i).index.base());
+                if (*i).counter == 1 || (*i).counter == 2 {
+                    delete_industry(i, &s);
+                }
+            }
+        }
+        windows::observe(None);
+        assert_eq!(walked, [0, 1, 2, 3]);
+        assert_eq!(AT_WINDOWS.take(), [3, 3, 2, 2]);
+        let deletion = [
+            windows::Effect::InvalidateWindowData(
+                WindowClass::WC_INDUSTRY_DIRECTORY,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            ),
+            windows::Effect::SetWindowDirty(
+                WindowClass::WC_BUILD_INDUSTRY,
+                WindowNumber::from_base(0),
+            ),
+        ];
+        assert_eq!(windows::take(), [deletion, deletion].concat());
+
+        let tile = TileIndex::from_base(77);
+        assert!(INDUSTRY_POOL.can_allocate(1));
+        let i = INDUSTRY_POOL.allocate(shared, |index| Industry::new(index, tile));
+        // SAFETY: The new item, which nothing changes for the borrow.
+        let i = unsafe { &*i };
+        assert_eq!(
+            (i.index.base(), i.location.tile, i.location.w, i.counter),
+            (1, tile, 0, 0)
+        );
+        assert_eq!(
+            [
+                i.owner,
+                i.founder,
+                i.exclusive_supplier,
+                i.exclusive_consumer
+            ],
+            [Owner::INVALID_OWNER; 4]
+        );
+        assert!(i.town.is_null() && i.neutral_station.is_null() && i.psa.is_null());
+        assert_eq!(
+            (i.produced.len(), i.accepted.len(), i.valid_history),
+            (0, 0, 0)
+        );
+
+        drop(industries);
+        assert_eq!(INDUSTRY_POOL.num_items(), 0);
+        assert_eq!(windows::take(), []);
+    }
+
+    /// An accepted slot's history is made once, zeroed, and keeps its address while the slots
+    /// move.
+    #[test]
+    #[expect(unsafe_code, reason = "reads and writes the slot's history")]
+    fn accepted_history_keeps_its_address_while_the_slots_move() {
+        let mut slots = NativeVec::new();
+        slots.push(AcceptedCargo::new(CargoType::from_base(3)));
+        assert!(slots[0].history.is_null());
+        let history = slots[0].get_or_create_history();
+        // SAFETY: The slot's own allocation, reached by nothing else.
+        unsafe {
+            assert_eq!(*history, [AcceptedHistory::default(); HISTORY_RECORDS]);
+            (*history)[2].waiting = 9;
+        }
+        let first = slots.as_ptr();
+        for cargo in 4..40 {
+            slots.push(AcceptedCargo::new(CargoType::from_base(cargo)));
+        }
+        assert_ne!(slots.as_ptr(), first, "the slots moved");
+        assert_eq!(slots[0].get_or_create_history(), history);
+        // SAFETY: As above.
+        let waiting = unsafe { (*history)[2].waiting };
+        assert_eq!(waiting, 9);
+    }
+
+    /// Formatting an industry's name can ask for that name: the inner request fills the empty
+    /// cache, and the outer result then replaces it. A filled cache formats nothing.
+    #[test]
+    fn a_name_formatted_while_it_is_filled_fills_the_cache_first() {
+        thread_local! {
+            /// The industry whose name the first formatting asks for, and the inner view's bytes.
+            static INNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
+            static NAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+        }
+        #[expect(unsafe_code, reason = "calls the export on a live industry")]
+        fn name(i: *mut Industry) -> Vec<u8> {
+            // SAFETY: The test's live industry.
+            news::bytes(unsafe { openttd_rust_industry_cached_name(i) })
+        }
+        let _lock = lock();
+        news::take();
+        let industries = TestIndustries::new();
+        let i = industries.add_at(6, |_| ());
+        INNER.set(i);
+        news::observe(Some(|_| {
+            let i = INNER.replace(ptr::null_mut());
+            if !i.is_null() {
+                NAME.set(name(i));
+            }
+        }));
+        let outer = name(i);
+        news::observe(None);
+        let id = crate::table::strings::STR_INDUSTRY_NAME.base();
+        let expected = news::formatted(id, &[6]);
+        assert_eq!((outer, NAME.take()), (expected.clone(), expected.clone()));
+        let formatting = news::Effect::GetString(id, vec![6]);
+        assert_eq!(news::take(), [formatting.clone(), formatting.clone()]);
+        assert_eq!(name(i), expected);
+        assert_eq!(news::take(), []);
+        clear_all_industry_cached_names();
+        assert_eq!(name(i), expected);
+        assert_eq!(news::take(), [formatting]);
+    }
+}

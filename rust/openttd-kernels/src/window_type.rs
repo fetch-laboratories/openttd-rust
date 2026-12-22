@@ -97,6 +97,8 @@ impl WindowClass {
     pub const WC_STATION_VIEW: Self = Self(47);
     /// Depot view.
     pub const WC_VEHICLE_DEPOT: Self = Self(48);
+    /// Industry directory.
+    pub const WC_INDUSTRY_DIRECTORY: Self = Self(34);
     /// Industry view.
     pub const WC_INDUSTRY_VIEW: Self = Self(50);
     /// Company view.

@@ -33,11 +33,6 @@ inline int32_t RustHouseAge(uint32_t tile) noexcept { return GetHouseAge(TileInd
 inline uint8_t RustHouseRandomBits(uint32_t tile) noexcept { return GetHouseRandomBits(TileIndex{tile}); }
 inline uint8_t RustHouseRandomTriggers(uint32_t tile) noexcept { return GetHouseRandomTriggers(TileIndex{tile}).base(); }
 
-/* These synchronous field reads borrow live native objects. Callers retain
- * the original non-null resolver/file preconditions; nothing is cached. */
-template <typename Spec>
-inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
-
 inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 
 template <typename Spec>

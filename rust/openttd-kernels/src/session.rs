@@ -739,23 +739,13 @@ impl<'a> Session<'a> {
 
     /// `OnStartScenario`: triggers everything required to set up a saved scenario for a new
     /// game.
-    #[expect(unsafe_code, reason = "walks the live industry pool C++ binds")]
     fn on_start_scenario(&self) {
         /* Reset engine pool to simplify changing engine NewGRFs in scenario editor. */
         crate::engine_loading::reset_to_current_newgrf_config(self.s.engines());
 
         /* Make sure all industries were built "this year", to avoid too early closures. (#9918) */
-        // SAFETY: The module's contract: the process-lifetime table C++ binds.
-        let industries = unsafe { &*self.world().industry };
-        let mut from = u32::from(crate::industry_type::IndustryID::Begin.base());
-        loop {
-            // SAFETY: The table's iteration over the live pool.
-            let i = unsafe { (industries.next_tick)(from) };
-            if i.owner.is_null() {
-                break;
-            }
-            from = u32::from(i.id) + 1;
-            crate::industry::set_last_prod_year(i.owner, crate::timer_game_common::economy_year());
+        for i in crate::industry::INDUSTRY_POOL.iter() {
+            crate::industry::set_last_prod_year(i, crate::timer_game_common::economy_year());
         }
     }
 

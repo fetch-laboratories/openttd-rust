@@ -918,7 +918,6 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::INDUSTRIES => crate::industry::resolver::store_psa(
-                    &*s.industry,
                     &*s.storage,
                     *self.data.industry,
                     reg,

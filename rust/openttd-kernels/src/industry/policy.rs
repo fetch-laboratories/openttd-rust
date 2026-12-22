@@ -1,8 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Industry servicing, news policy and specification arithmetic. Native news operations
-//! retain formatting and publication. Shells, orders and specs remain live under the
-//! game-state mutex; every owner borrow ends before a resolver or presentation call.
-use super::{Builder, Industry, Pair, Services, produced, produced_count};
+//! retain formatting and publication. Industries, orders and specs remain live under the
+//! game-state mutex; every borrow of an industry ends before a resolver or presentation call.
+use super::{
+    AcceptedHistory, Builder, INDUSTRY_POOL, Industry, ProducedHistory, Services, produced,
+    produced_count,
+};
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::company_type::CompanyID;
 use crate::economy_type::{EconomyType, Price};
@@ -35,7 +38,6 @@ pub enum Servicing {
 /// by the industry?
 fn can_cargo_service_industry(
     cargo: CargoType,
-    shell: *mut crate::industry::tile::ShellHandle,
     ind: *mut Industry,
     s: &Services,
     c_accepts: &mut bool,
@@ -46,9 +48,7 @@ fn can_cargo_service_industry(
     }
     // Check for acceptance of cargo
     if unsafe { super::get_cargo_accepted(ind, cargo).is_some() }
-        && !unsafe {
-            super::resolver::industry_temporarily_refuses_cargo(shell, ind, cargo, &*s.resolver)
-        }
+        && !unsafe { super::resolver::industry_temporarily_refuses_cargo(ind, cargo, &*s.resolver) }
     {
         *c_accepts = true;
     }
@@ -62,11 +62,7 @@ fn can_cargo_service_industry(
 /// Here, 'can service' means that they have trains and stations close enough
 /// to the industry with the right cargo type and the right orders (ie has the
 /// technical means).
-pub(super) fn servicing(
-    shell: *mut crate::industry::tile::ShellHandle,
-    ind: *mut Industry,
-    s: &Services,
-) -> Servicing {
+pub(super) fn servicing(ind: *mut Industry, s: &Services) -> Servicing {
     if unsafe { (*super::stations_near(ind)).entries().is_empty() } {
         return Servicing::Nobody; // No stations found at all => nobody services
     }
@@ -95,7 +91,6 @@ pub(super) fn servicing(
                 while let Some(u) = part {
                     can_cargo_service_industry(
                         u.cargo_type(),
-                        shell,
                         ind,
                         s,
                         &mut c_accepts,
@@ -105,14 +100,7 @@ pub(super) fn servicing(
                 }
             }
             VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
-                can_cargo_service_industry(
-                    v.cargo_type(),
-                    shell,
-                    ind,
-                    s,
-                    &mut c_accepts,
-                    &mut c_produces,
-                );
+                can_cargo_service_industry(v.cargo_type(), ind, s, &mut c_accepts, &mut c_produces);
             }
             _ => continue,
         }
@@ -155,35 +143,19 @@ pub(super) fn servicing(
     }
     result
 }
-/// The shell of `Industry::GetRandom`, or null when there is no industry.
-pub(crate) fn random_industry(s: &Services) -> *mut crate::industry::tile::ShellHandle {
-    random_entry(s).industry
-}
-/// `Industry::GetRandom` with the canonical owner: return a random valid industry.
+/// `Industry::GetRandom`: return a random valid industry, or `None` when there is none.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "Industry::GetRandom keeps the original's implicit C++ integer conversions"
 )]
-pub(crate) fn random_entry(s: &Services) -> super::Entry {
-    let count = unsafe { (s.num_items)() };
+pub(crate) fn random_industry(s: &Services) -> Option<*mut Industry> {
+    let count = INDUSTRY_POOL.num_items();
     if count == 0 {
-        return super::Entry {
-            industry: std::ptr::null_mut(),
-            owner: std::ptr::null_mut(),
-            id: 0,
-        };
+        return None;
     }
-    let mut num = s.shared().random_range(u32::from(count as u16));
-    let mut from = 0;
-    loop {
-        // Make sure we have a valid industry
-        let entry = unsafe { (s.next_tick)(from) };
-        if num == 0 {
-            return entry;
-        }
-        from = u32::from(entry.id) + 1;
-        num -= 1;
-    }
+    let num = s.shared().random_range(u32::from(count as u16));
+    // Make sure we have a valid industry
+    INDUSTRY_POOL.iter().nth(num as usize)
 }
 /// Original `GetCurrentTotalNumberOfIndustries`: get total number of industries existing in
 /// the game.
@@ -206,20 +178,15 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
     if world.types.read(tile) != TileType::MP_INDUSTRY {
         return false;
     }
-    let catchment = unsafe { &*(shared.station_catchment)() };
-    let shell =
-        crate::industry_map::get_industry_by_tile(&world.types, tile, catchment.industry_by_id);
-    let ind = (catchment.industry_owner)(shell);
-    let spec = crate::industrytype::get_industry_spec(
-        crate::industry_type::IndustryType::from_base(unsafe { (*ind).metadata.kind }),
-    );
+    let ind = super::get_by_tile(&world.types, tile);
+    let spec = crate::industrytype::get_industry_spec(unsafe { (*ind).r#type });
     // Check for organic industry (i.e. not processing or extractive)
     if !IndustryLifeTypes::from_base(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
         return false;
     }
     // Check for wood production
     (0..produced_count(ind)).any(|slot| {
-        let cargo = CargoType::from_base(unsafe { (*produced(ind, slot)).cargo });
+        let cargo = unsafe { (*produced(ind, slot)).cargo };
         is_valid_cargo_type(cargo)
             && crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo).label()
                 == CargoLabel::CT_WOOD
@@ -236,13 +203,9 @@ pub unsafe extern "C" fn openttd_rust_industry_forest_abi(tile: u32, s: *const S
 }
 /// Original `AdvertiseIndustryOpening`: the news item and script events announcing a new
 /// industry.
-pub(super) fn advertise(ind: *mut crate::industry::tile::ShellHandle, s: &Services) {
-    let catchment = crate::station::Ctx::from_shared(s.shared());
-    let ind_spc =
-        crate::industrytype::get_industry_spec(crate::industry_type::IndustryType::from_base(
-            unsafe { (*(catchment.c.industry_owner)(ind)).metadata.kind },
-        ));
-    let index = super::industry_index(ind, s);
+pub(super) fn advertise(ind: *mut Industry, s: &Services) {
+    let ind_spc = super::spec_of(ind);
+    let index = super::industry_index(ind);
     let (text, name) = unsafe { ((*ind_spc).new_industry_text, (*ind_spc).name) };
     let town = Integer(u64::from(super::town_index(ind, s).base()));
     let headline = if StringID::from_base(text) > STR_LAST_STRINGID {
@@ -330,24 +293,31 @@ pub(crate) fn removal_cost(removal_cost_multiplier: u32) -> i64 {
         .saturating_mul(i64::from(removal_cost_multiplier as i32))
         >> 8
 }
-/// The `SumHistory` specialisations for `Industry::ProducedHistory` and
-/// `Industry::AcceptedHistory`: average each field, clamped to `uint16_t`.
-impl crate::history::HistoryElement for Pair {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "SumHistory keeps the original's implicit C++ integer conversions"
-    )]
+/// `ClampTo<uint16_t>(total / std::size(history))` of one field, its values summed as `uint32_t`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "SumHistory keeps the original's implicit C++ integer conversions"
+)]
+fn average(values: impl ExactSizeIterator<Item = u16>) -> u16 {
+    let count = values.len();
+    let total = values.fold(0u32, |sum, value| sum.wrapping_add(u32::from(value)));
+    (total as usize / count).min(usize::from(u16::MAX)) as u16
+}
+/// `SumHistory<Industry::ProducedHistory>`.
+impl crate::history::HistoryElement for ProducedHistory {
     fn sum_history(history: &[Self]) -> Self {
-        let count = history.len();
-        let a = history
-            .iter()
-            .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.first)));
-        let b = history
-            .iter()
-            .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.second)));
-        Pair {
-            first: (a as usize / count).min(usize::from(u16::MAX)) as u16,
-            second: (b as usize / count).min(usize::from(u16::MAX)) as u16,
+        Self {
+            production: average(history.iter().map(|h| h.production)),
+            transported: average(history.iter().map(|h| h.transported)),
+        }
+    }
+}
+/// `SumHistory<Industry::AcceptedHistory>`.
+impl crate::history::HistoryElement for AcceptedHistory {
+    fn sum_history(history: &[Self]) -> Self {
+        Self {
+            accepted: average(history.iter().map(|h| h.accepted)),
+            waiting: average(history.iter().map(|h| h.waiting)),
         }
     }
 }

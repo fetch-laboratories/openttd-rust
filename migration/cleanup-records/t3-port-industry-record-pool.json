@@ -1,0 +1,56 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | newgrf_storage::Services.delete_storage": 1,
+      "rust/expanded.rs | saveload::oldloader::OldLoaderServices.remap_town": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "Deleting the storage in a C++ industry destructor, which no longer exists. RemapTown as an extern export would leave the Rust tests without a definition to link. The change removes 36 slots, most of them reads of the C++ industry.",
+    "kind": "growth",
+    "reason": "Industry deletion runs in Rust and frees the industry's storage, whose pool item is still C++'s; LoadOldIndustry runs in Rust and names its town through RemapTown, whose old town array the C++ town loader fills.",
+    "retirement_condition": "delete_storage when the storage pool's items are Rust records; remap_town when the old loader's town chunk moves to Rust.",
+    "retiring_owner": "#638 (storage pool); #635 (town record)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_history_get_accepted": 1,
+      "rust/expanded.rs | openttd_rust_history_get_produced": 1,
+      "rust/expanded.rs | openttd_rust_industry_cached_name": 1,
+      "rust/expanded.rs | openttd_rust_industry_clear_cached_names": 1,
+      "rust/expanded.rs | openttd_rust_industry_delete": 1,
+      "rust/expanded.rs | openttd_rust_industry_pool": 1,
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_industry": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The accessor exports of the C++ shell's owner (metadata, slots, text, history, new, destroy, trim), among the 21 exports this change deletes.",
+    "kind": "growth",
+    "reason": "C++ gets the pool's stable owner once, the industry's name with its cache, the clearing of those caches, the scenario editor's delete, the old loader's industry chunk, and one typed history query for each of the two records in place of one over untyped pairs.",
+    "retirement_condition": "The pool, name, delete and history exports with the last C++ window or script that reads industries; the loader export when the old loader's chunk tables move to Rust.",
+    "retiring_owner": "Phase 5 (industry and graph windows, script API); Phase 4 (cached names); #669 (old loader)"
+  },
+  {
+    "added": {
+      "abi-record-industry.h": 45,
+      "abi-record-industry_history.h": 10,
+      "abi-table-newgrf_storage.h": 2
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ struct beside Rust's record would be a second field list; a C++ shell would hold nothing but a record pointer.",
+    "kind": "growth",
+    "reason": "The generated declarations are C++'s Industry, its slots and its two histories, which replace the hand-written class and let the windows load fields in place. The storage table gains the delete_storage slot.",
+    "retirement_condition": "When no C++ reads these records.",
+    "retiring_owner": "Phase 5 (industry and graph windows, script API)"
+  },
+  {
+    "added": {
+      "tools/migration/windows-abi.cpp": 4,
+      "tools/simulation/industry-pool-fixture.hpp": 42
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "An #ifdef WITH_RUST at each of the eleven consoles' pool calls. The consoles drive C++ command and resolver facades that a Rust test cannot reach.",
+    "kind": "growth",
+    "reason": "The consoles run in both games, and the candidate's records are generated structs with no static members, so one header names the pool, making, deleting and an unpooled industry in both. The ABI probe checks both typed history queries. Every line the consoles print is unchanged.",
+    "retirement_condition": "The header with the last console that names an industry; the probe with the C++ callers of the history queries.",
+    "retiring_owner": "#736 (consoles); Phase 5 (graph window)"
+  }
+]

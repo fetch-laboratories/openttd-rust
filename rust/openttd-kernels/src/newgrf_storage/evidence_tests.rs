@@ -187,10 +187,6 @@ pub(crate) mod fixture {
     use crate::tile_type::TileIndex;
     use std::sync::Mutex;
 
-    /// A `PersistentStorage`: the record it owns.
-    struct Record {
-        array: *mut PersistentStorageArray<256>,
-    }
     /// The members of each storage `new` created, in a process each test of the bodies
     /// has to itself.
     static CREATED: Mutex<Vec<(u32, u8, u32)>> = Mutex::new(Vec::new());
@@ -222,12 +218,12 @@ pub(crate) mod fixture {
         feature: u8,
         tile: TileIndex,
     ) -> *mut PersistentStorageArray<256> {
-        let record = Box::leak(Box::new(Record {
-            array: std::ptr::null_mut(),
+        let shell = Box::leak(Box::new(PersistentStorage {
+            index: super::PersistentStorageID::from_base(0),
+            record: std::ptr::null_mut(),
         }));
-        record.array =
-            openttd_rust_storage256_new((&raw mut *record).cast(), grfid, feature, tile.base());
-        record.array
+        shell.record = openttd_rust_storage256_new(&raw mut *shell, grfid, feature, tile.base());
+        shell.record
     }
     /// The members of each storage the table's `new` created since the last call.
     pub(crate) fn created() -> Vec<(u32, u8, u32)> {
@@ -236,7 +232,7 @@ pub(crate) mod fixture {
     /// The record of a storage this fixture made, from its shell.
     #[expect(unsafe_code, reason = "a load of a live stand-in shell")]
     pub(crate) fn array_of(shell: *mut PersistentStorage) -> *mut PersistentStorageArray<256> {
-        // SAFETY: every shell this fixture hands out is a leaked `Record`.
-        unsafe { (*shell.cast::<Record>()).array }
+        // SAFETY: every shell this fixture hands out is leaked.
+        unsafe { (*shell).record }
     }
 }

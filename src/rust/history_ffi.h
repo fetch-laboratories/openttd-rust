@@ -11,7 +11,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 struct HistoryRange;
-struct OpenTTDIndustryPair;
+struct IndustryAcceptedHistory;
+struct IndustryProducedHistory;
 struct OpenTTDTownSuppliedHistory;
 #ifdef __cplusplus
 extern "C" {
@@ -22,7 +23,8 @@ extern "C" {
  * canonical layout. Result may alias an element. Calls allocate nothing and retain
  * no pointers; an age past the range takes the native NOT_REACHED. */
 uint8_t openttd_rust_history_is_valid(uint64_t mask, const HistoryRange *hr, uint32_t age) noexcept;
-uint8_t openttd_rust_history_get_industry(const OpenTTDIndustryPair *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDIndustryPair *result) noexcept;
+uint8_t openttd_rust_history_get_accepted(const IndustryAcceptedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, IndustryAcceptedHistory *result) noexcept;
+uint8_t openttd_rust_history_get_produced(const IndustryProducedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, IndustryProducedHistory *result) noexcept;
 uint8_t openttd_rust_history_get_town(const OpenTTDTownSuppliedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDTownSuppliedHistory *result) noexcept;
 #ifdef __cplusplus
 }
