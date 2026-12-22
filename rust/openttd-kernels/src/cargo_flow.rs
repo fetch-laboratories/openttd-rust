@@ -1061,7 +1061,9 @@ unsafe fn apply_flows(
                 flow.swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
-            } else if unsafe { &*stations.shared }
+            } else if
+            // SAFETY: The station table names the process-lifetime shared table.
+            unsafe { &*stations.shared }
                 .settings()
                 .distribution_type(cargo)
                 != DistributionType::DT_MANUAL
