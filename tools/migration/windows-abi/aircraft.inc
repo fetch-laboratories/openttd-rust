@@ -28,9 +28,18 @@ static struct AircraftBoundaryProbe {
 	OpenTTDConsistState consist{};
 
 
-	const RustPoolDescriptor *const *station_pool = nullptr;
 	bool live = true;
 } aircraft_probe;
+/** The pool of station 7, the airport that both probes' aircraft target. */
+static const RustPoolDescriptor *const *AircraftStationPool()
+{
+	static FixtureStationPool stations;
+	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	station->index = StationID(7);
+	station->facilities = StationFacility::Airport;
+	stations.Put(7, station.get());
+	return &stations.address;
+}
 static void AircraftDirectBoundary()
 {
 	BindVehicleWindows();
@@ -127,13 +136,7 @@ static void AircraftDirectBoundary()
 	};
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, true));
 	CHECK(p.consist.cur_real_order_index == 1 && p.consist.cur_implicit_order_index == 1);
-	/* Station 7, which both probes' aircraft target. */
-	static FixtureStationPool stations;
-	OpenTTDBaseStation *station = openttd_rust_base_station_new();
-	station->index = StationID(7);
-	station->facilities = StationFacility::Airport;
-	stations.Put(7, station);
-	shared.station_pool = p.station_pool = &stations.address;
+	shared.station_pool = AircraftStationPool();
 	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{7}; };
 	AircraftTestAirportFsm(&aircraft_probe);
 	leaves.airport_blocks = [](const OpenTTDBaseStation *) noexcept { CHECK(aircraft_probe.live); return &aircraft_probe.blocks; };
@@ -218,7 +221,7 @@ static void AircraftPhaseBoundary()
 	p.record.subtype = 2;
 	p.order_owner->vehicle->current_order = p.order_owner->OrderAt(0);
 	p.vehicle.state->state = 14; p.vehicle.state->targetairport = 7;
-	s.station_pool = p.station_pool;
+	s.station_pool = AircraftStationPool();
 	leaves.airport_tile = [](const OpenTTDBaseStation *) noexcept { return uint32_t{0}; }; leaves.rotation = [](const OpenTTDBaseStation *) noexcept { return uint8_t{0}; }; leaves.airport_width = leaves.airport_height = [](const OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
 	AircraftTestAirportFsm(&aircraft_probe);
 	leaves.moving = [](const void *, uint8_t) noexcept { return OpenTTDAircraftMoving{16, 0, 16, 0}; };

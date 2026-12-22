@@ -9,6 +9,7 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../order_base.h"
+#include "../base_station_base.h"
 #include "../base_consist.h"
 #include "../timer/timer_game_economy.h"
 #include "../rust/services_ffi.h"

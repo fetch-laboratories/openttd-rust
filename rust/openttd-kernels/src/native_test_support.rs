@@ -504,10 +504,7 @@ pub unsafe extern "C" fn openttd_test_station_rating_around(
 }
 /// `ModifyStationRatingAround`'s per-station update.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_station_modify_rating(
-    st: *mut crate::station_service::Service,
-    amount: i32,
-) {
+pub unsafe extern "C" fn openttd_test_station_modify_rating(st: *mut BaseStation, amount: i32) {
     unsafe {
         crate::station_service::modify_rating(st, amount);
     }
