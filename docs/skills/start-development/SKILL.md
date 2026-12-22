@@ -34,7 +34,7 @@ Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-pha
 ### 4. Refresh course and take stock
 - Before stocktakes/planning, `git fetch`; if `AGENTS.md`, routed docs, ADRs, "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update, reread and apply first.
 - Every 12th merge ([stocktake](../../root-workflow.md#cadences)): update "Where the fork stands" with `port-metrics.py --whole-fork` and `code-standards-inventory.py` HEAD figures (series go in [steering log](../../history/steering.md) or commit body).
-- Rerun `issues.py`, run a [speed pass](../../speed.md#policy), and adjust if fork C++ stalls, residue grows, speed nears ceiling, or review stalls.
+- Rerun `issues.py`, profile the tip ([speed](../../speed.md#policy)), and adjust if fork C++ stalls, residue grows, speed nears ceiling, or review stalls.
 
 ### 5. Preserve checkpoint
 Push milestones; keep one status comment per task (state, next action).

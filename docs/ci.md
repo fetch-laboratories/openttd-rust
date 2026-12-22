@@ -69,7 +69,7 @@ Paid Blacksmith ownership/spend: [ADR 0008](adr/0008-paid-ci-cost-needs-approval
 | Variable | Selects | Unset fallback |
 | --- | --- | --- |
 | `CI_LINUX_HEAVY` | Native build / platform ref | `ubuntu-24.04` |
-| `CI_LINUX_SIMULATION` | Simulation shards (unset since merge 265 to cut spend, #896) | `ubuntu-24.04` |
+| `CI_LINUX_SIMULATION` | Simulation shards. Free since merge 265 to cut spend (#896). A trial on 2026-11-11 was undone the same day after network hangs in 3 of 11 free runs against 3 of 75 paid; since merge 265 `content-protocol` has missed in 2 of 28 inventories (#693, fix in #1340). If misses go on after #1340, tell the user and offer the paid runner | `ubuntu-24.04` |
 | `CI_LINUX_COMPARISONS` | Component comparisons | `ubuntu-24.04` |
 | `CI_LINUX_PLATFORM` | Linux Clang | `ubuntu-24.04` |
 | `CI_WINDOWS_HEAVY` | Windows | `windows-2022` |

@@ -20,7 +20,7 @@ Verify each changed body does what the original does.
 
 - **Same operations, same order.** Read every changed body beside its original callee by callee (not only against earlier Rust): guards, fatal paths, assertions, widths, return values, service/command calls, random draws, partial effects on early return and lifetimes. Manually compare every error string and parameter for commands, loads and scripts.
 - **Evidence.** A changed path newly left unreached or unobserved by cited scenarios and tests is a finding.
-- **Non-game-code PRs.** Review alone. The plan and the tool's prior behaviour stand for the original: check each planned case, failure, signal and race, verify tests break if behaviour drops, and check Python [code standards](porting.md#code-standards). Also rule on recorded exceptions and cleanup records as a porting reviewer would.
+- **Non-game-code PRs.** Review alone. The plan and the tool's prior behaviour stand for the original: check each planned case, failure, signal and race, and verify tests break if behaviour drops (Ruff checks Python style). Also rule on recorded exceptions and cleanup records as a porting reviewer would.
 
 ## A porting review
 

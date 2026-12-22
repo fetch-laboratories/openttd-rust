@@ -84,7 +84,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 ## Evidence
 
-- Game-logic ports require `python3 tools/migration.py simulate` and existing tests; integrate new ports only after scenarios exercise their component (fidelity fixes to existing ports do not wait).
+- Game-logic ports require the semantic simulation harness and existing tests: CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. Integrate new ports only after scenarios exercise their component (fidelity fixes to existing ports do not wait).
 - Repair a fixture's input, not its expected result; explain any fixture/expectation change in the PR.
 - Every new scenario, fixture, test or checker must name a behavior existing checks cannot distinguish (delete ones that name none or self-compare). Do not trace pure helpers solely to match source call order.
 - Cited checks/witnesses/probes must run in default CI and fail when missing (no opt-in or `__main__`-only evidence).
