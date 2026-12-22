@@ -18,11 +18,12 @@ use crate::engine_type::{
 };
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::newgrf::CargoLabelChoice;
+use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::rail_type::{RailType, RailTypes};
 use crate::road_type::RoadType;
 use crate::sound_type::SoundFx;
 use crate::table::strings::STR_EMPTY;
-use crate::timer_game_calendar::CalendarTime;
+use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::timer_game_tick::CARGO_AGING_TICKS;
 
 /// `LandscapeTypes({...})` of the climates a row lists.
@@ -44,7 +45,7 @@ const fn landscape_types(climates: &[LandscapeType]) -> LandscapeTypes {
 const fn engine_info(
     base_intro: i32,
     decay_speed: u8,
-    years: [i32; 2],
+    years: [CalendarYear; 2],
     load_amount: u8,
     cargo_label: CargoLabelChoice,
     climates: &[LandscapeType],
@@ -52,8 +53,8 @@ const fn engine_info(
 ) -> EngineInfo {
     EngineInfo {
         base_intro: CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() + base_intro,
-        lifelength: years[0],
-        base_life: years[1],
+        lifelength: years[0].base(),
+        base_life: years[1].base(),
         decay_speed,
         load_amount,
         climates: landscape_types(climates).base(),
@@ -62,7 +63,7 @@ const fn engine_info(
         refit_mask: 0,
         refit_cost: 8,
         misc_flags: misc_flags.base(),
-        callback_mask: 0,
+        callback_mask: VehicleCallbackMasks::EMPTY.base(),
         retire_early: 0,
         extra_flags: ExtraEngineFlags::EMPTY.base(),
         string_id: STR_EMPTY.base(),
@@ -101,7 +102,7 @@ macro_rules! MT {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
             engine_cargo_label!($e),
             &$f,
@@ -118,7 +119,7 @@ macro_rules! MM {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
             engine_cargo_label!($e),
             &$f,
@@ -135,7 +136,7 @@ macro_rules! MW {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
             engine_cargo_label!($e),
             &$f,
@@ -152,7 +153,7 @@ macro_rules! MR {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             5,
             engine_cargo_label!($e),
             &$f,
@@ -169,7 +170,7 @@ macro_rules! MS {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             10,
             engine_cargo_label!($e),
             &$f,
@@ -186,7 +187,7 @@ macro_rules! MA {
         engine_info(
             $a,
             $b,
-            [$c, $d],
+            [CalendarYear::from_base($c), CalendarYear::from_base($d)],
             20,
             engine_cargo_label!(CT_INVALID),
             &$e,
@@ -711,7 +712,7 @@ macro_rules! AVI {
             image_index: $a,
             cost_factor: $b,
             running_cost: $c,
-            subtype: $d,
+            subtype: $d.to_underlying(),
             sfx: SoundFx::$e.to_underlying() as u16,
             max_speed: ($g * 128) / 10,
             acceleration: $f,
@@ -725,9 +726,9 @@ macro_rules! AVI {
 /// `_orig_aircraft_vehicle_info`: the original aircraft.
 #[rustfmt::skip]
 pub(crate) static ORIG_AIRCRAFT_VEHICLE_INFO: [AircraftVehicleInfo; 41] = {
-    const H: u8 = AircraftSubTypeBits::AIR_HELI.to_underlying();
-    const P: u8 = AircraftSubTypeBits::AIR_CTOL.to_underlying();
-    const J: u8 = AircraftSubTypeBits::AIR_CTOL.to_underlying() | AircraftSubTypeBits::AIR_FAST.to_underlying();
+    const H: AircraftSubTypeBits = AircraftSubTypeBits::AIR_HELI;
+    const P: AircraftSubTypeBits = AircraftSubTypeBits::AIR_CTOL;
+    const J: AircraftSubTypeBits = AircraftSubTypeBits::from_underlying(P.to_underlying() | AircraftSubTypeBits::AIR_FAST.to_underlying());
     [
         /*    image_index         sfx                             acceleration
          *    |   cost_factor     |                               |    max_speed

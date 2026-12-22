@@ -51,11 +51,6 @@ EnginePool _engine_pool("Engine");
 
 EngineOverrideManager _engine_mngr;
 
-/**
- * Year that engine aging stops. Engines will not reduce in reliability
- * and no more engines will be introduced
- */
-
 Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this->index.base(), this, openttd_rust_engine_new())
 {
 	this->record->index = this->index;
