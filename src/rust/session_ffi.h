@@ -121,6 +121,12 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept;
 EncodedString RustEncodedString(std::string_view bytes);
 EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
+/** RustEncodedBytes as a span, which borrows the string. */
+inline OpenTTDByteSpan RustEncodedSpan(const EncodedString &string) noexcept
+{
+	std::string_view bytes = RustEncodedBytes(string);
+	return {reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()};
+}
 void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
 void RustSaveDesyncGame();
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;

@@ -71,7 +71,7 @@ protected:
 		if (this->story_pages.NeedRebuild()) {
 			this->story_pages.clear();
 
-			for (const StoryPage *p : StoryPage::Iterate()) {
+			for (const StoryPage *p : _story_page_pool.Iterate()) {
 				if (this->IsPageAvailable(p)) {
 					this->story_pages.push_back(p);
 				}
@@ -97,7 +97,7 @@ protected:
 
 			const StoryPage *p = GetSelPage();
 			if (p != nullptr) {
-				for (const StoryPageElement *pe : StoryPageElement::Iterate()) {
+				for (const StoryPageElement *pe : _story_page_element_pool.Iterate()) {
 					if (pe->page == p->index) {
 						this->story_page_elements.push_back(pe);
 					}
@@ -133,8 +133,8 @@ protected:
 	 */
 	StoryPage *GetSelPage() const
 	{
-		if (!StoryPage::IsValidID(selected_page_id)) return nullptr;
-		return StoryPage::Get(selected_page_id);
+		if (!_story_page_pool.IsValidID(selected_page_id.base())) return nullptr;
+		return _story_page_pool.Get(selected_page_id.base());
 	}
 
 	/**
@@ -159,7 +159,7 @@ protected:
 	bool IsFirstPageSelected()
 	{
 		/* Verify that the selected page exist. */
-		if (!StoryPage::IsValidID(this->selected_page_id)) return false;
+		if (!_story_page_pool.IsValidID(this->selected_page_id.base())) return false;
 
 		return this->story_pages.front()->index == this->selected_page_id;
 	}
@@ -170,7 +170,7 @@ protected:
 	bool IsLastPageSelected()
 	{
 		/* Verify that the selected page exist. */
-		if (!StoryPage::IsValidID(this->selected_page_id)) return false;
+		if (!_story_page_pool.IsValidID(this->selected_page_id.base())) return false;
 
 		if (this->story_pages.size() <= 1) return true;
 		const StoryPage *last = this->story_pages.back();
@@ -204,7 +204,7 @@ protected:
 	 */
 	void SelectPrevPage()
 	{
-		if (!StoryPage::IsValidID(this->selected_page_id)) return;
+		if (!_story_page_pool.IsValidID(this->selected_page_id.base())) return;
 
 		/* Find the last available page which is previous to the current selected page. */
 		const StoryPage *last_available;
@@ -224,7 +224,7 @@ protected:
 	 */
 	void SelectNextPage()
 	{
-		if (!StoryPage::IsValidID(this->selected_page_id)) return;
+		if (!_story_page_pool.IsValidID(this->selected_page_id.base())) return;
 
 		/* Find selected page. */
 		for (auto iter = this->story_pages.begin(); iter != this->story_pages.end(); iter++) {
@@ -299,7 +299,7 @@ protected:
 	{
 		switch (pe.type) {
 			case SPET_GOAL: {
-				Goal *g = Goal::Get((GoalID) pe.referenced_id);
+				Goal *g = _goal_pool.Get(GoalID(pe.referenced_id).base());
 				if (g == nullptr) return SPR_IMG_GOAL_BROKEN_REF;
 				return g->completed ? SPR_IMG_GOAL_COMPLETED : SPR_IMG_GOAL;
 			}
@@ -717,7 +717,7 @@ public:
 					break;
 
 				case SPET_GOAL: {
-					Goal *g = Goal::Get((GoalID) ce.pe->referenced_id);
+					Goal *g = _goal_pool.Get(GoalID(ce.pe->referenced_id).base());
 					DrawActionElement(y_offset, ce.bounds.right - ce.bounds.left, line_height, GetPageElementSprite(*ce.pe),
 						g == nullptr ? GetString(STR_STORY_BOOK_INVALID_GOAL_REF) : g->text.GetDecodedString());
 					break;
@@ -864,7 +864,7 @@ public:
 			}
 
 			/* Verify page selection. */
-			if (!StoryPage::IsValidID(this->selected_page_id)) {
+			if (!_story_page_pool.IsValidID(this->selected_page_id.base())) {
 				this->selected_page_id = StoryPageID::Invalid();
 			}
 			if (this->selected_page_id == StoryPageID::Invalid() && !this->story_pages.empty()) {
@@ -890,7 +890,7 @@ public:
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
-		const StoryPageElement *const pe = StoryPageElement::GetIfValid(this->active_button_id);
+		const StoryPageElement *const pe = _story_page_element_pool.GetIfValid(this->active_button_id.base());
 		if (pe == nullptr || pe->type != SPET_BUTTON_TILE) {
 			ResetObjectToPlace();
 			this->active_button_id = StoryPageElementID::Invalid();
@@ -904,7 +904,7 @@ public:
 
 	bool OnVehicleSelect(const Vehicle *v) override
 	{
-		const StoryPageElement *const pe = StoryPageElement::GetIfValid(this->active_button_id);
+		const StoryPageElement *const pe = _story_page_element_pool.GetIfValid(this->active_button_id.base());
 		if (pe == nullptr || pe->type != SPET_BUTTON_VEHICLE) {
 			ResetObjectToPlace();
 			this->active_button_id = StoryPageElementID::Invalid();

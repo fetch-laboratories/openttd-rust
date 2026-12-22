@@ -12,19 +12,12 @@
 
 #include "company_type.h"
 #include "story_type.h"
-#include "strings_type.h"
 #include "timer/timer_game_calendar.h"
 #include "gfx_type.h"
 #include "vehicle_type.h"
-#include "core/pool_type.hpp"
-
-using StoryPageElementPool = Pool<StoryPageElement, StoryPageElementID, 64>;
-using StoryPagePool = Pool<StoryPage, StoryPageID, 64>;
-extern StoryPageElementPool _story_page_element_pool;
-extern StoryPagePool _story_page_pool;
-#include "rust/story_state.h"
-inline uint32_t &_story_page_element_next_sort_value = GetRustStoryState().element_next_sort;
-inline uint32_t &_story_page_next_sort_value = GetRustStoryState().page_next_sort;
+#include "rust/objectives_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
 
 /*
  * Each story page element is one of these types.
@@ -128,52 +121,13 @@ struct StoryPageButtonData {
 	StoryPageButtonFlags GetFlags() const;
 	StoryPageButtonCursor GetCursor() const;
 	VehicleType GetVehicleType() const;
-	bool ValidateColour() const;
-	bool ValidateFlags() const;
-	bool ValidateCursor() const;
-	bool ValidateVehicleType() const;
 };
 
-/**
- * Struct about story page elements.
- * Each StoryPage is composed of one or more page elements that provide
- * page content. Each element only contain one type of content.
- **/
-struct StoryPageElement : StoryPageElementPool::PoolItem<&_story_page_element_pool> {
-	uint32_t sort_value = 0; ///< A number that increases for every created story page element. Used for sorting. The id of a story page element is the pool index.
-	StoryPageID page{}; ///< Id of the page which the page element belongs to
-	StoryPageElementType type{}; ///< Type of page element
+#include "abi-record-story_base.h"
+/* StoryPageElement and StoryPage, a page of the story book and one of its elements, are defined in Rust (story_base.rs). */
 
-	uint32_t referenced_id = 0; ///< Id of referenced object (location, goal etc.)
-	EncodedString text{}; ///< Static content text of page element
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	StoryPageElement() { }
-	StoryPageElement(uint32_t sort_value, StoryPageElementType type, StoryPageID page) :
-		sort_value(sort_value), page(page), type(type) { }
-
-	/**
-	 * (Empty) destructor has to be defined else operator delete might be called with nullptr parameter
-	 */
-	~StoryPageElement() { }
-};
-
-/** Struct about stories, current and completed */
-struct StoryPage : StoryPagePool::PoolItem<&_story_page_pool> {
-	uint32_t sort_value = 0; ///< A number that increases for every created story page. Used for sorting. The id of a story page is the pool index.
-	TimerGameCalendar::Date date{}; ///< Date when the page was created.
-	CompanyID company = CompanyID::Invalid(); ///< StoryPage is for a specific company; CompanyID::Invalid() if it is global
-
-	EncodedString title; ///< Title of story page
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	StoryPage() { }
-	StoryPage(uint32_t sort_value, TimerGameCalendar::Date date, CompanyID company, const EncodedString &title) :
-		sort_value(sort_value), date(date), company(company), title(title) {}
-};
+/** The pools with all story pages and their elements: Rust's, read in place. */
+inline const RustPoolView<StoryPageElement, StoryPageElementID> _story_page_element_pool{openttd_rust_story_page_element_pool()};
+inline const RustPoolView<StoryPage, StoryPageID> _story_page_pool{openttd_rust_story_page_pool()};
 
 #endif /* STORY_BASE_H */

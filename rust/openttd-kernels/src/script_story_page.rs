@@ -7,18 +7,18 @@
 
 //! Class that handles story page related functions (`script/api/script_story_page.cpp`).
 //!
-//! Story pages, their elements and goals stay in their native pools, read through the
-//! objectives table ([`Objectives`]) under its contract. A wrapper that takes a text keeps a
+//! Story pages, their elements and goals are read in place in their pools (`story_base.rs`,
+//! `goal_base.rs`). A wrapper that takes a text keeps a
 //! native holder for it and hands its input to the body, which encodes it at the original's
 //! point; a fatal error of the encoder reaches `ScriptObject::DoPlanned`, which throws it once
 //! no Rust frame is on the stack.
 
 use crate::gfx_type::Colours;
+use crate::goal_base::GoalRef;
 use crate::goal_type::GoalID;
 use crate::objectives::{
     CmdCreateStoryPage, CmdCreateStoryPageElement, CmdRemoveStoryPage, CmdRemoveStoryPageElement,
     CmdSetStoryPageDate, CmdSetStoryPageTitle, CmdShowStoryPage, CmdUpdateStoryPageElement,
-    Services as Objectives, load,
 };
 use crate::palette_func::is_valid_colours;
 use crate::script_company::{self, CompanyID};
@@ -31,7 +31,7 @@ use crate::script_host::{self, Services};
 use crate::script_object::{CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_vehicle::VehicleType;
-use crate::story_base::{self, StoryPageButtonData};
+use crate::story_base::{self, StoryPageButtonData, StoryPageElementRef, StoryPageRef};
 use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::strings_type::EncodedString;
 use crate::tile_type::TileIndex;
@@ -334,17 +334,14 @@ const fn goal_index(reference: i64) -> usize {
 }
 
 /// `ScriptStoryPage::IsValidStoryPage`: check whether this is a valid story page ID.
-pub(crate) fn is_valid_story_page(o: &Objectives, story_page_id: StoryPageID) -> bool {
-    !(o.page)(u32::from(story_page_id.base())).is_null()
+pub(crate) fn is_valid_story_page(story_page_id: StoryPageID) -> bool {
+    StoryPageRef::get_if_valid(u32::from(story_page_id.base())).is_some()
 }
 
 /// `ScriptStoryPage::IsValidStoryPageElement`: check whether this is a valid story page
 /// element ID.
-pub(crate) fn is_valid_story_page_element(
-    o: &Objectives,
-    story_page_element_id: StoryPageElementID,
-) -> bool {
-    !(o.element)(story_page_element_id).is_null()
+pub(crate) fn is_valid_story_page_element(story_page_element_id: StoryPageElementID) -> bool {
+    StoryPageElementRef::get_if_valid(story_page_element_id).is_some()
 }
 
 /// `ScriptStoryPage::IsValidStoryPageElementType`: check whether this is a valid story page
@@ -402,7 +399,6 @@ pub(crate) struct NewElement<'a> {
 /// the type requires one, the location, the goal and the goal's company on a global page.
 /// `page_company` reads the page's company where the original reads it.
 fn check_element_content(
-    o: &Objectives,
     s: &Services,
     r#type: story_base::StoryPageElementType,
     reference: i64,
@@ -426,15 +422,14 @@ fn check_element_content(
         return Ok(None);
     }
     if !enforce_precondition(
-        r#type != story_base::StoryPageElementType::SPET_GOAL
-            || is_valid_goal(o, goal_id(reference)),
+        r#type != story_base::StoryPageElementType::SPET_GOAL || is_valid_goal(goal_id(reference)),
     ) {
         return Ok(None);
     }
     if !enforce_precondition(
         r#type != story_base::StoryPageElementType::SPET_GOAL
             || !(page_company() == crate::company_type::CompanyID::Invalid
-                && load((o.goal_company)((o.goal_get)(goal_index(reference))))
+                && GoalRef::get(goal_index(reference)).company()
                     != crate::company_type::CompanyID::Invalid),
     ) {
         return Ok(None);
@@ -468,21 +463,20 @@ pub(crate) fn new_element(
     args: &NewElement<'_>,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    let o = script_host::objectives(s);
     let r#type = args.r#type;
     let btype = r#type.element_type();
 
     if !enforce_deity_mode() {
         return Ok(false);
     }
-    if !enforce_precondition(is_valid_story_page(o, args.story_page_id)) {
+    if !enforce_precondition(is_valid_story_page(args.story_page_id)) {
         return Ok(false);
     }
     if !enforce_precondition(is_valid_story_page_element_type(r#type)) {
         return Ok(false);
     }
-    let Some(encoded_text) = check_element_content(o, s, btype, args.reference, args.text, || {
-        load((o.page_company)((o.page_get)(args.story_page_id)))
+    let Some(encoded_text) = check_element_content(s, btype, args.reference, args.text, || {
+        StoryPageRef::get(args.story_page_id).company()
     })?
     else {
         return Ok(false);
@@ -508,20 +502,19 @@ pub(crate) fn update_element(
     text: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    let o = script_host::objectives(s);
     if !enforce_deity_mode() {
         return Ok(false);
     }
-    let pe = (o.element)(story_page_element_id);
-    if !enforce_precondition(!pe.is_null()) {
+    let pe = StoryPageElementRef::get_if_valid(story_page_element_id);
+    enforce_precondition(pe.is_some());
+    let Some(pe) = pe else {
         return Ok(false);
-    }
+    };
 
-    let p = (o.page_get)(load((o.element_page)(pe)));
-    let r#type = load((o.element_type)(pe));
+    let p = StoryPageRef::get(pe.page());
+    let r#type = pe.r#type();
 
-    let Some(encoded_text) =
-        check_element_content(o, s, r#type, reference, text, || load((o.page_company)(p)))?
+    let Some(encoded_text) = check_element_content(s, r#type, reference, text, || p.company())?
     else {
         return Ok(false);
     };
@@ -540,42 +533,34 @@ pub(crate) fn update_element(
 /// `ScriptStoryPage::GetPageSortValue`: get story page sort value. Each page has a sort
 /// value that is internally assigned and used to sort the story pages in the story page
 /// list.
-pub(crate) fn get_page_sort_value(s: &Services, story_page_id: StoryPageID) -> i64 {
-    let o = script_host::objectives(s);
-    if !enforce_precondition(is_valid_story_page(o, story_page_id)) {
+pub(crate) fn get_page_sort_value(story_page_id: StoryPageID) -> i64 {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return i64::from(false);
     }
 
-    i64::from(load((o.page_sort_value)((o.page_get)(story_page_id))))
+    i64::from(StoryPageRef::get(story_page_id).sort_value())
 }
 
 /// `ScriptStoryPage::GetPageElementSortValue`: get story page element sort value. Each page
 /// element has a sort value that is internally assigned and used to sort the page elements
 /// within a page of the story book.
-pub(crate) fn get_page_element_sort_value(
-    s: &Services,
-    story_page_element_id: StoryPageElementID,
-) -> i64 {
-    let o = script_host::objectives(s);
-    let pe = (o.element)(story_page_element_id);
-    if !enforce_precondition(!pe.is_null()) {
+pub(crate) fn get_page_element_sort_value(story_page_element_id: StoryPageElementID) -> i64 {
+    let pe = StoryPageElementRef::get_if_valid(story_page_element_id);
+    enforce_precondition(pe.is_some());
+    let Some(pe) = pe else {
         return i64::from(false);
-    }
+    };
 
-    i64::from(load((o.element_sort_value)(pe)))
+    i64::from(pe.sort_value())
 }
 
 /// `ScriptStoryPage::SetTitle`: update title of a story page.
 pub(crate) fn set_title(
-    s: &Services,
     story_page_id: StoryPageID,
     title: &TextInput,
     plan: &mut CommandPlan,
 ) -> Result<bool, FatalError> {
-    if !enforce_precondition(is_valid_story_page(
-        script_host::objectives(s),
-        story_page_id,
-    )) {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return Ok(false);
     }
     if !enforce_deity_mode() {
@@ -591,39 +576,29 @@ pub(crate) fn set_title(
 }
 
 /// `ScriptStoryPage::GetCompany`: get the company which the story page belongs to.
-pub(crate) fn get_company(s: &Services, story_page_id: StoryPageID) -> CompanyID {
-    let o = script_host::objectives(s);
-    if !enforce_precondition(is_valid_story_page(o, story_page_id)) {
+pub(crate) fn get_company(story_page_id: StoryPageID) -> CompanyID {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return CompanyID::COMPANY_INVALID;
     }
 
-    script_company::to_script_company_id(load((o.page_company)((o.page_get)(story_page_id))))
+    script_company::to_script_company_id(StoryPageRef::get(story_page_id).company())
 }
 
 /// `ScriptStoryPage::GetDate`: get the page date which is displayed at the top of each page.
-pub(crate) fn get_date(s: &Services, story_page_id: StoryPageID) -> Date {
-    let o = script_host::objectives(s);
-    if !enforce_precondition(is_valid_story_page(o, story_page_id)) {
+pub(crate) fn get_date(story_page_id: StoryPageID) -> Date {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return Date::DATE_INVALID;
     }
     if !enforce_deity_mode() {
         return Date::DATE_INVALID;
     }
 
-    Date::from_underlying(load((o.page_date)((o.page_get)(story_page_id))).base())
+    Date::from_underlying(StoryPageRef::get(story_page_id).date().base())
 }
 
 /// `ScriptStoryPage::SetDate`: update date of a story page.
-pub(crate) fn set_date(
-    s: &Services,
-    story_page_id: StoryPageID,
-    date: Date,
-    plan: &mut CommandPlan,
-) -> bool {
-    if !enforce_precondition(is_valid_story_page(
-        script_host::objectives(s),
-        story_page_id,
-    )) {
+pub(crate) fn set_date(story_page_id: StoryPageID, date: Date, plan: &mut CommandPlan) -> bool {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return false;
     }
     if !enforce_deity_mode() {
@@ -639,11 +614,8 @@ pub(crate) fn set_date(
 
 /// `ScriptStoryPage::Show`: opens the Story Book if not already open and selects the given
 /// page.
-pub(crate) fn show(s: &Services, story_page_id: StoryPageID, plan: &mut CommandPlan) -> bool {
-    if !enforce_precondition(is_valid_story_page(
-        script_host::objectives(s),
-        story_page_id,
-    )) {
+pub(crate) fn show(story_page_id: StoryPageID, plan: &mut CommandPlan) -> bool {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return false;
     }
     if !enforce_deity_mode() {
@@ -657,14 +629,11 @@ pub(crate) fn show(s: &Services, story_page_id: StoryPageID, plan: &mut CommandP
 }
 
 /// `ScriptStoryPage::Remove`: remove a story page and all the page elements on it.
-pub(crate) fn remove(s: &Services, story_page_id: StoryPageID, plan: &mut CommandPlan) -> bool {
+pub(crate) fn remove(story_page_id: StoryPageID, plan: &mut CommandPlan) -> bool {
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_story_page(
-        script_host::objectives(s),
-        story_page_id,
-    )) {
+    if !enforce_precondition(is_valid_story_page(story_page_id)) {
         return false;
     }
 
@@ -676,17 +645,13 @@ pub(crate) fn remove(s: &Services, story_page_id: StoryPageID, plan: &mut Comman
 
 /// `ScriptStoryPage::RemoveElement`: removes a story page element.
 pub(crate) fn remove_element(
-    s: &Services,
     story_page_element_id: StoryPageElementID,
     plan: &mut CommandPlan,
 ) -> bool {
     if !enforce_deity_mode() {
         return false;
     }
-    if !enforce_precondition(is_valid_story_page_element(
-        script_host::objectives(s),
-        story_page_element_id,
-    )) {
+    if !enforce_precondition(is_valid_story_page_element(story_page_element_id)) {
         return false;
     }
 
@@ -700,26 +665,18 @@ pub(crate) fn remove_element(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_is_valid_story_page(
-    s: &Services,
     story_page_id: StoryPageID,
 ) -> u8 {
-    u8::from(is_valid_story_page(
-        script_host::objectives(s),
-        story_page_id,
-    ))
+    u8::from(is_valid_story_page(story_page_id))
 }
 
 /// `ScriptStoryPage::IsValidStoryPageElement`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_is_valid_story_page_element(
-    s: &Services,
     story_page_element_id: StoryPageElementID,
 ) -> u8 {
-    u8::from(is_valid_story_page_element(
-        script_host::objectives(s),
-        story_page_element_id,
-    ))
+    u8::from(is_valid_story_page_element(story_page_element_id))
 }
 
 /// `ScriptStoryPage::IsValidStoryPageElementType`.
@@ -796,20 +753,18 @@ pub unsafe extern "C" fn openttd_rust_script_story_page_update_element(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_get_page_sort_value(
-    s: &Services,
     story_page_id: StoryPageID,
 ) -> i64 {
-    get_page_sort_value(s, story_page_id)
+    get_page_sort_value(story_page_id)
 }
 
 /// `ScriptStoryPage::GetPageElementSortValue`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_get_page_element_sort_value(
-    s: &Services,
     story_page_element_id: StoryPageElementID,
 ) -> i64 {
-    get_page_element_sort_value(s, story_page_element_id)
+    get_page_element_sort_value(story_page_element_id)
 }
 
 /// `ScriptStoryPage::SetTitle`.
@@ -820,12 +775,12 @@ pub extern "C" fn openttd_rust_script_story_page_get_page_element_sort_value(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_story_page_set_title(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     story_page_id: StoryPageID,
     title: *const TextInput,
 ) -> u8 {
     // SAFETY: This function's contract.
-    let result = set_title(s, story_page_id, unsafe { &*title }, plan);
+    let result = set_title(story_page_id, unsafe { &*title }, plan);
     plan.status(result).base()
 }
 
@@ -833,20 +788,16 @@ pub unsafe extern "C" fn openttd_rust_script_story_page_set_title(
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_get_company(
-    s: &Services,
     story_page_id: StoryPageID,
 ) -> CompanyID {
-    get_company(s, story_page_id)
+    get_company(story_page_id)
 }
 
 /// `ScriptStoryPage::GetDate`.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_story_page_get_date(
-    s: &Services,
-    story_page_id: StoryPageID,
-) -> Date {
-    get_date(s, story_page_id)
+pub extern "C" fn openttd_rust_script_story_page_get_date(story_page_id: StoryPageID) -> Date {
+    get_date(story_page_id)
 }
 
 /// `ScriptStoryPage::SetDate`.
@@ -854,11 +805,11 @@ pub extern "C" fn openttd_rust_script_story_page_get_date(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_set_date(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     story_page_id: StoryPageID,
     date: Date,
 ) -> u8 {
-    u8::from(set_date(s, story_page_id, date, plan))
+    u8::from(set_date(story_page_id, date, plan))
 }
 
 /// `ScriptStoryPage::Show`.
@@ -866,10 +817,10 @@ pub extern "C" fn openttd_rust_script_story_page_set_date(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_show(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     story_page_id: StoryPageID,
 ) -> u8 {
-    u8::from(show(s, story_page_id, plan))
+    u8::from(show(story_page_id, plan))
 }
 
 /// `ScriptStoryPage::Remove`.
@@ -877,10 +828,10 @@ pub extern "C" fn openttd_rust_script_story_page_show(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_remove(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     story_page_id: StoryPageID,
 ) -> u8 {
-    u8::from(remove(s, story_page_id, plan))
+    u8::from(remove(story_page_id, plan))
 }
 
 /// `ScriptStoryPage::RemoveElement`.
@@ -888,8 +839,8 @@ pub extern "C" fn openttd_rust_script_story_page_remove(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_story_page_remove_element(
     plan: &mut CommandPlan,
-    s: &Services,
+    _: &Services,
     story_page_element_id: StoryPageElementID,
 ) -> u8 {
-    u8::from(remove_element(s, story_page_element_id, plan))
+    u8::from(remove_element(story_page_element_id, plan))
 }

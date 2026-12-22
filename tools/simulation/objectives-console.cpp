@@ -25,6 +25,26 @@
 
 extern Company *DoStartupNewCompany(bool, CompanyID);
 
+/** The pool of T: the candidate's view of Rust's records, or the original's static members. */
+#ifdef WITH_RUST
+template <typename T> static const auto &Items()
+{
+	if constexpr (std::is_same_v<T, Goal>) return _goal_pool;
+	else if constexpr (std::is_same_v<T, StoryPage>) return _story_page_pool;
+	else if constexpr (std::is_same_v<T, StoryPageElement>) return _story_page_element_pool;
+	else return _league_table_element_pool;
+}
+static uint32_t &_story_page_next_sort_value = openttd_rust_story_storage()->page_next_sort;
+static uint32_t &_story_page_element_next_sort_value = openttd_rust_story_storage()->element_next_sort;
+#else
+template <typename T> struct NativePool {
+	static auto Iterate() { return T::Iterate(); }
+	static T *Get(size_t index) { return T::Get(index); }
+	static size_t GetNumItems() { return T::GetNumItems(); }
+};
+template <typename T> static NativePool<T> Items() { return {}; }
+#endif
+
 static bool capture_events = false;
 static unsigned event_count = 0;
 static void ObjectivesEvent(ScriptEvent *event)
@@ -79,10 +99,10 @@ template <typename ID> static ID Created(const std::tuple<CommandCost, ID> &resu
 }
 static void State()
 {
-	for (const Goal *g : Goal::Iterate()) fmt::print(stderr, "OBJECTIVES goal {} {} {} {} {}\n", g->index, g->company, g->type, g->dst, g->completed);
-	for (const StoryPage *p : StoryPage::Iterate()) fmt::print(stderr, "OBJECTIVES page {} {} {} {}\n", p->index, p->sort_value, p->company, p->date);
-	for (const StoryPageElement *e : StoryPageElement::Iterate()) fmt::print(stderr, "OBJECTIVES element {} {} {} {} {}\n", e->index, e->sort_value, e->page, e->type, e->referenced_id);
-	for (const LeagueTableElement *e : LeagueTableElement::Iterate()) fmt::print(stderr, "OBJECTIVES entry {} {} {} {} {} {}\n", e->index, e->table, e->rating, e->company, e->link.type, e->link.target);
+	for (const Goal *g : Items<Goal>().Iterate()) fmt::print(stderr, "OBJECTIVES goal {} {} {} {} {}\n", g->index, g->company, g->type, g->dst, g->completed);
+	for (const StoryPage *p : Items<StoryPage>().Iterate()) fmt::print(stderr, "OBJECTIVES page {} {} {} {}\n", p->index, p->sort_value, p->company, p->date);
+	for (const StoryPageElement *e : Items<StoryPageElement>().Iterate()) fmt::print(stderr, "OBJECTIVES element {} {} {} {} {}\n", e->index, e->sort_value, e->page, e->type, e->referenced_id);
+	for (const LeagueTableElement *e : Items<LeagueTableElement>().Iterate()) fmt::print(stderr, "OBJECTIVES entry {} {} {} {} {} {}\n", e->index, e->table, e->rating, e->company, e->link.type, e->link.target);
 	fmt::print(stderr, "OBJECTIVES rng {} {}\n", _random.state[0], _random.state[1]);
 	fmt::print(stderr, "OBJECTIVES state-complete\n");
 }
@@ -92,18 +112,18 @@ static void SortStateProbe(StoryPageID page, TileIndex tile, const EncodedString
 	const auto run = DoCommandFlag::Execute;
 	_story_page_next_sort_value = UINT32_MAX;
 	auto wrapped = Created(Observe<CMD_CREATE_STORY_PAGE>("page-sort-wrap", run, CompanyID::Invalid(), text));
-	fmt::print(stderr, "OBJECTIVES page-wrap {} {}\n", StoryPage::Get(wrapped)->sort_value, _story_page_next_sort_value);
+	fmt::print(stderr, "OBJECTIVES page-wrap {} {}\n", Items<StoryPage>().Get(wrapped.base())->sort_value, _story_page_next_sort_value);
 	Observe<CMD_REMOVE_STORY_PAGE>("page-sort-cleanup", run, wrapped);
 	_story_page_next_sort_value = saved_page;
 	auto primer = Created(Observe<CMD_CREATE_STORY_PAGE_ELEMENT>("element-sort-primer", run, tile, page, SPET_TEXT, 0, text));
 	_story_page_element_next_sort_value = UINT32_MAX;
 	auto element = Created(Observe<CMD_CREATE_STORY_PAGE_ELEMENT>("element-sort-wrap", run, tile, page, SPET_TEXT, 0, text));
-	fmt::print(stderr, "OBJECTIVES element-wrap {} {}\n", StoryPageElement::Get(element)->sort_value, _story_page_element_next_sort_value);
+	fmt::print(stderr, "OBJECTIVES element-wrap {} {}\n", Items<StoryPageElement>().Get(element.base())->sort_value, _story_page_element_next_sort_value);
 	Observe<CMD_REMOVE_STORY_PAGE_ELEMENT>("element-sort-cleanup", run, element);
 	Observe<CMD_REMOVE_STORY_PAGE_ELEMENT>("element-sort-primer-cleanup", run, primer);
 	_story_page_element_next_sort_value = UINT32_MAX;
 	auto reset = Created(Observe<CMD_CREATE_STORY_PAGE_ELEMENT>("element-sort-reset", run, tile, page, SPET_TEXT, 0, text));
-	fmt::print(stderr, "OBJECTIVES element-reset {} {}\n", StoryPageElement::Get(reset)->sort_value, _story_page_element_next_sort_value);
+	fmt::print(stderr, "OBJECTIVES element-reset {} {}\n", Items<StoryPageElement>().Get(reset.base())->sort_value, _story_page_element_next_sort_value);
 	Observe<CMD_REMOVE_STORY_PAGE_ELEMENT>("element-sort-reset-cleanup", run, reset);
 	_story_page_element_next_sort_value = saved_element;
 }
@@ -117,7 +137,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 		uint32_t page_sort = _story_page_next_sort_value, element_sort = _story_page_element_next_sort_value;
 		auto page = Created(Observe<CMD_CREATE_STORY_PAGE>("reload-page", DoCommandFlag::Execute, CompanyID::Invalid(), text));
 		auto element = Created(Observe<CMD_CREATE_STORY_PAGE_ELEMENT>("reload-element", DoCommandFlag::Execute, TileXY(10, 10), page, SPET_TEXT, 0, text));
-		fmt::print(stderr, "OBJECTIVES loaded-sorts {} {} {} {}\n", page_sort, StoryPage::Get(page)->sort_value, element_sort, StoryPageElement::Get(element)->sort_value);
+		fmt::print(stderr, "OBJECTIVES loaded-sorts {} {} {} {}\n", page_sort, Items<StoryPage>().Get(page.base())->sort_value, element_sort, Items<StoryPageElement>().Get(element.base())->sort_value);
 		fmt::print(stderr, "OBJECTIVES reload-complete\n");
 		actor.Restore();
 		return true;
@@ -129,7 +149,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 	for (const Company *c : Company::Iterate()) if (c->index != company) { other = c->index; break; }
 	if (other == global) { auto *c = DoStartupNewCompany(false, CompanyID::Invalid()); if (c == nullptr) std::abort(); other = c->index; _current_company = OWNER_DEITY; }
 	const EncodedString text = GetEncodedString(STR_JUST_RAW_STRING, std::string_view("objectives")), empty;
-	if (StoryPage::GetNumItems() == 0) _story_page_next_sort_value = UINT32_MAX;
+	if (Items<StoryPage>().GetNumItems() == 0) _story_page_next_sort_value = UINT32_MAX;
 	const StoryPageID page = Created(Observe<CMD_CREATE_STORY_PAGE>("page-global", run, global, text));
 	const StoryPageID private_page = Created(Observe<CMD_CREATE_STORY_PAGE>("page-company", run, company, empty));
 	const StoryPageID other_page = Created(Observe<CMD_CREATE_STORY_PAGE>("page-other", run, other, text));
@@ -231,7 +251,7 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 	const auto table = Created(Observe<CMD_CREATE_LEAGUE_TABLE>("table", run, text, text, empty));
 	Observe<CMD_CREATE_LEAGUE_TABLE>("table-test", {}, text, empty, text);
 	Observe<CMD_CREATE_LEAGUE_TABLE>("table-empty", run, empty, text, text);
-	for (int64_t rating : std::initializer_list<int64_t>{-100, 0, -100, INT64_MIN, INT64_MAX}) Created(Observe<CMD_CREATE_LEAGUE_TABLE_ELEMENT>(fmt::format("league-score-{}-{}", rating, LeagueTableElement::GetNumItems()), run, table, rating, global, text, text, LT_STORY_PAGE, page.base()));
+	for (int64_t rating : std::initializer_list<int64_t>{-100, 0, -100, INT64_MIN, INT64_MAX}) Created(Observe<CMD_CREATE_LEAGUE_TABLE_ELEMENT>(fmt::format("league-score-{}-{}", rating, Items<LeagueTableElement>().GetNumItems()), run, table, rating, global, text, text, LT_STORY_PAGE, page.base()));
 	for (uint8_t kind = 0; kind <= 6; ++kind) Observe<CMD_CREATE_LEAGUE_TABLE_ELEMENT>(fmt::format("league-link-{}", kind), run, table, -1, company, text, text, LinkType(kind), UINT32_MAX);
 	const auto entry = Created(Observe<CMD_CREATE_LEAGUE_TABLE_ELEMENT>("league-entry", run, table, -8, company, empty, empty, LT_NONE, 0));
 	Observe<CMD_UPDATE_LEAGUE_TABLE_ELEMENT_DATA>("league-data-invalid", run, entry, CompanyID(254), text, LT_NONE, 1);

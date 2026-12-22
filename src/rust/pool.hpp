@@ -204,6 +204,7 @@ struct RustPoolView {
 		return static_cast<Titem *>(this->descriptor->slots[index].shell);
 	}
 	bool IsValidID(size_t index) const { return index < this->GetPoolSize() && this->Get(index) != nullptr; }
+	Titem *GetIfValid(size_t index) const { return index < this->GetPoolSize() ? this->Get(index) : nullptr; }
 
 	/** Iterator over the valid items, in ascending order, rereading the pool's extent at each step. */
 	struct Iterator {

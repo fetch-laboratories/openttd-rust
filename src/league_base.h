@@ -11,62 +11,15 @@
 #define LEAGUE_BASE_H
 
 #include "company_type.h"
-#include "goal_type.h"
 #include "league_type.h"
-#include "core/pool_type.hpp"
-#include "strings_type.h"
+#include "rust/objectives_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/pool.hpp"
+#include "abi-record-league_base.h"
+/* LeagueTable and LeagueTableElement, a custom league table and one of its rows, are defined in Rust (league_base.rs). */
 
-bool IsValidLink(Link link);
-
-using LeagueTableElementPool = Pool<LeagueTableElement, LeagueTableElementID, 64>;
-extern LeagueTableElementPool _league_table_element_pool;
-
-using LeagueTablePool = Pool<LeagueTable, LeagueTableID, 4>;
-extern LeagueTablePool _league_table_pool;
-
-
-/**
- * Struct about league table elements.
- * Each LeagueTable is composed of one or more elements. Elements are sorted by their rating (higher=better).
- **/
-struct LeagueTableElement : LeagueTableElementPool::PoolItem<&_league_table_element_pool> {
-	LeagueTableID table = LeagueTableID::Invalid(); ///< Id of the table which this element belongs to
-	int64_t rating = 0; ///< Value that determines ordering of elements in the table (higher=better)
-	CompanyID company = CompanyID::Invalid(); ///< Company Id to show the colour blob for or CompanyID::Invalid()
-	EncodedString text{}; ///< Text of the element
-	EncodedString score{}; ///< String representation of the score associated with the element
-	Link link{}; ///< What opens when element is clicked
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	LeagueTableElement() { }
-	LeagueTableElement(LeagueTableID table, int64_t rating, CompanyID company, const EncodedString &text, const EncodedString &score, const Link &link) :
-		table(table), rating(rating), company(company), text(text), score(score), link(link) {}
-
-	/**
-	 * (Empty) destructor has to be defined else operator delete might be called with nullptr parameter
-	 */
-	~LeagueTableElement() { }
-};
-
-
-/** Struct about custom league tables */
-struct LeagueTable : LeagueTablePool::PoolItem<&_league_table_pool> {
-	EncodedString title{}; ///< Title of the table
-	EncodedString header{}; ///< Text to show above the table
-	EncodedString footer{}; ///< Text to show below the table
-
-	/**
-	 * We need an (empty) constructor so struct isn't zeroed (as C++ standard states)
-	 */
-	LeagueTable() { }
-	LeagueTable(const EncodedString &title, const EncodedString &header, const EncodedString &footer) : title(title), header(header), footer(footer) { }
-
-	/**
-	 * (Empty) destructor has to be defined else operator delete might be called with nullptr parameter
-	 */
-	~LeagueTable() { }
-};
+/** The pools with all league tables and their elements: Rust's, read in place. */
+inline const RustPoolView<LeagueTableElement, LeagueTableElementID> _league_table_element_pool{openttd_rust_league_table_element_pool()};
+inline const RustPoolView<LeagueTable, LeagueTableID> _league_table_pool{openttd_rust_league_table_pool()};
 
 #endif /* LEAGUE_BASE_H */

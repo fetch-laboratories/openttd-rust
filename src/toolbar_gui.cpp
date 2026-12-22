@@ -663,8 +663,8 @@ static const int LTMN_HIGHSCORE          = -9;        ///< Show highscrore table
 
 static void AddDropDownLeagueTableOptions(DropDownList &list)
 {
-	if (LeagueTable::GetNumItems() > 0) {
-		for (LeagueTable *lt : LeagueTable::Iterate()) {
+	if (_league_table_pool.GetNumItems() > 0) {
+		for (LeagueTable *lt : _league_table_pool.Iterate()) {
 			list.push_back(MakeDropDownListStringItem(lt->title.GetDecodedString(), lt->index.base()));
 		}
 	} else {
@@ -723,7 +723,7 @@ static CallBackFunction MenuClickGraphsOrLeague(int index)
 		case LTMN_PERFORMANCE_RATING: ShowPerformanceRatingDetail(); break;
 		case LTMN_HIGHSCORE: ShowHighscoreTable(); break;
 		default: {
-			if (LeagueTable::IsValidID(index)) {
+			if (_league_table_pool.IsValidID(index)) {
 				ShowScriptLeagueTable((LeagueTableID)index);
 			}
 		}
@@ -2003,8 +2003,8 @@ struct MainToolbarWindow : Window {
 		/* disable company list drop downs, if there are no companies */
 		this->SetWidgetsDisabledState(Company::GetNumItems() == 0, WID_TN_STATIONS, WID_TN_FINANCES, WID_TN_TRAINS, WID_TN_ROADVEHS, WID_TN_SHIPS, WID_TN_AIRCRAFT);
 
-		this->SetWidgetDisabledState(WID_TN_GOAL, Goal::GetNumItems() == 0);
-		this->SetWidgetDisabledState(WID_TN_STORY, StoryPage::GetNumItems() == 0);
+		this->SetWidgetDisabledState(WID_TN_GOAL, _goal_pool.GetNumItems() == 0);
+		this->SetWidgetDisabledState(WID_TN_STORY, _story_page_pool.GetNumItems() == 0);
 
 		this->DrawWidgets();
 	}
