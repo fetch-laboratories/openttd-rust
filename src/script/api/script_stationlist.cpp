@@ -148,7 +148,7 @@ void ScriptStationList_CargoWaiting::Add(StationID station_id, CargoType cargo, 
 	StationCargoList::ConstIterator iter = packets->begin();
 	StationCargoList::ConstIterator end = packets->end();
 	for (; iter != end; ++iter) {
-		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
+		collector.Packet((*iter)->first_station, iter.GetKey(), (*iter)->count);
 	}
 }
 
@@ -185,7 +185,7 @@ ScriptStationList_CargoWaitingViaByFrom::ScriptStationList_CargoWaitingViaByFrom
 	const auto packets = collector.GE()->GetData().cargo.Packets();
 	std::pair<StationCargoList::ConstIterator, StationCargoList::ConstIterator> range = packets->equal_range(via);
 	for (StationCargoList::ConstIterator iter = range.first; iter != range.second; ++iter) {
-		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
+		collector.Packet((*iter)->first_station, iter.GetKey(), (*iter)->count);
 	}
 }
 

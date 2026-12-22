@@ -148,12 +148,6 @@ void AfterLoadRoadStops()
 	openttd_rust_road_stop_after_load(&GetRustSharedServices());
 }
 
-static const SaveLoad _roadstop_desc[] = {
-	SLE_VAR(RoadStop, xy,           SLE_UINT32),
-	SLE_VAR(RoadStop, status,       SLE_UINT8),
-	SLE_REF(RoadStop, next,         REF_ROADSTOPS),
-};
-
 static uint16_t _waiting_acceptance;
 static uint32_t _old_num_flows;
 static uint16_t _cargo_source;
@@ -423,10 +417,10 @@ public:
 					 * as there can only be ~64k stations and 32 cargoes in these
 					 * savegame versions. As the CargoPacketPool has more than
 					 * 16 million entries; it fits by an order of magnitude. */
-					assert(CargoPacket::CanAllocateItem());
+					assert(CanAllocateCargoPacket());
 
 					/* Don't construct the packet with station here, because that'll fail with old savegames */
-					CargoPacket *cp = new CargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, source, TileIndex{_cargo_source_xy}, _cargo_feeder_share);
+					CargoPacket *cp = NewCargoPacket(GB(_waiting_acceptance, 0, 12), _cargo_periods, source, TileIndex{_cargo_source_xy}, _cargo_feeder_share);
 					ge.GetOrCreateData().cargo.Append(cp, StationID::Invalid());
 					ge.status.Set(GoodsEntry::State::Rating);
 				}
@@ -737,47 +731,11 @@ struct STNNChunkHandler : ChunkHandler {
 	}
 };
 
-struct ROADChunkHandler : ChunkHandler {
-	ROADChunkHandler() : ChunkHandler('ROAD', CH_TABLE) {}
-
-	void Save() const override
-	{
-		SlTableHeader(_roadstop_desc);
-
-		for (RoadStop *rs : RoadStop::Iterate()) {
-			SlSetArrayIndex(rs->index);
-			SlObject(rs, _roadstop_desc);
-		}
-	}
-
-	void Load() const override
-	{
-		const std::vector<SaveLoad> slt = SlCompatTableHeader(_roadstop_desc, _roadstop_sl_compat);
-
-		int index;
-
-		while ((index = SlIterateArray()) != -1) {
-			RoadStop *rs = new (RoadStopID(index)) RoadStop(INVALID_TILE);
-
-			SlObject(rs, slt);
-		}
-	}
-
-	void FixPointers() const override
-	{
-		for (RoadStop *rs : RoadStop::Iterate()) {
-			SlObject(rs, _roadstop_desc);
-		}
-	}
-};
-
 static const STNSChunkHandler STNS;
 static const STNNChunkHandler STNN;
-static const ROADChunkHandler ROAD;
 static const ChunkHandlerRef station_chunk_handlers[] = {
 	STNS,
 	STNN,
-	ROAD,
 };
 
 extern const ChunkHandlerTable _station_chunk_handlers(station_chunk_handlers);

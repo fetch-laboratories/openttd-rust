@@ -1,8 +1,6 @@
 add_files(
-    cargopacket_sl_compat.h
     company_sl_compat.h
     depot_sl_compat.h
-    economy_sl_compat.h
     game_sl_compat.h
     group_sl_compat.h
     industry_sl_compat.h

@@ -1892,9 +1892,9 @@ impl<'a> Game<'a> {
                     /* Proper station type, check if there is free loading bay */
                     if !self.roadveh_queue()
                         && self.world().is_bay_road_stop_tile(tile)
-                        && !crate::road_stop::has_free_bay(
-                            crate::road_stop::get_by_tile(self.ss, tile, rstype).1,
-                        )
+                        && !crate::road_stop::has_free_bay(crate::road_stop::get_by_tile(
+                            self.ss, tile, rstype,
+                        ))
                     {
                         /* Station is full and RV queuing is off */
                         trackdirs = TrackdirBits::TRACKDIR_BIT_NONE;

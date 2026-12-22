@@ -2,22 +2,114 @@
 //! `economy_sl.cpp`: code handling saving and loading of economy data. `ECMY`'s table
 //! addresses `_economy`, a Rust static (`company.rs`), and the industry builder's daily
 //! change counter, which the builder `_industry_builder` holds for the process; the builder
-//! is resolved once per entry. `CAPY` stays native with the cargo payment pool.
+//! is resolved once per entry. `CAPY`'s rows are the payment pool's records
+//! (`cargo_payment.rs`), which its table addresses in place between codec calls.
 #![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{
-    SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_var, sleg_condvar,
+    SaveLoad, SaveLoadCompat, slc_null, slc_var, sle_condvar, sle_ref, sle_var, sleg_condvar,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_null,
-    corrupt, iterate_array, set_array_index, shared_services, version_before,
+    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes,
+    copy_null, corrupt, iterate_array, set_array_index, shared_services, version_before,
 };
+use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::cargo_type::CargoType;
 use crate::company::Economy;
+use crate::economy_type::CargoPaymentID;
+use crate::raw_field::read_field;
 use std::mem::offset_of;
+
+/// `_cargopayment_desc`.
+static CARGOPAYMENT_DESC: [SaveLoad; 4] = [
+    sle_ref(
+        b"front",
+        offset_of!(CargoPayment, front),
+        SLRefType::REF_VEHICLE_RECORD,
+    ),
+    sle_var(
+        b"route_profit",
+        offset_of!(CargoPayment, route_profit),
+        VarTypes::SLE_INT64,
+    ),
+    sle_var(
+        b"visual_profit",
+        offset_of!(CargoPayment, visual_profit),
+        VarTypes::SLE_INT64,
+    ),
+    sle_condvar(
+        b"visual_transfer",
+        offset_of!(CargoPayment, visual_transfer),
+        VarTypes::SLE_INT64,
+        SaveLoadVersion::SLV_181,
+        SaveLoadVersion::SL_MAX_VERSION,
+    ),
+];
+
+/// Original field order for `_cargopayment_desc`.
+static CARGOPAYMENT_SL_COMPAT: [SaveLoadCompat; 4] = [
+    slc_var(b"front"),
+    slc_var(b"route_profit"),
+    slc_var(b"visual_profit"),
+    slc_var(b"visual_transfer"),
+];
+
+/// `CAPYChunkHandler`.
+pub(super) struct CapyChunkHandler;
+
+/// The chunk of the cargo payments.
+pub(super) static CAPY: CapyChunkHandler = CapyChunkHandler;
+
+impl RustChunkHandler for CapyChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"CAPY")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    #[expect(unsafe_code, reason = "reads each live payment's index")]
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        sl_table_header(services, &CARGOPAYMENT_DESC)?;
+
+        for cp in CARGO_PAYMENT_POOL.iter() {
+            set_array_index(read_field!(cp, index).base());
+            sl_object(services, cp.cast(), &CARGOPAYMENT_DESC)?;
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "CargoPaymentID(index) converts the int to uint32_t"
+    )]
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let slt = sl_compat_table_header(services, &CARGOPAYMENT_DESC, &CARGOPAYMENT_SL_COMPAT)?;
+
+        loop {
+            let index = iterate_array(services)?;
+            if index == -1 {
+                break;
+            }
+            let cp = CARGO_PAYMENT_POOL
+                .allocate_at(CargoPaymentID::from_base(index as u32), CargoPayment::new)
+                .map_err(corrupt)?;
+            sl_object(services, cp.cast(), &slt)?;
+        }
+        Ok(())
+    }
+
+    fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        for cp in CARGO_PAYMENT_POOL.iter() {
+            sl_object(services, cp.cast(), &CARGOPAYMENT_DESC)?;
+        }
+        Ok(())
+    }
+}
 
 /// Prices in pre 126 savegames.
 pub(super) struct PricChunkHandler;
@@ -253,9 +345,12 @@ impl RustChunkHandler for EcmyChunkHandler {
 #[cfg(test)]
 mod tests {
     use super::super::chunks::RustChunkHandler;
-    use super::super::test_codec::{CH_RIFF, CH_TABLE, FILE_I16, TestCodec, array, field};
+    use super::super::test_codec::{
+        CH_RIFF, CH_SPARSE_TABLE, CH_TABLE, FILE_I16, FILE_U32, TestCodec, array, field, gamma,
+    };
     use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
-    use super::{CAPR, ECMY, PRIC};
+    use super::{CAPR, CAPY, CARGO_PAYMENT_POOL, ECMY, PRIC};
+    use crate::raw_field::read_field;
 
     /// A `CH_RIFF` chunk holding `length` bytes, then one byte past the chunk.
     fn riff(length: usize) -> Vec<u8> {
@@ -316,5 +411,74 @@ mod tests {
         );
         assert_eq!(restore.status, Ok(()));
         assert_eq!(crate::company::economy_fluct(), fluct);
+    }
+
+    /// `CAPY` loads each row at its index, `front` as its reference number until pointer fixing.
+    /// It refuses an index at `CargoPaymentID::End`, a negative index other than -1 (reported as
+    /// its unsigned value) and a repeated index with the pool's messages, and keeps the rows
+    /// loaded before.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the pool's live payments")]
+    fn capy_rejects_out_of_range_and_repeated_indices() {
+        /// `SLE_FILE_I64`, the file type of the money members.
+        const FILE_I64: u8 = 7;
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
+        let header = [
+            field(FILE_U32, b"front"),
+            field(FILE_I64, b"route_profit"),
+            field(FILE_I64, b"visual_profit"),
+            field(FILE_I64, b"visual_transfer"),
+            vec![0],
+        ]
+        .concat();
+        let row = |index: u32, front: u32| {
+            let money = [-3_i64, 4, -5].map(i64::to_be_bytes).concat();
+            [gamma(index as usize), front.to_be_bytes().to_vec(), money].concat()
+        };
+        for (index, error) in [
+            (70, None),
+            (
+                0x000F_F000,
+                Some("CargoPayment index 1044480 out of range (1044480)"),
+            ),
+            (
+                0x8000_0005,
+                Some("CargoPayment index 2147483653 out of range (1044480)"),
+            ),
+            (3, Some("CargoPayment index 3 already in use")),
+        ] {
+            let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+            let rows = [row(3, 17), row(index, 18)];
+            let rows: Vec<&[u8]> = rows.iter().map(Vec::as_slice).collect();
+            let loaded = codec.load(&CAPY, &array(CH_SPARSE_TABLE, Some(&header), &rows));
+            assert_eq!(loaded.error, error.unwrap_or("").as_bytes());
+            assert_eq!(
+                loaded.status,
+                error.map_or(Ok(()), |_| Err(SL_STATUS_CORRUPT))
+            );
+            let payments: Vec<_> = CARGO_PAYMENT_POOL
+                .iter()
+                .map(|cp| {
+                    (
+                        read_field!(cp, index).base(),
+                        read_field!(cp, front).addr(),
+                        [
+                            read_field!(cp, route_profit),
+                            read_field!(cp, visual_profit),
+                            read_field!(cp, visual_transfer),
+                        ],
+                    )
+                })
+                .collect();
+            let mut expected = vec![(3, 17, [-3, 4, -5])];
+            if error.is_none() {
+                expected.push((index, 18, [-3, 4, -5]));
+            }
+            assert_eq!(payments, expected, "index {index}");
+            CARGO_PAYMENT_POOL.clean();
+        }
     }
 }

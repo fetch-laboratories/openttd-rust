@@ -30,7 +30,7 @@
 //! (`RustPool`-backed `OpenTTDLiveGraph` in `crate::linkgraph::live` and
 //! `OpenTTDLinkGraphJobRecord` behind C++ shells in `src/linkgraph/{linkgraph,linkgraphjob}.h`);
 //! native C++ retains `BaseStation`/`Station` shells and pools, `GoodsEntry` data-container slots
-//! reached via `Links`, payment objects, text effects, `LinkGraph`/`LinkGraphJob` C++ shells,
+//! reached via `Links`, text effects, `LinkGraph`/`LinkGraphJob` C++ shells,
 //! the native `OrderList` pool, and vehicle shells.
 //!
 //! `Service` addresses remain stable for the shell lifetime, including indexed loading and
@@ -48,10 +48,10 @@
 )]
 use crate::base_station_base::xy;
 use crate::bitmath_func::{clr_bit64, gb, has_bit, has_bit64, set_bit64};
-use crate::cargo_payment::NativePayment;
+use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::cargo_storage::{StationCargoList, VehicleCargoList};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
-use crate::cargopacket::MoveToAction;
+use crate::cargopacket::{CARGOPACKET_POOL, CargoPacket, MoveToAction};
 use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
@@ -61,7 +61,7 @@ use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::station::{BaseStation, Station};
 use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
@@ -492,11 +492,9 @@ pub struct World {
     pub(crate) facilities: extern "C" fn(*mut BaseStation) -> u8,
     pub(crate) is_station: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) town_statue: extern "C" fn(*mut BaseStation) -> bool,
-    pub(crate) packet_available: extern "C" fn() -> bool,
     pub(crate) rating_redraw: extern "C" fn(*mut BaseStation, bool),
     pub(crate) delete_station: extern "C" fn(*mut BaseStation),
 
-    pub(crate) append_packet: extern "C" fn(*mut BaseStation, u8, u32, crate::source_type::Source),
     pub(crate) station_list_invalidation: extern "C" fn(*mut BaseStation, i32),
 
     /// `Station::MarkTilesDirty(cargo_change)`.
@@ -1061,7 +1059,7 @@ unsafe fn update_station_waiting(
 ) -> u32 {
     /* We can't allocate a CargoPacket? Then don't do anything
      * at all; i.e. just discard the incoming cargo. */
-    if !(w.packet_available)() {
+    if !CARGOPACKET_POOL.can_allocate(1) {
         return 0;
     }
     let state = (w.owner)(st);
@@ -1075,7 +1073,20 @@ unsafe fn update_station_waiting(
     if amount == 0 {
         return 0;
     }
-    (w.append_packet)(st, cargo.base(), amount, source);
+    let links = visits.links;
+    let storage = links.storage();
+    let index = crate::base_station_base::index(w.graphs, st);
+    let flows = (storage.flow_map)((links.goods_entry)(st, cargo.base()));
+    // SAFETY: The goods entry's flows, null or live, which the draw does not change.
+    let next = unsafe {
+        crate::station_base::goods_get_via_source(flows, index, |limit| {
+            storage.shared().random_range(limit)
+        })
+    };
+    let list = (links.get_or_create_data_cargo)((w.as_station)(st), cargo.base());
+    let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);
+    // SAFETY: The goods entry's live list and the new packet, which no list holds.
+    unsafe { StationCargoList::append(list, packet, next) };
     unsafe {
         live::station_supply(st, cargo, amount, w.graphs, visits.schedule);
     }
@@ -1648,11 +1659,10 @@ pub struct Loading {
     pub(crate) cargo: *const crate::cargo_storage::Services,
     pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
     pub(crate) control: extern "C" fn(VehicleRef) -> LoadingControl,
-    pub(crate) create_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
-    pub(crate) delete_payment: extern "C" fn(*mut NativePayment),
     /// `&front->fill_percent_te_id`, for immediate access only.
     pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
-    pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
+    /// `v->cargo_payment`, which `cargo_payment::Services::set_payment` stores.
+    pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut CargoPayment,
     pub(crate) part: extern "C" fn(VehicleRef) -> LoadingPart,
     pub(crate) set_cargo_unloading: extern "C" fn(VehicleRef, bool),
     pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
@@ -1679,7 +1689,7 @@ impl Loading {
         VehicleCargo((self.cargo_capacity)(v).owner.cast_mut())
     }
     /// The cargo-list services for in-place list operations.
-    fn storage(&self) -> &crate::cargo_storage::Services {
+    pub(crate) fn storage(&self) -> &crate::cargo_storage::Services {
         // SAFETY: The table names the immutable process-lifetime storage table.
         unsafe { &*self.cargo }
     }
@@ -2177,9 +2187,19 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links:
     (l.set_loading_finished)(front_v, false);
     /* Start unloading at the first possible moment */
     front_v.set_load_unload_ticks(1);
+    native_assert!((l.get_payment)(front_v).is_null());
     /* One CargoPayment per vehicle and the vehicle limit equals the
      * limit in number of CargoPayments. Can't go wrong. */
-    let payment = (l.create_payment)(front_v);
+    const {
+        assert!(
+            crate::economy_type::CargoPaymentID::End.base()
+                == crate::vehicle_type::VehicleID::End.base(),
+            "CargoPaymentPool::MAX_SIZE == VehiclePool::MAX_SIZE"
+        );
+    }
+    native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+    let payment = CargoPayment::create(l.storage().shared(), front_v);
+    (l.storage().payment().set_payment)(front_v.0.as_ptr(), payment);
     let next_station = get_next_stopping_station(front_v);
     if !has_orders(front_v)
         || OrderUnloadType::from_underlying((l.unload_type)(front_v)) != OrderUnloadType::NoUnload
@@ -2637,7 +2657,8 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     /* Only set completely_emptied, if we just unloaded all remaining cargo */
     completely_emptied &= anything_unloaded;
     if !anything_unloaded {
-        (l.delete_payment)(payment);
+        // SAFETY: The front's payment, null or live, not read after.
+        unsafe { CargoPayment::delete(payment, l.storage().payment()) };
     }
     (l.set_stop)(front, false);
     if anything_loaded || anything_unloaded {
@@ -2929,11 +2950,9 @@ crate::abi::layouts! {
         facilities,
         is_station,
         town_statue,
-        packet_available,
         rating_redraw,
         delete_station,
 
-        append_packet,
         station_list_invalidation,
 
         mark_tiles,
@@ -2948,8 +2967,6 @@ crate::abi::layouts! {
     "OpenTTDStationLoading" ["probe"] => Loading {
         cargo_capacity,
         control,
-        create_payment,
-        delete_payment,
         fill_percent_te_id,
         get_payment,
         part,

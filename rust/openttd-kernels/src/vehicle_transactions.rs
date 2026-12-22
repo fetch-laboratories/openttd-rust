@@ -431,17 +431,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
     mut emit: F,
 ) -> bool {
     let groups = s.groups;
-    // `Vehicle::Iterate()`: each step reads the next vehicle after the loop body.
-    let vehicles = || {
-        let shared = s.shared;
-        let newgrf = s.vehicles.newgrf();
-        let mut from = 0_u32;
-        std::iter::from_fn(move || {
-            let v = (shared.vehicle_next)(from)?;
-            from = v.index(newgrf).base().wrapping_add(1);
-            Some(v)
-        })
-    };
+    let vehicles = || crate::vehicle_base::vehicles(s.shared, s.vehicles.newgrf());
 
     match vli.r#type {
         VehicleListType::VL_STATION_LIST => {

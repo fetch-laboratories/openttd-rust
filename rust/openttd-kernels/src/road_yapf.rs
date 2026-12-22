@@ -460,12 +460,10 @@ impl<'a> CYapfRoad<'a> {
             let st = self.get_destination_station();
             if !st.is_null() {
                 let stop = crate::road_stop::primary_for_vehicle(self.s, st, self.vehicle);
-                // SAFETY: The shared table returns the static road stop table.
-                let road_stops = unsafe { &*(self.s.road_stops)() };
                 if !stop.is_null()
                     && (self
                         .world
-                        .is_drive_through_stop_tile(TileIndex::from_base((road_stops.tile)(stop)))
+                        .is_drive_through_stop_tile(crate::road_stop::xy(stop))
                         || !crate::road_stop::next_for_vehicle(self.s, stop, self.vehicle)
                             .is_null())
                 {
@@ -1040,10 +1038,6 @@ mod tests {
             primary: crate::test_tables::unreachable2,
             head: crate::test_tables::unreachable2,
             is_bus,
-            next: crate::test_tables::unreachable1,
-            tile: crate::test_tables::unreachable1,
-            state: crate::test_tables::unreachable1,
-            pool_next: crate::test_tables::unreachable1,
         };
     }
     extern "C" fn is_bus(_: VehicleRef) -> bool {

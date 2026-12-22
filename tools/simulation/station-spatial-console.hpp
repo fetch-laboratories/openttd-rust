@@ -92,7 +92,7 @@ static void Station602Stops(TileIndex tile, DoCommandFlags exec)
 		}
 	}
 	FIXTURE_FIELD(v, cargo_type) = 0; FIXTURE_SET(v, CompatibleRoadTypes, compatible_roadtypes, RoadTypes{ROADTYPE_ROAD});
-	RoadStop *bay = st->bus_stops; auto status = bay->status; bay->status.Reset(RoadStop::RoadStopStatusFlag::Bay0Free); bay->status.Reset(RoadStop::RoadStopStatusFlag::Bay1Free); bay->status.Set(RoadStop::RoadStopStatusFlag::EntryBusy);
+	RoadStop *bay = st->bus_stops; auto status = bay->status; bay->status.Reset(RoadStopStatusFlag::Bay0Free); bay->status.Reset(RoadStopStatusFlag::Bay1Free); bay->status.Set(RoadStopStatusFlag::EntryBusy);
 	StationNeed(Station602Primary(st, v) == bay, __LINE__);
 	FIXTURE_FIELD(part, subtype) = 0; part->SetArticulatedPart(); v->SetNext(part);
 	RoadStop *drive = Station602Primary(st, v);

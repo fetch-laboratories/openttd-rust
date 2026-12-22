@@ -308,7 +308,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 	static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t) && sizeof(ObjectID) == sizeof(uint32_t) && sizeof(ObjectType) == sizeof(uint16_t));
 	static const OpenTTDObjectServices services{
 		.authority = &GetRustTownAuthorityServices(),
-		.cargo = CargoStorageServices(),
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),

@@ -32,7 +32,7 @@ struct RoadAbiProbe {
 	OpenTTDRoadState *state = openttd_rust_road_new();
 	GroundStateOwner ground, tail_ground;
 	uint16_t &speed = road_abi_vehicle.cur_speed;
-	std::unique_ptr<OpenTTDRoadStopState, decltype(&openttd_rust_road_stop_destroy)> stop{openttd_rust_road_stop_new(), openttd_rust_road_stop_destroy};
+	RoadStop *stop = nullptr;
 	OpenTTDRoadStopEntries entries{};
 	const OpenTTDRoadLeaves *leaves = nullptr;
 	/* The settings Rust reads through the catalog. */
@@ -62,13 +62,10 @@ static GRFFile road_abi_grf{}, road_abi_new_grf{};
 static uint32_t road_abi_unknown_results = 0;
 static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
-static int road_abi_stop; ///< Its address is the opaque road stop shell.
-/* The road controller calls the Rust road stop owner directly; these native
- * shell services resolve the probe's single stop at tile 100. */
+static int road_abi_station; ///< Its address is the opaque station shell.
+/* The road controller reads the probe's single stop, at tile 100, in Rust's pool. */
 static const OpenTTDRoadStopServices road_abi_stops{
-	.primary = [](uint32_t tile, RoadStopType) noexcept { CHECK(tile == 100); return reinterpret_cast<RoadStop *>(&road_abi_stop); },
-	.tile = [](const RoadStop *) noexcept -> uint32_t { return 100; },
-	.state = [](const RoadStop *) noexcept { return road_abi_probe->stop.get(); },
+	.primary = [](uint32_t tile, RoadStopType) noexcept { CHECK(tile == 100); return road_abi_probe->stop; },
 };
 static void RoadBoundary()
 {
@@ -136,6 +133,8 @@ static void RoadBoundary()
 	stop_map.extended[100].m6 = 3 << 3;
 	t.shared.map = &stop_map.statics;
 	t.shared.road_stops = []() noexcept { return &road_abi_stops; };
+	CHECK(openttd_rust_pool_can_allocate(openttd_rust_road_stop_pool(), 1) != 0);
+	probe.stop = openttd_rust_road_stop_new(&t.shared, 100);
 	probe.stop->entries = &probe.entries;
 	probe.entries.east.occupied = 8;
 	/* Leaving reads the record's direction and the ground total length. */
@@ -274,7 +273,7 @@ static void RoadBoundary()
 	CHECK((rd & 0xC0) == 0 && (rd & 15) < 15);
 	road_abi_vehicle.x_pos = (rd & 15) + 1; road_abi_vehicle.y_pos = (rd >> 8) & 15;
 
-	probe.stop->status = 0xFF; // Entering the bay frees its entrance, then the bay tile marks it busy again.
+	probe.stop->status = RoadStopStatusFlags{static_cast<uint8_t>(0xFF)}; // Entering the bay frees its entrance, then the bay tile marks it busy again.
 	t.vehicle.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent event) noexcept { CHECK(event == 1); return true; };
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept { CHECK(number == 0); };
 	static OpenTTDFixtureMap map{6, 4096};
@@ -295,7 +294,7 @@ static void RoadBoundary()
 	t.shared.map = &map.statics;
 	/* At the stopping frame Station::GetByTile resolves the bay's station 55 once; the station table's link-graph binding gives its index. */
 	static OpenTTDLiveGraphServices bay_graphs{};
-	bay_graphs.station_id = [](const BaseStation *st) noexcept { CHECK(st == reinterpret_cast<BaseStation *>(&road_abi_stop)); return uint16_t{55}; };
+	bay_graphs.station_id = [](const BaseStation *st) noexcept { CHECK(st == reinterpret_cast<BaseStation *>(&road_abi_station)); return uint16_t{55}; };
 	static OpenTTDStationServices bay_station_table{};
 	bay_station_table.graphs = &bay_graphs;
 	static OpenTTDStationCommandServices bay_commands{};
@@ -303,14 +302,15 @@ static void RoadBoundary()
 	static OpenTTDSharedServices bay_shared{};
 	bay_shared.station_commands = []() noexcept -> const OpenTTDStationCommandServices * { return &bay_commands; };
 	static OpenTTDAirportResolverServices bay_stations{};
-	bay_stations.by_tile = [](uint32_t tile) noexcept { CHECK(tile == 100); return reinterpret_cast<Station *>(&road_abi_stop); };
+	bay_stations.by_tile = [](uint32_t tile) noexcept { CHECK(tile == 100); return reinterpret_cast<Station *>(&road_abi_station); };
 	bay_stations.shared = &bay_shared;
 	auto previous_stations = openttd_rust_airport_exchange(&bay_stations);
 
 	CHECK(!openttd_rust_road_individual(v, probe.state, nullptr, nullptr, &t.leaves, nullptr));
-	CHECK(probe.state->state == 36 && probe.stop->status == 0xFF);
+	CHECK(probe.state->state == 36 && probe.stop->status.base() == 0xFF);
 	openttd_rust_airport_exchange(previous_stations);
 	probe.stop->entries = nullptr;
+	openttd_rust_pool_clean(openttd_rust_road_stop_pool());
 	probe.state->state = 0;
 	probe.state->reverse_ctr = 0;
 

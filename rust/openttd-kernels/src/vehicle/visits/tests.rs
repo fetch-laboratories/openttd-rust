@@ -9,6 +9,7 @@
 //! is the record itself, with its own orders and consist owners; the tables are leaked for
 //! the test's thread, and the leaves record what the bodies ask of them.
 use super::*;
+use crate::cargo_payment::CARGO_PAYMENT_POOL;
 use crate::cargo_storage::VehicleCargoList;
 use crate::orders::Order;
 use crate::vehicle_base::VehicleRecord;
@@ -425,11 +426,14 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
 /// `trip_occupancy`: 200 cargo in a capacity of 100 is 200%, stored as -56.
 #[test]
 fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
-    extern "C" fn no_payment(_: VehicleRef) -> *mut crate::cargo_payment::NativePayment {
-        std::ptr::null_mut()
+    extern "C" fn get_payment(_: VehicleRef) -> *mut CargoPayment {
+        PAYMENT.get()
     }
-    extern "C" fn delete_payment(payment: *mut crate::cargo_payment::NativePayment) {
+    /// The store by which the deleted payment clears its front's link.
+    extern "C" fn set_payment(front: *mut VehicleRecord, payment: *mut CargoPayment) {
+        assert_eq!(front, VEHICLE.get());
         assert!(payment.is_null());
+        PAYMENT.set(payment);
         record(Call::DeletePayment);
     }
     extern "C" fn no_station(_: u16) -> *mut BaseStation {
@@ -439,6 +443,8 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     thread_local! {
         static STATE: Cell<*mut crate::station_service::Service> =
             const { Cell::new(std::ptr::null_mut()) };
+        /// The vehicle's `cargo_payment`.
+        static PAYMENT: Cell<*mut CargoPayment> = const { Cell::new(std::ptr::null_mut()) };
     }
     extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
         assert_eq!(id, 5);
@@ -448,12 +454,21 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
             state: STATE.get(),
         }
     }
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     STATE.set(crate::station_service::create());
     let s = visits(|_, world, loading| {
         world.get = no_station;
         world.station = station;
-        loading.get_payment = no_payment;
-        loading.delete_payment = delete_payment;
+        loading.cargo = leak(crate::cargo_storage::Services {
+            payment: leak(crate::cargo_payment::Services {
+                set_payment,
+                ..crate::test_tables::CARGO
+            }),
+            ..crate::test_tables::CARGO_STORAGE
+        });
+        loading.get_payment = get_payment;
     });
     let list = Box::into_raw(Box::new(crate::cargo_storage::CargoList::new(true)));
     // SAFETY: The fresh list; the test owns it.
@@ -467,9 +482,12 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     );
     v.set_last_station_visited(StationID::from_base(5));
     v.set_cargo_cap(100);
+    assert!(CARGO_PAYMENT_POOL.can_allocate(1));
+    PAYMENT.set(CargoPayment::create(&crate::test_tables::SHARED, v));
     calls();
 
     leave_station(v, s);
+    assert_eq!(CARGO_PAYMENT_POOL.num_items(), 0);
     assert_eq!(
         calls(),
         [

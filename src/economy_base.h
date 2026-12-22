@@ -13,26 +13,9 @@
 #include "cargopacket.h"
 #include "rust/cargo_payment_ffi.h"
 
-/** Type of pool to store cargo payments in; little over 1 million. */
-using CargoPaymentPool = Pool<CargoPayment, CargoPaymentID, 512>;
-/** The actual pool to store cargo payments in. */
-extern CargoPaymentPool _cargo_payment_pool;
+#include "abi-record-economy_base.h"
+/* CargoPayment, helper class to perform the cargo payment, is defined in Rust (cargo_payment.rs). */
 
-/**
- * Helper class to perform the cargo payment.
- */
-struct CargoPayment : CargoPaymentPool::PoolItem<&_cargo_payment_pool> {
-	OpenTTDCargoPayment *rust_state; ///< Sole owner of payment state.
-	/* Aliases into the repr(C) Rust payment, used by the CAPY descriptors. */
-	OpenTTDVehicle *&front = this->rust_state->fields.front;
-	Money &route_profit = *reinterpret_cast<Money *>(&this->rust_state->fields.route_profit);
-	Money &visual_profit = *reinterpret_cast<Money *>(&this->rust_state->fields.visual_profit);
-	Money &visual_transfer = *reinterpret_cast<Money *>(&this->rust_state->fields.visual_transfer);
-	CargoPayment();
-	Vehicle *GetFront() const;
-	void AfterLoad();
-	CargoPayment(Vehicle *front);
-	~CargoPayment();
-};
+void DeleteCargoPayment(CargoPayment *payment);
 
 #endif /* ECONOMY_BASE_H */

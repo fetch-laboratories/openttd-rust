@@ -39,7 +39,6 @@ void openttd_rust_flow_append_share(OpenTTDCargoFlow *flow, uint16_t st, uint32_
 uint32_t openttd_rust_flow_get_unrestricted(const OpenTTDCargoFlow *flow);
 OpenTTDCargoShare openttd_rust_flow_shares_begin(const OpenTTDCargoFlow *flow);
 OpenTTDCargoShare openttd_rust_flow_shares_next(const OpenTTDCargoFlow *flow, uint32_t key);
-uint16_t openttd_rust_flow_get_via(const OpenTTDCargoFlow *flow, uint32_t (*random_range)(uint32_t) noexcept);
 OpenTTDCargoFlowMap *openttd_rust_flow_map_new();
 void openttd_rust_flow_map_destroy(OpenTTDCargoFlowMap *map);
 OpenTTDCargoOrigin openttd_rust_flow_map_begin(const OpenTTDCargoFlowMap *map);
