@@ -5,6 +5,7 @@
 #include "call_ffi.h"
 #include "abi-record-vehicle.h"
 struct Vehicle;
+struct OpenTTDSharedServices;
 /** Canonical native identity of a live shared record; null stays null. */
 inline Vehicle *VehicleFromRecord(const OpenTTDVehicle *record) noexcept { return record == nullptr ? nullptr : reinterpret_cast<Vehicle *>(record->shell); }
 extern "C" {
@@ -12,6 +13,8 @@ extern "C" {
  * its whole base destructor; first points to the record itself. */
 OpenTTDVehicle *OPENTTD_RUST_CALL openttd_rust_vehicle_record_new(OpenTTDVehicleShell *, uint8_t type);
 void OPENTTD_RUST_CALL openttd_rust_vehicle_record_delete(OpenTTDVehicle *);
+/* Vehicle::ReleaseUnitNumber. */
+void openttd_rust_vehicle_release_unit_number(const OpenTTDSharedServices *, OpenTTDVehicle *);
 /* Vehicle::SetNext after its self-link assertion. */
 void OPENTTD_RUST_CALL openttd_rust_vehicle_set_next(OpenTTDVehicle *, OpenTTDVehicle *);
 /* Vehicle::ShiftDates. */

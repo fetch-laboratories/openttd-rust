@@ -52,19 +52,6 @@ struct CompanyInfrastructure {
 	inline uint32_t GetTramTotal() const { return GetRoadTramTotal(RTT_TRAM); }
 };
 
-class FreeUnitIDGenerator {
-public:
-	UnitID NextID() const;
-	UnitID UseID(UnitID index);
-	void ReleaseID(UnitID index);
-
-private:
-	using BitmapStorage = size_t;
-	static constexpr size_t BITMAP_SIZE = std::numeric_limits<BitmapStorage>::digits;
-
-	std::vector<BitmapStorage> used_bitmap{};
-};
-
 using CompanyPool = RustPool<Company, CompanyID, 1>;
 extern CompanyPool _company_pool;
 
@@ -97,6 +84,8 @@ struct CompanyFinances {
 extern "C" {
 OpenTTDCompanyRecord *OPENTTD_RUST_CALL openttd_rust_company_record_new();
 void OPENTTD_RUST_CALL openttd_rust_company_record_delete(OpenTTDCompanyRecord *);
+void openttd_rust_free_unit_release(FreeUnitIDGenerator *, uint16_t);
+void openttd_rust_free_unit_use(FreeUnitIDGenerator *, uint16_t);
 }
 
 /**
@@ -127,12 +116,6 @@ struct CompanyProperties {
 struct Company : CompanyProperties, CompanyPool::PoolItem<&_company_pool> {
 	Company(StringID name_1 = {}, bool is_ai = false);
 	~Company();
-
-	std::array<GroupStatistics, VEH_COMPANY_END> group_all{}; ///< NOSAVE: Statistics for the ALL_GROUP group.
-	std::array<GroupStatistics, VEH_COMPANY_END> group_default{};  ///< NOSAVE: Statistics for the DEFAULT_GROUP group.
-
-	std::array<FreeUnitIDGenerator, VEH_COMPANY_END> freeunits{};
-	FreeUnitIDGenerator freegroups{};
 
 	Money GetMaxLoan() const;
 

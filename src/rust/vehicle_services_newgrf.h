@@ -32,7 +32,6 @@ const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.cargo = RustVehicleRead<OpenTTDCargoList *, RustVehicleCargoOwner>,
 		.cargo_storage = []() noexcept { return CargoStorageServices(); },
-		.get_engine_livery = [](uint16_t engine, uint8_t owner, uint16_t first, OpenTTDVehicle *v) noexcept { return GetEngineLivery(EngineID(engine), CompanyID(owner), EngineID(first), VehicleOf(v), LIT_ALL); },
 		.index = RustVehicleIndex<OpenTTDVehicle *>,
 		.shared = &GetRustSharedServices(),
 		.vehicle = &GetRustVehicleServices(),

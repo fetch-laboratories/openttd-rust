@@ -27,7 +27,7 @@
 /* static */ bool ScriptGroup::IsValidGroup(GroupID group_id)
 {
 	EnforceDeityOrCompanyModeValid(false);
-	const Group *g = ::Group::GetIfValid(group_id);
+	const Group *g = _group_pool.GetIfValid(group_id.base());
 	return g != nullptr && g->owner == ScriptObject::GetCompany();
 }
 
@@ -52,7 +52,7 @@
 {
 	if (!IsValidGroup(group_id)) return ScriptVehicle::VT_INVALID;
 
-	return (ScriptVehicle::VehicleType)((::VehicleType)::Group::Get(group_id)->vehicle_type);
+	return (ScriptVehicle::VehicleType)((::VehicleType)_group_pool.Get(group_id.base())->vehicle_type);
 }
 
 /* static */ bool ScriptGroup::SetName(GroupID group_id, Text *name)
@@ -89,7 +89,7 @@
 {
 	EnforcePrecondition(::GroupID::Invalid(), IsValidGroup(group_id));
 
-	const Group *g = ::Group::Get(group_id);
+	const Group *g = _group_pool.Get(group_id.base());
 	return g->parent;
 }
 
@@ -105,7 +105,7 @@
 {
 	if (!IsValidGroup(group_id)) return false;
 
-	return ::Group::Get(group_id)->flags.Test(GroupFlag::ReplaceProtection);
+	return _group_pool.Get(group_id.base())->flags.Test(GroupFlag::ReplaceProtection);
 }
 
 /* static */ SQInteger ScriptGroup::GetNumEngines(GroupID group_id, EngineID engine_id)
@@ -126,7 +126,7 @@
 	if (!valid_group && group_id != GROUP_DEFAULT && group_id != GROUP_ALL) return -1;
 	if (!valid_group && (vehicle_type < ScriptVehicle::VT_RAIL || vehicle_type > ScriptVehicle::VT_AIR)) return -1;
 
-	return GetGroupNumVehicle(ScriptObject::GetCompany(), group_id, valid_group ? ::Group::Get(group_id)->vehicle_type : (::VehicleType)vehicle_type);
+	return GetGroupNumVehicle(ScriptObject::GetCompany(), group_id, valid_group ? _group_pool.Get(group_id.base())->vehicle_type : (::VehicleType)vehicle_type);
 }
 
 /* static */ bool ScriptGroup::MoveVehicle(GroupID group_id, VehicleID vehicle_id)
@@ -197,7 +197,7 @@
 {
 	if (!IsValidGroup(group_id)) return -1;
 
-	return ::Group::Get(group_id)->statistics.profit_last_year;
+	return _group_pool.Get(group_id.base())->statistics.profit_last_year;
 }
 
 /* static */ SQInteger ScriptGroup::GetCurrentUsage(GroupID group_id)
@@ -240,7 +240,7 @@
 {
 	EnforcePrecondition(ScriptCompany::Colours::COLOUR_INVALID, IsValidGroup(group_id));
 
-	const Group *g = ::Group::Get(group_id);
+	const Group *g = _group_pool.Get(group_id.base());
 	if (!g->livery.in_use.Test(Livery::Flag::Primary)) return ScriptCompany::Colours::COLOUR_INVALID;
 	return (ScriptCompany::Colours)g->livery.colour1;
 }
@@ -249,7 +249,7 @@
 {
 	EnforcePrecondition(ScriptCompany::Colours::COLOUR_INVALID, IsValidGroup(group_id));
 
-	const Group *g = ::Group::Get(group_id);
+	const Group *g = _group_pool.Get(group_id.base());
 	if (!g->livery.in_use.Test(Livery::Flag::Secondary)) return ScriptCompany::Colours::COLOUR_INVALID;
 	return (ScriptCompany::Colours)g->livery.colour2;
 }

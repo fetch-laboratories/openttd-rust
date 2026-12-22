@@ -321,7 +321,7 @@ public:
 
 			case WID_RV_TRAIN_WAGONREMOVE_TOGGLE: {
 				StringID str = this->GetWidget<NWidgetCore>(widget)->GetString();
-				StringID group_str = Group::IsValidID(this->sel_group) ? STR_GROUP_NAME : STR_GROUP_DEFAULT_TRAINS + this->window_number;
+				StringID group_str = _group_pool.IsValidID(this->sel_group.base()) ? STR_GROUP_NAME : STR_GROUP_DEFAULT_TRAINS + this->window_number;
 				Dimension d = GetStringBoundingBox(GetString(str, group_str, this->sel_group, STR_CONFIG_SETTING_ON));
 				d = maxdim(d, GetStringBoundingBox(GetString(str, group_str, this->sel_group, STR_CONFIG_SETTING_OFF)));
 				d.width += padding.width;
@@ -403,7 +403,7 @@ public:
 				return GetString(std::data(_engine_sort_listing[this->window_number])[this->sort_criteria]);
 
 			case WID_RV_TRAIN_WAGONREMOVE_TOGGLE:
-				if (const Group *g = Group::GetIfValid(this->sel_group); g != nullptr) {
+				if (const Group *g = _group_pool.GetIfValid(this->sel_group.base()); g != nullptr) {
 					bool remove_wagon = g->flags.Test(GroupFlag::ReplaceWagonRemoval);
 					return GetString(STR_REPLACE_REMOVE_WAGON, STR_GROUP_NAME, sel_group, remove_wagon ? STR_CONFIG_SETTING_ON : STR_CONFIG_SETTING_OFF);
 				} else {
@@ -547,7 +547,7 @@ public:
 				break;
 
 			case WID_RV_TRAIN_WAGONREMOVE_TOGGLE: {
-				const Group *g = Group::GetIfValid(this->sel_group);
+				const Group *g = _group_pool.GetIfValid(this->sel_group.base());
 				if (g != nullptr) {
 					Command<CMD_SET_GROUP_FLAG>::Post(this->sel_group, GroupFlag::ReplaceWagonRemoval, !g->flags.Test(GroupFlag::ReplaceWagonRemoval), _ctrl_pressed);
 				} else {
@@ -668,7 +668,7 @@ public:
 	{
 		if (widget != WID_RV_TRAIN_WAGONREMOVE_TOGGLE) return false;
 
-		if (Group::IsValidID(this->sel_group)) {
+		if (_group_pool.IsValidID(this->sel_group.base())) {
 			GuiShowTooltips(this, GetEncodedString(STR_REPLACE_REMOVE_WAGON_GROUP_HELP, STR_REPLACE_REMOVE_WAGON_TOOLTIP), close_cond);
 		} else {
 			GuiShowTooltips(this, GetEncodedString(STR_REPLACE_REMOVE_WAGON_TOOLTIP), close_cond);

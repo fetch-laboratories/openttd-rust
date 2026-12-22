@@ -15,7 +15,7 @@ static void CompanyIdentityInspect()
 			fmt::print(stderr, "COMPANY-IDENTITY livery {} {} {} {} {}\n", c->index.base(), scheme, l.in_use.base(), to_underlying(l.colour1), to_underlying(l.colour2));
 		}
 	}
-	for (const Group *g : Group::Iterate()) {
+	for (const Group *g : FIXTURE_GROUPS Iterate()) {
 		fmt::print(stderr, "COMPANY-IDENTITY group {} {} {} {} {} {}\n", g->index.base(), g->owner.base(), g->parent.base(), g->livery.in_use.base(), to_underlying(g->livery.colour1), to_underlying(g->livery.colour2));
 	}
 	for (const Engine *e : Engine::Iterate()) {
@@ -96,9 +96,9 @@ static void CompanyIdentityProbe()
 	CompanyIdentityResult("secondary", Command<CMD_SET_COMPANY_COLOUR>::Do(DoCommandFlag::Execute, LS_DEFAULT, false, COLOUR_GREEN), true);
 	CompanyIdentityResult("scheme-set", Command<CMD_SET_COMPANY_COLOUR>::Do(DoCommandFlag::Execute, LS_BUS, true, COLOUR_BLUE), true);
 	CompanyIdentityResult("scheme-reset", Command<CMD_SET_COMPANY_COLOUR>::Do(DoCommandFlag::Execute, LS_BUS, true, INVALID_COLOUR), true);
-	if (Group::Get(root)->livery.colour1 != unused || Group::Get(child)->livery.colour1 != unused || Group::Get(child)->livery.colour2 != COLOUR_RED) FixtureAbort(__LINE__);
+	if (FIXTURE_GROUPS Get(root.base())->livery.colour1 != unused || FIXTURE_GROUPS Get(child.base())->livery.colour1 != unused || FIXTURE_GROUPS Get(child.base())->livery.colour2 != COLOUR_RED) FixtureAbort(__LINE__);
 	ResetCompanyLivery(c);
-	if (Group::Get(child)->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary}) || Group::Get(child)->livery.colour2 != unused) FixtureAbort(__LINE__);
+	if (FIXTURE_GROUPS Get(child.base())->livery.in_use.Any({Livery::Flag::Primary, Livery::Flag::Secondary}) || FIXTURE_GROUPS Get(child.base())->livery.colour2 != unused) FixtureAbort(__LINE__);
 	/* Same town input forces the second company's generated-name collision path. */
 	for (CompanyID id : {CompanyID(1), CompanyID(2)}) {
 		Company *cc = Company::Get(id); CompanyMembers(cc).name_1 = STR_SV_UNNAMED; CompanyMembers(cc).name_2 = 0; CompanyMembers(cc).last_build_coordinate = CompanyMembers(c).last_build_coordinate;

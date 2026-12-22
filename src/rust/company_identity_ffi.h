@@ -33,7 +33,8 @@ struct OpenTTDCompanyIdentityServices {
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept;
 extern "C" {
 uint8_t *OPENTTD_RUST_CALL openttd_rust_company_colours();
-void OPENTTD_RUST_CALL openttd_rust_company_reset_livery(const OpenTTDCompanyIdentityServices *, OpenTTDCompanyRecord *);
+const Livery *OPENTTD_RUST_CALL openttd_rust_engine_livery(const OpenTTDCompanyIdentityServices *, uint16_t, uint8_t, uint16_t, OpenTTDVehicle *, uint8_t);
+void OPENTTD_RUST_CALL openttd_rust_company_reset_livery(OpenTTDCompanyRecord *);
 void OPENTTD_RUST_CALL openttd_rust_company_update_liveries(const OpenTTDCompanyIdentityServices *, OpenTTDCompanyRecord *);
 void OPENTTD_RUST_CALL openttd_rust_company_manager_face(const OpenTTDCompanyIdentityServices *, OpenTTDCommandCost *, uint16_t, uint32_t, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_company_colour(const OpenTTDCompanyIdentityServices *, OpenTTDCommandCost *, uint16_t, LiveryScheme, bool, Colours);

@@ -18,7 +18,7 @@ ScriptGroupList::ScriptGroupList(HSQUIRRELVM vm)
 {
 	EnforceCompanyModeValid_Void();
 	::CompanyID owner = ScriptObject::GetCompany();
-	ScriptList::FillList<Group>(vm, this,
+	ScriptList::FillList(vm, this, _group_pool.Iterate(),
 		[owner](const Group *g) { return g->owner == owner; }
 	);
 }

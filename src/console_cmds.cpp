@@ -1965,10 +1965,10 @@ static bool ConCompanies(std::span<std::string_view> argv)
 		IConsolePrint(CC_INFO, "#:{}({}) Company Name: '{}'  Year Founded: {}  Money: {}  Loan: {}  Value: {}  (T:{}, R:{}, P:{}, S:{}) {}",
 			c->index + 1, colour, company_name,
 			c->Record().inaugurated_year, (int64_t)c->Finances().money, (int64_t)c->Finances().current_loan, (int64_t)CalculateCompanyValue(c),
-			c->group_all[VEH_TRAIN].num_vehicle,
-			c->group_all[VEH_ROAD].num_vehicle,
-			c->group_all[VEH_AIRCRAFT].num_vehicle,
-			c->group_all[VEH_SHIP].num_vehicle,
+			c->Record().group_all[VEH_TRAIN].num_vehicle,
+			c->Record().group_all[VEH_ROAD].num_vehicle,
+			c->Record().group_all[VEH_AIRCRAFT].num_vehicle,
+			c->Record().group_all[VEH_SHIP].num_vehicle,
 			c->Record().is_ai ? "AI" : "");
 	}
 
