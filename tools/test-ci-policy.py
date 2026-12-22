@@ -588,8 +588,31 @@ class PolicyTests(unittest.TestCase):
                 )
                 self.assertEqual(bool(saves_cache), expected, (name, event, variable))
 
+    def test_windows_builds_the_rust_tests_before_ctest_limits_them(self) -> None:
+        """CTest's 120 s limit covers no Cargo build: a bounded step before it builds
+        them, in the directory the workspace tests already built in (#1333)."""
+        steps = job("ci-windows.yml", "windows")["steps"]
+        by_name = {step.get("name"): step for step in steps}
+        build, test = by_name["Build the Rust tests CTest runs"], by_name["Test"]
+        self.assertEqual(steps.index(build) + 1, steps.index(test))
+        self.assertEqual(build["if"], test["if"])
+        self.assertEqual(build["timeout-minutes"], 10)
+        self.assertIn("tools/evidence_replacements.py --build-rust", build["run"])
+        self.assertIn("ctest --timeout 120 --output-junit ctest.xml", test["run"])
+        shared = {"CARGO_TARGET_DIR": "${{ github.workspace }}\\target"}
+        target = 'export CARGO_BUILD_TARGET="$RUST_TARGET"'
+        for step in (build, test):
+            self.assertEqual(step["env"], shared)
+            self.assertIn(target, step["run"])
+        checks = by_name["Rust checks for actual selected target"]
+        self.assertNotIn("CARGO_TARGET_DIR", checks["env"])
+        self.assertIn(
+            'cargo test --workspace --locked --target "$RUST_TARGET"', checks["run"]
+        )
+
     def test_cache_refresh_skips_exactly_the_test_and_evidence_steps(self) -> None:
         windows = {
+            "Build the Rust tests CTest runs",
             "Rust checks for actual selected target",
             "Test",
             "Fresh Rust native generators",

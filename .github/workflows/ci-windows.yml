@@ -243,9 +243,26 @@ jobs:
         path: ${{ runner.temp }}/ccache
         key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
+    # CTest's evidence-rust tests run `cargo test`. In a target directory of their own the
+    # first of them compiled the crate inside CTest's 120 s limit and could be killed (#1333).
+    # Both steps use the directory the Rust checks above built in, so this step normally has
+    # nothing to compile, and a build it does need is outside that limit.
+    - name: Build the Rust tests CTest runs
+      if: ${{ !inputs.cache-only }}
+      timeout-minutes: 10
+      shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ github.workspace }}\target
+      run: |
+        export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
+        export CARGO_BUILD_TARGET="$RUST_TARGET"
+        python tools/evidence_replacements.py --build-rust
+
     - name: Test
       if: ${{ !inputs.cache-only }}
       shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ github.workspace }}\target
       run: |
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         export CARGO_BUILD_TARGET="$RUST_TARGET"

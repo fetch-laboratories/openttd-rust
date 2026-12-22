@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Exercise each harness inventory guard on the tree and on constructed losses."""
 
+import argparse
 import contextlib
 import copy
+import io
 import json
 import shutil
 import subprocess
@@ -10,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import evidence_replacements as er
 import harness_inventory as hi
@@ -330,6 +332,38 @@ class ReplacementTests(unittest.TestCase):
                     er.load(root)
             path.write_text(json.dumps([record]))
             self.assertEqual(er.load(root), [record])
+
+    def test_build_makes_the_executables_each_check_runs(self) -> None:
+        """--build-rust shares run_rust's command and environment, so a check run
+        after it compiles nothing (#1333)."""
+        calls = []
+
+        def run(command: list[str], **options: object) -> argparse.Namespace:
+            calls.append((command, options["env"], options["cwd"]))
+            return argparse.Namespace(
+                returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;"
+            )
+
+        output = io.StringIO()
+        with (
+            patch.object(er.subprocess, "run", run),
+            contextlib.redirect_stdout(output),
+        ):
+            er.build_rust(cargo="cargo", target_dir=Path("shared"))
+            er.run_rust(self.RUST, cargo="cargo", target_dir=Path("shared"))
+        (build, *build_context), (check, *check_context) = calls
+        self.assertEqual(build[-1], "--no-run")
+        self.assertEqual(check[: len(build) - 1], build[:-1])
+        self.assertEqual(build_context, check_context)
+        self.assertRegex(output.getvalue(), r"Rust test build took \d+\.\d s")
+        failed = Mock(return_value=argparse.Namespace(returncode=101))
+        with (
+            patch.object(er.subprocess, "run", failed),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            er.build_rust()
+        self.assertEqual(stopped.exception.code, 101)
 
     def test_linux_only_records_register_rust_checks_only_on_linux(self) -> None:
         record = self.record()

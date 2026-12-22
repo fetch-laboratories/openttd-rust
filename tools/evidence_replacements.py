@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
@@ -206,10 +207,11 @@ def ctest_errors(
     return found
 
 
-def run_rust(
-    check: str, root: Path = ROOT, cargo: str = "cargo", target_dir: Path | None = None
-) -> None:
-    """Cargo succeeds with zero matches; require an exact, nonempty test run."""
+def cargo_test(
+    root: Path, cargo: str, target_dir: Path | None
+) -> tuple[list[str], dict[str, str]]:
+    """The Cargo command and environment that build and run the Rust checks. A
+    CARGO_TARGET_DIR already set wins over target_dir."""
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(target_dir or root / "build-rust/cargo"))
     sanitized: list[str] = []
@@ -220,20 +222,38 @@ def run_rust(
         if env["RUSTFLAGS"] == migration.RUST_SANITIZER_FLAGS:
             sanitized = migration.sanitized_cargo_options()
             env |= migration.SANITIZED_TEST_ENVIRONMENT
+    command = [
+        cargo,
+        "test",
+        "--manifest-path",
+        str(root / "Cargo.toml"),
+        "--locked",
+        "-p",
+        "openttd-kernels",
+        *sanitized,
+    ]
+    return command, env
+
+
+def build_rust(
+    root: Path = ROOT, cargo: str = "cargo", target_dir: Path | None = None
+) -> None:
+    """Build every test executable run_rust runs, so no CTest limit covers the build."""
+    command, env = cargo_test(root, cargo, target_dir)
+    start = time.monotonic()
+    result = subprocess.run([*command, "--no-run"], cwd=root, env=env)
+    print(f"Rust test build took {time.monotonic() - start:.1f} s", flush=True)
+    if result.returncode:
+        sys.exit(result.returncode)
+
+
+def run_rust(
+    check: str, root: Path = ROOT, cargo: str = "cargo", target_dir: Path | None = None
+) -> None:
+    """Cargo succeeds with zero matches; require an exact, nonempty test run."""
+    command, env = cargo_test(root, cargo, target_dir)
     result = subprocess.run(
-        [
-            cargo,
-            "test",
-            "--manifest-path",
-            str(root / "Cargo.toml"),
-            "--locked",
-            "-p",
-            "openttd-kernels",
-            *sanitized,
-            *rust_selector(check, root),
-            "--",
-            "--exact",
-        ],
+        [*command, *rust_selector(check, root), "--", "--exact"],
         cwd=root,
         env=env,
         text=True,
@@ -298,11 +318,18 @@ def main() -> None:
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--cmake", type=Path)
     choice.add_argument("--run-rust")
+    choice.add_argument(
+        "--build-rust",
+        action="store_true",
+        help="build the Rust checks' test executables without running them",
+    )
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--target-dir", type=Path)
     args = parser.parse_args()
     if args.run_rust:
         run_rust(args.run_rust, cargo=args.cargo, target_dir=args.target_dir)
+    elif args.build_rust:
+        build_rust(cargo=args.cargo, target_dir=args.target_dir)
     else:
         records = load()
         # Quick CI validates default scenario membership against the live harness.
