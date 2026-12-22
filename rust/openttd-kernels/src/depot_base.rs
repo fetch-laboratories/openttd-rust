@@ -285,8 +285,8 @@ impl DefaultName for DepotRef {
     }
     /// `Depot::IsOfType`: is the "type" of depot the same as the given depot, i.e. are both a
     /// rail, road or ship depots?
-    fn is_of_type(self, world: &World<'_>, d: Self) -> bool {
-        world.kind(d.xy()) == world.kind(self.xy())
+    fn is_of_type(self, world: &World<'_>, obj: Self) -> bool {
+        world.kind(obj.xy()) == world.kind(self.xy())
     }
 }
 

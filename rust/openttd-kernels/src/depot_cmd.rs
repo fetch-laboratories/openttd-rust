@@ -116,10 +116,7 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
         s,
         Cost(out, s.costs),
         DoCommandFlags::from_base(flags),
-        CmdRenameDepot {
-            depot_id,
-            text,
-        },
+        CmdRenameDepot { depot_id, text },
     );
 }
 

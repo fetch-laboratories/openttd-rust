@@ -27,6 +27,10 @@ use crate::viewport_type::TrackedViewportSign;
 crate::abi::shared_records! {
     fn abi_record;
     /// `Sign`: a sign on the map.
+    #[expect(
+        clippy::struct_field_names,
+        reason = "`Sign::sign` keeps the original member's name, which C++ reads"
+    )]
     "Sign" ["signs_base"] => pub struct Sign {
         /// `PoolItem::index`: the sign's slot.
         pub index: SignID => "SignID",

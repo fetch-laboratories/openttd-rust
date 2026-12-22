@@ -32,5 +32,17 @@
     "reason": "The candidate's Depot and Sign are generated structs with no static members, so one header names each pool operation in both roles. The probe checks TrackedViewportSign and Sign, whose offsetof is conditionally supported, under each ABI. Every line the consoles print is unchanged.",
     "retirement_condition": "The fixture header and the console when the sign and depot command facades retire; the probe when no C++ reads Sign.",
     "retiring_owner": "#736 (kept for phase 5's command tables); phase 5 (viewport)"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/signs_base.rs | module | allow clippy::struct_field_names",
+    "operation": "signs_base::Sign",
+    "source_contract": "signs_base.h's `struct Sign` has the member `TrackedViewportSign sign`, and the generated C++ declaration takes its member names from the Rust record. Another name would rename the member in every C++ reader.",
+    "reason": "The lint refuses a field whose name starts with its struct's; `Sign::sign` is the original member's name.",
+    "retiring_owner": "Phase 5 (viewport)",
+    "retirement_condition": "When no C++ reads Sign and the drawn position leaves the record."
   }
 ]
