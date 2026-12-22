@@ -79,6 +79,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges).
 
+Next free slot, ahead of the ports: **#1333** (the Rust test executable's first launch on Windows times out and has removed two PRs from the queue; no plan needed, scope on the issue).
+
 Planned and reviewed; each waits for #638 PR 2 (#1331):
 1. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
 2. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
