@@ -2955,7 +2955,6 @@ crate::abi::layouts! {
         disassociate_field,
         delete_storage,
         subsidies,
-        cargo,
         randomisation_spec,
         random_triggers,
         set_random_triggers,

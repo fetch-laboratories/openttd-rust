@@ -379,6 +379,21 @@ pub(crate) unsafe fn next_vehicle(
     ))
 }
 
+/// `Vehicle::Iterate()`, over the shared table's `vehicle_next`. The next vehicle is looked up
+/// when the caller asks for it, from the index after the visited one, as the pool's iterator
+/// steps.
+pub(crate) fn vehicles<'a>(
+    shared: &'a crate::services::Services,
+    newgrf: &'a crate::newgrf_vehicle::Services,
+) -> impl Iterator<Item = crate::vehicle::VehicleRef> + 'a {
+    let mut from = 0_u32;
+    std::iter::from_fn(move || {
+        let v = (shared.vehicle_next)(from)?;
+        from = v.index(newgrf).base() + 1;
+        Some(v)
+    })
+}
+
 /// `ResetVehicleColourMap`: reset the cached colour map of every vehicle, in pool order.
 #[expect(
     unsafe_code,

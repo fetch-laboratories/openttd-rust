@@ -828,6 +828,8 @@ pub(crate) trait PoolRecord: Sized + 'static {
     const MAX_SIZE: usize;
     /// `Tgrowth_step`.
     const GROWTH_STEP: usize;
+    /// `Tcache`: whether the next allocation takes the bytes of the item freed last.
+    const CACHE: bool = false;
     /// `Tindex{static_cast<Tindex::BaseType>(index)}`.
     fn id(index: usize) -> Self::Index;
     /// The address of `PoolItem::index` in the record at `item`, which may be uninitialised.
@@ -835,7 +837,7 @@ pub(crate) trait PoolRecord: Sized + 'static {
 }
 
 /// The process-wide pool of a [`PoolRecord`], made at its first use and never freed, as the
-/// original's static. Uncached, with no `PostDestructor`. Every operation runs under the
+/// original's static, with no `PostDestructor`. Every operation runs under the
 /// module's contract: the game-state mutex serializes the pool.
 pub(crate) struct RecordPool<T: PoolRecord> {
     core: GameState<*mut PoolCore>,
@@ -944,7 +946,7 @@ impl<T: PoolRecord> RecordPool<T> {
                 let config = PoolConfig {
                     max_size: self.max_size,
                     growth_step: T::GROWTH_STEP,
-                    cache: false,
+                    cache: T::CACHE,
                     item_size: size_of::<T>(),
                     assertions: crate::services_assert::asserting(),
                 };

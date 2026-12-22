@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
+/** @file afterload_ffi.h The Rust bodies of AfterLoadGame's map, object, cargo payment, engine, group and order conversions, which AfterLoadGame calls behind each one's version gate (the group-number and order-backup ones test their own). */
 #ifndef RUST_AFTERLOAD_FFI_H
 #define RUST_AFTERLOAD_FFI_H
 #include "services_ffi.h"
@@ -22,10 +22,12 @@ void openttd_rust_afterload_group_numbers(const OpenTTDSharedServices *);
 void openttd_rust_afterload_group_replace_flags(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_animation_frame(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_construction_bits(const OpenTTDSharedServices *);
+void openttd_rust_afterload_fix_cargo_payments(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_protection(const OpenTTDSharedServices *);
 void openttd_rust_afterload_house_type_to_m8(const OpenTTDSharedServices *);
 void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_industry_animation_state(const OpenTTDSharedServices *);
+void openttd_rust_afterload_make_cargo_payments(const OpenTTDSharedServices *);
 uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
 void openttd_rust_afterload_move_height_level(const OpenTTDSharedServices *);
 void openttd_rust_afterload_non_flooding_water(const OpenTTDSharedServices *);

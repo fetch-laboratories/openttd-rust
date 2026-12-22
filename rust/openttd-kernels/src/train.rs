@@ -1091,16 +1091,9 @@ impl Game<'_> {
 
     /// `u->cargo.Truncate(max_move)`.
     fn truncate_cargo(&self, u: Handle, max_move: u16) {
-        let refit = self.vs.visits().refit;
         let owner = u.vehicle().cargo(self.vs.newgrf());
         // SAFETY: The live record's canonical cargo list; no borrow survives the truncation.
-        unsafe {
-            crate::cargo_storage::VehicleCargoList::truncate(
-                owner,
-                refit.cargo,
-                u32::from(max_move),
-            )
-        };
+        unsafe { crate::cargo_storage::VehicleCargoList::truncate(owner, u32::from(max_move)) };
     }
 
     /// `Train::GetCurveSpeedModifier`: returns the curve speed modifier of this vehicle:

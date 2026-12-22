@@ -301,8 +301,6 @@ pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
 pub struct ObjectServices {
     /// The town authority table, for `_cheats.magic_bulldozer.value` and `Town::index`.
     pub authority: *const crate::town::AuthorityServices,
-    /// The cargo packet table.
-    pub cargo: *const crate::cargo_storage::Services,
     /// The command table.
     pub command: *const CommandServices,
     /// The company table.
@@ -1433,10 +1431,7 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
 }
 
 /// `ClearTile_Object`, into `cost`; `ret` is the result of `CheckTileOwnership`.
-#[allow(
-    unsafe_code,
-    reason = "the unfinished cargo packet callee, with the module's live tables"
-)]
+#[expect(unsafe_code, reason = "reads the live object, town and map records")]
 fn clear_tile_object(
     c: Ctx<'_>,
     cost: Cost<'_>,
@@ -1444,7 +1439,6 @@ fn clear_tile_object(
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    let s = c.s;
     let map = c.map();
     // Get to the northern most tile.
     let o = ObjectRef::get_by_tile(&map, tile);
@@ -1529,18 +1523,14 @@ fn clear_tile_object(
                     WindowClass::WC_COMPANY,
                     WindowNumber::from(company.index()),
                 );
-                // SAFETY: The cargo packet table is live.
-                unsafe {
-                    crate::cargo_storage::CargoPacket::invalidate_all_from_source(
-                        table(s.cargo),
-                        crate::source_type::Source {
-                            id: crate::source_type::SourceID::from_base(u16::from(
-                                company.index().base(),
-                            )),
-                            r#type: crate::source_type::SourceType::Headquarters,
-                        },
-                    );
-                }
+                crate::cargo_storage::CargoPacket::invalidate_all_from_source(
+                    crate::source_type::Source {
+                        id: crate::source_type::SourceID::from_base(u16::from(
+                            company.index().base(),
+                        )),
+                        r#type: crate::source_type::SourceType::Headquarters,
+                    },
+                );
             }
 
             // cost of relocating company is 1% of company value
@@ -3214,7 +3204,6 @@ crate::abi::layouts! {
     };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
         authority,
-        cargo,
         command,
         company,
         cost,

@@ -352,6 +352,8 @@ pub mod table;
 mod tcp_content_type;
 pub mod tcp_game;
 #[cfg(test)]
+mod test_alloc;
+#[cfg(test)]
 mod test_kit;
 #[cfg(test)]
 mod test_tables;

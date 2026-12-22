@@ -4,22 +4,22 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot at merge 265 (`dd63c22730`, 2026-12-22). Zero rollbacks since merge 32. Phase 1 and the cleanup stage have exited; phase 3 has one first-wave PR left (#1227 PR 4) and phase 2 is under way. Merges 256 to 265 were ten ports in one session with four implementers: fork C++ fell 2,992 lines (merges 238 to 255, tools and cleanup with no port, had raised it 241).
+Snapshot at merge 275 (`8e0ea8ce31`, 2026-12-22). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. Merges 266 to 275 were eight ports, one tools batch and one CI fix in one session with four implementers: fork C++ fell 2,761 lines and Rust's callback slots into C++ fell from 1,632 to 1,465.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 265 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 275 |
 | --- | ---: |
-| Original C++ remaining / retired | 210,136 / 74,219 (26.10%) |
-| Fork source glue (incl. generated records) | 26,216 |
-| Tracked `tools/` C++ / ABI non-record C++ | 15,583 / 3,132 |
-| Measured fork C++ series | 255,067 |
-| Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 857 |
-| Candidate C++ upper bound | 255,924 |
-| Rust `.rs` code / oracle text | 254,627 / 25,331 |
-| Tooling code lines | 109,780 |
-| Exports / callback slots | 1,742 / 1,632 |
+| Original C++ remaining / retired | 208,057 / 76,298 (26.83%) |
+| Fork source glue (incl. generated records) | 25,524 |
+| Tracked `tools/` C++ / ABI non-record C++ | 15,757 / 2,968 |
+| Measured fork C++ series | 252,306 |
+| Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 859 |
+| Candidate C++ upper bound | 253,165 |
+| Rust `.rs` code / oracle text | 261,677 / 26,052 |
+| Tooling code lines | 110,696 |
+| Exports / callback slots | 1,739 / 1,465 |
 
 - **Baselines:** 14 shared-accessor hits, 40 rebound-callee, 0 orphan-export (baseline retired by #1297), 19 uncalled-member-export, 0 uncalled-free-function.
-- **Closed cleanup inventories (m263):** 78 missing comment lines (#1330's corrected count, the same at m255, m263 and m270), 415 bare-integer sites, 46 export-only >7-param functions (45), 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
+- **Closed cleanup inventories (m275):** 94 missing comment lines (78 at m263; of the 16 new, 10 are a counting error and 3 comments are lost, both on #1340), 409 bare-integer sites, 46 export-only >7-param functions, 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -41,23 +41,23 @@ Anchored at merge 235 (`674fbd1dbc`, #1274). The merge-255 tip profile counts ev
 
 Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phases 1 and 3 and the cleanup stage have exited; rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 265) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 275) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 8,799 | 3,362 | Phase 2 (#716) for pools/facades; phase 4 startup; phase 5 drawing/commands |
-| Simulation storage | 13,724 | 8,895 | 1,474 | Phase 2 (#716) |
-| Save/load | 13,388 | 8,716 | 1,311 | Phase 3; pool/map chunks & afterload in phase 2; `gamelog_sl` in phase 4 |
-| Script API | 14,908 | 10,470 | 1,310 | Phase 3 (pool APIs in phase 2); GUI in phase 5; VM shims in phase 6 |
-| Network | 12,713 | 9,423 | 1,008 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
-| NewGRF | 10,785 | 1,803 | 403 | Phase 3; profiling in phase 4; GUI/drawing resolvers in phase 5 |
-| Support | 21,617 | 19,828 | 578 | Phase 4 |
+| Simulation logic | 47,424 | 8,695 | 3,283 | Phase 2 (#716) for pools/facades; phase 4 startup; phase 5 drawing/commands |
+| Simulation storage | 13,724 | 8,723 | 1,402 | Phase 2 (#716) |
+| Save/load | 13,388 | 7,718 | 1,261 | Phase 3; pool/map chunks & afterload in phase 2; `gamelog_sl` in phase 4 |
+| Script API | 14,908 | 10,458 | 1,321 | Phase 3 (pool APIs in phase 2); GUI in phase 5; VM shims in phase 6 |
+| Network | 12,713 | 9,417 | 1,014 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
+| NewGRF | 10,785 | 1,691 | 350 | Phase 3; profiling in phase 4; GUI/drawing resolvers in phase 5 |
+| Support | 21,617 | 19,785 | 609 | Phase 4 |
 | Graphics and viewport | 10,985 | 10,945 | 26 | Phase 4 |
-| Data tables | 17,295 | 12,787 | 54 | With last C++ consumer (phases 2–5) |
-| GUI | 52,179 | 51,567 | 665 | Phase 5 |
+| Data tables | 17,295 | 12,263 | 56 | With last C++ consumer (phases 2–5) |
+| GUI | 52,179 | 51,459 | 772 | Phase 5 |
 | Platform | 11,941 | 11,933 | 2 | Phase 5 |
 | Vendored | 55,148 | 52,831 | 0 | Phase 6 |
-| Upstream tests & fork test glue | 2,248 | 2,139 | 3,911 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 12,112 | Each side's owner; final exit |
-| **Source total** | **284,355** | **210,136** | **26,216** | **236,352 compiled (+18,715 tools/ABI + 857 `COMMAND_SOURCE` = 255,924)** |
+| Upstream tests & fork test glue | 2,248 | 2,139 | 3,579 | With tested code / pools (#736); Catch2 at last C++ test |
+| Boundary layer | 0 | 0 | 11,849 | Each side's owner; final exit |
+| **Source total** | **284,355** | **208,057** | **25,524** | **233,581 compiled (+18,725 tools/ABI + 859 `COMMAND_SOURCE` = 253,165)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
@@ -77,15 +77,14 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges), then **#637 PR 2** (merged, 273), **#634 PR 1** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)) and **#638 PR 4** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)). Merged: #637 PR 1 (269), the tools batch (270), #638 PR 2 (271) and #1333's Windows test fix (272).
+Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges), then **#637 PR 2** (merged, 273), **#634 PR 1** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)) and **#638 PR 4** (#1336; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)), **#635 PR 1** (#1337; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/635#issuecomment-7951592522)) and **#907 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7947019332)). Merged: #637 PR 1 (269), the tools batch (270), #638 PR 2 (271) #1333's Windows test fix (272) #638 PR 3 (274) and #634 PR 1 (275).
 
-Planned and reviewed; the first two wait for #638 PR 3 (#1332):
-1. **#635 PR 1** (the `Industry` record and pool with `INDY` and its old loader; 420–560; after #638 PR 3; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/635#issuecomment-7949951611)).
-2. **#907 PR 2** (the group pool on `RecordPool`, `GRPS` and the unit-number generator; 300–380; after #637 PR 1 and #638 PRs 2 and 3, not beside a #656 PR; [plan review and rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7946987540)).
-3. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
+Planned and reviewed:
+1. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; ready; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
+2. **#634 PR 2a** (the station members both shells share, with `StationPool` as a `RustPool`; 130–220; 4,500 to 5,900 changed lines; after #1336 and #1337; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)).
 
 Ready to plan (in order):
-- **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
+- **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2b** (the station's other scalars) once 2a is in review.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
@@ -94,8 +93,7 @@ Queued behind other work (plan when the predecessor is in review):
 
 Phase plans & standing maintenance:
 - Full phase plans live on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952) (phase 3) and [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716#issuecomment-7831767431) (phase 2). Phase-5 network plans (#730, #1199, #668) wait for phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Two small porting points wait on `residue/1000-porting-points` ([#734](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
-- **Next tools batch** (opened at the merge-275 stocktake): the Linux jobs also compile inside CTest's 120 s limit, 46 to 71 s of it, as Windows did (#1333); `evidence_replacements.py --build-rust` fixes it with the next workflow change.
-- **Last tools batch:** opened at the merge-263 stocktake as **#1324** (stale-anchor check before `simulate --instructions` runs its games, the inventory regressions of merges 256 to 263, retiring the eleven merged [cleanup records](rust-migration.md#cleanup-records) files), planned.
+- **Tools batch:** **#1340**, opened at the merge-275 stocktake; it has no plan yet. The Linux half of #1333 waits for the next PR that changes a workflow.
 - **#736 test evidence:** retire pool fixtures inside each Phase-2 pool port; keep #736 updated on any new or moved fixture.
 
 ## Latest steering actions
@@ -118,7 +116,7 @@ Provisional for Steering 45 to judge:
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks; next at phase-2 exit), #736 (test-evidence retirement).
 - **Speed, CI & host:** #275 (speed), #693 (multiplayer/network scenario flakes; allowance ends when #730 ports `TCPConnecter`), #896 (paid CI spend, [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md)), #710 and #724 (host reliability).
-- **Process & maintenance:** #1324 (tools batch for merges 264 to 275), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #860 (process record), #1058 (`CargoSpec::array`, planned as #638 PR 5).
+- **Process & maintenance:** #1340 (tools batch for merges 276 to 287), #1067 (fathom tracker; open: #1170, #1277), #939 (rules-to-checks candidates), #860 (process record), #1058 (`CargoSpec::array`, planned as #638 PR 5).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83) is deferred until near-full reproduction, when the first such improvement is accepted.
@@ -134,8 +132,8 @@ No agent or job is running and the merge queue is empty. The user's 18:05Z instr
 | --- | --- | --- |
 | **#907 PR 1** (company record and `CompanyPool`; PR #1326, ready, head `71f79d1c2d`; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7908586008)) | All five review reports accepted and Quick validation passed at head. Its merge-group [run 50931785441](https://github.com/fetch-laboratories/openttd-rust/actions/runs/50931785441) failed on Windows (x64) alone: two `auth` and `builder` evidence tests, in code the PR does not touch, timed out at 120 s and the next took 116 s, which reads as a runner stall (unproven). GitHub removed it from the queue. Implementer stopped; its worktree `t3-1250f2d7-9c06747d99374a98` is clean and pushed | `python3 tools/ci.py enqueue 1326`, then `queue-wait`; if the same Windows tests fail again, find the cause before a third try. On merge (266) record the 2016 play save's counts: head 12,692,122,736 Ir against base 12,725,078,866 (−0.26%) |
 | Planned queue (4 entries) | Plans and rulings on issues; nothing dispatched | Dispatch in [ready-queue](#ready-queue) order, phase 3 first |
-| Platform cadence | Passed at merge 265 (run 50902486314) | Next at merge 275 ([every 10th](root-workflow.md#cadences)) |
-| Speed set & stocktake | Stocktake counts taken at merge 263, with no tip profile; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 275 |
+| Platform cadence | Passed at merge 265 (run 50902486314); merge 275's is run 51080623223 | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
+| Speed set & stocktake | Stocktake counts taken at merge 263, with no tip profile; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 287 |
 | Phase-3 exit | Done at merge 267; owners named on #716 | None; the all-member deep check is at phase 2's exit |
 | Running jobs and CI | None; base CI is green at the tip | None |
 

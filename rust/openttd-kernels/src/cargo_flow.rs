@@ -760,21 +760,6 @@ pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, ke
     Share::of(unsafe { &*flow }.upper_bound(key))
 }
 
-/// `FlowStat::GetVia()`, drawing through `random_range`, which is `RandomRange`.
-/// # Safety
-/// `flow` is a live flow; `random_range` changes only the random state.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
-pub unsafe extern "C" fn openttd_rust_flow_get_via(
-    flow: *const FlowStat,
-    random_range: extern "C" fn(u32) -> u32,
-) -> u16 {
-    // SAFETY: The caller's live flow.
-    unsafe { &*flow }
-        .get_via(|limit| random_range(limit))
-        .base()
-}
-
 /// `FlowStatMap()`, owned by the caller until `openttd_rust_flow_map_destroy`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "the exported symbol")]
@@ -1562,10 +1547,9 @@ mod tests {
         reason = "calls the export and reads and frees the fixture's raw records"
     )]
     fn live_application_erases_before_rerouting_and_preserves_node_order() {
-        // The job's constructor reads the economy date other tests set.
-        let _lock = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Its lock also covers the economy date other tests set, which the job's constructor
+        // reads.
+        let _pool = crate::cargo_storage::tests::packets();
         for manual in [false, true] {
             MANUAL.set(manual);
             EVENTS.with(|events| events.borrow_mut().clear());

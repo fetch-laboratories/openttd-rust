@@ -259,17 +259,9 @@ pub(crate) fn record(w: &GroupServices, v: *mut ()) -> VehicleRef {
     unsafe { VehicleRef::from_shell(v.cast(), w.vehicles) }
 }
 
-/// `Vehicle::Iterate()`, walked over the shared table's `vehicle_next`; each step reads the
-/// next vehicle after the loop body.
+/// `Vehicle::Iterate()`.
 fn vehicles(w: &GroupServices) -> impl Iterator<Item = VehicleRef> + '_ {
-    let shared = w.shared();
-    let newgrf = w.vehicles.newgrf();
-    let mut from = 0_u32;
-    std::iter::from_fn(move || {
-        let v = (shared.vehicle_next)(from)?;
-        from = v.index(newgrf).base().wrapping_add(1);
-        Some(v)
-    })
+    crate::vehicle_base::vehicles(w.shared(), w.vehicles.newgrf())
 }
 
 /// `VehicleListIdentifier(VL_GROUP_LIST, vtype, company).ToWindowNumber()`'s identifier.

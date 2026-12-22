@@ -61,13 +61,9 @@ struct OpenTTDSaveLoadServices {
 	bool (*write)(void *filter, const uint8_t *buf, size_t len);
 	bool (*finish)(void *filter);
 	/* Pool references: index returns obj->index; get returns T::Get(index) if T::IsValidID(index), else null. */
-	void *(*cargo_packet_get)(size_t index);
-	uint32_t (*cargo_packet_index)(const void *obj);
 	const struct OpenTTDOrdersLeaves *orders; ///< The orders table, whose pool resolves REF_ORDERLIST and whose leaf saves it.
 	void *(*persistent_storage_get)(size_t index);
 	uint32_t (*persistent_storage_index)(const void *obj);
-	void *(*road_stop_get)(size_t index);
-	uint32_t (*road_stop_index)(const void *obj);
 	const struct OpenTTDScheduleServices *schedule; ///< The link graph schedule table, whose pools resolve REF_LINK_GRAPH and REF_LINK_GRAPH_JOB and whose leaves the link graph chunks call.
 	void *(*station_get)(size_t index);
 	uint32_t (*station_index)(const void *obj);

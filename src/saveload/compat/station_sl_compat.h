@@ -12,20 +12,6 @@
 
 #include "../saveload.h"
 
-/** Original field order for _roadstop_desc. */
-const SaveLoadCompat _roadstop_sl_compat[] = {
-	SLC_VAR("xy"),
-	SLC_NULL(1, SL_MIN_VERSION, SLV_45),
-	SLC_VAR("status"),
-	SLC_NULL(4, SL_MIN_VERSION, SLV_9),
-	SLC_NULL(2, SL_MIN_VERSION, SLV_45),
-	SLC_NULL(1, SL_MIN_VERSION, SLV_26),
-	SLC_VAR("next"),
-	SLC_NULL(2, SL_MIN_VERSION, SLV_45),
-	SLC_NULL(4, SL_MIN_VERSION, SLV_25),
-	SLC_NULL(1, SLV_25, SLV_26),
-};
-
 /** Original field order for SlStationSpecList. */
 const SaveLoadCompat _station_spec_list_sl_compat[] = {
 	SLC_VAR("grfid"),

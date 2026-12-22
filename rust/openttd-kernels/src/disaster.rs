@@ -343,16 +343,8 @@ fn vehicles_of<'a>(
     resolver: &'a crate::newgrf_vehicle::Services,
     kind: Option<VehicleType>,
 ) -> impl Iterator<Item = VehicleRef> + 'a {
-    let mut from = 0_u32;
-    std::iter::from_fn(move || {
-        loop {
-            let v = (shared.vehicle_next)(from)?;
-            from = v.index(resolver).base().wrapping_add(1);
-            if kind.is_none_or(|kind| v.r#type() == kind) {
-                return Some(v);
-            }
-        }
-    })
+    crate::vehicle_base::vehicles(shared, resolver)
+        .filter(move |v| kind.is_none_or(|kind| v.r#type() == kind))
 }
 
 /// `Delta(a, b) + Delta(c, d)`, the original's Manhattan distance of two positions.

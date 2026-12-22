@@ -117,7 +117,8 @@ static auto OPENTTD_RUST_CALL RustVehicleHandleInvoke(Handle vehicle, Args... ar
 template <auto Operation, typename... Args>
 static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return Operation(static_cast<Vehicle *>(shell), args...); }
 /** Base vehicle cargo and articulated fields shared by loading and link refresh. */
-inline void RustVehicleDetachPayment(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->cargo_payment = nullptr; }
+inline CargoPayment *RustVehicleGetPayment(OpenTTDVehicle *handle) noexcept { return VehicleOf(handle)->cargo_payment; }
+inline void OPENTTD_RUST_CALL RustVehicleSetPayment(OpenTTDVehicle *handle, CargoPayment *payment) noexcept { VehicleOf(handle)->cargo_payment = payment; }
 
 
 

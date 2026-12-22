@@ -16,7 +16,6 @@
 class FlowStat {
 	OpenTTDCargoFlow *state;
 	bool owned;
-	static uint32_t Draw(uint32_t limit) noexcept { return RandomRange(limit); }
 
 public:
 	/** Reads a flow's cumulative shares in order. */
@@ -65,7 +64,6 @@ public:
 	void AppendShare(StationID st, uint flow, bool restricted = false) { openttd_rust_flow_append_share(this->state, st.base(), flow, restricted); }
 	uint GetUnrestricted() const { return openttd_rust_flow_get_unrestricted(this->state); }
 	const SharesView *GetShares() const { return &this->view; }
-	StationID GetVia() const { return StationID(openttd_rust_flow_get_via(this->state, Draw)); }
 };
 
 /** Rust owns origin ordering, entries and their stable flow allocations. */

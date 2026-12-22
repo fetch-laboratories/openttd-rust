@@ -19,7 +19,7 @@
 - Move every field Rust reads or writes. A field stays in its C++ shell only while no Rust code touches it, and moves with its last C++ consumer's owner. The map owner likewise takes array allocation/reset and remaining map bodies; a shared-record checkpoint alone completes neither pool nor map ownership.
 - Define each moved record once in Rust with a C-compatible layout (`layouts!`), generate its C++ declaration and pin its layout at build. Both languages read/write fields in place.
 - Unported C++ uses inline accessors over the shared layout, not a call per field; only operations (allocation, deletion, hooked iteration, virtual dispatch) cross as calls.
-- Move a field and delete its Rust-called services in the same change, before pool adoption.
+- Move a field and delete its Rust-called services in the same change. Pool adoption follows the last field, except where the C++ shells stay and adopting later would change, a second time, the record identity that every service table passes (as with `VehiclePool`, `CompanyPool` and `StationPool`). That PR may adopt the pool first: it leaves no moved field behind a service, names the PR that moves each remaining field, and does not count the pool as moved.
 
 ## Fidelity
 
