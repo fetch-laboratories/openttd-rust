@@ -3,8 +3,12 @@
 
 At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
 - explanatory comment lines missing inside Rust bodies matched to the pinned
-  original's bodies (per pair, original comment lines minus Rust ones, floored
-  at zero);
+  original's bodies. Per pair it is the smaller of two counts: original comment
+  lines minus Rust ones, and the lines of original comments whose words are in
+  no comment of the Rust file nor of the candidate's own copy of the original's
+  C++ file, so a comment that moved with its code to a helper or stayed in a C++
+  shell is not missing (#1324). A short comment that also occurs elsewhere in
+  either file is credited;
 - primitive-integer parameters and fields whose name names a concept with a
   named type;
 - transparent wrapper types and named constants;
@@ -60,8 +64,9 @@ import subprocess
 import sys
 import tarfile
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Protocol
@@ -143,6 +148,15 @@ PARSERS = {
 }
 
 
+@dataclass(frozen=True)
+class Remark:
+    """A whole comment: a block, or a line comment and those directly below it that
+    stand alone on their lines."""
+
+    words: str  # Lower case, without comment markers, so a rewrapped one is equal.
+    lines: int  # Those with content, as comment_lines counts them.
+
+
 @dataclass
 class Function:
     path: str
@@ -154,6 +168,7 @@ class Function:
     doc: str
     calls: list[str] = field(default_factory=list)
     scope: str = ""
+    remarks: list["Remark"] = field(default_factory=list)
 
     @property
     def size(self) -> int:
@@ -252,17 +267,50 @@ def scope(node: Node, data: bytes) -> str:
     return "::".join(reversed(parts))
 
 
+COMMENT_MARKER = re.compile(r"^\s*(?://[/!]?|/\*[*!]?|\*)\s?")
+
+
+def comment_contents(node: Node, data: bytes) -> dict[int, str]:
+    """A comment's content by row; rows that hold only delimiters are left out."""
+    contents = {}
+    for offset, line in enumerate(text(node, data).splitlines()):
+        content = COMMENT_MARKER.sub("", re.sub(r"\*/\s*$", "", line)).strip()
+        if content:
+            contents[node.start_point[0] + offset] = content
+    return contents
+
+
 def comment_lines(body: Node, data: bytes) -> int:
     """Lines with comment content inside a body; delimiters alone do not count."""
-    lines = set()
+    lines: set[int] = set()
     for node in walk(body):
+        if node.type in COMMENTS:
+            lines.update(comment_contents(node, data))
+    return len(lines)
+
+
+def remarks(root: Node, data: bytes) -> list[Remark]:
+    """The whole comments under a node, in source order."""
+    groups: list[list[str]] = []
+    below: tuple[int, int] | None = None  # Where the group's next line starts.
+    for node in walk(root):
         if node.type not in COMMENTS:
             continue
-        for offset, line in enumerate(text(node, data).splitlines()):
-            content = re.sub(r"\*/\s*$", "", line)
-            if re.sub(r"^\s*(?://[/!]?|/\*[*!]?|\*)\s?", "", content).strip():
-                lines.add(node.start_point[0] + offset)
-    return len(lines)
+        contents = list(comment_contents(node, data).values())
+        row, column = node.start_point[0], node.start_point[1]
+        line_comment = text(node, data).startswith("//")
+        before = data[data.rfind(b"\n", 0, node.start_byte) + 1 : node.start_byte]
+        if line_comment and below == (row, column) and not before.strip():
+            groups[-1] += contents
+        else:
+            groups.append(contents)
+        below = (row + 1, column) if line_comment else None
+    found = []
+    for group in groups:
+        words = " ".join(re.findall(r"\w+", " ".join(group).lower()))
+        if words:
+            found.append(Remark(words, len(group)))
+    return found
 
 
 def signature(node: Node, data: bytes, language: str) -> str | None:
@@ -306,6 +354,7 @@ def functions(
                 leading(node, data),
                 calls,
                 scope(node, data) if language == "rust" else name,
+                remarks(body, data) if language == "cpp" else [],
             )
         )
     return found
@@ -1514,6 +1563,27 @@ def rust_sources(revision: str) -> dict[str, str]:
     }
 
 
+def missing_lines(
+    rust: Function, original: Function, held: Callable[[str], list[Remark]]
+) -> int:
+    """The original body's comment lines that its Rust body lacks and that
+    neither the Rust file nor the candidate's copy of the C++ file holds."""
+    difference = original.comments - rust.comments
+    if difference <= 0:
+        return 0
+    kept = [
+        f" {remark.words} "
+        for path in (rust.path, original.path)
+        for remark in held(path)
+    ]
+    absent = sum(
+        remark.lines
+        for remark in original.remarks
+        if not any(f" {remark.words} " in words for words in kept)
+    )
+    return min(difference, absent)
+
+
 def missing_rows(
     revision: str, selected: set[str] | None, tests: set[str]
 ) -> tuple[int, list[Site]]:
@@ -1523,17 +1593,26 @@ def missing_rows(
         for r, o in comment_pairs(revision, tests)
         if selected is None or r.path in selected
     ]
+    files = archive(revision, RUST_ROOT, "src")
+
+    @cache
+    def held(path: str) -> list[Remark]:
+        """The comments of a candidate file; none where the file is retired."""
+        data = files.get(path, b"")
+        language = "rust" if path.endswith(".rs") else "cpp"
+        return remarks(PARSERS[language].parse(data).root_node, data)
+
     rows = [
         Site(
             r.path,
             r.line,
             "missing comment lines",
-            f"{o.comments - r.comments} ({r.name}; original {o.path}:{o.line} {o.name})",
+            f"{lines} ({r.name}; original {o.path}:{o.line} {o.name})",
             r.scope,
-            o.comments - r.comments,
+            lines,
         )
         for r, o in pairs
-        if o.comments > r.comments
+        if (lines := missing_lines(r, o, held))
     ]
     return len(pairs), sorted(rows, key=lambda s: (s.path, s.line))
 
