@@ -13,14 +13,17 @@
 //! `vehicle.cpp` and `vehicle_base.h`, and `base_consist.cpp`. It also owns the records the
 //! C++ shells read in place: `Order`, an `OrderList`'s record (`OrderList`, with its orders
 //! in a `Vector`), the record of the old order pool (`OldOrderSaveLoadItem`), and the owners
-//! of `BaseConsist`'s members (`Consist`), the vehicle's order members (`VehicleOrders`) and
-//! an `OrderBackup`'s members (`Backup`) and orders.
+//! of `BaseConsist`'s members (`Consist`) and the vehicle's order members (`VehicleOrders`).
 //!
 //! The order list pool is a `RustPool` whose slots hold each list's shell and record; the
 //! record is bound by the shell's constructor and retired by its destructor, and does not
 //! move while the list lives. A vehicle's `orders` link holds the record. Lists are made and
 //! freed by the native shell's operations (`allocate_list`, `allocate_list_at`,
-//! `delete_list`). `saveload/order_sl.rs` holds the list's chunks.
+//! `delete_list`). `saveload/order_sl.rs` holds the chunks of the lists and the backups.
+//!
+//! The order backup pool is a process-wide [`PoolCore`] whose items are the `OrderBackup`
+//! records themselves; no C++ shell exists. Every body goes by the slot a backup sits in,
+//! which its `index` member does not always name ([`OrderBackup::index`]).
 //!
 //! Lifetime contract: every record, owner and shell a body reaches is live and serialized
 //! by the game-state mutex for the synchronous entry. Each access to an aliased field is a
@@ -34,10 +37,12 @@ use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
+use crate::game_state::GameState;
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
+use crate::order_backup::OrderBackupID;
 use crate::order_type::{
     CloneOptions, DestinationID, IMPLICIT_ORDER_ONLY_CAP, MAX_VEH_ORDER_ID, ModifyOrderFlags,
     ModifyTimetableFlags, OrderConditionComparator, OrderConditionVariable, OrderDepotAction,
@@ -45,9 +50,11 @@ use crate::order_type::{
     OrderListID, OrderLoadType, OrderNonStopFlag, OrderNonStopFlags, OrderStopLocation, OrderType,
     OrderUnloadType, VehicleOrderID,
 };
-use crate::pool::PoolDescriptor;
+use crate::pool::{
+    AllocationError, NativeOps, PoolConfig, PoolCore, PoolDescriptor, PoolId, TypedPool,
+};
 use crate::raw_field::{read_field, write_field};
-use crate::services::{CommandCost, Cost};
+use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::services_assert::{native_assert, not_reached};
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
@@ -70,7 +77,7 @@ use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
+use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates, VehicleRecord};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -86,12 +93,6 @@ use std::ptr;
 /// Opaque live native `OrderList` shell; never dereferenced by Rust.
 #[repr(C)]
 pub struct NativeOrderList {
-    _private: [u8; 0],
-}
-
-/// Opaque live native `OrderBackup` shell; never dereferenced by Rust.
-#[repr(C)]
-pub struct NativeOrderBackup {
     _private: [u8; 0],
 }
 
@@ -205,17 +206,50 @@ pub struct VehicleOrders {
     pub previous_shared: *mut OpenTTDVehicleShell,
 }
 
-/// `OrderBackup`'s members, besides its orders and its `BaseConsist`.
+/// `OrderBackup`: data for backing up an order of a vehicle so it can be restored after a
+/// vehicle is rebuilt in the same depot. An item of the order backup pool, at a stable
+/// address from its allocation until its deletion. Only Rust reads it.
 #[repr(C)]
-pub struct Backup {
+pub(crate) struct OrderBackup {
+    /// `PoolItem::index`: the slot of a backup `OrderBackup::Backup` made, and 0 in a backup
+    /// `BKOR` loaded, whatever its slot. The original's `new (index) OrderBackup()`
+    /// value-initialises the object, which zeroes the index the pool had stored.
+    pub(crate) index: OrderBackupID,
+    /// `BaseConsist`'s members, besides `name`.
+    pub(crate) consist: Consist,
+    /// `BaseConsist::name`: name of vehicle.
+    pub(crate) name: Vec<u8>,
     /// The user that requested the backup.
-    pub user: u32,
+    pub(crate) user: u32,
     /// Tile of the depot where the order was changed.
-    pub tile: u32,
+    pub(crate) tile: TileIndex,
     /// The group the vehicle was part of.
-    pub group: u16,
-    /// Vehicle this vehicle was a clone of: a native `Vehicle` shell or null.
-    pub clone: *const OpenTTDVehicleShell,
+    pub(crate) group: GroupID,
+    /// Vehicle this vehicle was a clone of: the record of a live vehicle, or null. While a
+    /// save loads it holds the reference number until pointer fixing.
+    pub(crate) clone: *const VehicleRecord,
+    /// The actual orders if the vehicle was not a clone.
+    pub(crate) orders: Vector,
+    /// The first order's one-based index in the old order pool, loaded before
+    /// `SLV_ORDERS_OWNED_BY_ORDERLIST` and read once by `BKOR`'s pointer fixing.
+    pub(crate) old_order_index: u32,
+}
+
+impl OrderBackup {
+    /// `OrderBackup()`: the members' defaults, with `index` as the pool item's index.
+    fn new(index: OrderBackupID) -> Self {
+        Self {
+            index,
+            consist: Consist::new(),
+            name: Vec::new(),
+            user: 0,
+            tile: TileIndex::INVALID_TILE,
+            group: GroupID::Invalid,
+            clone: ptr::null(),
+            orders: Vector::new(),
+            old_order_index: 0,
+        }
+    }
 }
 
 /// Storage C++ reads as arrays of live native objects: the C library's `realloc` and `free`,
@@ -444,6 +478,24 @@ impl Drop for Vector {
     }
 }
 
+impl Consist {
+    /// `BaseConsist()`: the members' defaults.
+    const fn new() -> Self {
+        Self {
+            current_order_time: 0,
+            lateness_counter: 0,
+            timetable_start: 0,
+            depot_unbunching_last_departure: 0,
+            depot_unbunching_next_departure: 0,
+            round_trip_time: 0,
+            cur_real_order_index: 0,
+            cur_implicit_order_index: 0,
+            vehicle_flags: 0,
+            service_interval: 0,
+        }
+    }
+}
+
 // The owner exports. Each owner is a live, uniquely owned shell allocation: C++ deletes
 // each exactly once, after its last access, and frees no Rust allocation itself.
 
@@ -451,18 +503,7 @@ impl Drop for Vector {
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_consist_new() -> *mut Consist {
-    Box::into_raw(Box::new(Consist {
-        current_order_time: 0,
-        lateness_counter: 0,
-        timetable_start: 0,
-        depot_unbunching_last_departure: 0,
-        depot_unbunching_next_departure: 0,
-        round_trip_time: 0,
-        cur_real_order_index: 0,
-        cur_implicit_order_index: 0,
-        vehicle_flags: 0,
-        service_interval: 0,
-    }))
+    Box::into_raw(Box::new(Consist::new()))
 }
 /// Delete a `BaseConsist` owner.
 #[expect(
@@ -540,59 +581,6 @@ pub unsafe extern "C" fn openttd_rust_order_list_delete(p: *mut OrderList) {
         drop(Box::from_raw(p));
     }
 }
-/// An `OrderBackup`'s members, with their defaults.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_orderbackup_new() -> *mut Backup {
-    Box::into_raw(Box::new(Backup {
-        user: 0,
-        tile: TileIndex::INVALID_TILE.base(),
-        group: GroupID::Invalid.base(),
-        clone: ptr::null(),
-    }))
-}
-/// Delete an `OrderBackup`'s members.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_orderbackup_delete(p: *mut Backup) {
-    // SAFETY: C++ deletes each Rust-allocated owner exactly once, after its last access.
-    unsafe {
-        drop(Box::from_raw(p));
-    }
-}
-/// An empty `std::vector<Order>`, the orders of an `OrderBackup`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_vector_new() -> *mut Vector {
-    Box::into_raw(Box::new(Vector::new()))
-}
-/// Delete a `std::vector<Order>`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and frees a Rust owner"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_order_vector_delete(p: *mut Vector) {
-    // SAFETY: C++ deletes each Rust-allocated owner exactly once, after its last access.
-    unsafe {
-        drop(Box::from_raw(p));
-    }
-}
-/// `std::vector::resize`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and resizes a live vector"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_order_vector_resize(p: *mut Vector, size: usize) {
-    // SAFETY: C++ passes the live unique owner for this call; no other reference exists.
-    unsafe {
-        (*p).resize(size);
-    }
-}
 /// `std::vector::emplace` of a copy of `src`, which may alias one of its orders.
 #[expect(
     unsafe_code,
@@ -609,16 +597,6 @@ pub unsafe extern "C" fn openttd_rust_order_vector_insert(
     let order = unsafe { src.read() };
     // SAFETY: C++ passes the live unique owner for this call; no other reference exists.
     unsafe { (*p).insert(index, order) };
-}
-/// `std::vector::erase`.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and erases from a live vector"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_order_vector_erase(p: *mut Vector, index: usize) {
-    // SAFETY: C++ passes the live unique owner for this call; no other reference exists.
-    unsafe { (*p).erase(index) };
 }
 /// `std::vector::assign` from `length` live orders outside the vector.
 #[expect(
@@ -639,8 +617,8 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The orders table: the C++ bindings the bodies call, typed `noexcept` functions over IDs
     /// and shells. Pool operations allocate, delete or iterate a pool whose shells C++ still
-    /// constructs; backup slots return the Rust owner a live backup shell holds. No Rust
-    /// owner borrow spans a call, and a call that deletes a shell consumes it.
+    /// constructs. No Rust owner borrow spans a call, and a call that deletes a shell consumes
+    /// it.
     "OpenTTDOrdersLeaves" ["orders"] => pub struct Leaves {
         /// `new OrderList()`: the new list's record.
         pub allocate_list: extern "C" fn() -> *mut OrderList,
@@ -651,31 +629,8 @@ crate::abi::service_table! {
         /// `next_station.push_back(station)` on the output vector of the export of
         /// `GetNextStoppingStation`.
         pub append_station: unsafe extern "C" fn(next_station: *mut c_void, station: u16),
-        /// The `Backup` owner of a live `OrderBackup` shell.
-        pub backup: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Backup,
-        /// `OrderBackup::CanAllocateItem()`.
-        pub backup_can_allocate_item: extern "C" fn() -> u8,
-        /// `ob->name.clear()`: a member still stored in the C++ shell (PR 2 of #906).
-        pub backup_clear_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
-        /// The `Consist` owner of a live `OrderBackup` shell.
-        pub backup_consist: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Consist,
-        /// `ob->name`'s bytes.
-        pub backup_name:
-            unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
-        /// `ob->name = v->name`.
-        pub backup_set_name:
-            unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
-        /// The `Vector` owner of a live `OrderBackup` shell.
-        pub backup_vector: unsafe extern "C" fn(backup: *mut NativeOrderBackup) -> *mut Vector,
         /// The base vehicle table.
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
-        /// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(..)` from the GUI.
-        pub clear_order_backup_unsafe: extern "C" fn(tile: u32, user: u32),
-        /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
-        pub create_backup:
-            unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
-        /// `delete ob`.
-        pub delete_backup: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
         /// `delete list`, given the list's shell.
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
         /// The depot table, for `Depot::GetIfValid`.
@@ -691,18 +646,13 @@ crate::abi::service_table! {
         pub list_can_allocate_item: extern "C" fn() -> u8,
         /// `list->index` of a live list's shell.
         pub list_index: unsafe extern "C" fn(list: *const NativeOrderList) -> u16,
-        /// `OrderBackup::Iterate()`'s next backup at or after `*cursor`, advancing it, or null.
-        pub next_backup: unsafe extern "C" fn(cursor: *mut u32) -> *mut NativeOrderBackup,
         /// `&_orderlist_pool.descriptor`: the order list pool's descriptor, Rust's own record.
         pub pool: *const *const PoolDescriptor,
         /// The vehicle scheduler's table: the controllers' tables and the vehicle pool.
         pub scheduler: *const crate::vehicle::scheduler::SchedulerServices,
         /// The station command table, for its station members and command services.
         pub station_commands: *const crate::station_cmd::CommandServicesTable,
-        /// `v->name = ob->name`.
-        pub vehicle_set_name:
-            unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
-        /// The vehicle transaction table, for `IsUniqueVehicleName`.
+        /// The vehicle transaction table, for `IsUniqueVehicleName` and `Vehicle::name`.
         pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
         /// `Waypoint::GetIfValid(index)`, null where invalid (#634).
         pub waypoint_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station_type::BaseStation,
@@ -765,6 +715,26 @@ impl Leaves {
     fn depots(&self) -> &'static crate::depot_cmd::Services {
         // SAFETY: The table names the process-lifetime depot table.
         unsafe { &*self.depots }
+    }
+    /// The vehicle transaction table.
+    #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
+    fn vehicle_transactions(&self) -> &'static crate::vehicle_transactions::TransactionServices {
+        // SAFETY: The table names the process-lifetime transaction table.
+        unsafe { &*self.vehicle_transactions }
+    }
+    /// The company table, for the network flags.
+    #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
+    fn company(&self) -> &'static crate::company::Services {
+        // SAFETY: The command table returns the process-lifetime company table.
+        unsafe { &*(((self.shared().command_post)().command)().company)() }
+    }
+    /// `_networking`.
+    pub(crate) fn networking(&self) -> bool {
+        (self.company().finance.networking)()
+    }
+    /// `_network_server`.
+    pub(crate) fn network_server(&self) -> bool {
+        (self.company().network_server)()
     }
     /// The station catchment table, for `Station::GetIfValid`.
     #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
@@ -914,9 +884,7 @@ impl ConsistRef {
     }
 
     /// `BaseConsist::CopyConsistPropertiesFrom`, for the members this owner holds: copy
-    /// properties of other `BaseConsist`. The callers copy `name` before these members;
-    /// `copy_service_interval` copies `service_interval`, which the caller's record holds,
-    /// at the original's point between the timetable members and the order indices.
+    /// properties of other `BaseConsist`. The callers copy `name` before these members.
     pub(crate) fn copy_consist_properties_from(self, src: Self) {
         if ptr::eq(self.0, src.0) {
             return;
@@ -1587,6 +1555,48 @@ pub(crate) fn current_order(v: VehicleRef) -> OrderRef {
     unsafe { OrderRef::of(v.current_order_pointer()) }
 }
 
+/// The live orders of a list or backup, for the chunks that save, load and collect them.
+#[derive(Clone, Copy)]
+pub(crate) struct OrderVectorRef(*mut Vector);
+
+impl OrderVectorRef {
+    /// The live vector at `orders`.
+    pub(crate) fn of(orders: *mut Vector) -> Self {
+        Self(orders)
+    }
+    /// `size()`.
+    #[expect(unsafe_code, reason = "field-sized read of a live order vector")]
+    pub(crate) fn len(self) -> usize {
+        read_field!(self.0, length)
+    }
+    /// The address of the order at `index`, for an index below [`Self::len`].
+    #[expect(unsafe_code, reason = "reads a live order vector's storage pointer")]
+    pub(crate) fn order_address(self, index: usize) -> *mut Order {
+        read_field!(self.0, data).wrapping_add(index)
+    }
+    /// `emplace_back()`: the address of a new default order at the end, valid until the
+    /// orders next change.
+    #[expect(unsafe_code, reason = "grows a live order vector")]
+    pub(crate) fn emplace_back(self) -> *mut Order {
+        let index = self.len();
+        // SAFETY: The live vector; no order handle is used across the growth.
+        unsafe { (*self.0).resize(index + 1) };
+        self.order_address(index)
+    }
+    /// `reserve(count)`.
+    #[expect(unsafe_code, reason = "reserves a live order vector")]
+    pub(crate) fn reserve(self, count: usize) {
+        // SAFETY: The live vector; no order handle is used across the growth.
+        unsafe { (*self.0).reserve_exact(count) };
+    }
+    /// `push_back(order)`.
+    #[expect(unsafe_code, reason = "appends to a live order vector")]
+    pub(crate) fn push_back(self, order: Order) {
+        // SAFETY: The live vector; `order` is a copy outside it.
+        unsafe { (*self.0).insert(self.len(), order) };
+    }
+}
+
 /// A live `OrderList`'s record, read and written in place. A vehicle's list is resolved once
 /// by an entry and again only after a call that can replace the vehicle's list.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1612,6 +1622,10 @@ impl OrderListRef {
         // SAFETY: The live record; the address takes no reference.
         unsafe { &raw mut (*self.0).orders }
     }
+    /// The list's orders, for the chunk.
+    pub(crate) fn orders(self) -> OrderVectorRef {
+        OrderVectorRef::of(self.vector())
+    }
     /// The number of stored orders: `GetOrders().size()`, without the `VehicleOrderID`
     /// narrowing of `GetNumOrders`.
     #[expect(unsafe_code, reason = "field-sized read of a live order vector")]
@@ -1628,31 +1642,6 @@ impl OrderListRef {
     #[expect(unsafe_code, reason = "reads a live order vector's storage pointer")]
     fn data(self) -> *mut Order {
         read_field!(self.vector(), data)
-    }
-    /// The address of `orders[index]`, for an index below [`Self::len`].
-    pub(crate) fn order_address(self, index: usize) -> *mut Order {
-        self.data().wrapping_add(index)
-    }
-    /// `orders.emplace_back()`: the address of a new default order at the end, valid until
-    /// the orders next change.
-    #[expect(unsafe_code, reason = "grows a live order vector")]
-    pub(crate) fn emplace_back(self) -> *mut Order {
-        let index = self.len();
-        // SAFETY: The live vector; no order handle is used across the growth.
-        unsafe { (*self.vector()).resize(index + 1) };
-        self.order_address(index)
-    }
-    /// `orders.reserve(count)`.
-    #[expect(unsafe_code, reason = "reserves a live order vector")]
-    pub(crate) fn reserve(self, count: usize) {
-        // SAFETY: The live vector; no order handle is used across the growth.
-        unsafe { (*self.vector()).reserve_exact(count) };
-    }
-    /// `orders.push_back(order)`.
-    #[expect(unsafe_code, reason = "appends to a live order vector")]
-    pub(crate) fn push_back(self, order: Order) {
-        // SAFETY: The live vector; `order` is a copy outside it.
-        unsafe { (*self.vector()).insert(self.len(), order) };
     }
     /// `old_order_index`.
     #[expect(unsafe_code, reason = "field-sized read of a live order list record")]
@@ -1811,95 +1800,262 @@ impl OrderListRef {
     }
 }
 
-/// An `OrderBackup` shell with its three Rust owners, resolved once per backup visited.
-#[derive(Clone, Copy)]
-struct OrderBackupRef {
-    shell: *mut NativeOrderBackup,
-    backup: *mut Backup,
-    vector: *mut Vector,
-    consist: ConsistRef,
+/// `_order_backup_pool`: the pool with order backups, made at its first use and never freed,
+/// as the original's static.
+static ORDER_BACKUP_POOL: GameState<*mut PoolCore> = GameState::new(ptr::null_mut());
+
+/// `OrderBackupPool`'s `Tgrowth_step`.
+const ORDER_BACKUP_GROWTH_STEP: usize = 1;
+
+/// The pool's `allocate`: a backup's bytes, not zeroed.
+#[expect(unsafe_code, reason = "the pool's allocation leaf")]
+unsafe extern "C" fn allocate_order_backup_bytes(_: *mut c_void, _: usize) -> *mut c_void {
+    let layout = std::alloc::Layout::new::<OrderBackup>();
+    // SAFETY: A backup's size is nonzero.
+    let bytes = unsafe { std::alloc::alloc(layout) };
+    if bytes.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    bytes.cast()
 }
 
+/// The pool's `deallocate`.
+#[expect(unsafe_code, reason = "the pool's deallocation leaf")]
+unsafe extern "C" fn deallocate_order_backup_bytes(_: *mut c_void, ob: *mut c_void, _: usize) {
+    // SAFETY: The pool frees bytes `allocate_order_backup_bytes` returned.
+    unsafe { std::alloc::dealloc(ob.cast(), std::alloc::Layout::new::<OrderBackup>()) };
+}
+
+/// The pool's `set_index`: a store to the new backup, whose other bytes are not yet written.
+#[expect(unsafe_code, reason = "a field-sized store to the new backup")]
 #[expect(
-    unsafe_code,
-    reason = "field-sized access to live backup and vector owners"
+    clippy::cast_possible_truncation,
+    reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
 )]
-impl OrderBackupRef {
-    /// The live `OrderBackup` shell `shell` and its owners.
-    fn of(shell: *mut NativeOrderBackup, s: &Leaves) -> Self {
-        // SAFETY: Each caller passes a live non-null `OrderBackup` shell.
-        let (backup, vector, consist) = unsafe {
-            (
-                (s.backup)(shell),
-                (s.backup_vector)(shell),
-                (s.backup_consist)(shell),
-            )
-        };
-        Self {
-            shell,
-            backup,
-            vector,
-            consist: ConsistRef(consist),
+unsafe extern "C" fn set_order_backup_index(_: *mut c_void, ob: *mut c_void, index: usize) {
+    // SAFETY: `ob` is the pool's new allocation.
+    unsafe {
+        (&raw mut (*ob.cast::<OrderBackup>()).index).write(OrderBackupID::from_base(index as u8));
+    }
+}
+
+/// The pool's `destroy`: `delete ob`, whose slot is the one its `index` names, or is searched
+/// for where a loaded backup's `index` does not name it.
+#[expect(unsafe_code, reason = "reads the live item and its pool")]
+unsafe extern "C" fn destroy_order_backup(_: *mut c_void, ob: *mut c_void) {
+    let ob = ob.cast::<OrderBackup>();
+    let index = read_field!(ob, index);
+    // SAFETY: The pool destroys a live item of its own.
+    let slot = unsafe {
+        if order_backups().shell(index) == ob {
+            index.index()
+        } else {
+            order_backups()
+                .iter()
+                .find(|&(_, item, _)| item == ob)
+                .map(|(slot, _, _)| slot)
+                .expect("a live backup sits in a slot of the pool")
         }
+    };
+    OrderBackupRef { ob, slot }.delete();
+}
+
+/// The pool's `post_destructor`: `OrderBackup` has none.
+extern "C" fn order_backup_post_destructor(_: *mut c_void, _: usize) {}
+
+/// The order backup pool, made at its first use.
+#[expect(unsafe_code, reason = "the process-wide pool's slot")]
+fn order_backup_pool() -> *mut PoolCore {
+    // SAFETY: The module's contract: the game-state mutex serializes the slot.
+    unsafe {
+        let slot = ORDER_BACKUP_POOL.get();
+        if (*slot).is_null() {
+            let config = PoolConfig {
+                max_size: OrderBackupID::End.index(),
+                growth_step: ORDER_BACKUP_GROWTH_STEP,
+                cache: false,
+                item_size: size_of::<OrderBackup>(),
+                assertions: crate::services_assert::asserting(),
+            };
+            let ops = NativeOps {
+                context: ptr::null_mut(),
+                allocate: allocate_order_backup_bytes,
+                deallocate: deallocate_order_backup_bytes,
+                set_index: set_order_backup_index,
+                destroy: destroy_order_backup,
+                post_destructor: order_backup_post_destructor,
+            };
+            *slot = Box::into_raw(PoolCore::new(config, ops));
+        }
+        *slot
+    }
+}
+
+/// The order backup pool's descriptor.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn order_backup_pool_descriptor() -> *const PoolDescriptor {
+    // SAFETY: The pool is never freed.
+    unsafe { PoolCore::descriptor(order_backup_pool()) }
+}
+
+/// The typed view of the order backup pool.
+#[expect(unsafe_code, reason = "a view of the process-wide pool")]
+fn order_backups() -> TypedPool<OrderBackupID, OrderBackup, OrderBackup> {
+    // SAFETY: The pool is never freed.
+    unsafe { TypedPool::from_descriptor(order_backup_pool_descriptor()) }
+}
+
+/// `OrderBackup::CanAllocateItem()`.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+fn order_backup_can_allocate_item() -> bool {
+    // SAFETY: The module's contract: the game-state mutex serializes the pool.
+    unsafe { PoolCore::can_allocate(order_backup_pool(), 1) }
+}
+
+/// `OrderBackup::Iterate()`: each live backup in ascending slot order, the pool's live extent
+/// reread at each step, so that a body may delete the backup it visits.
+#[expect(unsafe_code, reason = "iterates the live order backup pool")]
+pub(crate) fn iterate_order_backups() -> impl Iterator<Item = OrderBackupRef> {
+    // SAFETY: The pool is never freed; each step's reads end before the caller's body runs.
+    unsafe { order_backups().iter() }.map(|(slot, _, ob)| OrderBackupRef { ob, slot })
+}
+
+/// `new (index) OrderBackup()`: a backup with the default members in slot `index`, for the
+/// chunk that loads it. The pool's failures are returned for the caller to raise.
+#[expect(unsafe_code, reason = "allocates and initialises a pool item")]
+pub(crate) fn allocate_order_backup_at(
+    index: OrderBackupID,
+) -> Result<OrderBackupRef, AllocationError> {
+    let pool = order_backup_pool();
+    // SAFETY: The module's contract; the allocation is the pool's, of a backup's size, and
+    // the record is written before it is bound.
+    unsafe {
+        let ob = PoolCore::allocate_at(pool, size_of::<OrderBackup>(), index.index())?;
+        ob.cast::<OrderBackup>()
+            .write(OrderBackup::new(OrderBackupID::Begin));
+        PoolCore::bind_record(pool, index.index(), ob);
+        Ok(OrderBackupRef {
+            ob: ob.cast(),
+            slot: index.index(),
+        })
+    }
+}
+
+/// `_order_backup_pool.CleanPool()`: delete every backup and reset the pool.
+#[expect(unsafe_code, reason = "the process-wide pool")]
+pub(crate) fn clean_order_backup_pool() {
+    // SAFETY: The module's contract: the game-state mutex serializes the pool.
+    unsafe { PoolCore::clean(order_backup_pool()) };
+}
+
+/// The orders of the live backup `ob`, addressed in place: for the codec, which passes the
+/// backup's address alone, and for [`OrderBackupRef`].
+#[expect(unsafe_code, reason = "addresses a field of a live order backup")]
+pub(crate) fn order_backup_vector(ob: *mut OrderBackup) -> *mut Vector {
+    // SAFETY: The live backup; the address takes no reference.
+    unsafe { &raw mut (*ob).orders }
+}
+
+/// A live `OrderBackup`, read and written in place, and the pool slot it sits in.
+#[derive(Clone, Copy)]
+pub(crate) struct OrderBackupRef {
+    ob: *mut OrderBackup,
+    slot: usize,
+}
+
+impl OrderBackupRef {
+    /// The backup's address, for the codec.
+    pub(crate) fn as_ptr(self) -> *mut OrderBackup {
+        self.ob
+    }
+    /// The backup's orders, for the chunk.
+    pub(crate) fn orders(self) -> OrderVectorRef {
+        OrderVectorRef::of(self.vector())
+    }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live order backup")]
+impl OrderBackupRef {
+    /// `index`, which is not always the backup's slot ([`OrderBackup::index`]).
+    pub(crate) fn index(self) -> OrderBackupID {
+        read_field!(self.ob, index)
+    }
+    /// The `BaseConsist` members.
+    fn consist(self) -> ConsistRef {
+        // SAFETY: The live backup; the address takes no reference.
+        ConsistRef(unsafe { &raw mut (*self.ob).consist })
+    }
+    /// `name`'s bytes, live until the name next changes.
+    fn name(self) -> ByteSpan {
+        // SAFETY: The live backup; the borrow ends with this read of its span.
+        ByteSpan::of(unsafe { &(*self.ob).name })
+    }
+    /// `name.assign(value)`.
+    fn set_name(self, value: &[u8]) {
+        // SAFETY: The live backup, whose name nothing else borrows.
+        let name = unsafe { &mut (*self.ob).name };
+        name.clear();
+        name.extend_from_slice(value);
     }
     /// `user`.
     fn user(self) -> u32 {
-        read_field!(self.backup, user)
+        read_field!(self.ob, user)
     }
     fn set_user(self, value: u32) {
-        write_field!(self.backup, user, value);
+        write_field!(self.ob, user, value);
     }
     /// `tile`.
     fn tile(self) -> TileIndex {
-        TileIndex::from_base(read_field!(self.backup, tile))
+        read_field!(self.ob, tile)
     }
     fn set_tile(self, value: TileIndex) {
-        write_field!(self.backup, tile, value.base());
+        write_field!(self.ob, tile, value);
     }
     /// `group`.
     fn group(self) -> GroupID {
-        GroupID::from_base(read_field!(self.backup, group))
+        read_field!(self.ob, group)
     }
     fn set_group(self, value: GroupID) {
-        write_field!(self.backup, group, value.base());
+        write_field!(self.ob, group, value);
     }
-    /// `clone`, a native `Vehicle` shell or null.
-    fn clone_shell(self) -> *mut OpenTTDVehicleShell {
-        read_field!(self.backup, clone).cast_mut()
+    /// `clone`.
+    fn clone_vehicle(self) -> Option<VehicleRef> {
+        let clone = read_field!(self.ob, clone).cast_mut();
+        (!clone.is_null()).then(|| VehicleRef::of(clone))
     }
-    fn set_clone(self, value: *mut OpenTTDVehicleShell) {
-        write_field!(self.backup, clone, value.cast_const());
+    fn set_clone(self, value: Option<VehicleRef>) {
+        let clone = value.map_or(ptr::null(), |v| v.0.as_ptr().cast_const());
+        write_field!(self.ob, clone, clone);
     }
-    /// `orders.size()`.
-    fn len(self) -> usize {
-        read_field!(self.vector, length)
+    /// The backup's orders, addressed in place.
+    fn vector(self) -> *mut Vector {
+        order_backup_vector(self.ob)
     }
-    /// `orders[index]` for an index below [`Self::len`].
+    /// `orders[index]` for an index below the orders' length.
     fn order(self, index: usize) -> OrderView<'static> {
         // SAFETY: An index below the length names a live stored order.
-        unsafe { OrderView::of((*self.vector).data().add(index)) }
+        unsafe { OrderView::of(self.orders().order_address(index)) }
     }
-    /// `delete this`: the shell and its owners are dead afterwards.
-    fn delete(self, s: &Leaves) {
-        // SAFETY: The live backup shell, whose owners no handle uses after this call.
-        unsafe { (s.delete_backup)(self.shell) };
+    /// `old_order_index`.
+    pub(crate) fn old_order_index(self) -> u32 {
+        read_field!(self.ob, old_order_index)
     }
-}
-
-/// The next live backup of `OrderBackup::Iterate()` at or after `cursor`, advancing it.
-#[expect(unsafe_code, reason = "calls the native backup pool iterator")]
-fn next_backup(s: &Leaves, cursor: &mut u32) -> Option<OrderBackupRef> {
-    // SAFETY: The callback only advances this exclusive live cursor.
-    let ob = unsafe { (s.next_backup)(cursor) };
-    (!ob.is_null()).then(|| OrderBackupRef::of(ob, s))
-}
-
-/// `OrderBackup::Iterate()`: each live backup in pool order, the next one fetched after the
-/// body has run on the current one, which it may delete.
-fn for_each_backup(s: &Leaves, mut body: impl FnMut(OrderBackupRef)) {
-    let mut cursor = 0;
-    while let Some(ob) = next_backup(s, &mut cursor) {
-        body(ob);
+    /// `delete this`: the backup's name and orders, then its slot. The backup is dead
+    /// afterwards.
+    pub(crate) fn delete(self) {
+        let pool = order_backup_pool();
+        let index = self.index();
+        // SAFETY: The module's contract: the game-state mutex serializes the pool, whose live
+        // item this is; it is unbound before it is dropped, and freed last.
+        unsafe {
+            PoolCore::retire_record(pool, self.slot);
+            ptr::drop_in_place(self.ob);
+            // `PoolItem::operator delete` frees the slot the item's `index` names, which it
+            // asserts is this item's. Past a disabled assertion that is undefined where a loaded
+            // backup sits in another slot (#1322); the slot freed here is the backup's own.
+            native_assert!(order_backups().shell(index) == self.ob);
+            PoolCore::free_item(pool, size_of::<OrderBackup>(), self.slot);
+        }
     }
 }
 
@@ -3770,7 +3926,7 @@ pub(crate) fn remove_order_from_all_vehicles(
         }
     }
 
-    order_backup_remove_order(r#type, destination, hangar, s);
+    order_backup_remove_order(r#type, destination, hangar);
 }
 
 /// `CheckForValidOrders`: check if a vehicle has any valid orders. False if there are no
@@ -6559,13 +6715,13 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
         } else {
             first
         };
-        ob.set_clone(clone.map_or(ptr::null_mut(), VehicleRef::shell));
+        ob.set_clone(clone);
     } else {
         /* Else copy the orders */
         let span = list;
         // SAFETY: The backup's live vector and the vehicle's distinct live orders.
         unsafe {
-            (*ob.vector).assign(
+            (*ob.vector()).assign(
                 span.map_or(ptr::null(), |list| list.data().cast_const()),
                 span.map_or(0, OrderListRef::len),
             );
@@ -6574,30 +6730,27 @@ fn order_backup_construct(ob: OrderBackupRef, v: VehicleRef, user: u32, s: &Leav
 }
 
 /// `ob->CopyConsistPropertiesFrom(v)`: copy properties of other `BaseConsist`.
-#[expect(unsafe_code, reason = "calls the native backup name hook")]
+#[expect(unsafe_code, reason = "reads the live vehicle's name")]
 fn copy_consist_properties_to_backup(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
-    // SAFETY: The live backup and vehicle shells.
-    unsafe { (s.backup_set_name)(ob.shell, v.shell()) };
-    ob.consist.copy_consist_properties_from(consist(v));
+    // SAFETY: The live vehicle's name, which nothing changes before the copy ends.
+    ob.set_name(unsafe { (s.vehicle_transactions().name)(v.shell().cast()).bytes() });
+    ob.consist().copy_consist_properties_from(consist(v));
 }
 
 /// `v->CopyConsistPropertiesFrom(ob)`: copy properties of other `BaseConsist`.
-#[expect(unsafe_code, reason = "calls the native vehicle name hook")]
 fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Leaves) {
-    // SAFETY: The live vehicle and backup shells.
-    unsafe { (s.vehicle_set_name)(v.shell(), ob.shell) };
-    consist(v).copy_consist_properties_from(ob.consist);
+    (s.vehicle_transactions().set_name)(v.shell().cast(), ob.name());
+    consist(v).copy_consist_properties_from(ob.consist());
 }
 
 /// `OrderBackup::DoRestore`: restore the data of this order to the given vehicle.
 #[expect(
     unsafe_code,
-    reason = "moves orders into a new list and reads or clears the backup name"
+    reason = "moves orders into a new list and tests the backup's name"
 )]
 fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     /* If we had shared orders, recover that */
-    if !ob.clone_shell().is_null() {
-        let clone = record(ob.clone_shell(), s);
+    if let Some(clone) = ob.clone_vehicle() {
         crate::command::command_do_discard(
             s.shared(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -6614,11 +6767,11 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
                 );
             },
         );
-    } else if ob.len() != 0 && (s.list_can_allocate_item)() != 0 {
+    } else if ob.orders().len() != 0 && (s.list_can_allocate_item)() != 0 {
         let list = new_order_list(
             v,
             // SAFETY: The new list's live vector and the backup's distinct live vector.
-            |list| unsafe { (*list.vector()).take(ob.vector) },
+            |list| unsafe { (*list.vector()).take(ob.vector()) },
             s,
         );
         set_order_list(v, Some(list));
@@ -6627,16 +6780,10 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
     }
 
     /* Remove backed up name if it's no longer unique. */
-    // SAFETY: The live backup shell, whose name stays unchanged through the call, and the
-    // process-lifetime transaction table.
-    if !unsafe {
-        crate::vehicle_transactions::unique_name(
-            &*s.vehicle_transactions,
-            (s.backup_name)(ob.shell),
-        )
-    } {
-        // SAFETY: As above.
-        unsafe { (s.backup_clear_name)(ob.shell) };
+    // SAFETY: The process-lifetime table and the live backup's name, which stays unchanged
+    // through the call.
+    if !unsafe { crate::vehicle_transactions::unique_name(s.vehicle_transactions(), ob.name()) } {
+        ob.set_name(&[]);
     }
 
     copy_consist_properties_from_backup(v, ob, s);
@@ -6674,18 +6821,36 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
 /// `OrderBackup::Backup`: create an order backup for the given vehicle. `user` is the user
 /// that is requesting the backup. Will automatically remove any previous backups of this
 /// user.
-#[expect(unsafe_code, reason = "calls the native order backup constructor hook")]
+///
+/// The pool's exhaustion is fatal, as `new OrderBackup(v, user)` makes it; `CanAllocateItem`
+/// is tested first.
+#[expect(unsafe_code, reason = "allocates and initialises a pool item")]
 pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
     /* Don't use reset as that broadcasts over the network to reset the variable,
      * which is what we are doing at the moment. */
-    for_each_backup(s, |ob| {
+    for ob in iterate_order_backups() {
         if ob.user() == user {
-            ob.delete(s);
+            ob.delete();
         }
-    });
-    if (s.backup_can_allocate_item)() != 0 {
-        // SAFETY: The live vehicle shell; the constructor runs `order_backup_construct`.
-        unsafe { (s.create_backup)(v.shell(), user) };
+    }
+    if order_backup_can_allocate_item() {
+        let pool = order_backup_pool();
+        // SAFETY: The module's contract; the allocation is the pool's, of a backup's size, and
+        // `set_index` stored its slot. The record is written before it is bound.
+        let ob = unsafe {
+            let Ok(item) = PoolCore::allocate(pool, size_of::<OrderBackup>()) else {
+                crate::error_func::fatal_error(s.shared(), "BackupOrder: no more free items");
+            };
+            let ob = item.cast::<OrderBackup>();
+            let index = (&raw const (*ob).index).read();
+            ob.write(OrderBackup::new(index));
+            PoolCore::bind_record(pool, index.index(), item);
+            OrderBackupRef {
+                ob,
+                slot: index.index(),
+            }
+        };
+        order_backup_construct(ob, v, user, s);
     }
 }
 
@@ -6693,24 +6858,24 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
 /// user that built the vehicle, thus wants to restore. After restoration the backup will
 /// automatically be removed.
 pub(crate) fn order_backup_restore(v: VehicleRef, user: u32, s: &Leaves) {
-    for_each_backup(s, |ob| {
+    for ob in iterate_order_backups() {
         if v.tile() != ob.tile() || ob.user() != user {
-            return;
+            continue;
         }
 
         order_backup_do_restore(ob, v, s);
-        ob.delete(s);
-    });
+        ob.delete();
+    }
 }
 
 /// `OrderBackup::ResetOfUser`: reset an `OrderBackup` given a tile and user. Must not be
 /// used from the GUI!
-pub(crate) fn order_backup_reset_of_user(tile: TileIndex, user: u32, s: &Leaves) {
-    for_each_backup(s, |ob| {
+pub(crate) fn order_backup_reset_of_user(tile: TileIndex, user: u32) {
+    for ob in iterate_order_backups() {
         if ob.user() == user && (ob.tile() == tile || tile == TileIndex::INVALID_TILE) {
-            ob.delete(s);
+            ob.delete();
         }
-    });
+    }
 }
 
 /// `CmdClearOrderBackup`'s arguments.
@@ -6724,7 +6889,7 @@ pub(crate) struct CmdClearOrderBackup {
 
 /// `CmdClearOrderBackup`: clear an `OrderBackup`.
 pub(crate) fn cmd_clear_order_backup(
-    s: &Leaves,
+    _s: &Leaves,
     _cost: Cost<'_>,
     flags: DoCommandFlags,
     args: CmdClearOrderBackup,
@@ -6739,22 +6904,16 @@ pub(crate) fn cmd_clear_order_backup(
                 tile
             },
             user_id.to_underlying(),
-            s,
         );
     }
 }
 
 /// `OrderBackup::ResetUser`: reset an user's `OrderBackup` if needed. `_network_server`;
 /// must not be used from a command.
-#[expect(unsafe_code, reason = "reads the process-lifetime company table")]
 pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
-    let p = (s.shared().command_post)();
-    // SAFETY: The command table returns the process-lifetime company table.
-    let company = unsafe { &*((p.command)().company)() };
-    native_assert!((company.network_server)());
+    native_assert!(s.network_server());
 
-    let mut cursor = 0;
-    while let Some(ob) = next_backup(s, &mut cursor) {
+    for ob in iterate_order_backups() {
         /* If it's not a backup of us, ignore it. */
         if ob.user() != user {
             continue;
@@ -6772,64 +6931,62 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
 /// `OrderBackup::Reset`: reset the `OrderBackup`s from GUI/game logic. `t` is the tile of the
 /// order backup; `from_gui` says whether the call came from the GUI, i.e. whether it must be
 /// synced over the network.
-#[expect(
-    unsafe_code,
-    reason = "reads the process-lifetime company and network tables"
-)]
+#[expect(unsafe_code, reason = "reads the process-lifetime network table")]
 pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
-    let p = (s.shared().command_post)();
-    // SAFETY: The command table returns the process-lifetime company table.
-    let company = unsafe { &*((p.command)().company)() };
     /* The user has CLIENT_ID_SERVER as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
-    let user = if (company.finance.networking)() && !(company.network_server)() {
+    let user = if s.networking() && !s.network_server() {
         // SAFETY: The session table names the process-lifetime network frame table.
-        let network = unsafe { &*(p.session)().network };
+        let network = unsafe { &*((s.shared().command_post)().session)().network };
         crate::network_client::own_client_id(network.client).to_underlying()
     } else {
         ClientID::CLIENT_ID_SERVER.to_underlying()
     };
 
-    for_each_backup(s, |ob| {
+    for ob in iterate_order_backups() {
         /* If this is a GUI action, and it's not a backup of us, ignore it. */
         if from_gui && ob.user() != user {
-            return;
+            continue;
         }
         /* If it's not for our chosen tile either, ignore it. */
         if t != TileIndex::INVALID_TILE && t != ob.tile() {
-            return;
+            continue;
         }
 
         if from_gui {
             /* We need to circumvent the "prevention" from this command being executed
              * while the game is paused, so use the internal method. Nor do we want
              * this command to get its cost estimated when shift is pressed. */
-            (s.clear_order_backup_unsafe)(ob.tile().base(), user);
+            crate::command_post::clear_order_backup_unsafe(
+                s,
+                ob.tile(),
+                ClientID::from_underlying(user),
+            );
         } else {
             /* The command came from the game logic, i.e. the clearing of a tile.
              * In that case we have no need to actually sync this, just do it. */
-            ob.delete(s);
+            ob.delete();
         }
-    });
+    }
 }
 
 /// `OrderBackup::ClearGroup`: clear the group of all backups having this group ID.
-pub(crate) fn order_backup_clear_group(group: GroupID, s: &Leaves) {
-    for_each_backup(s, |ob| {
+pub(crate) fn order_backup_clear_group(group: GroupID) {
+    for ob in iterate_order_backups() {
         if ob.group() == group {
             ob.set_group(GroupID::DEFAULT_GROUP);
         }
-    });
+    }
 }
 
 /// `OrderBackup::ClearVehicle`: clear/update the (clone) vehicle from an order backup. If it
 /// is not possible to set another vehicle as clone "example", then this backed up order will
 /// be removed.
 pub(crate) fn order_backup_clear_vehicle(v: VehicleRef, s: &Leaves) {
-    for_each_backup(s, |ob| {
-        if ob.clone_shell() == v.shell() {
+    for ob in iterate_order_backups() {
+        if ob.clone_vehicle() == Some(v) {
             /* Get another item in the shared list. */
             let first = first_shared(v, s);
             let clone = if first == Some(v) {
@@ -6837,13 +6994,13 @@ pub(crate) fn order_backup_clear_vehicle(v: VehicleRef, s: &Leaves) {
             } else {
                 first
             };
-            ob.set_clone(clone.map_or(ptr::null_mut(), VehicleRef::shell));
+            ob.set_clone(clone);
             /* But if that isn't there, remove it. */
-            if ob.clone_shell().is_null() {
-                ob.delete(s);
+            if clone.is_none() {
+                ob.delete();
             }
         }
-    });
+    }
 }
 
 /// `OrderBackup::RemoveOrder`: removes an order from all vehicles. Triggers when, say, a
@@ -6851,15 +7008,10 @@ pub(crate) fn order_backup_clear_vehicle(v: VehicleRef, s: &Leaves) {
 /// and `destination` a `StationID`, `DepotID` or `WaypointID`. `hangar` is only used for
 /// airports in the destination: when false, remove airport and hangar orders; when true,
 /// remove either airport or hangar order.
-fn order_backup_remove_order(
-    r#type: OrderType,
-    destination: DestinationID,
-    hangar: bool,
-    s: &Leaves,
-) {
+fn order_backup_remove_order(r#type: OrderType, destination: DestinationID, hangar: bool) {
     let airports = crate::newgrf_airport::runtime();
-    for_each_backup(s, |ob| {
-        for index in 0..ob.len() {
+    for ob in iterate_order_backups() {
+        for index in 0..ob.orders().len() {
             let order = ob.order(index);
             let mut ot = order.get_type();
             if ot == OrderType::OT_GOTO_DEPOT
@@ -6884,11 +7036,11 @@ fn order_backup_remove_order(
             }
             if ot == r#type && order.get_destination() == destination {
                 /* Remove the order backup! If a station/depot gets removed, we can't/shouldn't restore those broken orders. */
-                ob.delete(s);
+                ob.delete();
                 break;
             }
         }
-    });
+    }
 }
 
 impl Leaves {
@@ -7040,12 +7192,6 @@ pub extern "C" fn openttd_rust_order_distance(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_init(list: *mut OrderList, v: VehicleRef, s: &'static Leaves) {
     OrderListRef::of(list).initialize(v, s);
-}
-/// `OrderList::RecalculateTimetableDuration`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_recalculate(list: *mut OrderList) {
-    OrderListRef::of(list).recalculate_timetable_duration();
 }
 /// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7480,16 +7626,11 @@ pub extern "C" fn openttd_rust_timetable_autofill(
     );
 }
 
-/// The `OrderBackup(v, user)` constructor's body, run on the new backup `ob`.
+/// `_order_backup_pool.CleanPool()`, for the C++ pool facade that `PoolBase::Clean` reaches.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_capture_backup(
-    ob: *mut NativeOrderBackup,
-    v: VehicleRef,
-    user: u32,
-    s: &'static Leaves,
-) {
-    order_backup_construct(OrderBackupRef::of(ob, s), v, user, s);
+pub extern "C" fn openttd_rust_order_backup_pool_clean() {
+    clean_order_backup_pool();
 }
 /// `OrderBackup::Backup`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7506,8 +7647,8 @@ pub extern "C" fn openttd_rust_backup_restore(v: VehicleRef, user: u32, s: &'sta
 /// `OrderBackup::ResetOfUser`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32, s: &'static Leaves) {
-    order_backup_reset_of_user(TileIndex::from_base(tile), user, s);
+pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32) {
+    order_backup_reset_of_user(TileIndex::from_base(tile), user);
 }
 /// `OrderBackup::ResetUser`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -7536,14 +7677,7 @@ crate::abi::layouts! {
         next_shared,
         previous_shared,
     };
-    "OpenTTDOrderBackupState" ["probe"] => Backup {
-        user,
-        tile,
-        group,
-        clone,
-    };
 }
 
-#[allow(unsafe_code)] // The tests build and read the fixture's native owners in place.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

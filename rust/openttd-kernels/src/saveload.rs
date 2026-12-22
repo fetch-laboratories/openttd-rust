@@ -282,14 +282,20 @@ impl SaveLoadVersion {
     const SLV_172: Self = Self(172);
     /// 175   24136
     const SLV_175: Self = Self(175);
+    /// 176   24446
+    const SLV_176: Self = Self(176);
     /// 179   24810
     const SLV_179: Self = Self(179);
+    /// 180   24998   1.3.x
+    const SLV_180: Self = Self(180);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
     /// 187   25899 Linkgraph - restricted flows
     const SLV_187: Self = Self(187);
     /// 191   26636 FS#6026 Fix disaster vehicle storage (No bump)
     const SLV_191: Self = Self(191);
+    /// 192   26700 FS#6066 Fix saving of order backups
+    pub(crate) const SLV_192: Self = Self(192);
     /// 193   26802
     const SLV_193: Self = Self(193);
     /// 199  PR#6802 Extend cargotypes to 64
@@ -322,6 +328,8 @@ impl SaveLoadVersion {
     const SLV_SAVEGAME_ID: Self = Self(313);
     /// 320  PR#11346 Add cheat to fix station ratings at 100%.
     const SLV_STATION_RATING_CHEAT: Self = Self(320);
+    /// 322  PR#11557 Fix for missing convert timetable start from a date to ticks.
+    const SLV_TIMETABLE_START_TICKS_FIX: Self = Self(322);
     /// 326  PR#10700 Split calendar and economy timers and dates.
     const SLV_ECONOMY_DATE: Self = Self(326);
     /// 328  PR#11428 Add `sub_date_fract` to measure calendar days.

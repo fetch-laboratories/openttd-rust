@@ -1,13 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
-//! them, and converting the TTD and TTO map arrays; with `LoadOldCustomString`,
-//! `LoadTTDPatchExtraChunks` and the engine procedures.
+//! them, and converting the TTD and TTO map arrays; with `LoadOldOrder`,
+//! `LoadOldCustomString`, `LoadTTDPatchExtraChunks` and the engine procedures.
 //!
 //! The engines are read into the staging of `engine_sl` or, for TTO, into [`OLD_ENGINES`],
 //! from which `FixTTOEngines` fills the staging. No address of a staged engine is kept across
 //! a call that can append to the staging.
 //!
-//! The map, custom string, engine and extra chunk procedures stand in the native `main_chunk` as their
+//! The map, order, custom string, engine and extra chunk procedures stand in the native `main_chunk` as their
 //! own exports; the native
 //! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
 //! their exports where the original calls them. Each body reads and writes the map through
@@ -23,6 +23,7 @@ use super::oldloader::{
     LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
     read_uint16, read_uint32,
 };
+use super::order_sl::{allocate_old_order, get_old_order, unpack_old_order};
 use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
@@ -32,6 +33,7 @@ use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
 use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::map_func::{Map, World};
+use crate::order_type::OrderType;
 use crate::services::Services;
 use crate::strings_type::StringID;
 use crate::tile_map::set_tile_type;
@@ -467,6 +469,32 @@ fn load_old_map_part2(ls: State) -> Result<(), Threw> {
     Ok(())
 }
 
+/// `LoadOldOrder`: read the packed order `num` into the old order pool.
+#[expect(unsafe_code, reason = "writes the staged old orders")]
+fn load_old_order(ls: State, num: u32) -> Result<(), Threw> {
+    let packed = read_uint16(ls)?;
+
+    let o = allocate_old_order(num as usize);
+    // SAFETY: The item the allocation returned and, below, the staged item before it; nothing
+    // grows or clears the old order pool while they are used.
+    unsafe {
+        (*o).order
+            .edit()
+            .assign_order(unpack_old_order(packed).view());
+
+        if !(*o).order.view().is_type(OrderType::OT_NOTHING) && num > 0 {
+            /* Relink the orders to each other (in the orders for one vehicle are behind each other,
+             * with an invalid order (OT_NOTHING) as indication that it is the last order */
+            let prev = get_old_order(num as usize);
+            if !prev.is_null() {
+                (*prev).next = num + 1; // next is 1-based.
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// `LoadOldCustomString`: read a single string from the savegame, the custom string `index`.
 /// The cell is resized before the read and each byte stored as it is read, so a read that
 /// fails leaves the cell resized with the bytes read before it.
@@ -838,6 +866,20 @@ pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
     load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
 }
 
+/// `LoadOldOrder`, the `main_chunk` procedure; `num` is the order's zero-based index.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "LoadChunk passes the uint index as an int"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_order(
+    ls: *mut LoadgameState,
+    num: i32,
+) -> OldChunkStatus {
+    load_old_order(State(ls), num as u32).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
 /// `LoadOldCustomString`, the `main_chunk` procedure; `index` is the custom string's.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[expect(
@@ -902,6 +944,80 @@ mod tests {
         std::process::abort()
     }
 
+    /// The state of a load that reads `data`, one literal run, with `services`.
+    fn reading(services: &OldLoaderServices, data: &[u8]) -> LoadgameState {
+        let mut buffer = [0; BUFFER_SIZE];
+        buffer[0] = u8::try_from(data.len() - 1).unwrap();
+        buffer[1..=data.len()].copy_from_slice(data);
+        LoadgameState {
+            services: std::ptr::from_ref(services),
+            file: std::ptr::null_mut(),
+            chunk_size: 0,
+            decoding: false,
+            decode_char: 0,
+            buffer_count: u32::try_from(data.len() + 1).unwrap(),
+            buffer_cur: 0,
+            buffer,
+            total_read: 0,
+            vehicle_multiplier: 1,
+            read_ttdpatch_flags: false,
+            old_extra_chunk_nums: 0,
+            bump_assert_value: 0,
+            vehicle_names: std::ptr::null_mut(),
+            vehicle_names_count: 0,
+        }
+    }
+
+    /// `LoadOldOrder` stages each packed order and, where it is not `OT_NOTHING`, links the
+    /// item before it to it, an `OT_NOTHING` item included; an `OT_NOTHING` order links none.
+    #[test]
+    #[expect(unsafe_code, reason = "reads the staged old orders")]
+    fn old_orders_link_the_item_before_each_valid_order() {
+        // The codec's lock serializes the old order pool.
+        let _codec = super::super::test_codec::TestCodec::new(
+            super::super::SaveLoadVersion::SAVEGAME_VERSION,
+        );
+        super::super::order_sl::clear_old_orders();
+        let map = TestMap::new(1, 1);
+        let mut savegame_type = SavegameType::SGT_TTD;
+        let mut ttdp_version = 0;
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            map_allocate: unused_allocate,
+            savegame_type: &raw mut savegame_type,
+            shared: std::ptr::from_ref(map.shared()),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        // A station order to 3, nothing, a depot order to 5 with flag 1, a waypoint-less type 1
+        // order to 7: destination in the high byte, flags and type in the low byte's nibbles.
+        let packed: [u16; 4] = [0x0301, 0x0000, 0x0512, 0x0701];
+        let mut state = reading(&services, &packed.map(u16::to_le_bytes).concat());
+        for num in 0..4 {
+            assert_eq!(
+                openttd_rust_oldloader_load_old_order(&raw mut state, num),
+                OLD_CHUNK_DONE
+            );
+        }
+        let staged: Vec<_> = (1..=4)
+            .map(|reference| {
+                // SAFETY: One of the four staged items, serialized by the codec's lock.
+                let item = unsafe { *get_old_order(reference) };
+                (
+                    item.order.r#type,
+                    item.order.flags,
+                    item.order.dest,
+                    item.next,
+                )
+            })
+            .collect();
+        assert_eq!(
+            staged,
+            [(1, 0, 3, 0), (0, 0, 0, 3), (2, 1, 5, 4), (1, 0, 7, 0)]
+        );
+        super::super::order_sl::clear_old_orders();
+    }
+
     #[test]
     fn the_map_parts_store_every_byte_they_read() {
         let map = TestMap::new(1, 1);
@@ -945,26 +1061,7 @@ mod tests {
             23,
             24,
         ];
-        let mut buffer = [0; BUFFER_SIZE];
-        buffer[0] = 24; // one literal run of the 25 bytes
-        buffer[1..26].copy_from_slice(&data);
-        let mut state = LoadgameState {
-            services: &raw const services,
-            file: std::ptr::null_mut(),
-            chunk_size: 0,
-            decoding: false,
-            decode_char: 0,
-            buffer_count: 26,
-            buffer_cur: 0,
-            buffer,
-            total_read: 0,
-            vehicle_multiplier: 1,
-            read_ttdpatch_flags: false,
-            old_extra_chunk_nums: 0,
-            bump_assert_value: 0,
-            vehicle_names: std::ptr::null_mut(),
-            vehicle_names_count: 0,
-        };
+        let mut state = reading(&services, &data);
         load_old_map_part1(State(&raw mut state)).expect("part 1 reads its bytes");
         load_old_map_part2(State(&raw mut state)).expect("part 2 reads its bytes");
 

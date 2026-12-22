@@ -221,6 +221,7 @@ mod objects;
 pub mod openttd;
 #[cfg(test)]
 mod oracle;
+mod order_backup;
 mod order_func;
 pub mod order_type;
 mod orders;

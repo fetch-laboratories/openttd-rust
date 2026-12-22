@@ -37,6 +37,7 @@ uint8_t openttd_rust_oldloader_fix_tto_engines(const OpenTTDEngineServices *serv
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_engine(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_engine_name(LoadgameState *ls, int num);
 /* main_chunk's map procedures, with no native frame. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_order(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part1(LoadgameState *ls, int num);
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_load_old_map_part2(LoadgameState *ls, int num);
 /* main_chunk's custom string and TTDPatch extra chunk procedures, with no native frame. */
