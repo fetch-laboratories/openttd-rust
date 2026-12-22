@@ -197,6 +197,7 @@ impl Services {
     /// The `Town::xy` or `Industry::location.tile` of a source, as `CheckSubsidyDistance`
     /// reads it.
     fn source_tile(&self, source: Source) -> TileIndex {
+        // SAFETY: The live town or industry the source names; one field-sized load.
         unsafe {
             if source.r#type == SourceType::Town {
                 town::position((self.shared().town_owner_by_id)(u32::from(

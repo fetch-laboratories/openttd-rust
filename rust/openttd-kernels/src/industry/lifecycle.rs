@@ -119,6 +119,7 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
             }
         });
     }
+    // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
         // don't let any disaster vehicle target invalid industry
         crate::disaster::release_disasters_targeting_industry(s.shared(), id);
@@ -226,6 +227,7 @@ unsafe fn do_reseed_industry(ind: *mut Industry, reseed: u32, s: &Services) {
         return;
     }
     let random_bits = s.shared().random() as u16;
+    // SAFETY: A live industry under the game-state mutex; no reference spans a call.
     unsafe {
         let field = ptr::addr_of_mut!((*ind).random);
         ptr::write(field, ptr::read(field) & reseed as u16);
@@ -263,6 +265,7 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
     services: *const Services,
     lifecycle: *const LifecycleServices,
 ) {
+    // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
         trigger_industry_tile_randomisation(
             TileIndex::from_base(tile),
@@ -309,6 +312,7 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
     services: *const Services,
     lifecycle: *const LifecycleServices,
 ) {
+    // SAFETY: The caller's live tables and industry, to which no reference is held.
     unsafe {
         trigger_industry_randomisation(
             i,
@@ -417,6 +421,7 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_abi(
     size_x: u32,
     services: *const Services,
 ) -> u8 {
+    // SAFETY: The caller's live tables and industry, to which no reference is held.
     u8::from(unsafe {
         trigger_industry_animation(
             i,
