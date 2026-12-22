@@ -1013,6 +1013,31 @@ pub(crate) fn internal_post<C: PostedCommand>(
     }
 }
 
+/// `Command<cmd>::Unsafe(STR_NULL, nullptr, true, false, location, args)`: [`execute`] without
+/// the admission and estimate steps of [`internal_post`], its result discarded.
+#[expect(unsafe_code, reason = "the call-local native result")]
+pub(crate) fn execute_unsafe<C: PostedCommand>(
+    p: &crate::command_post::Services,
+    context: &C::Context,
+    location: TileIndex,
+    args: C,
+) {
+    let posting = Posting { p, context, args };
+    // SAFETY: The result stays native and live for the synchronous procedure and steps.
+    unsafe {
+        with_cost((p.command)().cost, |res| {
+            execute(
+                &posting,
+                crate::table::strings::STR_NULL,
+                false,
+                false,
+                location,
+                res,
+            );
+        });
+    }
+}
+
 /// `Execute`: top-level network safe command execution without safety checks, its result in
 /// `res`. `err_message`: message prefix to show on error; `estimate_only`: whether to give
 /// only the estimate or also execute the command; `tile`: tile location for user feedback.

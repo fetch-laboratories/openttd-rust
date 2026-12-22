@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Deep checks run only on user request, plus once with all members at phase-3 exit.
+- Deep checks run only on user request, plus once with all members at phase-2 exit. The user moved that run from phase-3 exit: the [run at merge 210](https://github.com/fetch-laboratories/openttd-rust/issues/893#issuecomment-7835102575) took over 20 hours and found no difference between the games.
 - Root runs requested members (all by default) on the integrated tip in the background and reads the report before the next integration after completion.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request.
 - A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones become #156 fidelity items or new issues.

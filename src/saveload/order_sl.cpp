@@ -10,12 +10,10 @@
 #include "../stdafx.h"
 
 #include "saveload.h"
-#include "compat/order_sl_compat.h"
 
 #include "saveload_internal.h"
-#include "../order_backup.h"
+#include "../order_base.h"
 #include "../settings_type.h"
-#include "../network/network.h"
 
 #include "../safeguards.h"
 
@@ -106,134 +104,3 @@ OldOrderSaveLoadItem *GetOldOrder(size_t ref_index)
 {
 	return openttd_rust_old_order_get(ref_index);
 }
-
-/**
- * Allocate an old order with the given pool index.
- * @param pool_index Pool index (zero-based) to allocate.
- * @return Reference to allocated old order.
- */
-OldOrderSaveLoadItem &AllocateOldOrder(size_t pool_index)
-{
-	return *openttd_rust_old_order_allocate(pool_index);
-}
-
-template <typename T>
-class SlOrders : public
-	DefaultSaveLoadHandler<SlOrders<T>, T>
-{
-public:
-	static inline const SaveLoad description[] = {
-		SLE_VAR(Order, type,        SLE_UINT8),
-		SLE_VAR(Order, flags,       SLE_UINT8),
-		SLE_VAR(Order, dest,        SLE_UINT16),
-		SLE_VAR(Order, refit_cargo, SLE_UINT8),
-		SLE_VAR(Order, wait_time,   SLE_UINT16),
-		SLE_VAR(Order, travel_time, SLE_UINT16),
-		SLE_VAR(Order, max_speed,   SLE_UINT16),
-	};
-	static inline const SaveLoadCompatTable compat_description = {};
-
-	void Save(T *container) const override
-	{
-		SlSetStructListLength(container->orders.size());
-		for (Order &order : container->orders) SlObject(&order, this->GetDescription());
-	}
-	void Load(T *container) const override
-	{
-		size_t count = SlGetStructListLength(UINT32_MAX);
-		while (count-- > 0) {
-			/* Growth returns before SlObject can throw; partial order state stays
-			 * committed exactly like the original emplace-before-load path. */
-			Order &order = container->orders.emplace_back();
-			SlObject(&order, this->GetLoadDescription());
-		}
-	}
-
-	void LoadCheck(T *container) const override { this->Load(container); }
-};
-
-/* Instantiate SlOrders classes. */
-template class SlOrders<OrderBackup>;
-
-SaveLoadTable GetOrderBackupDescription()
-{
-	static const SaveLoad _order_backup_desc[] = {
-		     SLE_VAR(OrderBackup, user,                     SLE_UINT32),
-		     SLE_VAR(OrderBackup, tile,                     SLE_UINT32),
-		     SLE_VAR(OrderBackup, group,                    SLE_UINT16),
-		 SLE_CONDVARNAME(OrderBackup, rust_orders->service_interval, "service_interval",         SLE_FILE_U32 | SLE_VAR_U16,  SL_MIN_VERSION, SLV_192),
-		 SLE_CONDVARNAME(OrderBackup, rust_orders->service_interval, "service_interval",         SLE_UINT16,                SLV_192, SL_MAX_VERSION),
-		    SLE_SSTR(OrderBackup, name,                     SLE_STR),
-		 SLE_CONDREF(OrderBackup, clone,                    REF_VEHICLE,               SLV_192, SL_MAX_VERSION),
-		     SLE_VAR(OrderBackup, cur_real_order_index,     SLE_UINT8),
-		 SLE_CONDVAR(OrderBackup, cur_implicit_order_index, SLE_UINT8,                 SLV_176, SL_MAX_VERSION),
-		 SLE_CONDVAR(OrderBackup, current_order_time,       SLE_UINT32,                SLV_176, SL_MAX_VERSION),
-		 SLE_CONDVAR(OrderBackup, lateness_counter,         SLE_INT32,                 SLV_176, SL_MAX_VERSION),
-		 SLE_CONDVAR(OrderBackup, timetable_start,          SLE_FILE_I32 | SLE_VAR_U64, SLV_176, SLV_TIMETABLE_START_TICKS_FIX),
-		 SLE_CONDVAR(OrderBackup, timetable_start,          SLE_UINT64,                 SLV_TIMETABLE_START_TICKS_FIX, SL_MAX_VERSION),
-		 SLE_CONDVAR(OrderBackup, vehicle_flags,            SLE_FILE_U8 | SLE_VAR_U16, SLV_176, SLV_180),
-		 SLE_CONDVAR(OrderBackup, vehicle_flags,            SLE_UINT16,                SLV_180, SL_MAX_VERSION),
-		SLE_CONDVARNAME(OrderBackup, old_order_index, "orders", SLE_FILE_U16 | SLE_VAR_U32, SL_MIN_VERSION, SLV_69),
-		SLE_CONDVARNAME(OrderBackup, old_order_index, "orders", SLE_UINT32,                 SLV_69, SLV_ORDERS_OWNED_BY_ORDERLIST),
-		SLEG_CONDSTRUCTLIST("orders", SlOrders<OrderBackup>, SLV_ORDERS_OWNED_BY_ORDERLIST, SL_MAX_VERSION),
-	};
-
-	return _order_backup_desc;
-}
-
-struct BKORChunkHandler : ChunkHandler {
-	BKORChunkHandler() : ChunkHandler('BKOR', CH_TABLE) {}
-
-	void Save() const override
-	{
-		const SaveLoadTable slt = GetOrderBackupDescription();
-		SlTableHeader(slt);
-
-		/* We only save this when we're a network server
-		 * as we want this information on our clients. For
-		 * normal games this information isn't needed. */
-		if (!_networking || !_network_server) return;
-
-		for (OrderBackup *ob : OrderBackup::Iterate()) {
-			SlSetArrayIndex(ob->index);
-			SlObject(ob, slt);
-		}
-	}
-
-	void Load() const override
-	{
-		const std::vector<SaveLoad> slt = SlCompatTableHeader(GetOrderBackupDescription(), _order_backup_sl_compat);
-
-		int index;
-
-		while ((index = SlIterateArray()) != -1) {
-			/* set num_orders to 0 so it's a valid OrderList */
-			OrderBackup *ob = new (OrderBackupID(index)) OrderBackup();
-			SlObject(ob, slt);
-		}
-	}
-
-	void FixPointers() const override
-	{
-		bool migrate_orders = IsSavegameVersionBefore(SLV_ORDERS_OWNED_BY_ORDERLIST);
-
-		for (OrderBackup *ob : OrderBackup::Iterate()) {
-			SlObject(ob, GetOrderBackupDescription());
-
-			if (migrate_orders) {
-				std::vector<Order> orders;
-				for (OldOrderSaveLoadItem *old_order = GetOldOrder(ob->old_order_index); old_order != nullptr; old_order = GetOldOrder(old_order->next)) {
-					orders.push_back(std::move(old_order->order));
-				}
-				ob->orders = std::move(orders);
-			}
-		}
-	}
-};
-
-static const BKORChunkHandler BKOR;
-static const ChunkHandlerRef order_chunk_handlers[] = {
-	BKOR,
-};
-
-extern const ChunkHandlerTable _order_chunk_handlers(order_chunk_handlers);

@@ -58,7 +58,7 @@
 #include "../core/backup_type.hpp"
 #include "../smallmap_gui.h"
 #include "../news_func.h"
-#include "../order_backup.h"
+#include "../order_base.h"
 #include "../error.h"
 #include "../disaster_vehicle.h"
 #include "../ship.h"
@@ -1653,13 +1653,7 @@ bool AfterLoadGame()
 	}
 
 	/* Trains could now stop in a specific location. */
-	if (IsSavegameVersionBefore(SLV_117)) {
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &o : orderlist->GetOrders()) {
-				if (o.IsType(OT_GOTO_STATION)) o.SetStopLocation(OrderStopLocation::FarEnd);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_117)) openttd_rust_afterload_station_order_stop_location(&GetRustOrdersLeaves());
 
 	if (IsSavegameVersionBefore(SLV_120)) {
 		extern VehicleDefaultSettings _old_vds;
@@ -2398,31 +2392,11 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_190)) {
-		for (OrderList *orderlist : OrderList::Iterate()) {
-			for (Order &order : orderlist->GetOrders()) {
-				order.SetTravelTimetabled(order.GetTravelTime() > 0);
-				order.SetWaitTimetabled(order.GetWaitTime() > 0);
-			}
-			orderlist->RecalculateTimetableDuration();
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_190)) openttd_rust_afterload_order_timetabled_flags(&GetRustOrdersLeaves());
 
-	/*
-	 * Only keep order-backups for network clients (and when replaying).
-	 * If we are a network server or not networking, then we just loaded a previously
-	 * saved-by-server savegame. There are no clients with a backup, so clear it.
-	 * Furthermore before savegame version SLV_192 the actual content was always corrupt.
-	 */
-	if (!_networking || _network_server || IsSavegameVersionBefore(SLV_192)) {
 #ifndef DEBUG_DUMP_COMMANDS
-		/* Note: We cannot use CleanPool since that skips part of the destructor
-		 * and then leaks un-reachable Orders in the order pool. */
-		for (OrderBackup *ob : OrderBackup::Iterate()) {
-			delete ob;
-		}
+	openttd_rust_afterload_clear_order_backups(&GetRustOrdersLeaves());
 #endif
-	}
 
 	if (IsSavegameVersionBefore(SLV_198)) {
 		/* Convert towns growth_rate and grow_counter to ticks */

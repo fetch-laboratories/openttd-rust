@@ -263,10 +263,6 @@ pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Serv
     ..SHARED
 };
 
-// The orders table, for `Vehicle::GetIfValid` over an empty vehicle pool and the backups.
-extern "C" fn no_backup(_: *mut u32) -> *mut crate::orders::NativeOrderBackup {
-    ptr::null_mut()
-}
 fn vehicles() -> &'static VehicleServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -435,7 +431,6 @@ impl World {
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         });
         let orders_owner = RawBox::new(crate::orders::Leaves {
-            next_backup: no_backup,
             scheduler: scheduler_owner.as_ptr(),
             ..ORDERS
         });

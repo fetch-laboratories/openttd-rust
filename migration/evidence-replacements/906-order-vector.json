@@ -1,0 +1,22 @@
+[
+  {
+    "retires": [
+      "ctest:Order vector preserves values and allocation invalidation"
+    ],
+    "oracle": "The case compared the fork's RustOrderVector with std::vector<Order> step by step. #906 retires RustOrderVector with the C++ order backup, its only user. The Rust test writes the capacity sequence of the target's standard library (doubling, or MSVC's growth by half) instead of reading it from the vector's own reserve, and compares the values with a Vec model.",
+    "observations": {
+      "300 appended orders reallocate exactly where std::vector<Order> does and keep their values": [
+        "rust:lib:orders::tests::order_vector_grows_and_edits_as_the_standard_vector"
+      ],
+      "An insertion whose source is one of the vector's own orders survives the shift and the reallocation": [
+        "rust:lib:orders::tests::order_vector_grows_and_edits_as_the_standard_vector"
+      ],
+      "Erase and rotate leave the values std::vector and std::rotate leave": [
+        "rust:lib:orders::tests::order_vector_grows_and_edits_as_the_standard_vector"
+      ],
+      "Clearing keeps the allocation, and a resize exposes default orders in it": [
+        "rust:lib:orders::tests::order_vector_grows_and_edits_as_the_standard_vector"
+      ]
+    }
+  }
+]
