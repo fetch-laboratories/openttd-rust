@@ -264,14 +264,16 @@ fn sign_list(data: i32, signs: usize) -> Call {
 /// The sign of slot 7, the pool's one, with the members `before`.
 fn install(signs: &TestSigns, before: Record) -> SignID {
     SIGN_POOL.clean();
-    signs
-        .add_at(7, |si| {
-            si.owner = before.owner;
-            (si.x, si.y, si.z) = (before.x, before.y, before.z);
-            si.sign.kdtree_valid = before.kdtree_valid;
-            si.name = NativeVec::from_vec(before.name.to_vec());
-        })
-        .index()
+    add(signs, 7, before).index()
+}
+/// A sign in slot `index` with the members `before`.
+fn add(signs: &TestSigns, index: u16, before: Record) -> SignRef {
+    signs.add_at(index, |si| {
+        si.owner = before.owner;
+        (si.x, si.y, si.z) = (before.x, before.y, before.z);
+        si.sign.kdtree_valid = before.kdtree_valid;
+        si.name = NativeVec::from_vec(before.name.to_vec());
+    })
 }
 /// The sign after a placement on [`TILE`].
 fn placed(owner: Owner) -> Record {
@@ -467,6 +469,14 @@ fn result(id: Option<SignID>) -> String {
     output
 }
 
+/// Signs 0 and 2 alone are live after `command`, with every member as in `before`.
+fn assert_only_signs_0_and_2(before: Record, command: &str) {
+    let live: Vec<_> = iterate_signs()
+        .map(|si| (si.index().base(), state(si)))
+        .collect();
+    assert_eq!(live, [(0, before), (2, before)], "{command}");
+}
+
 #[test]
 #[expect(unsafe_code, reason = "lowers the live pool's limit and restores it")]
 fn sign_test_mode_matches_original_without_mutations() {
@@ -486,28 +496,13 @@ fn sign_test_mode_matches_original_without_mutations() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let signs = TestSigns::new();
     let before = Record {
-        owner: CompanyID::from_base(0),
-        x: 11,
-        y: 22,
-        z: 33,
         kdtree_valid: true,
-        name: *b"Kept",
+        ..placed(CompanyID::from_base(0))
     };
     for index in [0, 2] {
-        signs.add_at(index, |si| {
-            si.owner = before.owner;
-            (si.x, si.y, si.z) = (before.x, before.y, before.z);
-            si.sign.kdtree_valid = before.kdtree_valid;
-            si.name = NativeVec::from_vec(before.name.to_vec());
-        });
+        add(&signs, index, before);
     }
-    // Both signs stay live with every member as it was.
-    let assert_unchanged = |command: &str| {
-        let live: Vec<_> = iterate_signs()
-            .map(|si| (si.index().base(), state(si)))
-            .collect();
-        assert_eq!(live, [(0, before), (2, before)], "{command}");
-    };
+    let assert_unchanged = |command| assert_only_signs_0_and_2(before, command);
     *ERROR.lock().unwrap() = None;
     let out = Cost(std::ptr::null_mut(), &COSTS);
     let test = DoCommandFlags::from_base(0);
