@@ -39,7 +39,6 @@ const fn landscape_types(climates: &[LandscapeType]) -> LandscapeTypes {
 /// The `EngineInfo` members a row's macro sets, `years` being its life length and base life.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
     reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
 )]
 const fn engine_info(

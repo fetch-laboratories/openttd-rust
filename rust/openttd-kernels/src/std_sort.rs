@@ -7,6 +7,8 @@
 //! most [`THRESHOLD`] elements, heapsort for a range whose partitioning went too deep, and an
 //! insertion sort over the nearly sorted whole.
 
+use std::cmp::Ordering;
+
 /// The longest range partitioning leaves to the final insertion sort.
 const THRESHOLD: usize = 16;
 
@@ -99,17 +101,11 @@ fn sift<T: Copy>(heap: &mut [T], top: usize, value: T, less: &mut impl FnMut(&T,
     let mut hole = top;
     loop {
         let right = 2 * hole + 2;
-        let child = if right < heap.len() {
-            if less(&heap[right], &heap[right - 1]) {
-                right - 1
-            } else {
-                right
-            }
-        } else if right == heap.len() {
+        let child = match right.cmp(&heap.len()) {
+            Ordering::Less if !less(&heap[right], &heap[right - 1]) => right,
             // The last parent of a heap of even length has a left child only.
-            right - 1
-        } else {
-            break;
+            Ordering::Less | Ordering::Equal => right - 1,
+            Ordering::Greater => break,
         };
         heap[hole] = heap[child];
         hole = child;
