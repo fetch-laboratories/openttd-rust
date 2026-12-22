@@ -66,6 +66,7 @@ static inline void PrepareArgsForNextRun(std::span<StringParameter> args)
 }
 
 std::string GetStringWithArgs(StringID string, std::span<StringParameter> args);
+std::string DecodeEncodedBytes(std::string_view encoded);
 std::string GetString(StringID string);
 std::string_view GetStringPtr(StringID string);
 void AppendStringInPlace(std::string &result, StringID string);

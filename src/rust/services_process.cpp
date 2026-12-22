@@ -33,7 +33,6 @@
 #include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
-#include "../table/strings.h"
 #include "../town.h"
 #include "../vehicle_gui.h"
 #include "../widgets/station_widget.h"
@@ -76,10 +75,10 @@ EncodedString RustEncodedString(OpenTTDByteSpan bytes)
 	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
 }
 
-/** EncodedString::GetDecodedString of the record's bytes; the string parameter makes the one copy. */
+/** EncodedString::GetDecodedString of the record's bytes. */
 std::string RustEncodedText::GetDecodedString() const
 {
-	return GetString(STR_JUST_RAW_STRING, RustBytesView(*this));
+	return DecodeEncodedBytes(RustBytesView(*this));
 }
 
 /** A copy of the record's text. */
