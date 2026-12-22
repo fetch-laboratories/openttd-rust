@@ -176,25 +176,22 @@ impl ObjectRef {
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{OBJECT_POOL, Object, ObjectRef};
+    use crate::pool::RecordPool;
 
     /// The tested pool's objects, which are deleted when this is dropped.
-    pub(crate) struct TestObjects;
+    pub(crate) struct TestObjects(&'static RecordPool<Object>);
 
     impl TestObjects {
         /// The production pool, which holds no object.
         pub(crate) fn new() -> Self {
             assert_eq!(OBJECT_POOL.num_items(), 0);
-            Self
+            Self(&OBJECT_POOL)
         }
 
         /// A new object in the lowest free slot, changed by `edit`.
-        #[expect(
-            clippy::unused_self,
-            reason = "the pool is the test's while it holds this"
-        )]
         pub(crate) fn add(&self, edit: impl FnOnce(&mut Object)) -> ObjectRef {
-            assert!(OBJECT_POOL.can_allocate(1));
-            ObjectRef(OBJECT_POOL.allocate(&crate::test_tables::SHARED, |index| {
+            assert!(self.0.can_allocate(1));
+            ObjectRef(self.0.allocate(&crate::test_tables::SHARED, |index| {
                 let mut o = Object::new(index);
                 edit(&mut o);
                 o
@@ -204,7 +201,7 @@ pub(crate) mod fixture {
 
     impl Drop for TestObjects {
         fn drop(&mut self) {
-            OBJECT_POOL.clean();
+            self.0.clean();
         }
     }
 }
