@@ -71,10 +71,12 @@ fn league_table_elements_desc([text, score]: [*mut Vec<u8>; 2]) -> [SaveLoad; 8]
 }
 
 /// The texts of a `LeagueTableElement`.
+#[expect(unsafe_code, reason = "the addresses of a live record's members")]
 fn league_table_elements_texts() -> StagedTexts<LeagueTableElement, 2> {
+    // SAFETY: Each member is addressed in a live pool item, with no reference formed.
     StagedTexts::new([
-        offset_of!(LeagueTableElement, text),
-        offset_of!(LeagueTableElement, score),
+        |s| unsafe { &raw mut (*s).text },
+        |s| unsafe { &raw mut (*s).score },
     ])
 }
 
@@ -154,11 +156,13 @@ fn league_tables_desc([title, header, footer]: [*mut Vec<u8>; 3]) -> [SaveLoad; 
 }
 
 /// The texts of a `LeagueTable`.
+#[expect(unsafe_code, reason = "the addresses of a live record's members")]
 fn league_tables_texts() -> StagedTexts<LeagueTable, 3> {
+    // SAFETY: Each member is addressed in a live pool item, with no reference formed.
     StagedTexts::new([
-        offset_of!(LeagueTable, title),
-        offset_of!(LeagueTable, header),
-        offset_of!(LeagueTable, footer),
+        |s| unsafe { &raw mut (*s).title },
+        |s| unsafe { &raw mut (*s).header },
+        |s| unsafe { &raw mut (*s).footer },
     ])
 }
 

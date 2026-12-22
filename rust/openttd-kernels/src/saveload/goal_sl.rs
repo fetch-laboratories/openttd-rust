@@ -56,8 +56,13 @@ fn goals_desc([text, progress]: [*mut Vec<u8>; 2]) -> [SaveLoad; 6] {
 }
 
 /// The texts of a `Goal`.
+#[expect(unsafe_code, reason = "the addresses of a live record's members")]
 fn goals_texts() -> StagedTexts<Goal, 2> {
-    StagedTexts::new([offset_of!(Goal, text), offset_of!(Goal, progress)])
+    // SAFETY: Each member is addressed in a live pool item, with no reference formed.
+    StagedTexts::new([
+        |s| unsafe { &raw mut (*s).text },
+        |s| unsafe { &raw mut (*s).progress },
+    ])
 }
 
 /// Original field order for `_goals_desc`.
