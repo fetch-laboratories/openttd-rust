@@ -27,12 +27,12 @@
   },
   {
     "added": {
-      "src/tests/landscape_protocol.hpp": 7
+      "src/tests/landscape_protocol.hpp": 12
     },
     "counter": "tests_cpp",
     "existing_alternatives": "The visit was recorded at the get_object_type leaf, which no longer exists. A Rust test cannot observe the C++ table's calls into the Rust tile loop and back.",
     "kind": "growth",
-    "reason": "The native 16-visit check keeps its observation: it makes one headquarters in the object pool through BuildObject, records each object visit at the tile loop's Random draw, and cleans the pool after.",
+    "reason": "The native 16-visit check keeps its observation: it makes a headquarters and a transmitter in the object pool through BuildObject and gives the headquarters to the tile due next alone, so that the tile loop's Random draw records a visit only when it is handed that tile. It cleans the pool after.",
     "retirement_condition": "With the landscape protocol fixture, when the tile loop's native table retires.",
     "retiring_owner": "#736 (phase 5 fixtures)"
   },
