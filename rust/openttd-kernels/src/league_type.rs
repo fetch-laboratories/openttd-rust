@@ -35,11 +35,6 @@ impl LeagueTableElementID {
     /// Native `INVALID`.
     pub const Invalid: Self = Self(u16::MAX);
 }
-/// Opaque native `LeagueTableElement`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct LeagueTableElement {
-    _private: [u8; 0],
-}
 /// Types of the possible link targets.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

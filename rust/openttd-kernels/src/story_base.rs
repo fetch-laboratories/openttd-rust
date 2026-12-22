@@ -1,10 +1,27 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Story page element types and button data from `story_base.h`, with the four
-//! `StoryPageButtonData::Validate*` and `Set*` bodies of `story.cpp`. The native `Validate*`
-//! members forward to the exports below; the setters, with their assertions, are Rust's only.
+//! `story_base.h`: story page base class, with the `StoryPageButtonData::Validate*` and `Set*`
+//! bodies and `StoryPage::~StoryPage` of `story.cpp`. The items of the two pools are the
+//! [`StoryPageElement`] and [`StoryPage`] records themselves; no C++ shell exists, and the
+//! generated declarations are C++'s types of those names, which C++ reads in place through a
+//! view of each pool. The two sort counters are Rust's.
+//!
+//! Contract: every access runs with the game-state mutex held. A [`StoryPageRef`] or [`StoryPageElementRef`] is live from the
+//! lookup or allocation that returns it until its deletion, and each access is one field-sized
+//! load or store, or a text's assignment, that leaves no reference.
+#![deny(unsafe_code)]
+
 use crate::bitmath_func::{gb, sb};
+use crate::company_type::CompanyID;
+use crate::game_state::GameState;
 use crate::gfx_type::Colours;
+use crate::industrytype::NativeVec;
+use crate::owned_bytes;
+use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
+use crate::raw_field::{read_field, write_field};
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::story_type::{StoryPageElementID, StoryPageID};
+use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle_type::VehicleType;
 
 /// Each story page element is one of these types.
@@ -158,30 +175,305 @@ impl StoryPageButtonData {
     }
 }
 
-/// `StoryPageButtonData::ValidateColour` of `referenced_id`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_button_validate_colour_abi(referenced_id: u32) -> u8 {
-    u8::from(StoryPageButtonData { referenced_id }.validate_colour())
+crate::abi::shared_records! {
+    fn abi_record;
+    /// Struct about story page elements.
+    /// Each `StoryPage` is composed of one or more page elements that provide
+    /// page content. Each element only contain one type of content.
+    "StoryPageElement" ["story_base"] => pub struct StoryPageElement {
+        /// `PoolItem::index`: the element's slot.
+        pub index: StoryPageElementID => "StoryPageElementID",
+        /// A number that increases for every created story page element. Used for sorting. The
+        /// id of a story page element is the pool index.
+        pub sort_value: u32,
+        /// Id of the page which the page element belongs to
+        pub page: StoryPageID => "StoryPageID",
+        /// Type of page element
+        pub r#type: StoryPageElementType => "StoryPageElementType",
+        /// Id of referenced object (location, goal etc.)
+        pub referenced_id: u32,
+        /// Static content text of page element
+        pub text: NativeVec<u8> => "RustEncodedText",
+    }
+    /// Struct about stories, current and completed
+    "StoryPage" ["story_base"] => pub struct StoryPage {
+        /// `PoolItem::index`: the page's slot.
+        pub index: StoryPageID => "StoryPageID",
+        /// A number that increases for every created story page. Used for sorting. The id of a
+        /// story page is the pool index.
+        pub sort_value: u32,
+        /// Date when the page was created.
+        pub date: CalendarDate => "TimerGameCalendar::Date",
+        /// `StoryPage` is for a specific company; `CompanyID::Invalid()` if it is global
+        pub company: CompanyID => "CompanyID",
+        /// Title of story page
+        pub title: NativeVec<u8> => "RustEncodedText",
+    }
+    /// The two sort counters.
+    "OpenTTDStoryState" ["story_base"] => pub struct StoryState {
+        /// `_story_page_next_sort_value`.
+        pub page_next_sort: u32,
+        /// `_story_page_element_next_sort_value`.
+        pub element_next_sort: u32,
+    }
 }
 
-/// `StoryPageButtonData::ValidateFlags` of `referenced_id`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_button_validate_flags_abi(referenced_id: u32) -> u8 {
-    u8::from(StoryPageButtonData { referenced_id }.validate_flags())
+impl StoryPageElement {
+    /// `StoryPageElement()`: the members' defaults, in slot `index`.
+    pub(crate) const fn new(index: StoryPageElementID) -> Self {
+        Self {
+            index,
+            sort_value: 0,
+            page: StoryPageID::Begin,
+            r#type: StoryPageElementType::SPET_TEXT,
+            referenced_id: 0,
+            text: NativeVec::new(),
+        }
+    }
 }
 
-/// `StoryPageButtonData::ValidateCursor` of `referenced_id`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_button_validate_cursor_abi(referenced_id: u32) -> u8 {
-    u8::from(StoryPageButtonData { referenced_id }.validate_cursor())
+impl StoryPage {
+    /// `StoryPage()`: the members' defaults, in slot `index`.
+    pub(crate) const fn new(index: StoryPageID) -> Self {
+        Self {
+            index,
+            sort_value: 0,
+            date: CalendarDate::from_base(0),
+            company: CompanyID::Invalid,
+            title: NativeVec::new(),
+        }
+    }
 }
 
-/// `StoryPageButtonData::ValidateVehicleType` of `referenced_id`.
+impl PoolRecord for StoryPageElement {
+    type Index = StoryPageElementID;
+    const NAME: &'static str = "StoryPageElement";
+    const MAX_SIZE: usize = StoryPageElementID::End.base() as usize;
+    const GROWTH_STEP: usize = 64;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+    )]
+    fn id(index: usize) -> StoryPageElementID {
+        StoryPageElementID::from_base(index as u16)
+    }
+
+    #[expect(unsafe_code, reason = "the address of the pool item's field")]
+    fn index_address(item: *mut Self) -> *mut StoryPageElementID {
+        // SAFETY: The pool passes the address of an item; no reference is formed.
+        unsafe { &raw mut (*item).index }
+    }
+}
+
+impl PoolId for StoryPageElementID {
+    fn index(self) -> usize {
+        usize::from(self.base())
+    }
+}
+
+impl PoolRecord for StoryPage {
+    type Index = StoryPageID;
+    const NAME: &'static str = "StoryPage";
+    const MAX_SIZE: usize = StoryPageID::End.base() as usize;
+    const GROWTH_STEP: usize = 64;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Tindex{static_cast<Tindex::BaseType>(index)} of the pool's set_index"
+    )]
+    fn id(index: usize) -> StoryPageID {
+        StoryPageID::from_base(index as u16)
+    }
+
+    #[expect(unsafe_code, reason = "the address of the pool item's field")]
+    fn index_address(item: *mut Self) -> *mut StoryPageID {
+        // SAFETY: The pool passes the address of an item; no reference is formed.
+        unsafe { &raw mut (*item).index }
+    }
+}
+
+impl PoolId for StoryPageID {
+    fn index(self) -> usize {
+        usize::from(self.base())
+    }
+}
+
+/// `_story_page_element_pool`: the pool with all story page elements.
+pub(crate) static STORY_PAGE_ELEMENT_POOL: RecordPool<StoryPageElement> = RecordPool::new();
+
+/// `_story_page_element_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_story_button_validate_vehicle_type_abi(referenced_id: u32) -> u8 {
-    u8::from(StoryPageButtonData { referenced_id }.validate_vehicle_type())
+pub extern "C" fn openttd_rust_story_page_element_pool() -> *mut PoolCore {
+    STORY_PAGE_ELEMENT_POOL.core()
+}
+
+/// `_story_page_pool`: the pool with all story pages.
+pub(crate) static STORY_PAGE_POOL: RecordPool<StoryPage> = RecordPool::new();
+
+/// `_story_page_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_story_page_pool() -> *mut PoolCore {
+    STORY_PAGE_POOL.core()
+}
+
+/// `_story_page_next_sort_value` and `_story_page_element_next_sort_value`.
+static STORY: GameState<StoryState> = GameState::new(StoryState {
+    page_next_sort: 0,
+    element_next_sort: 0,
+});
+
+/// The two sort counters, for the simulation console that reads and sets them.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_story_storage() -> *mut StoryState {
+    STORY.get()
+}
+
+/// `_story_page_next_sort_value`.
+#[expect(unsafe_code, reason = "a field-sized load of the counters")]
+pub(crate) fn story_page_next_sort_value() -> u32 {
+    read_field!(STORY.get(), page_next_sort)
+}
+
+/// `_story_page_next_sort_value = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the counters")]
+pub(crate) fn set_story_page_next_sort_value(value: u32) {
+    write_field!(STORY.get(), page_next_sort, value);
+}
+
+/// `_story_page_element_next_sort_value`.
+#[expect(unsafe_code, reason = "a field-sized load of the counters")]
+pub(crate) fn story_page_element_next_sort_value() -> u32 {
+    read_field!(STORY.get(), element_next_sort)
+}
+
+/// `_story_page_element_next_sort_value = value`.
+#[expect(unsafe_code, reason = "a field-sized store to the counters")]
+pub(crate) fn set_story_page_element_next_sort_value(value: u32) {
+    write_field!(STORY.get(), element_next_sort, value);
+}
+
+/// `StoryPageElement::Iterate()`: every element in ascending index order. A body may delete the
+/// element it visits.
+pub(crate) fn iterate_story_page_elements() -> impl Iterator<Item = StoryPageElementRef> {
+    STORY_PAGE_ELEMENT_POOL.iter().map(StoryPageElementRef)
+}
+
+/// `StoryPage::Iterate()`: every page in ascending index order. A body may delete the page it
+/// visits.
+pub(crate) fn iterate_story_pages() -> impl Iterator<Item = StoryPageRef> {
+    STORY_PAGE_POOL.iter().map(StoryPageRef)
+}
+
+/// A live [`StoryPageElement`], read and written in place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StoryPageElementRef(pub(crate) *mut StoryPageElement);
+
+impl StoryPageElementRef {
+    /// `StoryPageElement::GetIfValid(index)`.
+    pub(crate) fn get_if_valid(index: StoryPageElementID) -> Option<Self> {
+        STORY_PAGE_ELEMENT_POOL.get_if_valid(index).map(Self)
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "field-sized access to a live story page element"
+)]
+impl StoryPageElementRef {
+    /// `index`.
+    pub(crate) fn index(self) -> StoryPageElementID {
+        read_field!(self.0, index)
+    }
+    /// `sort_value`.
+    pub(crate) fn sort_value(self) -> u32 {
+        read_field!(self.0, sort_value)
+    }
+    /// `page`.
+    pub(crate) fn page(self) -> StoryPageID {
+        read_field!(self.0, page)
+    }
+    /// `type`.
+    pub(crate) fn r#type(self) -> StoryPageElementType {
+        read_field!(self.0, r#type)
+    }
+    /// `referenced_id = value`.
+    pub(crate) fn set_referenced_id(self, value: u32) {
+        write_field!(self.0, referenced_id, value);
+    }
+    /// `text = value`, whose bytes may be the text's own.
+    pub(crate) fn set_text(self, value: ByteSpan) {
+        // SAFETY: The live record's text; the command's span is readable for the call.
+        unsafe { owned_bytes::assign(&raw mut (*self.0).text, value) };
+    }
+    /// `delete this`: the record is dead afterwards.
+    pub(crate) fn delete(self) {
+        // SAFETY: The module's contract: a live item of the pool, not read after.
+        unsafe { STORY_PAGE_ELEMENT_POOL.delete(self.0) };
+    }
+}
+
+/// A live [`StoryPage`], read and written in place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StoryPageRef(pub(crate) *mut StoryPage);
+
+impl StoryPageRef {
+    /// `StoryPage::GetIfValid(index)` of a `uint32_t` index, which the pool tests in full: one
+    /// past the ID's width is past the pool.
+    pub(crate) fn get_if_valid(index: u32) -> Option<Self> {
+        let index = StoryPageID::from_base(u16::try_from(index).ok()?);
+        STORY_PAGE_POOL.get_if_valid(index).map(Self)
+    }
+
+    /// `StoryPage::Get(index)`.
+    pub(crate) fn get(index: StoryPageID) -> Self {
+        Self(STORY_PAGE_POOL.get(index))
+    }
+
+    /// `delete this`: `~StoryPage`, which deletes the page's elements, then the page itself,
+    /// which is dead afterwards. Cleaning the pool does not come here, as the original's
+    /// destructor returns early then.
+    #[expect(unsafe_code, reason = "deletes a live story page")]
+    pub(crate) fn delete(self) {
+        let page = self.index();
+        for pe in iterate_story_page_elements() {
+            if pe.page() == page {
+                pe.delete();
+            }
+        }
+        // SAFETY: The module's contract: a live item of the pool, not read after.
+        unsafe { STORY_PAGE_POOL.delete(self.0) };
+    }
+}
+
+#[expect(unsafe_code, reason = "field-sized access to a live story page")]
+impl StoryPageRef {
+    /// `index`.
+    pub(crate) fn index(self) -> StoryPageID {
+        read_field!(self.0, index)
+    }
+    /// `sort_value`.
+    pub(crate) fn sort_value(self) -> u32 {
+        read_field!(self.0, sort_value)
+    }
+    /// `date`.
+    pub(crate) fn date(self) -> CalendarDate {
+        read_field!(self.0, date)
+    }
+    /// `date = value`.
+    pub(crate) fn set_date(self, value: CalendarDate) {
+        write_field!(self.0, date, value);
+    }
+    /// `company`.
+    pub(crate) fn company(self) -> CompanyID {
+        read_field!(self.0, company)
+    }
+    /// `title = value`, whose bytes may be the text's own.
+    pub(crate) fn set_title(self, value: ByteSpan) {
+        // SAFETY: The live record's text; the command's span is readable for the call.
+        unsafe { owned_bytes::assign(&raw mut (*self.0).title, value) };
+    }
 }

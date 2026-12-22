@@ -25,7 +25,7 @@ public:
 	/**
 	 * @param story_page_id The page id of the story page of which all page elements should be included in the list.
 	 */
-	ScriptStoryPageElementList(StoryPageID story_page_id) { openttd_rust_script_story_page_element_list(&GetRustScriptHostServices(), this->GetRustListOwner(), story_page_id.base()); }
+	ScriptStoryPageElementList(StoryPageID story_page_id) { openttd_rust_script_story_page_element_list(this->GetRustListOwner(), story_page_id.base()); }
 };
 
 #endif /* SCRIPT_STORYPAGEELEMENTLIST_HPP */

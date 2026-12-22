@@ -74,7 +74,7 @@ struct GoalListWindow : public Window {
 
 			case WID_GOAL_LIST: {
 				int y = this->vscroll->GetScrolledRowFromWidget(pt.y, this, WID_GOAL_LIST, WidgetDimensions::scaled.framerect.top);
-				for (const Goal *s : Goal::Iterate()) {
+				for (const Goal *s : _goal_pool.Iterate()) {
 					if (s->company == this->window_number) {
 						if (y == 0) {
 							this->HandleClick(s);
@@ -124,14 +124,14 @@ struct GoalListWindow : public Window {
 				break;
 
 			case GT_STORY_PAGE: {
-				if (!StoryPage::IsValidID(s->dst)) return;
+				if (!_story_page_pool.IsValidID(s->dst)) return;
 
 				/* Verify that:
 				 * - if global goal: story page must be global.
 				 * - if company goal: story page must be global or of the same company.
 				 */
 				CompanyID goal_company = s->company;
-				CompanyID story_company = StoryPage::Get(s->dst)->company;
+				CompanyID story_company = _story_page_pool.Get(s->dst)->company;
 				if (goal_company == CompanyID::Invalid() ? story_company != CompanyID::Invalid() : story_company != CompanyID::Invalid() && story_company != goal_company) return;
 
 				ShowStoryBook(static_cast<CompanyID>(this->window_number), static_cast<StoryPageID>(s->dst));
@@ -156,7 +156,7 @@ struct GoalListWindow : public Window {
 	{
 		/* Count number of (non) awarded goals. */
 		uint num = 0;
-		for (const Goal *s : Goal::Iterate()) {
+		for (const Goal *s : _goal_pool.Iterate()) {
 			if (s->company == this->window_number) num++;
 		}
 
@@ -197,7 +197,7 @@ struct GoalListWindow : public Window {
 		const int cap = this->vscroll->GetCapacity();
 
 		uint num = 0;
-		for (const Goal *s : Goal::Iterate()) {
+		for (const Goal *s : _goal_pool.Iterate()) {
 			if (s->company == this->window_number) {
 				if (IsInsideMM(pos, 0, cap)) {
 					switch (column) {
@@ -237,7 +237,7 @@ struct GoalListWindow : public Window {
 
 		/* Calculate progress column width. */
 		uint max_width = 0;
-		for (const Goal *s : Goal::Iterate()) {
+		for (const Goal *s : _goal_pool.Iterate()) {
 			if (!s->progress.empty()) {
 				StringID str = s->completed ? STR_GOALS_PROGRESS_COMPLETE : STR_GOALS_PROGRESS;
 				uint str_width = GetStringBoundingBox(GetString(str, s->progress.GetDecodedString())).width;
@@ -322,9 +322,9 @@ struct GoalQuestionWindow : public Window {
 	std::array<int, 3> button{}; ///< Buttons to display.
 	TextColour colour{}; ///< Colour of the question text.
 
-	GoalQuestionWindow(WindowDesc &desc, WindowNumber window_number, TextColour colour, uint32_t button_mask, const EncodedString &question) : Window(desc), colour(colour)
+	GoalQuestionWindow(WindowDesc &desc, WindowNumber window_number, TextColour colour, uint32_t button_mask, EncodedString question) : Window(desc), colour(colour)
 	{
-		this->question = question;
+		this->question = std::move(question);
 
 		/* Figure out which buttons we have to enable. */
 		int n = 0;
@@ -472,8 +472,8 @@ static WindowDesc _goal_question_list_desc[] = {
  * @param button_mask Buttons to display.
  * @param question Question to ask.
  */
-void ShowGoalQuestion(uint16_t id, uint8_t type, uint32_t button_mask, const EncodedString &question)
+void ShowGoalQuestion(uint16_t id, uint8_t type, uint32_t button_mask, EncodedString question)
 {
 	assert(type < GQT_END);
-	new GoalQuestionWindow(_goal_question_list_desc[type], id, type == 3 ? TC_WHITE : TC_BLACK, button_mask, question);
+	new GoalQuestionWindow(_goal_question_list_desc[type], id, type == 3 ? TC_WHITE : TC_BLACK, button_mask, std::move(question));
 }

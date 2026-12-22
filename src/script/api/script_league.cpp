@@ -21,7 +21,7 @@
 
 /* static */ bool ScriptLeagueTable::IsValidLeagueTable(LeagueTableID table_id)
 {
-	return openttd_rust_script_league_is_valid_league_table(&GetRustScriptHostServices(), table_id.base()) != 0;
+	return openttd_rust_script_league_is_valid_league_table(table_id.base()) != 0;
 }
 
 /* static */ LeagueTableID ScriptLeagueTable::New(Text *title, Text *header, Text *footer)
@@ -37,7 +37,7 @@
 
 /* static */ bool ScriptLeagueTable::IsValidLeagueTableElement(LeagueTableElementID element_id)
 {
-	return openttd_rust_script_league_is_valid_league_table_element(&GetRustScriptHostServices(), element_id.base()) != 0;
+	return openttd_rust_script_league_is_valid_league_table_element(element_id.base()) != 0;
 }
 
 /* static */ LeagueTableElementID ScriptLeagueTable::NewElement(LeagueTableID table, SQInteger rating, ScriptCompany::CompanyID company, Text *text, Text *score, LinkType link_type, SQInteger link_target)

@@ -10,8 +10,8 @@
 
 use super::super::chunks::RustChunkHandler;
 use super::super::test_codec::{
-    CH_ARRAY, CH_TABLE, FILE_I32, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, Loaded, TestCodec,
-    array, field, gamma,
+    CH_ARRAY, CH_TABLE, FILE_I32, FILE_STRUCT, FILE_U8, FILE_U16, FILE_U32, FILE_U64, Loaded,
+    TestCodec, array, field, gamma,
 };
 use super::super::{OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadVersion};
 use super::{LGRJ, LGRP, LGRS, after_load_link_graphs};
@@ -32,8 +32,6 @@ use std::ptr;
 type GraphPool = TestPool<LinkGraphID, LinkGraph, NativeGraph>;
 type JobPool = TestPool<LinkGraphJobID, LinkGraphJob, NativeJob>;
 
-/// The file type of a 64-bit unsigned field.
-const FILE_U64: u8 = 8;
 /// The file type of a reference list: a `uint32_t` with a length field.
 const FILE_REFLIST: u8 = FILE_U32 | 0x10;
 const INVALID: u16 = NodeID::INVALID_NODE.base();

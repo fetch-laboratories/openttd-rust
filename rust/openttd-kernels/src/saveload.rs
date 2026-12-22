@@ -48,9 +48,11 @@ pub(crate) mod descriptor;
 pub(crate) mod economy_sl;
 pub(crate) mod engine_sl;
 pub(crate) mod game_sl;
+pub(crate) mod goal_sl;
 pub(crate) mod header;
 pub(crate) mod industry_sl;
 pub(crate) mod labelmaps_sl;
+pub(crate) mod league_sl;
 pub(crate) mod linkgraph_sl;
 pub(crate) mod misc_sl;
 pub(crate) mod newgrf_sl;
@@ -60,8 +62,10 @@ pub(crate) mod oldloader;
 pub(crate) mod oldloader_sl;
 pub(crate) mod order_sl;
 pub(crate) mod randomizer_sl;
+mod staged_texts;
 pub(crate) mod station_sl;
 pub(crate) mod storage_sl;
+pub(crate) mod story_sl;
 pub(crate) mod strings_sl;
 #[cfg(test)]
 pub(crate) mod test_codec;
@@ -310,6 +314,8 @@ impl SaveLoadVersion {
     const SLV_181: Self = Self(181);
     /// 182   25115 FS#5492, r25259, r25296 Goal status
     const SLV_182: Self = Self(182);
+    /// 185   25620 Storybooks
+    const SLV_185: Self = Self(185);
     /// 186   25833 Objects storage
     const SLV_186: Self = Self(186);
     /// 187   25899 Linkgraph - restricted flows

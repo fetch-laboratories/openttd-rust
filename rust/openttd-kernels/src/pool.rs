@@ -473,6 +473,13 @@ pub trait PoolId: Copy {
     fn index(self) -> usize;
 }
 
+/// `GetRawIndex(size_t)`.
+impl PoolId for usize {
+    fn index(self) -> usize {
+        self
+    }
+}
+
 impl PoolId for crate::vehicle_type::VehicleID {
     fn index(self) -> usize {
         self.base() as usize
@@ -973,6 +980,23 @@ impl<T: PoolRecord> RecordPool<T> {
         unsafe { self.view().get(index) }
     }
 
+    /// `T::Get(index)` of a `size_t` index that may not fit the ID: [`Self::get`] at that width.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn get_at(&self, index: usize) -> *mut T {
+        // SAFETY: The pool is never freed.
+        unsafe {
+            TypedPool::<usize, T, T>::from_descriptor(PoolCore::descriptor(self.core())).get(index)
+        }
+    }
+
+    /// `T::GetIfValid(index)`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn get_if_valid(&self, index: T::Index) -> Option<*mut T> {
+        // SAFETY: The pool is never freed.
+        let item = unsafe { self.view().record(index) };
+        (!item.is_null()).then_some(item)
+    }
+
     /// `T::GetNumItems()`.
     #[expect(unsafe_code, reason = "reads the live pool")]
     pub(crate) fn num_items(&self) -> usize {
@@ -1069,6 +1093,13 @@ impl<T: PoolRecord> RecordPool<T> {
         // SAFETY: The caller's contract.
         unsafe { delete_record(self.core(), item, slot) };
     }
+
+    /// `CleanPool()`.
+    #[expect(unsafe_code, reason = "the live pool")]
+    pub(crate) fn clean(&self) {
+        // SAFETY: The module's contract.
+        unsafe { PoolCore::clean(self.core()) };
+    }
 }
 
 #[cfg(test)]
@@ -1076,13 +1107,6 @@ impl<T: PoolRecord> RecordPool<T> {
     /// A pool that `max_size` items fill, running the production operations.
     pub(crate) const fn small(max_size: usize) -> Self {
         Self::with_max_size(max_size)
-    }
-
-    /// `CleanPool()`.
-    #[expect(unsafe_code, reason = "the live pool")]
-    pub(crate) fn clean(&self) {
-        // SAFETY: The module's contract.
-        unsafe { PoolCore::clean(self.core()) };
     }
 }
 
