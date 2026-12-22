@@ -11,6 +11,7 @@
 #include "../../tools/simulation/session-fixture.hpp"
 #include "../rust/clock_ffi.h"
 #include "../company_func.h"
+#include "../autoreplace_base.h"
 #include "../company_base.h"
 #include "../engine_base.h"
 #include "../economy_type.h"

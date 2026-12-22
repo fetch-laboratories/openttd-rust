@@ -1,0 +1,14 @@
+[
+  {
+    "added": {
+      "abi-record-company_record.h": 8,
+      "abi-record-group.h": 29
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "C++ shells that alias boxed Rust fields with reference members, which this change deletes with 14 exports and 17 callback slots, or hand-written C++ structs, a second field list.",
+    "kind": "growth",
+    "reason": "The generated declarations of Group, GroupStatistics and its engine counts are C++'s types of those names, and the company record holds the statistics and the unit-number bitmaps its shell held, so C++ loads them in place.",
+    "retirement_condition": "When no C++ reads these records.",
+    "retiring_owner": "Phase 5 (group, company, autoreplace and toolbar windows); #656 (the vehicle destructor and AfterLoadVehiclesPhase2)"
+  }
+]
