@@ -14,13 +14,14 @@
   {
     "added": {
       "tools/migration/windows-abi/override_sound.inc": 8,
+      "tools/simulation/engine-loading-console.inc": 5,
       "tools/simulation/newgrf-loading-console.cpp": 19,
-      "tools/simulation/override-manager-fixture.hpp": 17
+      "tools/simulation/override-manager-fixture.hpp": 13
     },
     "counter": "tools_cpp",
     "existing_alternatives": "Four consoles would each repeat the role split of the managers' member calls. No scenario loads a sample and no Rust test can build a std::shared_ptr, so nothing else observes a live entry's data across the pool's growth, property 0A's copy and the clear.",
     "kind": "growth",
-    "reason": "#1227 PR 4: one dual-role header gives the consoles the managers' searches and writes; SoundPoolSample observes std::vector's insert and clear and SoundEntry's assignment on live data, through the C++ boundary; one ABI probe checks both record groups, the two-pointer shared_ptr and SpriteFile's base address.",
+    "reason": "#1227 PR 4: one dual-role header gives the consoles the managers' searches and writes; SoundPoolSample observes std::vector's insert and clear and SoundEntry's assignment on live data, through the C++ boundary; one ABI probe checks both record groups, the two-pointer shared_ptr and SpriteFile's base address. LoadingEngineID keeps the engine loading console's lookup after EngineOverrideManager::GetID, which had no other C++ caller, went.",
     "retirement_condition": "Retires with the console fixtures (#736) and when the records' C++ declarations go.",
     "retiring_owner": "#736 / #1320"
   },
