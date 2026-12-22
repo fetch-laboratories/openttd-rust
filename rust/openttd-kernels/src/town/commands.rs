@@ -1204,7 +1204,8 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
         return;
     }
     let c = unsafe { Commands::new(s) };
-    // Delete town authority window and remove from list of sorted towns.
+    /* Delete town authority window
+     * and remove from list of sorted towns */
     close_window_by_id(WindowClass::WC_TOWN_VIEW, WindowNumber::from(t.id), true, 0);
     close_window_by_id(
         WindowClass::WC_TOWN_CARGO_GRAPH,
