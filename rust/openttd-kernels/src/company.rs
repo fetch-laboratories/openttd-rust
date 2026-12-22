@@ -266,10 +266,6 @@ pub struct Services {
     pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
     /// `delete c`.
     pub delete_company: extern "C" fn(*mut OpenTTDCompany),
-    /// `delete g`.
-    pub delete_goal: extern "C" fn(*mut crate::goal_type::Goal),
-    /// `delete sp`.
-    pub delete_story_page: extern "C" fn(*mut crate::story_type::StoryPage),
     /// `GetDrawStringCompanyColour(company)`.
     pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
     /// `&c->group_all[type]`, the company's statistics of all its vehicles of a type.
@@ -286,12 +282,8 @@ pub struct Services {
     pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
     /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
     pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `Goal::Iterate(from)`'s next goal.
-    pub next_goal: extern "C" fn(u32) -> PoolCursor,
     /// `Sign::Iterate(from)`'s next sign.
     pub next_sign: extern "C" fn(u32) -> PoolCursor,
-    /// `StoryPage::Iterate(from)`'s next page.
-    pub next_story_page: extern "C" fn(u32) -> PoolCursor,
     /// `Waypoint::Iterate(from)`'s next waypoint.
     pub next_waypoint: extern "C" fn(u32) -> PoolCursor,
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
@@ -1931,8 +1923,9 @@ pub(crate) fn cmd_company_ctrl(
                 crate::game::new_event(&ScriptEvent::company_bankrupt(c_index));
                 (s.company_admin_remove)(c_index, reason);
 
-                let objectives = (s.objectives)();
-                if (objectives.page_count)() == 0 || (objectives.goal_count)() == 0 {
+                if crate::story_base::STORY_PAGE_POOL.num_items() == 0
+                    || crate::goal_base::GOAL_POOL.num_items() == 0
+                {
                     invalidate_window_data(
                         WindowClass::WC_MAIN_TOOLBAR,
                         WindowNumber::from_base(0),
@@ -2993,30 +2986,20 @@ pub(crate) fn change_ownership_of_company_items(
     });
 
     // Remove Game Script created Goals, CargoMonitors and Story pages.
-    let objectives = (s.objectives)();
-    pool_items(s.next_goal, |g| {
-        let g = g.item.cast::<crate::goal_type::Goal>();
-        // SAFETY: The live goal's company member.
-        if unsafe { (objectives.goal_company)(g).read() } == old_owner {
-            (s.delete_goal)(g);
+    for g in crate::goal_base::iterate_goals() {
+        if g.company() == old_owner {
+            g.delete();
         }
-    });
+    }
 
     crate::cargomonitor::clear_cargo_pickup_monitoring(old_owner);
     crate::cargomonitor::clear_cargo_delivery_monitoring(old_owner);
 
-    pool_items(s.next_story_page, |sp| {
-        let page = sp.item.cast::<crate::story_type::StoryPage>();
-        // SAFETY: The live page's company member.
-        if unsafe { (objectives.page_company)(page).read() } == old_owner {
-            // `delete sp`: the page's elements first, as its destructor deletes them.
-            crate::objectives::delete_elements(
-                objectives,
-                crate::story_type::StoryPageID::from_base(sp.index as u16),
-            );
-            (s.delete_story_page)(page);
+    for sp in crate::story_base::iterate_story_pages() {
+        if sp.company() == old_owner {
+            sp.delete();
         }
-    });
+    }
 
     // Change colour of existing windows
     if new_owner != Owner::INVALID_OWNER {
@@ -4312,8 +4295,6 @@ crate::abi::layouts! {
         close_construction_windows,
         company_admin_remove,
         delete_company,
-        delete_goal,
-        delete_story_page,
         draw_string_company_colour,
         group_all,
         group_default,
@@ -4322,9 +4303,7 @@ crate::abi::layouts! {
         network_server,
         new_competitor_timeout_has_fired,
         new_competitor_timeout_reset,
-        next_goal,
         next_sign,
-        next_story_page,
         next_waypoint,
         parse_company_manager_face,
         release_free_group,

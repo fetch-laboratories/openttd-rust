@@ -18,11 +18,6 @@ impl GoalID {
     /// Native `INVALID`.
     pub const Invalid: Self = Self(u16::MAX);
 }
-/// Opaque native `Goal`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct Goal {
-    _private: [u8; 0],
-}
 /// Amount of buttons available.
 pub const GOAL_QUESTION_BUTTON_COUNT: u32 = 18;
 

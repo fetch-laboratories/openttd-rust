@@ -13,7 +13,6 @@
 #include "town.h"
 #include "window_func.h"
 #include "goal_base.h"
-#include "core/pool_func.hpp"
 #include "game/game.hpp"
 #include "command_func.h"
 #include "company_base.h"
@@ -30,8 +29,8 @@
 #include "safeguards.h"
 
 
-GoalPool _goal_pool("Goal");
-INSTANTIATE_POOL_METHODS(Goal)
+/* The place in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _goal_pool_base(PoolType::Normal, openttd_rust_goal_pool());
 
 
 /**
@@ -46,7 +45,7 @@ INSTANTIATE_POOL_METHODS(Goal)
 std::tuple<CommandCost, GoalID> CmdCreateGoal(DoCommandFlags flags, CompanyID company, GoalType type, GoalTypeID dest, const EncodedString &text)
 {
 	uint16_t result;
-	bool success = openttd_rust_create_goal(&GetRustObjectivesServices(), flags.base(), company.base(), type, dest, &text, &result);
+	bool success = openttd_rust_create_goal(&GetRustObjectivesServices(), flags.base(), company.base(), type, dest, RustEncodedSpan(text), &result);
 	return { success ? CommandCost() : CMD_ERROR, GoalID(result) };
 }
 
@@ -83,7 +82,7 @@ CommandCost CmdSetGoalDestination(DoCommandFlags flags, GoalID goal, GoalType ty
  */
 CommandCost CmdSetGoalText(DoCommandFlags flags, GoalID goal, const EncodedString &text)
 {
-	return openttd_rust_set_goal_text(&GetRustObjectivesServices(), flags.base(), goal.base(), &text) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_goal_text(&GetRustObjectivesServices(), flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -95,7 +94,7 @@ CommandCost CmdSetGoalText(DoCommandFlags flags, GoalID goal, const EncodedStrin
  */
 CommandCost CmdSetGoalProgress(DoCommandFlags flags, GoalID goal, const EncodedString &text)
 {
-	return openttd_rust_set_goal_progress(&GetRustObjectivesServices(), flags.base(), goal.base(), &text) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_set_goal_progress(&GetRustObjectivesServices(), flags.base(), goal.base(), RustEncodedSpan(text)) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -123,7 +122,7 @@ CommandCost CmdSetGoalCompleted(DoCommandFlags flags, GoalID goal, bool complete
  */
 CommandCost CmdGoalQuestion(DoCommandFlags flags, uint16_t uniqueid, uint32_t target, bool is_client, uint32_t button_mask, GoalQuestionType type, const EncodedString &text)
 {
-	const OpenTTDCmdGoalQuestion args{.uniqueid = uniqueid, .target = target, .is_client = is_client, .button_mask = button_mask, .type = type, .text = &text};
+	const OpenTTDCmdGoalQuestion args{.uniqueid = uniqueid, .target = target, .is_client = is_client, .button_mask = button_mask, .type = type, .text = RustEncodedSpan(text)};
 	return openttd_rust_goal_question(&GetRustObjectivesServices(), flags.base(), &args) ? CommandCost() : CMD_ERROR;
 }
 

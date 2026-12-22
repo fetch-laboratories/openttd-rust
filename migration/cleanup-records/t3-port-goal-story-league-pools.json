@@ -1,0 +1,53 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_afterload_trash_story_book": 1,
+      "rust/expanded.rs | openttd_rust_goal_pool": 1,
+      "rust/expanded.rs | openttd_rust_league_table_element_pool": 1,
+      "rust/expanded.rs | openttd_rust_league_table_pool": 1,
+      "rust/expanded.rs | openttd_rust_story_page_element_pool": 1,
+      "rust/expanded.rs | openttd_rust_story_page_pool": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "One C++ leaf per pool operation and record member: 46 slots of the objectives table and four of the company table, which this change deletes with five exports (the link check and the four button validators).",
+    "kind": "growth",
+    "reason": "The five pool exports each give C++ a pool's stable owner once, for its read-only view and PoolBase::Clean. The sixth is AfterLoadStoryBook's version-185 statement, called at its original place.",
+    "retirement_condition": "The pool exports retire with the last C++ reader of their records; the afterload export when AfterLoadGame's statement order moves to Rust.",
+    "retiring_owner": "Phase 5 (goal, story book, league and toolbar windows); #669 (AfterLoadGame)"
+  },
+  {
+    "added": {
+      "abi-record-goal_base.h": 10,
+      "abi-record-league_base.h": 17,
+      "abi-record-story_base.h": 22
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "Hand-written C++ structs beside Rust's records would be a second field list; C++ shells would hold nothing but record pointers.",
+    "kind": "growth",
+    "reason": "The generated declarations of the five records are C++'s Goal, StoryPage, StoryPageElement, LeagueTable and LeagueTableElement, which replace the hand-written structs and let the windows load fields in place. OpenTTDStoryState replaces the hand-written story_state.h.",
+    "retirement_condition": "When no C++ reads these records.",
+    "retiring_owner": "Phase 5 (goal, story book, league and toolbar windows)"
+  },
+  {
+    "added": {
+      "tools/simulation/objectives-console.cpp": 15
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "An #ifdef WITH_RUST at each of the console's 11 pool calls. The console drives C++ command facades that a Rust test cannot reach.",
+    "kind": "growth",
+    "reason": "The candidate's records are generated structs with no static members, so one helper names each pool in both roles, and the two sort counters are reached through Rust's export. Every line the console prints is unchanged.",
+    "retirement_condition": "With objectives-console.cpp, when the goal, story and league command facades retire.",
+    "retiring_owner": "#736 (kept for phase 5's command tables)"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | objectives::Services.question_show": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "The slot exists at the base with a pointer to a C++ EncodedString, which Rust can no longer supply: the question's text is Rust's span. Opening the window from Rust needs its port.",
+    "kind": "growth",
+    "reason": "No new slot: the one-call service keeps running the original's ShowGoalQuestion, which opens the unported GoalQuestionWindow, and now takes the text as a span. It builds one EncodedString, which moves into the window, so the text is copied once as in the original.",
+    "retirement_condition": "When GoalQuestionWindow and ShowGoalQuestion move to Rust.",
+    "retiring_owner": "Phase 5 (goal question window)"
+  }
+]

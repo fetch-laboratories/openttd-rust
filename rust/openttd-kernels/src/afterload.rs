@@ -53,6 +53,7 @@ use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_type::StationType;
+use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
@@ -1745,6 +1746,20 @@ fn order_timetabled_flags(s: &Leaves) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_order_timetabled_flags(s: &Leaves) {
     order_timetabled_flags(s);
+}
+
+/// `AfterLoadStoryBook`'s `SLV_185` statement: trash all story pages and page elements because
+/// they were saved with wrong data types.
+fn trash_story_book() {
+    STORY_PAGE_ELEMENT_POOL.clean();
+    STORY_PAGE_POOL.clean();
+}
+
+/// [`trash_story_book`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_trash_story_book() {
+    trash_story_book();
 }
 
 /// `AfterLoadGame`'s order-backup statement.

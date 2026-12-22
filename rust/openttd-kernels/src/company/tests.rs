@@ -2026,8 +2026,6 @@ mod evidence_tests {
             use_free_group,
             next_waypoint: end,
             next_sign: end,
-            next_goal: end,
-            next_story_page: end,
             change_window_owner,
             close_company_windows,
             delete_company,
@@ -2363,11 +2361,50 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
-    /// Evidence 5: `ChangeOwnershipOfCompanyItems` for a takeover and for a deletion over two towns, one
-    /// group, one station and a map of no tiles.
+    /// Two goals, two pages and four elements of company 1, around a global goal and page and
+    /// company 2's, with an element each.
+    fn add_objectives() {
+        use crate::objectives::fixture::TestObjectives;
+        let (old, other) = (CompanyID::from_base(1), CompanyID::from_base(2));
+        let owners = [old, CompanyID::Invalid, other, old];
+        let pages = owners.map(|company| {
+            TestObjectives::add_goal(company);
+            TestObjectives::add_page(company)
+        });
+        for page in [pages[0], pages[1], pages[3], pages[0], pages[2], pages[3]] {
+            TestObjectives::add_element(page);
+        }
+    }
+    /// The slot and company of each goal and of each page, and the slot and page of each element.
+    fn objectives_left() -> [Vec<(u16, u16)>; 3] {
+        [
+            crate::goal_base::iterate_goals()
+                .map(|g| (g.index().base(), u16::from(g.company().base())))
+                .collect(),
+            crate::story_base::iterate_story_pages()
+                .map(|p| (p.index().base(), u16::from(p.company().base())))
+                .collect(),
+            crate::story_base::iterate_story_page_elements()
+                .map(|pe| (pe.index().base(), pe.page().base()))
+                .collect(),
+        ]
+    }
+    /// What `ChangeOwnershipOfCompanyItems` of company 1 leaves of [`add_objectives`].
+    fn objectives_kept() -> [Vec<(u16, u16)>; 3] {
+        let invalid = u16::from(CompanyID::Invalid.base());
+        [
+            vec![(1, invalid), (2, 2)],
+            vec![(1, invalid), (2, 2)],
+            vec![(1, 1), (4, 2)],
+        ]
+    }
+
+    /// Evidence 5: `ChangeOwnershipOfCompanyItems` for a takeover over two towns, one
+    /// group, one station and a map of no tiles. Either way the goals, the story pages and the
+    /// pages' elements of the old company go; the global ones and another company's stay.
     #[test]
     fn change_ownership_moves_ratings_rights_groups_and_stations() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _pools = crate::objectives::fixture::TestObjectives::new();
         let initial = RATING_INITIAL as i16;
         // A takeover: the new owner gets the old ratings, or the better of both, and the old
         // owner's exclusivity.
@@ -2375,6 +2412,7 @@ mod evidence_tests {
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
         let s = services();
+        add_objectives();
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2411,8 +2449,15 @@ mod evidence_tests {
         );
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
+        assert_eq!(objectives_left(), objectives_kept());
         drop(world);
+    }
 
+    /// Evidence 5: As above, for a deletion.
+    #[test]
+    fn change_ownership_to_nobody_removes_the_company_s_items() {
+        let _pools = crate::objectives::fixture::TestObjectives::new();
+        let initial = RATING_INITIAL as i16;
         // A deletion: no ratings move, the rights end, the group goes and the station is
         // nobody's; the company holds the jackpot while its property is removed. Of its
         // two-part train, only the part with no previous link, the head, is deleted.
@@ -2431,6 +2476,7 @@ mod evidence_tests {
         unsafe { crate::vehicle_base::set_next(parts[0], parts[1]) };
         VEHICLES.set(parts.to_vec());
         let s = services();
+        add_objectives();
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2470,6 +2516,7 @@ mod evidence_tests {
         assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
+        assert_eq!(objectives_left(), objectives_kept());
         drop(world);
     }
 
@@ -2643,17 +2690,6 @@ mod evidence_tests {
             reason.to_underlying()
         ));
     }
-    extern "C" fn no_pages() -> u32 {
-        0
-    }
-    extern "C" fn counted_objectives() -> &'static crate::objectives::Services {
-        const TABLE: crate::objectives::Services = crate::objectives::Services {
-            page_count: no_pages,
-            goal_count: no_pages,
-            ..OBJECTIVES
-        };
-        &TABLE
-    }
     /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
     /// `ServerSetting`.
     extern "C" fn control_flags(cmd: u8) -> u16 {
@@ -2725,7 +2761,6 @@ mod evidence_tests {
         });
         let s = leak(Services {
             shared,
-            objectives: counted_objectives,
             delete_company: delete_and_free,
             company_admin_remove: admin_remove,
             ..base

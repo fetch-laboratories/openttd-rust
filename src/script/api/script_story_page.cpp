@@ -19,12 +19,12 @@
 
 /* static */ bool ScriptStoryPage::IsValidStoryPage(StoryPageID story_page_id)
 {
-	return openttd_rust_script_story_page_is_valid_story_page(&GetRustScriptHostServices(), story_page_id.base()) != 0;
+	return openttd_rust_script_story_page_is_valid_story_page(story_page_id.base()) != 0;
 }
 
 /* static */ bool ScriptStoryPage::IsValidStoryPageElement(StoryPageElementID story_page_element_id)
 {
-	return openttd_rust_script_story_page_is_valid_story_page_element(&GetRustScriptHostServices(), story_page_element_id.base()) != 0;
+	return openttd_rust_script_story_page_is_valid_story_page_element(story_page_element_id.base()) != 0;
 }
 
 /* static */ bool ScriptStoryPage::IsValidStoryPageElementType(StoryPageElementType type)
@@ -58,12 +58,12 @@
 
 /* static */ SQInteger ScriptStoryPage::GetPageSortValue(StoryPageID story_page_id)
 {
-	return openttd_rust_script_story_page_get_page_sort_value(&GetRustScriptHostServices(), story_page_id.base());
+	return openttd_rust_script_story_page_get_page_sort_value(story_page_id.base());
 }
 
 /* static */ SQInteger ScriptStoryPage::GetPageElementSortValue(StoryPageElementID story_page_element_id)
 {
-	return openttd_rust_script_story_page_get_page_element_sort_value(&GetRustScriptHostServices(), story_page_element_id.base());
+	return openttd_rust_script_story_page_get_page_element_sort_value(story_page_element_id.base());
 }
 
 /* static */ bool ScriptStoryPage::SetTitle(StoryPageID story_page_id, Text *title)
@@ -74,12 +74,12 @@
 
 /* static */ ScriptCompany::CompanyID ScriptStoryPage::GetCompany(StoryPageID story_page_id)
 {
-	return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_story_page_get_company(&GetRustScriptHostServices(), story_page_id.base()));
+	return static_cast<ScriptCompany::CompanyID>(openttd_rust_script_story_page_get_company(story_page_id.base()));
 }
 
 /* static */ ScriptDate::Date ScriptStoryPage::GetDate(StoryPageID story_page_id)
 {
-	return static_cast<ScriptDate::Date>(openttd_rust_script_story_page_get_date(&GetRustScriptHostServices(), story_page_id.base()));
+	return static_cast<ScriptDate::Date>(openttd_rust_script_story_page_get_date(story_page_id.base()));
 }
 
 /* static */ bool ScriptStoryPage::SetDate(StoryPageID story_page_id, ScriptDate::Date date)

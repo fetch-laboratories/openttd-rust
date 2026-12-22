@@ -390,9 +390,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 	extern const ChunkHandlerTable _industry_chunk_handlers;
 	extern const ChunkHandlerTable _economy_chunk_handlers;
 	extern const ChunkHandlerTable _subsidy_chunk_handlers;
-	extern const ChunkHandlerTable _goal_chunk_handlers;
-	extern const ChunkHandlerTable _story_page_chunk_handlers;
-	extern const ChunkHandlerTable _league_chunk_handlers;
 	extern const ChunkHandlerTable _game_chunk_handlers;
 	extern const ChunkHandlerTable _group_chunk_handlers;
 	extern const ChunkHandlerTable _cargopacket_chunk_handlers;
@@ -408,9 +405,6 @@ std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 		_industry_chunk_handlers,
 		_economy_chunk_handlers,
 		_subsidy_chunk_handlers,
-		_goal_chunk_handlers,
-		_story_page_chunk_handlers,
-		_league_chunk_handlers,
 		_town_chunk_handlers,
 		_sign_chunk_handlers,
 		_station_chunk_handlers,
