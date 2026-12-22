@@ -1948,11 +1948,12 @@ pub(crate) fn clean_order_backup_pool() {
     unsafe { PoolCore::clean(order_backup_pool()) };
 }
 
-/// The orders of the live backup `ob`, for the codec, which passes the backup's address alone.
+/// The orders of the live backup `ob`, addressed in place: for the codec, which passes the
+/// backup's address alone, and for [`OrderBackupRef`].
 #[expect(unsafe_code, reason = "addresses a field of a live order backup")]
-pub(crate) fn order_backup_orders(ob: *mut OrderBackup) -> OrderVectorRef {
+pub(crate) fn order_backup_vector(ob: *mut OrderBackup) -> *mut Vector {
     // SAFETY: The live backup; the address takes no reference.
-    OrderVectorRef::of(unsafe { &raw mut (*ob).orders })
+    unsafe { &raw mut (*ob).orders }
 }
 
 /// A live `OrderBackup`, read and written in place, and the pool slot it sits in.
@@ -2028,8 +2029,7 @@ impl OrderBackupRef {
     }
     /// The backup's orders, addressed in place.
     fn vector(self) -> *mut Vector {
-        // SAFETY: The live backup; the address takes no reference.
-        unsafe { &raw mut (*self.ob).orders }
+        order_backup_vector(self.ob)
     }
     /// `orders[index]` for an index below the orders' length.
     fn order(self, index: usize) -> OrderView<'static> {

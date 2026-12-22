@@ -1028,7 +1028,7 @@ pub(crate) fn execute_unsafe<C: PostedCommand>(
         with_cost((p.command)().cost, |res| {
             execute(
                 &posting,
-                StringID::from_base(0),
+                crate::table::strings::STR_NULL,
                 false,
                 false,
                 location,

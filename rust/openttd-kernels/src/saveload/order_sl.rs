@@ -29,7 +29,7 @@ use crate::order_type::{DestinationID, OrderListID, OrderType};
 use crate::orders::{
     Consist, Leaves, OldOrderSaveLoadItem, Order, OrderBackup, OrderList, OrderListRef,
     OrderVectorRef, allocate_order_backup_at, iterate_order_backups, native_storage,
-    order_backup_orders,
+    order_backup_vector,
 };
 use crate::pool::{AllocationError, PoolId};
 use crate::services_assert::native_assert;
@@ -356,7 +356,7 @@ pub(crate) static SL_ORDERS: SlOrders = SlOrders {
 /// `SlOrders<OrderBackup>`.
 pub(crate) static SL_BACKUP_ORDERS: SlOrders = SlOrders {
     load_description: LoadDescription::new(),
-    orders: |ob| order_backup_orders(ob.cast()),
+    orders: |ob| OrderVectorRef::of(order_backup_vector(ob.cast())),
 };
 
 /// `SlOrders::description`: the fields of one order.
