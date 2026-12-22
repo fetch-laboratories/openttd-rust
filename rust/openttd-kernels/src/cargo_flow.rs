@@ -15,6 +15,7 @@
 //! address across later calls on the map. A reference to a node lasts only for the method or
 //! the borrow that made it. Callers serialise access: the game-state mutex for a station's
 //! flows, and the worker that owns a job's maps until the join.
+use crate::base_station_base::Station;
 use crate::linkgraph_type::NodeID;
 use crate::services_assert::native_assert;
 use crate::station_type::StationID;
@@ -991,7 +992,7 @@ unsafe fn apply_flows(
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = stations.station_if_valid(station);
+        let st = Station::get_if_valid(stations.shared(), station);
         if st.is_null() {
             erase_flows(job, size, station);
             continue;
@@ -1019,7 +1020,7 @@ unsafe fn apply_flows(
             }
             let dest_id = edge.dest_node;
             let to = snapshot.nodes[usize::from(dest_id.base())].station;
-            let st2 = stations.station_if_valid(to);
+            let st2 = Station::get_if_valid(stations.shared(), to);
             // SAFETY: The live graph, which no station leaf changes.
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
@@ -1080,9 +1081,7 @@ unsafe fn apply_flows(
                 for &via in shares.get_shares().values() {
                     // SAFETY: The live station, its tables and no borrow of its flows.
                     unsafe {
-                        crate::station_service::reroute_cargo(
-                            st, cargo, via, station, stations, links,
-                        );
+                        crate::station_service::reroute_cargo(st, cargo, via, station, links);
                     }
                 }
             }
@@ -1139,13 +1138,13 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base_station_base::BaseStation;
     use crate::cargo_type::CargoType;
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::DistributionType;
     use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, LinkGraphJobID};
     use crate::settings_type::LinkGraphSettings;
-    use crate::station::BaseStation;
     use crate::station_base::GoodsEntry;
     use crate::test_kit::TestPool;
     use crate::timer_game_economy::EconomyDate;

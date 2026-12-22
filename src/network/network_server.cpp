@@ -637,14 +637,14 @@ NetworkCompanyStatsArray NetworkGetCompanyStats()
 
 	/* Go through all stations and count the types of stations */
 	for (const Station *s : Station::Iterate()) {
-		if (Company::IsValidID(s->owner)) {
-			NetworkCompanyStats *npi = &stats[s->owner];
+		if (Company::IsValidID(s->Record().owner)) {
+			NetworkCompanyStats *npi = &stats[s->Record().owner];
 
-			if (s->facilities.Test(StationFacility::Train))     npi->num_station[NETWORK_VEH_TRAIN]++;
-			if (s->facilities.Test(StationFacility::TruckStop)) npi->num_station[NETWORK_VEH_LORRY]++;
-			if (s->facilities.Test(StationFacility::BusStop))   npi->num_station[NETWORK_VEH_BUS]++;
-			if (s->facilities.Test(StationFacility::Airport))   npi->num_station[NETWORK_VEH_PLANE]++;
-			if (s->facilities.Test(StationFacility::Dock))      npi->num_station[NETWORK_VEH_SHIP]++;
+			if (s->Record().facilities.Test(StationFacility::Train))     npi->num_station[NETWORK_VEH_TRAIN]++;
+			if (s->Record().facilities.Test(StationFacility::TruckStop)) npi->num_station[NETWORK_VEH_LORRY]++;
+			if (s->Record().facilities.Test(StationFacility::BusStop))   npi->num_station[NETWORK_VEH_BUS]++;
+			if (s->Record().facilities.Test(StationFacility::Airport))   npi->num_station[NETWORK_VEH_PLANE]++;
+			if (s->Record().facilities.Test(StationFacility::Dock))      npi->num_station[NETWORK_VEH_SHIP]++;
 		}
 	}
 

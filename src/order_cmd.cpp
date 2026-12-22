@@ -67,7 +67,7 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
 	.depots = &GetRustDepotServices(),
-	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const BaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st)); },
+	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const OpenTTDBaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st->shell)); },
 	.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t data) noexcept { InvalidateVehicleOrder(Shell(v), data); },
 	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },
 	.list_index = [](const NativeOrderList *list) noexcept { return reinterpret_cast<const OrderList *>(list)->index.base(); },
@@ -75,7 +75,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),
 	.vehicle_transactions = &GetRustVehicleTransactionServices(),
-	.waypoint_get_if_valid = [](uint16_t index) noexcept -> BaseStation * { return Waypoint::GetIfValid(StationID(index)); },
 };
 const OpenTTDOrdersLeaves &GetRustOrdersLeaves() { return _rust_orders_leaves; }
 

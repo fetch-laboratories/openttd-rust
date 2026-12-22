@@ -16,6 +16,14 @@ pub struct StationViewWidgets(WidgetID);
 crate::enum_type::impl_underlying!(StationViewWidgets, WidgetID; to_underlying);
 
 impl StationViewWidgets {
+    /// List of accepted cargoes / rating of cargoes.
+    pub const WID_SV_ACCEPT_RATING_LIST: Self = Self(7);
     /// 'Close airport' button.
     pub const WID_SV_CLOSE_AIRPORT: Self = Self(11);
+    /// List of scheduled trains button.
+    pub const WID_SV_TRAINS: Self = Self(13);
+    /// List of scheduled road vehs button.
+    pub const WID_SV_ROADVEHS: Self = Self(14);
+    /// List of scheduled ships button.
+    pub const WID_SV_SHIPS: Self = Self(15);
 }

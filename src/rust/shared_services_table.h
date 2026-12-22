@@ -3,6 +3,7 @@
 #ifndef RUST_SHARED_SERVICES_TABLE_H
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
+#include "pool_ffi.h"
 #include "abi-record-setting_addresses.h"
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
@@ -26,13 +27,12 @@ struct OpenTTDRailTypeMap { RailType *data; size_t size; };
 struct OpenTTDRoadTypeMap { RoadType *data; size_t size; };
 enum GrfSpecFeature : uint8_t;
 enum class StationType : uint8_t;
-struct BaseStation;
 struct OpenTTDCommandCost;
 struct SpriteGroup;
 struct OpenTTDSpriteGroupServices;
 struct WaterFeature;
 struct SoundEntry;
-struct OpenTTDStationService;
+struct OpenTTDBaseStation;
 struct ResolverObject;
 struct NetworkClientInfo;
 enum class RoadStopType : uint8_t;
@@ -129,10 +129,8 @@ struct OpenTTDSharedServices {
 	void (*set_road_bits)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_bits);
 	void (*set_road_directions)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_directions);
 	/* Stations and waypoints. */
-	BaseStation *(*base_station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_station);
-	void (*for_each_station)(void *, void (*)(void *, const OpenTTDStation *, OpenTTDStationService *, uint16_t)) noexcept OPENTTD_SERVICE_DEFAULT(for_each_station); ///< Live Station::Iterate(); resolves the next slot after each visit, including reentry.
-	uint8_t *(*station_had_vehicle_of_type_field)(Station *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
-	bool (*waypoint_is_single_tile)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_is_single_tile);
+	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
+	uint8_t *(*station_had_vehicle_of_type_field)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
 	/* Towns. */
 	OpenTTDTownHandle *(*town_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_by_id);
 	size_t (*town_count)() noexcept OPENTTD_SERVICE_DEFAULT(town_count);

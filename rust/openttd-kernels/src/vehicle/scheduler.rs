@@ -19,6 +19,7 @@
 //! pool, loads a game or yields the game-state mutex.
 
 use super::{VehicleRef, VehicleServices};
+use crate::base_station_base::Station;
 use crate::bitmath_func::{gb, gb_u8, has_bit};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
@@ -320,18 +321,18 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
 fn load_stations<const COUNTED: bool>(tables: &Tables) {
     // SAFETY: The caller's live scheduler table.
     let shared = unsafe { &*tables.scheduler }.shared();
-    // The station iterator's crossing.
+    // The station pass.
     if COUNTED {
         crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
     }
-    shared.for_each_station(|_, service, _| {
+    for st in Station::iterate(shared) {
         if COUNTED {
             crate::witness::hit(crate::witness::VEHICLE_STATIONS);
         }
         // SAFETY: The live station and the caller's live tables.
         unsafe {
             station_service::load_station(
-                service,
+                st,
                 tables.station,
                 tables.loading,
                 tables.visits,
@@ -339,7 +340,7 @@ fn load_stations<const COUNTED: bool>(tables: &Tables) {
                 tables.refit_temporary,
             );
         };
-    });
+    }
 }
 
 /// The cargo ageing of a transport vehicle that survived its `Tick`. `newgrf` is the vehicle

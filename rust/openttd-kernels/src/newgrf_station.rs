@@ -19,6 +19,7 @@
 //! evaluation, which may reenter a scope function with the same record, so the record is read
 //! and written through its pointer, field by field, and no Rust reference to it lives across a
 //! call.
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_registry::get_cargo_translation;
@@ -48,7 +49,6 @@ use crate::raw_field::read_field;
 use crate::services::{CommandCost, Services as Shared};
 use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
-use crate::station::BaseStation;
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_station_spec_index;
@@ -131,7 +131,7 @@ pub(crate) fn get_rail_tile_area(
         }
 
         // `st->GetTileArea(Station::IsExpected(st) ? StationType::Rail : StationType::RailWaypoint)`.
-        TriggerArea::TA_WHOLE => commands(shared).train_station(st),
+        TriggerArea::TA_WHOLE => base_station_base::train_station(st),
 
         _ => crate::services_assert::not_reached(),
     }
@@ -416,7 +416,7 @@ crate::abi::shared_records! {
         /// %Tile of the station.
         pub tile: TileIndex => "TileIndex",
         /// Instance of the station.
-        pub st: *mut BaseStation => "BaseStation *",
+        pub st: *mut BaseStation => "OpenTTDBaseStation *",
         /// Station (type) specification.
         pub statspec: *const StationSpec => "const StationSpec *",
         /// Type of cargo of the station.
@@ -509,8 +509,6 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `BaseStation::build_date`.
-    pub(crate) build_date: extern "C" fn(*mut BaseStation) -> i32,
     /// `BaseStation::cached_anim_triggers`.
     cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
     /// `BaseStation::cached_cargo_triggers`.
@@ -555,7 +553,6 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
-            build_date: unreachable1,
             cached_anim_triggers: unreachable1,
             cached_cargo_triggers: unreachable1,
             cargo,
@@ -618,13 +615,6 @@ pub(crate) fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesT
     unsafe { &*(shared.station_commands)() }
 }
 
-/// The station records' table (`Station::IsExpected`, the goods and the owner).
-#[expect(unsafe_code, reason = "the process-lifetime station table")]
-pub(crate) fn stations(shared: &Shared) -> &crate::station_service::World {
-    // SAFETY: The command table points at the process-lifetime station table.
-    unsafe { &*commands(shared).station }
-}
-
 /// `st->goods[cargo].TotalCount()`: the amount of cargo waiting at `st`, or 0 where the goods
 /// entry has no data. The road-stop resolver reads it too.
 #[expect(unsafe_code, reason = "the goods entry's live cargo list")]
@@ -652,11 +642,10 @@ pub(crate) struct RailStationTiles<'w, 'a> {
 impl<'w, 'a> RailStationTiles<'w, 'a> {
     /// The station `st`'s override and index.
     pub(crate) fn of(world: &'w World<'a>, st: *mut BaseStation) -> Self {
-        let w = stations(world.shared);
         Self {
             world,
-            waypoint: !(w.is_station)(st),
-            index: crate::base_station_base::index(w.graphs, st),
+            waypoint: !Station::is_expected(st),
+            index: base_station_base::index(st),
         }
     }
 
@@ -932,7 +921,7 @@ pub(crate) unsafe fn get_variable(
         // Station owner
         0x43 => crate::newgrf_commons::get_company_info(
             shared,
-            crate::company_type::CompanyID::from_base((stations(shared).station_owner)(st)),
+            base_station_base::owner(st),
             ptr::null(),
         ),
         // PBS status
@@ -1043,7 +1032,7 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(same_station) << 10;
 
             if is_custom_station_spec_index(commands, nearby_tile) {
-                let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
+                let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
                 let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
@@ -1066,7 +1055,7 @@ pub(crate) unsafe fn get_variable(
                 return 0;
             }
 
-            let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
+            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
             (s.speclist_grfid)(
                 base,
                 usize::from(get_custom_station_spec_index(commands, nearby_tile)),
@@ -1091,7 +1080,7 @@ pub(crate) unsafe fn get_variable(
                 usize::from(get_custom_station_spec_index(commands, this_tile)),
             );
 
-            let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
+            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
             let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
             if (s.speclist_grfid)(base, index) == grfid {
                 return u32::from((s.speclist_localidx)(base, index));
@@ -1110,10 +1099,10 @@ pub(crate) unsafe fn get_variable(
 
         /* General station variables */
         0x82 => 50,
-        0x84 => (commands(shared).string_id)(st),
+        0x84 => base_station_base::string_id(st).base(),
         0x86 => 0,
-        0xF0 => u32::from((stations(shared).facilities)(st)),
-        0xFA => clamp_build_date(CalendarDate::from_base((s.build_date)(st))),
+        0xF0 => u32::from(base_station_base::facilities(st).base()),
+        0xFA => clamp_build_date(base_station_base::build_date(st)),
 
         // SAFETY: The caller's contract.
         _ => unsafe {
@@ -1166,10 +1155,9 @@ pub(crate) unsafe fn base_station_get_newgrf_variable(
     parameter: u8,
     available: *mut bool,
 ) -> u32 {
-    let shared = services().shared();
     // SAFETY: The caller's contract.
     unsafe {
-        if (stations(shared).is_station)(st) {
+        if Station::is_expected(st) {
             station_get_newgrf_variable(st, object, variable, parameter, available)
         } else {
             waypoint_get_newgrf_variable(st, object, variable, parameter, available)
@@ -1202,19 +1190,18 @@ unsafe fn station_get_newgrf_variable(
     let s = services();
     let shared = s.shared();
     let c = commands(shared);
-    let w = stations(shared);
     match variable {
         // Accepted cargo types
         0x48 => {
             // SAFETY: The caller's contract: the station's owner is live.
-            let value = unsafe { acceptance_mask((w.owner)(st)) }.base() as u32;
+            let value = unsafe { acceptance_mask(st) }.base() as u32;
             return value;
         }
 
         0x8A => {
             // SAFETY: The caller's contract; one byte-sized load.
             return u32::from(unsafe {
-                *(shared.station_had_vehicle_of_type_field)((w.as_station)(st))
+                *(shared.station_had_vehicle_of_type_field)(Station::from(st))
             });
         }
         0xF1 => {
@@ -1254,7 +1241,7 @@ unsafe fn station_get_newgrf_variable(
         // `const GoodsEntry *ge = &this->goods[cargo]`, resolved by the cases that read its
         // members; the cargo list's cases reach it through `cargo_owner`.
         // SAFETY: The caller's contract: the station's owner is live, and the cargo is valid.
-        let ge = || unsafe { goods((w.owner)(st), cargo) };
+        let ge = || unsafe { goods(st, cargo) };
 
         // SAFETY: Field-sized loads from the live goods entry.
         unsafe {
@@ -1306,7 +1293,7 @@ unsafe fn station_get_newgrf_variable(
         // members.
         // SAFETY: The caller's contract: the station's owner is live, and four bits are a
         // cargo below `NUM_CARGO`.
-        let g = || unsafe { goods((w.owner)(st), cargo) };
+        let g = || unsafe { goods(st, cargo) };
         // SAFETY: Field-sized loads from the live goods entry.
         unsafe {
             // The three bits leave no other value.
@@ -1355,7 +1342,7 @@ fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
     // SAFETY: The aircraft table lives for the process; one field-sized load.
     unsafe {
         (*c.aircraft)
-            .airport_blocks((stations(shared).as_station)(st))
+            .airport_blocks(Station::from(st))
             .read()
             .base()
     }
@@ -1534,8 +1521,6 @@ impl StationResolverObject {
         group: *const SpriteGroup,
     ) -> *const SpriteGroup {
         use crate::newgrf_spritegroup::{loaded, loading};
-        let s = services();
-        let shared = s.shared();
         // SAFETY: The caller's contract.
         let (st, cargo_type, statspec) = unsafe {
             (
@@ -1544,7 +1529,7 @@ impl StationResolverObject {
                 (*station_scope).statspec,
             )
         };
-        if st.is_null() || !(stations(shared).is_station)(st) {
+        if st.is_null() || !Station::is_expected(st) {
             let loading = loading(group);
             if loading.len != 0 {
                 // SAFETY: The group's vector holds `len` groups.
@@ -1572,7 +1557,7 @@ impl StationResolverObject {
         }
 
         if read_field!(statspec, flags).test(StationSpecFlag::DivByStationSize) {
-            let train_station = commands(shared).train_station(st);
+            let train_station = base_station_base::train_station(st);
             cargo /= u32::from(train_station.w) + u32::from(train_station.h);
         }
         cargo = cargo.min(0xfff);
@@ -1638,7 +1623,6 @@ unsafe fn station_resolver_object_body(
     ro: *mut ResolverObject,
     station_scope: *mut StationScopeResolver,
 ) {
-    let s = services();
     let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
     // SAFETY: The caller's contract.
     let (st, statspec) = unsafe { ((*station_scope).st, (*station_scope).statspec) };
@@ -1649,7 +1633,7 @@ unsafe fn station_resolver_object_body(
     if st.is_null() {
         /* No station, so we are in a purchase list */
         ctype = CargoGRFFileProps::SG_PURCHASE;
-    } else if (stations(s.shared()).is_station)(st) {
+    } else if Station::is_expected(st) {
         // `const Station *st = Station::From(this->station_scope.st);`
         /* Pick the first cargo that we have waiting */
         // The sorted vector, in its order; each entry is read before the count of its cargo.
@@ -1718,7 +1702,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let (st, tile) = unsafe { ((*station_scope).st, (*station_scope).tile) };
     let mut t: *mut TownHandle = ptr::null_mut();
     if !st.is_null() {
-        t = (commands(shared).station_town)(st).cast_mut();
+        t = base_station_base::town(st).cast_mut();
     } else if tile != TileIndex::INVALID_TILE {
         t = crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX).cast_mut();
     }
@@ -2033,7 +2017,7 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
 
     StationAnimationBase::animate_tile(
         ss,
-        crate::base_station_base::get_by_tile(shared, tile),
+        BaseStation::get_by_tile(&World::new(shared), tile),
         tile,
         read_field!(ss, flags).test(StationSpecFlag::Cb141RandomBits),
         0,
@@ -2288,7 +2272,6 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-        build_date,
         cached_anim_triggers,
         cached_cargo_triggers,
         cargo,

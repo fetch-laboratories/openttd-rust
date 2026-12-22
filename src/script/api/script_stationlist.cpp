@@ -25,7 +25,7 @@ ScriptStationList::ScriptStationList(ScriptStation::StationType station_type)
 	::CompanyID owner = ScriptObject::GetCompany();
 	ScriptList::FillList<Station>(this,
 		[is_deity, owner, station_type](const Station *st) {
-			return (is_deity || st->owner == owner) && st->facilities.Any(static_cast<StationFacilities>(station_type));
+			return (is_deity || st->Record().owner == owner) && st->Record().facilities.Any(static_cast<StationFacilities>(station_type));
 		}
 	);
 }

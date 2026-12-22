@@ -14,11 +14,11 @@
 //! join. No graph borrow spans a station call, and C++ reads the records in place only between
 //! these synchronous calls, never across one.
 
+use crate::base_station_base::{self, BaseStation};
 use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
 use crate::services_assert::native_assert;
-use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_common::economy_date;
@@ -467,9 +467,9 @@ impl LinkGraph {
         for node1 in 0..unsafe { (*other).size().base() } {
             // SAFETY: As above.
             let station = unsafe { (&*other).nodes[usize::from(node1)].station };
-            let st = (services.shared().base_station)(station.base());
+            let st = BaseStation::get(services.shared(), station);
             // SAFETY: As above.
-            let new_node = unsafe { Self::add_node(graph, st, services) };
+            let new_node = unsafe { Self::add_node(graph, st) };
             // SAFETY: As above; no station call lies inside this borrow.
             unsafe {
                 (&mut *graph).nodes[usize::from(new_node.base())].supply =
@@ -522,7 +522,7 @@ impl LinkGraph {
                 g.cargo,
             )
         };
-        let st = (services.shared().base_station)(last_station.base());
+        let st = BaseStation::get(services.shared(), last_station);
         (services.set_node)(st, cargo.base(), id.base());
         witness::hit(if id == last_node {
             witness::LINKGRAPH_REMOVE_LAST
@@ -570,19 +570,14 @@ impl LinkGraph {
     /// # Safety
     /// `graph` is a live graph and `st` a live station.
     #[allow(unsafe_code, reason = "the module's contract over a live graph")]
-    pub(crate) unsafe fn add_node(
-        graph: *mut Self,
-        st: *mut BaseStation,
-        services: &Services,
-    ) -> NodeID {
+    pub(crate) unsafe fn add_node(graph: *mut Self, st: *mut BaseStation) -> NodeID {
         // SAFETY: The module's contract; one field-sized read.
         let cargo = unsafe { (*graph).cargo };
-        let xy = crate::base_station_base::xy(st);
-        let index = crate::base_station_base::index(services, st);
-        let owner = (services.station().owner)(st);
-        // SAFETY: The live station's owner; one field-sized read of its goods entry.
+        let xy = base_station_base::xy(st);
+        let index = base_station_base::index(st);
+        // SAFETY: The live station's record; one field-sized read of its goods entry.
         let acceptance = unsafe {
-            crate::station_service::CargoFields::status(crate::station_service::goods(owner, cargo))
+            crate::station_service::CargoFields::status(crate::station_service::goods(st, cargo))
         }
         .test(crate::station_base::goods_entry::State::Acceptance);
 
@@ -823,10 +818,9 @@ pub unsafe extern "C" fn openttd_rust_live_graph_remove(
 pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
     graph: *mut LinkGraph,
     st: *const BaseStation,
-    services: *const Services,
 ) -> u16 {
-    // SAFETY: This function's contract; the table lives for the process.
-    unsafe { LinkGraph::add_node(graph, st.cast_mut(), &*services) }.base()
+    // SAFETY: This function's contract.
+    unsafe { LinkGraph::add_node(graph, st.cast_mut()) }.base()
 }
 
 /// Typed native leaves over the graph pool and the station goods entries' membership fields,
@@ -835,8 +829,6 @@ pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
 pub struct Services {
     /// The live graph pool's descriptor.
     pub pool: *const *const crate::pool::PoolDescriptor,
-    /// `st->index`.
-    pub station_id: extern "C" fn(*const BaseStation) -> u16,
     /// `delete lg`.
     pub delete_graph: extern "C" fn(*mut LinkGraph),
     /// `st->goods[cargo].link_graph`.
@@ -876,12 +868,6 @@ impl Services {
         // SAFETY: The table binds the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-    /// The station table, which resolves a station's owner.
-    #[allow(unsafe_code, reason = "the process-lifetime station tables")]
-    fn station(&self) -> &crate::station_service::World {
-        // SAFETY: The shared table's catchment and station tables live for the process.
-        unsafe { &*(*(self.shared().station_catchment)()).station }
-    }
 }
 
 /// `LinkGraph::GetIfValid(st->goods[cargo].link_graph)`.
@@ -907,7 +893,7 @@ pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services:
     let (cargo, index) = unsafe { ((*graph).cargo, (*graph).index) };
     (services.set_link_graph)(st, cargo.base(), index.base());
     // SAFETY: This function's contract.
-    let node = unsafe { LinkGraph::add_node(graph, st, services) };
+    let node = unsafe { LinkGraph::add_node(graph, st) };
     (services.set_node)(st, cargo.base(), node.base());
 }
 
@@ -969,7 +955,7 @@ pub(crate) unsafe fn station_supply(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDLiveGraphServices" ["station_service"] => Services {
-        pool, station_id, delete_graph, graph_id, node, set_link_graph, set_node, allocate,
+        pool, delete_graph, graph_id, node, set_link_graph, set_node, allocate,
         allocate_at, shared,
     };
 }

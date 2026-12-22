@@ -16,6 +16,7 @@
 //! call: map reads are field-sized loads through the entry's `map_func::World`, and the
 //! vehicle hash is read for the next vehicle only after the flooding of the current one
 //! returns.
+use crate::base_station_base::{self, Station};
 use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::{CompanyID, Owner};
@@ -487,8 +488,8 @@ impl<'a> Flood<'a> {
                 /* We compare v->z_pos against delta_z + 1 because the shadow
                  * is at delta_z and the actual aircraft at delta_z + 1. */
                 let runtime = crate::newgrf_airport::runtime();
-                let st = crate::station_map::station_get_by_tile(v.tile(), runtime);
-                let airport = crate::station_base::station_airport_get_fta(st.cast(), runtime);
+                let st = Station::get_by_tile(self.world, v.tile());
+                let airport = crate::station_base::station_airport_get_fta(st, runtime);
                 if v.z_pos() != i32::from(self.water.aircraft().airport_delta_z(airport)) + 1 {
                     return;
                 }
@@ -539,10 +540,10 @@ impl<'a> Flood<'a> {
     fn flood_vehicles(&self, tile: TileIndex) {
         if self.world.is_airport_tile(tile) {
             let runtime = crate::newgrf_airport::runtime();
-            let st = crate::station_map::station_get_by_tile(tile, runtime);
+            let st = Station::get_by_tile(self.world, tile);
             let commands = runtime.commands();
-            let index = commands.index(st.cast());
-            for airport_tile in commands.airport(st.cast()).tiles(self.world.dimensions) {
+            let index = base_station_base::index(st);
+            for airport_tile in commands.airport(st).tiles(self.world.dimensions) {
                 if crate::station_base::tile_belongs_to_airport(self.world, index, airport_tile) {
                     hit(Witness::AirportMember);
                     self.flood_vehicles_on_tile(airport_tile, 0);

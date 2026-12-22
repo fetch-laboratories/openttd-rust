@@ -13,7 +13,7 @@ struct OpenTTDOrdersLeaves;
 const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcept;
 inline const OpenTTDStationLifecycleServices *RustStationLifecycleServices() noexcept { return &GetRustStationLifecycleServices(); }
 extern "C" {
-void openttd_rust_station_destruct(const OpenTTDStationLifecycleServices *, BaseStation *);
+void openttd_rust_station_destruct(const OpenTTDStationLifecycleServices *, OpenTTDBaseStation *);
 int64_t openttd_rust_station_airport_maintenance(const OpenTTDStationLifecycleServices *, uint8_t);
 }
 #endif /* RUST_STATION_LIFECYCLE_FFI_H */

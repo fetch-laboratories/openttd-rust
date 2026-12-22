@@ -11,6 +11,7 @@ use super::{
     AcceptedCargo, Industry, IndustryControlFlags, ProducedCargo, Services, SpecHandle,
     TransactionContext, accepted, produced,
 };
+use crate::base_station_base;
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -90,8 +91,8 @@ fn populate(i: *mut Industry, id: IndustryID, s: &Services) {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
         // SAFETY: Live industry and station; immediate mutations.
         unsafe {
-            (*super::stations_near(i)).insert(neutral, (cc.c.id)(neutral));
-            crate::station::set_neutral_industry((cc.c.owner)(neutral), i, id);
+            (*super::stations_near(i)).insert(neutral, base_station_base::index(neutral));
+            crate::station::set_neutral_industry(neutral, i, id);
         }
         return;
     }
@@ -101,7 +102,7 @@ fn populate(i: *mut Industry, id: IndustryID, s: &Services) {
         }
         // SAFETY: A live industry; immediate mutation.
         unsafe { (*super::stations_near(i)).insert(st.station, st.id) };
-        crate::station::add_industry_to_deliver(st.station, (cc.c.owner)(st.station), i, tile, &cc);
+        crate::station::add_industry_to_deliver(st.station, i, tile, &cc);
         false
     });
 }

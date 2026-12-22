@@ -136,19 +136,6 @@ bool IsHangar(Tile t)
  * @return the closest station or nullptr if too far.
  */
 
-TileArea Station::GetTileArea(StationType type) const
-{
-	switch (type) {
-		case StationType::Rail: return this->train_station;
-		case StationType::Airport: return this->airport;
-		case StationType::Truck: return this->truck_station;
-		case StationType::Bus: return this->bus_station;
-		case StationType::Dock:
-		case StationType::Oilrig: return this->docking_station;
-		default: NOT_REACHED();
-	}
-}
-
 /**
  * Update the virtual coords needed to draw the station sign.
  */
@@ -196,7 +183,7 @@ void ClearAllStationCachedNames()
  */
 CargoTypes GetAcceptanceMask(const Station *st)
 {
-	return openttd_rust_station_acceptance_mask(st->rust_service.get());
+	return openttd_rust_station_acceptance_mask(st->record);
 }
 
 /**
@@ -230,43 +217,11 @@ CargoArray GetAcceptanceAroundTiles(TileIndex center_tile, int w, int h, int rad
 }
 
 static const OpenTTDStationServices _rust_station_services = {
-	.as_station = RustAnimationStation,
 	.graphs = &GetRustLiveGraphServices(),
-	.station = [](uint16_t id) noexcept -> OpenTTDLoadingStation {
-		Station *st = RustStationGet<Station *>(id);
-		return {.native = st, .base = st, .state = RustStationServiceOwner(st)};
-	},
-	.station_owner = RustStationOwnerByte<BaseStation>,
-	.station_exclusivity = [](OpenTTDBaseStation *handle) noexcept -> OpenTTDStationExclusivity {
-		const Town *town = OpenTTDBaseStationTown(static_cast<BaseStation *>(handle));
-		return {
-			town->exclusive_counter, town->exclusivity.base()
-		};
-	},
-	.get = [](uint16_t id) noexcept -> OpenTTDBaseStation * {
-		return BaseStation::GetIfValid(StationID(id));
-	},
-	.owner = RustStationServiceOwner,
-	.pool_size = []() noexcept -> size_t {
-		return BaseStation::GetPoolSize();
-	},
 	.environment = GetRustEnvironmentServices(),
-	.facilities = RustStationFacilitiesHandle<OpenTTDBaseStation *>,
-	.is_station = RustStationIsExpected<OpenTTDBaseStation *>,
-	.town_statue = [](OpenTTDBaseStation *handle) noexcept -> bool {
-		return Company::IsValidID(static_cast<BaseStation *>(handle)->owner) && OpenTTDBaseStationTown(static_cast<BaseStation *>(handle))->statues.Test(static_cast<BaseStation *>(handle)->owner);
-	},
-	.rating_redraw = [](OpenTTDBaseStation *handle, bool waiting_changed) noexcept -> void {
-		BaseStation *st = static_cast<BaseStation *>(handle);
-		if (waiting_changed) SetWindowDirty(WC_STATION_VIEW, st->index);
-		else SetWindowWidgetDirty(WC_STATION_VIEW, st->index, WID_SV_ACCEPT_RATING_LIST);
-	},
 	.delete_station = [](OpenTTDBaseStation *handle) noexcept -> void {
-		delete static_cast<BaseStation *>(handle);
+		delete handle->shell;
 	},
-
-	.station_list_invalidation = RustStationListInvalidation,
-
 
 	.mark_tiles = RustStationMarkTilesDirty,
 	.cargo_registry = &GetRustCargoRegistryServices(),
@@ -1291,16 +1246,9 @@ extern const TileTypeProcs _tile_type_station_procs = {
 #include "abi-visit-OpenTTDStationAssociationServices.hpp"
 #include "abi-visit-OpenTTDStationCatchmentServices.hpp"
 #include "abi-visit-OpenTTDStationLifecycleServices.hpp"
-#include "abi-visit-OpenTTDBaseStationServices.hpp"
-static const OpenTTDBaseStationServices _rust_base_station_services{
-	.xy = RustStationLocation,
-};
-[[maybe_unused]] static const bool _rust_base_station_bound = (openttd_rust_base_station_bind(&_rust_base_station_services), true);
-
 bool CheckAbi_station_cmd()
 {
-	return AbiServicesComplete(_rust_base_station_services) &&
-		AbiServicesComplete(GetRustStationLifecycleServices()) &&
+	return AbiServicesComplete(GetRustStationLifecycleServices()) &&
 		AbiServicesComplete(GetRustStationCatchmentServices()) &&
 		AbiServicesComplete(_rust_station_services.environment) &&
 		AbiServicesComplete(_rust_station_services) &&

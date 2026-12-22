@@ -14,6 +14,7 @@
 //! for the call, and a `*const` or `&` table is not mutated during it. An
 //! export states its own `# Safety` only where it adds a condition.
 #![allow(unsafe_code)]
+use crate::base_station_base::BaseStation;
 use crate::clear_map::{
     ClearGround, get_clear_counter, get_clear_density, get_fence, get_field_type,
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
@@ -30,7 +31,7 @@ use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
 use crate::road_type::RoadBits;
 use crate::services::Services;
-use crate::station::{BaseStation, get_platform_length, get_platform_length_in_direction};
+use crate::station::{get_platform_length, get_platform_length_in_direction};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::Trackdir;
 use crate::transport_type::TransportType;

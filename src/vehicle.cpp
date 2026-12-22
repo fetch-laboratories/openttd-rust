@@ -1242,7 +1242,7 @@ void Vehicle::DeleteUnreachedImplicitOrders()
  */
 void Vehicle::CancelReservation(StationID next, Station *st)
 {
-	openttd_rust_visit_cancel_reservation(RustVehicle(this), next.base(), st, &GetRustVehicleVisits());
+	openttd_rust_visit_cancel_reservation(RustVehicle(this), next.base(), st->record, &GetRustVehicleVisits());
 }
 
 /**
@@ -1424,7 +1424,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_vehicles_yearly({TimerGame
  */
 bool CanVehicleUseStation(EngineID engine_type, const Station *st)
 {
-	return openttd_rust_can_engine_use_station(engine_type.base(), st, &GetAirportResolverServices());
+	return openttd_rust_can_engine_use_station(engine_type.base(), st->record, &GetAirportResolverServices());
 }
 
 /**
@@ -1435,7 +1435,7 @@ bool CanVehicleUseStation(EngineID engine_type, const Station *st)
  */
 bool CanVehicleUseStation(const Vehicle *v, const Station *st)
 {
-	return openttd_rust_can_vehicle_use_station(RustVehicle(v), st, &GetAirportResolverServices());
+	return openttd_rust_can_vehicle_use_station(RustVehicle(v), st->record, &GetAirportResolverServices());
 }
 
 /**
@@ -1478,7 +1478,7 @@ StringID GetVehicleCannotUseStationReason(const Vehicle *v, const Station *st)
 			return STR_ERROR_NO_DOCK;
 
 		case VEH_AIRCRAFT:
-			if (!st->facilities.Test(StationFacility::Airport)) return STR_ERROR_NO_AIRPORT;
+			if (!st->Record().facilities.Test(StationFacility::Airport)) return STR_ERROR_NO_AIRPORT;
 			if (v->GetEngine()->VehInfo<AircraftVehicleInfo>().subtype & AIR_CTOL) {
 				return STR_ERROR_AIRPORT_NO_PLANES;
 			} else {

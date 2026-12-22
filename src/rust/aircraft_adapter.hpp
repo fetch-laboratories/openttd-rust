@@ -22,10 +22,9 @@ static_assert(to_underlying(AirportBlock::Nothing) == 30 && to_underlying(Airpor
 /* Resolve each live shell/private owner once. Disaster helpers retain null State.
  * The record contains opaque pointers only; Rust never views C++ object layout. */
 
-static uint64_t * OPENTTD_RUST_CALL Aircraft_airport_blocks(const OpenTTDStation *s) noexcept
+static uint64_t * OPENTTD_RUST_CALL Aircraft_airport_blocks(const OpenTTDBaseStation *s) noexcept
 {
-	const Station *st = StationOf(s);
-	return st->airport.rust_blocks.get();
+	return Station::From(s->shell)->airport.rust_blocks.get();
 }
 
 static uint8_t OPENTTD_RUST_CALL Aircraft_airport_elements(const void * airport) noexcept
@@ -130,8 +129,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.rotor_image = Aircraft_rotor_image,
 	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
 	.shared = &GetRustSharedServices(),
-	.station = Aircraft_station,
-	.station_owner = Aircraft_station_owner,
 	.terminal_count = Aircraft_terminal_count,
 	.truncate_cargo = Aircraft_truncate_cargo,
 	.update_rotor_image = Aircraft_update_rotor_image,
@@ -156,12 +153,12 @@ TileIndex Aircraft::GetOrderStationLocation(StationID) { openttd_rust_aircraft_o
 ClosestDepot Aircraft::FindClosestDepot()
 {
 	StationID station{openttd_rust_aircraft_closest_depot(&_aircraft_leaves, RustAircraftVehicle(this))};
-	return station == StationID::Invalid() ? ClosestDepot() : ClosestDepot(Station::Get(station)->xy, station);
+	return station == StationID::Invalid() ? ClosestDepot() : ClosestDepot(Station::Get(station)->Record().xy, station);
 }
 Station *GetTargetAirportIfValid(const Aircraft *v)
 {
 	assert(v->GetType() == VEH_AIRCRAFT);
-	Station *st = RustStationIfValid<Station *>(v->targetairport.base());
-	return st == nullptr || RustStationAirportTile(st) == INVALID_TILE.base() ? nullptr : st;
+	Station *st = Station::GetIfValid(v->targetairport);
+	return st == nullptr || st->airport.tile == INVALID_TILE ? nullptr : st;
 }
 void ReleaseAircraftAirportBlocks(const Aircraft *v) { openttd_rust_aircraft_release_blocks(&_aircraft_leaves, RustAircraftVehicle(const_cast<Aircraft *>(v))); }

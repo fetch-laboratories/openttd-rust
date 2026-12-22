@@ -12,7 +12,7 @@
 #include "linkgraph_ffi.h"
 #include <cstdint>
 #include <cstddef>
-struct BaseStation;
+struct OpenTTDBaseStation;
 struct Industry;
 struct OpenTTDSharedServices;
 struct OpenTTDAirportResolverServices;
@@ -21,7 +21,6 @@ struct OpenTTDObjectServices;
 struct OpenTTDTownLeaves;
 struct OpenTTDStationServices;
 struct OpenTTDVehicleVisits;
-struct OpenTTDStationService;
 struct OpenTTDTownState;
 
 /** Layout of the canonical rectangle aliased by the native StationRect facade. */
@@ -30,8 +29,6 @@ struct OpenTTDStationRect { int32_t left, top, right, bottom; };
 struct OpenTTDIndustryListEntry { uint32_t distance; Industry *industry; uint16_t id; };
 /** Borrowed ordered members, valid until the list next changes. */
 struct OpenTTDIndustryListView { const OpenTTDIndustryListEntry *data; size_t size; };
-/** Facility fields GetCatchmentRadius observes. */
-struct OpenTTDStationRadiusFacilities { bool bus, truck; uint32_t train, ship, airport; };
 
 /* Serialized by the game-state mutex. Every leaf is a direct synchronous noexcept
  * call; none unwinds during ordinary play. Rust ends container borrows before each. */
@@ -43,23 +40,15 @@ struct OpenTTDStationCatchmentServices {
 	const OpenTTDTownLeaves *town;
 	const OpenTTDStationServices *station;
 	const OpenTTDVehicleVisits *visits;
-	size_t (*station_count)() noexcept OPENTTD_SERVICE_DEFAULT(station_count);
-	BaseStation *(*station_if_valid)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(station_if_valid);
-	BaseStation *(*next_station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_station);
-	OpenTTDStationService *(*owner)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(owner);
-	OpenTTDStationService *(*station_owner)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(station_owner);
-	uint16_t (*id)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(id);
-	Industry *(*associated_industry)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(associated_industry);
-	OpenTTDStationRadiusFacilities (*radius_facilities)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(radius_facilities);
+	Industry *(*associated_industry)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(associated_industry);
 	bool (*modified_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(modified_catchment);
 	uint8_t (*spread)() noexcept OPENTTD_SERVICE_DEFAULT(spread);
 };
 const OpenTTDStationCatchmentServices &GetRustStationCatchmentServices() noexcept;
 
 extern "C" {
-OpenTTDIndustryListView openttd_rust_station_industries_near(OpenTTDStationService *);
-OpenTTDStationRect *openttd_rust_station_rect(OpenTTDStationService *);
-struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDStationService *);
+OpenTTDIndustryListView openttd_rust_station_industries_near(OpenTTDBaseStation *);
+struct OpenTTDBitmapTileArea *openttd_rust_station_catchment_tiles(OpenTTDBaseStation *);
 OpenTTDStationList *openttd_rust_town_stations_near(OpenTTDTownState *);
 uint8_t openttd_rust_station_rect_empty_abi(const OpenTTDStationRect *);
 extern "C++" inline bool openttd_rust_station_rect_empty(const OpenTTDStationRect *a0) { return openttd_rust_station_rect_empty_abi(a0) != 0; }
@@ -70,7 +59,7 @@ extern "C++" inline bool openttd_rust_station_rect_before_add_tile(OpenTTDStatio
 uint8_t openttd_rust_station_rect_before_add_rect_abi(OpenTTDStationRect *, uint32_t, int32_t, int32_t, uint8_t, const OpenTTDStationCatchmentServices *);
 extern "C++" inline bool openttd_rust_station_rect_before_add_rect(OpenTTDStationRect *a0, uint32_t a1, int32_t a2, int32_t a3, uint8_t a4, const OpenTTDStationCatchmentServices *a5) { return openttd_rust_station_rect_before_add_rect_abi(a0, a1, a2, a3, a4, a5) != 0; }
 void openttd_rust_station_recompute_catchment_for_all(const OpenTTDStationCatchmentServices *);
-uint32_t openttd_rust_station_catchment_radius(BaseStation *, const OpenTTDStationCatchmentServices *);
+uint32_t openttd_rust_station_catchment_radius(OpenTTDBaseStation *, const OpenTTDStationCatchmentServices *);
 void openttd_rust_station_production_around(uint32_t, int32_t, int32_t, int32_t, uint32_t *, const OpenTTDStationCatchmentServices *);
 void openttd_rust_station_acceptance_around(uint32_t, int32_t, int32_t, int32_t, uint32_t *, uint64_t *, const OpenTTDStationCatchmentServices *);
 }
@@ -93,7 +82,7 @@ public:
 		using pointer = TStation *const *;
 		using reference = TStation *;
 		explicit const_iterator(const OpenTTDStationListEntry *entry = nullptr) : entry(entry) {}
-		TStation *operator*() const { return TStation::From(this->entry->station); }
+		TStation *operator*() const { return TStation::From(this->entry->station->shell); }
 		const_iterator &operator++() { ++this->entry; return *this; }
 		const_iterator operator++(int) { const_iterator old = *this; ++this->entry; return old; }
 		bool operator==(const const_iterator &other) const = default;
@@ -118,9 +107,9 @@ public:
 
 /** Borrowed facade over a station's Rust-owned delivery list. */
 class RustIndustryList {
-	OpenTTDStationService *owner;
+	OpenTTDBaseStation *owner;
 public:
-	explicit RustIndustryList(OpenTTDStationService *owner) : owner(owner) {}
+	explicit RustIndustryList(OpenTTDBaseStation *owner) : owner(owner) {}
 	RustIndustryList(const RustIndustryList &) = delete;
 	RustIndustryList &operator=(const RustIndustryList &) = delete;
 	const OpenTTDIndustryListEntry *begin() const { return openttd_rust_station_industries_near(this->owner).data; }

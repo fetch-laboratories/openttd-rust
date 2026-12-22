@@ -21,6 +21,7 @@
 //! service call: callers copy what they need before the call and re-read after
 //! it.
 #![allow(unsafe_code)]
+use crate::base_station_base::{BaseStation, Waypoint};
 use crate::bitmath_func::{find_first_bit, kill_first_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
 use crate::dbg_helpers::DumpTarget;
@@ -490,7 +491,10 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
         let order_type = order.get_type();
         if order_type == OrderType::OT_GOTO_WAYPOINT || order_type == OrderType::OT_GOTO_STATION {
             if order_type == OrderType::OT_GOTO_WAYPOINT
-                && !(pf.s.waypoint_is_single_tile)(order.get_destination().to_station_id().base())
+                && !Waypoint::is_single_tile(Waypoint::get(
+                    pf.s,
+                    order.get_destination().to_station_id(),
+                ))
             {
                 /* In case of 'complex' waypoints we need to do a look
                  * ahead. This look ahead messes a bit about, which
@@ -1181,7 +1185,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
         }
 
-        let st = (self.pbs.0.station)(start.base());
+        let st = BaseStation::get_by_tile(&self.world, start);
         crate::newgrf_station::trigger_station_randomisation(
             st,
             start,
@@ -1229,7 +1233,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
 
             if self.world.is_rail_waypoint_tile(tile) {
-                let st = (self.pbs.0.station)(tile.base());
+                let st = BaseStation::get_by_tile(&self.world, tile);
                 crate::newgrf_station::trigger_station_randomisation(
                     st,
                     tile,
@@ -1661,9 +1665,10 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
                 if order.get_type() == OrderType::OT_GOTO_WAYPOINT
                     && self.world.get_station_index(cur.tile)
                         == order.get_destination().to_station_id()
-                    && !(self.s.waypoint_is_single_tile)(
-                        order.get_destination().to_station_id().base(),
-                    )
+                    && !Waypoint::is_single_tile(Waypoint::get(
+                        self.s,
+                        order.get_destination().to_station_id(),
+                    ))
                 {
                     /* This waypoint is our destination; maybe this isn't an unreserved
                      * one, so check that and if so see that as the last signal being
@@ -1956,7 +1961,7 @@ impl<T: Types> Yapf for CYapfRailT<'_, T> {
             /* Station platform-length penalty. */
             if end_segment_reason.test(EndSegmentReason::Station) {
                 let last_tile = self.get_last_tile(n);
-                let st = crate::base_station_base::get_by_tile(self.s, last_tile);
+                let st = BaseStation::get_by_tile(&self.world, last_tile);
                 native_assert!(self.world.assertions() => !st.is_null());
                 let platform_length = crate::station::base_station_get_platform_length(
                     &self.world,

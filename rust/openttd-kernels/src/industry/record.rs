@@ -16,6 +16,7 @@
 #![deny(unsafe_code)]
 
 use super::{IndustryControlFlags, IndustryDirectoryInvalidateWindowData, Services};
+use crate::base_station_base::BaseStation;
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::gfx_type::Colours;
@@ -27,7 +28,6 @@ use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, PoolId, PoolRecord, RecordPool};
 use crate::services::ByteSpan;
 use crate::station::StationList;
-use crate::station_type::Station;
 use crate::strings_type::StringParameterData::Integer;
 use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
@@ -93,8 +93,8 @@ crate::abi::shared_records! {
         /// Nearest town: its native shell. While a save loads it holds the reference number
         /// until pointer fixing.
         pub town: *mut TownHandle => "Town *",
-        /// Associated neutral station: its native shell, or the reference number as `town`.
-        pub neutral_station: *mut Station => "Station *",
+        /// Associated neutral station, or the reference number as `town`.
+        pub neutral_station: *mut BaseStation => "OpenTTDBaseStation *",
         /// Mask of valid history records.
         pub valid_history: ValidHistoryMask,
         /// produced cargo slots

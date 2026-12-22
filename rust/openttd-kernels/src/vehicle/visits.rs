@@ -18,7 +18,7 @@
 //! them spans a callback.
 use super::{VehicleRef, VehicleServices};
 use crate::base_consist::VehicleFlag;
-use crate::base_station_base;
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_payment::CargoPayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::MoveToAction;
@@ -38,7 +38,6 @@ use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
 use crate::services_assert::{native_assert, not_reached};
 use crate::ship_control::{Ship, Tables, update_cache};
-use crate::station::{BaseStation, Station};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationID;
@@ -97,11 +96,11 @@ impl Services {
     }
     /// `Station::GetIfValid`.
     fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
-        self.station.station_if_valid(id)
+        Station::get_if_valid(self.shared, id)
     }
     /// `Station::Get(id)`.
     fn station_base(&self, id: StationID) -> *mut BaseStation {
-        (self.station.station)(id.base()).base
+        Station::get(self.shared, id)
     }
 }
 
@@ -535,7 +534,7 @@ impl Refresher {
         );
         if st.is_null()
             || next_station == StationID::Invalid
-            || next_station == crate::base_station_base::index(s.links.graphs, st)
+            || next_station == base_station_base::index(st)
         {
             return;
         }
@@ -595,7 +594,7 @@ impl Refresher {
             };
             if self.is_full_loading
                 && !orders(v).is_null()
-                && crate::base_station_base::index(s.links.graphs, st) == v.last_station_visited()
+                && base_station_base::index(st) == v.last_station_visited()
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =
@@ -800,7 +799,7 @@ pub(crate) fn reset_refit_caps(front: VehicleRef) {
 pub(crate) fn cancel_reservation(
     front: VehicleRef,
     next: StationID,
-    st: *mut Station,
+    st: *mut BaseStation,
     s: &Services,
 ) {
     let r = s.resolver();
@@ -857,7 +856,6 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
     let order_full_load = is_loading && front.current_order().is_full_load();
 
     // The station's goods owner, resolved once when a rating is first read.
-    let mut service = None;
     /* Count up max and used */
     let mut part = Some(front);
     while let Some(v) = part {
@@ -868,11 +866,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
                 v.vehicle_flags().test(VehicleFlag::CargoUnloading),
             ));
             loading |= !order_no_load
-                && (order_full_load
-                    || has_rating(
-                        *service.get_or_insert_with(|| (s.station.owner)(st)),
-                        v.cargo_type(),
-                    ))
+                && (order_full_load || has_rating(st, v.cargo_type()))
                 && !front.vehicle_flags().test(VehicleFlag::LoadingFinished)
                 && !front.vehicle_flags().test(VehicleFlag::StopLoading);
             cars = cars.wrapping_add(1);
@@ -1023,10 +1017,10 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     }
 
     crate::orders::make_leave_station(v);
-    let st = (s.station.station)(v.last_station_visited().base());
-    cancel_reservation(v, StationID::Invalid, st.native, s);
+    let st = s.station_base(v.last_station_visited());
+    cancel_reservation(v, StationID::Invalid, st, s);
     // SAFETY: The live station's queue owner; the vehicle shell is its key.
-    unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell()) };
+    unsafe { crate::station_service::loading_vehicles_remove(st, v.shell()) };
 
     (s.hide_filling_percent)(v);
     v.set_trip_occupancy(percent_filled(v, None, s) as i8);
@@ -1036,13 +1030,13 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
         /* Trigger station animation (trains only) */
         if world.is_tile_type(v.tile(), TileType::MP_STATION) {
             crate::newgrf_station::trigger_station_randomisation(
-                st.base,
+                st,
                 v.tile(),
                 StationRandomTrigger::VehicleDeparts,
                 CargoType::INVALID_CARGO,
             );
             crate::newgrf_station::trigger_station_animation(
-                st.base,
+                st,
                 v.tile(),
                 StationAnimationTrigger::VehicleDeparts,
                 CargoType::INVALID_CARGO,
@@ -1060,13 +1054,13 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
         /* Trigger road stop animation */
         if world.is_station_road_stop_tile(v.tile()) {
             crate::newgrf_roadstop::trigger_road_stop_randomisation(
-                st.base,
+                st,
                 v.tile(),
                 StationRandomTrigger::VehicleDeparts,
                 CargoType::INVALID_CARGO,
             );
             crate::newgrf_roadstop::trigger_road_stop_animation(
-                st.base,
+                st,
                 v.tile(),
                 StationAnimationTrigger::VehicleDeparts,
                 CargoType::INVALID_CARGO,
@@ -1417,7 +1411,7 @@ pub unsafe extern "C" fn openttd_rust_visit_enter_depot(v: VehicleRef, s: *const
 pub unsafe extern "C" fn openttd_rust_visit_cancel_reservation(
     v: VehicleRef,
     next: u16,
-    st: *mut Station,
+    st: *mut BaseStation,
     s: *const Services,
 ) {
     // SAFETY: The caller's contract.

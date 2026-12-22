@@ -372,14 +372,14 @@ static bool LoadOldGood(LoadgameState &ls, int num)
 }
 
 static const OldChunks station_chunk[] = {
-	OCL_SVAR(   OC_TILE, Station, xy ),
+	OCL_SVAR(   OC_TILE, Station, Record().xy ),
 	OCL_VAR ( OC_UINT32,   1, &_old_town_index ),
 
 	OCL_NULL( 4 ), ///< bus/lorry tile
-	OCL_SVAR(   OC_TILE, Station, train_station.tile ),
+	OCL_SVAR(   OC_TILE, Station, Record().train_station.tile ),
 	OCL_SVAR(   OC_TILE, Station, airport.tile ),
 	OCL_NULL( 2 ), ///< dock tile
-	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Station, train_station.w ),
+	OCL_SVAR( OC_FILE_U8 | OC_VAR_U16, Station, Record().train_station.w ),
 
 	OCL_NULL( 1 ),         ///< sort-index, no longer in use
 	OCL_NULL( 2 ),         ///< sign-width, no longer in use
@@ -394,9 +394,9 @@ static const OldChunks station_chunk[] = {
 
 	OCL_SVAR(  OC_UINT8, Station, time_since_load ),
 	OCL_SVAR(  OC_UINT8, Station, time_since_unload ),
-	OCL_SVAR(  OC_UINT8, Station, delete_ctr ),
-	OCL_SVAR(  OC_UINT8, Station, owner ),
-	OCL_SVAR(  OC_UINT8, Station, facilities ),
+	OCL_SVAR(  OC_UINT8, Station, Record().delete_ctr ),
+	OCL_SVAR(  OC_UINT8, Station, Record().owner ),
+	OCL_SVAR(  OC_UINT8, Station, Record().facilities ),
 	OCL_SVAR( OC_TTD | OC_UINT8, Station, airport.type ),
 	OCL_SVAR( OC_TTO | OC_FILE_U16 | OC_VAR_U64, Station, airport.blocks ),
 	OCL_NULL( 3 ),          ///< bus/truck status, blocked months, no longer in use
@@ -415,14 +415,14 @@ static bool LoadOldStation(LoadgameState &ls, int num)
 
 	if (!LoadChunk(ls, st, station_chunk)) return false;
 
-	if (st->xy != 0) {
-		st->town = RemapTown(st->xy);
+	if (st->Record().xy != 0) {
+		st->Record().town = RemapTown(st->Record().xy);
 
 		if (_savegame_type == SGT_TTO) {
 			if (IsInsideBS(_old_string_id, 0x180F, 32)) {
-				st->string_id = STR_SV_STNAME + (_old_string_id - 0x180F); // automatic name
+				st->Record().string_id = STR_SV_STNAME + (_old_string_id - 0x180F); // automatic name
 			} else {
-				st->string_id = _old_string_id + 0x2800; // custom name
+				st->Record().string_id = _old_string_id + 0x2800; // custom name
 			}
 
 			if (st->airport.blocks.Test(AirportBlock{8})) {
@@ -433,7 +433,7 @@ static bool LoadOldStation(LoadgameState &ls, int num)
 				st->airport.type = 0; // small airport
 			}
 		} else {
-			st->string_id = RemapOldStringID(_old_string_id);
+			st->Record().string_id = RemapOldStringID(_old_string_id);
 		}
 	} else {
 		delete st;
@@ -949,7 +949,7 @@ bool LoadOldVehicle(LoadgameState &ls, int num)
 
 		if (_cargo_count != 0 && CanAllocateCargoPacket()) {
 			StationID source =    (_cargo_source == 0xFF) ? StationID::Invalid() : StationID{_cargo_source};
-			TileIndex source_xy = (source != StationID::Invalid()) ? Station::Get(source)->xy : (TileIndex)0;
+			TileIndex source_xy = (source != StationID::Invalid()) ? Station::Get(source)->Record().xy : (TileIndex)0;
 			v->cargo.Append(NewCargoPacket(_cargo_count, _cargo_periods, source, source_xy, 0));
 		}
 	}

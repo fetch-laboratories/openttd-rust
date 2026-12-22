@@ -21,7 +21,7 @@
 //! for its object's evaluation, which may reenter a scope function with the same record, so the
 //! record is read through its pointer and no Rust reference to it lives across a call; a body
 //! that no reentry writes may copy the fields it reads once at its start.
-use crate::base_station_base;
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::bridge_type::BridgeableTileInfo;
 use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::engine::bindings::GrfProps;
@@ -41,12 +41,11 @@ use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
-use crate::newgrf_station::{clamp_build_date, commands, stations};
+use crate::newgrf_station::{clamp_build_date, commands};
 use crate::raw_field::read_field;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
-use crate::station::BaseStation;
 use crate::strings_type::StringID;
 
 use crate::station_map::get_custom_road_stop_spec_index;
@@ -56,7 +55,6 @@ use crate::station_type::{
 };
 use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
 use crate::tile_type::TileIndex;
-use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
@@ -74,7 +72,7 @@ crate::abi::shared_records! {
         /// %Tile of the station.
         pub tile: TileIndex => "TileIndex",
         /// Instance of the station.
-        pub st: *mut BaseStation => "BaseStation *",
+        pub st: *mut BaseStation => "OpenTTDBaseStation *",
         /// Station (type) specification.
         pub roadstopspec: *const RoadStopSpec => "const RoadStopSpec *",
         /// Type of cargo of the station.
@@ -280,9 +278,8 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
         return 0;
     }
 
-    let shared = services().shared();
     let mut bits = u32::from((crate::newgrf_station::services().random_bits)(st));
-    if tile != TileIndex::INVALID_TILE && (stations(shared).is_station)(st) {
+    if tile != TileIndex::INVALID_TILE && Station::is_expected(st) {
         bits |= u32::from((services().get_road_stop_random_bits)(st, tile.base())) << 16;
     }
     bits
@@ -337,7 +334,7 @@ fn variable_town(shared: &Shared, st: *mut BaseStation, tile: TileIndex) -> *con
     if st.is_null() {
         crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX)
     } else {
-        (commands(shared).station_town)(st)
+        base_station_base::town(st)
     }
 }
 
@@ -379,7 +376,7 @@ pub(crate) unsafe fn get_variable(
     };
     // SAFETY: The caller's contract: a resolver's file is live while it resolves.
     let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
-    let station_index = || crate::base_station_base::index(stations(shared).graphs, st);
+    let station_index = || base_station_base::index(st);
 
     let get_road_type_variable = |rtt: RoadTramType| -> u32 {
         let rt = if this_tile == TileIndex::INVALID_TILE {
@@ -481,11 +478,11 @@ pub(crate) unsafe fn get_variable(
         0x47 => {
             return crate::newgrf_commons::get_company_info(
                 shared,
-                crate::company_type::CompanyID::from_base(if st.is_null() {
-                    (shared.current_company)()
+                if st.is_null() {
+                    crate::company_type::CompanyID::from_base((shared.current_company)())
                 } else {
-                    (stations(shared).station_owner)(st)
-                }),
+                    base_station_base::owner(st)
+                },
                 ptr::null(),
             );
         }
@@ -598,7 +595,7 @@ pub(crate) unsafe fn get_variable(
             }
 
             if is_custom_road_stop_spec_index(nearby_tile) {
-                let base = base_station_base::get_by_tile(shared, nearby_tile);
+                let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
                 let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
                 let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
                 let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
@@ -628,7 +625,7 @@ pub(crate) unsafe fn get_variable(
                 return 0;
             }
 
-            let base = base_station_base::get_by_tile(shared, nearby_tile);
+            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
             return (s.roadstop_speclist_grfid)(
                 base,
                 get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize,
@@ -661,7 +658,7 @@ pub(crate) unsafe fn get_variable(
                 get_custom_road_stop_spec_index(commands, this_tile) as usize,
             );
 
-            let base = base_station_base::get_by_tile(shared, nearby_tile);
+            let base = BaseStation::get_by_tile(&World::new(shared), nearby_tile);
             let index = get_custom_road_stop_spec_index(commands, nearby_tile) as usize;
             if (s.roadstop_speclist_grfid)(base, index) == grfid {
                 return u32::from((s.roadstop_speclist_localidx)(base, index));
@@ -685,7 +682,7 @@ pub(crate) unsafe fn get_variable(
             return if st.is_null() {
                 0
             } else {
-                u32::from((stations(shared).facilities)(st))
+                u32::from(base_station_base::facilities(st).base())
             };
         }
 
@@ -694,7 +691,7 @@ pub(crate) unsafe fn get_variable(
             return clamp_build_date(if st.is_null() {
                 calendar_date()
             } else {
-                CalendarDate::from_base((crate::newgrf_station::services().build_date)(st))
+                base_station_base::build_date(st)
             });
         }
 
@@ -829,7 +826,6 @@ unsafe fn road_stop_resolver_object_body(
     ro: *mut ResolverObject,
     roadstop_scope: *mut RoadStopScopeResolver,
 ) {
-    let s = services();
     let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
     // SAFETY: The caller's contract.
     let (st, roadstopspec) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).roadstopspec) };
@@ -840,7 +836,7 @@ unsafe fn road_stop_resolver_object_body(
     if st.is_null() {
         /* No station, so we are in a purchase list */
         ctype = CargoGRFFileProps::SG_PURCHASE;
-    } else if (stations(s.shared()).is_station)(st) {
+    } else if Station::is_expected(st) {
         // `const Station *station = Station::From(st);`
         /* Pick the first cargo that we have waiting */
         // The sorted vector, in its order; each entry is read before the count of its cargo.
@@ -914,7 +910,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let t: *mut TownHandle = if st.is_null() {
         crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX).cast_mut()
     } else {
-        (commands(shared).station_town)(st).cast_mut()
+        base_station_base::town(st).cast_mut()
     };
     if t.is_null() {
         return None;
@@ -1174,7 +1170,7 @@ pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
     let s = services();
     RoadStopAnimationBase::animate_tile(
         ss,
-        base_station_base::get_by_tile(s.shared(), tile),
+        BaseStation::get_by_tile(&World::new(s.shared()), tile),
         tile,
         read_field!(ss, flags).test(RoadStopSpecFlag::Cb141RandomBits),
         0,
@@ -1417,7 +1413,7 @@ pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
 
     let s = services();
     let shared = s.shared();
-    let st = base_station_base::get_by_tile(shared, t);
+    let st = BaseStation::get_by_tile(&World::new(shared), t);
     let specindex = get_custom_road_stop_spec_index(commands(shared), t) as usize;
     if specindex < (s.roadstop_speclist_size)(st) {
         (s.roadstop_speclist_spec)(st, specindex)

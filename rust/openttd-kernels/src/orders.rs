@@ -33,6 +33,7 @@
 //! replace the vehicle's list or grow its orders.
 
 use crate::base_consist::{VehicleFlag, VehicleFlags};
+use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -635,7 +636,7 @@ crate::abi::service_table! {
         /// `GetVehicleCannotUseStationReason(v, st)`.
         pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
             v: *mut OpenTTDVehicleShell,
-            st: *const crate::station_type::BaseStation,
+            st: *const BaseStation,
         ) -> u32,
         /// `InvalidateVehicleOrder(v, data)`.
         pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
@@ -651,8 +652,6 @@ crate::abi::service_table! {
         pub station_commands: *const crate::station_cmd::CommandServicesTable,
         /// The vehicle transaction table, for `IsUniqueVehicleName` and `Vehicle::name`.
         pub vehicle_transactions: *const crate::vehicle_transactions::TransactionServices,
-        /// `Waypoint::GetIfValid(index)`, null where invalid (#634).
-        pub waypoint_get_if_valid: extern "C" fn(index: u16) -> *mut crate::station_type::BaseStation,
     }
 }
 
@@ -732,12 +731,6 @@ impl Leaves {
     /// `_network_server`.
     pub(crate) fn network_server(&self) -> bool {
         (self.company().network_server)()
-    }
-    /// The station catchment table, for `Station::GetIfValid`.
-    #[expect(unsafe_code, reason = "reads the process-lifetime service table")]
-    fn catchment(&self) -> &'static crate::station::CatchmentServices {
-        // SAFETY: The shared getter returns the process-lifetime catchment table.
-        unsafe { &*(self.shared().station_catchment)() }
     }
     /// The vehicle visit table.
     fn visits(&self) -> &'static crate::vehicle::visits::Services {
@@ -1940,22 +1933,6 @@ impl OrderBackupRef {
     }
 }
 
-/// `BaseStation::GetIfValid(index)`, null where invalid.
-#[expect(unsafe_code, reason = "reads the process-lifetime station table")]
-fn base_station_get_if_valid(index: StationID, s: &Leaves) -> *mut crate::station::BaseStation {
-    // SAFETY: The station command table names the process-lifetime station table.
-    let station = unsafe { &*s.station_commands().station };
-    (station.get)(index.base())
-}
-
-/// `BaseStation::owner` of a station a lookup returned.
-#[expect(unsafe_code, reason = "reads the process-lifetime station table")]
-fn base_station_owner(st: *mut crate::station::BaseStation, s: &Leaves) -> Owner {
-    // SAFETY: The station command table names the process-lifetime station table.
-    let station = unsafe { &*s.station_commands().station };
-    CompanyID::from_base((station.station_owner)(st))
-}
-
 /// `new OrderList()` followed by the constructor's body: `orders` in place and
 /// `Initialize(v)`.
 fn new_order_list(v: VehicleRef, orders: impl FnOnce(OrderListRef), s: &Leaves) -> OrderListRef {
@@ -2030,8 +2007,9 @@ impl OrderListRef {
             if order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
-                let bs = base_station_get_if_valid(order.get_destination().to_station_id(), s);
-                if !bs.is_null() && base_station_owner(bs, s) == Owner::OWNER_NONE {
+                let bs =
+                    BaseStation::get_if_valid(s.shared(), order.get_destination().to_station_id());
+                if !bs.is_null() && base_station_base::owner(bs) == Owner::OWNER_NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
                 }
@@ -2203,8 +2181,8 @@ impl OrderListRef {
         if new_order.is_type(OrderType::OT_GOTO_STATION)
             || new_order.is_type(OrderType::OT_GOTO_WAYPOINT)
         {
-            let bs = (s.shared().base_station)(new_order.get_destination().to_station_id().base());
-            if base_station_owner(bs, s) == Owner::OWNER_NONE {
+            let bs = BaseStation::get(s.shared(), new_order.get_destination().to_station_id());
+            if base_station_base::owner(bs) == Owner::OWNER_NONE {
                 invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
             }
         }
@@ -3140,7 +3118,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
 #[expect(unsafe_code, reason = "calls the native station usability check")]
 fn get_vehicle_cannot_use_station_reason(
     v: VehicleRef,
-    st: *const crate::station_type::BaseStation,
+    st: *const BaseStation,
     s: &Leaves,
 ) -> StringID {
     // SAFETY: The live vehicle shell and the station the caller resolved for
@@ -3184,15 +3162,15 @@ pub(crate) fn get_location(
     match order.get_type() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.r#type() == VehicleType::VEH_AIRCRAFT {
-                return TileIndex::from_base((s.station_commands().airport_tile)(
-                    crate::station_base::station_get(
-                        order.get_destination().to_station_id(),
-                        crate::newgrf_airport::runtime(),
-                    )
-                    .cast(),
-                ));
+                return TileIndex::from_base((s.station_commands().airport_tile)(Station::get(
+                    s.shared(),
+                    order.get_destination().to_station_id(),
+                )));
             }
-            crate::base_station_base::xy((s.shared().base_station)(order.get_destination().base()))
+            base_station_base::xy(BaseStation::get(
+                s.shared(),
+                order.get_destination().to_station_id(),
+            ))
         }
         OrderType::OT_GOTO_DEPOT => {
             if order.get_destination()
@@ -3201,13 +3179,10 @@ pub(crate) fn get_location(
                 return TileIndex::INVALID_TILE;
             }
             if v.r#type() == VehicleType::VEH_AIRCRAFT {
-                crate::base_station_base::xy(
-                    crate::station_base::station_get(
-                        order.get_destination().to_station_id(),
-                        crate::newgrf_airport::runtime(),
-                    )
-                    .cast(),
-                )
+                base_station_base::xy(Station::get(
+                    s.shared(),
+                    order.get_destination().to_station_id(),
+                ))
             } else {
                 depot_get_xy(order.get_destination().to_depot_id(), s)
             }
@@ -3629,11 +3604,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                 /* Does station have a load-bay for this vehicle? */
                 if order.is_type(OrderType::OT_GOTO_STATION) {
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::station_base::station_get(
-                        order.get_destination().to_station_id(),
-                        airports,
-                    )
-                    .cast::<crate::station::BaseStation>();
+                    let st = Station::get(s.shared(), order.get_destination().to_station_id());
 
                     n_st = n_st.wrapping_add(1);
                     if !crate::vehicle_func::can_vehicle_use_station(v, st, airports) {
@@ -4019,8 +3990,9 @@ pub(crate) fn update_order_dest(
         OrderType::OT_GOTO_WAYPOINT => {
             crate::vehicle_base::set_dest_tile(
                 v,
-                crate::base_station_base::xy((s.shared().base_station)(
-                    order.get_destination().base(),
+                base_station_base::xy(BaseStation::get(
+                    s.shared(),
+                    order.get_destination().to_station_id(),
                 )),
             );
             return true;
@@ -4260,9 +4232,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
 /// `ship_station` accessor.
 #[expect(unsafe_code, reason = "field-sized read of a ship station area")]
 fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
-    let area = (s.station_commands().ship_station_area)(
-        crate::station_base::station_get(st, crate::newgrf_airport::runtime()).cast(),
-    );
+    let area = (s.station_commands().ship_station_area)(Station::get(s.shared(), st));
     read_field!(area, tile)
 }
 
@@ -4321,15 +4291,15 @@ pub(crate) fn cmd_insert_order(
     match new_order.get_type() {
         OrderType::OT_GOTO_STATION => {
             let st_id = new_order.get_destination().to_station_id();
-            let st = (s.catchment().station_if_valid)(st_id);
+            let st = Station::get_if_valid(s.shared(), st_id);
             if st.is_null() {
                 return crate::command_func::cmd_error(cost);
             }
 
-            if base_station_owner(st, s) != Owner::OWNER_NONE {
+            if base_station_base::owner(st) != Owner::OWNER_NONE {
                 cost.ownership(
                     s.commands(),
-                    base_station_owner(st, s),
+                    base_station_base::owner(st),
                     TileIndex::from_base(0),
                 );
                 if cost.failed() {
@@ -4402,7 +4372,7 @@ pub(crate) fn cmd_insert_order(
             {
                 if v.r#type() == VehicleType::VEH_AIRCRAFT {
                     let st_id = new_order.get_destination().to_station_id();
-                    let st = (s.catchment().station_if_valid)(st_id);
+                    let st = Station::get_if_valid(s.shared(), st_id);
 
                     if st.is_null() {
                         return crate::command_func::cmd_error(cost);
@@ -4410,7 +4380,7 @@ pub(crate) fn cmd_insert_order(
 
                     cost.ownership(
                         s.commands(),
-                        base_station_owner(st, s),
+                        base_station_base::owner(st),
                         TileIndex::from_base(0),
                     );
                     if cost.failed() {
@@ -4525,11 +4495,12 @@ pub(crate) fn cmd_insert_order(
         }
 
         OrderType::OT_GOTO_WAYPOINT => {
-            let wp = (s.waypoint_get_if_valid)(new_order.get_destination().base());
+            let wp =
+                Waypoint::get_if_valid(s.shared(), new_order.get_destination().to_station_id());
             if wp.is_null() {
                 return crate::command_func::cmd_error(cost);
             }
-            let facilities = s.station_commands().facilities(wp);
+            let facilities = base_station_base::facilities(wp);
 
             match v.r#type() {
                 VehicleType::VEH_TRAIN => {
@@ -4540,7 +4511,7 @@ pub(crate) fn cmd_insert_order(
 
                     cost.ownership(
                         s.commands(),
-                        base_station_owner(wp, s),
+                        base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
                     if cost.failed() {
@@ -4558,7 +4529,7 @@ pub(crate) fn cmd_insert_order(
 
                     cost.ownership(
                         s.commands(),
-                        base_station_owner(wp, s),
+                        base_station_base::owner(wp),
                         TileIndex::from_base(0),
                     );
                     if cost.failed() {
@@ -4570,10 +4541,10 @@ pub(crate) fn cmd_insert_order(
                     if !facilities.test(crate::station_type::StationFacility::Dock) {
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
-                    if base_station_owner(wp, s) != Owner::OWNER_NONE {
+                    if base_station_base::owner(wp) != Owner::OWNER_NONE {
                         cost.ownership(
                             s.commands(),
-                            base_station_owner(wp, s),
+                            base_station_base::owner(wp),
                             TileIndex::from_base(0),
                         );
                         if cost.failed() {
@@ -5441,8 +5412,7 @@ pub(crate) fn cmd_clone_order(
                      * are temporarily invalid due to reconstruction. */
                     let st_id = order.get_destination().to_station_id();
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::station_base::station_get(st_id, airports)
-                        .cast::<crate::station::BaseStation>();
+                    let st = Station::get(s.shared(), st_id);
                     if crate::vehicle_func::can_vehicle_use_station(src, st, airports)
                         && !crate::vehicle_func::can_vehicle_use_station(dst, st, airports)
                     {
@@ -5525,8 +5495,7 @@ pub(crate) fn cmd_clone_order(
                     }
                     let st_id = order.get_destination().to_station_id();
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::station_base::station_get(st_id, airports)
-                        .cast::<crate::station::BaseStation>();
+                    let st = Station::get(s.shared(), st_id);
                     if !crate::vehicle_func::can_vehicle_use_station(dst, st, airports) {
                         return cost.error_extra(
                             STR_ERROR_CAN_T_COPY_SHARE_ORDER,

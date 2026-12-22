@@ -13,7 +13,8 @@
 //! both live for the process. The caller holds the game-state mutex, and no callback runs
 //! between the lookup and the read.
 
-use crate::company_type::{CompanyID, Owner};
+use crate::base_station_base::{self, Station};
+use crate::company_type::Owner;
 use crate::script_companymode;
 use crate::script_error::enforce_deity_or_company_mode_valid;
 use crate::script_host;
@@ -27,21 +28,15 @@ pub(crate) const STATION_JOIN_ADJACENT: StationID = StationID::ADJACENT_STATION;
 
 /// `ScriptStation::IsValidStation`: checks whether the given station is valid and owned by
 /// you.
-#[expect(unsafe_code, reason = "reads the process-lifetime station tables")]
 pub(crate) fn is_valid_station(shared: &Services, station_id: StationID) -> bool {
     if !enforce_deity_or_company_mode_valid(shared) {
         return false;
     }
-    // SAFETY: The module's contract: the catchment table and the station table it names live
-    // for the process.
-    let c = unsafe { &*(shared.station_catchment)() };
-    let st = (c.station_if_valid)(station_id);
+    let st = Station::get_if_valid(shared, station_id);
     if st.is_null() {
         return false;
     }
-    // SAFETY: As above.
-    let station = unsafe { &*c.station };
-    let owner = CompanyID::from_base((station.station_owner)(st));
+    let owner = base_station_base::owner(st);
     owner == script_host::get_company()
         || script_companymode::is_deity()
         || owner == Owner::OWNER_NONE

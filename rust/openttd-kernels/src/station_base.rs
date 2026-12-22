@@ -2,10 +2,11 @@
 //! Constants shared from `station_base.h`, `Airport::GetSpec` with the airport members read
 //! through it, and the hangar bodies of `struct Airport`.
 //!
-//! The station records stay C++'s and are read through the command table. An airport's spec is
+//! The airport members stay in the C++ shell and are read through the command table. An airport's spec is
 //! a slot of `newgrf_airport.rs`'s static array or the dummy constant: both live for the
 //! process, and what a slot holds changes only while GRFs load, so a spec read here is live
 //! and unchanged for the entry. Its `depots` view a constant table of `table/airport_movement.h`.
+use crate::base_station_base::BaseStation;
 use crate::bitmath_func::{has_bit, set_bit};
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::Direction;
@@ -93,14 +94,6 @@ pub(crate) fn has_vehicle_ever_tried_loading(last_speed: u8) -> bool {
     last_speed != 0
 }
 
-/// `Station::Get`: the station with index `index`.
-pub(crate) fn station_get(
-    index: StationID,
-    s: &crate::newgrf_airport::Services,
-) -> *mut crate::station::Station {
-    (s.get_station)(index.base())
-}
-
 /// `Airport::GetSpec`: get the `AirportSpec` from the airport type of this
 /// airport. If there is no airport (`tile == INVALID_TILE`) then return the
 /// dummy `AirportSpec`. `kind` reads the airport's type, which the original reads only
@@ -118,7 +111,7 @@ pub(crate) fn airport_get_spec(
 
 /// `st->airport.GetSpec()`: [`airport_get_spec`] of the airport of the station `st`.
 pub(crate) fn station_airport_get_spec(
-    st: *const crate::station::BaseStation,
+    st: *const BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> *const AirportSpec {
     let c = s.commands();
@@ -133,7 +126,7 @@ pub(crate) fn station_airport_get_spec(
 /// machine for the dummy airport in case this isn't an airport.
 #[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
 pub(crate) fn station_airport_get_fta(
-    st: *const crate::station::BaseStation,
+    st: *const BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> *const std::ffi::c_void {
     // SAFETY: The module's contract: a live spec; a field-sized load.
@@ -143,7 +136,7 @@ pub(crate) fn station_airport_get_fta(
 /// `st->airport.HasHangar()`: check if this airport has at least one hangar.
 #[expect(unsafe_code, reason = "a field-sized load of the airport's spec")]
 pub(crate) fn airport_has_hangar(
-    st: *const crate::station::BaseStation,
+    st: *const BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
     // SAFETY: The module's contract: a live spec; a field-sized load.
@@ -167,7 +160,7 @@ impl AirportHangars {
     /// `st->airport`'s tile and rotation, with `st->airport.GetSpec()` selected from the same
     /// read of the tile: the airport's type is read only for an airport, as `GetSpec` reads it.
     pub(crate) fn of_station(
-        st: *const crate::station::BaseStation,
+        st: *const BaseStation,
         s: &crate::newgrf_airport::Services,
     ) -> (Self, *const AirportSpec) {
         let c = s.commands();

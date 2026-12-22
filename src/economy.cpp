@@ -234,7 +234,6 @@ static const OpenTTDCargoServices _cargo_services = {
 	.resolver = &GetIndustryResolverServices(),
 	.set_payment = RustVehicleSetPayment,
 	.shared = &GetRustSharedServices(),
-	.station_town = RustStationStationTown<const Station>,
 	.stations = &GetRustStationServices(),
 	.subsidies = RustSubsidyServices,
 	.vehicles = &GetRustVehicleServices(),

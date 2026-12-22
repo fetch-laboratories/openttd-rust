@@ -6,6 +6,7 @@
 use super::{articulated, build, vehicle_ref};
 use crate::aircraft::AircraftSubType;
 use crate::airport::AirportMovementStates;
+use crate::base_station_base::Station;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
@@ -13,7 +14,6 @@ use crate::engine::Lifecycle;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::services::CommandCost;
 use crate::services_assert::native_assert;
-use crate::station::Station;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
@@ -27,7 +27,6 @@ const HRS_ROTOR_STOPPED: u8 = 0;
 pub struct Services {
     pub articulated: &'static articulated::Services,
     pub new_road: extern "C" fn(u32) -> *mut (),
-    pub station: extern "C" fn(u32) -> *const Station,
     pub new_aircraft: extern "C" fn() -> *mut (),
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
@@ -176,18 +175,18 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let r = s.refit;
     let c = r.common;
     let b = c.base;
-    let st = (k.station)(tile.base());
+    let st = Station::get_by_tile(&crate::map_func::World::new(b.shared), tile);
     /* Prevent building aircraft types at places which can't handle them */
     if !crate::vehicle_func::can_engine_use_station(
         crate::vehicle::EngineRef::of(e).index(),
-        st.cast(),
+        st,
         crate::newgrf_airport::runtime(),
     ) {
         crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
         return ptr::null_mut();
     }
     let airports = crate::newgrf_airport::runtime();
-    let (airport, spec) = crate::station_base::AirportHangars::of_station(st.cast(), airports);
+    let (airport, spec) = crate::station_base::AirportHangars::of_station(st, airports);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };
     /* Make sure all aircraft end up in the first tile of the hangar. */
@@ -313,7 +312,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
-        articulated, new_road, station,
+        articulated, new_road,
         new_aircraft, aircraft_place, aircraft_properties,
         service_flags,
     };

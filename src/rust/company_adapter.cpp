@@ -94,11 +94,6 @@ template <typename T> static OpenTTDCompanyPoolCursor Co_next(uint32_t from) noe
 	for (T *item : T::Iterate(from)) return {.item = item, .index = item->index.base()};
 	return {.item = nullptr, .index = UINT32_MAX};
 }
-static OpenTTDCompanyPoolCursor Co_next_waypoint(uint32_t from) noexcept
-{
-	if (Waypoint *wp = OpenTTDNextWaypoint(from)) return {.item = static_cast<BaseStation *>(wp), .index = RustBaseStationID(wp)};
-	return {.item = nullptr, .index = UINT32_MAX};
-}
 static bool Co_parse_company_manager_face(Company *c) noexcept
 {
 	if (_company_manager_face.empty()) return false;
@@ -154,7 +149,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
 		.next_sign = Co_next<Sign>,
-		.next_waypoint = Co_next_waypoint,
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,

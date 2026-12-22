@@ -13,8 +13,6 @@ inline uint32_t RustSaveReferenceIndex(const void *obj) noexcept
 {
 	if constexpr (std::is_same_v<T, Vehicle>) {
 		return RustVehicleIndexOpaque(obj);
-	} else if constexpr (std::is_same_v<T, Station>) {
-		return RustBaseStationID(static_cast<const Station *>(obj));
 	} else if constexpr (std::is_same_v<T, Town>) {
 		return RustTownAuthorityIndex(static_cast<const OpenTTDTownHandle *>(obj));
 	} else {
@@ -28,9 +26,7 @@ inline void *RustSaveReferenceGet(size_t index) noexcept
 {
 	if (!T::IsValidID(index)) return nullptr;
 	/* Validate the full size_t index before narrowing it for shared accessors. */
-	if constexpr (std::is_same_v<T, Station>) {
-		return RustStationGet<Station *>(static_cast<uint16_t>(index));
-	} else if constexpr (std::is_same_v<T, Town>) {
+	if constexpr (std::is_same_v<T, Town>) {
 		return OpenTTDTownShellByID(static_cast<uint32_t>(index));
 	} else {
 		return T::Get(index);

@@ -96,8 +96,8 @@
 	if (!::IsTileType(tile, MP_STATION)) return -1;
 
 	const Station *st = ::Station::GetByTile(tile);
-	if (st->owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return -1;
-	if (!st->facilities.Test(StationFacility::Airport)) return -1;
+	if (st->Record().owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return -1;
+	if (!st->Record().facilities.Test(StationFacility::Airport)) return -1;
 
 	return st->airport.GetNumHangars();
 }
@@ -110,8 +110,8 @@
 	if (GetNumHangars(tile) < 1) return INVALID_TILE;
 
 	const Station *st = ::Station::GetByTile(tile);
-	if (st->owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return INVALID_TILE;
-	if (!st->facilities.Test(StationFacility::Airport)) return INVALID_TILE;
+	if (st->Record().owner != ScriptObject::GetCompany() && ScriptCompanyMode::IsValid()) return INVALID_TILE;
+	if (!st->Record().facilities.Test(StationFacility::Airport)) return INVALID_TILE;
 
 	return st->airport.GetHangarTile(0);
 }

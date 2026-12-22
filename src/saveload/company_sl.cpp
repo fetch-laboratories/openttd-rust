@@ -131,8 +131,8 @@ void AfterLoadCompanyStats()
 
 	/* Collect airport count. */
 	for (const Station *st : Station::Iterate()) {
-		if (st->facilities.Test(StationFacility::Airport) && Company::IsValidID(st->owner)) {
-			Company::Get(st->owner)->Record().infrastructure.airport++;
+		if (st->Record().facilities.Test(StationFacility::Airport) && Company::IsValidID(st->Record().owner)) {
+			Company::Get(st->Record().owner)->Record().infrastructure.airport++;
 		}
 	}
 

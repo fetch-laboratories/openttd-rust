@@ -311,8 +311,8 @@ protected:
 		this->stations_per_cargo_type_no_rating = 0;
 
 		for (const Station *st : Station::Iterate()) {
-			if (this->filter.facilities.Any(st->facilities)) { // only stations with selected facilities
-				if (st->owner == owner || (st->owner == OWNER_NONE && HasStationInUse(st->index, true, owner))) {
+			if (this->filter.facilities.Any(st->Record().facilities)) { // only stations with selected facilities
+				if (st->Record().owner == owner || (st->Record().owner == OWNER_NONE && HasStationInUse(st->index, true, owner))) {
 					bool has_rating = false;
 					/* Add to the station/cargo counts. */
 					for (CargoType cargo = 0; cargo < NUM_CARGO; ++cargo) {
@@ -352,7 +352,7 @@ protected:
 	/** Sort stations by their type */
 	static bool StationTypeSorter(const Station * const &a, const Station * const &b, const CargoTypes &)
 	{
-		return a->facilities < b->facilities;
+		return a->Record().facilities < b->Record().facilities;
 	}
 
 	/** Sort stations by their waiting cargo */
@@ -512,13 +512,13 @@ public:
 				auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->stations);
 				for (auto it = first; it != last; ++it) {
 					const Station *st = *it;
-					assert(st->xy != INVALID_TILE);
+					assert(st->Record().xy != INVALID_TILE);
 
 					/* Do not do the complex check HasStationInUse here, it may be even false
 					 * when the order had been removed and the station list hasn't been removed yet */
-					assert(st->owner == owner || st->owner == OWNER_NONE);
+					assert(st->Record().owner == owner || st->Record().owner == OWNER_NONE);
 
-					int x = DrawString(tr.left, tr.right, tr.top + (line_height - GetCharacterHeight(FS_NORMAL)) / 2, GetString(STR_STATION_LIST_STATION, st->index, st->facilities));
+					int x = DrawString(tr.left, tr.right, tr.top + (line_height - GetCharacterHeight(FS_NORMAL)) / 2, GetString(STR_STATION_LIST_STATION, st->index, st->Record().facilities));
 					x += rtl ? -text_spacing : text_spacing;
 
 					/* show cargo waiting and station ratings */
@@ -613,12 +613,12 @@ public:
 
 				const Station *st = *it;
 				/* do not check HasStationInUse - it is slow and may be invalid */
-				assert(st->owner == this->window_number || st->owner == OWNER_NONE);
+				assert(st->Record().owner == this->window_number || st->Record().owner == OWNER_NONE);
 
 				if (_ctrl_pressed) {
-					ShowExtraViewportWindow(st->xy);
+					ShowExtraViewportWindow(st->Record().xy);
 				} else {
-					ScrollMainWindowToTile(st->xy);
+					ScrollMainWindowToTile(st->Record().xy);
 				}
 				break;
 			}
@@ -1323,7 +1323,7 @@ struct StationViewWindow : public Window {
 	StationViewWindow(WindowDesc &desc, WindowNumber window_number) : Window(desc)
 	{
 		this->CreateNestedTree();
-		this->GetWidget<NWidgetStacked>(WID_SV_CLOSE_AIRPORT_SEL)->SetDisplayedPlane(Station::Get(window_number)->facilities.Test(StationFacility::Airport) ? 0 : SZSP_NONE);
+		this->GetWidget<NWidgetStacked>(WID_SV_CLOSE_AIRPORT_SEL)->SetDisplayedPlane(Station::Get(window_number)->Record().facilities.Test(StationFacility::Airport) ? 0 : SZSP_NONE);
 		this->vscroll = this->GetScrollbar(WID_SV_SCROLLBAR);
 		/* Nested widget tree creation is done in two steps to ensure that this->GetWidget<NWidgetCore>(WID_SV_ACCEPTS_RATINGS) exists in UpdateWidgetSize(). */
 		this->FinishInitNested(window_number);
@@ -1334,7 +1334,7 @@ struct StationViewWindow : public Window {
 		this->SelectSortBy(_settings_client.gui.station_gui_sort_by);
 		this->sort_orders[0] = SO_ASCENDING;
 		this->SelectSortOrder((SortOrder)_settings_client.gui.station_gui_sort_order);
-		this->owner = Station::Get(window_number)->owner;
+		this->owner = Station::Get(window_number)->Record().owner;
 	}
 
 	void OnInit() override
@@ -1424,16 +1424,16 @@ struct StationViewWindow : public Window {
 		this->vscroll->SetCount(cargo.GetNumChildren()); // update scrollbar
 
 		/* disable some buttons */
-		this->SetWidgetDisabledState(WID_SV_RENAME,   st->owner != _local_company);
-		this->SetWidgetDisabledState(WID_SV_TRAINS,   !st->facilities.Test(StationFacility::Train));
-		this->SetWidgetDisabledState(WID_SV_ROADVEHS, !st->facilities.Test(StationFacility::TruckStop) && !st->facilities.Test(StationFacility::BusStop));
-		this->SetWidgetDisabledState(WID_SV_SHIPS,    !st->facilities.Test(StationFacility::Dock));
-		this->SetWidgetDisabledState(WID_SV_PLANES,   !st->facilities.Test(StationFacility::Airport));
-		this->SetWidgetDisabledState(WID_SV_CLOSE_AIRPORT, !st->facilities.Test(StationFacility::Airport) || st->owner != _local_company || st->owner == OWNER_NONE); // Also consider SE, where _local_company == OWNER_NONE
-		this->SetWidgetLoweredState(WID_SV_CLOSE_AIRPORT, st->facilities.Test(StationFacility::Airport) && st->airport.blocks.Test(AirportBlock::AirportClosed));
+		this->SetWidgetDisabledState(WID_SV_RENAME,   st->Record().owner != _local_company);
+		this->SetWidgetDisabledState(WID_SV_TRAINS,   !st->Record().facilities.Test(StationFacility::Train));
+		this->SetWidgetDisabledState(WID_SV_ROADVEHS, !st->Record().facilities.Test(StationFacility::TruckStop) && !st->Record().facilities.Test(StationFacility::BusStop));
+		this->SetWidgetDisabledState(WID_SV_SHIPS,    !st->Record().facilities.Test(StationFacility::Dock));
+		this->SetWidgetDisabledState(WID_SV_PLANES,   !st->Record().facilities.Test(StationFacility::Airport));
+		this->SetWidgetDisabledState(WID_SV_CLOSE_AIRPORT, !st->Record().facilities.Test(StationFacility::Airport) || st->Record().owner != _local_company || st->Record().owner == OWNER_NONE); // Also consider SE, where _local_company == OWNER_NONE
+		this->SetWidgetLoweredState(WID_SV_CLOSE_AIRPORT, st->Record().facilities.Test(StationFacility::Airport) && st->airport.blocks.Test(AirportBlock::AirportClosed));
 
 		extern const Station *_viewport_highlight_station;
-		this->SetWidgetDisabledState(WID_SV_CATCHMENT, st->facilities.None());
+		this->SetWidgetDisabledState(WID_SV_CATCHMENT, st->Record().facilities.None());
 		this->SetWidgetLoweredState(WID_SV_CATCHMENT, _viewport_highlight_station == st);
 
 		this->DrawWidgets();
@@ -1479,7 +1479,7 @@ struct StationViewWindow : public Window {
 	{
 		if (widget == WID_SV_CAPTION) {
 			const Station *st = Station::Get(this->window_number);
-			return GetString(STR_STATION_VIEW_CAPTION, st->index, st->facilities);
+			return GetString(STR_STATION_VIEW_CAPTION, st->index, st->Record().facilities);
 		}
 
 		return this->Window::GetWidgetString(widget, stringid);
@@ -1829,7 +1829,7 @@ struct StationViewWindow : public Window {
 					if (grouping == GR_NEXT && str == STR_STATION_VIEW_VIA) str = this->SearchNonStop(cd, station, column);
 
 					if (pos == -this->scroll_to_row && Station::IsValidID(station)) {
-						ScrollMainWindowToTile(Station::Get(station)->xy);
+						ScrollMainWindowToTile(Station::Get(station)->Record().xy);
 					}
 				}
 
@@ -1892,8 +1892,8 @@ struct StationViewWindow : public Window {
 		bool rtl = _current_text_dir == TD_RTL;
 		Rect tr = r.Shrink(WidgetDimensions::scaled.framerect);
 
-		if (st->town->exclusive_counter > 0) {
-			tr.top = DrawStringMultiLine(tr, GetString(st->town->exclusivity == st->owner ? STR_STATION_VIEW_EXCLUSIVE_RIGHTS_SELF : STR_STATION_VIEW_EXCLUSIVE_RIGHTS_COMPANY, st->town->exclusivity));
+		if (st->Record().town->exclusive_counter > 0) {
+			tr.top = DrawStringMultiLine(tr, GetString(st->Record().town->exclusivity == st->Record().owner ? STR_STATION_VIEW_EXCLUSIVE_RIGHTS_SELF : STR_STATION_VIEW_EXCLUSIVE_RIGHTS_COMPANY, st->Record().town->exclusivity));
 			tr.top += WidgetDimensions::scaled.vsep_wide;
 		}
 
@@ -1971,9 +1971,9 @@ struct StationViewWindow : public Window {
 
 			case WID_SV_LOCATION:
 				if (_ctrl_pressed) {
-					ShowExtraViewportWindow(Station::Get(this->window_number)->xy);
+					ShowExtraViewportWindow(Station::Get(this->window_number)->Record().xy);
 				} else {
-					ScrollMainWindowToTile(Station::Get(this->window_number)->xy);
+					ScrollMainWindowToTile(Station::Get(this->window_number)->Record().xy);
 				}
 				break;
 
@@ -2005,7 +2005,7 @@ struct StationViewWindow : public Window {
 			case WID_SV_ROADVEHS: // Show list of scheduled road-vehicles to this station
 			case WID_SV_SHIPS:    // Show list of scheduled ships to this station
 			case WID_SV_PLANES: { // Show list of scheduled aircraft to this station
-				Owner owner = Station::Get(this->window_number)->owner;
+				Owner owner = Station::Get(this->window_number)->Record().owner;
 				ShowVehicleListWindow(owner, (VehicleType)(widget - WID_SV_TRAINS), static_cast<StationID>(this->window_number));
 				break;
 			}
@@ -2215,9 +2215,9 @@ static void AddNearbyStation(TileIndex tile, TileArea *ctx)
 	if (!T::IsValidID(sid)) return;
 
 	BaseStation *st = BaseStation::Get(sid);
-	if (st->owner != _local_company || std::ranges::find(_stations_nearby_list, sid) != _stations_nearby_list.end()) return;
+	if (st->Record().owner != _local_company || std::ranges::find(_stations_nearby_list, sid) != _stations_nearby_list.end()) return;
 
-	if (st->rect.BeforeAddRect(ctx->tile, ctx->w, ctx->h, StationRect::ADD_TEST).Succeeded()) {
+	if (st->Record().rect.BeforeAddRect(ctx->tile, ctx->w, ctx->h, StationRect::ADD_TEST).Succeeded()) {
 		_stations_nearby_list.push_back(sid);
 	}
 }
@@ -2242,15 +2242,15 @@ static void FindStationsNearby(TileArea ta, bool distant_join)
 
 	/* Look for deleted stations */
 	for (const BaseStation *st : BaseStation::Iterate()) {
-		if (T::IsValidBaseStation(st) && !st->IsInUse() && st->owner == _local_company) {
+		if (T::IsValidBaseStation(st) && !st->IsInUse() && st->Record().owner == _local_company) {
 			/* Include only within station spread (yes, it is strictly less than) */
-			if (std::max(DistanceMax(ta.tile, st->xy), DistanceMax(TileAddXY(ta.tile, ta.w - 1, ta.h - 1), st->xy)) < _settings_game.station.station_spread) {
-				_deleted_stations_nearby.emplace_back(st->xy, st->index);
+			if (std::max(DistanceMax(ta.tile, st->Record().xy), DistanceMax(TileAddXY(ta.tile, ta.w - 1, ta.h - 1), st->Record().xy)) < _settings_game.station.station_spread) {
+				_deleted_stations_nearby.emplace_back(st->Record().xy, st->index);
 
 				/* Add the station when it's within where we're going to build */
-				if (IsInsideBS(TileX(st->xy), TileX(ctx.tile), ctx.w) &&
-						IsInsideBS(TileY(st->xy), TileY(ctx.tile), ctx.h)) {
-					AddNearbyStation<T>(st->xy, &ctx);
+				if (IsInsideBS(TileX(st->Record().xy), TileX(ctx.tile), ctx.w) &&
+						IsInsideBS(TileY(st->Record().xy), TileY(ctx.tile), ctx.h)) {
+					AddNearbyStation<T>(st->Record().xy, &ctx);
 				}
 			}
 		}
@@ -2330,7 +2330,7 @@ struct SelectStationWindow : Window {
 			const BaseStation *st = BaseStation::Get(station);
 			d = maxdim(d, GetStringBoundingBox(T::IsWaypoint()
 				? GetString(STR_STATION_LIST_WAYPOINT, st->index)
-				: GetString(STR_STATION_LIST_STATION, st->index, st->facilities)));
+				: GetString(STR_STATION_LIST_STATION, st->index, st->Record().facilities)));
 		}
 
 		fill.height = resize.height = d.height;
@@ -2353,7 +2353,7 @@ struct SelectStationWindow : Window {
 				const BaseStation *st = BaseStation::Get(*it);
 				DrawString(tr, T::IsWaypoint()
 					? GetString(STR_STATION_LIST_WAYPOINT, st->index)
-					: GetString(STR_STATION_LIST_STATION, st->index, st->facilities));
+					: GetString(STR_STATION_LIST_STATION, st->index, st->Record().facilities));
 			}
 		}
 

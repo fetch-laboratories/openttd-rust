@@ -37,172 +37,108 @@
 
 /* Shared canonical road-stop association/container leaves. No element address
  * survives a call; evaluation may mutate storage but cannot reset these shells. */
-inline size_t RustStationSpecCount(const BaseStation *st) noexcept { return st->speclist.size(); }
-inline const StationSpec *RustStationSlotSpec(const BaseStation *st, size_t index) noexcept { return st->speclist[index].spec; }
-inline uint32_t RustStationSlotGRFID(const BaseStation *st, size_t index) noexcept { return st->speclist[index].grfid; }
-inline uint16_t RustStationSlotLocalID(const BaseStation *st, size_t index) noexcept { return st->speclist[index].localidx; }
-inline OpenTTDStationSpecVacancy RustStationSlotVacancy(const BaseStation *st, size_t index) noexcept { return {RustStationSlotSpec(st, index), RustStationSlotGRFID(st, index)}; }
-inline void RustStationSpecResize(BaseStation *st, size_t size) noexcept { st->speclist.resize(size); }
-inline void RustStationSpecClear(BaseStation *st) noexcept { st->speclist.clear(); }
-inline void RustStationRebindSpec(BaseStation *st, size_t index, const StationSpec *spec) noexcept { st->speclist[index].spec = spec; }
-inline void RustStationSetSpecSlot(BaseStation *st, uint8_t index, const StationSpec *spec, uint32_t grfid, uint16_t local_id) noexcept { RustStationRebindSpec(st, index, spec); auto &slot = st->speclist[index]; slot.grfid = grfid; slot.localidx = local_id; }
+inline size_t RustStationSpecCount(const OpenTTDBaseStation *st) noexcept { return st->shell->speclist.size(); }
+inline const StationSpec *RustStationSlotSpec(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->speclist[index].spec; }
+inline uint32_t RustStationSlotGRFID(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->speclist[index].grfid; }
+inline uint16_t RustStationSlotLocalID(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->speclist[index].localidx; }
+inline OpenTTDStationSpecVacancy RustStationSlotVacancy(const OpenTTDBaseStation *st, size_t index) noexcept { return {RustStationSlotSpec(st, index), RustStationSlotGRFID(st, index)}; }
+inline void RustStationSpecResize(OpenTTDBaseStation *st, size_t size) noexcept { st->shell->speclist.resize(size); }
+inline void RustStationSpecClear(OpenTTDBaseStation *st) noexcept { st->shell->speclist.clear(); }
+inline void RustStationRebindSpec(OpenTTDBaseStation *st, size_t index, const StationSpec *spec) noexcept { st->shell->speclist[index].spec = spec; }
+inline void RustStationSetSpecSlot(OpenTTDBaseStation *st, uint8_t index, const StationSpec *spec, uint32_t grfid, uint16_t local_id) noexcept { RustStationRebindSpec(st, index, spec); auto &slot = st->shell->speclist[index]; slot.grfid = grfid; slot.localidx = local_id; }
 inline uint32_t RustCustomStationIndex(uint32_t tile) noexcept { return GetCustomStationSpecIndex(TileIndex{tile}); }
-inline void RustStationSetCachedTriggers(BaseStation *st, uint16_t animation, CargoTypes cargo) noexcept { st->cached_anim_triggers = StationAnimationTriggers(animation); st->cached_cargo_triggers = cargo; }
-inline void RustStationSetCachedCargoTriggers(BaseStation *st, CargoTypes cargo) noexcept { st->cached_cargo_triggers = cargo; }
-inline uint8_t RustRoadStopRandomBits(const BaseStation *st, uint32_t tile) noexcept { return st->GetRoadStopRandomBits(TileIndex(tile)); }
-inline void RustRoadStopSetRandomBits(BaseStation *st, uint32_t tile, uint8_t bits) noexcept { st->SetRoadStopRandomBits(TileIndex(tile), bits); }
-inline uint8_t RustRoadStopAnimationFrame(BaseStation *st, uint32_t tile) noexcept { return st->GetRoadStopAnimationFrame(TileIndex(tile)); }
-inline size_t RustRoadStopSpecCount(const BaseStation *st) noexcept { return st->roadstop_speclist.size(); }
-inline const RoadStopSpec *RustRoadStopSlotSpec(const BaseStation *st, size_t index) noexcept { return st->roadstop_speclist[index].spec; }
-inline uint32_t RustRoadStopSlotGRFID(const BaseStation *st, size_t index) noexcept { return st->roadstop_speclist[index].grfid; }
-inline void RustRoadStopSpecResize(BaseStation *st, size_t size) noexcept { st->roadstop_speclist.resize(size); }
-inline void RustRoadStopSpecClear(BaseStation *st) noexcept { st->roadstop_speclist.clear(); }
-inline void RustRoadStopRebindSpec(BaseStation *st, size_t index, const RoadStopSpec *spec) noexcept { st->roadstop_speclist[index].spec = spec; }
-inline void RustRoadStopSetSpecSlot(BaseStation *st, size_t index, const RoadStopSpec *spec, uint32_t grfid, uint16_t local_id) noexcept { RustRoadStopRebindSpec(st, index, spec); auto &slot = st->roadstop_speclist[index]; slot.grfid = grfid; slot.localidx = local_id; }
-inline uint16_t RustRoadStopSlotLocalID(const BaseStation *st, size_t index) noexcept { return st->roadstop_speclist[index].localidx; }
-inline uint16_t RustRoadStopCachedAnimTriggers(const BaseStation *st) noexcept { return st->cached_roadstop_anim_triggers.base(); }
-inline void RustRoadStopSetCachedAnimTriggers(BaseStation *st, uint16_t triggers) noexcept { st->cached_roadstop_anim_triggers = StationAnimationTriggers(triggers); }
-inline CargoTypes RustRoadStopCachedCargoTriggers(const BaseStation *st) noexcept { return st->cached_roadstop_cargo_triggers; }
-inline void RustRoadStopSetCachedCargoTriggers(BaseStation *st, CargoTypes triggers) noexcept { st->cached_roadstop_cargo_triggers = triggers; }
+inline void RustStationSetCachedTriggers(OpenTTDBaseStation *st, uint16_t animation, CargoTypes cargo) noexcept { st->shell->cached_anim_triggers = StationAnimationTriggers(animation); st->shell->cached_cargo_triggers = cargo; }
+inline void RustStationSetCachedCargoTriggers(OpenTTDBaseStation *st, CargoTypes cargo) noexcept { st->shell->cached_cargo_triggers = cargo; }
+inline uint8_t RustRoadStopRandomBits(const OpenTTDBaseStation *st, uint32_t tile) noexcept { return st->shell->GetRoadStopRandomBits(TileIndex(tile)); }
+inline void RustRoadStopSetRandomBits(OpenTTDBaseStation *st, uint32_t tile, uint8_t bits) noexcept { st->shell->SetRoadStopRandomBits(TileIndex(tile), bits); }
+inline uint8_t RustRoadStopAnimationFrame(OpenTTDBaseStation *st, uint32_t tile) noexcept { return st->shell->GetRoadStopAnimationFrame(TileIndex(tile)); }
+inline size_t RustRoadStopSpecCount(const OpenTTDBaseStation *st) noexcept { return st->shell->roadstop_speclist.size(); }
+inline const RoadStopSpec *RustRoadStopSlotSpec(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->roadstop_speclist[index].spec; }
+inline uint32_t RustRoadStopSlotGRFID(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->roadstop_speclist[index].grfid; }
+inline void RustRoadStopSpecResize(OpenTTDBaseStation *st, size_t size) noexcept { st->shell->roadstop_speclist.resize(size); }
+inline void RustRoadStopSpecClear(OpenTTDBaseStation *st) noexcept { st->shell->roadstop_speclist.clear(); }
+inline void RustRoadStopRebindSpec(OpenTTDBaseStation *st, size_t index, const RoadStopSpec *spec) noexcept { st->shell->roadstop_speclist[index].spec = spec; }
+inline void RustRoadStopSetSpecSlot(OpenTTDBaseStation *st, size_t index, const RoadStopSpec *spec, uint32_t grfid, uint16_t local_id) noexcept { RustRoadStopRebindSpec(st, index, spec); auto &slot = st->shell->roadstop_speclist[index]; slot.grfid = grfid; slot.localidx = local_id; }
+inline uint16_t RustRoadStopSlotLocalID(const OpenTTDBaseStation *st, size_t index) noexcept { return st->shell->roadstop_speclist[index].localidx; }
+inline uint16_t RustRoadStopCachedAnimTriggers(const OpenTTDBaseStation *st) noexcept { return st->shell->cached_roadstop_anim_triggers.base(); }
+inline void RustRoadStopSetCachedAnimTriggers(OpenTTDBaseStation *st, uint16_t triggers) noexcept { st->shell->cached_roadstop_anim_triggers = StationAnimationTriggers(triggers); }
+inline CargoTypes RustRoadStopCachedCargoTriggers(const OpenTTDBaseStation *st) noexcept { return st->shell->cached_roadstop_cargo_triggers; }
+inline void RustRoadStopSetCachedCargoTriggers(OpenTTDBaseStation *st, CargoTypes triggers) noexcept { st->shell->cached_roadstop_cargo_triggers = triggers; }
 inline bool RustCustomRoadStopSpecIndex(uint32_t tile) noexcept { return IsCustomRoadStopSpecIndex(TileIndex(tile)); }
 inline uint32_t RustCustomRoadStopIndex(uint32_t tile) noexcept { return GetCustomRoadStopSpecIndex(TileIndex(tile)); }
 
-/* Borrowed native station shells; retain strict tile/type/index preconditions.
- * Const and mutable table receivers share each scalar's actual field read. */
-inline BaseStation *RustBaseStationByTile(uint32_t tile) noexcept { return BaseStation::GetByTile(TileIndex(tile)); }
-/* Bind directly: another service table may still be dynamically initializing. */
-template <class Handle>
-inline bool RustStationIsExpected(Handle handle) noexcept { return Station::IsExpected(static_cast<const BaseStation *>(handle)); }
-template <typename TStation>
-inline uint16_t RustBaseStationID(TStation *st) noexcept { return st->index.base(); }
-inline uint8_t RustStationFacilities(const BaseStation *st) noexcept { return st->facilities.base(); }
-template <class Handle> inline uint8_t RustStationFacilitiesHandle(Handle handle) noexcept { return RustStationFacilities(static_cast<const BaseStation *>(handle)); }
+/* Leaves over the members the C++ shells keep, reached once through the record's shell. */
 /** Read existing cargo data only; a missing GoodsEntryData stays unallocated. */
-inline const OpenTTDCargoList *RustStationExistingCargoOwner(BaseStation *st, uint8_t cargo) noexcept { const auto &goods = Station::From(st)->goods[cargo]; return goods.HasData() ? goods.GetData().cargo.RustOwner() : nullptr; }
+inline const OpenTTDCargoList *RustStationExistingCargoOwner(OpenTTDBaseStation *st, uint8_t cargo) noexcept { const auto &goods = Station::From(st->shell)->goods[cargo]; return goods.HasData() ? goods.GetData().cargo.RustOwner() : nullptr; }
 
 inline uint16_t RustAirportMovingFlags(const AirportMovingData *moving) noexcept { return moving->flags.base(); }
 
-template <class Handle> inline Handle RustStationGet(uint16_t id) noexcept { return Station::Get(StationID{id}); }
-inline Station *RustAnimationStation(BaseStation *st) noexcept { return Station::From(st); }
-inline uint16_t RustStationCachedAnimTriggers(BaseStation *st) noexcept { return st->cached_anim_triggers.base(); }
-inline size_t RustRoadStopTileDataCount(BaseStation *s) noexcept { return s->custom_roadstop_tile_data.size(); }
-inline uint32_t RustRoadStopDataTile(BaseStation *s, size_t i) noexcept { return s->custom_roadstop_tile_data[i].tile.base(); }
+inline uint16_t RustStationCachedAnimTriggers(OpenTTDBaseStation *st) noexcept { return st->shell->cached_anim_triggers.base(); }
+inline size_t RustRoadStopTileDataCount(OpenTTDBaseStation *s) noexcept { return s->shell->custom_roadstop_tile_data.size(); }
+inline uint32_t RustRoadStopDataTile(OpenTTDBaseStation *s, size_t i) noexcept { return s->shell->custom_roadstop_tile_data[i].tile.base(); }
 inline const StationSpec *RustAnimationRailSpec(uint32_t tile) noexcept { return GetStationSpec(TileIndex{tile}); }
 /** `&st->goods[cargo].GetOrCreateData().cargo`'s Rust owner. */
-inline OpenTTDCargoList *RustStationCargoOwner(OpenTTDStation *st, uint8_t cargo) noexcept { return static_cast<Station *>(st)->goods[cargo].GetOrCreateData().cargo.RustOwner(); }
+inline OpenTTDCargoList *RustStationCargoOwner(OpenTTDBaseStation *st, uint8_t cargo) noexcept { return Station::From(st->shell)->goods[cargo].GetOrCreateData().cargo.RustOwner(); }
 inline uint8_t RustAirportLayoutHeading(const AirportFTAClass *airport, uint32_t index) noexcept { return airport->layout[index].heading; }
 inline uint8_t RustAirportFlags(const AirportFTAClass *airport) noexcept { return airport->flags.base(); }
 inline uint8_t OpenTTDAirportFlags(const void *airport) noexcept { return RustAirportFlags(static_cast<const AirportFTAClass *>(airport)); }
 inline void RustStationCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_STATIONS, tile); }
 inline void RustRoadStopCloseInspect(uint32_t tile) noexcept { RustCloseNewGRFInspect(GSF_ROADSTOPS, tile); }
-inline void RustStationMarkTilesDirty(BaseStation *st, bool cargo) noexcept { Station::From(st)->MarkTilesDirty(cargo); }
-inline const OpenTTDStation *RustStation(const Station *s) noexcept { return reinterpret_cast<const OpenTTDStation *>(s); }
-inline Station *RustStationByTile(uint32_t tile) noexcept { return Station::GetByTile(TileIndex{tile}); }
-inline OrthogonalTileArea *RustStationStopArea(BaseStation *st, bool truck) noexcept { return truck ? &Station::From(st)->truck_station : &Station::From(st)->bus_station; }
-inline OrthogonalTileArea *RustStationAirport(Station *st) noexcept { return &st->airport; }
-inline OrthogonalTileArea *RustStationShipArea(BaseStation *st) noexcept { return &Station::From(st)->ship_station; }
-inline OrthogonalTileArea *RustStationDockingArea(BaseStation *st) noexcept { return &Station::From(st)->docking_station; }
-inline bool RustWaypointSingleTile(uint16_t id) noexcept { return Waypoint::Get(StationID{id})->IsSingleTile(); }
-inline OrthogonalTileArea *RustWaypointRoadArea(BaseStation *st) noexcept { return &Waypoint::From(st)->road_waypoint_area; }
-inline const OpenTTDStation *OpenTTDStationByTile(uint32_t tile) noexcept { return RustStation(RustStationByTile(tile)); }
-inline const Station *StationOf(const OpenTTDStation *s) noexcept { return reinterpret_cast<const Station *>(s); }
-inline uint32_t RustStationTrainTile(const BaseStation *s) noexcept { return s->train_station.tile.base(); }
-inline uint32_t RustStationShipTile(const BaseStation *s) noexcept { return Station::From(s)->ship_station.tile.base(); }
-inline uint32_t RustStationAirportTile(const BaseStation *s) noexcept { return Station::From(s)->airport.tile.base(); }
-inline OpenTTDPersistentStorage *RustStationAirportPSA(const BaseStation *s) noexcept { const PersistentStorage *psa = Station::From(s)->airport.psa; return psa == nullptr ? nullptr : psa->record; }
-inline void RustStationSetAirportPSA(BaseStation *s, PersistentStorage *psa) noexcept { Station::From(s)->airport.psa = psa; }
-inline uint8_t RustStationAirportLayout(const BaseStation *st) noexcept { return Station::From(st)->airport.layout; }
-inline uint8_t RustStationAirportType(const BaseStation *s) noexcept { return Station::From(s)->airport.type; }
-inline Direction RustStationAirportRotation(const BaseStation *s) noexcept { return Station::From(s)->airport.rotation; }
-inline uint32_t RustStationLocation(const BaseStation *s) noexcept { return s->xy.base(); }
-inline Owner OpenTTDStationOwner(const BaseStation *station) noexcept { return station->owner; }
-const OpenTTDStationService *OpenTTDStationActivityOwner(const OpenTTDStation *station) noexcept;
-inline Town *OpenTTDBaseStationTown(const BaseStation *st) noexcept { return st->town; }
-inline Station *OpenTTDNextStation(uint32_t from) noexcept { auto range = Station::Iterate(from); return range.empty() ? nullptr : *range.begin(); }
-/** Waypoint::Iterate(from)'s first waypoint, or nullptr; the one waypoint iterator of the Rust tables. */
-inline Waypoint *OpenTTDNextWaypoint(uint32_t from) noexcept { for (Waypoint *wp : Waypoint::Iterate(from)) return wp; return nullptr; }
-template <class Handle> inline Handle RustNextStation(uint32_t from) noexcept { return OpenTTDNextStation(from); }
-template <class Handle> inline Handle RustStationIfValid(uint16_t id) noexcept { return Station::GetIfValid(StationID{id}); }
-inline const OpenTTDStation *Aircraft_station(uint16_t id) noexcept { return RustStation(RustStationIfValid<Station *>(id)); }
-/** The canonical Rust service owner of a station or waypoint. */
-template <class TStation> inline OpenTTDStationService *RustStationServiceOwner(TStation *st) noexcept { return st->rust_service.get(); }
-inline OpenTTDStationService *RustStationServiceByID(uint16_t id) noexcept { return RustStationServiceOwner(RustStationGet<BaseStation *>(id)); }
-inline bool RustStationHasAirport(const Station *s) noexcept { return s->facilities.Test(StationFacility::Airport); }
-inline bool RustStationStationAvailable() noexcept { return Station::CanAllocateItem(); }
-inline void RustStationSetTown(BaseStation *st, const OpenTTDTownHandle *town) noexcept { st->town = const_cast<Town *>(reinterpret_cast<const Town *>(town)); }
-inline void RustStationHaveRating(BaseStation *st, uint8_t owner) noexcept { OpenTTDBaseStationTown(st)->have_ratings.Set(CompanyID(owner)); }
-inline void RustStationRailTriggers(BaseStation *st, uint16_t triggers) noexcept { st->cached_anim_triggers.Set(StationAnimationTriggers{triggers}); }
-inline void RustStationResetFacilities(BaseStation *st, uint8_t bits) noexcept { st->facilities.Reset(StationFacilities(bits)); }
-template <class TStation> inline const OpenTTDTownHandle * RustStationStationTown(TStation *st) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(OpenTTDBaseStationTown(st)); }
-inline void RustStationStationViewInvalidate(BaseStation *st, int32_t data) noexcept { InvalidateWindowData(WC_STATION_VIEW, st->index, data); }
-inline void RustStationDeleteAirportStorage(BaseStation *st) noexcept { delete Station::From(st)->airport.psa; }
-inline Industry *RustStationAssociatedIndustry(BaseStation *st) noexcept { return Station::From(st)->industry; }
-inline void RustStationSetStationOwner(BaseStation *st, uint8_t owner) noexcept { st->owner = Owner(owner); }
-inline void RustStationSetFacilities(BaseStation *st, uint8_t facilities) noexcept { st->facilities = StationFacilities(facilities); }
-template <typename TStation>
-inline int32_t RustStationBuildDate(TStation *st) noexcept { return st->build_date.base(); }
-inline void RustStationSetBuildDate(BaseStation *st, int32_t date) noexcept { st->build_date = TimerGameCalendar::Date(date); }
-inline void RustStationListInvalidation(BaseStation *st, int32_t data) noexcept { InvalidateWindowData(WC_STATION_LIST, st->owner, data); }
-inline void RustStationClearName(BaseStation *st) noexcept { st->name.clear(); }
-inline void RustStationSetFacilityBits(BaseStation *st, uint8_t bits) noexcept { st->facilities.Set(StationFacilities(bits)); }
-inline void RustStationClearCachedName(BaseStation *st) noexcept { st->cached_name.clear(); }
-inline void RustStationSetName(BaseStation *st, const uint8_t *text, size_t length) noexcept { st->name.assign(reinterpret_cast<const char *>(text), length); }
-inline bool RustWaypointAvailable() noexcept { return Waypoint::CanAllocateItem(); }
-inline uint32_t RustStationStringID(BaseStation *st) noexcept { return st->string_id; }
-inline void RustStationSetStringID(BaseStation *st, uint32_t string) noexcept { st->string_id = string; }
-inline void RustStationSetLocation(BaseStation *st, uint32_t tile) noexcept { st->xy = TileIndex{tile}; }
-inline void RustWaypointSetRoad(BaseStation *st) noexcept { SetBit(Waypoint::From(st)->waypoint_flags, WPF_ROAD); }
-inline void RustWaypointDefaultName(BaseStation *st) noexcept { MakeDefaultName(Waypoint::From(st)); }
-inline void RustWaypointViewInvalidate(BaseStation *st) noexcept { InvalidateWindowData(WC_WAYPOINT_VIEW, st->index); }
+inline void RustStationMarkTilesDirty(OpenTTDBaseStation *st, bool cargo) noexcept { Station::From(st->shell)->MarkTilesDirty(cargo); }
+inline OrthogonalTileArea *RustStationStopArea(OpenTTDBaseStation *st, bool truck) noexcept { return truck ? &Station::From(st->shell)->truck_station : &Station::From(st->shell)->bus_station; }
+inline OrthogonalTileArea *RustStationAirport(OpenTTDBaseStation *st) noexcept { return &Station::From(st->shell)->airport; }
+inline OrthogonalTileArea *RustStationShipArea(OpenTTDBaseStation *st) noexcept { return &Station::From(st->shell)->ship_station; }
+inline OrthogonalTileArea *RustStationDockingArea(OpenTTDBaseStation *st) noexcept { return &Station::From(st->shell)->docking_station; }
+inline OrthogonalTileArea *RustWaypointRoadArea(OpenTTDBaseStation *st) noexcept { return &Waypoint::From(st->shell)->road_waypoint_area; }
+inline uint32_t RustStationAirportTile(const OpenTTDBaseStation *s) noexcept { return Station::From(s->shell)->airport.tile.base(); }
+inline OpenTTDPersistentStorage *RustStationAirportPSA(const OpenTTDBaseStation *s) noexcept { const PersistentStorage *psa = Station::From(s->shell)->airport.psa; return psa == nullptr ? nullptr : psa->record; }
+inline void RustStationSetAirportPSA(OpenTTDBaseStation *s, PersistentStorage *psa) noexcept { Station::From(s->shell)->airport.psa = psa; }
+inline uint8_t RustStationAirportLayout(const OpenTTDBaseStation *st) noexcept { return Station::From(st->shell)->airport.layout; }
+inline uint8_t RustStationAirportType(const OpenTTDBaseStation *s) noexcept { return Station::From(s->shell)->airport.type; }
+inline Direction RustStationAirportRotation(const OpenTTDBaseStation *s) noexcept { return Station::From(s->shell)->airport.rotation; }
+inline void RustStationRailTriggers(OpenTTDBaseStation *st, uint16_t triggers) noexcept { st->shell->cached_anim_triggers.Set(StationAnimationTriggers{triggers}); }
+inline void RustStationDeleteAirportStorage(OpenTTDBaseStation *st) noexcept { delete Station::From(st->shell)->airport.psa; }
+inline Industry *RustStationAssociatedIndustry(OpenTTDBaseStation *st) noexcept { return Station::From(st->shell)->industry; }
+inline void RustStationClearName(OpenTTDBaseStation *st) noexcept { st->shell->name.clear(); }
+inline void RustStationClearCachedName(OpenTTDBaseStation *st) noexcept { st->shell->cached_name.clear(); }
+inline void RustStationSetName(OpenTTDBaseStation *st, const uint8_t *text, size_t length) noexcept { st->shell->name.assign(reinterpret_cast<const char *>(text), length); }
+inline void RustWaypointSetRoad(OpenTTDBaseStation *st) noexcept { SetBit(Waypoint::From(st->shell)->waypoint_flags, WPF_ROAD); }
+inline void RustWaypointDefaultName(OpenTTDBaseStation *st) noexcept { MakeDefaultName(Waypoint::From(st->shell)); }
 inline void RustMakeBuoy(uint32_t tile, uint16_t id, WaterClass water) noexcept { MakeBuoy(TileIndex{tile}, StationID(id), water); }
 inline void RustMakeRailWaypoint(uint32_t tile, uint8_t owner, uint16_t id, uint8_t axis, uint8_t gfx, RailType rt) noexcept { MakeRailWaypoint(TileIndex{tile}, Owner(owner), StationID(id), static_cast<Axis>(axis), gfx, rt); }
-/** Width/handle adapters for older typed service tables. */
-template <class T> inline uint8_t RustStationOwnerByte(T *st) noexcept { return OpenTTDStationOwner(st).base(); }
-inline bool RustStationRoadWaypoint(BaseStation *st) noexcept { return HasBit(Waypoint::From(st)->waypoint_flags, WPF_ROAD); }
-inline void RustStationClearAirport(BaseStation *st) noexcept { Station::From(st)->airport.Clear(); }
-inline uint32_t Aircraft_airport_tile(const OpenTTDStation *s) noexcept
+inline bool RustStationRoadWaypoint(OpenTTDBaseStation *st) noexcept { return HasBit(Waypoint::From(st->shell)->waypoint_flags, WPF_ROAD); }
+inline void RustStationClearAirport(OpenTTDBaseStation *st) noexcept { Station::From(st->shell)->airport.Clear(); }
+inline uint32_t Aircraft_airport_tile(const OpenTTDBaseStation *s) noexcept
 {
-	const Station *st = StationOf(s);
-	return RustStationAirportTile(st);
+	return RustStationAirportTile(s);
 }
 
-inline uint8_t Aircraft_rotation(const OpenTTDStation *s) noexcept
+inline uint8_t Aircraft_rotation(const OpenTTDBaseStation *s) noexcept
 {
-	const Station *st = StationOf(s);
-	return RustStationAirportRotation(st);
+	return RustStationAirportRotation(s);
 }
 
-inline uint8_t Aircraft_airport_width(const OpenTTDStation *s) noexcept { return StationOf(s)->airport.w; }
-inline uint8_t Aircraft_airport_height(const OpenTTDStation *s) noexcept { return StationOf(s)->airport.h; }
+inline uint8_t Aircraft_airport_width(const OpenTTDBaseStation *s) noexcept { return Station::From(s->shell)->airport.w; }
+inline uint8_t Aircraft_airport_height(const OpenTTDBaseStation *s) noexcept { return Station::From(s->shell)->airport.h; }
 
-inline uint8_t Aircraft_airport_type(const OpenTTDStation *s) noexcept
+inline uint8_t Aircraft_airport_type(const OpenTTDBaseStation *s) noexcept
 {
-	const Station *st = StationOf(s);
-	return RustStationAirportType(st);
+	return RustStationAirportType(s);
 }
-
-inline uint8_t Aircraft_station_owner(const OpenTTDStation *s) noexcept
-{
-	const Station *st = StationOf(s);
-	return RustStationOwnerByte(st);
-}
-
 
 inline uint8_t RustAirportDeltaZ(const AirportFTAClass *airport) noexcept { return airport->delta_z; }
 
 /* The existing aircraft table retains its opaque pointers and return widths. */
 inline uint8_t OpenTTDAirportDeltaZ(const void *airport) noexcept { return RustAirportDeltaZ(static_cast<const AirportFTAClass *>(airport)); }
 inline uint8_t RustStationTileRandomBits(uint32_t tile) noexcept { return GetStationTileRandomBits(TileIndex{tile}); }
-template <typename TStation>
-inline uint16_t RustStationRandomBits(TStation *st) noexcept { return st->random_bits; }
-template <typename TStation>
-inline uint8_t RustStationWaitingTriggers(TStation *st) noexcept { return st->waiting_random_triggers.base(); }
-inline void RustStationSetWaitingTriggers(BaseStation *station, uint8_t triggers) noexcept { station->waiting_random_triggers = StationRandomTriggers(triggers); }
-inline void RustStationSetRandomBits(BaseStation *station, uint16_t bits) noexcept { station->random_bits = bits; }
-inline uint64_t RustStationCachedCargoTriggers(BaseStation *station) noexcept { return station->cached_cargo_triggers; }
-inline bool RustStationSignValid(BaseStation *st) noexcept { return st->sign.kdtree_valid; }
+inline uint16_t RustStationRandomBits(OpenTTDBaseStation *st) noexcept { return st->shell->random_bits; }
+inline uint8_t RustStationWaitingTriggers(OpenTTDBaseStation *st) noexcept { return st->shell->waiting_random_triggers.base(); }
+inline void RustStationSetWaitingTriggers(OpenTTDBaseStation *station, uint8_t triggers) noexcept { station->shell->waiting_random_triggers = StationRandomTriggers(triggers); }
+inline void RustStationSetRandomBits(OpenTTDBaseStation *station, uint16_t bits) noexcept { station->shell->random_bits = bits; }
+inline uint64_t RustStationCachedCargoTriggers(OpenTTDBaseStation *station) noexcept { return station->shell->cached_cargo_triggers; }
+inline bool RustStationSignValid(OpenTTDBaseStation *st) noexcept { return st->shell->sign.kdtree_valid; }
 inline void RustStationListClassesInvalidate() noexcept { InvalidateWindowClassesData(WC_STATION_LIST, 0); }
-inline uint8_t RustStationIndustryType(BaseStation *st) noexcept { return Station::From(st)->indtype; }
-inline void RustStationSetIndustryType(BaseStation *st, uint8_t type) noexcept { Station::From(st)->indtype = type; }
-inline const GoodsEntry *RustStationGoodsEntry(BaseStation *st, uint8_t cargo) noexcept { return &Station::From(st)->goods[cargo]; }
+inline uint8_t RustStationIndustryType(OpenTTDBaseStation *st) noexcept { return Station::From(st->shell)->indtype; }
+inline void RustStationSetIndustryType(OpenTTDBaseStation *st, uint8_t type) noexcept { Station::From(st->shell)->indtype = type; }
+inline const GoodsEntry *RustStationGoodsEntry(OpenTTDBaseStation *st, uint8_t cargo) noexcept { return &Station::From(st->shell)->goods[cargo]; }
 #endif /* RUST_SERVICES_STATION_H */

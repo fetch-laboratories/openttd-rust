@@ -13,6 +13,7 @@
 //! original's observation points, and no Rust reference into a record or owner crosses a
 //! callback.
 #![allow(unsafe_code, clippy::too_many_lines)]
+use crate::base_station_base::{self, Station};
 use crate::bitmath_func::{assign_bit16, has_bit};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -28,7 +29,7 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalState, SignalType};
-use crate::station_type::{StationFacilities, StationFacility, StationID};
+use crate::station_type::{StationFacility, StationID};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_trackdirs, diagdir_reaches_tracks, find_first_track, find_first_trackdir,
@@ -145,17 +146,6 @@ impl<'a> Game<'a> {
     /// `v->IncrementRealOrderIndex()`.
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
-    }
-    /// `Station::Get(station)`, resolving both the station and its base, with the station
-    /// table that resolved it.
-    fn station_get(
-        &self,
-        station: StationID,
-    ) -> (
-        crate::station_service::LoadingStation,
-        &'a crate::station_service::World,
-    ) {
-        crate::train::station_lookup(self.services, station)
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
@@ -1361,14 +1351,14 @@ fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> Til
         this.vehicle().set_last_station_visited(StationID::Invalid);
     }
 
-    let (st, stations) = g.station_get(station);
-    if !StationFacilities::from_base((stations.facilities)(st.base)).test(StationFacility::Train) {
+    let st = Station::get(g.services, station);
+    if !base_station_base::facilities(st).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         g.increment_real_order_index(this);
         return TileIndex::from_base(0);
     }
 
-    crate::base_station_base::xy(st.base)
+    base_station_base::xy(st)
 }
 
 /// `Train::ReserveTrackUnderConsist`: tries to reserve track under whole train consist.
@@ -2080,7 +2070,7 @@ mod tests {
         static FACILITIES: Cell<u8> = const { Cell::new(0) };
     }
     /// The base station the recording table resolves.
-    const BASE: *mut crate::station::BaseStation = std::ptr::dangling_mut();
+    const BASE: *mut crate::base_station_base::BaseStation = std::ptr::dangling_mut();
     const STATION: StationID = StationID::from_base(5);
     extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
         assert_eq!(id, STATION.base(), "Station::Get(station)");
@@ -2091,7 +2081,7 @@ mod tests {
             state: std::ptr::null_mut(),
         }
     }
-    extern "C" fn facilities(st: *mut crate::station::BaseStation) -> u8 {
+    extern "C" fn facilities(st: *mut crate::base_station_base::BaseStation) -> u8 {
         assert_eq!(st, BASE);
         FACILITIES.get()
     }

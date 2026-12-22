@@ -18,29 +18,24 @@ struct OpenTTDCargoRegistryServices;
 #include "linkgraph_ffi.h"
 #include "orders_ffi.h"
 #include "cargo_payment_ffi.h"
-struct OpenTTDStationService;
-struct Station;
-extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDStationService *);
+struct OpenTTDBaseStation;
+extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDBaseStation *);
 struct OpenTTDStationCargo {
 	uint32_t max_waiting_cargo;
 	uint8_t status, time_since_pickup, rating, last_speed, last_age, amount_fract;
 };
 struct OpenTTDStationFields {
 	uint64_t always_accepted;
-	uint8_t delete_ctr, time_since_load, time_since_unload, last_vehicle_type;
+	uint8_t time_since_load, time_since_unload, last_vehicle_type;
 };
-/* Each BaseStation owns one stable allocation, created for ordinary and indexed allocation and
- * destroyed after its derived shell and cargo storage; facade references, saving and legacy loading
- * alias its scalars. Cargo status is a native EnumBitSet<uint8_t> that Rust reads only as bytes.
+/* Each BaseStation shell owns one stable record (`base_station_base.rs`), created for ordinary and
+ * indexed allocation and destroyed after its derived shell and cargo storage; facade references,
+ * saving and legacy loading alias its scalars. Cargo status is a native EnumBitSet<uint8_t> that Rust reads only as bytes.
  * Queue nodes keep std::list identity and erase semantics; the save facade loads into a call-local
  * std::list. Cargo Stage/Unload can reenter payment, delivery and industry owners.
  * Queue reads require live entries and erase requires an entry from that owner; with_* callbacks
  * run once while native iterator frames live. GRF/engine handles keep their registry lifetime,
  * and native scalar aliases cannot overlap Rust references during world callbacks. */
-struct OpenTTDStationExclusivity {
-	uint8_t counter;
-	uint8_t exclusive;
-};
 /* Stable Rust cargo owner and the native cargo type used at this read point.
  * Rust reads remaining counts directly; refresh after refit or reservation. */
 struct OpenTTDCargoCapacity {
@@ -60,13 +55,6 @@ struct OpenTTDLoadingControl {
 struct OpenTTDLoadingPart {
 	bool unloading;
 };
-/* Station lookup identities and canonical owner, resolved together before
- * next-station discovery. No borrowed station fields cross a callback. */
-struct OpenTTDLoadingStation {
-	OpenTTDStation *native;
-	OpenTTDBaseStation *base;
-	OpenTTDStationService *state;
-};
 struct OpenTTDStationServices;
 struct OpenTTDStationLinks;
 struct OpenTTDStationLoading;
@@ -76,18 +64,18 @@ const OpenTTDStationLoading &GetRustStationLoading() noexcept;
 const OpenTTDStationLinks &GetRustStationLinks() noexcept;
 extern "C" {
 uint8_t openttd_rust_goods_convert_state(uint8_t status);
-OpenTTDStationService *openttd_rust_station_service_new();
-void openttd_rust_station_service_destroy(OpenTTDStationService *);
-OpenTTDStationFields *openttd_rust_station_service_fields(OpenTTDStationService *);
-OpenTTDStationCargo *openttd_rust_station_service_cargo(OpenTTDStationService *, uint8_t);
-size_t openttd_rust_station_queue_size(const OpenTTDStationService *);
-void openttd_rust_station_queue_push(OpenTTDStationService *, void *);
-void openttd_rust_station_queue_remove(OpenTTDStationService *, void *);
-void openttd_rust_station_queue_clear(OpenTTDStationService *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_first(const OpenTTDStationService *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_next(const OpenTTDStationService *, const OpenTTDStationQueueEntry *);
+OpenTTDBaseStation *openttd_rust_base_station_new();
+void openttd_rust_base_station_delete(OpenTTDBaseStation *);
+OpenTTDStationFields *openttd_rust_station_service_fields(OpenTTDBaseStation *);
+OpenTTDStationCargo *openttd_rust_station_service_cargo(OpenTTDBaseStation *, uint8_t);
+size_t openttd_rust_station_queue_size(const OpenTTDBaseStation *);
+void openttd_rust_station_queue_push(OpenTTDBaseStation *, void *);
+void openttd_rust_station_queue_remove(OpenTTDBaseStation *, void *);
+void openttd_rust_station_queue_clear(OpenTTDBaseStation *);
+OpenTTDStationQueueEntry *openttd_rust_station_queue_first(const OpenTTDBaseStation *);
+OpenTTDStationQueueEntry *openttd_rust_station_queue_next(const OpenTTDBaseStation *, const OpenTTDStationQueueEntry *);
 void *openttd_rust_station_queue_value(const OpenTTDStationQueueEntry *);
-OpenTTDStationQueueEntry *openttd_rust_station_queue_erase_node(OpenTTDStationService *, OpenTTDStationQueueEntry *);
+OpenTTDStationQueueEntry *openttd_rust_station_queue_erase_node(OpenTTDBaseStation *, OpenTTDStationQueueEntry *);
 /* An empty queue touches only its Rust owner; service tables may be null then. */
 void openttd_rust_station_acceptance(OpenTTDBaseStation *, const OpenTTDStationServices *, uint8_t);
 

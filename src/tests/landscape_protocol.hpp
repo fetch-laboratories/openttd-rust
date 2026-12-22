@@ -56,20 +56,20 @@ template<typename Check> void Run(Check check)
 	passed = true;
 	/* A 64x64 map read in place: TileLoop_Object reads IsTileOnWater from it. Each tile the
 	 * scheduler visits holds the kind expected at its visit, objects on land and stations with
-	 * no station type. */
+	 * buoys of no water class, which flood nothing. */
 	const OpenTTDFixtureMap tiles{6, 64 * 64};
 	for (uint32_t k = 0, t = 1; k < 16; k++, t = (t >> 1) ^ ((0U - (t & 1U)) & 0xD8FU)) {
 		tiles.base[t].type = NATIVE_TYPES[k % NATIVE_TYPES.size()] << 4;
 		tiles.base[t].m1 = to_underlying(WaterClass::Invalid) << 5;
 		tiles.base[t].m2 = t != 1;
-		tiles.extended[t].m6 = to_underlying(StationType::End) << 3;
+		tiles.extended[t].m6 = to_underlying(StationType::Buoy) << 3;
 	}
 	auto shared = OpenTTDSharedServices{};
 	shared.map = &tiles.statics;
-	/* The Rust station loop's first native call is GetByTile, through the PBS table. */
-	static OpenTTDPbsServices pbs{};
-	pbs.station = [](uint32_t tile) noexcept -> BaseStation * { Visit<5>(tile); return nullptr; };
-	shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &pbs; };
+	/* The Rust station loop fetches the water table once for a buoy, whose station is a hole of the pool. */
+	static const OpenTTDWaterGroundServices water{};
+	shared.station_pool = &SessionFixture::station_holes_address;
+	shared.water_services = []() noexcept -> const OpenTTDWaterGroundServices * { Visit<5>(expected_tile); return &water; };
 	auto station = OpenTTDStationLifecycleServices{};
 	station.shared = &shared;
 	auto objects = OpenTTDObjectServices{};

@@ -108,7 +108,7 @@ static const IntervalTimer<TimerGameEconomy> _economy_subsidies_monthly({TimerGa
  */
 bool CheckSubsidised(CargoType cargo_type, CompanyID company, Source src, const Station *st)
 {
-	return openttd_rust_subsidy_check(&GetRustSubsidyServices(), cargo_type, company.base(), src, RustBaseStationID(st));
+	return openttd_rust_subsidy_check(&GetRustSubsidyServices(), cargo_type, company.base(), src, st->index.base());
 }
 
 const OpenTTDSubsidyServices &GetRustSubsidyServices() noexcept

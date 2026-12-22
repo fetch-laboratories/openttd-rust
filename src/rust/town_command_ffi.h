@@ -10,9 +10,8 @@ struct OpenTTDObjectServices;
 struct OpenTTDPersistentStorage;
 struct OpenTTDSubsidyServices;
 struct OpenTTDRailMapServices;
-struct BaseStation;
+struct OpenTTDBaseStation;
 struct OpenTTDTownPoolRelation { uint32_t next; const Town *town; };
-struct OpenTTDTownStationCursor { BaseStation *shell; uint32_t next; };
 /** All entries are synchronous/noexcept. Shells are borrowed only until deletion;
  * no owner borrow crosses commands, storage destruction, news or event enqueue.
  * post_destruct runs after pool removal and never reacquires the old town ID.
@@ -29,15 +28,9 @@ struct OpenTTDTownCommandServices {
 	bool (*bribe)() noexcept OPENTTD_SERVICE_DEFAULT(bribe);
 	void (*invalidate_view)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_view);
 	const OpenTTDClockServices *clock;
-	OpenTTDTownStationCursor (*next_station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_station);
-	const OpenTTDTownHandle *(*station_town)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_town);
-	uint8_t (*station_owner)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_owner);
-	bool (*station_airport)(const Station *) noexcept OPENTTD_SERVICE_DEFAULT(station_airport);
-	uint8_t (*airport_type)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
-	uint32_t (*airport_tile)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
-	const OpenTTDStationService *(*station_activity_owner)(const OpenTTDStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_activity_owner);
+	uint8_t (*airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
+	uint32_t (*airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
 	bool (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
-	OpenTTDTownPoolRelation (*next_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_waypoint);
 	OpenTTDTownPoolRelation (*next_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_depot);
 	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
 	void (*delete_town)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(delete_town);

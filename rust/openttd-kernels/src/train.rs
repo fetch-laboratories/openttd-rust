@@ -18,6 +18,7 @@
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
+use crate::base_station_base::{BaseStation, Station};
 use crate::company_type::Owner;
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
@@ -513,20 +514,6 @@ const ACCEL_SLOWDOWN: [AccelerationSlowdownParams; 3] = [
         z_down: 2,
     }, // maglev
 ];
-
-/// `Station::Get(station)` of a train entry's `services`, resolving both the station and its
-/// base, with the station table that resolved it.
-pub(crate) fn station_lookup(
-    services: &Services,
-    station: StationID,
-) -> (
-    crate::station_service::LoadingStation,
-    &crate::station_service::World,
-) {
-    // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
-    let stations = unsafe { &*(*(services.station_catchment)()).station };
-    ((stations.station)(station.base()), stations)
-}
 
 /// The tables of one synchronous train entry. It holds no vehicle field.
 struct Game<'a> {
@@ -1169,9 +1156,9 @@ impl Game<'_> {
         )
     }
 
-    /// `Station::Get(station)`, through the station table's checked lookup.
-    fn station_get(&self, station: StationID) -> *mut crate::station::BaseStation {
-        station_lookup(self.services, station).0.base
+    /// `Station::Get(station)`.
+    fn station_get(&self, station: StationID) -> *mut BaseStation {
+        Station::get(self.services, station)
     }
 
     /// `Train::GetCurveSpeedLimit`: computes train speed limit caused by curves. Returns the
@@ -2397,15 +2384,15 @@ impl Game<'_> {
         v.vehicle().set_last_station_visited(station);
 
         /* check if a train ever visited this station before */
-        let (st, _) = station_lookup(self.services, station);
+        let st = self.station_get(station);
         // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
         let had = StationHadVehicleOfType::from_underlying(unsafe {
-            *(self.services.station_had_vehicle_of_type_field)(st.native)
+            *(self.services.station_had_vehicle_of_type_field)(st)
         });
         if had & StationHadVehicleOfType::HVOT_TRAIN == StationHadVehicleOfType::HVOT_NONE {
             // SAFETY: As above; one byte-sized read-modify-write.
             unsafe {
-                let field = (self.services.station_had_vehicle_of_type_field)(st.native);
+                let field = (self.services.station_had_vehicle_of_type_field)(st);
                 *field = (StationHadVehicleOfType::from_underlying(*field)
                     | StationHadVehicleOfType::HVOT_TRAIN)
                     .to_underlying();
@@ -2439,13 +2426,13 @@ impl Game<'_> {
         crate::vehicle::visits::begin_loading(v.vehicle(), self.vs.visits());
 
         crate::newgrf_station::trigger_station_randomisation(
-            st.base,
+            st,
             v.vehicle().tile(),
             crate::station_type::StationRandomTrigger::VehicleArrives,
             crate::cargo_type::CargoType::INVALID_CARGO,
         );
         crate::newgrf_station::trigger_station_animation(
-            st.base,
+            st,
             v.vehicle().tile(),
             crate::station_type::StationAnimationTrigger::VehicleArrives,
             crate::cargo_type::CargoType::INVALID_CARGO,
@@ -4109,7 +4096,7 @@ impl Game<'_> {
                 );
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
-                let tile = (commands.tile_area)(st, StationType::Rail.to_underlying()).tile;
+                let tile = BaseStation::get_tile_area(st, StationType::Rail, commands).tile;
                 if tile != TileIndex::INVALID_TILE {
                     this.vehicle().set_dest_tile(tile);
                 }

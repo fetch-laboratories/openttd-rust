@@ -14,13 +14,13 @@
 #include "vehicle_ffi.h"
 
 struct RoadStop;
-struct BaseStation;
+struct OpenTTDBaseStation;
 enum class RoadStopType : uint8_t;
 struct OpenTTDRoadState;
 /* Typed noexcept services; none reenters a road stop, runs scripts or throws. */
 struct OpenTTDRoadStopServices {
 	RoadStop *(*primary)(uint32_t, RoadStopType) noexcept OPENTTD_SERVICE_DEFAULT(primary);
-	RoadStop *(*head)(BaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(head);
+	RoadStop *(*head)(OpenTTDBaseStation *, bool) noexcept OPENTTD_SERVICE_DEFAULT(head);
 	bool (*is_bus)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(is_bus);
 };
 const OpenTTDRoadStopServices &GetRustRoadStopServices() noexcept;

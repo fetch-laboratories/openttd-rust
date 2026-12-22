@@ -30,8 +30,8 @@ RoadStop *NewRoadStop(TileIndex tile) { return openttd_rust_road_stop_new(&GetRu
 
 
 static constinit const OpenTTDRoadStopServices _rust_road_stop_services{
-	.primary = [](uint32_t tile, RoadStopType type) noexcept { return RustStationByTile(tile)->GetPrimaryRoadStop(type); },
-	.head = [](BaseStation *st, bool truck) noexcept { return truck ? Station::From(st)->truck_stops : Station::From(st)->bus_stops; },
+	.primary = [](uint32_t tile, RoadStopType type) noexcept { return Station::GetByTile(TileIndex{tile})->GetPrimaryRoadStop(type); },
+	.head = [](OpenTTDBaseStation *handle, bool truck) noexcept { const Station *st = Station::From(handle->shell); return truck ? st->truck_stops : st->bus_stops; },
 	.is_bus = RustVehicleRead<bool, RustRoadIsBus>,
 };
 

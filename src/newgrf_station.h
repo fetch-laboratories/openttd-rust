@@ -28,7 +28,6 @@
 struct StationScopeResolver : public ScopeResolver {
 	mutable OpenTTDStationScopeResolver state{}; ///< The Rust scope record, which holds the members below.
 	TileIndex &tile; ///< %Tile of the station.
-	BaseStation *&st; ///< Instance of the station.
 	const StationSpec *&statspec; ///< Station (type) specification.
 	CargoType &cargo_type; ///< Type of cargo of the station.
 	Axis &axis; ///< Station axis, used only for the slope check callback.
@@ -40,11 +39,7 @@ struct StationScopeResolver : public ScopeResolver {
 	 * @param st Instance of the station.
 	 * @param tile %Tile of the station.
 	 */
-	StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile)
-		: ScopeResolver(ro), tile(state.tile), st(state.st), statspec(state.statspec), cargo_type(state.cargo_type), axis(state.axis)
-	{
-		openttd_rust_station_scope_new(&this->state, statspec, st, tile.base());
-	}
+	StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile);
 
 	uint32_t GetRandomBits() const override;
 	uint32_t GetRandomTriggers() const override;

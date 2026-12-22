@@ -518,22 +518,9 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
                 return false;
             }
         }
-        // SAFETY: The shared registry returns the process-lifetime catchment table.
-        let catchment = unsafe { &*(s.shared.station_catchment)() };
-        // SAFETY: As above, for its station services.
-        let stations = unsafe { &*catchment.station };
-        for id in 0..(stations.pool_size)() {
-            // BaseStation pool IDs are bounded by their u16 representation.
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "`StationID` is `uint16_t`; `BaseStation::Iterate()` stays in the pool"
-            )]
-            let st = (stations.get)(id as u16);
-            if st.is_null() {
-                continue;
-            }
+        for st in base_station_base::BaseStation::iterate(s.shared) {
             /* Check if there is a non-deleted buoy on the northern border. */
-            if stations.in_use(st)
+            if base_station_base::is_in_use(st)
                 && (map.tile_x(base_station_base::xy(st)) == 0
                     || map.tile_y(base_station_base::xy(st)) == 0)
             {

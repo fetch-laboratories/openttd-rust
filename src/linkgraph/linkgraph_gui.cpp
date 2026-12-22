@@ -78,7 +78,7 @@ void LinkGraphOverlay::RebuildCache()
 	this->GetWidgetDpi(&dpi);
 
 	for (const Station *sta : Station::Iterate()) {
-		if (sta->rect.IsEmpty()) continue;
+		if (sta->Record().rect.IsEmpty()) continue;
 
 		Point pta = this->GetStationMiddle(sta);
 
@@ -103,8 +103,8 @@ void LinkGraphOverlay::RebuildCache()
 				assert(sta != stb);
 
 				/* Show links between stations of selected companies or "neutral" ones like oilrigs. */
-				if (stb->owner != OWNER_NONE && sta->owner != OWNER_NONE && !this->company_mask.Test(stb->owner)) continue;
-				if (stb->rect.IsEmpty()) continue;
+				if (stb->Record().owner != OWNER_NONE && sta->Record().owner != OWNER_NONE && !this->company_mask.Test(stb->Record().owner)) continue;
+				if (stb->Record().rect.IsEmpty()) continue;
 
 				if (!this->IsLinkVisible(pta, this->GetStationMiddle(stb), &dpi)) continue;
 
@@ -226,7 +226,7 @@ void LinkGraphOverlay::AddLinks(const Station *from, const Station *to)
 			this->AddStats(cargo, lg.Monthly(edge.capacity), lg.Monthly(edge.usage),
 					ge.HasData() ? ge.GetData().flows.GetFlowVia(to->index) : 0,
 					LinkGraph::EdgeTravelTime(edge) / Ticks::DAY_TICKS,
-					from->owner == OWNER_NONE || to->owner == OWNER_NONE,
+					from->Record().owner == OWNER_NONE || to->Record().owner == OWNER_NONE,
 					this->cached_links[from->index][to->index]);
 		}
 	}
@@ -332,8 +332,8 @@ void LinkGraphOverlay::DrawStationDots(const DrawPixelInfo *dpi) const
 		uint r = width * 2 + width * 2 * std::min(200U, i.second) / 200;
 
 		LinkGraphOverlay::DrawVertex(pt.x, pt.y, r,
-				GetColourGradient(st->owner != OWNER_NONE ?
-						Company::Get(st->owner)->Record().colour : COLOUR_GREY, SHADE_LIGHT),
+				GetColourGradient(st->Record().owner != OWNER_NONE ?
+						Company::Get(st->Record().owner)->Record().colour : COLOUR_GREY, SHADE_LIGHT),
 				GetColourGradient(COLOUR_GREY, SHADE_DARKEST));
 	}
 }

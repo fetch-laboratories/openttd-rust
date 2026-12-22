@@ -433,7 +433,7 @@ mod comparison_tests {
         }))
         .cast_const()
     }
-    extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
+    extern "C" fn station_by_tile(tile: u32) -> *mut crate::base_station_base::BaseStation {
         // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
         visit(tile, TileType::MP_STATION.to_underlying());
         ptr::null_mut()

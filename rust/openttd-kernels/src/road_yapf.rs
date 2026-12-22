@@ -13,6 +13,7 @@
 //! the map descriptor once, at entry: no service it calls loads, resets or
 //! yields the map, or reenters the search or the road vehicle owner.
 #![allow(unsafe_code)]
+use crate::base_station_base::{BaseStation, Station};
 use crate::bitmath_func::{find_first_bit, kill_first_bit_u16};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -358,13 +359,11 @@ impl<'a> CYapfRoad<'a> {
         unsafe { &*(self.s.station_commands)() }
     }
     /// `GetDestinationStation`.
-    fn get_destination_station(&self) -> *mut crate::station::BaseStation {
+    fn get_destination_station(&self) -> *mut BaseStation {
         if self.dest_station == StationID::Invalid {
             return std::ptr::null_mut();
         }
-        // SAFETY: The shared table returns the static catchment table.
-        let catchment = unsafe { &*(self.s.station_catchment)() };
-        (catchment.station_if_valid)(self.dest_station)
+        Station::get_if_valid(self.s, self.dest_station)
     }
     /// `PfDetectDestinationTile`.
     #[inline]
@@ -475,7 +474,7 @@ impl<'a> CYapfRoad<'a> {
                         StationType::Truck
                     };
                     let mut non_cached_area: TileArea =
-                        (self.station_commands().tile_area)(st, station_type.to_underlying());
+                        Station::get_tile_area(st, station_type, self.station_commands());
                     non_cached_area.expand(
                         YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT,
                         self.world.dimensions,
@@ -856,19 +855,19 @@ mod tests {
     }
     extern "C" fn no_station(
         _: crate::station_type::StationID,
-    ) -> *mut crate::station::BaseStation {
+    ) -> *mut crate::base_station_base::BaseStation {
         ptr::null_mut()
     }
     extern "C" fn absent_area(
-        _: *const crate::station::BaseStation,
+        _: *const crate::base_station_base::BaseStation,
         _: u8,
     ) -> crate::tilearea::TileArea {
         crate::tilearea::TileArea::new(TileIndex::INVALID_TILE, 0, 0)
     }
-    extern "C" fn some_station(_: u16) -> *mut crate::station::BaseStation {
+    extern "C" fn some_station(_: u16) -> *mut crate::base_station_base::BaseStation {
         NonNull::dangling().as_ptr()
     }
-    fn station_sign(_: *const crate::station::BaseStation) -> TileIndex {
+    fn station_sign(_: *const crate::base_station_base::BaseStation) -> TileIndex {
         TileIndex::from_base(7)
     }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
@@ -1231,7 +1230,7 @@ mod tests {
     thread_local! {
         static ASKED_STATION: Cell<Option<u16>> = const { Cell::new(None) };
     }
-    extern "C" fn asked_station(id: u16) -> *mut crate::station::BaseStation {
+    extern "C" fn asked_station(id: u16) -> *mut crate::base_station_base::BaseStation {
         ASKED_STATION.set(Some(id));
         NonNull::dangling().as_ptr()
     }

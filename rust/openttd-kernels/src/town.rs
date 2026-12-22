@@ -65,7 +65,7 @@ pub(crate) mod policy;
 pub mod resolver;
 pub(crate) mod spatial;
 
-use crate::base_station_base;
+use crate::base_station_base::{self, BaseStation};
 use crate::bitmath_func::gb;
 use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -1409,10 +1409,7 @@ const DC_EXECUTE_AUTO: DoCommandFlags = DoCommandFlags::from_element(DoCommandFl
 impl Engine<'_> {
     /// `ForAllStationsNearTown`: `func` receives the station catchment table with
     /// each station within the town edge zone.
-    fn for_all_stations_near_town(
-        &self,
-        mut func: impl FnMut(&crate::station::CatchmentServices, *mut crate::station::BaseStation),
-    ) {
+    fn for_all_stations_near_town(&self, mut func: impl FnMut(*mut BaseStation)) {
         let xy = self.xy();
         // SAFETY: The bound town's live owner, as `Engine` holds it for the entry.
         let radius = unsafe { squared_town_zone_radius(self.owner, HouseZone::TownEdge) };
@@ -1421,10 +1418,9 @@ impl Engine<'_> {
         /* The efficiency of this search might be improved for large towns and many stations on the map,
          * by using an integer square root approximation giving a value not less than the true square root. */
         let search_radius = radius / 2;
-        let c = unsafe { &*(self.services.station_catchment)() };
         crate::station::spatial::for_all_stations_radius(self.services, xy, search_radius, |st| {
             if self.map().distance_square(base_station_base::xy(st), xy) <= radius {
-                func(c, st);
+                func(st);
             }
         });
     }
@@ -1432,8 +1428,8 @@ impl Engine<'_> {
     /// town (`HZB_TOWN_EDGE`).
     fn count_active_stations(&self) -> u32 {
         let mut n = 0_u32;
-        self.for_all_stations_near_town(|c, st| {
-            let activity = unsafe { crate::station_service::activity((c.owner)(st)) };
+        self.for_all_stations_near_town(|st| {
+            let activity = unsafe { crate::station_service::activity(st) };
             if activity.time_since_load <= 20 || activity.time_since_unload <= 20 {
                 n = n.wrapping_add(1);
             }
@@ -3294,20 +3290,15 @@ impl Engine<'_> {
                 }
             }
         }
-        self.for_all_stations_near_town(|c, st| {
-            let activity = unsafe { crate::station_service::activity((c.owner)(st)) };
+        self.for_all_stations_near_town(|st| {
+            let activity = unsafe { crate::station_service::activity(st) };
             let active = activity.time_since_load <= 20 || activity.time_since_unload <= 20;
-            let commands = unsafe { &*(self.services.station_commands)() };
-            let world = unsafe { &*commands.station };
-            let owner = (world.station_owner)(st);
-            if !crate::company_base::is_valid_id(
-                self.services,
-                crate::company_type::CompanyID::from_base(owner),
-            ) {
+            let owner = base_station_base::owner(st);
+            if !crate::company_base::is_valid_id(self.services, owner) {
                 return;
             }
             unsafe {
-                let rating = &mut (*self.owner).simulation.ratings[usize::from(owner)];
+                let rating = &mut (*self.owner).simulation.ratings[usize::from(owner.base())];
                 *rating = if active {
                     let new_rating = i32::from(*rating) + RATING_STATION_UP_STEP;
                     new_rating.min(i32::from(i16::MAX)) as i16 // do not let it overflow

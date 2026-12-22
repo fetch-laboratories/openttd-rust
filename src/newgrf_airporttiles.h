@@ -32,7 +32,7 @@ struct AirportTileScopeResolver : public ScopeResolver {
 	AirportTileScopeResolver(ResolverObject &ro, const AirportTileSpec *ats, TileIndex tile, Station *st)
 		: ScopeResolver(ro)
 	{
-		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), st);
+		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), StationRecordOrNull(st));
 	}
 
 	uint32_t GetRandomBits() const override;

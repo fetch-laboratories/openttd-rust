@@ -6,7 +6,6 @@
 #include "../../src/rust/fleet_table.h"
 #include "../../src/rust/company_identity_ffi.h"
 #include "../../src/rust/station_lifecycle_ffi.h"
-#include "../../src/rust/pbs_ffi.h"
 #include "../../src/rust/animation_save.hpp"
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
@@ -37,7 +36,6 @@ struct SessionFixture {
 	OpenTTDClockServices clock{};
 	OpenTTDLandscapeLoopServices tiles{};
 	OpenTTDStationLifecycleServices station_tiles{};
-	OpenTTDPbsServices pbs{};
 	OpenTTDGenerationLoop loop{};
 	OpenTTDVehicleServices vehicles{};
 	OpenTTDVehicleSchedulerServices scheduler{};
@@ -68,6 +66,15 @@ struct SessionFixture {
 	 * holds the resolver for the process, so it and the tables it links are static. */
 	static inline RustPoolDescriptor empty_pool{};
 	static inline const RustPoolDescriptor *const empty_pool_address = &empty_pool;
+	/* A station pool of holes: its extent covers the station indices of the map's tiles, 0 and 1. */
+	static inline RustPoolSlot station_hole_slots[2]{};
+	static inline RustPoolDescriptor station_holes = [] {
+		RustPoolDescriptor holes{};
+		holes.slots = {station_hole_slots, std::size(station_hole_slots), std::size(station_hole_slots)};
+		holes.first_unused = std::size(station_hole_slots);
+		return holes;
+	}();
+	static inline const RustPoolDescriptor *const station_holes_address = &station_holes;
 	static inline const OpenTTDSharedServices resolver_shared{};
 	static inline const OpenTTDVehicleServices resolver_vehicles{};
 	static inline const OpenTTDEngineCapabilitiesServices resolver_capabilities = [] {
@@ -100,14 +107,13 @@ struct SessionFixture {
 		settings.minutes_per_calendar_year = &minutes_per_calendar_year;
 		shared.settings = &settings;
 		shared.map = &map.statics;
-		/* Station tiles enter the Rust tile loop; its first native call is GetByTile. */
+		/* Station tiles enter the Rust tile loop, which resolves their station: a hole of the pool. */
 		for (uint32_t t = 0; t < map.size; t++) {
 			map.base[t].type = MP_STATION << 4;
 			map.extended[t].m6 = to_underlying(StationType::End) << 3;
 		}
 		tiles.shared = &shared;
-		pbs.station = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
-		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };
+		shared.station_pool = &station_holes_address;
 		station_tiles.shared = &shared;
 		tiles.station = &station_tiles;
 		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
@@ -118,7 +124,6 @@ struct SessionFixture {
 		vehicles.newgrf = []() noexcept { return &resolver; };
 		scheduler.vehicle = &vehicles;
 		scheduler.shared = &shared;
-		shared.for_each_station = [](void *, void (*)(void *, const OpenTTDStation *, OpenTTDStationService *, uint16_t)) noexcept {};
 		tables = {};
 		tables.scheduler = &scheduler;
 		tables.transaction = &transaction;

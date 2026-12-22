@@ -73,14 +73,14 @@ void MoveBuoysToWaypoints()
 		if ((st->had_vehicle_of_type & HVOT_WAYPOINT) == 0) continue;
 
 		StationID index    = st->index;
-		TileIndex xy       = st->xy;
-		Town *town         = st->town;
-		StringID string_id = st->string_id;
+		TileIndex xy       = st->Record().xy;
+		Town *town         = st->Record().town;
+		StringID string_id = st->Record().string_id;
 		std::string name   = st->name;
-		TimerGameCalendar::Date build_date = st->build_date;
+		TimerGameCalendar::Date build_date = st->Record().build_date;
 		/* TTDPatch could use "buoys with rail station" for rail waypoints */
-		bool train         = st->train_station.tile != INVALID_TILE;
-		TileArea train_st  = st->train_station;
+		bool train         = st->Record().train_station.tile != INVALID_TILE;
+		TileArea train_st  = st->Record().train_station;
 
 		/* Delete the station, so we can make it a real waypoint. */
 		delete st;
@@ -89,14 +89,14 @@ void MoveBuoysToWaypoints()
 		 * is deleted there must be place for a Waypoint. */
 		assert(Waypoint::CanAllocateItem());
 		Waypoint *wp   = new (index) Waypoint(xy);
-		wp->town       = town;
-		wp->string_id  = train ? STR_SV_STNAME_WAYPOINT : STR_SV_STNAME_BUOY;
+		wp->Record().town       = town;
+		wp->Record().string_id  = train ? STR_SV_STNAME_WAYPOINT : STR_SV_STNAME_BUOY;
 		wp->name       = std::move(name);
-		wp->delete_ctr = 0; // Just reset delete counter for once.
-		wp->build_date = build_date;
-		wp->owner      = train ? GetTileOwner(xy) : OWNER_NONE;
+		wp->Record().delete_ctr = 0; // Just reset delete counter for once.
+		wp->Record().build_date = build_date;
+		wp->Record().owner      = train ? GetTileOwner(xy) : OWNER_NONE;
 
-		if (IsInsideBS(string_id, STR_SV_STNAME_BUOY, 9)) wp->town_cn = string_id - STR_SV_STNAME_BUOY;
+		if (IsInsideBS(string_id, STR_SV_STNAME_BUOY, 9)) wp->Record().town_cn = string_id - STR_SV_STNAME_BUOY;
 
 		if (train) {
 			/* When we make a rail waypoint of the station, convert the map as well. */
@@ -105,14 +105,14 @@ void MoveBuoysToWaypoints()
 				if (!IsTileType(tile, MP_STATION) || GetStationIndex(tile) != index) continue;
 
 				SB(tile.m6(), 3, 3, to_underlying(StationType::RailWaypoint));
-				wp->rect.BeforeAddTile(t, StationRect::ADD_FORCE);
+				wp->Record().rect.BeforeAddTile(t, StationRect::ADD_FORCE);
 			}
 
-			wp->train_station = train_st;
-			wp->facilities.Set(StationFacility::Train);
+			wp->Record().train_station = train_st;
+			wp->Record().facilities.Set(StationFacility::Train);
 		} else if (IsBuoyTile(xy) && GetStationIndex(xy) == index) {
-			wp->rect.BeforeAddTile(xy, StationRect::ADD_FORCE);
-			wp->facilities.Set(StationFacility::Dock);
+			wp->Record().rect.BeforeAddTile(xy, StationRect::ADD_FORCE);
+			wp->Record().facilities.Set(StationFacility::Dock);
 		}
 	}
 }
@@ -121,7 +121,7 @@ void AfterLoadStations()
 {
 	/* Update the speclists of all stations to point to the currently loaded custom stations. */
 	for (BaseStation *st : BaseStation::Iterate()) {
-		openttd_rust_station_spec_rebind(&GetStationAssociationServices(), st);
+		openttd_rust_station_spec_rebind(&GetStationAssociationServices(), st->record);
 
 		if (Station::IsExpected(st)) {
 			Station *sta = Station::From(st);
@@ -390,7 +390,7 @@ public:
 		Station *st = Station::From(bst);
 
 		/* Before savegame version 161, persistent storages were not stored in a pool. */
-		if (IsSavegameVersionBefore(SLV_161) && !IsSavegameVersionBefore(SLV_145) && st->facilities.Test(StationFacility::Airport)) {
+		if (IsSavegameVersionBefore(SLV_161) && !IsSavegameVersionBefore(SLV_145) && st->Record().facilities.Test(StationFacility::Airport)) {
 			/* Store the old persistent storage. The GRFID will be added later. */
 			assert(PersistentStorage::CanAllocateItem());
 			st->airport.psa = new PersistentStorage(0, GSF_INVALID, TileIndex{});
@@ -448,17 +448,17 @@ public:
 };
 
 static const SaveLoad _old_station_desc[] = {
-	SLE_CONDVAR(Station, xy,                         SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION, SLV_6),
-	SLE_CONDVAR(Station, xy,                         SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
-	SLE_CONDVAR(Station, train_station.tile,         SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION, SLV_6),
-	SLE_CONDVAR(Station, train_station.tile,         SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
+	SLE_CONDVARNAME(Station, Record().xy, "xy", SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION, SLV_6),
+	SLE_CONDVARNAME(Station, Record().xy, "xy", SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
+	SLE_CONDVARNAME(Station, Record().train_station.tile, "train_station.tile", SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION, SLV_6),
+	SLE_CONDVARNAME(Station, Record().train_station.tile, "train_station.tile", SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
 	SLE_CONDVAR(Station, airport.tile,               SLE_FILE_U16 | SLE_VAR_U32,  SL_MIN_VERSION, SLV_6),
 	SLE_CONDVAR(Station, airport.tile,               SLE_UINT32,                  SLV_6, SL_MAX_VERSION),
-	    SLE_REF(Station, town,                       REF_TOWN),
-	    SLE_VAR(Station, train_station.w,            SLE_FILE_U8 | SLE_VAR_U16),
-	SLE_CONDVAR(Station, train_station.h,            SLE_FILE_U8 | SLE_VAR_U16,   SLV_2, SL_MAX_VERSION),
+	    SLE_GENERAL_NAME(SL_REF, "town", Station, Record().town, REF_TOWN, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
+	    SLE_VARNAME(Station, Record().train_station.w, "train_station.w", SLE_FILE_U8 | SLE_VAR_U16),
+	SLE_CONDVARNAME(Station, Record().train_station.h, "train_station.h", SLE_FILE_U8 | SLE_VAR_U16,   SLV_2, SL_MAX_VERSION),
 
-	    SLE_VAR(Station, string_id,                  SLE_STRINGID),
+	    SLE_VARNAME(Station, Record().string_id, "string_id", SLE_STRINGID),
 	SLE_CONDSSTR(Station, name,                      SLE_STR | SLF_ALLOW_CONTROL, SLV_84, SL_MAX_VERSION),
 	SLE_CONDVAR(Station, indtype,                    SLE_UINT8,                 SLV_103, SL_MAX_VERSION),
 	SLE_CONDVAR(Station, had_vehicle_of_type,        SLE_FILE_U16 | SLE_VAR_U8,   SL_MIN_VERSION, SLV_122),
@@ -466,9 +466,9 @@ static const SaveLoad _old_station_desc[] = {
 
 	    SLE_VAR(Station, time_since_load,            SLE_UINT8),
 	    SLE_VAR(Station, time_since_unload,          SLE_UINT8),
-	    SLE_VAR(Station, delete_ctr,                 SLE_UINT8),
-	    SLE_VAR(Station, owner,                      SLE_UINT8),
-	    SLE_VAR(Station, facilities,                 SLE_UINT8),
+	    SLE_VARNAME(Station, Record().delete_ctr, "delete_ctr", SLE_UINT8),
+	    SLE_VARNAME(Station, Record().owner, "owner", SLE_UINT8),
+	    SLE_VARNAME(Station, Record().facilities, "facilities", SLE_UINT8),
 	    SLE_VAR(Station, airport.type,               SLE_UINT8),
 	SLE_CONDVARNAME(Station, airport.blocks, "airport.flags", SLE_VAR_U64 | SLE_FILE_U16,  SL_MIN_VERSION,  SLV_3),
 	SLE_CONDVARNAME(Station, airport.blocks, "airport.flags", SLE_VAR_U64 | SLE_FILE_U32,  SLV_3, SLV_46),
@@ -476,8 +476,8 @@ static const SaveLoad _old_station_desc[] = {
 
 	SLE_CONDVAR(Station, last_vehicle_type,          SLE_UINT8,                  SLV_26, SL_MAX_VERSION),
 
-	SLE_CONDVAR(Station, build_date,                 SLE_FILE_U16 | SLE_VAR_I32,  SLV_3, SLV_31),
-	SLE_CONDVAR(Station, build_date,                 SLE_INT32,                  SLV_31, SL_MAX_VERSION),
+	SLE_CONDVARNAME(Station, Record().build_date, "build_date", SLE_FILE_U16 | SLE_VAR_I32,  SLV_3, SLV_31),
+	SLE_CONDVARNAME(Station, Record().build_date, "build_date", SLE_INT32,                  SLV_31, SL_MAX_VERSION),
 
 	SLE_CONDREF(Station, bus_stops,                  REF_ROADSTOPS,               SLV_6, SL_MAX_VERSION),
 	SLE_CONDREF(Station, truck_stops,                REF_ROADSTOPS,               SLV_6, SL_MAX_VERSION),
@@ -547,14 +547,14 @@ public:
 class SlStationBase : public DefaultSaveLoadHandler<SlStationBase, BaseStation> {
 public:
 	static inline const SaveLoad description[] = {
-		    SLE_VAR(BaseStation, xy,                     SLE_UINT32),
-		    SLE_REF(BaseStation, town,                   REF_TOWN),
-		    SLE_VAR(BaseStation, string_id,              SLE_STRINGID),
+		    SLE_VARNAME(BaseStation, Record().xy, "xy", SLE_UINT32),
+		    SLE_GENERAL_NAME(SL_REF, "town", BaseStation, Record().town, REF_TOWN, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
+		    SLE_VARNAME(BaseStation, Record().string_id, "string_id", SLE_STRINGID),
 		   SLE_SSTR(BaseStation, name,                   SLE_STR | SLF_ALLOW_CONTROL),
-		    SLE_VAR(BaseStation, delete_ctr,             SLE_UINT8),
-		    SLE_VAR(BaseStation, owner,                  SLE_UINT8),
-		    SLE_VAR(BaseStation, facilities,             SLE_UINT8),
-		    SLE_VAR(BaseStation, build_date,             SLE_INT32),
+		    SLE_VARNAME(BaseStation, Record().delete_ctr, "delete_ctr", SLE_UINT8),
+		    SLE_VARNAME(BaseStation, Record().owner, "owner", SLE_UINT8),
+		    SLE_VARNAME(BaseStation, Record().facilities, "facilities", SLE_UINT8),
+		    SLE_VARNAME(BaseStation, Record().build_date, "build_date", SLE_INT32),
 
 		/* Used by newstations for graphic variations */
 		    SLE_VAR(BaseStation, random_bits,            SLE_UINT16),
@@ -586,9 +586,9 @@ class SlStationNormal : public DefaultSaveLoadHandler<SlStationNormal, BaseStati
 public:
 	static inline const SaveLoad description[] = {
 		SLEG_STRUCT("base", SlStationBase),
-		    SLE_VAR(Station, train_station.tile,         SLE_UINT32),
-		    SLE_VAR(Station, train_station.w,            SLE_FILE_U8 | SLE_VAR_U16),
-		    SLE_VAR(Station, train_station.h,            SLE_FILE_U8 | SLE_VAR_U16),
+		    SLE_VARNAME(Station, Record().train_station.tile, "train_station.tile", SLE_UINT32),
+		    SLE_VARNAME(Station, Record().train_station.w, "train_station.w", SLE_FILE_U8 | SLE_VAR_U16),
+		    SLE_VARNAME(Station, Record().train_station.h, "train_station.h", SLE_FILE_U8 | SLE_VAR_U16),
 
 		    SLE_REF(Station, bus_stops,                  REF_ROADSTOPS),
 		    SLE_REF(Station, truck_stops,                REF_ROADSTOPS),
@@ -624,19 +624,19 @@ public:
 
 	void Save(BaseStation *bst) const override
 	{
-		if (bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetDescription());
 	}
 
 	void Load(BaseStation *bst) const override
 	{
-		if (bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetLoadDescription());
 	}
 
 	void FixPointers(BaseStation *bst) const override
 	{
-		if (bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetDescription());
 	}
 };
@@ -645,11 +645,11 @@ class SlStationWaypoint : public DefaultSaveLoadHandler<SlStationWaypoint, BaseS
 public:
 	static inline const SaveLoad description[] = {
 		SLEG_STRUCT("base", SlStationBase),
-		    SLE_VAR(Waypoint, town_cn,                   SLE_UINT16),
+		    SLE_VARNAME(Waypoint, Record().town_cn, "town_cn", SLE_UINT16),
 
-		SLE_CONDVAR(Waypoint, train_station.tile,        SLE_UINT32,                  SLV_124, SL_MAX_VERSION),
-		SLE_CONDVAR(Waypoint, train_station.w,           SLE_FILE_U8 | SLE_VAR_U16,   SLV_124, SL_MAX_VERSION),
-		SLE_CONDVAR(Waypoint, train_station.h,           SLE_FILE_U8 | SLE_VAR_U16,   SLV_124, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Waypoint, Record().train_station.tile, "train_station.tile", SLE_UINT32,                  SLV_124, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Waypoint, Record().train_station.w, "train_station.w", SLE_FILE_U8 | SLE_VAR_U16,   SLV_124, SL_MAX_VERSION),
+		SLE_CONDVARNAME(Waypoint, Record().train_station.h, "train_station.h", SLE_FILE_U8 | SLE_VAR_U16,   SLV_124, SL_MAX_VERSION),
 		SLE_CONDVAR(Waypoint, waypoint_flags,            SLE_UINT16,                  SLV_ROAD_WAYPOINTS, SL_MAX_VERSION),
 		SLE_CONDVAR(Waypoint, road_waypoint_area.tile,   SLE_UINT32,                  SLV_ROAD_WAYPOINTS, SL_MAX_VERSION),
 		SLE_CONDVAR(Waypoint, road_waypoint_area.w,      SLE_FILE_U8 | SLE_VAR_U16,   SLV_ROAD_WAYPOINTS, SL_MAX_VERSION),
@@ -659,25 +659,25 @@ public:
 
 	void Save(BaseStation *bst) const override
 	{
-		if (!bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (!bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetDescription());
 	}
 
 	void Load(BaseStation *bst) const override
 	{
-		if (!bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (!bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetLoadDescription());
 	}
 
 	void FixPointers(BaseStation *bst) const override
 	{
-		if (!bst->facilities.Test(StationFacility::Waypoint)) return;
+		if (!bst->Record().facilities.Test(StationFacility::Waypoint)) return;
 		SlObject(bst, this->GetDescription());
 	}
 };
 
 static const SaveLoad _station_desc[] = {
-	SLE_SAVEBYTE(BaseStation, facilities),
+	SLE_GENERAL_NAME(SL_SAVEBYTE, "facilities", BaseStation, Record().facilities, 0, 0, SL_MIN_VERSION, SL_MAX_VERSION, 0),
 	SLEG_STRUCT("normal", SlStationNormal),
 	SLEG_STRUCT("waypoint", SlStationWaypoint),
 	SLEG_CONDSTRUCTLIST("speclist", SlStationSpecList<StationSpec>, SLV_27, SL_MAX_VERSION),
@@ -695,7 +695,7 @@ struct STNNChunkHandler : ChunkHandler {
 		/* Write the stations */
 		for (BaseStation *st : BaseStation::Iterate()) {
 			SlSetArrayIndex(st->index);
-			RustStationLoadingQueueSaveScope loading(st->facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(st)->loading_vehicles, false);
+			RustStationLoadingQueueSaveScope loading(st->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(st)->loading_vehicles, false);
 			SlObject(st, _station_desc);
 		}
 	}
@@ -725,7 +725,7 @@ struct STNNChunkHandler : ChunkHandler {
 		if (IsSavegameVersionBefore(SLV_123)) return;
 
 		for (BaseStation *bst : BaseStation::Iterate()) {
-			RustStationLoadingQueueSaveScope loading(bst->facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(bst)->loading_vehicles, true);
+			RustStationLoadingQueueSaveScope loading(bst->Record().facilities.Test(StationFacility::Waypoint) ? nullptr : &static_cast<Station *>(bst)->loading_vehicles, true);
 			SlObject(bst, _station_desc);
 		}
 	}

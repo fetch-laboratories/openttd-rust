@@ -14,6 +14,7 @@
 //! reference into the record or the owner lives across a service.
 #![allow(clippy::verbose_bit_mask, clippy::if_not_else)]
 
+use crate::base_station_base::{self, BaseStation, Station};
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::DoCommandFlag;
 use crate::direction_func::{
@@ -638,10 +639,9 @@ pub(crate) fn get_order_station_location(
     }
 
     let runtime = crate::newgrf_airport::runtime();
-    let st =
-        crate::station_base::station_get(station, runtime).cast::<crate::station::BaseStation>();
+    let st = Station::get(runtime.shared(), station);
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
-        crate::base_station_base::xy(st)
+        base_station_base::xy(st)
     } else {
         crate::orders::increment_real_order_index(v.v, vs.orders());
         TileIndex::from_base(0)
@@ -753,16 +753,11 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
 
 /// `ShipArrivesAt`: ship arrives at a dock. If it is the first time, send out a news item.
 #[allow(unsafe_code)]
-fn ship_arrives_at(
-    t: &Tables<'_>,
-    commands: &crate::station_cmd::CommandServicesTable,
-    v: VehicleRef,
-    st: *mut crate::station::BaseStation,
-) {
-    let index = commands.index(st);
+fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut BaseStation) {
+    let index = base_station_base::index(st);
     // The live station's field, resolved in this serialized entry; byte-sized loads and
     // stores below.
-    let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st.cast());
+    let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st);
     /* Check if station was ever visited before */
     // SAFETY: As `had_vehicle_of_type`.
     if StationHadVehicleOfType::from_underlying(unsafe { *had_vehicle_of_type })
@@ -994,10 +989,9 @@ pub(crate) fn is_ship_destination_tile(
             return true;
         }
         if world.kind(t) == TileType::MP_INDUSTRY {
-            let commands = crate::newgrf_airport::runtime().commands();
             let neutral_station =
                 crate::industry::neutral_station(crate::industry::get_by_tile(&world.types, t));
-            if !neutral_station.is_null() && commands.index(neutral_station) == station {
+            if !neutral_station.is_null() && base_station_base::index(neutral_station) == station {
                 return true;
             }
         }
@@ -1194,23 +1188,22 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         {
                             /* Process station in the orderlist. */
                             let runtime = crate::newgrf_airport::runtime();
-                            let st = crate::station_base::station_get(
+                            let st = Station::get(
+                                t.ss,
                                 v.v.current_order().get_destination().to_station_id(),
-                                runtime,
-                            )
-                            .cast::<crate::station::BaseStation>();
+                            );
                             let commands = runtime.commands();
-                            let index = commands.index(st);
+                            let index = base_station_base::index(st);
                             // SAFETY: The live station's docking area, read in place.
                             let docking_station = unsafe { *(commands.docking_area)(st) };
                             if docking_station.contains(gp.new_tile, t.map())
                                 && is_ship_destination_tile(t.world(), gp.new_tile, index)
                             {
                                 v.v.set_last_station_visited(index);
-                                if commands.facilities(st).test(StationFacility::Dock) {
+                                if base_station_base::facilities(st).test(StationFacility::Dock) {
                                     // ugly, ugly workaround for problem with ships able to drop off cargo at wrong stations
                                     crate::witness::hit(crate::witness::SHIP_LOADING);
-                                    ship_arrives_at(t, commands, v.v, st);
+                                    ship_arrives_at(t, v.v, st);
                                     crate::vehicle::visits::begin_loading(v.v, t.vs.visits());
                                 } else {
                                     // leave stations without docks right away

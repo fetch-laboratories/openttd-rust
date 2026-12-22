@@ -30,6 +30,7 @@
 
 use std::ffi::{CStr, c_char};
 
+use crate::base_station_base::Station;
 use crate::bitmath_func::{
     assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
 };
@@ -1469,7 +1470,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
     let l = loading(s);
     // SAFETY: The loading table names the process-lifetime vehicle table.
     let vehicles = unsafe { &*l.vehicle };
-    s.for_each_station(|_, st, _| {
+    for st in Station::iterate(s) {
         // SAFETY: The station's live queue, which the body does not change; its entries hold
         // live vehicle shells.
         let mut node = unsafe { loading_vehicles_begin(st) };
@@ -1486,7 +1487,7 @@ pub extern "C" fn openttd_rust_afterload_make_cargo_payments(s: &Services) {
             // SAFETY: As above.
             node = unsafe { loading_vehicles_next(node) };
         }
-    });
+    }
 }
 
 /// Count number of objects per type, over the objects of `pool`.

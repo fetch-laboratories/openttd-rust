@@ -8,11 +8,11 @@
     clippy::missing_safety_doc,
     clippy::cast_possible_truncation
 )]
+use crate::base_station_base::BaseStation;
 use crate::cargo_type::CargoTypes;
 use crate::newgrf_station::NUM_STATIONSSPECS_PER_STATION;
 use crate::newgrf_station::StationSpec;
 use crate::station_cmd::SpecIndex;
-use crate::station_type::BaseStation;
 use crate::station_type::StationAnimationTriggers;
 use std::ptr;
 #[repr(C)]
