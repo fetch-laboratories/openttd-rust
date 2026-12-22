@@ -1334,6 +1334,8 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
         let tile = crate::tile_type::TileIndex::from_base(77);
         v.set_tile(tile);
         rebuilt.set_tile(tile);
+        // The group is gone by the restore, whose group command then refuses it.
+        v.set_group_id(GroupID::from_base(7));
         NAMES.with_borrow_mut(|names| names[0] = b"Flying Scotsman".to_vec());
         // SAFETY: The fixture's live consists.
         unsafe {
