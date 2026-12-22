@@ -57,6 +57,38 @@ impl<T> NativeVec<T> {
         // SAFETY: The caller's contract.
         unsafe { ((*this).items.cast_const(), (*this).count) }
     }
+    /// `std::string::assign(items, count)`: replace the elements in the storage there is when they
+    /// fit it, else in new storage of at least twice the old capacity.
+    ///
+    /// # Safety
+    /// `this` is a live vector with no borrow, and `items` is readable for `count` elements and
+    /// null only when there are none; it may lie inside the vector.
+    #[expect(
+        unsafe_code,
+        reason = "copies a raw span that may alias the vector's own storage"
+    )]
+    pub(crate) unsafe fn assign(this: *mut Self, items: *const T, count: usize)
+    where
+        T: Copy,
+    {
+        // SAFETY: The caller's contract. A nonzero capacity marks owned storage of that many
+        // elements; the copy into it may overlap, and one into new storage ends before the old
+        // storage is freed.
+        unsafe {
+            let capacity = (*this).capacity;
+            if count > capacity {
+                let mut vec = Vec::with_capacity(count.max(capacity.saturating_mul(2)));
+                std::ptr::copy_nonoverlapping(items, vec.as_mut_ptr(), count);
+                vec.set_len(count);
+                *this = Self::from_vec(vec);
+                return;
+            }
+            if count != 0 {
+                std::ptr::copy(items, (*this).items, count);
+            }
+            (*this).count = count;
+        }
+    }
     /// Replace the vector at `this`, whose elements are plain data of `size` bytes aligned to
     /// `align`, the layout of the element type of the vector's real owner, with `count` elements
     /// copied from `items`, allocated as that owner's `from_vec` would, so that its drop frees
