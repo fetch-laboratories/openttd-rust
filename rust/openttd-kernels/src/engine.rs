@@ -256,7 +256,7 @@ fn company_get(s: &Services, company: CompanyID) -> CompanyRef {
 
 /// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up when the
 /// caller asks for it, from the index after the visited one, as the pool's iterator steps.
-pub(crate) fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
+fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
     let r = s.capabilities.vehicles.newgrf();
     let mut from = 0_u32;
     std::iter::from_fn(move || {

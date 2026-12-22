@@ -156,13 +156,6 @@ void FixOldVehicles(LoadgameState &ls)
 	}
 }
 
-/** LoadTTOMain's engine data, which Rust holds (`oldloader_sl.rs`), dropped on every return path. */
-struct OldEngineScope {
-	OldEngineScope() { openttd_rust_oldloader_make_tto_engines(); }
-	OldEngineScope(const OldEngineScope &) = delete;
-	~OldEngineScope() { openttd_rust_oldloader_drop_tto_engines(); }
-};
-
 static void FixTTOCompanies()
 {
 	for (Company *c : Company::Iterate()) {
@@ -1338,8 +1331,6 @@ bool LoadTTDMain(LoadgameState &ls)
 bool LoadTTOMain(LoadgameState &ls)
 {
 	Debug(oldloader, 3, "Reading main chunk...");
-
-	OldEngineScope engines;
 
 	/* Load the biggest chunk */
 	if (!LoadChunk(ls, nullptr, main_chunk)) {

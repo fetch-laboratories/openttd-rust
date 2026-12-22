@@ -31,9 +31,6 @@ void OPENTTD_RUST_CALL openttd_rust_oldloader_read_ttdpatch_flags(LoadgameState 
 void OPENTTD_RUST_CALL openttd_rust_oldloader_fix_ttd_map_array(LoadgameState *ls);
 /* 1 when converted, 0 when FixTTOMapArray returns false. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_oldloader_fix_tto_map_array(LoadgameState *ls);
-/* LoadTTOMain's array of 103 engines: made before the main chunk loads and dropped when it returns. */
-void openttd_rust_oldloader_make_tto_engines();
-void openttd_rust_oldloader_drop_tto_engines();
 /* 1 when converted, 0 when FixTTOEngines returns false. */
 uint8_t openttd_rust_oldloader_fix_tto_engines(const OpenTTDEngineServices *services);
 /* main_chunk's engine procedures, with no native frame. */

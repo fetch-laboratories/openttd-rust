@@ -6,16 +6,14 @@
       "rust/expanded.rs | openttd_rust_afterload_engine_intro_dates": 1,
       "rust/expanded.rs | openttd_rust_engine_copy_temp_data": 1,
       "rust/expanded.rs | openttd_rust_engine_reset_temp_data": 1,
-      "rust/expanded.rs | openttd_rust_oldloader_drop_tto_engines": 1,
       "rust/expanded.rs | openttd_rust_oldloader_fix_tto_engines": 1,
       "rust/expanded.rs | openttd_rust_oldloader_load_old_engine": 1,
-      "rust/expanded.rs | openttd_rust_oldloader_load_old_engine_name": 1,
-      "rust/expanded.rs | openttd_rust_oldloader_make_tto_engines": 1
+      "rust/expanded.rs | openttd_rust_oldloader_load_old_engine_name": 1
     },
     "counter": "exports",
     "existing_alternatives": "The chunk handlers need no export. AfterLoadGame and LoadTTOMain stay C++ and call each moved step where the original has it, and no existing export runs these steps; four exports retire with this change (the engine mapping clear and set, ReadUint16's and RemoveAllEngineReplacement's).",
     "kind": "growth",
-    "reason": "#637 PR 1: the native load sequence's calls into the engine bodies that moved: copying and resetting the staged engines, the three engine conversions of AfterLoadGame behind their version gates, and the old loader's engine chunk procedures, FixTTOEngines and the scope of LoadTTOMain's 103 engines.",
+    "reason": "#637 PR 1: the native load sequence's calls into the engine bodies that moved: copying and resetting the staged engines, the three engine conversions of AfterLoadGame behind their version gates, and the old loader's engine chunk procedures and FixTTOEngines.",
     "retirement_condition": "Each export retires with its one native caller: afterload.cpp, saveload.cpp's load entry, and oldloader_sl.cpp's main_chunk and LoadTTOMain.",
     "retiring_owner": "#669 (S3: afterload.cpp, saveload.cpp and oldloader_sl.cpp)"
   },

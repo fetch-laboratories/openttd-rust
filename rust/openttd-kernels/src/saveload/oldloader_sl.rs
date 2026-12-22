@@ -582,35 +582,28 @@ fn load_ttdpatch_extra_chunks(ls: State) -> Result<(), Threw> {
 /// The number of engines in a TTO savegame.
 const TTO_ENGINES: usize = 103;
 
-/// `LoadTTOMain`'s `std::array<Engine, 103>`, which `_old_engines` addresses: the engine data
-/// of a TTO savegame, empty outside `LoadTTOMain`. The records have no native shell and are in
-/// no pool, and nothing reads their `index`.
+/// `LoadTTOMain`'s array of 103 engines, which `_old_engines` addresses. The original leaves it
+/// uninitialized ("we don't want to call Engine constructor here"): `main_chunk` writes every
+/// field `FixTTOEngines` reads of each engine, or fails the load. The records have no native
+/// shell and are in no pool, and nothing reads their `index`.
 struct OldEngines {
-    engines: Vec<Lifecycle>,
+    engines: [Option<Lifecycle>; TTO_ENGINES],
 }
 
 /// `_old_engines`.
 static OLD_ENGINES: GameState<OldEngines> = GameState::new(OldEngines {
-    engines: Vec::new(),
+    engines: [const { None }; TTO_ENGINES],
 });
 
-/// `_old_engines = engines`: `count` engines in their default state, or none.
-#[expect(unsafe_code, reason = "replaces the process-wide TTO engine data")]
-fn set_old_engines(count: usize) {
-    // SAFETY: The game-state mutex serializes the old loader, and no address of an old engine
-    // outlives the call that took it.
-    unsafe {
-        (*OLD_ENGINES.get()).engines = std::iter::repeat_with(Lifecycle::default)
-            .take(count)
-            .collect();
-    }
-}
-
-/// `&_old_engines[num]`, valid until `LoadTTOMain` returns.
+/// `&_old_engines[num]`.
 #[expect(unsafe_code, reason = "addresses the process-wide TTO engine data")]
 fn old_engine(num: usize) -> EngineRef {
-    // SAFETY: As `set_old_engines`; the borrow ends with the element's address.
-    EngineRef::of(unsafe { &raw const (&(*OLD_ENGINES.get()).engines)[num] })
+    // SAFETY: The game-state mutex serializes the old loader. The mutable borrow ends with the
+    // address of the record, which the handle writes through and nothing moves.
+    let engines = unsafe { &mut (*OLD_ENGINES.get()).engines };
+    EngineRef::of(std::ptr::from_mut(
+        engines[num].get_or_insert_with(Lifecycle::default),
+    ))
 }
 
 /// TTD->TTO remapping of engines; 255 means there is no equivalent. `SVXConverter` uses
@@ -643,10 +636,14 @@ static TTO_TO_TTD: [u8; TTO_ENGINES] = [
 /// `FixTTOEngines`; false when a vehicle names an engine TTO does not have.
 #[expect(
     unsafe_code,
-    reason = "reads the process-lifetime engine loading table and constructs staged records"
+    reason = "walks the live vehicle pool, reads the process-lifetime engine loading table and constructs staged records"
 )]
 fn fix_tto_engines(s: &crate::engine::Services) -> bool {
-    for v in crate::engine::vehicles(s) {
+    let pool = s.capabilities.vehicles.orders().scheduler().pool();
+    let mut index = 0;
+    // SAFETY: The live vehicle pool; the loop body neither allocates nor frees a vehicle.
+    while let Some((id, _, v)) = unsafe { crate::vehicle_base::next_vehicle(&pool, index) } {
+        index = crate::pool::PoolId::index(id) + 1;
         let engine_type = usize::from(v.engine_type().base());
         if engine_type >= TTO_TO_TTD.len() {
             return false;
@@ -858,20 +855,6 @@ pub extern "C" fn openttd_rust_oldloader_load_ttdpatch_extra_chunks(
     _num: i32,
 ) -> OldChunkStatus {
     load_ttdpatch_extra_chunks(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
-}
-
-/// `LoadTTOMain`'s `std::array<Engine, 103> engines`: made before the main chunk loads.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_make_tto_engines() {
-    set_old_engines(TTO_ENGINES);
-}
-
-/// The end of `LoadTTOMain`'s `engines`, on each of its return paths.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_oldloader_drop_tto_engines() {
-    set_old_engines(0);
 }
 
 /// `FixTTOEngines`, which `LoadTTOMain` calls: 1 when converted, 0 when it returns false.
@@ -1115,7 +1098,6 @@ mod tests {
             super::super::SaveLoadVersion::SAVEGAME_VERSION,
         );
         super::super::engine_sl::reset_temp_engine_data();
-        openttd_rust_oldloader_make_tto_engines();
         for (savegame_type, length) in [(SavegameType::SGT_TTD, 28), (SavegameType::SGT_TTO, 26)] {
             let mut data = old_engine_bytes(0x0105);
             data.extend([0xEE; 3]);
@@ -1145,7 +1127,6 @@ mod tests {
             );
             assert_eq!((e.flags().base(), e.preview_wait()), (2, 9));
         }
-        openttd_rust_oldloader_drop_tto_engines();
         super::super::engine_sl::reset_temp_engine_data();
     }
 
@@ -1154,27 +1135,13 @@ mod tests {
     }
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static VEHICLE: std::cell::Cell<Option<crate::vehicle::VehicleRef>> =
-            const { std::cell::Cell::new(None) };
+        static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
+            const { std::cell::Cell::new(std::ptr::null()) };
         static LOADING: std::cell::Cell<*const crate::engine_loading::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
     }
-    extern "C" fn vehicle_next(from: u32) -> Option<crate::vehicle::VehicleRef> {
-        if from == 0 { VEHICLE.get() } else { None }
-    }
-    unsafe extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        0
-    }
-    unsafe extern "C" fn no_cargo(
-        _: *mut crate::vehicle_base::VehicleRecord,
-    ) -> *const crate::cargo_storage::VehicleCargoList {
-        std::ptr::null()
-    }
-    extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
-        crate::test_kit::leak(crate::newgrf_vehicle::test_table_with_members(
-            vehicle_index,
-            no_cargo,
-        ))
+    extern "C" fn orders() -> *const crate::orders::Leaves {
+        ORDERS.get()
     }
     extern "C" fn loading() -> *const crate::engine_loading::Services {
         LOADING.get()
@@ -1192,8 +1159,10 @@ mod tests {
     unsafe extern "C" fn set_seed(_: u32) {}
 
     /// The engine table over original tables whose every engine is of the temperate climate,
-    /// with engines that never expire.
-    fn engine_services() -> &'static crate::engine::Services {
+    /// with engines that never expire, and over `vehicles`.
+    fn engine_services(
+        vehicles: &[crate::vehicle::VehicleRef],
+    ) -> &'static crate::engine::Services {
         use crate::engine::records::{
             AircraftVehicleInfo, Defaults, EngineInfo, NO_DEFAULTS, RailVehicleInfo,
             RoadVehicleInfo, ShipVehicleInfo,
@@ -1225,13 +1194,27 @@ mod tests {
         let shared: &'static Services = leak(Services {
             random: no_draw,
             settings,
-            vehicle_next,
             ..crate::test_tables::SHARED
         });
         let mut capabilities =
             crate::engine_capabilities::test_table_with_loading_and_shared(loading, shared);
+        let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
+            crate::vehicle_type::VehicleID,
+            crate::vehicle_base::VehicleRecord,
+            std::ffi::c_void,
+        >::new(vehicles.len())));
+        for v in vehicles {
+            pool.push(std::ptr::without_provenance_mut(1), v.0.as_ptr());
+        }
+        ORDERS.set(leak(crate::orders::Leaves {
+            scheduler: leak(crate::vehicle::scheduler::SchedulerServices {
+                pool: pool.descriptor_slot(),
+                ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
+            }),
+            ..crate::test_tables::ORDERS
+        }));
         capabilities.vehicles = leak(crate::vehicle::VehicleServices {
-            newgrf: vehicle_resolver,
+            orders,
             ..crate::test_tables::VEHICLE
         });
         leak(crate::engine::Services {
@@ -1259,10 +1242,13 @@ mod tests {
         ) {
             return;
         }
-        let s = engine_services();
+        let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_TRAIN,
+        ));
+        let s = engine_services(&[v]);
         let days = CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base();
         set_calendar_date(CalendarDate::from_base(100));
-        openttd_rust_oldloader_make_tto_engines();
         // Engines 2 to 6 of TTO are TTD's 8, whose equivalent is 5; 7 is 9 and not available.
         for (num, avail) in [(5, 0), (6, 1), (7, 0)] {
             let e = old_engine(num);
@@ -1280,11 +1266,6 @@ mod tests {
             e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
             e.set_preview_wait(50);
         }
-        let v = crate::vehicle::VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
-            std::ptr::null_mut(),
-            VehicleType::VEH_TRAIN,
-        ));
-        VEHICLE.set(Some(v));
 
         v.set_engine_type(EngineID::from_base(103));
         assert_eq!(openttd_rust_oldloader_fix_tto_engines(s), 0);
