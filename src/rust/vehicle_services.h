@@ -118,10 +118,6 @@ static auto OPENTTD_RUST_CALL RustVehicleHandleInvoke(Handle vehicle, Args... ar
 /** Typed legacy-context adapter; the native operation remains defined once. */
 template <auto Operation, typename... Args>
 static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return Operation(static_cast<Vehicle *>(shell), args...); }
-/** `v->name = source->name` for a typed legacy-context source, such as an `OrderBackup`. */
-template <typename Source>
-static void RustOpaqueVehicleCopyName(void *shell, const void *source) noexcept { static_cast<Vehicle *>(shell)->name = static_cast<const Source *>(source)->name; }
-
 /** Base vehicle cargo and articulated fields shared by loading and link refresh. */
 inline void RustVehicleDetachPayment(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->cargo_payment = nullptr; }
 

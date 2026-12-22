@@ -9,7 +9,7 @@
 
 #include "stdafx.h"
 #include "command_func.h"
-#include "core/pool_func.hpp"
+#include "core/pool_type.hpp"
 #include "network/network.h"
 #include "network/network_func.h"
 #include "order_backup.h"
@@ -25,21 +25,12 @@
 
 #include "safeguards.h"
 
-OrderBackupPool _order_backup_pool("BackupOrder");
-INSTANTIATE_POOL_METHODS(OrderBackup)
-
-OrderBackup::~OrderBackup() = default;
-
-/**
- * Create an order backup for the given vehicle.
- * @param v    The vehicle to make a backup of.
- * @param user The user that is requesting the backup.
- */
-OrderBackup::OrderBackup(const Vehicle *v, uint32_t user)
-{
-	openttd_rust_capture_backup(this, RustVehicle(v), user, &GetRustOrdersLeaves());
-}
-
+/** The order-backup pool's place in PoolBase's registration, for PoolBase::Clean; its storage and policy are Rust's (orders.rs). */
+struct OrderBackupPool final : PoolBase {
+	OrderBackupPool() : PoolBase(PoolType::Normal) {}
+	void CleanPool() override { openttd_rust_order_backup_pool_clean(); }
+};
+static OrderBackupPool _order_backup_pool;
 
 /**
  * Create an order backup for the given vehicle.
@@ -71,7 +62,7 @@ OrderBackup::OrderBackup(const Vehicle *v, uint32_t user)
  */
 /* static */ void OrderBackup::ResetOfUser(TileIndex tile, uint32_t user)
 {
-	openttd_rust_backup_clear_user(tile.base(), user, &GetRustOrdersLeaves());
+	openttd_rust_backup_clear_user(tile.base(), user);
 }
 
 /**

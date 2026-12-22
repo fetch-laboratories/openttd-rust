@@ -11,7 +11,6 @@ add_files(
     industry_sl_compat.h
     map_sl_compat.h
     object_sl_compat.h
-    order_sl_compat.h
     settings_sl_compat.h
     signs_sl_compat.h
     station_sl_compat.h

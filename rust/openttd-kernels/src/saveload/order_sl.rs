@@ -1,32 +1,37 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `order_sl.cpp`: code handling saving and loading of orders. Holds the `ORDR` and `ORDL`
-//! chunks, the `orders` struct list of an order list, the old order pool the chunks and the
+//! `order_sl.cpp`: code handling saving and loading of orders. Holds the `BKOR`, `ORDR`
+//! and `ORDL` chunks, the `orders` struct list of a list or backup, the old order pool the chunks and the
 //! old loader stage orders in before they move into their lists, and the unpackers of the
 //! oldest order formats.
 //!
 //! Each handler reaches the order list pool through the orders table the codec's services
-//! name. A list's record is read and written only between codec calls or through the
-//! addresses its tables hand the codec; no borrow of a record or of the old order pool
+//! name. A list's or backup's record is read and written only between codec calls or through
+//! the addresses its tables hand the codec; no borrow of a record or of the old order pool
 //! spans a codec call that can reach either.
 #![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{
-    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condvar,
-    sle_var, sleg_condstructlist,
+    LoadDescription, SaveLoad, SaveLoadCompat, StructHandler, slc_null, slc_var, sle_condref,
+    sle_condvar, sle_sstr, sle_var, sleg_condstructlist,
 };
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
-    get_field_length, get_struct_list_length, iterate_array, set_array_index,
+    ChunkType, OpenTTDSaveLoadServices, SLRefType, SaveLoadVersion, Status, VarType, VarTypes,
+    copy, corrupt, get_field_length, get_struct_list_length, iterate_array, set_array_index,
     set_struct_list_length, version_before, version_before_minor,
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
+use crate::order_backup::OrderBackupID;
 use crate::order_type::{DestinationID, OrderListID, OrderType};
-use crate::orders::{Leaves, OldOrderSaveLoadItem, Order, OrderList, OrderListRef, native_storage};
-use crate::pool::PoolId;
+use crate::orders::{
+    Consist, Leaves, OldOrderSaveLoadItem, Order, OrderBackup, OrderList, OrderListRef,
+    OrderVectorRef, allocate_order_backup_at, iterate_order_backups, native_storage,
+    order_backup_vector,
+};
+use crate::pool::{AllocationError, PoolId};
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
 use std::mem::offset_of;
@@ -336,12 +341,22 @@ impl RustChunkHandler for Ordr {
     }
 }
 
-/// `SlOrders<OrderList>`: the `orders` struct list of an order list's record.
+/// `SlOrders<T>`: the `orders` struct list of a `T`. Each instance has its own load
+/// description, as each of the original's instantiations does.
 pub(crate) struct SlOrders {
     load_description: LoadDescription,
+    /// `container->orders` of the live record the codec passes.
+    orders: fn(*mut c_void) -> OrderVectorRef,
 }
+/// `SlOrders<OrderList>`.
 pub(crate) static SL_ORDERS: SlOrders = SlOrders {
     load_description: LoadDescription::new(),
+    orders: |list| OrderListRef::of(list.cast()).orders(),
+};
+/// `SlOrders<OrderBackup>`.
+pub(crate) static SL_BACKUP_ORDERS: SlOrders = SlOrders {
+    load_description: LoadDescription::new(),
+    orders: |ob| OrderVectorRef::of(order_backup_vector(ob.cast())),
 };
 
 /// `SlOrders::description`: the fields of one order.
@@ -373,12 +388,12 @@ static SL_ORDERS_DESC: [SaveLoad; 7] = [
 
 impl StructHandler for SlOrders {
     fn save(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let list = OrderListRef::of(object.cast());
-        set_struct_list_length(services, list.len());
-        for index in 0..list.len() {
+        let orders = (self.orders)(object);
+        set_struct_list_length(services, orders.len());
+        for index in 0..orders.len() {
             sl_object(
                 services,
-                list.order_address(index).cast(),
+                orders.order_address(index).cast(),
                 self.description(),
             )?;
         }
@@ -386,14 +401,14 @@ impl StructHandler for SlOrders {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices, object: *mut c_void) -> Status {
-        let list = OrderListRef::of(object.cast());
+        let orders = (self.orders)(object);
         let mut count = get_struct_list_length(services, u32::MAX as usize)?;
-        list.reserve(count);
+        orders.reserve(count);
         while count > 0 {
             count -= 1;
             /* Growth returns before SlObject can fail; the orders loaded so far stay,
              * as the original's emplace before loading keeps them. */
-            let order = list.emplace_back();
+            let order = orders.emplace_back();
             sl_object(services, order.cast(), self.load_description.get())?;
         }
         Ok(())
@@ -411,8 +426,238 @@ impl StructHandler for SlOrders {
         &[]
     }
 
-    fn load_description(&self) -> &'static LoadDescription {
-        &SL_ORDERS.load_description
+    fn load_description(&self) -> &LoadDescription {
+        &self.load_description
+    }
+}
+
+/// Append the staged orders along `old_order_index` and each `next` to `orders`.
+///
+/// The original collects the chain in a vector it then moves into the list or backup, whose
+/// orders are empty before `SLV_ORDERS_OWNED_BY_ORDERLIST`; appending to them directly makes
+/// the same allocation.
+#[expect(unsafe_code, reason = "reads the staged old orders")]
+fn collect_old_orders(old_order_index: u32, orders: OrderVectorRef) {
+    let mut old_order = get_old_order(old_order_index as usize);
+    while !old_order.is_null() {
+        // SAFETY: A staged order; nothing reaches the old order pool during the walk.
+        let (order, next) = unsafe { ((*old_order).order, (*old_order).next) };
+        orders.push_back(order);
+        old_order = get_old_order(next as usize);
+    }
+}
+
+/// `GetOrderBackupDescription`: the description of an order backup.
+static ORDER_BACKUP_DESC: [SaveLoad; 18] = {
+    const CONSIST: usize = offset_of!(OrderBackup, consist);
+    const SERVICE_INTERVAL: usize = CONSIST + offset_of!(Consist, service_interval);
+    const TIMETABLE_START: usize = CONSIST + offset_of!(Consist, timetable_start);
+    const VEHICLE_FLAGS: usize = CONSIST + offset_of!(Consist, vehicle_flags);
+    const OLD_ORDER_INDEX: usize = offset_of!(OrderBackup, old_order_index);
+    const MIN: SaveLoadVersion = SaveLoadVersion::SL_MIN_VERSION;
+    const MAX: SaveLoadVersion = SaveLoadVersion::SL_MAX_VERSION;
+    [
+        sle_var(b"user", offset_of!(OrderBackup, user), VarTypes::SLE_UINT32),
+        sle_var(b"tile", offset_of!(OrderBackup, tile), VarTypes::SLE_UINT32),
+        sle_var(
+            b"group",
+            offset_of!(OrderBackup, group),
+            VarTypes::SLE_UINT16,
+        ),
+        sle_condvar(
+            b"service_interval",
+            SERVICE_INTERVAL,
+            VarTypes::SLE_FILE_U32.or(VarTypes::SLE_VAR_U16),
+            MIN,
+            SaveLoadVersion::SLV_192,
+        ),
+        sle_condvar(
+            b"service_interval",
+            SERVICE_INTERVAL,
+            VarTypes::SLE_UINT16,
+            SaveLoadVersion::SLV_192,
+            MAX,
+        ),
+        sle_sstr(b"name", offset_of!(OrderBackup, name), VarTypes::SLE_STR),
+        // `REF_VEHICLE`, held as the vehicle's record.
+        sle_condref(
+            b"clone",
+            offset_of!(OrderBackup, clone),
+            SLRefType::REF_VEHICLE_RECORD,
+            SaveLoadVersion::SLV_192,
+            MAX,
+        ),
+        sle_var(
+            b"cur_real_order_index",
+            CONSIST + offset_of!(Consist, cur_real_order_index),
+            VarTypes::SLE_UINT8,
+        ),
+        sle_condvar(
+            b"cur_implicit_order_index",
+            CONSIST + offset_of!(Consist, cur_implicit_order_index),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_176,
+            MAX,
+        ),
+        sle_condvar(
+            b"current_order_time",
+            CONSIST + offset_of!(Consist, current_order_time),
+            VarTypes::SLE_UINT32,
+            SaveLoadVersion::SLV_176,
+            MAX,
+        ),
+        sle_condvar(
+            b"lateness_counter",
+            CONSIST + offset_of!(Consist, lateness_counter),
+            VarTypes::SLE_INT32,
+            SaveLoadVersion::SLV_176,
+            MAX,
+        ),
+        sle_condvar(
+            b"timetable_start",
+            TIMETABLE_START,
+            VarTypes::SLE_FILE_I32.or(VarTypes::SLE_VAR_U64),
+            SaveLoadVersion::SLV_176,
+            SaveLoadVersion::SLV_TIMETABLE_START_TICKS_FIX,
+        ),
+        sle_condvar(
+            b"timetable_start",
+            TIMETABLE_START,
+            VarTypes::SLE_UINT64,
+            SaveLoadVersion::SLV_TIMETABLE_START_TICKS_FIX,
+            MAX,
+        ),
+        sle_condvar(
+            b"vehicle_flags",
+            VEHICLE_FLAGS,
+            VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_U16),
+            SaveLoadVersion::SLV_176,
+            SaveLoadVersion::SLV_180,
+        ),
+        sle_condvar(
+            b"vehicle_flags",
+            VEHICLE_FLAGS,
+            VarTypes::SLE_UINT16,
+            SaveLoadVersion::SLV_180,
+            MAX,
+        ),
+        sle_condvar(
+            b"orders",
+            OLD_ORDER_INDEX,
+            VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32),
+            MIN,
+            SaveLoadVersion::SLV_69,
+        ),
+        sle_condvar(
+            b"orders",
+            OLD_ORDER_INDEX,
+            VarTypes::SLE_UINT32,
+            SaveLoadVersion::SLV_69,
+            SaveLoadVersion::SLV_ORDERS_OWNED_BY_ORDERLIST,
+        ),
+        sleg_condstructlist(
+            b"orders",
+            &SL_BACKUP_ORDERS,
+            SaveLoadVersion::SLV_ORDERS_OWNED_BY_ORDERLIST,
+            MAX,
+        ),
+    ]
+};
+
+/// `_order_backup_sl_compat`: original field order for `_order_backup_desc`.
+static ORDER_BACKUP_SL_COMPAT: [SaveLoadCompat; 14] = [
+    slc_var(b"user"),
+    slc_var(b"tile"),
+    slc_var(b"group"),
+    slc_var(b"service_interval"),
+    slc_var(b"name"),
+    slc_null(2, SaveLoadVersion::SL_MIN_VERSION, SaveLoadVersion::SLV_192),
+    slc_var(b"clone"),
+    slc_var(b"cur_real_order_index"),
+    slc_var(b"cur_implicit_order_index"),
+    slc_var(b"current_order_time"),
+    slc_var(b"lateness_counter"),
+    slc_var(b"timetable_start"),
+    slc_var(b"vehicle_flags"),
+    slc_var(b"orders"),
+];
+
+/// `BKORChunkHandler`: the order backups.
+pub(crate) struct Bkor;
+pub(crate) static BKOR: Bkor = Bkor;
+
+impl RustChunkHandler for Bkor {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"BKOR")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        sl_table_header(services, &ORDER_BACKUP_DESC)?;
+
+        /* We only save this when we're a network server
+         * as we want this information on our clients. For
+         * normal games this information isn't needed. */
+        let orders = orders(services);
+        if !orders.networking() || !orders.network_server() {
+            return Ok(());
+        }
+
+        for ob in iterate_order_backups() {
+            // The item's `index` member, which is 0 in a loaded backup, not its slot.
+            set_array_index(u32::from(ob.index().base()));
+            sl_object(services, ob.as_ptr().cast(), &ORDER_BACKUP_DESC)?;
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`OrderBackupID(index)` narrows the int index to its uint8_t"
+    )]
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let slt = sl_compat_table_header(services, &ORDER_BACKUP_DESC, &ORDER_BACKUP_SL_COMPAT)?;
+
+        loop {
+            let index = iterate_array(services)?;
+            if index == -1 {
+                break;
+            }
+            /* set num_orders to 0 so it's a valid OrderList */
+            let id = OrderBackupID::from_base(index as u8);
+            let ob = allocate_order_backup_at(id).map_err(|error| {
+                corrupt(match error {
+                    AllocationError::AlreadyUsed => {
+                        format!("BackupOrder index {} already in use", id.base())
+                    }
+                    // `allocate_at` is never exhausted: it takes the given slot or fails on it.
+                    AllocationError::OutOfRange | AllocationError::Exhausted => format!(
+                        "BackupOrder index {} out of range ({})",
+                        id.base(),
+                        OrderBackupID::End.base()
+                    ),
+                })
+            })?;
+            sl_object(services, ob.as_ptr().cast(), &slt)?;
+        }
+        Ok(())
+    }
+
+    fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let migrate_orders = version_before(SaveLoadVersion::SLV_ORDERS_OWNED_BY_ORDERLIST);
+
+        for ob in iterate_order_backups() {
+            sl_object(services, ob.as_ptr().cast(), &ORDER_BACKUP_DESC)?;
+
+            if migrate_orders {
+                collect_old_orders(ob.old_order_index(), ob.orders());
+            }
+        }
+        Ok(())
     }
 }
 
@@ -508,10 +753,7 @@ impl RustChunkHandler for Ordl {
         Ok(())
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "iterates the live order list pool and reads the staged old orders"
-    )]
+    #[expect(unsafe_code, reason = "iterates the live order list pool")]
     fn fix_pointers(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let migrate_orders = version_before(SaveLoadVersion::SLV_ORDERS_OWNED_BY_ORDERLIST);
 
@@ -521,39 +763,22 @@ impl RustChunkHandler for Ordl {
             sl_object(services, list.cast(), &ORDERLIST_DESC)?;
 
             if migrate_orders {
-                // The original collects the chain in a vector it then moves into the list,
-                // whose orders are empty before this version; appending to them directly
-                // makes the same allocation.
                 let list = OrderListRef::of(list);
-                let mut old_order = get_old_order(list.old_order_index() as usize);
-                while !old_order.is_null() {
-                    // SAFETY: A staged order; nothing reaches the old order pool during the
-                    // walk.
-                    let (order, next) = unsafe { ((*old_order).order, (*old_order).next) };
-                    list.push_back(order);
-                    old_order = get_old_order(next as usize);
-                }
+                collect_old_orders(list.old_order_index(), list.orders());
             }
         }
         Ok(())
     }
 }
 
-/// The exports of the C++ facades of the old order pool, which `BKOR`,
-/// `AfterLoadVehiclesPhase1`, `LoadOldOrder` and the load's start and end call.
+/// The exports of the C++ facades of the old order pool, which
+/// `AfterLoadVehiclesPhase1` and the load's start and end call.
 ///
 /// `GetOldOrder`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_order_get(ref_index: usize) -> *mut OldOrderSaveLoadItem {
     get_old_order(ref_index)
-}
-
-/// `AllocateOldOrder`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_old_order_allocate(pool_index: usize) -> *mut OldOrderSaveLoadItem {
-    allocate_old_order(pool_index)
 }
 
 /// `ClearOldOrders`.

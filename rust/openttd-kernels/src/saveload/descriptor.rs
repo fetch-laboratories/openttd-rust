@@ -320,7 +320,7 @@ pub(crate) trait StructHandler: Sync {
     fn compat_description(&self) -> &'static [SaveLoadCompat];
 
     /// `load_description`, which each header read assigns.
-    fn load_description(&self) -> &'static LoadDescription;
+    fn load_description(&self) -> &LoadDescription;
 }
 
 /// `SaveLoadHandler::load_description`: the description a table header last built for the
@@ -600,6 +600,37 @@ pub(crate) const fn sleg_structlist(
     sleg_condstructlist(
         name,
         handler,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLE_CONDREF`: a reference of type `rt` at `offset` of its object, saved between `from`
+/// and `to`.
+pub(super) const fn sle_condref(
+    name: &'static [u8],
+    offset: usize,
+    rt: super::SLRefType,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_REF,
+        offset,
+        VarTypes(rt.0 as u16),
+        from,
+        to,
+    )
+}
+
+/// `SLE_SSTR`: a string at `offset` of its object, a `Vec<u8>`, saved in every version.
+pub(crate) const fn sle_sstr(name: &'static [u8], offset: usize, conv: VarTypes) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_STDSTR,
+        offset,
+        conv,
         SaveLoadVersion::SL_MIN_VERSION,
         SaveLoadVersion::SL_MAX_VERSION,
     )

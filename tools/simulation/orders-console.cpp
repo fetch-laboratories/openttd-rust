@@ -13,13 +13,17 @@
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "depot_base.h"
+#include "gfx_func.h"
 #include "network/network.h"
+#include "openttd.h"
 #include "order_backup.h"
 #include "order_cmd.h"
 #include "order_func.h"
 #ifdef WITH_RUST
 #include "rust/orders_ffi.h"
 #include "rust/cargo_storage_ffi.h"
+#include "rust/pool_ffi.h"
+extern "C" const RustPoolDescriptor *openttd_test_order_backup_pool();
 #endif
 #include "saveload/saveload.h"
 #include "timetable_cmd.h"
@@ -33,9 +37,11 @@
 
 static size_t BackupCount()
 {
-	size_t count = 0;
-	for (OrderBackup *backup : OrderBackup::Iterate()) { (void)backup; ++count; }
-	return count;
+#ifdef WITH_RUST
+	return openttd_test_order_backup_pool()->items;
+#else
+	return OrderBackup::GetNumItems();
+#endif
 }
 
 static void CheckCommand(const char *name, const CommandCost &cost)
@@ -291,6 +297,17 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		FIXTURE_SET(peer, VehStatus, vehstatus, FIXTURE_GET(peer, VehStatus, vehstatus).Set(VehState::Stopped));
 		OrderBackup::Backup(v, 102);
 		fmt::print(stderr, "ORDERS backups captured {}\n", BackupCount());
+		{
+			/* Closing the depot window clears the user's backup though the game is paused and Shift is
+			 * held, where an ordinary Post would only estimate the command. */
+			OrderBackup::Backup(v, CLIENT_ID_SERVER);
+			size_t before = BackupCount();
+			AutoRestoreBackup<CompanyID> company(_current_company, _local_company);
+			AutoRestoreBackup<PauseModes> pause(_pause_mode, PauseModes{PauseMode::Normal});
+			AutoRestoreBackup<bool> shift(_shift_pressed, true);
+			OrderBackup::Reset(FIXTURE_GET(v, Tile, tile));
+			fmt::print(stderr, "ORDERS backups gui {} {}\n", before, BackupCount());
+		}
 		if (args.size() >= 3) {
 			bool shared = args.size() == 4 && args[3] == "shared";
 			bool multi = args.size() == 4 && args[3] == "multi";

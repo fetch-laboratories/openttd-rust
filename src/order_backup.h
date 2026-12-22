@@ -10,54 +10,15 @@
 #ifndef ORDER_BACKUP_H
 #define ORDER_BACKUP_H
 
-#include "core/pool_type.hpp"
-#include "group_type.h"
 #include "tile_type.h"
 #include "vehicle_type.h"
-#include "base_consist.h"
-#include "order_base.h"
-#include "saveload/saveload.h"
-
-/** Unique identifier for an order backup. */
-using OrderBackupID = PoolID<uint8_t, struct OrderBackupIDTag, 255, 0xFF>;
-struct OrderBackup;
-
-/** The pool type for order backups. */
-using OrderBackupPool = Pool<OrderBackup, OrderBackupID, 1>;
-/** The pool with order backups. */
-extern OrderBackupPool _order_backup_pool;
 
 /**
  * Data for backing up an order of a vehicle so it can be
  * restored after a vehicle is rebuilt in the same depot.
+ * The backups and their pool are Rust's (orders.rs); these are its C++ callers' entries.
  */
-struct OrderBackup : OrderBackupPool::PoolItem<&_order_backup_pool>, BaseConsist {
-private:
-	friend SaveLoadTable GetOrderBackupDescription(); ///< Saving and loading of order backups.
-	friend struct BKORChunkHandler; ///< Creating empty orders upon savegame loading.
-	template <typename T>
-	friend class SlOrders;
-
-	std::unique_ptr<OpenTTDOrderBackupState, decltype(&openttd_rust_orderbackup_delete)> rust_state{openttd_rust_orderbackup_new(), openttd_rust_orderbackup_delete};
-	uint32_t &user = this->rust_state->user;
-	TileIndex &tile = *new (std::addressof(this->rust_state->tile)) TileIndex{INVALID_TILE};
-	GroupID &group = *new (std::addressof(this->rust_state->group)) GroupID{GroupID::Invalid()};
-	const Vehicle *&clone = *new (std::addressof(this->rust_state->clone)) const Vehicle *{nullptr};
-	RustOrderVector orders;
-	uint32_t old_order_index = 0;
-
-	/** Creation for savegame restoration. */
-	OrderBackup() = default;
-	OrderBackup(const Vehicle *v, uint32_t user);
-
-	void DoRestore(Vehicle *v);
-
-public:
-	OpenTTDOrderBackupState *GetRustState() const { return this->rust_state.get(); }
-	OpenTTDOrderVector *GetRustOrders() const { return this->orders.GetRustOwner(); }
-	static OrderBackup *CreateForRust(const Vehicle *v, uint32_t user) { return new OrderBackup(v, user); }
-	~OrderBackup();
-
+struct OrderBackup {
 	static void Backup(const Vehicle *v, uint32_t user);
 	static void Restore(Vehicle *v, uint32_t user);
 

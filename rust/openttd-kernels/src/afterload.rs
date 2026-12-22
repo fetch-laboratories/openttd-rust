@@ -5,12 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The map-only conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code updating
-//! the map array of an old savegame after it is loaded.
+//! The map-only and order-only conversions of `AfterLoadGame` (`saveload/afterload.cpp`): code updating
+//! the map array and the orders of an old savegame after it is loaded.
 //!
 //! `AfterLoadGame` keeps each conversion's savegame version gate and calls one export here
 //! per conversion, in its own order, so the conversions of other records still run between
-//! them. Each export runs over the loaded map through one `map_func::World`: a load
+//! them. The order conversions walk the order pools the orders table names; the others follow
+//! this contract: each export runs over the loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a body are `Random`,
 //! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads. `SetTileType`'s
@@ -33,9 +34,12 @@ use crate::house::{HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::industry_type::IndustryGfx;
 use crate::map_func::{Map, World};
 use crate::object_type::ObjectType;
+use crate::order_type::{OrderStopLocation, OrderType};
+use crate::orders::{Leaves, iterate_lists, iterate_order_backups};
 use crate::rail_map::RailGroundType;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
+use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
@@ -1498,6 +1502,66 @@ fn tree_water_class(s: &Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
     tree_water_class(s);
+}
+
+/// `AfterLoadGame`'s `SLV_117` statement: every station order stops at the far end.
+fn station_order_stop_location(s: &Leaves) {
+    for orderlist in iterate_lists(s) {
+        for index in 0..orderlist.len() {
+            let o = orderlist.order(index);
+            if o.view().is_type(OrderType::OT_GOTO_STATION) {
+                o.set_stop_location(OrderStopLocation::FarEnd);
+            }
+        }
+    }
+}
+
+/// [`station_order_stop_location`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_order_stop_location(s: &Leaves) {
+    station_order_stop_location(s);
+}
+
+/// `AfterLoadGame`'s `SLV_190` statement: an order's travel and wait times are timetabled
+/// where they are nonzero.
+fn order_timetabled_flags(s: &Leaves) {
+    for orderlist in iterate_lists(s) {
+        for index in 0..orderlist.len() {
+            let order = orderlist.order(index);
+            order.set_travel_timetabled(order.view().travel_time() > 0);
+            order.set_wait_timetabled(order.view().wait_time() > 0);
+        }
+        orderlist.recalculate_timetable_duration();
+    }
+}
+
+/// [`order_timetabled_flags`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_order_timetabled_flags(s: &Leaves) {
+    order_timetabled_flags(s);
+}
+
+/// `AfterLoadGame`'s order-backup statement.
+///
+/// Only keep order-backups for network clients (and when replaying).
+/// If we are a network server or not networking, then we just loaded a previously
+/// saved-by-server savegame. There are no clients with a backup, so clear it.
+/// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
+fn clear_order_backups(s: &Leaves) {
+    if !s.networking() || s.network_server() || version_before(SaveLoadVersion::SLV_192) {
+        for ob in iterate_order_backups() {
+            ob.delete();
+        }
+    }
+}
+
+/// [`clear_order_backups`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_clear_order_backups(s: &Leaves) {
+    clear_order_backups(s);
 }
 
 #[cfg(test)]

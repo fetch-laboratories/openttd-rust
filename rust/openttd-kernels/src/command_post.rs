@@ -104,6 +104,17 @@ pub(crate) fn clear_order_backup(
     crate::command::internal_post(p, orders, CmdClearOrderBackup { tile, user_id })
 }
 
+/// `Command<CMD_CLEAR_ORDER_BACKUP>::Unsafe<CommandCallback>(STR_NULL, nullptr, true, false,
+/// tile, {tile, user_id})`.
+pub(crate) fn clear_order_backup_unsafe(
+    orders: &crate::orders::Leaves,
+    tile: TileIndex,
+    user_id: ClientID,
+) {
+    let p = (orders.shared().command_post)();
+    crate::command::execute_unsafe(p, orders, tile, CmdClearOrderBackup { tile, user_id });
+}
+
 impl PostedCommand for CmdClearOrderBackup {
     type Context = crate::orders::Leaves;
     const CMD: Commands = Commands::CMD_CLEAR_ORDER_BACKUP;

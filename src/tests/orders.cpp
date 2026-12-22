@@ -32,35 +32,6 @@
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
-TEST_CASE("Order vector preserves values and allocation invalidation")
-{
-	RustOrderVector orders;
-	std::vector<Order> original;
-	for (uint16_t i = 0; i < 300; ++i) {
-		Order order;
-		order.MakeGoToStation(StationID(i));
-		auto before = orders.data();
-		auto reference_before = original.data();
-		orders.emplace_back(Order(order));
-		original.emplace_back(order);
-		CHECK((before != orders.data()) == (reference_before != original.data()));
-		CHECK(orders.size() == original.size());
-	}
-	/* Input aliasing survives a growth reallocation and overlapping insertion. */
-	orders.emplace(orders.begin() + 2, std::move(orders[0]));
-	original.emplace(original.begin() + 2, std::move(original[0]));
-	orders.erase(orders.begin() + 1);
-	original.erase(original.begin() + 1);
-	std::rotate(orders.begin() + 2, orders.begin() + 3, orders.begin() + 10);
-	std::rotate(original.begin() + 2, original.begin() + 3, original.begin() + 10);
-	for (size_t i = 0; i < original.size(); ++i) CHECK(orders[i].Equals(original[i]));
-	auto allocation = orders.data();
-	orders.clear();
-	orders.resize(2);
-	CHECK(orders.data() == allocation);
-	CHECK(orders[0].Equals(Order{}));
-	CHECK(orders[1].Equals(Order{}));
-}
 namespace {
 /* A live road vehicle in `_vehicle_pool` with its order list, built and
  * retired as `vehicle_scheduler.cpp` builds its vehicles. */
