@@ -38,7 +38,9 @@ use crate::table::strings::{
     STR_SV_STNAME_BUOY, STR_SV_STNAME_WAYPOINT,
 };
 use crate::tile_type::{TileIndex, TileType};
+use crate::town::make_default_name;
 use crate::track_type::TrackBits;
+use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
@@ -638,7 +640,7 @@ impl Ctx<'_> {
         base_station_base::set_string_id(wp, STR_SV_STNAME_WAYPOINT);
         base_station_base::set_train_station(wp, new_location);
         if base_station_base::town(wp).is_null() {
-            (self.s.waypoint_default_name)(wp);
+            make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
         (self.s.virtual_coord)(wp);
         let infrastructure = CompanyInfrastructure::get(self.shared, base_station_base::owner(wp));
@@ -829,7 +831,7 @@ impl Ctx<'_> {
         base_station_base::set_build_date(wp, crate::timer_game_common::calendar_date());
         base_station_base::set_string_id(wp, STR_SV_STNAME_WAYPOINT);
         if base_station_base::town(wp).is_null() {
-            (self.s.waypoint_default_name)(wp);
+            make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
         (self.s.virtual_coord)(wp);
         let id = base_station_base::index(wp);
@@ -988,7 +990,7 @@ impl Ctx<'_> {
         base_station_base::set_owner(wp, CompanyID::OWNER_NONE);
         base_station_base::set_build_date(wp, crate::timer_game_common::calendar_date());
         if base_station_base::town(wp).is_null() {
-            (self.s.waypoint_default_name)(wp);
+            make_default_name(&crate::map_func::World::new(self.shared), WaypointRef(wp));
         }
         (self.s.make_buoy)(
             tile.base(),

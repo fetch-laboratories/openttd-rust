@@ -1922,12 +1922,6 @@ mod evidence_tests {
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
-    extern "C" fn end(_: u32) -> crate::company::PoolCursor {
-        crate::company::PoolCursor {
-            item: std::ptr::null_mut(),
-            index: u32::MAX,
-        }
-    }
     extern "C" fn objectives() -> &'static crate::objectives::Services {
         &OBJECTIVES
     }
@@ -2021,7 +2015,6 @@ mod evidence_tests {
             group_all,
             group_default: group_all,
             use_free_group,
-            next_sign: end,
             change_window_owner,
             close_company_windows,
             delete_company,

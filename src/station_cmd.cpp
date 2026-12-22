@@ -529,17 +529,6 @@ CommandCost CmdBuildDock(DoCommandFlags flags, TileIndex tile, StationID station
 }
 
 /**
- * Clear docking tile status from tiles around a removed dock, if the tile has
- * no neighbours which would keep it as a docking tile.
- * @param tile Ex-dock tile to check.
- */
-void ClearDockingTilesCheckingNeighbours(TileIndex tile)
-{
-	openttd_rust_station_clear_docking_neighbours(&GetRustStationCommandServices(), tile.base());
-}
-
-
-/**
  * Get station tile layout for a station type and its station gfx.
  * @param st Station type to draw.
  * @param gfx StationGfx of tile to draw.

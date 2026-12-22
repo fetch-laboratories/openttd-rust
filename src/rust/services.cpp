@@ -259,8 +259,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_road_bits = Shared_set_road_bits,
 	.set_road_directions = Shared_set_road_directions,
 	/* Stations and waypoints. */
-	.station_pool = &_station_pool.descriptor,
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
+	.station_pool = &_station_pool.descriptor,
 	/* Towns. */
 	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
 	.town_count = SharedTownCount,

@@ -317,6 +317,8 @@ fn get_closest_industry(
         }
         let other = INDUSTRY_POOL.get(industry);
         best_dist =
+            // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
+            // to it.
             best_dist.min(map.distance_manhattan(tile, unsafe { super::location_tile(other) }));
     }
     best_dist
@@ -368,6 +370,7 @@ fn get_count_and_distance_of_closest_instance(
         return 0xFFFF;
     }
     let map = s.map();
+    // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to it.
     let tile = unsafe { super::location_tile(current.industry) };
     let mut count: u8 = 0;
     let mut closest_dist = u32::MAX;
@@ -376,8 +379,9 @@ fn get_count_and_distance_of_closest_instance(
         // In either case, just do the regular var67
         witness::hit(witness::INDUSTRY_RESOLVER_COUNT);
         closest_dist = get_closest_industry(tile, industry_type, current, builder, map);
-        count = unsafe { industries_of_type_count(builder, industry_type) }
-            .min(usize::from(u8::MAX)) as u8;
+        // SAFETY: the live builder; the count is copied out.
+        let industries = unsafe { industries_of_type_count(builder, industry_type) };
+        count = crate::math::clamp_to_u8(i64::from(industries as u16));
     } else {
         // Count only those who match the same industry type and layout filter
         // Unfortunately, we have to do it manually
@@ -388,10 +392,14 @@ fn get_count_and_distance_of_closest_instance(
                 continue;
             }
             let i = INDUSTRY_POOL.get(industry);
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             if (layout_filter == 0 || unsafe { (*i).selected_layout } == layout_filter)
+                // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 && (!town_filter || unsafe { (*i).town } == current.town)
             {
                 closest_dist = closest_dist
+                    // SAFETY: A live industry under the game-state mutex; the callee keeps no
+                    // reference to it.
                     .min(map.distance_manhattan(tile, unsafe { super::location_tile(i) }));
                 count = count.wrapping_add(1);
             }
@@ -454,6 +462,7 @@ pub(crate) fn industries_get_variable(
             // not supported
             0x83..=0x85 => debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic"),
             // Number of the layout
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             0x86 => return u32::from(unsafe { (*i).selected_layout }),
             // Ground type
             0x87 => {
@@ -498,6 +507,7 @@ pub(crate) fn industries_get_variable(
             0x8B => {
                 return s.get_closest_water_distance(
                     c.tile(),
+                    // SAFETY: A live industry under the game-state mutex; one field-sized load.
                     !behaviour(get_industry_spec(unsafe { (*i).r#type }))
                         .test(IndustryBehaviour::BuiltOnWater),
                 );
@@ -531,6 +541,7 @@ pub(crate) fn industries_get_variable(
                 return 0;
             }
             let multiplier = if behaviour(indspec).test(IndustryBehaviour::ProdMultiHandling) {
+                // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 let level = unsafe { (*i).prod_level };
                 if level == 0 {
                     return 0;
@@ -550,9 +561,11 @@ pub(crate) fn industries_get_variable(
             !behaviour(indspec).test(IndustryBehaviour::BuiltOnWater),
         ),
         // Layout number
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x44 => u32::from(unsafe { (*i).selected_layout }),
         // Company info
         0x45 => {
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             let founder: Owner = unsafe { (*i).founder };
             let mut colours = 0_u8;
             let mut is_ai = false;
@@ -569,8 +582,10 @@ pub(crate) fn industries_get_variable(
             u32::from(founder.base()) | (u32::from(is_ai) << 16) | (u32::from(colours) << 24)
         }
         // Date when built - long format - (in days)
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x46 => unsafe { (*i).construction_date }.base() as u32,
         // Override flags from GS
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x47 => u32::from(unsafe { (*i).ctlflags }.base()),
         // Get industry ID at offset param
         0x60 => get_industry_id_at_offset(
@@ -736,9 +751,13 @@ pub(crate) fn industries_get_variable(
             unhandled_variable(variable, available, false, false, callback, s)
         }
         // xy dimensions
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x86 => u32::from(unsafe { (*i).location.w }),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x87 => u32::from(unsafe { (*i).location.h }),
         0x88 | 0x89 => u32::from(
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
             unsafe { (*super::get_produced(i, usize::from(variable - 0x88))).cargo }.base(),
         ),
         // 0x8A and 0x8C read the waiting cargo of slots 0 and 1; 0x8B and 0x8D its high byte.
@@ -755,8 +774,11 @@ pub(crate) fn industries_get_variable(
             u32::from(unsafe { (*super::get_produced(i, usize::from(variable - 0x8E))).rate })
         }
         0x90..=0x92 => u32::from(
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
             unsafe { (*super::get_accepted(i, usize::from(variable - 0x90))).cargo }.base(),
         ),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0x93 => u32::from(unsafe { (*i).prod_level }),
         // 0x94 to 0x97: amount of cargo produced so far THIS month.
         // 0x98 to 0x9B: amount of cargo transported so far THIS month.
@@ -789,20 +811,28 @@ pub(crate) fn industries_get_variable(
                 .pct_transported()
         }),
         0xA6 => u32::from(unsafe { (*indspec).grf_prop.props.local_id }),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xA7 => u32::from(unsafe { (*i).founder }.base()),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xA8 => u32::from(unsafe { (*i).random_colour }.to_underlying()),
         0xA9 => {
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             let year = (unsafe { (*i).last_prod_year } - EconomyTime::ORIGINAL_BASE_YEAR).base();
             u32::from(crate::math::clamp_to_u8(i64::from(year)))
         }
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xAA => u32::from(unsafe { (*i).counter }),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xAB => gb(u32::from(unsafe { (*i).counter }), 8, 8),
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xAC => u32::from(unsafe { (*i).was_cargo_delivered }),
         // Date when built since 1920 (in days)
         0xB0 => u32::from(crate::math::clamp_to_u16(i64::from(
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             (unsafe { (*i).construction_date } - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
         ))),
         // Construction type
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xB3 => u32::from(unsafe { (*i).construction_type }),
         // Date last cargo accepted since 1920 (in days)
         0xB4 => {
@@ -863,6 +893,8 @@ pub(crate) fn industry_tile_get_variable(
         // Relative position
         0x43 => get_relative_position(
             c.tile(),
+            // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
+            // to it.
             unsafe { super::location_tile(c.industry) },
             s.map(),
         ),
@@ -961,6 +993,8 @@ pub(crate) unsafe fn store_psa(
             storage,
             indsp.grf_prop.grfid,
             GrfSpecFeature::GSF_INDUSTRIES,
+            // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
+            // to it.
             unsafe { super::location_tile(c.industry) },
         );
         // SAFETY: the caller's contract; `psa` is the storage just created.
@@ -1215,6 +1249,8 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_root(
     indus: *mut Industry,
     kind: u8,
 ) {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     unsafe { industries_resolver_object_body(ro, indus, IndustryType::from_base(kind)) };
 }
 /// The body of `IndustryTileResolverObject`'s constructor: the root group of `ro`.
@@ -1243,6 +1279,8 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_root(
     indus: *mut Industry,
     gfx: u16,
 ) {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     unsafe { industry_tile_resolver_object_body(ro, indus, IndustryGfx::from_base(gfx)) };
 }
 crate::abi::shared_records! {
@@ -1860,6 +1898,8 @@ pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
     cargo: u8,
     s: *const ResolverServices,
 ) -> u8 {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     u8::from(unsafe { industry_temporarily_refuses_cargo(ind, CargoType::from_base(cargo), &*s) })
 }
 /// `IndustryTemporarilyRefusesCargo`: check whether an industry temporarily refuses to accept
@@ -1874,6 +1914,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
     s: &ResolverServices,
 ) -> bool {
     witness::hit(witness::INDUSTRY_RESOLVER_REFUSAL);
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let kind = unsafe { (*ind).r#type };
     let indspec = get_industry_spec(kind);
     if callback_mask(indspec).test(IndustryCallbackMask::RefuseCargo) {
@@ -1881,6 +1922,8 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
         let grffile =
             unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.props.grffile.cast()) };
         let parameter = grffile.cargo_map(cargo_type);
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         let tile = unsafe { super::location_tile(ind) };
         let res = get_industry_callback(
             s,

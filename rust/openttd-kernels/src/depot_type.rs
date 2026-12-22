@@ -20,10 +20,5 @@ impl DepotID {
     pub const Invalid: Self = Self(65535);
 }
 
-/// Opaque native `Depot`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct Depot {
-    _private: [u8; 0],
-}
 /// Native `MAX_LENGTH_DEPOT_NAME_CHARS`.
 pub const MAX_LENGTH_DEPOT_NAME_CHARS: usize = 32;

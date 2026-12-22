@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "services_ffi.h"
 #include "encoded_ffi.h"
+#include "rust_vector.h"
 #include "saveload_descriptor_ffi.h"
 
 enum ChunkType : uint8_t;
@@ -107,6 +108,7 @@ OpenTTDRustSaveLoadStatus openttd_rust_script_instance_save_empty(const OpenTTDS
 void openttd_rust_old_names_initialize(void);
 void openttd_rust_old_names_reset(void);
 uint32_t openttd_rust_old_string_remap(uint32_t s);
+void openttd_rust_old_name_assign(uint32_t id, RustVector<uint8_t> *name);
 void openttd_rust_old_name_copy(uint32_t id, void *result, void (*assign)(void *result, const uint8_t *data, size_t length));
 
 #ifdef __cplusplus

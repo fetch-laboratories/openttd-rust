@@ -115,6 +115,7 @@ pub(crate) fn cmd_industry_set_production(
         super::recompute_production_multipliers(i, production);
 
         /* Show news message if requested. */
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         let current = unsafe { (*i).prod_level };
         if args.show_news && args.prod_level != current {
             let nt = super::servicing_news_type(super::policy::servicing(i, production));

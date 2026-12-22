@@ -4,13 +4,21 @@
 #![deny(unsafe_code)]
 
 use super::ROAD;
+use crate::base_station_base::{
+    BaseStation, SpecializedStation, Station, Waypoint, add_facilities, index,
+};
 use crate::raw_field::read_field;
 use crate::roadstop_base::{ROADSTOP_POOL, RoadStop};
 use crate::saveload::chunks::RustChunkHandler;
 use crate::saveload::test_codec::{
     CH_SPARSE_TABLE, FILE_U8, FILE_U32, Loaded, TestCodec, array, field, gamma,
 };
-use crate::saveload::{SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion};
+use crate::saveload::{
+    SL_STATUS_CORRUPT, SLRefType, SaveLoadAction, SaveLoadVersion, int_to_reference,
+};
+use crate::station_type::{StationFacilities, StationFacility, StationID};
+use crate::test_kit::TestStations;
+use std::cell::Cell;
 use std::ptr;
 
 /// The lock of the process-wide state, with an empty road stop pool.
@@ -121,4 +129,72 @@ fn road_stop_references_resolve_through_the_pool() {
     assert_eq!(fixed.status, Err(SL_STATUS_CORRUPT));
     assert_eq!(fixed.error, b"Referencing invalid RoadStop");
     ROADSTOP_POOL.clean();
+}
+
+/// The indices `T::Iterate()` visits, and those of 0 to 4 for which `T::IsValidID` holds.
+fn seen<const IS_WAYPOINT: bool>(s: &crate::services::Services) -> (Vec<u16>, Vec<u16>) {
+    let valid =
+        |&id: &u16| SpecializedStation::<IS_WAYPOINT>::is_valid_id(s, StationID::from_base(id));
+    (
+        SpecializedStation::<IS_WAYPOINT>::iterate(s)
+            .map(|st| index(st).base())
+            .collect(),
+        (0..5).filter(valid).collect(),
+    )
+}
+
+/// In a pool of a station, a hole, a waypoint and a station, `Station`'s and `Waypoint`'s statics
+/// see their own kind and `BaseStation`'s see both. `REF_STATION` resolves a station; it refuses
+/// the hole, the waypoint and an index whose low 16 bits name a station.
+#[test]
+fn station_references_and_statics_tell_stations_from_waypoints() {
+    let mut stations = TestStations::new();
+    let mut add = |id, facility| {
+        stations.add(StationID::from_base(id), |st| {
+            add_facilities(st, StationFacilities::from_element(facility));
+        })
+    };
+    let first = add(0, StationFacility::Train);
+    let waypoint = add(2, StationFacility::Waypoint);
+    let last = add(3, StationFacility::Train);
+    let shared = crate::services::Services {
+        station_pool: stations.slot(),
+        ..crate::test_tables::SHARED
+    };
+    assert_eq!(seen::<false>(&shared), (vec![0, 3], vec![0, 3]));
+    assert_eq!(seen::<true>(&shared), (vec![2], vec![2]));
+    assert_eq!(
+        BaseStation::iterate(&shared).collect::<Vec<_>>(),
+        [first, waypoint, last]
+    );
+    let two = StationID::from_base(2);
+    assert_eq!(Waypoint::get_if_valid(&shared, two), waypoint);
+    assert_eq!(Station::get_if_valid(&shared, two), ptr::null_mut());
+    // `Get` asserts the extent, not the kind.
+    assert_eq!(Station::get(&shared, two), waypoint);
+
+    let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+    let mut services = codec.services();
+    services.shared = &raw const shared;
+    for (reference, expected) in [
+        (0, Some(ptr::null_mut())),
+        (1, Some(first)),
+        (2, None),
+        (3, None),
+        (4, Some(last)),
+        (5, None),
+        (65536 + 1, None),
+    ] {
+        let resolved = Cell::new(None);
+        let fixed = TestCodec::read_with(&services, SaveLoadAction::SLA_PTRS, &[], |services| {
+            let st = int_to_reference(services, reference, SLRefType::REF_STATION)?;
+            resolved.set(Some(st.cast::<BaseStation>()));
+            Ok(())
+        });
+        assert_eq!(resolved.get(), expected, "reference {reference}");
+        if expected.is_none() {
+            assert_eq!(fixed.status, Err(SL_STATUS_CORRUPT));
+            assert_eq!(fixed.error, b"Referencing invalid Station");
+        }
+    }
 }

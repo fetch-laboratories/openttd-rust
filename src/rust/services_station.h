@@ -103,7 +103,6 @@ inline void RustStationClearName(OpenTTDBaseStation *st) noexcept { st->shell->n
 inline void RustStationClearCachedName(OpenTTDBaseStation *st) noexcept { st->shell->cached_name.clear(); }
 inline void RustStationSetName(OpenTTDBaseStation *st, const uint8_t *text, size_t length) noexcept { st->shell->name.assign(reinterpret_cast<const char *>(text), length); }
 inline void RustWaypointSetRoad(OpenTTDBaseStation *st) noexcept { SetBit(Waypoint::From(st->shell)->waypoint_flags, WPF_ROAD); }
-inline void RustWaypointDefaultName(OpenTTDBaseStation *st) noexcept { MakeDefaultName(Waypoint::From(st->shell)); }
 inline void RustMakeBuoy(uint32_t tile, uint16_t id, WaterClass water) noexcept { MakeBuoy(TileIndex{tile}, StationID(id), water); }
 inline void RustMakeRailWaypoint(uint32_t tile, uint8_t owner, uint16_t id, uint8_t axis, uint8_t gfx, RailType rt) noexcept { MakeRailWaypoint(TileIndex{tile}, Owner(owner), StationID(id), static_cast<Axis>(axis), gfx, rt); }
 inline bool RustStationRoadWaypoint(OpenTTDBaseStation *st) noexcept { return HasBit(Waypoint::From(st->shell)->waypoint_flags, WPF_ROAD); }

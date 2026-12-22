@@ -174,7 +174,7 @@ private:
  * @param st The station, or nullptr.
  * @return Its record, or nullptr.
  */
-inline OpenTTDBaseStation *StationRecordOrNull(const BaseStation *st) { return st == nullptr ? nullptr : st->record.get(); }
+inline OpenTTDBaseStation *StationRecordOrNull(BaseStation *st) { return st == nullptr ? nullptr : &st->Record(); }
 
 /**
  * Class defining several overloaded accessors so we don't

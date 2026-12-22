@@ -205,7 +205,6 @@ pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
 
 /// `crate::ship_control::Leaves` with every callback unreachable.
 pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
-    next_depot: unreachable2,
     update_viewport: unreachable3,
     vehicle: &VEHICLE,
 };
@@ -342,24 +341,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     not_reached: unreachable3,
     yapf_rail_dump_state: unreachable2,
 };
-
-/// `crate::rail_cmd::RailCommandServices` with every callback unreachable.
-pub(crate) const RAIL_COMMANDS: crate::rail_cmd::RailCommandServices =
-    crate::rail_cmd::RailCommandServices {
-        shared: ptr::null(),
-        rail: ptr::null(),
-        cost: ptr::null(),
-        command: ptr::null(),
-        signal: ptr::null(),
-        train: ptr::null(),
-        crossing_with_competitor: unreachable0,
-        make_crossing: unreachable9,
-        make_road: unreachable2,
-        depot_available: unreachable0,
-        new_depot: unreachable1,
-        depot_name: unreachable1,
-        delete_depot: unreachable1,
-    };
 
 /// `crate::services::CommandCostServices` with every callback unreachable.
 pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
@@ -758,7 +739,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     engines: unreachable0,
     objectives: unreachable0,
     settings: unreachable0,
-    signs: unreachable0,
     station_lifecycle: unreachable0,
     subsidies: unreachable0,
     allocate_company: unreachable2,
@@ -777,7 +757,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     network_server: unreachable0,
     new_competitor_timeout_has_fired: unreachable0,
     new_competitor_timeout_reset: unreachable1,
-    next_sign: unreachable1,
     parse_company_manager_face: unreachable1,
     release_free_group: unreachable2,
     send_company_manager_face: unreachable1,
@@ -1229,7 +1208,6 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
         airport_type: unreachable1,
         airport_tile: unreachable1,
         local_company: unreachable0,
-        next_depot: unreachable1,
         remove_town_sign: unreachable1,
         delete_town: unreachable1,
         cleaning_pool: unreachable0,
@@ -1259,6 +1237,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         new_station: unreachable1,
         lifecycle: ptr::null(),
         road_waypoint: unreachable1,
+        is_name_empty: unreachable1,
         name_equals: unreachable3,
         set_name: unreachable3,
         flip_airport_closed: unreachable1,
@@ -1311,7 +1290,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         docking_clear: unreachable1,
         docking_area: unreachable1,
         make_dock: unreachable5,
-        associate_industry: unreachable2,
+        set_associated_industry: unreachable2,
         make_oilrig: unreachable3,
         set_airport_kind_rotation: unreachable3,
         associated_industry: unreachable1,
@@ -1324,7 +1303,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         new_waypoint: unreachable1,
         road_waypoint_tile_area: unreachable1,
         set_road_waypoint: unreachable1,
-        waypoint_default_name: unreachable1,
     };
 
 /// `crate::disaster::Services` with every callback unreachable.
@@ -1357,11 +1335,7 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
 /// `crate::industry::LifecycleServices` with every callback unreachable.
 pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
     crate::industry::LifecycleServices {
-        cleanup_tile: unreachable1,
         restoration: ptr::null(),
-        clear_docking: unreachable1,
-        industry_field: unreachable2,
-        disassociate_field: unreachable1,
         subsidies: unreachable0,
         random_triggers: unreachable1,
         set_random_triggers: unreachable2,

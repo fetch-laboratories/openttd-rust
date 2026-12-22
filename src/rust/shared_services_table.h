@@ -129,8 +129,8 @@ struct OpenTTDSharedServices {
 	void (*set_road_bits)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_bits);
 	void (*set_road_directions)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_road_directions);
 	/* Stations and waypoints. */
-	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	uint8_t *(*station_had_vehicle_of_type_field)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_had_vehicle_of_type_field);
+	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
 	/* Towns. */
 	OpenTTDTownHandle *(*town_by_id)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(town_by_id);
 	size_t (*town_count)() noexcept OPENTTD_SERVICE_DEFAULT(town_count);

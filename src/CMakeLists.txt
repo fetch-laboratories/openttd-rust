@@ -137,7 +137,6 @@ add_files(
     debug.cpp
     debug.h
     dedicated.cpp
-    depot.cpp
     depot_base.h
     depot_cmd.cpp
     depot_cmd.h

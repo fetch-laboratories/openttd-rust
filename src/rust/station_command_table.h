@@ -21,6 +21,7 @@ struct OpenTTDStationCommandServices {
 	const OpenTTDStationLinks *links;
 	void (*virtual_coord)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(virtual_coord);
 	void (*catchment_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(catchment_dirty);
+	bool (*is_name_empty)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(is_name_empty);
 	OpenTTDBaseStation *(*new_station)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_station);
 	const OpenTTDStationLifecycleServices *lifecycle;
 	bool (*road_waypoint)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_waypoint);
@@ -79,10 +80,10 @@ struct OpenTTDStationCommandServices {
 	void (*docking_clear)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(docking_clear);
 	OrthogonalTileArea *(*docking_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(docking_area);
 	void (*make_dock)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_dock);
-	void (*associate_industry)(OpenTTDBaseStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(associate_industry);
 	void (*make_oilrig)(uint32_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_oilrig);
 	void (*set_airport_kind_rotation)(OpenTTDBaseStation *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_kind_rotation);
 	Industry *(*associated_industry)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(associated_industry);
+	void (*set_associated_industry)(OpenTTDBaseStation *, Industry *) noexcept OPENTTD_SERVICE_DEFAULT(set_associated_industry);
 	bool (*autoslope_axis)(uint32_t, int32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(autoslope_axis);
 	void (*station_list_classes_invalidate)() noexcept OPENTTD_SERVICE_DEFAULT(station_list_classes_invalidate);
 	void (*clear_cached_name)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear_cached_name);
@@ -92,7 +93,6 @@ struct OpenTTDStationCommandServices {
 	OpenTTDBaseStation *(*new_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint);
 	OrthogonalTileArea *(*road_waypoint_tile_area)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_waypoint_tile_area);
 	void (*set_road_waypoint)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(set_road_waypoint);
-	void (*waypoint_default_name)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_default_name);
 
 };
 #endif /* RUST_STATION_COMMAND_TABLE_H */

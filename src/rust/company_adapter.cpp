@@ -21,7 +21,6 @@
 #include "../rail.h"
 #include "../road_func.h"
 #include "../settings_func.h"
-#include "../signs_base.h"
 #include "../sound_func.h"
 #include "../table/strings.h"
 #include "../timer/timer.h"
@@ -41,7 +40,6 @@
 #include "services_objectives.h"
 #include "services_station.h"
 #include "settings_table_ffi.h"
-#include "signs_ffi.h"
 #include "station_lifecycle_ffi.h"
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
@@ -89,11 +87,6 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 }
 static bool Co_allow_list_add(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Add({reinterpret_cast<const char *>(key.data), key.size}); }
 static bool Co_allow_list_remove(Company *c, OpenTTDByteSpan key) noexcept { return c->allow_list.Remove({reinterpret_cast<const char *>(key.data), key.size}); }
-template <typename T> static OpenTTDCompanyPoolCursor Co_next(uint32_t from) noexcept
-{
-	for (T *item : T::Iterate(from)) return {.item = item, .index = item->index.base()};
-	return {.item = nullptr, .index = UINT32_MAX};
-}
 static bool Co_parse_company_manager_face(Company *c) noexcept
 {
 	if (_company_manager_face.empty()) return false;
@@ -129,7 +122,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.objectives = GetRustObjectivesServices,
 		.settings = GetRustSettingServices,
-		.signs = GetRustSignServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.subsidies = RustSubsidyServices,
 		.allocate_company = Co_allocate_company,
@@ -148,7 +140,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.network_server = RustNetworkServer,
 		.new_competitor_timeout_has_fired = []() noexcept { return _new_competitor_timeout.HasFired(); },
 		.new_competitor_timeout_reset = [](uint32_t ticks) noexcept { _new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks}); },
-		.next_sign = Co_next<Sign>,
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.release_free_group = RustCompanyReleaseFreeGroup,
 		.send_company_manager_face = Co_send_company_manager_face,

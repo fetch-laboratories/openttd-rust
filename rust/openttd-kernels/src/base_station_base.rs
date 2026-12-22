@@ -395,3 +395,6 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
         Ok(st)
     }
 }
+
+#[cfg(test)]
+mod tests;

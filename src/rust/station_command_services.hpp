@@ -29,6 +29,7 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.links = &_rust_station_links,
 		.virtual_coord = [](OpenTTDBaseStation *st) noexcept { st->shell->UpdateVirtCoord(); },
 		.catchment_dirty = []() noexcept { MarkCatchmentTilesDirty(); },
+		.is_name_empty = [](const OpenTTDBaseStation *st) noexcept { return st->shell->name.empty(); },
 		.new_station = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Station(TileIndex{tile}))->record; },
 		.lifecycle = &GetRustStationLifecycleServices(),
 		.road_waypoint = RustStationRoadWaypoint,
@@ -86,10 +87,10 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.docking_clear = [](OpenTTDBaseStation *st) noexcept { Station::From(st->shell)->docking_station.Clear(); },
 		.docking_area = RustStationDockingArea,
 		.make_dock = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t dir, uint8_t water) noexcept { MakeDock(TileIndex{tile}, Owner(owner), StationID(id), static_cast<DiagDirection>(dir), static_cast<WaterClass>(water)); },
-		.associate_industry = [](OpenTTDBaseStation *st, uint32_t tile) noexcept { auto *s = Station::From(st->shell); s->industry = RustIndustryByTile(tile); s->industry->neutral_station = st; },
 		.make_oilrig = [](uint32_t tile, uint16_t id, uint8_t water) noexcept { MakeOilrig(TileIndex{tile}, StationID(id), static_cast<WaterClass>(water)); },
 		.set_airport_kind_rotation = [](OpenTTDBaseStation *st, uint8_t type, uint8_t rotation) noexcept { auto &a = Station::From(st->shell)->airport; a.type = type; a.rotation = static_cast<Direction>(rotation); },
 		.associated_industry = RustStationAssociatedIndustry,
+		.set_associated_industry = [](OpenTTDBaseStation *st, Industry *industry) noexcept { Station::From(st->shell)->industry = industry; },
 		.autoslope_axis = [](uint32_t tile, int32_t z, uint8_t slope, uint8_t axis) noexcept { return AutoslopeCheckForAxis(TileIndex{tile}, z, static_cast<Slope>(slope), static_cast<Axis>(axis)); },
 			.station_list_classes_invalidate = RustStationListClassesInvalidate,
 		.clear_cached_name = RustStationClearCachedName,
@@ -99,7 +100,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.new_waypoint = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Waypoint(TileIndex{tile}))->record; },
 		.road_waypoint_tile_area = RustWaypointRoadArea,
 		.set_road_waypoint = RustWaypointSetRoad,
-		.waypoint_default_name = RustWaypointDefaultName,
 	};
 	return services;
 }

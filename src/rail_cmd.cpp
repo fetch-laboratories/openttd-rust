@@ -1064,7 +1064,7 @@ static void GetTileDesc_Track(TileIndex tile, TileDesc &td)
 					td.rail_speed = 61;
 				}
 			}
-			td.build_date = Depot::GetByTile(tile)->build_date;
+			td.build_date = GetDepotByTile(tile)->build_date;
 			break;
 
 		default:
@@ -1128,10 +1128,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.crossing_with_competitor = RustCrossingWithCompetitor,
 		.make_crossing = RailMakeCrossing,
 		.make_road = RailMakeRoad,
-		.depot_available = []() noexcept { return Depot::CanAllocateItem(); },
-		.new_depot = [](uint32_t tile) noexcept -> OpenTTDNewDepot { Depot *depot = new Depot(TileIndex{tile}); return {depot, depot->index.base()}; },
-		.depot_name = [](Depot *depot) noexcept { MakeDefaultName(depot); },
-		.delete_depot = [](uint32_t tile) noexcept { delete Depot::GetByTile(TileIndex{tile}); },
 	};
 	return services;
 }

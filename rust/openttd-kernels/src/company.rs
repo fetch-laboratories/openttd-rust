@@ -72,7 +72,6 @@ use crate::window_func::{
     set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
-use std::ffi::c_void;
 
 /// `CompanyEconomyEntry`: statistics about the economy of one quarter.
 #[repr(C)]
@@ -244,8 +243,6 @@ pub struct Services {
     pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
     /// The settings table, resolved at the call.
     pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
-    /// The sign command table, resolved at the call.
-    pub signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
     /// The station lifecycle table, resolved at the call.
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     /// The subsidy table, resolved at the call.
@@ -283,8 +280,6 @@ pub struct Services {
     pub new_competitor_timeout_has_fired: extern "C" fn() -> bool,
     /// `_new_competitor_timeout.Reset({TimerGameTick::Priority::COMPETITOR_TIMEOUT, ticks})`.
     pub new_competitor_timeout_reset: extern "C" fn(u32),
-    /// `Sign::Iterate(from)`'s next sign.
-    pub next_sign: extern "C" fn(u32) -> PoolCursor,
     /// `ParseCompanyManagerFaceCode(_company_manager_face)` stored in `c->face`; whether it
     /// parsed.
     pub parse_company_manager_face: extern "C" fn(*mut OpenTTDCompany) -> bool,
@@ -1696,29 +1691,6 @@ crate::abi::shared_records! {
         /// `ClientID`.
         pub client_id: ClientID,
     }
-    /// One step of a pool's `Iterate(from)`: the item and its index, or null and `UINT32_MAX`
-    /// past the last item.
-    #[derive(Clone, Copy)]
-    "OpenTTDCompanyPoolCursor" ["company"] => pub struct PoolCursor {
-        /// The item's native shell.
-        pub item: *mut c_void,
-        /// `item->index`.
-        pub index: u32,
-    }
-}
-
-/// `for (T *item : T::Iterate())` over a pool cursor; the next item is looked up after `body`
-/// returns, from the index after the visited one, so an item `body` deletes is not revisited.
-pub(crate) fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl FnMut(PoolCursor)) {
-    let mut from = 0_u32;
-    loop {
-        let cursor = next(from);
-        if cursor.item.is_null() {
-            return;
-        }
-        from = cursor.index + 1;
-        body(cursor);
-    }
 }
 
 /// `CmdCompanyCtrl`: control the companies: add, delete, etc. The command's result is in
@@ -2937,16 +2909,11 @@ pub(crate) fn change_ownership_of_company_items(
         }
     }
 
-    pool_items(s.next_sign, |si| {
-        // The iterated sign is mutable, so its owner address may be written.
-        let owner = ((s.signs)().owner)(si.item.cast()).cast_mut();
-        // SAFETY: The live sign's owner member, read and written in place.
-        unsafe {
-            if owner.read() == old_owner {
-                owner.write(replacement);
-            }
+    for si in crate::signs_base::iterate_signs() {
+        if si.owner() == old_owner {
+            si.set_owner(replacement);
         }
-    });
+    }
 
     // Remove Game Script created Goals, CargoMonitors and Story pages.
     for g in crate::goal_base::iterate_goals() {
@@ -4247,7 +4214,6 @@ crate::abi::layouts! {
         engines,
         objectives,
         settings,
-        signs,
         station_lifecycle,
         subsidies,
         allocate_company,
@@ -4266,7 +4232,6 @@ crate::abi::layouts! {
         network_server,
         new_competitor_timeout_has_fired,
         new_competitor_timeout_reset,
-        next_sign,
         parse_company_manager_face,
         release_free_group,
         send_company_manager_face,

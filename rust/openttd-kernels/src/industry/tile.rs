@@ -641,8 +641,10 @@ pub(crate) unsafe fn tile_loop(
         }
         IndustryGfx::GFX_TOY_FACTORY => {
             let i = super::get_by_tile(&world.types, tile);
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             let delivered = unsafe { (*i).was_cargo_delivered };
             if delivered != 0 {
+                // SAFETY: A live industry under the game-state mutex; one field-sized store.
                 unsafe { (*i).was_cargo_delivered = 0 };
                 tiles.set_industry_animation_loop(tile, 0);
                 add_animated_tile(tile, true);
@@ -711,6 +713,8 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
     if info.accepts_all {
         // Copy all accepted cargoes from industry itself.
         for n in 0..super::accepted_count(ind) {
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
             let cargo = unsafe { (*super::accepted(ind, n)).cargo };
             // Not found, insert
             let Some(pos) = info
@@ -776,6 +780,8 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
             continue;
         }
         // Test whether the industry itself accepts the cargo type.
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         if unsafe { super::subsidy_accepts(ind, cargo) } {
             continue;
         }
@@ -805,6 +811,7 @@ pub(crate) unsafe fn clear_tile_industry(
 ) {
     let (tiles, policy, costs, generation) = unsafe { (&*tiles, &*policy, &*costs, &*generation) };
     let i = tiles.industry_get_by_tile(tile);
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let indspec = get_industry_spec(unsafe { (*i).r#type });
     // SAFETY: The shared table is immutable for the process lifetime.
     let current_company = || CompanyID::from_base((unsafe { &*tiles.shared }.current_company)());

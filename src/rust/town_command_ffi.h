@@ -11,7 +11,6 @@ struct OpenTTDPersistentStorage;
 struct OpenTTDSubsidyServices;
 struct OpenTTDRailMapServices;
 struct OpenTTDBaseStation;
-struct OpenTTDTownPoolRelation { uint32_t next; const Town *town; };
 /** All entries are synchronous/noexcept. Shells are borrowed only until deletion;
  * no owner borrow crosses commands, storage destruction, news or event enqueue.
  * post_destruct runs after pool removal and never reacquires the old town ID.
@@ -31,7 +30,6 @@ struct OpenTTDTownCommandServices {
 	uint8_t (*airport_type)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_type);
 	uint32_t (*airport_tile)(const OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
 	bool (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
-	OpenTTDTownPoolRelation (*next_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_depot);
 	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
 	void (*delete_town)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(delete_town);
 	bool (*cleaning_pool)() noexcept OPENTTD_SERVICE_DEFAULT(cleaning_pool);

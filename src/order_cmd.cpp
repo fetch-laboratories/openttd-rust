@@ -15,7 +15,6 @@
 #include "strings_func.h"
 #include "timetable.h"
 #include "vehicle_func.h"
-#include "depot_base.h"
 #include "aircraft.h"
 #include "roadveh.h"
 #include "station_base.h"
@@ -48,7 +47,6 @@ static_assert(sizeof(DestinationID) >= sizeof(StationID));
 #include "rust/services_station.h"
 #include "rust/station_command_ffi.h"
 #include "rust/engine_services.h"
-#include "rust/depot_ffi.h"
 #include "rust/vehicle_ffi.h"
 #include "rust/vehicle_transaction_ffi.h"
 static_assert(sizeof(VehicleFlags) == sizeof(uint16_t) && alignof(VehicleFlags) == alignof(uint16_t));
@@ -66,7 +64,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.append_station = [](void *next_station, uint16_t station) noexcept { static_cast<std::vector<StationID> *>(next_station)->push_back(StationID(station)); },
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
-	.depots = &GetRustDepotServices(),
 	.get_vehicle_cannot_use_station_reason = [](OpenTTDVehicleShell *v, const OpenTTDBaseStation *st) noexcept -> uint32_t { return GetVehicleCannotUseStationReason(Shell(v), static_cast<const Station *>(st->shell)); },
 	.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t data) noexcept { InvalidateVehicleOrder(Shell(v), data); },
 	.list_can_allocate_item = []() noexcept -> uint8_t { return OrderList::CanAllocateItem(); },

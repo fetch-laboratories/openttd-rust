@@ -9,6 +9,7 @@
 //! invalidation and resolver calls can revisit Rust; map storage stays native.
 use super::resolver::IndustryAnimationBase;
 use super::{Industry, Services, TileArea};
+use crate::clear_map::{ClearGround, ClearTile};
 use crate::company_type::Owner;
 use crate::industry_type::IndustryID;
 use crate::industry_type::{
@@ -28,18 +29,8 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ptr;
 
 #[repr(C)]
-pub struct CleanupTile {
-    pub industry: u16,
-    pub kind: u8,
-    pub oilrig: bool,
-}
-#[repr(C)]
 pub struct LifecycleServices {
-    pub cleanup_tile: unsafe extern "C" fn(u32) -> CleanupTile,
     pub restoration: *const crate::water::RestorationServices,
-    pub clear_docking: unsafe extern "C" fn(u32),
-    pub industry_field: unsafe extern "C" fn(u32, u16) -> bool,
-    pub disassociate_field: unsafe extern "C" fn(u32),
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     pub random_triggers: unsafe extern "C" fn(u32) -> u8,
     pub set_random_triggers: unsafe extern "C" fn(u32, u8),
@@ -70,14 +61,16 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
         return;
     }
     let id = super::industry_index(i);
-    let size_x = s.shared().map().size_x();
-    let has_neutral_station = !unsafe { (*i).neutral_station }.is_null();
+    let shared = s.shared();
+    let size_x = shared.map().size_x();
+    let has_neutral_station = !super::neutral_station(i).is_null();
+    // Every read is of the map as it stands: the tiles below change under this view.
+    let world = crate::map_func::World::new(shared);
+    // SAFETY: The caller's live tables; no reference to the industry or to a tile spans a call.
     tiles(area, size_x, |tile_cur| unsafe {
-        let observation = (w.cleanup_tile)(tile_cur.base());
-        if TileType::from_underlying(observation.kind) == TileType::MP_INDUSTRY {
-            if IndustryID::from_base(observation.industry) == id {
+        if world.is_tile_type(tile_cur, TileType::MP_INDUSTRY) {
+            if world.get_industry_index(tile_cur) == id {
                 delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRYTILES, tile_cur.base());
-                let shared = s.shared();
                 // MakeWaterKeepingClass() can also handle 'land'
                 crate::water::make_water_keeping_class(
                     shared,
@@ -87,16 +80,18 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
                     Owner::OWNER_NONE,
                 );
             }
-        } else if TileType::from_underlying(observation.kind) == TileType::MP_STATION
-            && observation.oilrig
-        {
-            crate::station_cmd::delete_oil_rig((s.shared().station_commands)(), tile_cur);
+        } else if world.is_tile_type(tile_cur, TileType::MP_STATION) && world.is_oil_rig(tile_cur) {
+            crate::station_cmd::delete_oil_rig((shared.station_commands)(), tile_cur);
         }
     });
     if has_neutral_station {
         // Remove possible docking tiles
+        // SAFETY: The live station command table; the industry is not borrowed.
         tiles(super::location(i), size_x, |tile_cur| unsafe {
-            (w.clear_docking)(tile_cur.base());
+            crate::station_cmd::clear_docking_tiles_checking_neighbours(
+                (shared.station_commands)(),
+                tile_cur,
+            );
         });
     }
     let r#type = super::industry_type(i);
@@ -110,12 +105,17 @@ pub(super) unsafe fn industry_destruct(i: *mut Industry, s: &Services, w: &Lifec
             w: 0,
             h: 0,
         };
-        let world = crate::map_func::World::new(s.shared());
         ta.expand(21, world.dimensions, world.size_y());
         // Remove the farmland and convert it to regular tiles over time.
-        tiles(ta, size_x, |tile_cur| unsafe {
-            if (w.industry_field)(tile_cur.base(), id.base()) {
-                (w.disassociate_field)(tile_cur.base());
+        tiles(ta, size_x, |tile_cur| {
+            if !world.is_tile_type(tile_cur, TileType::MP_CLEAR) {
+                return;
+            }
+            let clear = ClearTile::new(&world, tile_cur);
+            if clear.is_clear_ground(ClearGround::CLEAR_FIELDS)
+                && clear.field().get_industry_index_of_field() == id
+            {
+                world.set_industry_index_of_field(tile_cur, IndustryID::Invalid);
             }
         });
     }
@@ -243,7 +243,11 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
     s: &Services,
     w: &LifecycleServices,
 ) {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     let reseed_industry = unsafe { do_trigger_industry_tile_randomisation(tile, trigger, i, s, w) };
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
 }
 /// `TriggerIndustryTileRandomisation`.
@@ -281,11 +285,15 @@ pub(crate) unsafe fn trigger_industry_randomisation(
 ) {
     let id = super::industry_index(i);
     let mut reseed_industry = 0;
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     tiles(super::location(i), size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
             reseed_industry |= do_trigger_industry_tile_randomisation(tile, trigger, i, s, w);
         }
     });
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     unsafe { do_reseed_industry(i, reseed_industry, s) };
 }
 /// `TriggerIndustryRandomisation`.
@@ -383,6 +391,8 @@ pub(crate) unsafe fn trigger_industry_animation(
     let id = super::industry_index(i);
     let mut ret = true;
     let mut random = s.shared().random();
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     tiles(super::location(i), size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
             if do_trigger_industry_tile_animation(tile, iat, random, 0, s) {

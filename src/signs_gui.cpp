@@ -64,9 +64,9 @@ struct SignList {
 		Debug(misc, 3, "Building sign list");
 
 		this->signs.clear();
-		this->signs.reserve(Sign::GetNumItems());
+		this->signs.reserve(_sign_pool.GetNumItems());
 
-		for (const Sign *si : Sign::Iterate()) this->signs.push_back(si);
+		for (const Sign *si : _sign_pool.Iterate()) this->signs.push_back(si);
 
 		this->signs.SetFilterState(true);
 		this->FilterSignList();
@@ -80,8 +80,8 @@ struct SignList {
 		 * a lot of them. Therefore a worthwhile performance gain can be made by
 		 * directly comparing Sign::name instead of going through the string
 		 * system for each comparison. */
-		const std::string &a_name = a->name.empty() ? SignList::default_name : a->name;
-		const std::string &b_name = b->name.empty() ? SignList::default_name : b->name;
+		const std::string_view a_name = a->name.empty() ? SignList::default_name : RustBytesView(a->name);
+		const std::string_view b_name = b->name.empty() ? SignList::default_name : RustBytesView(b->name);
 
 		int r = StrNaturalCompare(a_name, b_name); // Sort by name (natural sorting).
 
@@ -97,7 +97,7 @@ struct SignList {
 	static bool SignNameFilter(const Sign * const *a, StringFilter &filter)
 	{
 		/* Same performance benefit as above for sorting. */
-		const std::string &a_name = (*a)->name.empty() ? SignList::default_name : (*a)->name;
+		const std::string_view a_name = (*a)->name.empty() ? SignList::default_name : RustBytesView((*a)->name);
 
 		filter.ResetState();
 		filter.AddLine(a_name);
@@ -266,7 +266,7 @@ struct SignListWindow : Window, SignList {
 			}
 
 			case WID_SIL_CAPTION:
-				size = GetStringBoundingBox(GetString(STR_SIGN_LIST_CAPTION, GetParamMaxValue(Sign::GetPoolSize(), 3)));
+				size = GetStringBoundingBox(GetString(STR_SIGN_LIST_CAPTION, GetParamMaxValue(_sign_pool.GetPoolSize(), 3)));
 				size.height += padding.height;
 				size.width  += padding.width;
 				break;
@@ -473,7 +473,7 @@ struct SignWindow : Window, SignList {
 	{
 		switch (widget) {
 			case WID_QES_LOCATION: {
-				const Sign *si = Sign::Get(this->cur_sign);
+				const Sign *si = _sign_pool.Get(this->cur_sign.base());
 				TileIndex tile = TileVirtXY(si->x, si->y);
 				if (_ctrl_pressed) {
 					ShowExtraViewportWindow(tile);

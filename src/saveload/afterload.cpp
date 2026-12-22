@@ -11,8 +11,6 @@
 #include "../station_kdtree.h"
 #include "../rust/movement_ffi.h"
 #include "../void_map.h"
-#include "../signs_base.h"
-#include "../depot_base.h"
 #include "../fios.h"
 #include "../gamelog_internal.h"
 #include "../network/network.h"
@@ -1530,9 +1528,7 @@ bool AfterLoadGame()
 		UpdateNearestTownForRoadTiles(false);
 
 		/* signs with invalid owner left from older savegames */
-		for (Sign *si : Sign::Iterate()) {
-			if (si->owner != OWNER_NONE && !Company::IsValidID(si->owner)) si->owner = OWNER_NONE;
-		}
+		openttd_rust_afterload_sign_owners(&GetRustSharedServices());
 
 		/* Station can get named based on an industry type, but the current ones
 		 * are not, so mark them as if they are not named by an industry. */
@@ -1733,21 +1729,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_128)) {
-		for (const Depot *d : Depot::Iterate()) {
-			Tile tile = d->xy;
-			/* At some point, invalid depots were saved into the game (possibly those removed in the past?)
-			 * Remove them here, so they don't cause issues further down the line */
-			if (!IsDepotTile(tile)) {
-				Debug(sl, 0, "Removing invalid depot {} at {}, {}", d->index, TileX(d->xy), TileY(d->xy));
-				delete d;
-				d = nullptr;
-				continue;
-			}
-			tile.m2() = d->index.base();
-			if (IsTileType(tile, MP_WATER)) Tile(GetOtherShipDepotTile(tile)).m2() = d->index.base();
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_128)) openttd_rust_afterload_depot_indices(&GetRustOrdersLeaves());
 
 	/* The behaviour of force_proceed has been changed. Now
 	 * it counts signals instead of some random time out. */
@@ -1801,17 +1783,10 @@ bool AfterLoadGame()
 			if (IsTileType(t, MP_VOID)) SetTropicZone(t, TROPICZONE_NORMAL);
 		}
 
-		/* We need to properly number/name the depots.
-		 * The first step is making sure none of the depots uses the
-		 * 'default' names, after that we can assign the names. */
-		for (Depot *d : Depot::Iterate()) d->town_cn = UINT16_MAX;
-
-		for (Depot *d : Depot::Iterate()) MakeDefaultName(d);
+		openttd_rust_afterload_depot_names(&GetRustSharedServices());
 	}
 
-	if (IsSavegameVersionBefore(SLV_142)) {
-		for (Depot *d : Depot::Iterate()) d->build_date = TimerGameCalendar::date;
-	}
+	if (IsSavegameVersionBefore(SLV_142)) openttd_rust_afterload_depot_build_dates();
 
 	if (IsSavegameVersionBefore(SLV_145)) {
 		for (Station *st : Station::Iterate()) {
@@ -1859,13 +1834,7 @@ bool AfterLoadGame()
 		 * renumber those. First set all affected waypoints to the
 		 * highest possible number to get them numbered in the
 		 * order they have in the pool. */
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (!wp->name.empty()) wp->Record().town_cn = UINT16_MAX;
-		}
-
-		for (Waypoint *wp : Waypoint::Iterate()) {
-			if (!wp->name.empty()) MakeDefaultName(wp);
-		}
+		openttd_rust_afterload_waypoint_names(&GetRustSharedServices());
 	}
 
 	if (IsSavegameVersionBefore(SLV_152)) {

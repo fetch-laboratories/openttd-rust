@@ -86,6 +86,31 @@ struct IndustryCandidate {
     founder: Owner,
     creation_type: IndustryAvailabilityCallType,
 }
+impl IndustryCandidate {
+    /// The unpooled industry `CheckIfCallBackAllowsCreation` resolves its callback for.
+    /// `closest_town` is `ClosestTownFromTile(ind.location.tile, UINT_MAX)`, which runs before
+    /// the members after `town` are set.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "CheckIfCallBackAllowsCreation keeps the original's implicit conversion of `layout`"
+    )]
+    fn proposed_industry(
+        &self,
+        closest_town: impl FnOnce(&Industry) -> *const crate::town_type::TownHandle,
+    ) -> Industry {
+        let mut ind = Industry::new(IndustryID::Invalid, TileIndex::INVALID_TILE);
+        ind.location.tile = self.tile;
+        // Zero width is important to mark the industry invalid.
+        ind.location.w = 0;
+        ind.r#type = self.kind;
+        ind.selected_layout = self.layout_index as u8;
+        ind.town = closest_town(&ind).cast_mut();
+        ind.random = self.initial_random_bits;
+        ind.founder = self.founder;
+        ind.psa = ptr::null_mut();
+        ind
+    }
+}
 struct Engine<'a> {
     context: &'a TransactionContext,
     coordinates: OnceCell<crate::map_func::Map>,
@@ -290,6 +315,7 @@ impl Engine<'_> {
             }
             for n in 0..self.registry_count(conflicting_type) {
                 let indnear = INDUSTRY_POOL.get(self.registry_id(conflicting_type, n));
+                // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 let position = unsafe { (*indnear).location.tile };
                 // Within 14 tiles from another industry is considered close.
                 if self.distance_max(tile, position) <= 14 {
@@ -314,6 +340,7 @@ impl Engine<'_> {
         if !self.s.multiple_industry_per_town() {
             for n in 0..self.registry_count(kind) {
                 let i = INDUSTRY_POOL.get(self.registry_id(kind, n));
+                // SAFETY: A live industry under the game-state mutex; one field-sized load.
                 if unsafe { (*i).town.cast_const() } == town {
                     self.fail(STR_ERROR_ONLY_ONE_ALLOWED_PER_TOWN);
                     return None;
@@ -652,35 +679,17 @@ impl Engine<'_> {
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
     /// callback allows creation of the industry, with `seed` for the random generator.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "CheckIfCallBackAllowsCreation's location callback keeps the original's implicit C++ integer conversions"
-    )]
     fn check_if_call_back_allows_creation(&self, candidate: &IndustryCandidate, seed: u32) {
         let indspec = get_industry_spec(candidate.kind);
-        // An unpooled industry, which only raw pointers reach while the callback resolves.
-        let mut industry = Industry::new(IndustryID::Invalid, TileIndex::INVALID_TILE);
+        let mut industry = candidate.proposed_industry(|ind| {
+            crate::town::spatial::closest_town_from_tile(
+                self.s.shared(),
+                ind.location.tile,
+                u32::MAX,
+            )
+        });
+        // Only raw pointers reach the industry while the callback resolves.
         let ind = &raw mut industry;
-        // SAFETY: The stack record outlives every use below; each access is one field's.
-        unsafe {
-            (*ind).location.tile = candidate.tile;
-            // Zero width is important to mark the industry invalid.
-            (*ind).location.w = 0;
-            (*ind).r#type = candidate.kind;
-            (*ind).selected_layout = candidate.layout_index as u8;
-        }
-        let town = crate::town::spatial::closest_town_from_tile(
-            unsafe { &*self.s.shared },
-            candidate.tile,
-            u32::MAX,
-        );
-        // SAFETY: As above.
-        unsafe {
-            (*ind).town = town.cast_mut();
-            (*ind).random = candidate.initial_random_bits;
-            (*ind).founder = candidate.founder;
-            (*ind).psa = ptr::null_mut();
-        }
 
         let mut object = super::resolver::IndustriesResolverObject::new(
             self.s.resolver(),
@@ -848,6 +857,7 @@ impl Engine<'_> {
         }
         if flags.test(DoCommandFlag::Execute) {
             let i = INDUSTRY_POOL.allocate(self.s.shared(), |index| Industry::new(index, tile));
+            // SAFETY: The caller's writable result.
             unsafe { *ip = i };
             if !custom_shape_check {
                 self.check_if_can_level_industry_platform(
@@ -1321,6 +1331,43 @@ pub unsafe extern "C" fn openttd_rust_industry_shape_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `CheckIfCallBackAllowsCreation` finds the closest town of the tile while the industry
+    /// has its place, type and layout, and sets its town, random bits and founder after that.
+    #[test]
+    fn a_proposed_industry_looks_its_town_up_before_its_random_bits_are_set() {
+        let candidate = IndustryCandidate {
+            tile: TileIndex::from_base(123),
+            kind: IndustryType::from_base(7),
+            layout_index: 258,
+            initial_random_bits: 0xABCD,
+            founder: Owner::from_base(2),
+            creation_type: IndustryAvailabilityCallType::IACT_USERCREATION,
+        };
+        let town = ptr::without_provenance(77);
+        let members = |i: &Industry| {
+            (
+                i.index,
+                (i.location.tile.base(), i.location.w),
+                (i.r#type.base(), i.selected_layout),
+                (i.town.cast_const(), i.random, i.founder),
+            )
+        };
+        let mut at_lookup = None;
+        let industry = candidate.proposed_industry(|i| {
+            at_lookup = Some(members(i));
+            town
+        });
+        let expected = |last| (IndustryID::Invalid, (123, 0), (7, 2), last);
+        assert_eq!(
+            at_lookup,
+            Some(expected((ptr::null(), 0, Owner::INVALID_OWNER)))
+        );
+        assert_eq!(
+            members(&industry),
+            expected((town, 0xABCD, Owner::from_base(2)))
+        );
+    }
 
     #[test]
     fn invalid_industry_type_returns_error_without_map_metadata() {

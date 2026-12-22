@@ -24,7 +24,7 @@
 #include "train.h"
 #include "train_cmd.h"
 #include "order_cmd.h"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "station_base.h"
 #include "engine_func.h"
 #include "cargotype.h"
@@ -232,7 +232,7 @@ static Vehicle *BuildFixture(VehicleType type)
 	if (type == VEH_AIRCRAFT) {
 		for (Station *st : Station::Iterate()) if (FIXTURE_FIELD(st, owner) == _current_company && st->airport.GetNumHangars() != 0) { tile = st->airport.GetHangarTile(0); break; }
 	} else {
-		for (Depot *depot : Depot::Iterate()) {
+		for (Depot *depot : FixtureDepots()) {
 			if (GetTileOwner(depot->xy) != _current_company) continue;
 			if ((type == VEH_TRAIN && IsRailDepotTile(depot->xy)) || (type == VEH_SHIP && IsShipDepotTile(depot->xy)) || (type == VEH_ROAD && IsRoadDepotTile(depot->xy))) { tile = depot->xy; break; }
 		}

@@ -269,6 +269,8 @@ pub struct CommandServicesTable {
     pub links: *const crate::station_service::Links,
     pub virtual_coord: extern "C" fn(*mut BaseStation),
     pub catchment_dirty: extern "C" fn(),
+    /// `BaseStation::name.empty()`.
+    pub is_name_empty: extern "C" fn(*const BaseStation) -> bool,
     pub new_station: extern "C" fn(u32) -> *mut BaseStation,
     pub lifecycle: *const crate::station_lifecycle::Services,
     pub road_waypoint: extern "C" fn(*mut BaseStation) -> bool,
@@ -333,10 +335,11 @@ pub struct CommandServicesTable {
     /// `docking_station`, in place.
     pub docking_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
-    pub associate_industry: extern "C" fn(*mut BaseStation, u32),
     pub make_oilrig: extern "C" fn(u32, u16, u8),
     pub set_airport_kind_rotation: extern "C" fn(*mut BaseStation, u8, u8),
     pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
+    /// `Station::industry = industry`.
+    pub set_associated_industry: extern "C" fn(*mut BaseStation, *mut Industry),
     pub autoslope_axis: extern "C" fn(u32, i32, u8, u8) -> bool,
     pub station_list_classes_invalidate: extern "C" fn(),
     // Waypoint command leaves; canonical shells and shared map services.
@@ -348,7 +351,6 @@ pub struct CommandServicesTable {
     /// `road_waypoint_area`, in place.
     pub road_waypoint_tile_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub set_road_waypoint: extern "C" fn(*mut BaseStation),
-    pub waypoint_default_name: extern "C" fn(*mut BaseStation),
 }
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
@@ -5448,7 +5450,10 @@ impl Ctx<'_> {
             ),
         );
         /* Mark industry as associated both ways */
-        (self.s.associate_industry)(st, tile.base());
+        let i = crate::industry::get_by_tile(&crate::map_func::World::new(self.shared).types, tile);
+        (self.s.set_associated_industry)(st, i);
+        // SAFETY: The live industry of the tile; one field-sized store.
+        unsafe { (*i).neutral_station = st.cast() };
         crate::animated_tile::delete_animated_tile(tile, false);
         (self.s.make_oilrig)(
             tile.base(),
@@ -5605,14 +5610,15 @@ pub(crate) unsafe fn remove_docking_tile(s: *const CommandServicesTable, tile: T
     // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
     unsafe { Ctx::new(s) }.remove_docking_tile(tile);
 }
+/// `ClearDockingTilesCheckingNeighbours`.
 /// # Safety
-/// Tables and the original valid tile remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_clear_docking_neighbours(
+/// As `check_possible_docking`.
+pub(crate) unsafe fn clear_docking_tiles_checking_neighbours(
     s: *const CommandServicesTable,
-    tile: u32,
+    tile: TileIndex,
 ) {
-    unsafe { Ctx::new(s) }.clear_docking_tiles_checking_neighbours(TileIndex::from_base(tile));
+    // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
+    unsafe { Ctx::new(s) }.clear_docking_tiles_checking_neighbours(tile);
 }
 /// Shared direct Rust entry for the original guarded docking registration.
 /// # Safety
@@ -6244,6 +6250,7 @@ crate::abi::layouts! {
         links,
         virtual_coord,
         catchment_dirty,
+        is_name_empty,
         new_station,
         lifecycle,
         road_waypoint,
@@ -6302,10 +6309,10 @@ crate::abi::layouts! {
         docking_clear,
         docking_area,
         make_dock,
-        associate_industry,
         make_oilrig,
         set_airport_kind_rotation,
         associated_industry,
+        set_associated_industry,
         autoslope_axis,
         station_list_classes_invalidate,
         clear_cached_name,
@@ -6315,7 +6322,6 @@ crate::abi::layouts! {
         new_waypoint,
         road_waypoint_tile_area,
         set_road_waypoint,
-        waypoint_default_name,
     };
     "OpenTTDStationArea" ["probe"] => TileArea {
         tile,

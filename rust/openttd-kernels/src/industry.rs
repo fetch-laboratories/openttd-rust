@@ -92,7 +92,7 @@ pub(crate) use policy::{
 #[cfg(test)]
 mod evidence_tests;
 mod lifecycle;
-pub use lifecycle::{CleanupTile, LifecycleServices};
+pub use lifecycle::LifecycleServices;
 pub(crate) use lifecycle::{
     trigger_industry_animation, trigger_industry_randomisation, trigger_industry_tile_animation,
     trigger_industry_tile_randomisation,
@@ -129,6 +129,7 @@ pub(crate) fn tile_belongs_to_industry(
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(i: *mut Industry) -> bool {
+    // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
     (0..accepted_count(i)).any(|slot| is_valid_cargo_type(unsafe { (*accepted(i, slot)).cargo }))
 }
 /// `for (const auto &p : i->produced)`: visit each produced slot's cargo in slot order.
@@ -347,6 +348,7 @@ use crate::landscape_type::LandscapeType;
 use crate::tree_map::TreeGround;
 /// `Industry::type`.
 pub(crate) fn industry_type(i: *const Industry) -> IndustryType {
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     unsafe { (*i).r#type }
 }
 /// `GetIndustrySpec(i->type)` of a live industry.
@@ -355,6 +357,7 @@ pub(crate) fn spec_of(i: *mut Industry) -> *const IndustrySpec {
 }
 /// `Industry::ctlflags`.
 fn ctlflags(i: *const Industry) -> IndustryControlFlags {
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     unsafe { (*i).ctlflags }
 }
 fn observe(i: *mut Industry) -> Observation {
@@ -386,20 +389,28 @@ pub(crate) fn set_last_prod_year(i: *mut Industry, year: crate::timer_game_econo
     unsafe { (*i).last_prod_year = year };
 }
 fn produced(i: *mut Industry, slot: usize) -> *mut ProducedCargo {
+    // SAFETY: A live industry under the game-state mutex, and `slot` is below the length, as the
+    // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).produced.as_mut_ptr().add(slot) }
 }
 fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
+    // SAFETY: A live industry under the game-state mutex, and `slot` is below the length, as the
+    // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).accepted.as_mut_ptr().add(slot) }
 }
 fn produced_count(i: *mut Industry) -> usize {
+    // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).produced.len() }
 }
 fn accepted_count(i: *mut Industry) -> usize {
+    // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.
     unsafe { (*i).accepted.len() }
 }
 /// `Industry::GetProduced`, including its invalid-cargo empty slot.
 unsafe fn get_produced(i: *const Industry, slot: usize) -> *const ProducedCargo {
     static EMPTY: ProducedCargo = ProducedCargo::new(CargoType::INVALID_CARGO);
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     let produced = unsafe { &(*i).produced };
     produced.get(slot).map_or(&raw const EMPTY, ptr::from_ref)
 }
@@ -409,6 +420,8 @@ unsafe fn get_accepted(i: *const Industry, slot: usize) -> *const AcceptedCargo 
     // SAFETY: immutable static, null history pointer; no mutation is exposed.
     unsafe impl Sync for Empty {}
     static EMPTY: Empty = Empty(AcceptedCargo::new(CargoType::INVALID_CARGO));
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     let accepted = unsafe { &(*i).accepted };
     accepted.get(slot).map_or(&raw const EMPTY.0, ptr::from_ref)
 }
@@ -418,6 +431,8 @@ unsafe fn get_cargo_produced(i: *const Industry, cargo: CargoType) -> Option<usi
     if !is_valid_cargo_type(cargo) {
         return None;
     }
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     unsafe { &(*i).produced }
         .iter()
         .position(|p| p.cargo == cargo)
@@ -427,6 +442,8 @@ pub(crate) unsafe fn get_cargo_accepted(i: *const Industry, cargo: CargoType) ->
     if !is_valid_cargo_type(cargo) {
         return None;
     }
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     unsafe { &(*i).accepted }
         .iter()
         .position(|a| a.cargo == cargo)
@@ -436,6 +453,7 @@ pub(crate) unsafe fn get_cargo_accepted(i: *const Industry, cargo: CargoType) ->
 /// # Safety
 /// Live serialized industry; observe after the refusal callback.
 pub(crate) unsafe fn exclusive_supplier(i: *const Industry) -> Owner {
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     unsafe { (*i).exclusive_supplier }
 }
 /// The accepted-cargo bookkeeping of `DeliverGoodsToIndustry`: add up to the room left in
@@ -461,22 +479,20 @@ pub(crate) unsafe fn accept_delivery(
         *count = count.wrapping_add(amount as u16);
     }
     let now = date();
+    // SAFETY: A live slot of the industry under the game-state mutex; one field-sized store.
     unsafe { (*a).last_accepted = now };
     amount
 }
 impl ProducedHistory {
     /// `Industry::ProducedHistory::PctTransported`: percentage of cargo transported, as a
     /// fraction of 255.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Industry::ProducedHistory::PctTransported keeps the original's implicit C++ integer conversions"
-    )]
     fn pct_transported(self) -> u8 {
         if self.production == 0 {
             return 0;
         }
-        (u32::from(self.transported) * 256 / u32::from(self.production)).min(u32::from(u8::MAX))
-            as u8
+        crate::math::clamp_to_u8(i64::from(
+            u32::from(self.transported) * 256 / u32::from(self.production),
+        ))
     }
 }
 /// Helper for `ProduceIndustryGoods` that scales and produces cargos.
@@ -499,7 +515,7 @@ fn produce_industry_goods_helper(i: *mut Industry, s: &Services, scale: bool) {
         }
         unsafe {
             (*p).waiting =
-                (u32::from((*p).waiting) + u32::from(amount)).min(u32::from(u16::MAX)) as u16;
+                crate::math::clamp_to_u16(i64::from(u32::from((*p).waiting) + u32::from(amount)));
         }
     }
 }
@@ -511,13 +527,15 @@ fn produce_industry_goods_helper(i: *mut Industry, s: &Services, scale: bool) {
 fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builder) {
     let indsp = spec_of(i);
     // play a sound?
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     if gb(u32::from(unsafe { (*i).counter }), 0, 6) == 0 {
         let r = random(svc);
         if chance16_i(1, 14, r) {
             let sounds = unsafe { (*indsp).random_sounds.len() } as u16;
             if sounds != 0
                 && svc.shared().settings().ambient()
-                && (0..produced_count(i)).any(|slot| unsafe {
+                // SAFETY: A live industry under the game-state mutex; field-sized loads of its slots.
+        && (0..produced_count(i)).any(|slot| unsafe {
                     (*produced(i, slot)).history[usize::from(LAST_MONTH)].production > 0
                 })
             {
@@ -525,6 +543,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builde
                 let index = (((r >> 16) * u32::from(sounds)) >> 16) as usize;
                 let sound = SoundFx::from_underlying(unsafe { (&(*indsp).random_sounds)[index] });
                 (svc.shared().play_sound)(
+                    // SAFETY: A live industry under the game-state mutex; one field-sized load.
                     unsafe { (*i).location.tile }.base(),
                     u16::from(sound.to_underlying()),
                 );
@@ -555,6 +574,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builde
     // production is just scaled by the cargo scale percentage. This keeps a slow trickle of
     // production to avoid confusion at low scale factors when the industry seems to be
     // doing nothing for a long period of time.
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     if unsafe { i32::from((*i).counter) % INDUSTRY_PRODUCE_TICKS != 0 } {
         return;
     }
@@ -581,6 +601,8 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builde
                     callback_param1: random,
                     callback_param2: parameter,
                     ..resolver::IndustriesResolverArgs::new(
+                        // SAFETY: A live industry under the game-state mutex; the callee keeps
+                        // no reference to it.
                         unsafe { location_tile(i) },
                         i,
                         industry_type(i),
@@ -600,6 +622,7 @@ fn produce_industry_goods(i: *mut Industry, svc: &Services, builder: *mut Builde
         } else if parameter == 0 {
             crate::random_func::chance16(svc.shared(), 1, 8)
         } else {
+            // SAFETY: A live industry under the game-state mutex; one field-sized load.
             unsafe { i32::from((*i).counter) % INDUSTRY_CUT_TREE_TICKS == 0 }
         };
         if act {
@@ -694,7 +717,11 @@ pub(crate) unsafe fn transport_industry_goods(i: *mut Industry, s: &Services) ->
     let mut catchment = None;
     for n in 0..produced_count(i) {
         let p = produced(i, n);
-        let mut cw = unsafe { u32::from((*p).waiting).min(u32::from(u8::MAX)) };
+        // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized
+        // load.
+        let mut cw = unsafe { u32::from(crate::math::clamp_to_u8(i64::from((*p).waiting))) };
+        // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized
+        // load.
         if cw <= u32::from(minimal_cargo) || unsafe { !is_valid_cargo_type((*p).cargo) } {
             continue;
         }
@@ -757,11 +784,11 @@ fn recompute_production_rates(i: *mut Industry) {
     for n in 0..produced_count(i) {
         let indspec = spec_of(i);
         let rate = u32::from(unsafe { (*indspec).production_rate[n] });
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         let value = rate * unsafe { u32::from((*i).prod_level) };
         unsafe {
-            (*produced(i, n)).rate = value
-                .div_ceil(u32::from(PRODLEVEL_DEFAULT))
-                .min(u32::from(u8::MAX)) as u8;
+            (*produced(i, n)).rate =
+                crate::math::clamp_to_u8(i64::from(value.div_ceil(u32::from(PRODLEVEL_DEFAULT))));
         }
     }
 }
@@ -871,6 +898,8 @@ fn change_industry_production(
                 },
                 callback_param2: random,
                 ..resolver::IndustriesResolverArgs::new(
+                    // SAFETY: A live industry under the game-state mutex; the callee keeps no
+                    // reference to it.
                     unsafe { location_tile(i) },
                     i,
                     industry_type(i),
@@ -884,6 +913,7 @@ fn change_industry_production(
             suppress_message = has_bit(res, 7);
             // Get the custom message if any
             if has_bit(res, 8) {
+                // SAFETY: The live spec of the industry's type; one field-sized load.
                 let grfid = unsafe { (*spec_of(i)).grf_prop.props.grfid };
                 str = crate::newgrf_stringmapping::map_grf_string_id(
                     grfid,
@@ -969,6 +999,8 @@ fn change_industry_production(
             );
             for slot in 0..produced_count(obs.i) {
                 let p = produced(obs.i, slot);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if unsafe { !is_valid_cargo_type((*p).cargo) } {
                     continue;
                 }
@@ -999,6 +1031,8 @@ fn change_industry_production(
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
                 new_prod = crate::math::clamp(new_prod, 1, 255);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if unsafe { (*p).cargo }
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
@@ -1037,6 +1071,8 @@ fn change_industry_production(
                 if percent.abs() >= 10 {
                     report_news_production_change_industry(
                         obs.i,
+                        // SAFETY: A live slot of a live industry, under the game-state mutex;
+                        // one field-sized load.
                         unsafe { (*p).cargo },
                         percent,
                         svc,
@@ -1068,6 +1104,7 @@ fn change_industry_production(
         closeit = true;
     }
     // Increase if needed
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     while mul != 0 && unsafe { (*i).prod_level < PRODLEVEL_MAXIMUM } {
         mul = mul.wrapping_sub(1);
         unsafe {
@@ -1082,6 +1119,7 @@ fn change_industry_production(
     // Decrease if needed
     while div != 0 && !closeit {
         div = div.wrapping_sub(1);
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         if unsafe { (*i).prod_level == PRODLEVEL_MINIMUM } {
             closeit = true;
             break;
@@ -1096,6 +1134,7 @@ fn change_industry_production(
     }
     // Increase or Decreasing the production level if needed
     if increment != 0 {
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         if increment < 0 && unsafe { (*i).prod_level == PRODLEVEL_MINIMUM } {
             closeit = true;
         } else {
@@ -1145,6 +1184,7 @@ fn change_industry_production_news(i: *mut Industry, str: StringID, closeit: boo
         servicing_news_type(servicing(i, svc))
     };
     /* Set parameters of news string */
+    // SAFETY: The live spec of the industry's type; one field-sized load.
     let name = || Integer(u64::from(unsafe { (*spec_of(i)).name }));
     let town = || Integer(u64::from(town_index(i, svc).base()));
     let headline = if str > STR_LAST_STRINGID {
@@ -1616,6 +1656,7 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
     industry_build_data_economy_monthly_loop(builder, s);
     for i in INDUSTRY_POOL.iter() {
         update_industry_statistics(i);
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         if unsafe { (*i).prod_level == PRODLEVEL_CLOSURE } {
             // SAFETY: The visited industry, which the walk does not read again.
             unsafe { delete_industry(i, s) };
@@ -1873,6 +1914,7 @@ fn chop_lumber_mill_trees(
     builder: *mut Builder,
 ) {
     // Don't process lumber mill if cargo is not set up correctly.
+    // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
     if produced_count(i) == 0 || unsafe { !is_valid_cargo_type((*produced(i, 0)).cargo) } {
         return;
     }
@@ -1914,7 +1956,8 @@ fn chop_lumber_mill_trees(
             let amount = unsafe { (s.scale_cargo)(45) };
             unsafe {
                 let p = produced(i, 0);
-                (*p).waiting = (u32::from((*p).waiting) + amount).min(u32::from(u16::MAX)) as u16;
+                (*p).waiting =
+                    crate::math::clamp_to_u16(i64::from(u32::from((*p).waiting) + amount));
             }
             break;
         }
@@ -1932,6 +1975,7 @@ fn chop_lumber_mill_trees(
 pub(crate) unsafe fn trigger_industry_production(i: *mut Industry, services: &Services) {
     let indspec = spec_of(i);
     let cbm = callback_mask(indspec);
+    // SAFETY: A live industry under the game-state mutex; one field-sized store.
     unsafe { (*i).was_cargo_delivered = 1 };
     if cbm.test(IndustryCallbackMask::ProductionCargoArrival)
         || cbm.test(IndustryCallbackMask::Production256Ticks)
@@ -1948,11 +1992,15 @@ pub(crate) unsafe fn trigger_industry_production(i: *mut Industry, services: &Se
         for ita in 0..accepted_count(i) {
             let a = accepted(i, ita);
             let waiting = unsafe { (*a).waiting };
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
             if waiting == 0 || !is_valid_cargo_type(unsafe { (*a).cargo }) {
                 continue;
             }
             for itp in 0..produced_count(i) {
                 let p = produced(i, itp);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if !is_valid_cargo_type(unsafe { (*p).cargo }) {
                     continue;
                 }
@@ -2076,6 +2124,8 @@ pub unsafe extern "C" fn openttd_rust_industry_production_callback(
     reason: i32,
     services: *const Services,
 ) {
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     industry_production_callback(i, reason, unsafe { &*services });
 }
 /// `IndustryProductionCallback`: get the industry production callback and apply it to the
@@ -2091,6 +2141,8 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
     let behaviour = behaviour(spec);
     let mut object = resolver::IndustriesResolverObject::new(
         s.resolver(),
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         &resolver::IndustriesResolverArgs::new(unsafe { location_tile(i) }, i, industry_type(i)),
     );
     if behaviour.test(IndustryBehaviour::ProdCallbackRandom) {
@@ -2098,6 +2150,7 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
     }
     let mut multiplier = 1;
     if behaviour.test(IndustryBehaviour::ProdMultiHandling) {
+        // SAFETY: A live industry under the game-state mutex; one field-sized load.
         multiplier = unsafe { i32::from((*i).prod_level) };
     }
     object.base.callback_param2 = reason as u32;
@@ -2136,6 +2189,8 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
                     break;
                 }
                 let a = accepted(i, n);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if !is_valid_cargo_type(unsafe { (*a).cargo }) {
                     continue;
                 }
@@ -2150,6 +2205,8 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
                     break;
                 }
                 let p = produced(i, n);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if !is_valid_cargo_type(unsafe { (*p).cargo }) {
                     continue;
                 }
@@ -2163,6 +2220,8 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
             // Callback receives list of cargos to apply for, which need to have their cargo
             // slots in industry looked up
             for n in 0..group.num_input() {
+                // SAFETY: A live industry under the game-state mutex; the callee keeps no
+                // reference to it.
                 let Some(slot) = (unsafe { get_cargo_accepted(i, group.cargo_input(n)) }) else {
                     continue;
                 };
@@ -2173,6 +2232,8 @@ pub(crate) fn industry_production_callback(i: *mut Industry, reason: i32, s: &Se
                 );
             }
             for n in 0..group.num_output() {
+                // SAFETY: A live industry under the game-state mutex; the callee keeps no
+                // reference to it.
                 let Some(slot) = (unsafe { get_cargo_produced(i, group.cargo_output(n)) }) else {
                     continue;
                 };
@@ -2329,6 +2390,8 @@ pub(crate) unsafe fn location_tile(i: *const Industry) -> TileIndex {
     reason = "FindSubsidyIndustryCargoRoute counts the valid produced cargoes as uint"
 )]
 pub(crate) unsafe fn subsidy_produced_count(i: *const Industry) -> u32 {
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     unsafe { &(*i).produced }
         .iter()
         .filter(|p| is_valid_cargo_type(p.cargo))
@@ -2342,6 +2405,8 @@ pub(crate) unsafe fn subsidy_produced_count(i: *const Industry) -> u32 {
 /// # Safety
 /// Live serialized industry.
 pub(crate) unsafe fn subsidy_produced_slot(i: *const Industry, number: u32) -> Option<usize> {
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     unsafe { &(*i).produced }
         .iter()
         .enumerate()
@@ -2355,6 +2420,8 @@ pub(crate) unsafe fn subsidy_produced_slot(i: *const Industry, number: u32) -> O
 /// # Safety
 /// Live serialized industry; `slot` is one of its produced slots.
 pub(crate) unsafe fn subsidy_produced(i: *const Industry, slot: usize) -> (CargoType, u8, u16) {
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     let p = unsafe { &(&(*i).produced)[slot] };
     let cargo_type = p.cargo;
     let history = p.history[usize::from(LAST_MONTH)];
@@ -2367,6 +2434,8 @@ pub(crate) unsafe fn subsidy_produced(i: *const Industry, slot: usize) -> (Cargo
 /// # Safety
 /// Live serialized industry; same accepted-slot predicate as `IsCargoAccepted`.
 pub(crate) unsafe fn subsidy_accepts(i: *const Industry, cargo: CargoType) -> bool {
+    // SAFETY: A live industry under the game-state mutex; nothing changes its slots while the
+    // borrow lasts.
     unsafe { &(*i).accepted }.iter().any(|a| a.cargo == cargo)
 }
 
@@ -2458,17 +2527,8 @@ crate::abi::layouts! {
         set_progress,
         increase_progress,
     };
-    "OpenTTDIndustryCleanupTile" ["industry"] => crate::industry::CleanupTile {
-        industry,
-        kind => type,
-        oilrig,
-    };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
-        cleanup_tile,
         restoration,
-        clear_docking,
-        industry_field,
-        disassociate_field,
         subsidies,
         random_triggers,
         set_random_triggers,
@@ -2623,6 +2683,8 @@ impl IndustryDirectoryInvalidateWindowData {
     pub const IDIWD_FORCE_RESORT: Self = Self(2);
 }
 
+#[cfg(test)]
+mod clear_tile_tests;
 #[cfg(test)]
 mod production_policy_tests {
     use super::*;
@@ -2975,104 +3037,6 @@ mod production_policy_tests {
         );
         restore_spec(IndustryType::from_base(200), saved);
         drop(unsafe { Box::from_raw(owner) });
-    }
-
-    /// `ClearTile_Industry` executed in the editor: the AI close event, then the game close
-    /// event, then the industry's destruction, whose window calls see the slot free, as the
-    /// original's order.
-    #[test]
-    fn clear_tile_industry_closes_before_destroying() {
-        use crate::news_func::testing::{Effect, take};
-        use crate::script_event_types::ScriptEvent;
-        use crate::test_tables::{unreachable0, unreachable1, unreachable2};
-        use std::cell::RefCell;
-        thread_local! {
-            /// The events before each window call of the destruction, and the pool's items then.
-            static AT_WINDOWS: RefCell<Vec<(Vec<Effect>, usize)>> = const { RefCell::new(Vec::new()) };
-        }
-        fn observe(_: &crate::window_func::testing::Effect) {
-            AT_WINDOWS.with_borrow_mut(|w| w.push((take(), INDUSTRY_POOL.num_items())));
-        }
-        extern "C" fn expense(_: *mut IndustryCost, _: u8, _: i64) {}
-        extern "C" fn yes() -> bool {
-            true
-        }
-        let _guard = crate::town::tests::GLOBAL_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut s = news_services();
-        let mut map = crate::map_func::fixture::TestMap::new(6, 6)
-            .with_shared(|s| s.current_company = crate::test_tables::const_default0);
-        map.set_tile_type(TileIndex::from_base(0x500), TileType::MP_INDUSTRY);
-        map.set_m2(TileIndex::from_base(0x500), 12);
-        s.shared = ptr::from_ref(map.shared());
-        let animation = crate::test_kit::leak(crate::animated_tile::Services {
-            industries: crate::test_kit::leak(Services {
-                shared: s.shared,
-                resolver: crate::test_kit::leak(resolver::ResolverServices {
-                    lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
-                    ..crate::test_tables::INDUSTRY_RESOLVER
-                }),
-                ..Services::TEST_TABLE
-            }),
-            ..crate::test_tables::ANIMATION
-        });
-        let previous = crate::animated_tile::exchange(animation);
-        let industries = record::fixture::TestIndustries::new();
-        industries.add_at(12, |i| i.r#type = IndustryType::from_base(202));
-        let tiles = tile::TileServices {
-            shared: s.shared,
-            ..crate::test_tables::INDUSTRY_TILES
-        };
-        let policy = tile::TilePolicyServices {
-            object_in_way: unreachable2,
-            command_checks: ptr::null(),
-        };
-        let costs = IndustryCostServices {
-            zero: unreachable1,
-            error: unreachable2,
-            expense_money: expense,
-            success: unreachable1,
-        };
-        let generation = GenerationServices {
-            environment: crate::services::EnvironmentServices {
-                editor: yes,
-                freeform_edges: unreachable0,
-            },
-            scale_by_land_proportion: unreachable1,
-            set_progress: crate::test_tables::unreachable3,
-            increase_progress: unreachable2,
-        };
-        take();
-        crate::window_func::testing::take();
-        crate::window_func::testing::observe(Some(observe));
-        unsafe {
-            tile::clear_tile_industry(
-                ptr::null_mut(),
-                TileIndex::from_base(0x500),
-                crate::command_type::DoCommandFlags::from_element(
-                    crate::command_type::DoCommandFlag::Execute,
-                ),
-                &raw const tiles,
-                &raw const policy,
-                &raw const costs,
-                &raw const generation,
-            );
-        }
-        let close = ScriptEvent::industry_close(IndustryID::from_base(12));
-        crate::window_func::testing::observe(None);
-        assert_eq!(
-            AT_WINDOWS.take(),
-            [
-                (
-                    vec![Effect::ScriptEventNew(close), Effect::ScriptEventNew(close)],
-                    0
-                ),
-                (vec![], 0),
-            ]
-        );
-        crate::window_func::testing::take();
-        crate::animated_tile::exchange(previous);
     }
 
     /// `WhoCanServiceIndustry`'s 0, 1 and 2 select `IndustryNobody`, `IndustryOther` and

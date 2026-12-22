@@ -38,11 +38,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 use std::cell::OnceCell;
 #[repr(C)]
-pub struct Relation {
-    pub next: u32,
-    pub town: *const TownHandle,
-}
-#[repr(C)]
 pub struct CommandServices {
     pub founding: *const FoundingServices,
     pub rail: *const crate::services::RailMapServices,
@@ -57,7 +52,6 @@ pub struct CommandServices {
     pub airport_type: extern "C" fn(*const BaseStation) -> u8,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
     pub local_company: extern "C" fn() -> bool,
-    pub next_depot: extern "C" fn(u32) -> Relation,
     pub remove_town_sign: extern "C" fn(*mut TownHandle),
     pub delete_town: extern "C" fn(*mut TownHandle),
     pub cleaning_pool: extern "C" fn() -> bool,
@@ -562,14 +556,8 @@ impl<'a> Commands<'a> {
             }
         }
         // Depots refer to towns.
-        let mut from = 0;
-        loop {
-            let depot = (self.s.next_depot)(from);
-            if depot.next == u32::MAX {
-                break;
-            }
-            from = depot.next;
-            if depot.town == t.shell {
+        for d in crate::depot_base::iterate_depots() {
+            if d.town() == t.shell {
                 self.error(out);
                 return;
             }
@@ -1257,10 +1245,6 @@ unsafe fn town_post_destructor(s: &CommandServices) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDTownPoolRelation" ["probe"] => crate::town::commands::Relation {
-        next,
-        town,
-    };
     "OpenTTDTownCommandServices" ["probe"] => crate::town::commands::CommandServices {
         founding,
         rail,
@@ -1275,7 +1259,6 @@ crate::abi::layouts! {
         airport_type,
         airport_tile,
         local_company,
-        next_depot,
         remove_town_sign,
         delete_town,
         cleaning_pool,

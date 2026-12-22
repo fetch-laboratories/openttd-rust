@@ -40,18 +40,6 @@ struct Waypoint final : SpecializedStation<Waypoint, true> {
 
 
 	TileArea GetTileArea(StationType type) const;
-
-
-	/**
-	 * Is the "type" of waypoint the same as the given waypoint,
-	 * i.e. are both a rail waypoint or are both a buoy?
-	 * @param wp The waypoint to compare to.
-	 * @return true iff their types are equal.
-	 */
-	inline bool IsOfType(const Waypoint *wp) const
-	{
-		return this->Record().string_id == wp->Record().string_id;
-	}
 };
 
 #endif /* WAYPOINT_BASE_H */

@@ -354,10 +354,10 @@ pub struct Services {
     /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
     // Stations and waypoints.
-    /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
-    pub station_pool: *const *const crate::pool::PoolDescriptor,
     /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
     pub station_had_vehicle_of_type_field: extern "C" fn(*mut BaseStation) -> *mut u8,
+    /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
+    pub station_pool: *const *const crate::pool::PoolDescriptor,
     // Towns.
     /// `Town::Get(id)`, as its shell.
     pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
@@ -723,8 +723,8 @@ crate::abi::layouts! {
         set_road_bits,
         set_road_directions,
         // Stations and waypoints.
-        station_pool,
         station_had_vehicle_of_type_field,
+        station_pool,
         // Towns.
         town_by_id,
         town_count,

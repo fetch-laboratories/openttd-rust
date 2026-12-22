@@ -66,7 +66,7 @@ pub mod resolver;
 pub(crate) mod spatial;
 
 use crate::base_station_base::{self, BaseStation};
-use crate::bitmath_func::gb;
+use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
@@ -388,6 +388,94 @@ unsafe fn supplied_history(
 pub(crate) unsafe fn position(state: *const State) -> TileIndex {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     TileIndex::from_base(unsafe { (*state).simulation.xy })
+}
+/// The members and pool operations `MakeDefaultName` uses of its `T`, a live pool item.
+pub(crate) trait DefaultName: Copy + PartialEq {
+    /// `T::GetPoolSize()`.
+    fn pool_size(world: &crate::map_func::World<'_>) -> usize;
+    /// `T::GetIfValid(index)`.
+    fn get_if_valid(world: &crate::map_func::World<'_>, index: usize) -> Option<Self>;
+    /// `xy`.
+    fn xy(self) -> TileIndex;
+    /// `town`.
+    fn town(self) -> *mut crate::town_type::TownHandle;
+    /// `town = value`.
+    fn set_town(self, town: *mut crate::town_type::TownHandle);
+    /// `town_cn`.
+    fn town_cn(self) -> u16;
+    /// `town_cn = value`.
+    fn set_town_cn(self, town_cn: u16);
+    /// `name.empty()`.
+    fn is_name_empty(self, world: &crate::map_func::World<'_>) -> bool;
+    /// `IsOfType(obj)`.
+    fn is_of_type(self, world: &crate::map_func::World<'_>, obj: Self) -> bool;
+}
+
+/// `MakeDefaultName`: set the default name for a depot/waypoint. `obj` is the object/instance
+/// we want to find the name for.
+pub(crate) fn make_default_name<T: DefaultName>(world: &crate::map_func::World<'_>, obj: T) {
+    /* We only want to set names if it hasn't been set before, or when we're calling from afterload. */
+    native_assert!(obj.is_name_empty(world) || obj.town_cn() == u16::MAX);
+
+    obj.set_town(spatial::closest_town_from_tile_in(world, obj.xy(), u32::MAX).cast_mut());
+
+    /* Find first unused number belonging to this town. This can never fail,
+     * as long as there can be at most 65535 waypoints/depots in total.
+     *
+     * This does 'n * m' search, but with 32bit 'used' bitmap, it needs at
+     * most 'n * (1 + ceil(m / 32))' steps (n - number of waypoints in pool,
+     * m - number of waypoints near this town).
+     * Usually, it needs only 'n' steps.
+     *
+     * If it wasn't using 'used' and 'idx', it would just search for increasing 'next',
+     * but this way it is faster */
+
+    let mut used: u32 = 0; // bitmap of used waypoint numbers, sliding window with 'next' as base
+    let mut next: u32 = 0; // first number in the bitmap
+    let mut idx = 0; // index where we will stop
+    let mut cid = 0; // current index, goes to T::GetPoolSize()-1, then wraps to 0
+
+    loop {
+        /* check only valid waypoints... */
+        if let Some(lobj) = T::get_if_valid(world, cid)
+            && obj != lobj
+        {
+            /* only objects within the same city and with the same type */
+            if lobj.town() == obj.town() && lobj.is_of_type(world, obj) {
+                /* if lobj->town_cn < next, uint will overflow to '+inf' */
+                let i = u32::from(lobj.town_cn()).wrapping_sub(next);
+
+                if i < 32 {
+                    set_bit(&mut used, i as u8); // update bitmap
+                    if i == 0 {
+                        /* shift bitmap while the lowest bit is '1';
+                         * increase the base of the bitmap too */
+                        loop {
+                            used >>= 1;
+                            next += 1;
+                            if !has_bit(used, 0) {
+                                break;
+                            }
+                        }
+                        /* when we are at 'idx' again at end of the loop and
+                         * 'next' hasn't changed, then no object had town_cn == next,
+                         * so we can safely use it */
+                        idx = cid;
+                    }
+                }
+            }
+        }
+
+        cid += 1;
+        if cid == T::pool_size(world) {
+            cid = 0; // wrap to zero...
+        }
+        if cid == idx {
+            break;
+        }
+    }
+
+    obj.set_town_cn(next as u16); // set index...
 }
 /// Read only `Town::cache.squared_town_zone_radius[zone]` at the original observation point.
 ///

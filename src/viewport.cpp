@@ -1493,7 +1493,7 @@ static void ViewportAddKdtreeSigns(DrawPixelInfo *dpi)
 
 			case ViewportSignKdtreeItem::VKI_SIGN: {
 				if (!show_signs) break;
-				const Sign *si = Sign::Get(std::get<SignID>(item.id));
+				const Sign *si = _sign_pool.Get(std::get<SignID>(item.id).base());
 
 				/* Don't draw if sign is owned by another company and competitor signs should be hidden.
 				 * Note: It is intentional that also signs owned by OWNER_NONE are hidden. Bankrupt
@@ -2337,7 +2337,7 @@ static bool CheckClickOnViewportSign(const Viewport &vp, int x, int y)
 
 			case ViewportSignKdtreeItem::VKI_SIGN:
 				if (!show_signs) break;
-				si = Sign::Get(std::get<SignID>(item.id));
+				si = _sign_pool.Get(std::get<SignID>(item.id).base());
 				if (!show_competitors && _local_company != si->owner && si->owner != OWNER_DEITY) break;
 				if (CheckClickOnViewportSign(vp, x, y, &si->sign)) last_si = si;
 				break;
@@ -2424,7 +2424,7 @@ ViewportSignKdtreeItem ViewportSignKdtreeItem::MakeSign(SignID id)
 	item.type = VKI_SIGN;
 	item.id = id;
 
-	const Sign *sign = Sign::Get(id);
+	const Sign *sign = _sign_pool.Get(id.base());
 	assert(sign->sign.kdtree_valid);
 	item.center = sign->sign.center;
 	item.top = sign->sign.top;
@@ -2441,7 +2441,7 @@ void RebuildViewportKdtree()
 	_viewport_sign_maxwidth = 0;
 
 	std::vector<ViewportSignKdtreeItem> items;
-	items.reserve(BaseStation::GetNumItems() + Town::GetNumItems() + Sign::GetNumItems());
+	items.reserve(BaseStation::GetNumItems() + Town::GetNumItems() + _sign_pool.GetNumItems());
 
 	for (const Station *st : Station::Iterate()) {
 		if (st->sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeStation(st->index));
@@ -2455,7 +2455,7 @@ void RebuildViewportKdtree()
 		if (town->cache.sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeTown(town->index));
 	}
 
-	for (const Sign *sign : Sign::Iterate()) {
+	for (const Sign *sign : _sign_pool.Iterate()) {
 		if (sign->sign.kdtree_valid) items.push_back(ViewportSignKdtreeItem::MakeSign(sign->index));
 	}
 

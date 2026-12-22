@@ -17,7 +17,6 @@
 #include "core/random_func.hpp"
 #include "town.h"
 #include "vehicle-record-fixture.hpp"
-#include "signs_base.h"
 #include "fios.h"
 #include "heightmap.h"
 #include <fstream>
@@ -47,7 +46,7 @@
 #include "station_base.h"
 #include "station_kdtree.h"
 #include "waypoint_base.h"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "object.h"
 #include "object_base.h"
 #include "object-spec-fixture.hpp"
@@ -574,9 +573,8 @@ static bool CommandsScenario(std::span<std::string_view> args)
 	if (!Waypoint::CanAllocateItem()) std::abort();
 	Waypoint *waypoint = new Waypoint(target->xy); FIXTURE_FIELD(waypoint, town) = target; FIXTURE_FIELD(waypoint, owner) = company->index;
 	Cost("delete-waypoint-veto", CmdDeleteTown({}, removed)); delete waypoint;
-	if (!Depot::CanAllocateItem()) std::abort();
-	Depot *depot = new Depot(target->xy); depot->town = target;
-	Cost("delete-depot-veto", CmdDeleteTown({}, removed)); delete depot;
+	Depot *depot = FixtureNewDepot(target->xy); depot->town = target;
+	Cost("delete-depot-veto", CmdDeleteTown({}, removed)); DeleteDepot(depot);
 	bool industry_built = false;
 	for (TileIndex at{}; at < Map::Size(); ++at) {
 		if (!IsTileType(at, MP_CLEAR) || CmdBuildIndustry({}, at, IndustryType{0}, 0, true, 321).Failed()) continue;
@@ -856,11 +854,11 @@ static bool TownDataScenario(std::span<std::string_view> args)
 	for (std::string name; std::getline(list, name); ) {
 		_settings_game.game_creation.heightmap_rotation = name.ends_with("-cw.json") ? HM_CLOCKWISE : HM_COUNTER_CLOCKWISE;
 		_file_to_saveload.name = home + "/town-data/" + name;
-		uint towns = Town::GetNumItems(), signs = Sign::GetNumItems();
+		uint towns = Town::GetNumItems(), signs = FixtureSignCount();
 		std::vector<TownID> before; for (const Town *t : Town::Iterate()) before.push_back(t->index);
 		town_data_errors = 0;
 		LoadTownData();
-		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Town::GetNumItems() - towns, Sign::GetNumItems() - signs, town_data_errors, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
+		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Town::GetNumItems() - towns, FixtureSignCount() - signs, town_data_errors, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 		for (const Town *t : Town::Iterate()) {
 			if (std::ranges::find(before, t->index) != before.end()) continue;
 			fmt::print(stderr, "TOWN data-town {} {} {} {} {} {}\n", name, t->GetCachedName(), t->xy.base(), t->larger_town, t->cache.num_houses, t->cache.population);
@@ -876,7 +874,7 @@ static bool TownsScenario(std::span<std::string_view> args)
 	if (args.size() >= 2 && args[1] == "data") return TownDataScenario(args);
 	if (args.size() >= 2 && args[1] == "data-inspect") {
 		uint imported = 0; for (const Town *t : Town::Iterate()) imported += t->GetCachedName().starts_with("Import ");
-		fmt::print(stderr, "TOWN data-reloaded {} {}\n", imported, Sign::GetNumItems()); return true;
+		fmt::print(stderr, "TOWN data-reloaded {} {}\n", imported, FixtureSignCount()); return true;
 	}
 	if (args.size() < 2) return false;
 	if (args[1] == "road-types") return RoadTypeGrowthScenario();

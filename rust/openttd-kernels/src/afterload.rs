@@ -36,6 +36,8 @@ use crate::bitmath_func::{
 };
 use crate::cargo_payment::{CARGO_PAYMENT_POOL, CargoPayment};
 use crate::company_type::{CompanyMask, MAX_COMPANIES, Owner};
+use crate::debug::debug;
+use crate::depot_base::iterate_depots;
 use crate::direction_type::DiagDirection;
 use crate::engine_capabilities::{Services as Capabilities, iterate};
 use crate::engine_type::{EngineFlag, EngineFlags};
@@ -55,6 +57,7 @@ use crate::saveload::{SaveLoadVersion, version_before};
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::signal_type::{SignalType, SignalVariant};
+use crate::signs_base::iterate_signs;
 use crate::station_map::{GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::{
     loading_vehicles_begin, loading_vehicles_next, loading_vehicles_value,
@@ -64,11 +67,13 @@ use crate::story_base::{STORY_PAGE_ELEMENT_POOL, STORY_PAGE_POOL};
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::CalendarTime;
+use crate::town::DefaultName;
 use crate::track_type::{Track, TrackBits};
 use crate::transport_type::TransportType;
 use crate::tree_map::TreeGround;
 use crate::vehicle::VehicleRef;
 use crate::water_map::{WaterClass, WaterTileType};
+use crate::waypoint_base::WaypointRef;
 
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
 type Corrupt = *const c_char;
@@ -1810,6 +1815,119 @@ pub extern "C" fn openttd_rust_afterload_order_timetabled_flags(s: &Leaves) {
     order_timetabled_flags(s);
 }
 
+/// `SLV_103`: signs with invalid owner left from older savegames.
+fn sign_owners(s: &Services) {
+    for si in iterate_signs() {
+        if si.owner() != Owner::OWNER_NONE && !crate::company_base::is_valid_id(s, si.owner()) {
+            si.set_owner(Owner::OWNER_NONE);
+        }
+    }
+}
+
+/// [`sign_owners`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_sign_owners(s: &Services) {
+    sign_owners(s);
+}
+
+/// `SLV_128`: store each depot's index on its tiles, and remove the invalid depots.
+fn depot_indices(orders: &Leaves) {
+    let w = World::new(orders.shared());
+    let m = &w.types;
+    for d in iterate_depots() {
+        let tile = d.xy();
+        /* At some point, invalid depots were saved into the game (possibly those removed in the past?)
+         * Remove them here, so they don't cause issues further down the line */
+        if !w.is_depot_tile(tile) {
+            debug!(
+                sl,
+                0,
+                "Removing invalid depot {} at {}, {}",
+                d.index().base(),
+                w.dimensions.tile_x(tile),
+                w.dimensions.tile_y(tile)
+            );
+            d.delete(orders);
+            continue;
+        }
+        let _ = m.set_m2(tile, d.index().base());
+        if w.is_tile_type(tile, TileType::MP_WATER) {
+            let _ = m.set_m2(w.get_other_ship_depot_tile(tile), d.index().base());
+        }
+    }
+}
+
+/// [`depot_indices`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_indices(orders: &Leaves) {
+    depot_indices(orders);
+}
+
+/// `SLV_141`: properly number/name the depots.
+fn depot_names(s: &Services) {
+    /* We need to properly number/name the depots.
+     * The first step is making sure none of the depots uses the
+     * 'default' names, after that we can assign the names. */
+    for d in iterate_depots() {
+        d.set_town_cn(u16::MAX);
+    }
+
+    let w = World::new(s);
+    for d in iterate_depots() {
+        crate::town::make_default_name(&w, d);
+    }
+}
+
+/// [`depot_names`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_names(s: &Services) {
+    depot_names(s);
+}
+
+/// `SLV_142`: depots get a construction date.
+fn depot_build_dates() {
+    for d in iterate_depots() {
+        d.set_build_date(crate::timer_game_common::calendar_date());
+    }
+}
+
+/// [`depot_build_dates`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_depot_build_dates() {
+    depot_build_dates();
+}
+
+/// `SLV_149`: waypoints with a custom name are renumbered.
+fn waypoint_names(s: &Services) {
+    let w = World::new(s);
+    /* Waypoints with custom name may have a non-unique town_cn,
+     * renumber those. First set all affected waypoints to the
+     * highest possible number to get them numbered in the
+     * order they have in the pool. */
+    for wp in WaypointRef::iterate(s) {
+        if !wp.is_name_empty(&w) {
+            wp.set_town_cn(u16::MAX);
+        }
+    }
+
+    for wp in WaypointRef::iterate(s) {
+        if !wp.is_name_empty(&w) {
+            crate::town::make_default_name(&w, wp);
+        }
+    }
+}
+
+/// [`waypoint_names`] for `AfterLoadGame`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_waypoint_names(s: &Services) {
+    waypoint_names(s);
+}
+
 /// `AfterLoadStoryBook`'s `SLV_185` statement: trash all story pages and page elements because
 /// they were saved with wrong data types.
 fn trash_story_book() {
@@ -2241,5 +2359,53 @@ mod tests {
             [STATUE, HQ, HQ + 1, TRANSMITTER, HQ + 64, HQ + 65]
         );
         assert_eq!(pool.num_items(), 0);
+    }
+
+    /// The number of `RemoveOrderFromAllVehicles` walks: none, as a depot on another tile than
+    /// a depot's has nothing to clear.
+    extern "C" fn no_vehicle_walk(_: u32) -> Option<crate::vehicle::VehicleRef> {
+        unreachable!("an invalid depot clears no order")
+    }
+
+    /// `SLV_128`: a depot on a clear tile is removed and the loop goes on to the next; a rail
+    /// depot's tile and both tiles of a ship depot get the depot's index.
+    #[test]
+    fn depot_indices_removes_invalid_depots_and_stores_the_index() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fixture = crate::orders::tests::leaves();
+        let depots = crate::depot_base::fixture::TestDepots::new();
+        let mut map = TestMap::new(2, 2);
+        let tile = TileIndex::from_base;
+        map.set_tile_type(tile(5), TileType::MP_RAILWAY);
+        map.set_m5(tile(5), 0xC0);
+        // `MakeShipDepot` along the X axis: the northern part, then the southern.
+        for (index, part) in [(9, 0), (10, 1)] {
+            map.set_tile_type(tile(index), TileType::MP_WATER);
+            map.set_m5(tile(index), 0x30 | part);
+        }
+        for index in 0..16 {
+            map.set_m2(tile(index), 99);
+        }
+        let airport = crate::newgrf_airport::Services::with_shared(map.shared());
+        let saved = crate::newgrf_airport::exchange(&raw const airport);
+        let orders = crate::depot_base::fixture::orders_over(&map, &fixture, no_vehicle_walk);
+        for (index, xy) in [(3, 2), (4, 5), (6, 9)] {
+            depots.add_at(index, |d| d.xy = tile(xy));
+        }
+
+        super::depot_indices(orders);
+
+        assert!(
+            crate::depot_base::iterate_depots()
+                .map(|d| d.index().base())
+                .eq([4, 6])
+        );
+        map.with_world(|w| {
+            let m2 = |t| crate::map_func::World::word(w.types.m2(tile(t)));
+            assert_eq!([2, 5, 9, 10, 11].map(m2), [99, 4, 6, 6, 99]);
+        });
+        crate::newgrf_airport::exchange(saved);
     }
 }

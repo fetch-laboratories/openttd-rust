@@ -630,15 +630,7 @@ const OpenTTDIndustryServices &GetIndustryRustServices() { return _industry_serv
 /** Packed map, resolver and shared station/cargo services only.
  * Destruction may reenter; Rust holds no industry or registry borrow across a slot. */
 static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
-	.cleanup_tile = [](uint32_t index) noexcept -> OpenTTDIndustryCleanupTile {
-		TileIndex tile(index);
-		auto type = SharedTileType(index);
-		return {type == MP_INDUSTRY ? RustIndustryTileIndex(index) : uint16_t{0xFFFF}, static_cast<uint8_t>(type), type == MP_STATION && IsOilRig(tile)};
-	},
 	.restoration = &GetRustWaterRestorationServices(),
-	.clear_docking = [](uint32_t tile) noexcept { ClearDockingTilesCheckingNeighbours(TileIndex(tile)); },
-	.industry_field = RustFieldOfIndustryValue,
-	.disassociate_field = [](uint32_t tile) noexcept { SetIndustryIndexOfField(TileIndex(tile), IndustryID::Invalid()); },
 	.subsidies = RustSubsidyServices,
 	.random_triggers = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomTriggers(TileIndex(tile)).base(); },
 	.set_random_triggers = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomTriggers(TileIndex(tile), IndustryRandomTriggers(bits)); },
