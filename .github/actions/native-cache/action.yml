@@ -16,6 +16,9 @@ outputs:
       'true' when the restored entry is this commit's own: the caches a run of this
       commit saved, for these compilers
     value: ${{ steps.restore.outputs.cache-hit }}
+  saved:
+    description: When saving, 'true' once the saved entry is found under its key
+    value: ${{ steps.saved.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -58,3 +61,13 @@ runs:
         .local/compiler-cache/reference
         .local/compiler-cache/candidate
       key: ${{ inputs.prefix }}-${{ github.sha }}
+  # A failed save only warns.
+  - if: inputs.save == 'true'
+    id: saved
+    uses: actions/cache/restore@v4
+    with:
+      path: |
+        .local/compiler-cache/reference
+        .local/compiler-cache/candidate
+      key: ${{ inputs.prefix }}-${{ github.sha }}
+      lookup-only: true

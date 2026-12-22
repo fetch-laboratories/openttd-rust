@@ -48,6 +48,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pull-requests: read
   statuses: read
 
@@ -64,7 +65,9 @@ jobs:
 
   build:
     needs: policy
-    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true') }}
+    # A covered push whose caches the queue's run confirmed saved has nothing to refresh, and
+    # starts no paid runner to find that out (#896).
+    if: ${{ !cancelled() && (inputs.checkout-ref != '' || needs.policy.outputs.heavy == 'true' || needs.policy.outputs.covered == 'true' && needs.policy.outputs.native-saved != 'true') }}
     runs-on: ${{ vars.CI_LINUX_HEAVY || 'ubuntu-24.04' }}
     timeout-minutes: 30
     outputs:
@@ -130,11 +133,16 @@ jobs:
         include-hidden-files: true
     # The queue's run saves what it compiled, so the push of its commit need not compile it again.
     - name: Save bounded protected-branch compiler caches
+      id: save-caches
       if: ${{ success() && (inputs.checkout-ref == '' && github.ref == 'refs/heads/rust-migration' && github.event_name == 'push' && !(needs.policy.outputs.covered == 'true' && vars.CI_QUEUE_SAVES_CACHES == 'true' && steps.cache.outputs.hit == 'true') || github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true') }}
       uses: ./.github/actions/native-cache
       with:
         save: 'true'
         prefix: ${{ steps.cache.outputs.prefix }}
+    # ci-policy.yml reads from the queue's run whether this step ran, by its name.
+    - name: Confirm the saved native compiler caches
+      if: steps.save-caches.outputs.saved == 'true'
+      run: echo "The compiler caches of this commit are saved"
     - name: Collect native build evidence
       if: always()
       run: python3 tools/ci_native.py evidence .local/ci-evidence

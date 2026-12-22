@@ -243,9 +243,43 @@ jobs:
         path: ${{ runner.temp }}/ccache
         key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
+    # A failed save only warns, so look the entry up. ci-policy.yml reads from this run
+    # whether the confirming step ran, by its name, and then the push of this commit starts
+    # no Windows runner (#896).
+    - name: Look up the saved compiler cache
+      id: saved-cache
+      if: github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+        lookup-only: true
+
+    - name: Confirm the saved Windows compiler cache
+      if: steps.saved-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: echo "The compiler cache of this commit is saved"
+
+    # CTest's evidence-rust tests run `cargo test`. In a target directory of their own the
+    # first of them compiled the crate inside CTest's 120 s limit and could be killed (#1333).
+    # Both steps use the directory the Rust checks above built in, so this step normally has
+    # nothing to compile, and a build it does need is outside that limit.
+    - name: Build the Rust tests CTest runs
+      if: ${{ !inputs.cache-only }}
+      timeout-minutes: 10
+      shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ github.workspace }}\target
+      run: |
+        export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
+        export CARGO_BUILD_TARGET="$RUST_TARGET"
+        python tools/evidence_replacements.py --build-rust
+
     - name: Test
       if: ${{ !inputs.cache-only }}
       shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ github.workspace }}\target
       run: |
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         export CARGO_BUILD_TARGET="$RUST_TARGET"

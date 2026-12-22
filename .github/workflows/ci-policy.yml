@@ -9,9 +9,16 @@ on:
       covered:
         description: Whether the pushed merged tree already passed full validation
         value: ${{ jobs.policy.outputs.covered }}
+      native-saved:
+        description: Whether the queue's run confirmed it saved this commit's native compiler caches
+        value: ${{ jobs.policy.outputs.native-saved }}
+      windows-saved:
+        description: Whether the queue's run confirmed it saved this commit's Windows compiler cache
+        value: ${{ jobs.policy.outputs.windows-saved }}
 
 permissions:
   contents: read
+  actions: read
   pull-requests: read
   statuses: read
 
@@ -21,12 +28,15 @@ jobs:
     outputs:
       heavy: ${{ steps.policy.outputs.heavy }}
       covered: ${{ steps.policy.outputs.covered }}
+      native-saved: ${{ steps.policy.outputs.native-saved }}
+      windows-saved: ${{ steps.policy.outputs.windows-saved }}
     steps:
     - id: policy
       uses: actions/github-script@v7
       env:
         CI_ON_DEMAND: ${{ vars.CI_ON_DEMAND }}
         CI_MERGE_QUEUE: ${{ vars.CI_MERGE_QUEUE }}
+        CI_QUEUE_SAVES_CACHES: ${{ vars.CI_QUEUE_SAVES_CACHES }}
       with:
         script: |
           // Keep the old required contexts until root installs the merge gate.
@@ -53,6 +63,24 @@ jobs:
                 if (attempt === 2) throw unavailable;
                 await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
               }
+            }
+          };
+          // The paid jobs' caches live where only paid runners see them, so the queue's run confirms
+          // each save with a named step. A run of another commit saved under that commit's key, and
+          // any doubt leaves the push to look for the entry or refresh it.
+          const saved = async run => {
+            if (process.env.CI_QUEUE_SAVES_CACHES !== 'true') return;
+            try {
+              const jobs = await lookup(() => github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...context.repo, run_id: run, filter: 'all', per_page: 100
+              }));
+              const steps = jobs.filter(job => job.head_sha === context.sha).flatMap(job => job.steps ?? []);
+              for (const [output, name] of [['native-saved', 'Confirm the saved native compiler caches'],
+                  ['windows-saved', 'Confirm the saved Windows compiler cache']]) {
+                if (steps.some(step => step.name === name && step.conclusion === 'success')) core.setOutput(output, 'true');
+              }
+            } catch (error) {
+              core.info(`Saved-cache lookup failed: ${error.message}`);
             }
           };
           try {
@@ -129,6 +157,7 @@ jobs:
                 core.info(`Merged tree ${tree} already passed full validation; refresh caches only`);
                 core.setOutput('heavy', 'false');
                 core.setOutput('covered', 'true');
+                await saved(Number(run.slice(runPrefix.length)));
                 return;
               }
             }
