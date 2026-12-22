@@ -1046,9 +1046,7 @@ impl crate::vehicle::VehicleRef {
     /// `GroundVehicle::gcache` of a live train or road vehicle, resolved once for its
     /// field loads and stores.
     pub(crate) fn gcache(self) -> GroundCacheRef {
-        let ground = self.ground();
-        // SAFETY: Ground shells bind a live owner before controller entries.
-        GroundCacheRef(unsafe { std::ptr::addr_of_mut!((*ground).cache) })
+        GroundCacheRef::of(self.ground())
     }
     /// `GroundVehicle::gcache.cached_veh_length` of a live train or road vehicle.
     pub(crate) fn cached_veh_length(self) -> u8 {
@@ -1575,6 +1573,11 @@ impl crate::vehicle::VehicleRef {
 #[derive(Clone, Copy)]
 pub(crate) struct GroundCacheRef(*mut crate::ground_vehicle::GroundCache);
 impl GroundCacheRef {
+    /// The cache of a live train or road vehicle's resolved ground owner.
+    pub(crate) fn of(ground: *mut crate::ground_vehicle::GroundState) -> Self {
+        // SAFETY: Ground shells bind a live owner before controller entries.
+        Self(unsafe { std::ptr::addr_of_mut!((*ground).cache) })
+    }
     /// `gcache.cached_power`.
     pub(crate) fn cached_power(self) -> u32 {
         read_field!(self.0, cached_power)
