@@ -231,6 +231,15 @@ def yapf_base(lines: Sequence[str]) -> list[str]:
     ]
 
 
+def engine_tables(lines: Sequence[str]) -> list[str]:
+    return section("engine", streams(lines)["engine"])
+
+
+def std_sort(lines: Sequence[str]) -> list[str]:
+    """Each kind of keys' cases: a case's length, then its sorted IDs in rows of 16."""
+    return [row for name, rows in streams(lines).items() for row in section(name, rows)]
+
+
 @dataclass(frozen=True)
 class Recipe:
     oracle: str
@@ -248,6 +257,25 @@ class Recipe:
 
 
 RECIPE: dict[str, Recipe] = {
+    "engine_tables": Recipe(
+        oracle="table/engines-oracle.txt",
+        fixture=None,
+        convert=engine_tables,
+        extract=(
+            (
+                "engine-tables-original.inc",
+                "src/table/engines.h",
+                "/**\n * Writes the properties of a train into the EngineInfo struct.",
+                "\n#endif /* ENGINES_H */",
+            ),
+        ),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY", "-Wno-multichar"),
+    ),
+    "std_sort": Recipe(
+        oracle="std_sort/order-oracle.txt",
+        fixture=None,
+        convert=std_sort,
+    ),
     "sea_set": Recipe(
         oracle="landscape_generation/sea-set-oracle.txt",
         fixture=None,

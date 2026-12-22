@@ -1,0 +1,56 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,53 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Every original engine's EngineInfo and vehicle record. */
++#include "stdafx.h"
++#include "engine_type.h"
++#include "timer/timer_game_tick.h"
++#include <cstdio>
++/* table/strings.h is a build product; the constructor overwrites this string. */
++static constexpr StringID STR_EMPTY = 0;
++#include "engine-tables-original.inc"
++static void Info(const char *name, size_t local_id, const EngineInfo &e)
++{
++	const CargoLabel *label = std::get_if<CargoLabel>(&e.cargo_label);
++	printf("engine %s %zu %d %d %d", name, local_id, e.base_intro.base(), e.lifelength.base(), e.base_life.base());
++	printf(" %u %u %u %u", e.decay_speed, e.load_amount, e.climates.base(), e.cargo_type);
++	printf(" %u %d", label != nullptr ? label->base() : std::get<MixedCargoType>(e.cargo_label), label == nullptr);
++	printf(" %llu %u %u %u", static_cast<unsigned long long>(e.refit_mask), e.refit_cost, e.misc_flags.base(), e.callback_mask.base());
++	printf(" %d %u %u %u", e.retire_early, e.extra_flags.base(), e.cargo_age_period, e.variant_id.base());
++}
++int main()
++{
++	const EngineInfo *info = _orig_engine_info;
++	for (size_t i = 0; i < std::size(_orig_rail_vehicle_info); i++) {
++		const RailVehicleInfo &v = _orig_rail_vehicle_info[i];
++		Info("rail", i, *info++);
++		printf(" %u %u %u", v.image_index, v.railveh_type, v.cost_factor);
++		printf(" %llu %llu", static_cast<unsigned long long>(v.railtypes.base()), static_cast<unsigned long long>(v.intended_railtypes.base()));
++		printf(" %u %u %u %u", v.ai_passenger_only, v.max_speed, v.power, v.weight);
++		printf(" %u %u %u %u", v.running_cost, v.running_cost_class, v.engclass, v.capacity);
++		printf(" %u %u %u %u", v.pow_wag_power, v.pow_wag_weight, v.visual_effect, v.shorten_factor);
++		printf(" %u %u %u %d\n", v.tractive_effort, v.air_drag, v.user_def_data, v.curve_speed_mod);
++	}
++	for (size_t i = 0; i < std::size(_orig_road_vehicle_info); i++) {
++		const RoadVehicleInfo &v = _orig_road_vehicle_info[i];
++		Info("road", i, *info++);
++		printf(" %u %u %u %u %u", v.image_index, v.cost_factor, v.running_cost, v.running_cost_class, v.sfx);
++		printf(" %u %u %u %u %u", v.max_speed, v.capacity, v.weight, v.power, v.tractive_effort);
++		printf(" %u %u %u %u\n", v.air_drag, v.visual_effect, v.shorten_factor, v.roadtype);
++	}
++	for (size_t i = 0; i < std::size(_orig_ship_vehicle_info); i++) {
++		const ShipVehicleInfo &v = _orig_ship_vehicle_info[i];
++		Info("ship", i, *info++);
++		printf(" %u %u %u %u %u", v.image_index, v.cost_factor, v.running_cost, v.acceleration, v.max_speed);
++		printf(" %u %u %d %u", v.capacity, v.sfx, v.old_refittable, v.visual_effect);
++		printf(" %u %u\n", v.ocean_speed_frac, v.canal_speed_frac);
++	}
++	for (size_t i = 0; i < std::size(_orig_aircraft_vehicle_info); i++) {
++		const AircraftVehicleInfo &v = _orig_aircraft_vehicle_info[i];
++		Info("aircraft", i, *info++);
++		printf(" %u %u %u %u %u", v.image_index, v.cost_factor, v.running_cost, v.subtype, v.sfx);
++		printf(" %u %u %u %u %u\n", v.max_speed, v.acceleration, v.mail_capacity, v.passenger_capacity, v.max_range);
++	}
++	return 0;
++}

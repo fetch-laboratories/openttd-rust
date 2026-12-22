@@ -173,8 +173,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{[] {
 			auto *record = openttd_rust_engine_new();
-			const OpenTTDEngineDefaults defaults{};
-			openttd_rust_engine_construct(record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
+			openttd_rust_engine_construct(record, VEH_AIRCRAFT, UINT16_MAX);
 			record->vehicle_info.aircraft.max_speed = 100;
 			record->info.cargo_age_period = 0;
 			return record;

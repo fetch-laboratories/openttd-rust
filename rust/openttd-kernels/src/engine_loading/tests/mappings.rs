@@ -28,11 +28,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
     // from the retired native mapping case, including unchanged substitute_id.
     let _lock = super::lock();
     let mut observed = String::new();
-    let counts = [116, 88, 11, 41];
-    reset_to_default_mapping(&Services {
-        engine_counts: counts.as_ptr(),
-        ..TEST_TABLE
-    });
+    reset_to_default_mapping();
     for kind in VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
     {
         let get = |local, grf| get_id(VehicleType::from_underlying(kind), local, grf).base();
@@ -98,12 +94,7 @@ fn persistent_reset_leaves_the_object_mapping() {
     use crate::override_manager::{self, EntityIDMapping, fixture::Managers};
     let _lock = super::lock();
     let _managers = Managers::install();
-    let counts = [116, 88, 11, 41];
-    let engine = Services {
-        engine_counts: counts.as_ptr(),
-        ..TEST_TABLE
-    };
-    let s = crate::newgrf_loading::table_with_engine(&engine);
+    let counts: [u8; 4] = [116, 88, 11, 41];
     let managers = [
         override_manager::house_mngr(),
         override_manager::industry_mngr(),
@@ -125,7 +116,7 @@ fn persistent_reset_leaves_the_object_mapping() {
     clear_mapping();
     set_id(VehicleType::VEH_TRAIN, 1, 17, 99, EngineID::from_base(500));
 
-    crate::newgrf_loading::reset_persistent_new_grf_data(&s);
+    crate::newgrf_loading::reset_persistent_new_grf_data();
 
     // SAFETY: As above.
     let left = managers.map(|manager| unsafe {

@@ -15,10 +15,6 @@ const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 		.resolver = &GetRustVehicleResolverServices(),
 		.shared = &GetRustSharedServices(),
 
-		.defaults = &_engine_defaults,
-		.engine_counts = _engine_counts,
-		.engine_offsets = _engine_offsets,
-
 		.clean_pool = []() noexcept { _engine_pool.CleanPool(); },
 		.construct = [](VehicleType type, uint16_t internal_id) noexcept { return RustEngine(new Engine(type, internal_id)); },
 		.construct_at = [](VehicleType type, uint16_t internal_id, uint16_t index) noexcept { new (EngineID{index}) Engine(type, internal_id); },
@@ -26,7 +22,6 @@ const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 		.is_valid_image_index_road = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_ROAD>(image_index); },
 		.is_valid_image_index_ship = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_SHIP>(image_index); },
 		.is_valid_image_index_train = [](uint8_t image_index) noexcept { return IsValidImageIndex<VEH_TRAIN>(image_index); },
-		.order_sort = RustVehicleOrderSort,
 		.reload_newgrf_data = []() noexcept { ReloadNewGRFData(); },
 	};
 	return services;

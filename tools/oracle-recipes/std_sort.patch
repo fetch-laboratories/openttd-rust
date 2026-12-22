@@ -1,0 +1,46 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,43 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp The order std::ranges::sort gives engine IDs whose keys compare equal. */
++#include <algorithm>
++#include <cstdint>
++#include <cstdio>
++#include <functional>
++#include <numeric>
++#include <utility>
++#include <vector>
++using Key = std::function<size_t(size_t i, size_t n)>;
++/* Musser's median-of-three killer with its values halved, so that each occurs twice. */
++static size_t Killer(size_t i, size_t n)
++{
++	size_t half = n / 2;
++	size_t value = i >= half ? 2 * (i - half + 1) : i % 2 == 0 ? i + 1 : half + i;
++	return value / 2;
++}
++int main()
++{
++	const std::pair<const char *, Key> kinds[] = {
++		{"equal", [](size_t, size_t) { return 0; }},
++		{"few", [](size_t i, size_t) { return (i * i * 31 + i * 17) % 7; }},
++		{"ascending", [](size_t i, size_t) { return i / 2; }},
++		{"descending", [](size_t i, size_t n) { return (n - 1 - i) / 2; }},
++		{"killer", Killer},
++	};
++	for (const auto &[name, key] : kinds) {
++		for (size_t n : {0, 1, 16, 17, 256, 1000}) {
++			std::vector<size_t> keys;
++			for (size_t i = 0; i < n; i++) keys.push_back(key(i, n));
++			std::vector<uint16_t> ordering(n);
++			std::iota(ordering.begin(), ordering.end(), 0);
++			std::ranges::sort(ordering, [&](uint16_t a, uint16_t b) { return keys[a] < keys[b]; });
++			printf("%s %zu", name, n);
++			for (size_t i = 0; i < n; i++) {
++				if (i % 16 == 0) printf("\n%s", name);
++				printf(" %u", ordering[i]);
++			}
++			printf("\n");
++		}
++	}
++	return 0;
++}

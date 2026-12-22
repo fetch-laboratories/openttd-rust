@@ -130,7 +130,7 @@ void ResetNewGRFData()
  */
 void ResetPersistentNewGRFData()
 {
-	openttd_rust_grf_reset_persistent(&GetRustGrfLoadingServices());
+	openttd_rust_grf_reset_persistent();
 }
 
 

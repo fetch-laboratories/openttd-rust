@@ -262,36 +262,6 @@ void TriggerVehicleRandomisation(Vehicle *v, VehicleRandomTrigger trigger)
 	openttd_rust_vehicle_randomise(&GetRustVehicleResolverServices(), RustVehicle(v), to_underlying(trigger));
 }
 
-/* Functions for changing the order of vehicle purchase lists */
-
-
-/**
- * Comparator function to sort engines via scope-GRFID and local ID.
- * @param a left side
- * @param b right side
- * @return comparison result
- */
-static bool EnginePreSort(const EngineID &a, const EngineID &b)
-{
-	const Engine &engine_a = *Engine::Get(a);
-	const Engine &engine_b = *Engine::Get(b);
-
-	/* 1. Sort by engine type */
-	if (engine_a.Record().type != engine_b.Record().type) return static_cast<int>(engine_a.Record().type) < static_cast<int>(engine_b.Record().type);
-
-	/* 2. Sort by scope-GRFID */
-	if (engine_a.Record().bindings.grf_prop.grfid != engine_b.Record().bindings.grf_prop.grfid) return engine_a.Record().bindings.grf_prop.grfid < engine_b.Record().bindings.grf_prop.grfid;
-
-	/* 3. Sort by local ID */
-	return static_cast<int>(engine_a.Record().bindings.grf_prop.local_id) < static_cast<int>(engine_b.Record().bindings.grf_prop.local_id);
-}
-
-void RustVehicleOrderSort(uint16_t *data, size_t size) noexcept
-{
-	std::ranges::sort(std::span(data, size), [](uint16_t a, uint16_t b) { return EnginePreSort(EngineID{a}, EngineID{b}); });
-}
-
-
 /**
  * Fill the grf_cache of the given vehicle.
  * @param v The vehicle to fill the cache for.

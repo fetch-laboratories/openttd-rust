@@ -28,7 +28,7 @@ use super::strings_sl::{copy_from_old_name, remap_old_string_id};
 use crate::bitmath_func::{gb, gb_u8, has_bit, sb_u16};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::debug::debug;
-use crate::engine::{Lifecycle, calc_engine_reliability, startup_one_engine};
+use crate::engine::{ENGINE_COUNTS, Lifecycle, calc_engine_reliability, startup_one_engine};
 use crate::engine_type::{EngineFlag, EngineFlags, EngineID};
 use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
@@ -669,7 +669,7 @@ static TTO_TO_TTD: [u8; TTO_ENGINES] = [
 /// `FixTTOEngines`; false when a vehicle names an engine TTO does not have.
 #[expect(
     unsafe_code,
-    reason = "walks the live vehicle pool, reads the process-lifetime engine loading table and constructs staged records"
+    reason = "walks the live vehicle pool and constructs staged records"
 )]
 fn fix_tto_engines(s: &crate::engine::Services) -> bool {
     let pool = s.capabilities.vehicles.orders().scheduler().pool();
@@ -685,19 +685,17 @@ fn fix_tto_engines(s: &crate::engine::Services) -> bool {
     }
 
     /* Load the default engine set. Many of them will be overridden later */
-    // SAFETY: The capabilities table names the process-lifetime engine loading table.
-    let loading = unsafe { &*(s.capabilities.loading)() };
     let mut j = EngineID::Begin;
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
-        for i in 0..u16::from(loading.engine_counts(r#type)) {
+        for i in 0..u16::from(ENGINE_COUNTS[usize::from(r#type.to_underlying())]) {
             let e = get_temp_data_engine(j);
             let mut engine = Lifecycle::default();
             engine.index = e.index();
             // SAFETY: The staged record the call above returned; nothing else reaches the
-            // staging until the construction ends, and `defaults` names the original tables.
+            // staging until the construction ends.
             unsafe {
                 *e.as_ptr().cast_mut() = engine;
-                Lifecycle::construct(e.as_ptr().cast_mut(), loading.defaults, r#type, i);
+                Lifecycle::construct(e.as_ptr().cast_mut(), r#type, i);
             }
             j.increment();
         }
@@ -1239,14 +1237,9 @@ mod tests {
     thread_local! {
         static ORDERS: std::cell::Cell<*const crate::orders::Leaves> =
             const { std::cell::Cell::new(std::ptr::null()) };
-        static LOADING: std::cell::Cell<*const crate::engine_loading::Services> =
-            const { std::cell::Cell::new(std::ptr::null()) };
     }
     extern "C" fn orders() -> *const crate::orders::Leaves {
         ORDERS.get()
-    }
-    extern "C" fn loading() -> *const crate::engine_loading::Services {
-        LOADING.get()
     }
     extern "C" fn no_draw(_: *mut std::ffi::c_void) -> u32 {
         0
@@ -1260,32 +1253,12 @@ mod tests {
     unsafe extern "C" fn restore_seeds(_: crate::services::RandomSeeds) {}
     unsafe extern "C" fn set_seed(_: u32) {}
 
-    /// The engine table over original tables whose every engine is of the temperate climate,
-    /// with engines that never expire, and over `vehicles`.
+    /// The engine table in the temperate climate, with engines that never expire, and over
+    /// `vehicles`.
     fn engine_services(
         vehicles: &[crate::vehicle::VehicleRef],
     ) -> &'static crate::engine::Services {
-        use crate::engine::records::{
-            AircraftVehicleInfo, Defaults, EngineInfo, NO_DEFAULTS, RailVehicleInfo,
-            RoadVehicleInfo, ShipVehicleInfo,
-        };
         use crate::test_kit::leak;
-        let info = EngineInfo {
-            climates: LandscapeTypes::from_element(LandscapeType::Temperate).base(),
-            variant_id: EngineID::Invalid,
-            ..EngineInfo::default()
-        };
-        let defaults: &'static Defaults = leak(Defaults {
-            info: leak([info; 256]).as_ptr(),
-            rail: leak([RailVehicleInfo::default(); 116]).as_ptr(),
-            road: leak([RoadVehicleInfo::default(); 88]).as_ptr(),
-            ship: leak([ShipVehicleInfo::default(); 11]).as_ptr(),
-            aircraft: leak([AircraftVehicleInfo::default(); 41]).as_ptr(),
-            ..NO_DEFAULTS
-        });
-        LOADING.set(leak(crate::engine_loading::test_table_with_defaults(
-            defaults,
-        )));
         let settings = leak(crate::settings_type::SettingAddresses {
             generation_seed: leak(0),
             landscape: leak(LandscapeType::Temperate.to_underlying()),
@@ -1298,8 +1271,7 @@ mod tests {
             settings,
             ..crate::test_tables::SHARED
         });
-        let mut capabilities =
-            crate::engine_capabilities::test_table_with_loading_and_shared(loading, shared);
+        let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
         let pool = Box::leak(Box::new(crate::test_kit::TestPool::<
             crate::vehicle_type::VehicleID,
             crate::vehicle_base::VehicleRecord,
@@ -1349,8 +1321,7 @@ mod tests {
             VehicleType::VEH_TRAIN,
         ));
         let s = engine_services(&[v]);
-        let days = CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base();
-        set_calendar_date(CalendarDate::from_base(100));
+        set_calendar_date(CalendarDate::from_base(13000));
         // Engines 2 to 6 of TTO are TTD's 8, whose equivalent is 5; 7 is 9 and not available.
         for (num, avail) in [(5, 0), (6, 1), (7, 0)] {
             let e = old_engine(num);
@@ -1397,12 +1368,18 @@ mod tests {
             assert!(e.preview_asked().all());
         }
 
-        // Engine 1 has no TTO equivalent: introduced on day 0, 1920 years before TTO's day 0.
-        let e = get_temp_data_engine(EngineID::from_base(1));
-        assert_eq!(e.intro_date().base(), -days);
-        assert_eq!(e.age(), (100 + days) / 30);
+        // Engine 89, a temperate wagon introduced on day 1827, has no TTO equivalent. Its age is
+        // in 30-day months, where `StartupOneEngine` alone counts 367 calendar months.
+        let e = get_temp_data_engine(EngineID::from_base(89));
+        assert_eq!(e.intro_date().base(), 1827);
+        assert_eq!(e.age(), 372);
         assert!(e.company_avail().all() && e.flags().test(EngineFlag::Available));
-        assert_eq!(calendar_date(), CalendarDate::from_base(100));
+        // Engine 1 has none either and is past its introduction, but is not of this climate, so
+        // no company has it.
+        let e = get_temp_data_engine(EngineID::from_base(1));
+        assert_eq!(e.intro_date().base(), 12784);
+        assert!(!e.company_avail().any() && e.flags().test(EngineFlag::Available));
+        assert_eq!(calendar_date(), CalendarDate::from_base(13000));
         // The default set is trains, then road vehicles from 116.
         assert_eq!(e.r#type(), VehicleType::VEH_TRAIN);
         let bus = get_temp_data_engine(EngineID::from_base(116));
