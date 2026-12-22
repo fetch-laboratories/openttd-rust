@@ -294,7 +294,7 @@ pub(crate) fn removal_cost(removal_cost_multiplier: u32) -> i64 {
         >> 8
 }
 /// `ClampTo<uint16_t>(total / std::size(history))` of one field, its values summed as `uint32_t`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "SumHistory keeps the original's implicit C++ integer conversions"
 )]

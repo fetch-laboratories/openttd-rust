@@ -264,7 +264,7 @@ static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initiali
 	return group;
 }
 }
-TEST_CASE("Industry - stack industry of the location and shape checks and callback policy")
+TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 {
 	using namespace IndustryTemporaryFixture;
 	/* The tile scope's variables read the game's map through the evaluator's resolver table. */

@@ -466,7 +466,7 @@ pub(crate) unsafe fn accept_delivery(
 impl ProducedHistory {
     /// `Industry::ProducedHistory::PctTransported`: percentage of cargo transported, as a
     /// fraction of 255.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "Industry::ProducedHistory::PctTransported keeps the original's implicit C++ integer conversions"
     )]

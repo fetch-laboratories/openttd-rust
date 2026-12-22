@@ -1,0 +1,30 @@
+[
+  {
+    "retires": [
+      "ctest:Industry - canonical allocation and history lifetime"
+    ],
+    "oracle": "Rust's record has no C++ vectors to grow or trim. The retained observations are of the original's std::unique_ptr history: made once, zeroed, and kept at its address while the slots move.",
+    "observations": {
+      "an accepted slot's history is made once and keeps its address and values while the slots move": [
+        "rust:lib:industry::record::tests::accepted_history_keeps_its_address_while_the_slots_move"
+      ],
+      "trimming drops the slots after the last cargo and keeps the others' histories": [
+        "rust:lib:industry::record::tests::trimming_keeps_the_slots_up_to_the_last_cargo"
+      ]
+    }
+  },
+  {
+    "retires": [
+      "ctest:Industry - construction owner and ascending type registry"
+    ],
+    "oracle": "industry.h's member initialisers for the defaults. The registry half stays in the case 'Industry - ascending type registry', unchanged.",
+    "observations": {
+      "a new industry holds the member defaults": [
+        "rust:lib:industry::record::tests::deletion_frees_the_slot_before_the_window_calls_and_cleaning_makes_none"
+      ],
+      "a stored text keeps any bytes and is replaced whole": [
+        "rust:lib:industry::record::tests::trimming_keeps_the_slots_up_to_the_last_cargo"
+      ]
+    }
+  }
+]

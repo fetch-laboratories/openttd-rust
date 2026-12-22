@@ -652,7 +652,7 @@ impl Engine<'_> {
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
     /// callback allows creation of the industry, with `seed` for the random generator.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "CheckIfCallBackAllowsCreation's location callback keeps the original's implicit C++ integer conversions"
     )]
@@ -712,7 +712,7 @@ impl Engine<'_> {
     }
     /// `PerformIndustryTileSlopeCheck` (`newgrf_industrytiles.cpp`): check the slope of
     /// `ind_tile`, a tile of the new industry with specification `its` and gfx `gfx`.
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         reason = "PerformIndustryTileSlopeCheck's shape callback keeps the original's implicit C++ integer conversions"
     )]
@@ -749,6 +749,7 @@ impl Engine<'_> {
         if callback_res == CALLBACK_FAILED {
             if is_slope_refused(
                 self.tile_slope(ind_tile),
+                // SAFETY: The tile's spec lives for the process.
                 Slope::from_underlying(unsafe { (*its).slopes_refused }),
             ) {
                 self.fail(STR_ERROR_SITE_UNSUITABLE);

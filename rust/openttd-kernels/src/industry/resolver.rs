@@ -1410,6 +1410,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     // SAFETY: The caller's contract.
     let (industry, tile) = unsafe { ((*industries_scope).industry, (*industries_scope).tile()) };
     if !industry.is_null() {
+        // SAFETY: The scope's live industry; one field-sized load.
         t = unsafe { (*industry).town };
         readonly = super::industry_index(industry) == IndustryID::Invalid;
     } else if tile != TileIndex::INVALID_TILE {
@@ -2160,8 +2161,9 @@ mod tests {
             id: id.base(),
             kind: 3,
         };
-        // SAFETY (each access): the live local industry; one field-sized load or store.
+        // SAFETY: the live local industry; one field-sized load.
         let psa = || unsafe { (*indus).psa };
+        // SAFETY: the live local industry; one field-sized store.
         let set_index = |index| unsafe { (*indus).index = index };
         // SAFETY (each call): the context's industry lives for the test, and each storage
         // the fixture creates lives for the process.

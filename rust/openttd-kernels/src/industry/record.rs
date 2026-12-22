@@ -555,6 +555,35 @@ mod tests {
         assert_eq!(waiting, 9);
     }
 
+    /// Trimming drops the slots after the last that has a cargo, and a kept slot's history
+    /// stays where it was. The text holds any bytes, and an assignment replaces it whole.
+    #[test]
+    #[expect(unsafe_code, reason = "trims and reads the test's own industry")]
+    fn trimming_keeps_the_slots_up_to_the_last_cargo() {
+        let invalid = CargoType::INVALID_CARGO;
+        let cargo = CargoType::from_base(3);
+        let mut industry = super::fixture::industry(IndustryID::from_base(0));
+        for cargo in [invalid, cargo, invalid, invalid] {
+            industry.accepted.push(AcceptedCargo::new(cargo));
+        }
+        for cargo in [cargo, invalid] {
+            industry.produced.push(ProducedCargo::new(cargo));
+        }
+        let history = industry.accepted[1].get_or_create_history();
+        // SAFETY: The test's own industry, to which no reference is held.
+        unsafe { super::super::openttd_rust_industry_trim(&raw mut industry) };
+        let accepted: Vec<_> = industry.accepted.iter().map(|a| a.cargo).collect();
+        let produced: Vec<_> = industry.produced.iter().map(|p| p.cargo).collect();
+        assert_eq!((accepted, produced), (vec![invalid, cargo], vec![cargo]));
+        assert_eq!(industry.accepted[1].history, history);
+
+        let text = [0, 0xFF, 0x1E, b'a'];
+        industry.text = NativeVec::from_vec(text.to_vec());
+        assert_eq!(industry.text[..], text);
+        industry.text = NativeVec::new();
+        assert!(industry.text.is_empty());
+    }
+
     /// Formatting an industry's name can ask for that name: the inner request fills the empty
     /// cache, and the outer result then replaces it. A filled cache formats nothing.
     #[test]

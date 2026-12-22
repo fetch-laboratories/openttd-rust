@@ -799,6 +799,7 @@
   "tools/simulation/industries-console.cpp",
   "tools/simulation/industry-definitions-console.hpp",
   "tools/simulation/industry-policy-console.hpp",
+  "tools/simulation/industry-pool-fixture.hpp",
   "tools/simulation/landscape-console.hpp",
   "tools/simulation/landscape-loop-reference.cpp",
   "tools/simulation/linkgraph-schedule-reference.cpp",
