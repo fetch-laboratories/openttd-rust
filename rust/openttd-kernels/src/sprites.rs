@@ -284,11 +284,11 @@ pub const SPR_CARGO_OIL: SpriteID = 4300;
 pub const SPR_CARGO_LIVESTOCK: SpriteID = 4301;
 /// `SPR_CARGO_GOODS`.
 pub const SPR_CARGO_GOODS: SpriteID = 4302;
-/// `SPR_CARGO_GRAIN`: shared sprite with SPR_CARGO_WHEAT, SPR_CARGO_MAIZE.
+/// `SPR_CARGO_GRAIN`: shared sprite with `SPR_CARGO_WHEAT`, `SPR_CARGO_MAIZE`.
 pub const SPR_CARGO_GRAIN: SpriteID = 4303;
-/// `SPR_CARGO_WHEAT`: shared sprite with SPR_CARGO_GRAIN, SPR_CARGO_MAIZE.
+/// `SPR_CARGO_WHEAT`: shared sprite with `SPR_CARGO_GRAIN`, `SPR_CARGO_MAIZE`.
 pub const SPR_CARGO_WHEAT: SpriteID = 4303;
-/// `SPR_CARGO_MAIZE`: shared sprite with SPR_CARGO_GRAIN, SPR_CARGO_WHEAT.
+/// `SPR_CARGO_MAIZE`: shared sprite with `SPR_CARGO_GRAIN`, `SPR_CARGO_WHEAT`.
 pub const SPR_CARGO_MAIZE: SpriteID = 4303;
 /// `SPR_CARGO_WOOD`.
 pub const SPR_CARGO_WOOD: SpriteID = 4304;
@@ -296,9 +296,9 @@ pub const SPR_CARGO_WOOD: SpriteID = 4304;
 pub const SPR_CARGO_IRON_ORE: SpriteID = 4305;
 /// `SPR_CARGO_STEEL`.
 pub const SPR_CARGO_STEEL: SpriteID = 4306;
-/// `SPR_CARGO_VALUABLES`: shared between temperate and arctic ( SPR_CARGO_GOLD ).
+/// `SPR_CARGO_VALUABLES`: shared between temperate and arctic (`SPR_CARGO_GOLD`).
 pub const SPR_CARGO_VALUABLES: SpriteID = 4307;
-/// `SPR_CARGO_GOLD`: shared between temperate and arctic ( SPR_CARGO_VALUABLES ).
+/// `SPR_CARGO_GOLD`: shared between temperate and arctic (`SPR_CARGO_VALUABLES`).
 pub const SPR_CARGO_GOLD: SpriteID = 4307;
 /// `SPR_CARGO_DIAMONDS`.
 pub const SPR_CARGO_DIAMONDS: SpriteID = 4311;
@@ -310,7 +310,7 @@ pub const SPR_CARGO_FOOD: SpriteID = 4312;
 pub const SPR_CARGO_FRUIT: SpriteID = 4308;
 /// `SPR_CARGO_COPPER_ORE`.
 pub const SPR_CARGO_COPPER_ORE: SpriteID = 4309;
-/// `SPR_CARGO_WATER`: shared between desert and toyland ( SPR_CARGO_COLA ).
+/// `SPR_CARGO_WATER`: shared between desert and toyland (`SPR_CARGO_COLA`).
 pub const SPR_CARGO_WATER: SpriteID = 4310;
 /// `SPR_CARGO_RUBBER`.
 pub const SPR_CARGO_RUBBER: SpriteID = 4314;
@@ -324,7 +324,7 @@ pub const SPR_CARGO_BATTERIES: SpriteID = 4323;
 pub const SPR_CARGO_SWEETS: SpriteID = 4315;
 /// `SPR_CARGO_TOFFEE`.
 pub const SPR_CARGO_TOFFEE: SpriteID = 4320;
-/// `SPR_CARGO_COLA`: shared between desert and toyland ( SPR_CARGO_WATER ).
+/// `SPR_CARGO_COLA`: shared between desert and toyland (`SPR_CARGO_WATER`).
 pub const SPR_CARGO_COLA: SpriteID = 4310;
 /// `SPR_CARGO_CANDYFLOSS`.
 pub const SPR_CARGO_CANDYFLOSS: SpriteID = 4318;

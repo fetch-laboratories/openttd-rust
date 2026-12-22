@@ -97,6 +97,10 @@ crate::abi::shared_records! {
 
 impl CargoSpec {
     /// `CargoSpec{}`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "uint16_t town_production_multiplier = TOWN_PRODUCTION_DIVISOR"
+    )]
     pub const DEFAULT: Self = Self {
         label: CargoLabel::from_base(0),
         bitnum: INVALID_CARGO_BITNUM,

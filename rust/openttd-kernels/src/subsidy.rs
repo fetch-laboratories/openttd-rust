@@ -157,7 +157,6 @@ impl Services {
     /// `cs->name, src.GetFormat(), src.id, dst.GetFormat(), dst.id`, the route parameters of
     /// every subsidy headline.
     fn route_parameters(
-        &self,
         cargo_type: CargoType,
         src: Source,
         dst: Source,
@@ -257,7 +256,7 @@ impl Services {
         ));
         let headline = get_encoded_string(STR_NEWS_SERVICE_SUBSIDY_OFFERED, &{
             let [name, src_format, src_id, dst_format, dst_id] =
-                self.route_parameters(cargo_type, src, dst);
+                Self::route_parameters(cargo_type, src, dst);
             let duration = Integer(u64::from((self.duration)()));
             [name, src_format, src_id, dst_format, dst_id, duration]
         });
@@ -289,7 +288,7 @@ impl Services {
         /* Add a news item */
         let (cargo_type, src, dst) = unsafe { ((*state).cargo_type, (*state).src, (*state).dst) };
         let [name, src_format, src_id, dst_format, dst_id] =
-            self.route_parameters(cargo_type, src, dst);
+            Self::route_parameters(cargo_type, src, dst);
         let duration = Integer(u64::from((self.duration)()));
         let parameters = [
             StringParameterData::String(&company_name),
@@ -558,7 +557,7 @@ impl Services {
             if !unsafe { (*state).is_awarded() } {
                 let headline = get_encoded_string(
                     STR_NEWS_OFFER_OF_SUBSIDY_EXPIRED,
-                    &self.route_parameters(cargo_type, src, dst),
+                    &Self::route_parameters(cargo_type, src, dst),
                 );
                 Self::add_news_item(&headline, src, dst);
                 crate::ai::broadcast_new_event(
@@ -572,7 +571,7 @@ impl Services {
                 {
                     let headline = get_encoded_string(
                         STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
-                        &self.route_parameters(cargo_type, src, dst),
+                        &Self::route_parameters(cargo_type, src, dst),
                     );
                     Self::add_news_item(&headline, src, dst);
                 }

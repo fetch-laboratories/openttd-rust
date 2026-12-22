@@ -1507,6 +1507,36 @@ mod tests {
         }
         list
     }
+    /// Link graph settings for cargo 0, which has no class, so `distribution_default` decides.
+    fn distribution(manual: bool) -> crate::settings_type::LinkGraphSettings {
+        crate::settings_type::LinkGraphSettings {
+            recalc_time: 16,
+            recalc_interval: 8,
+            distribution_pax: DistributionType::DT_MANUAL,
+            distribution_mail: DistributionType::DT_MANUAL,
+            distribution_armoured: DistributionType::DT_MANUAL,
+            distribution_default: if manual {
+                DistributionType::DT_MANUAL
+            } else {
+                DistributionType::DT_ASYMMETRIC
+            },
+            accuracy: 16,
+            demand_size: 100,
+            demand_distance: 100,
+            short_path_saturation: 80,
+        }
+    }
+
+    /// The setting catalog naming `linkgraph` alone.
+    fn settings(
+        linkgraph: &crate::settings_type::LinkGraphSettings,
+    ) -> crate::settings_type::SettingAddresses {
+        crate::settings_type::SettingAddresses {
+            linkgraph,
+            ..crate::settings_type::SettingAddresses::NULL
+        }
+    }
+
     /// The native calls of the application, in order: under manual distribution, each of the
     /// two reroutes reads the station's flows once, for the packet it moves: first the packet
     /// for 106, then the one for 107, after origin 7's flow was erased.
@@ -1551,27 +1581,8 @@ mod tests {
         let _pool = crate::cargo_storage::tests::packets();
         let _registry = crate::cargo_registry::TestCargoRegistry::new();
         for manual in [false, true] {
-            // Cargo 0 has no class, so `distribution_default` decides.
-            let linkgraph = crate::settings_type::LinkGraphSettings {
-                recalc_time: 16,
-                recalc_interval: 8,
-                distribution_pax: DistributionType::DT_MANUAL,
-                distribution_mail: DistributionType::DT_MANUAL,
-                distribution_armoured: DistributionType::DT_MANUAL,
-                distribution_default: if manual {
-                    DistributionType::DT_MANUAL
-                } else {
-                    DistributionType::DT_ASYMMETRIC
-                },
-                accuracy: 16,
-                demand_size: 100,
-                demand_distance: 100,
-                short_path_saturation: 80,
-            };
-            let settings = crate::settings_type::SettingAddresses {
-                linkgraph: &raw const linkgraph,
-                ..crate::settings_type::SettingAddresses::NULL
-            };
+            let linkgraph = distribution(manual);
+            let settings = settings(&linkgraph);
             let shared = crate::services::Services {
                 settings: &raw const settings,
                 ..crate::test_tables::SHARED
