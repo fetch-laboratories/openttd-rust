@@ -645,29 +645,6 @@ mod payment {
         static CATCHMENT: Cell<*const crate::station::CatchmentServices> = const { Cell::new(std::ptr::null()) };
         /// `_settings_game.economy.feeder_payment_share`.
         static FEEDER_PAYMENT_SHARE: Cell<u8> = const { Cell::new(100) };
-        /// The spec's `transit_periods`.
-        static TRANSIT_PERIODS: Cell<[u8; 2]> = const { Cell::new([0, 0]) };
-    }
-    extern "C" fn registry_spec(_: u8) -> *const crate::cargotype::CargoSpec {
-        std::ptr::null()
-    }
-    /// A valid spec.
-    extern "C" fn bitnum(_: *const crate::cargotype::CargoSpec) -> u8 {
-        0
-    }
-    /// The profit callback is enabled.
-    extern "C" fn callback_mask(_: *const crate::cargotype::CargoSpec) -> u8 {
-        crate::newgrf_callbacks::CargoCallbackMasks::from_element(
-            crate::newgrf_callbacks::CargoCallbackMask::ProfitCalc,
-        )
-        .base()
-    }
-    /// Payment 1024 and the profit callback answering 7: `1024 * 7 * pieces / 8192`.
-    extern "C" fn current_payment(_: *const crate::cargotype::CargoSpec) -> i64 {
-        1024
-    }
-    extern "C" fn transit_periods(_: *const crate::cargotype::CargoSpec) -> *const [u8; 2] {
-        TRANSIT_PERIODS.with(Cell::as_ptr)
     }
     #[expect(
         unsafe_code,
@@ -695,17 +672,6 @@ mod payment {
         crate::newgrf_spritegroup::native_table(callback);
     extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
         &CALLBACK_TABLE
-    }
-    extern "C" fn grffile(_: *const crate::cargotype::CargoSpec) -> *const crate::newgrf::GRFFile {
-        std::ptr::null()
-    }
-    extern "C" fn group(
-        _: *const crate::cargotype::CargoSpec,
-    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        crate::newgrf_spritegroup::native_group()
-    }
-    extern "C" fn town_acceptance_effect(_: *const crate::cargotype::CargoSpec) -> u8 {
-        0
     }
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
         SUBSIDIES.get()
@@ -752,6 +718,7 @@ mod payment {
         Services,
         *mut CargoPayment,
         *mut crate::vehicle_base::VehicleRecord,
+        crate::cargo_registry::TestCargoRegistry,
     ) {
         INCOME.with(|calls| calls.borrow_mut().clear());
         DELIVERY.set(false);
@@ -789,17 +756,22 @@ mod payment {
                 .finances(),
         );
         TOWN.set(crate::town::openttd_rust_town_new());
-        let mut registry = crate::cargo_registry::TEST_TABLE;
-        registry.spec = registry_spec;
-        registry.bitnum = bitnum;
-        registry.callback_mask = callback_mask;
-        registry.current_payment = current_payment;
-        registry.transit_periods = transit_periods;
-        registry.shared = shared;
-        registry.grffile = grffile;
-        registry.group = group;
-        registry.town_acceptance_effect = town_acceptance_effect;
-        let registry: &'static _ = Box::leak(Box::new(registry));
+        // A valid spec with payment 1024 and the profit callback, which answers 7:
+        // `1024 * 7 * pieces / 8192`.
+        let registry = crate::cargo_registry::TestCargoRegistry::new()
+            .shared(shared)
+            .spec(
+                0,
+                crate::cargotype::CargoSpec {
+                    bitnum: 0,
+                    callback_mask: crate::newgrf_callbacks::CargoCallbackMasks::from_element(
+                        crate::newgrf_callbacks::CargoCallbackMask::ProfitCalc,
+                    ),
+                    group: crate::newgrf_spritegroup::native_group(),
+                    current_payment: 1024,
+                    ..crate::cargotype::CargoSpec::DEFAULT
+                },
+            );
         let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
             pool: companies.slot(),
             ..crate::test_tables::FINANCE
@@ -816,7 +788,6 @@ mod payment {
         }));
         let payment: &'static _ = Box::leak(Box::new(crate::cargo_payment::Services {
             finance,
-            registry,
             resolver,
             shared,
             station_town,
@@ -844,6 +815,7 @@ mod payment {
             },
             state,
             front,
+            registry,
         )
     }
     /// The finances' delivered count of cargo 0.
@@ -861,7 +833,7 @@ mod payment {
 fn stage_order_and_payment_getter_reentry() {
     let _pool = packets();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (service, state, front) = payment::fixture(&services());
+    let (service, state, front, _registry) = payment::fixture(&services());
     let veh = list(true);
     let st = list(false);
     payment::LIST.set(veh);
@@ -1044,7 +1016,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
 fn all_forced_unloading_selectors() {
     let _pool = packets();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
-    let (s, state, front) = payment::fixture(&services());
+    let (s, state, front, _registry) = payment::fixture(&services());
     for (unload_type, action) in [
         (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),
         (OrderUnloadType::Unload, MoveToAction::MTA_DELIVER),

@@ -7,6 +7,7 @@
 
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
+#include "cargo_registry_ffi.h"
 #include "command_post_ffi.h"
 #include "town_services.h"
 #include "services_ffi.h"
@@ -230,7 +231,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	/* Game state and settings, read as values. */
-	.cargo_name = RustCargoName,
 	.recession = SharedRecession,
 	.tick_counter = openttd_orders_tick_counter,
 	/* Map reads and writes. */
@@ -314,6 +314,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.get_language = [](uint8_t newgrflangid) noexcept { return GetLanguage(newgrflangid); },
 	.language_metadata_get_case_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetCaseIndex({reinterpret_cast<const char *>(data), size}); },
 	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
+	.sort_cargo_specs = SortCargoSpecs,
 	.sound_data_assign = [](SoundEntry *target, const SoundEntry *source) noexcept { target->data = source->data; },
 	.sound_entries_construct = [](SoundEntry *first, size_t count) noexcept { std::uninitialized_value_construct_n(first, count); },
 	.sound_entries_destroy = [](SoundEntry *first, size_t count) noexcept { std::destroy_n(first, count); },

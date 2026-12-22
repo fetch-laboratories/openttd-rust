@@ -59,7 +59,6 @@
 #include "table/strings.h"
 
 #include "rust/services_industry.h"
-#include "rust/cargo_registry_ffi.h"
 #include "rust/station_loading_table.h"
 #include "rust/cargo_payment_table.h"
 #include "rust/services_cargo.h"
@@ -231,7 +230,6 @@ uint ScaleByInverseCargoScale(uint num, bool town)
 static const OpenTTDCargoServices _cargo_services = {
 	.feeder_animation = RustFeederIncomeAnimation,
 	.finance = &GetRustCompanyFinanceServices(),
-	.registry = &GetRustCargoRegistryServices(),
 	.resolver = &GetIndustryResolverServices(),
 	.set_payment = RustVehicleSetPayment,
 	.shared = &GetRustSharedServices(),
@@ -245,7 +243,7 @@ const OpenTTDCargoServices &GetRustCargoServices() noexcept { return _cargo_serv
 
 Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_periods, CargoType cargo_type)
 {
-	return openttd_rust_cargo_income(&_cargo_services, num_pieces, dist, transit_periods, cargo_type);
+	return openttd_rust_cargo_income(num_pieces, dist, transit_periods, cargo_type);
 }
 
 /** Settle and delete a payment, or do nothing for nullptr (~CargoPayment). */

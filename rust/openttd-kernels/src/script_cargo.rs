@@ -13,8 +13,7 @@ use crate::cargotype::cargo_spec_get;
 
 /// `ScriptCargo::IsValidCargo`: checks whether the given cargo type is valid.
 pub(crate) fn is_valid_cargo(cargo_type: CargoType) -> bool {
-    cargo_type < CargoType::NUM_CARGO
-        && cargo_spec_get(crate::cargo_registry::services(), cargo_type).is_valid()
+    cargo_type < CargoType::NUM_CARGO && cargo_spec_get(cargo_type).is_valid()
 }
 
 /// [`is_valid_cargo`] for the native `ScriptCargo::IsValidCargo` facade.

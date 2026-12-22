@@ -7,7 +7,7 @@
 //! `NewSpriteGroup` (the reference role runs the fixture). The real Rust parser builds its
 //! groups in the real sprite-group pool, which each test cleans before and after its parses,
 //! so a group's pool index is its order of allocation. The file-loaded graph and resolver
-//! consumers stay native; `install_test_labels` stands in for the cargo table, and the
+//! consumers stay native; `TestCargoRegistry::labels` stands in for the cargo table, and the
 //! fixture's file is a real record.
 use super::*;
 use crate::cargo_type::CargoType;
@@ -287,7 +287,7 @@ fn partial_reads_publication_and_interner() {
 fn production_duplicate_and_invalid_cargo() {
     static LABELS: [u32; 1] = [0x4C49_414D];
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    crate::cargo_registry::install_test_labels(&LABELS, &[0]);
+    let _registry = crate::cargo_registry::TestCargoRegistry::new().labels(&LABELS, &[0]);
     let mut f = Fixture::new();
     *f.file = crate::cargo_registry::test_label_file(&LABELS);
 
@@ -316,8 +316,6 @@ fn production_duplicate_and_invalid_cargo() {
     assert_eq!(invalid.cargo_input[0], CargoType::INVALID_CARGO);
     assert_eq!(invalid.subtract_input[0], 9);
     assert_eq!(skip_sprites(), 0);
-
-    crate::cargo_registry::clear_test_labels();
 }
 
 #[test]

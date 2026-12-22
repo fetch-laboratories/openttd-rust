@@ -709,20 +709,18 @@ fn max_element(values: &[u8]) -> usize {
 }
 
 /// `cs->weight`, as the original's `int` operand.
-fn weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+fn weight(cs: crate::cargotype::CargoSpecRef) -> u32 {
     u32::from(cs.weight())
 }
 
 /// `CargoSpec::Get(cargo_type)`.
-fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
+fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef {
+    cargo_spec_get(cargo_type)
 }
 
 /// `CargoSpec::Get(cargo_type)->classes.base()`, as the original's `int` operand.
 fn cargo_classes(cargo_type: CargoType) -> u16 {
-    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
-        .classes()
-        .base()
+    cargo_spec_get(cargo_type).classes().base()
 }
 
 /// `object->ro.grffile`, which the original dereferences without a test.
@@ -947,11 +945,7 @@ unsafe fn vehicle_get_variable(
                         Some(grffile) if grffile.grf_version() >= 8 => {
                             grffile.cargo_map(CargoType::from_base(common_cargo_type))
                         }
-                        _ => cargo_spec_get(
-                            crate::cargo_registry::services(),
-                            CargoType::from_base(common_cargo_type),
-                        )
-                        .bitnum(),
+                        _ => cargo_spec_get(CargoType::from_base(common_cargo_type)).bitnum(),
                     }
                 };
 

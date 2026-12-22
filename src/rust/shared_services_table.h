@@ -59,6 +59,7 @@ struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
 struct BridgeSpec;
+struct CargoSpec;
 struct LanguageMetadata;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
@@ -89,7 +90,6 @@ struct OpenTTDSharedServices {
 	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
 	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
 	/* Game state and settings, read as values. */
-	uint32_t (*cargo_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_name);
 	bool (*recession)() noexcept OPENTTD_SERVICE_DEFAULT(recession);
 	uint64_t (*tick_counter)() noexcept OPENTTD_SERVICE_DEFAULT(tick_counter);
 	/* Map reads and writes. */
@@ -173,6 +173,7 @@ struct OpenTTDSharedServices {
 	const LanguageMetadata *(*get_language)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_language);
 	uint8_t (*language_metadata_get_case_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_case_index);
 	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
+	void (*sort_cargo_specs)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort_cargo_specs); ///< std::sort with CargoSpecClassSorter; growth record: retires with the strings' owner (phase 4).
 	void (*sound_data_assign)(SoundEntry *, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_data_assign);
 	void (*sound_entries_construct)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_construct);
 	void (*sound_entries_destroy)(SoundEntry *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sound_entries_destroy);

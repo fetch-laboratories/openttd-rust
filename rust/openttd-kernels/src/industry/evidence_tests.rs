@@ -974,7 +974,9 @@ fn tile_acceptance_matches_original() {
         .iter()
         .map(|&label| u8::try_from(label - 1).unwrap())
         .collect();
-    crate::cargo_registry::install_test_labels(&LABELS, &cargos);
+    let _registry = crate::cargo_registry::TestCargoRegistry::new()
+        .labels(&LABELS, &cargos)
+        .shared(&crate::test_tables::SHARED);
     // The tile spec's file: the fixture's cargo list at version 8.
     let file = crate::cargo_registry::test_label_file(&LABELS);
     let owner = openttd_rust_industry_new();
@@ -1031,6 +1033,5 @@ fn tile_acceptance_matches_original() {
     }
     with(|w| w.owner = 0);
     restore_roots(2, roots);
-    crate::cargo_registry::clear_test_labels();
     assert_eq!(oracle::check(&sections, "acceptance", cases), 9216);
 }

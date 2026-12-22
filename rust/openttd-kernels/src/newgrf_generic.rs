@@ -107,9 +107,7 @@ impl GenericScopeResolver {
 
                 0x80 => return u32::from(this.cargo_type.base()),
                 0x81 => {
-                    return u32::from(
-                        cargo_spec_get(crate::cargo_registry::services(), this.cargo_type).bitnum(),
-                    );
+                    return u32::from(cargo_spec_get(this.cargo_type).bitnum());
                 }
                 0x82 => return u32::from(this.default_selection),
                 0x83 => return u32::from(this.src_industry.base()),

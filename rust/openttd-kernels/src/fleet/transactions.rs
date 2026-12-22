@@ -569,9 +569,11 @@ fn build_replacement_vehicle(
                 &[
                     Integer(u64::from(old_veh_id.base())),
                     Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_CARGO.base())),
-                    Integer(u64::from((base.shared.cargo_name)(
-                        old_veh.cargo_type().base(),
-                    ))),
+                    Integer(u64::from(
+                        crate::cargotype::cargo_spec_get(old_veh.cargo_type())
+                            .name()
+                            .base(),
+                    )),
                 ],
             )
         } else {

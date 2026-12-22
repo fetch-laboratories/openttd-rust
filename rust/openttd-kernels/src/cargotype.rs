@@ -1,157 +1,210 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `cargotype.h`: the cargo vocabulary, and `CargoSpec` read through [`CargoSpecRef`].
+//! `cargotype.h`: the cargo vocabulary, `CargoSpec`, and the storage of `CargoSpec::array` and
+//! of the lists over it.
 //!
-//! `CargoSpec` stays a C++ record in the static `CargoSpec::array` until its port (#1058).
-//! Each member is read or written through its own slot of the cargo registry table.
-use crate::cargo_registry::Services;
+//! The specs and the lists are process-wide statics, which C++ reads in place through references
+//! bound at startup. The kept consoles also write specs. `NewGRF` loading and language loading
+//! change them, outside the game loop and command execution. A link graph worker reads one spec's
+//! `classes` while its job runs, as the original's does. [`CargoSpecRef`] therefore reaches each
+//! member by one field-sized raw load or store, and no reference to a spec or a list is live
+//! across a call that can reach either.
 use crate::cargo_type::{CargoLabel, CargoType};
+use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
+use crate::industrytype::NativeVec;
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
+use crate::newgrf_spritegroup::SpriteGroup;
+use crate::raw_field::{read_field, write_field};
+use crate::services_assert::native_assert;
+use crate::settings_type::SettingAddresses;
 use crate::strings_type::StringID;
 
 /// Constant representing invalid cargo.
 pub const INVALID_CARGO_BITNUM: u8 = 0xFF;
 
-/// `CargoSpec`: specification of a cargo type; opaque, and read through a [`CargoSpecRef`].
-#[repr(C)]
-pub struct CargoSpec {
-    _private: [u8; 0],
-}
+/// `lengthof(CargoSpec::array)`.
+const ARRAY_SIZE: usize = CargoType::NUM_CARGO.base() as usize;
+/// `NUM_TPE`, as the bound of a C array.
+const NUM_TPE: usize = TownProductionEffect::NUM_TPE.to_underlying() as usize;
 
-/// A `const CargoSpec *`, with the registry table whose member slots its methods call.
-///
-/// Every spec is an element of the static `CargoSpec::array`, which lives for the process;
-/// a handle may be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
-pub(crate) struct CargoSpecRef<'a> {
-    s: &'a Services,
-    cs: *const CargoSpec,
-}
-
-/// `CargoSpec::Get`: retrieve the cargo specification for `cargo_type`, through the
-/// table's `spec` slot, which keeps the native `assert(index < lengthof(CargoSpec::array))`.
-pub(crate) fn cargo_spec_get(s: &Services, cargo_type: CargoType) -> CargoSpecRef<'_> {
-    CargoSpecRef {
-        s,
-        cs: (s.spec)(cargo_type.base()),
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `CargoSpec`: specification of a cargo type. C++ derives its `CargoSpec` from the generated
+    /// declaration and adds the original's member functions, but no data.
+    #[derive(Clone, Copy)]
+    "OpenTTDCargoSpec" ["cargo_spec"] => pub struct CargoSpec {
+        /// Unique label of the cargo type.
+        pub label: CargoLabel => "CargoLabel",
+        /// Cargo bit number, is `INVALID_CARGO_BITNUM` for a non-used spec.
+        pub bitnum: u8,
+        /// Colour of the cargo in graphs and link graph overlays.
+        pub legend_colour: u8 => "PixelColour",
+        /// Colour of the station rating bars.
+        pub rating_colour: u8 => "PixelColour",
+        /// Weight of a single unit of this cargo type in 1/16 ton (62.5 kg).
+        pub weight: u8,
+        /// Capacity multiplier for vehicles. (8 fractional bits)
+        pub multiplier: u16,
+        /// Classes of this cargo type.
+        pub classes: CargoClasses => "CargoClasses",
+        /// Initial payment rate before inflation is applied.
+        pub initial_payment: i32,
+        /// Transit times beyond which the payment falls, then falls faster.
+        pub transit_periods: [u8; 2] => "uint8_t[2]",
+        /// Cargo type is considered to be freight (affects train freight multiplier).
+        pub is_freight: bool,
+        /// The effect that delivering this cargo type has on towns. Also affects destination of
+        /// subsidies.
+        pub town_acceptance_effect: TownAcceptanceEffect => "TownAcceptanceEffect",
+        /// The effect on town cargo production.
+        pub town_production_effect: TownProductionEffect => "TownProductionEffect",
+        /// Town production multiplier, if commanded by `TownProductionEffect`.
+        pub town_production_multiplier: u16,
+        /// Bitmask of cargo callbacks that have to be called
+        pub callback_mask: CargoCallbackMasks => "CargoCallbackMasks",
+        /// Name of this type of cargo.
+        pub name: StringID => "StringID",
+        /// Name of a single entity of this type of cargo.
+        pub name_single: StringID => "StringID",
+        /// Name of a single unit of cargo of this type.
+        pub units_volume: StringID => "StringID",
+        /// Text for multiple units of cargo of this type.
+        pub quantifier: StringID => "StringID",
+        /// Two letter abbreviation for this cargo type.
+        pub abbrev: StringID => "StringID",
+        /// Icon to display this cargo type, may be `0xFFF` (which means to resolve an action123
+        /// chain).
+        pub sprite: SpriteID,
+        /// `NewGRF` where `group` belongs to.
+        pub grffile: *const GRFFile => "const GRFFile *",
+        /// The sprite group of the cargo's icon and callbacks.
+        pub group: *const SpriteGroup => "const SpriteGroup *",
+        /// Payment rate after inflation is applied.
+        pub current_payment: i64 => "Money",
     }
+    /// The lists of `cargotype.cpp` over the specs, which C++ reads in place under their names.
+    "OpenTTDCargoSpecLists" ["cargo_spec"] => pub struct CargoSpecLists {
+        /// `_sorted_cargo_specs`: cargo specifications sorted alphabetically by name.
+        pub sorted_cargo_specs: NativeVec<*const CargoSpec> => "RustVector<const CargoSpec *>",
+        /// `_sorted_standard_cargo_specs`: standard cargo specifications sorted alphabetically by
+        /// name. A view of the first elements of `sorted_cargo_specs`, as the original's span is.
+        pub sorted_standard_cargo_specs: NativeVec<*const CargoSpec> => "RustVector<const CargoSpec *>",
+        /// `CargoSpec::town_production_cargoes`: list of cargo specs for each Town Product Effect.
+        pub town_production_cargoes: [NativeVec<*const CargoSpec>; NUM_TPE] => "RustVector<const CargoSpec *>[NUM_TPE]",
+    }
+}
+
+impl CargoSpec {
+    /// `CargoSpec{}`.
+    pub const DEFAULT: Self = Self {
+        label: CargoLabel::from_base(0),
+        bitnum: INVALID_CARGO_BITNUM,
+        legend_colour: 0,
+        rating_colour: 0,
+        weight: 0,
+        multiplier: 0x100,
+        classes: CargoClasses::EMPTY,
+        initial_payment: 0,
+        transit_periods: [0; 2],
+        is_freight: false,
+        town_acceptance_effect: TownAcceptanceEffect::TAE_NONE,
+        town_production_effect: TownProductionEffect::INVALID_TPE,
+        town_production_multiplier: TOWN_PRODUCTION_DIVISOR as u16,
+        callback_mask: CargoCallbackMasks::from_base(0),
+        name: StringID::from_base(0),
+        name_single: StringID::from_base(0),
+        units_volume: StringID::from_base(0),
+        quantifier: StringID::from_base(0),
+        abbrev: StringID::from_base(0),
+        sprite: 0,
+        grffile: std::ptr::null(),
+        group: std::ptr::null(),
+        current_payment: 0,
+    };
+}
+
+/// `CargoSpec::array`: array holding all `CargoSpec`s. Language loading sorts the default specs
+/// before the first climate setup.
+static ARRAY: GameState<[CargoSpec; ARRAY_SIZE]> = GameState::new([CargoSpec::DEFAULT; ARRAY_SIZE]);
+
+static LISTS: GameState<CargoSpecLists> = GameState::new(CargoSpecLists {
+    sorted_cargo_specs: NativeVec::new(),
+    sorted_standard_cargo_specs: NativeVec::new(),
+    town_production_cargoes: [const { NativeVec::new() }; NUM_TPE],
+});
+
+/// `CargoSpec::array`, to which C++ binds a reference; stable for the process.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cargo_specs() -> *mut CargoSpec {
+    ARRAY.get().cast()
+}
+
+/// The lists over the specs, to which C++ binds references; stable for the process.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cargo_spec_lists() -> *mut CargoSpecLists {
+    LISTS.get()
+}
+
+/// A `CargoSpec *`: an element of `CargoSpec::array`, which lives for the process, so that a
+/// handle may be kept across any call. What a member holds is read again at each call.
+#[derive(Clone, Copy)]
+pub(crate) struct CargoSpecRef(*mut CargoSpec);
+
+/// `CargoSpec::Get`: retrieve cargo details for the given cargo type.
+pub(crate) fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
+    native_assert!(usize::from(index.base()) < ARRAY_SIZE);
+    CargoSpecRef(openttd_rust_cargo_specs().wrapping_add(usize::from(index.base())))
 }
 
 /// `CargoSpec::Iterate`: each valid spec in cargo order. Each slot is looked up and tested
 /// with `IsValid` as the iteration advances, as `Iterator::ValidateIndex` does.
-pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = CargoSpecRef<'_>> {
+pub(crate) fn iterate() -> impl Iterator<Item = CargoSpecRef> {
     (0..CargoType::NUM_CARGO.base())
-        .map(move |index| cargo_spec_get(s, CargoType::from_base(index)))
+        .map(|index| cargo_spec_get(CargoType::from_base(index)))
         .filter(|cs| cs.is_valid())
 }
 
-impl<'a> CargoSpecRef<'a> {
-    /// The handle of a spec the C++ caller passes, which is an element of `CargoSpec::array`.
-    pub(crate) fn of(s: &'a Services, cs: *const CargoSpec) -> Self {
-        Self { s, cs }
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads and stores of a live spec (the module contract)"
+)]
+impl CargoSpecRef {
+    /// The handle of a spec C++ passes or a list holds, which is an element of
+    /// `CargoSpec::array`.
+    pub(crate) fn of(cs: *const CargoSpec) -> Self {
+        Self(cs.cast_mut())
     }
 
-    /// The record itself, for a service that takes the spec.
+    /// The record itself, for a list or a service that takes the spec.
     pub(crate) fn as_ptr(self) -> *const CargoSpec {
-        self.cs
+        self.0
     }
 
-    /// The registry table this handle reads through.
-    pub(crate) fn services(self) -> &'a Services {
-        self.s
+    /// The record's value.
+    #[cfg(test)]
+    pub(crate) fn load(self) -> CargoSpec {
+        // SAFETY: As for `assign`.
+        unsafe { self.0.read() }
     }
 
-    fn spec_mut(self) -> *mut CargoSpec {
-        self.cs.cast_mut()
+    /// `*this = cs`.
+    pub(crate) fn assign(self, cs: CargoSpec) {
+        // SAFETY: The handle names an element of the static, to which no reference is live (the
+        // module contract).
+        unsafe { self.0.write(cs) }
     }
 
-    /// `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
-    pub(crate) fn grffile(self) -> *const GRFFile {
-        (self.s.grffile)(self.cs)
-    }
-
-    /// `CargoSpec::group`.
-    pub(crate) fn group(self) -> *const crate::newgrf_spritegroup::SpriteGroup {
-        (self.s.group)(self.cs)
-    }
-
-    /// `CargoSpec::label`: unique label of the cargo type.
-    pub(crate) fn label(self) -> CargoLabel {
-        CargoLabel::from_base((self.s.label)(self.cs))
-    }
-
-    /// `CargoSpec::bitnum`: cargo bit number, is `INVALID_CARGO_BITNUM` for a non-used spec.
-    pub(crate) fn bitnum(self) -> u8 {
-        (self.s.bitnum)(self.cs)
-    }
-
-    /// `CargoSpec::multiplier`: capacity multiplier for vehicles. (8 fractional bits)
-    pub(crate) fn multiplier(self) -> u16 {
-        (self.s.multiplier)(self.cs)
-    }
-
-    /// `CargoSpec::weight`: weight of a single unit of this cargo type in 1/16 ton (62.5 kg).
-    pub(crate) fn weight(self) -> u8 {
-        (self.s.weight)(self.cs)
-    }
-
-    /// `CargoSpec::classes`: classes of this cargo type.
-    pub(crate) fn classes(self) -> CargoClasses {
-        CargoClasses((self.s.classes)(self.cs))
-    }
-
-    /// `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
-    pub(crate) fn callback_mask(self) -> CargoCallbackMasks {
-        CargoCallbackMasks::from_base((self.s.callback_mask)(self.cs))
-    }
-
-    /// `CargoSpec::current_payment`.
-    pub(crate) fn current_payment(self) -> i64 {
-        (self.s.current_payment)(self.cs)
-    }
-
-    /// `CargoSpec::initial_payment`.
-    pub(crate) fn initial_payment(self) -> i32 {
-        (self.s.initial_payment)(self.cs)
-    }
-
-    /// Store `CargoSpec::current_payment`.
-    pub(crate) fn set_current_payment(self, payment: i64) {
-        (self.s.set_current_payment)(self.spec_mut(), payment);
-    }
-
-    /// `CargoSpec::transit_periods`.
-    #[allow(
-        unsafe_code,
-        reason = "loads the two-byte member of the live spec the slot addresses"
+    /// `CargoSpec::Index`: determines index of this cargospec (in the `CargoSpec::array` array).
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "CargoSpec::Index's conversion of this - CargoSpec::array to CargoType"
     )]
-    pub(crate) fn transit_periods(self) -> [u8; 2] {
-        // SAFETY: The handle names an element of `CargoSpec::array`, which outlives the call; the
-        // slot returns the address of its two-byte member.
-        unsafe { (self.s.transit_periods)(self.cs).read() }
-    }
-
-    /// `CargoSpec::town_acceptance_effect`: the effect that delivering this cargo type has
-    /// on towns. Also affects destination of subsidies.
-    pub(crate) fn town_acceptance_effect(self) -> TownAcceptanceEffect {
-        TownAcceptanceEffect((self.s.town_acceptance_effect)(self.cs))
-    }
-
-    /// `CargoSpec::town_production_effect`: the effect on town cargo production.
-    pub(crate) fn town_production_effect(self) -> TownProductionEffect {
-        TownProductionEffect((self.s.town_production_effect)(self.cs))
-    }
-
-    /// `CargoSpec::town_production_multiplier`: town production multiplier, if commanded by
-    /// `TownProductionEffect`.
-    pub(crate) fn town_production_multiplier(self) -> u16 {
-        (self.s.town_production_multiplier)(self.cs)
-    }
-
-    /// `CargoSpec::Index`: determines index of this cargospec (in the `CargoSpec::array`
-    /// array).
     pub(crate) fn index(self) -> CargoType {
-        CargoType::from_base((self.s.index)(self.cs))
+        let offset = self.0.addr().wrapping_sub(ARRAY.get().addr());
+        CargoType::from_base((offset / size_of::<CargoSpec>()) as u8)
     }
 
     /// `CargoSpec::IsValid`: tests for validity of this cargospec.
@@ -160,130 +213,227 @@ impl<'a> CargoSpecRef<'a> {
         self.bitnum() != INVALID_CARGO_BITNUM
     }
 
-    /// `*insert = std::visit(visitor{}, _default_climate_cargo[l][slot])`: copy the default
-    /// cargo of climate slot `slot` into this spec, by index or by label.
-    pub(crate) fn copy_default_cargo(self, l: crate::landscape_type::LandscapeType, slot: u8) {
-        (self.s.copy_default_cargo)(self.spec_mut(), l.to_underlying(), slot);
+    /// `CargoSpec::WeightOfNUnits`.
+    pub(crate) fn weight_of_n_units(self, n: u32) -> u64 {
+        u64::from(n.wrapping_mul(u32::from(self.weight())) / 16)
     }
 
-    /// Store `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
-    pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
-        (self.s.set_grffile)(self.spec_mut(), grffile);
+    /// `CargoSpec::WeightOfNUnitsInTrain`.
+    pub(crate) fn weight_of_n_units_in_train(self, settings: &SettingAddresses, n: u32) -> u64 {
+        let n = if self.is_freight() {
+            n.wrapping_mul(u32::from(settings.freight_trains()))
+        } else {
+            n
+        };
+        self.weight_of_n_units(n)
     }
 
-    /// Store `CargoSpec::group`.
-    pub(crate) fn set_group(self, group: *const crate::newgrf_spritegroup::SpriteGroup) {
-        (self.s.set_group)(self.spec_mut(), group);
+    /// `CargoSpec::label`: unique label of the cargo type.
+    pub(crate) fn label(self) -> CargoLabel {
+        read_field!(self.0, label)
     }
 
-    /// Store `CargoSpec::town_production_effect`: the effect on town cargo production.
-    pub(crate) fn set_town_production_effect(self, effect: TownProductionEffect) {
-        (self.s.set_town_production_effect)(self.spec_mut(), effect.0);
+    /// `CargoSpec::bitnum`: cargo bit number, is `INVALID_CARGO_BITNUM` for a non-used spec.
+    pub(crate) fn bitnum(self) -> u8 {
+        read_field!(self.0, bitnum)
     }
 
-    /// Store `CargoSpec::bitnum`: cargo bit number, `INVALID_CARGO_BITNUM` for a non-used spec.
+    /// `CargoSpec::weight`: weight of a single unit of this cargo type in 1/16 ton (62.5 kg).
+    pub(crate) fn weight(self) -> u8 {
+        read_field!(self.0, weight)
+    }
+
+    /// `CargoSpec::multiplier`: capacity multiplier for vehicles. (8 fractional bits)
+    pub(crate) fn multiplier(self) -> u16 {
+        read_field!(self.0, multiplier)
+    }
+
+    /// `CargoSpec::classes`: classes of this cargo type.
+    pub(crate) fn classes(self) -> CargoClasses {
+        read_field!(self.0, classes)
+    }
+
+    /// `CargoSpec::initial_payment`: initial payment rate before inflation is applied.
+    pub(crate) fn initial_payment(self) -> i32 {
+        read_field!(self.0, initial_payment)
+    }
+
+    /// `CargoSpec::transit_periods`.
+    pub(crate) fn transit_periods(self) -> [u8; 2] {
+        read_field!(self.0, transit_periods)
+    }
+
+    /// `CargoSpec::is_freight`: cargo type is considered to be freight.
+    pub(crate) fn is_freight(self) -> bool {
+        read_field!(self.0, is_freight)
+    }
+
+    /// `CargoSpec::town_acceptance_effect`: the effect that delivering this cargo type has
+    /// on towns. Also affects destination of subsidies.
+    pub(crate) fn town_acceptance_effect(self) -> TownAcceptanceEffect {
+        read_field!(self.0, town_acceptance_effect)
+    }
+
+    /// `CargoSpec::town_production_effect`: the effect on town cargo production.
+    pub(crate) fn town_production_effect(self) -> TownProductionEffect {
+        read_field!(self.0, town_production_effect)
+    }
+
+    /// `CargoSpec::town_production_multiplier`: town production multiplier, if commanded by
+    /// `TownProductionEffect`.
+    pub(crate) fn town_production_multiplier(self) -> u16 {
+        read_field!(self.0, town_production_multiplier)
+    }
+
+    /// `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
+    pub(crate) fn callback_mask(self) -> CargoCallbackMasks {
+        read_field!(self.0, callback_mask)
+    }
+
+    /// `CargoSpec::name`: name of this type of cargo.
+    pub(crate) fn name(self) -> StringID {
+        read_field!(self.0, name)
+    }
+
+    /// `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
+    pub(crate) fn grffile(self) -> *const GRFFile {
+        read_field!(self.0, grffile)
+    }
+
+    /// `CargoSpec::group`.
+    pub(crate) fn group(self) -> *const SpriteGroup {
+        read_field!(self.0, group)
+    }
+
+    /// `CargoSpec::current_payment`.
+    pub(crate) fn current_payment(self) -> i64 {
+        read_field!(self.0, current_payment)
+    }
+
+    /// Store `CargoSpec::label`.
+    pub(crate) fn set_label(self, label: CargoLabel) {
+        write_field!(self.0, label, label);
+    }
+
+    /// Store `CargoSpec::bitnum`.
     pub(crate) fn set_bitnum(self, bitnum: u8) {
-        (self.s.set_bitnum)(self.spec_mut(), bitnum);
-    }
-
-    /// Store `CargoSpec::sprite`: icon to display this cargo type.
-    pub(crate) fn set_sprite(self, sprite: crate::gfx_type::SpriteID) {
-        (self.s.set_sprite)(self.spec_mut(), sprite);
-    }
-
-    /// Store `CargoSpec::weight`: weight of a single unit of this cargo type in 1/16 ton.
-    pub(crate) fn set_weight(self, weight: u8) {
-        (self.s.set_weight)(self.spec_mut(), weight);
-    }
-
-    /// Store `CargoSpec::transit_periods[index]`.
-    pub(crate) fn set_transit_periods(self, index: usize, transit_periods: u8) {
-        (self.s.set_transit_periods)(self.spec_mut(), index, transit_periods);
-    }
-
-    /// Store `CargoSpec::initial_payment`: initial payment rate before inflation is applied.
-    pub(crate) fn set_initial_payment(self, initial_payment: i32) {
-        (self.s.set_initial_payment)(self.spec_mut(), initial_payment);
-    }
-
-    /// Store `CargoSpec::rating_colour`.
-    pub(crate) fn set_rating_colour(self, rating_colour: u8) {
-        (self.s.set_rating_colour)(self.spec_mut(), rating_colour);
+        write_field!(self.0, bitnum, bitnum);
     }
 
     /// Store `CargoSpec::legend_colour`.
     pub(crate) fn set_legend_colour(self, legend_colour: u8) {
-        (self.s.set_legend_colour)(self.spec_mut(), legend_colour);
+        write_field!(self.0, legend_colour, legend_colour);
     }
 
-    /// Store `CargoSpec::is_freight`: cargo type is considered to be freight.
-    pub(crate) fn set_is_freight(self, is_freight: bool) {
-        (self.s.set_is_freight)(self.spec_mut(), is_freight);
+    /// Store `CargoSpec::rating_colour`.
+    pub(crate) fn set_rating_colour(self, rating_colour: u8) {
+        write_field!(self.0, rating_colour, rating_colour);
     }
 
-    /// Store `CargoSpec::classes`: classes of this cargo type.
-    pub(crate) fn set_classes(self, classes: CargoClasses) {
-        (self.s.set_classes)(self.spec_mut(), classes.0);
+    /// Store `CargoSpec::weight`.
+    pub(crate) fn set_weight(self, weight: u8) {
+        write_field!(self.0, weight, weight);
     }
 
-    /// Store `CargoSpec::label`: unique label of the cargo type.
-    pub(crate) fn set_label(self, label: CargoLabel) {
-        (self.s.set_label)(self.spec_mut(), label.base());
-    }
-
-    /// Store `CargoSpec::town_acceptance_effect`: the effect that delivering this cargo type
-    /// has on towns.
-    pub(crate) fn set_town_acceptance_effect(self, effect: TownAcceptanceEffect) {
-        (self.s.set_town_acceptance_effect)(self.spec_mut(), effect.0);
-    }
-
-    /// Store `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
-    pub(crate) fn set_callback_mask(self, callback_mask: CargoCallbackMasks) {
-        (self.s.set_callback_mask)(self.spec_mut(), callback_mask.base());
-    }
-
-    /// Store `CargoSpec::multiplier`: capacity multiplier for vehicles.
+    /// Store `CargoSpec::multiplier`.
     pub(crate) fn set_multiplier(self, multiplier: u16) {
-        (self.s.set_multiplier)(self.spec_mut(), multiplier);
+        write_field!(self.0, multiplier, multiplier);
+    }
+
+    /// Store `CargoSpec::classes`.
+    pub(crate) fn set_classes(self, classes: CargoClasses) {
+        write_field!(self.0, classes, classes);
+    }
+
+    /// Store `CargoSpec::initial_payment`.
+    pub(crate) fn set_initial_payment(self, initial_payment: i32) {
+        write_field!(self.0, initial_payment, initial_payment);
+    }
+
+    /// Store `CargoSpec::transit_periods[index]`.
+    pub(crate) fn set_transit_periods(self, index: usize, transit_periods: u8) {
+        write_field!(self.0, transit_periods[index], transit_periods);
+    }
+
+    /// Store `CargoSpec::is_freight`.
+    pub(crate) fn set_is_freight(self, is_freight: bool) {
+        write_field!(self.0, is_freight, is_freight);
+    }
+
+    /// Store `CargoSpec::town_acceptance_effect`.
+    pub(crate) fn set_town_acceptance_effect(self, town_acceptance_effect: TownAcceptanceEffect) {
+        write_field!(self.0, town_acceptance_effect, town_acceptance_effect);
+    }
+
+    /// Store `CargoSpec::town_production_effect`.
+    pub(crate) fn set_town_production_effect(self, town_production_effect: TownProductionEffect) {
+        write_field!(self.0, town_production_effect, town_production_effect);
     }
 
     /// Store `CargoSpec::town_production_multiplier`.
-    pub(crate) fn set_town_production_multiplier(self, multiplier: u16) {
-        (self.s.set_town_production_multiplier)(self.spec_mut(), multiplier);
+    pub(crate) fn set_town_production_multiplier(self, town_production_multiplier: u16) {
+        write_field!(
+            self.0,
+            town_production_multiplier,
+            town_production_multiplier
+        );
     }
 
-    /// Store `CargoSpec::name`: name of this type of cargo.
+    /// Store `CargoSpec::callback_mask`.
+    pub(crate) fn set_callback_mask(self, callback_mask: CargoCallbackMasks) {
+        write_field!(self.0, callback_mask, callback_mask);
+    }
+
+    /// Store `CargoSpec::name`.
     pub(crate) fn set_name(self, name: StringID) {
-        (self.s.set_name)(self.spec_mut(), name.base());
+        write_field!(self.0, name, name);
     }
 
-    /// Store `CargoSpec::name_single`: name of a single entity of this type of cargo.
+    /// Store `CargoSpec::name_single`.
     pub(crate) fn set_name_single(self, name_single: StringID) {
-        (self.s.set_name_single)(self.spec_mut(), name_single.base());
+        write_field!(self.0, name_single, name_single);
     }
 
-    /// Store `CargoSpec::units_volume`: name of a single unit of cargo of this type.
+    /// Store `CargoSpec::units_volume`.
     pub(crate) fn set_units_volume(self, units_volume: StringID) {
-        (self.s.set_units_volume)(self.spec_mut(), units_volume.base());
+        write_field!(self.0, units_volume, units_volume);
     }
 
-    /// Store `CargoSpec::quantifier`: text for multiple units of cargo of this type.
+    /// Store `CargoSpec::quantifier`.
     pub(crate) fn set_quantifier(self, quantifier: StringID) {
-        (self.s.set_quantifier)(self.spec_mut(), quantifier.base());
+        write_field!(self.0, quantifier, quantifier);
     }
 
-    /// Store `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
+    /// Store `CargoSpec::abbrev`.
     pub(crate) fn set_abbrev(self, abbrev: StringID) {
-        (self.s.set_abbrev)(self.spec_mut(), abbrev.base());
+        write_field!(self.0, abbrev, abbrev);
+    }
+
+    /// Store `CargoSpec::sprite`.
+    pub(crate) fn set_sprite(self, sprite: SpriteID) {
+        write_field!(self.0, sprite, sprite);
+    }
+
+    /// Store `CargoSpec::grffile`.
+    pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
+        write_field!(self.0, grffile, grffile);
+    }
+
+    /// Store `CargoSpec::group`.
+    pub(crate) fn set_group(self, group: *const SpriteGroup) {
+        write_field!(self.0, group, group);
+    }
+
+    /// Store `CargoSpec::current_payment`.
+    pub(crate) fn set_current_payment(self, current_payment: i64) {
+        write_field!(self.0, current_payment, current_payment);
     }
 }
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?
 #[must_use]
 pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
-    cargo_spec_get(crate::cargo_registry::services(), cargo)
-        .classes()
-        .any(cc)
+    cargo_spec_get(cargo).classes().any(cc)
 }
 
 /// [`is_cargo_in_class`] over classes the caller has read and a class mask, for files no

@@ -221,8 +221,7 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
     (0..produced_count(ind)).any(|slot| {
         let cargo = CargoType::from_base(unsafe { (*produced(ind, slot)).cargo });
         is_valid_cargo_type(cargo)
-            && crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo).label()
-                == CargoLabel::CT_WOOD
+            && crate::cargotype::cargo_spec_get(cargo).label() == CargoLabel::CT_WOOD
     })
 }
 /// # Safety

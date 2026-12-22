@@ -3420,7 +3420,7 @@ pub(crate) fn recompute_prices(s: &Services) {
     }
 
     // Setup cargo payment
-    for cs in crate::cargotype::iterate(crate::cargo_registry::services()) {
+    for cs in crate::cargotype::iterate() {
         cs.set_current_payment(
             i64::from(cs.initial_payment())
                 .saturating_mul(read_field!(e, inflation_payment).cast_signed())

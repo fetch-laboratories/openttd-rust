@@ -40,8 +40,6 @@ struct OpenTTDSubsidyServices {
 	void (*destroy)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 	uint16_t (*duration)() noexcept OPENTTD_SERVICE_DEFAULT(duration);
 	uint8_t (*multiplier)() noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
-	bool (*cargo_valid)(CargoType) noexcept OPENTTD_SERVICE_DEFAULT(cargo_valid);
-	bool (*manual)(CargoType) noexcept OPENTTD_SERVICE_DEFAULT(manual);
 	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
 	bool (*any_manual)() noexcept OPENTTD_SERVICE_DEFAULT(any_manual);
 	void (*dirty)() noexcept OPENTTD_SERVICE_DEFAULT(dirty);

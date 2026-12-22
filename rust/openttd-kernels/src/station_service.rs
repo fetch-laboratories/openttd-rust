@@ -56,7 +56,7 @@ use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
-use crate::linkgraph_type::NodeID;
+use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
@@ -499,7 +499,6 @@ pub struct World {
 
     /// `Station::MarkTilesDirty(cargo_change)`.
     pub(crate) mark_tiles: extern "C" fn(*mut BaseStation, bool),
-    pub(crate) cargo_registry: *const crate::cargo_registry::Services,
     pub(crate) shared: *const crate::services::Services,
 }
 impl World {
@@ -817,7 +816,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
     let mut waiting_changed = false;
     byte_inc_sat(unsafe { &raw mut (*state).fields.time_since_load });
     byte_inc_sat(unsafe { &raw mut (*state).fields.time_since_unload });
-    for cs in crate::cargotype::iterate(unsafe { &*w.cargo_registry }) {
+    for cs in crate::cargotype::iterate() {
         let cargo = cs.index();
         let ge = unsafe { cp(state, cargo) };
         /* The station might not currently be moving this cargo. */
@@ -1284,7 +1283,6 @@ pub(crate) unsafe fn move_goods_to_station(
 #[repr(C)]
 pub struct Links {
     pub(crate) graphs: &'static live::Services,
-    pub(crate) automatic_distribution: extern "C" fn(u8) -> bool,
     pub(crate) goods_entry:
         extern "C" fn(*mut BaseStation, u8) -> *const crate::station_base::GoodsEntry,
     /// `&st->goods[cargo].GetOrCreateData().cargo`.
@@ -1379,7 +1377,8 @@ pub(crate) unsafe fn reroute_cargo(
 unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
-        let auto_distributed = (l.automatic_distribution)(cargo.base());
+        let auto_distributed = unsafe { &*w.shared }.settings().distribution_type(cargo)
+            != DistributionType::DT_MANUAL;
         let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
             continue;
@@ -1927,9 +1926,7 @@ fn get_load_amount(
         .test(crate::engine_type::EngineMiscFlag::NoDefaultCargoMultiplier)
         && !air_mail
     {
-        let multiplier =
-            crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), v.cargo_type())
-                .multiplier();
+        let multiplier = crate::cargotype::cargo_spec_get(v.cargo_type()).multiplier();
         load_amount = ceil_div(load_amount.wrapping_mul(u32::from(multiplier)), 0x100);
     }
     /* Zero load amount breaks a lot of things. */
@@ -2956,12 +2953,10 @@ crate::abi::layouts! {
         station_list_invalidation,
 
         mark_tiles,
-        cargo_registry,
         shared,
     };
     "OpenTTDStationLinks" ["probe"] => Links {
         graphs,
-        automatic_distribution,
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };
     "OpenTTDStationLoading" ["probe"] => Loading {

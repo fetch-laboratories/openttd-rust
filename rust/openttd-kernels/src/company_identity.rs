@@ -61,8 +61,6 @@ pub struct Services {
     pub build_owner_legend: extern "C" fn() -> (),
     /// `&Company::face`.
     pub face: extern "C" fn(*mut OpenTTDCompany) -> *mut CompanyManagerFace,
-    /// `CargoSpec::Get(cargo_type)->is_freight`.
-    pub is_freight: extern "C" fn(crate::cargo_type::CargoType) -> bool,
     /// The object table, resolved at the call: its initialiser reaches this table.
     pub objects: extern "C" fn() -> *const crate::objects::ObjectServices,
     /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
@@ -763,7 +761,7 @@ pub(crate) fn get_engine_livery_scheme(
             }
             native_assert!(is_valid_cargo_type(cargo_type));
             if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
-                if (s.is_freight)(cargo_type) {
+                if crate::cargotype::cargo_spec_get(cargo_type).is_freight() {
                     LiveryScheme::LS_FREIGHT_WAGON
                 } else if parent_engine_type == EngineID::Invalid {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
@@ -1026,7 +1024,6 @@ crate::abi::layouts! {
         admin_update,
         build_owner_legend,
         face,
-        is_freight,
         objects,
         pool,
     };

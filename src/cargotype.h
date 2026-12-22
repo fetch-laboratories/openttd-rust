@@ -70,37 +70,14 @@ static const uint8_t INVALID_CARGO_BITNUM = 0xFF; ///< Constant representing inv
 
 static const uint TOWN_PRODUCTION_DIVISOR = 256;
 
-/** Specification of a cargo type. */
-struct CargoSpec {
-	CargoLabel label;                ///< Unique label of the cargo type.
-	uint8_t bitnum = INVALID_CARGO_BITNUM; ///< Cargo bit number, is #INVALID_CARGO_BITNUM for a non-used spec.
-	PixelColour legend_colour;
-	PixelColour rating_colour;
-	uint8_t weight;                    ///< Weight of a single unit of this cargo type in 1/16 ton (62.5 kg).
-	uint16_t multiplier = 0x100; ///< Capacity multiplier for vehicles. (8 fractional bits)
-	CargoClasses classes; ///< Classes of this cargo type. @see CargoClass
-	int32_t initial_payment;           ///< Initial payment rate before inflation is applied.
-	uint8_t transit_periods[2];
+struct CargoSpec;
+struct GRFFile;
+struct SpriteGroup;
+#include "rust/rust_vector.h"
+#include "abi-record-cargo_spec.h"
 
-	bool is_freight;                 ///< Cargo type is considered to be freight (affects train freight multiplier).
-	TownAcceptanceEffect town_acceptance_effect; ///< The effect that delivering this cargo type has on towns. Also affects destination of subsidies.
-	TownProductionEffect town_production_effect = INVALID_TPE; ///< The effect on town cargo production.
-	uint16_t town_production_multiplier = TOWN_PRODUCTION_DIVISOR; ///< Town production multiplier, if commanded by TownProductionEffect.
-	CargoCallbackMasks callback_mask;             ///< Bitmask of cargo callbacks that have to be called
-
-	StringID name;                   ///< Name of this type of cargo.
-	StringID name_single;            ///< Name of a single entity of this type of cargo.
-	StringID units_volume;           ///< Name of a single unit of cargo of this type.
-	StringID quantifier;             ///< Text for multiple units of cargo of this type.
-	StringID abbrev;                 ///< Two letter abbreviation for this cargo type.
-
-	SpriteID sprite;                 ///< Icon to display this cargo type, may be \c 0xFFF (which means to resolve an action123 chain).
-
-	const struct GRFFile *grffile;   ///< NewGRF where #group belongs to.
-	const struct SpriteGroup *group;
-
-	Money current_payment;
-
+/** Specification of a cargo type. The members are the Rust record's (OpenTTDCargoSpec, cargotype.rs); this adds no data. */
+struct CargoSpec : OpenTTDCargoSpec {
 	/**
 	 * Determines index of this cargospec
 	 * @return index (in the CargoSpec::array array)
@@ -192,16 +169,17 @@ struct CargoSpec {
 	static IterateWrapper Iterate(size_t from = 0) { return IterateWrapper(from); }
 
 	/** List of cargo specs for each Town Product Effect. */
-	static std::array<std::span<const CargoSpec *>, NUM_TPE> town_production_cargoes;
+	static RustVector<const CargoSpec *> (&town_production_cargoes)[NUM_TPE];
 
 private:
-	static CargoSpec array[NUM_CARGO]; ///< Array holding all CargoSpecs
+	static CargoSpec (&array)[NUM_CARGO]; ///< Array holding all CargoSpecs
 
 	friend void SetupCargoForClimate(LandscapeType l);
 	friend void BuildCargoLabelMap();
 	friend inline CargoType GetCargoTypeByLabel(CargoLabel ct);
 
 };
+static_assert(sizeof(CargoSpec) == sizeof(OpenTTDCargoSpec) && alignof(CargoSpec) == alignof(OpenTTDCargoSpec));
 
 extern CargoTypes &_cargo_mask;
 extern CargoTypes &_standard_cargo_mask;
@@ -219,8 +197,8 @@ Dimension GetLargestCargoIconSize();
 
 void InitializeSortedCargoSpecs();
 extern std::span<uint8_t, NUM_CARGO> _sorted_cargo_types;
-extern std::span<const CargoSpec *> _sorted_cargo_specs;
-extern std::span<const CargoSpec *> _sorted_standard_cargo_specs;
+extern RustVector<const CargoSpec *> &_sorted_cargo_specs;
+extern RustVector<const CargoSpec *> &_sorted_standard_cargo_specs;
 
 /**
  * Does cargo \a c have cargo class \a cc?
