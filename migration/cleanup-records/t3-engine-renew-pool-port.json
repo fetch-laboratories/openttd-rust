@@ -35,12 +35,13 @@
       "tools/migration/aircraft-range.cpp": 2,
       "tools/migration/engine-pool.hpp": 21,
       "tools/migration/windows-abi/aircraft.inc": 1,
+      "tools/migration/windows-abi/ship.inc": 2,
       "tools/simulation/engine-loading-console.inc": 1
     },
     "counter": "tools_cpp",
     "existing_alternatives": "The probes stubbed the removed engine lookup slots with lambdas; with the slots gone the only route is the pool descriptor the tables carry. One shared header replaces a hand-built descriptor in each probe. engine-loading-console.inc stays by root's ruling 1 on #637 and calls the mapping view export its removed C++ forward called.",
     "kind": "growth",
-    "reason": "#637 PR 1: engine-pool.hpp, a descriptor over a probe's own engine records, for the aircraft, aircraft range, road and ship probes; the engine layout checks that moved from src/tests/engine.cpp to windows-abi/engine_loading.inc; and the console's direct mapping view.",
+    "reason": "#637 PR 1: engine-pool.hpp, a descriptor over a probe's own engine records, for the aircraft, aircraft range, road and ship probes; the engine layout checks that moved from src/tests/engine.cpp to windows-abi/engine_loading.inc; the ship probe's starting destination and its engine placed at the order's invalidation, which observe that order; and the console's direct mapping view.",
     "retirement_condition": "engine-pool.hpp retires with the last probe that includes it; the layout checks with the generated engine declarations; the console with the NewGRF resolver.",
     "retiring_owner": "#656 for the vehicle controller probes; #736's named consumers (phase 5) for the console and the layout checks"
   }
