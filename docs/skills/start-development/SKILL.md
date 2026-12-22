@@ -29,7 +29,7 @@ Handle finished work first, then planned work per [selection](../../planning.md#
 Follow [workflow](../../workflow.md), [cadences](../../root-workflow.md#cadences) and [automatic rollback](../../root-workflow.md#automatic-rollback-and-wind-down).
 
 ### 3. Plan more work
-Trigger next-phase planning (incl. pre-phase-4 Emscripten) per [goal and phases](../../planning.md#goal-and-phases), at phase exit, or on `issues.py` unplaced issues. Size/place per [selection](../../planning.md#selection), [placement](../../planning.md#issue-placement-and-deferral), "Phases" and [world-state](../../design/world-state.md) (routine agent counts). Queue in [ready queue](../../team.md#ready-queue-and-pipelining).
+Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-phases), at phase exit, or on `issues.py` unplaced issues. Size/place per [selection](../../planning.md#selection), [placement](../../planning.md#issue-placement-and-deferral), "Phases" and [world-state](../../design/world-state.md) (routine agent counts). Queue in [ready queue](../../team.md#ready-queue-and-pipelining).
 
 ### 4. Refresh course and take stock
 - Before stocktakes/planning, `git fetch`; if `AGENTS.md`, routed docs, ADRs, "Phases" or "Latest steering actions" changed on `origin/rust-migration`, update, reread and apply first.
