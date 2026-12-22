@@ -19,7 +19,7 @@ Snapshot at merge 265 (`dd63c22730`, 2026-12-22). Zero rollbacks since merge 32.
 | Exports / callback slots | 1,742 / 1,632 |
 
 - **Baselines:** 14 shared-accessor hits, 40 rebound-callee, 0 orphan-export (baseline retired by #1297), 19 uncalled-member-export, 0 uncalled-free-function.
-- **Closed cleanup inventories (m263):** 414 missing comments (405 at m255; the rise is a counting error, as every comment is present, and #1324 corrects the count), 415 bare-integer sites, 46 export-only >7-param functions (45), 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
+- **Closed cleanup inventories (m263):** 78 missing comment lines (#1330's corrected count, the same at m255, m263 and m270), 415 bare-integer sites, 46 export-only >7-param functions (45), 0 runtime `#892` assertions (`migration/clippy-debt.json`: 1,896 rows / 5,240 diagnostics).
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -l`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); next all-member deep check runs at phase 2's exit ([deep checks](deep-checks.md#policy)).
 
@@ -77,19 +77,16 @@ Root's first actions:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 fills the slots ([selection](planning.md#selection)). Re-read each plan against current base before dispatch.
 
-Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges).
-
-Next free slot, ahead of the ports: **#1333** (the Rust test executable's first launch on Windows times out and has removed two PRs from the queue; no plan needed, scope on the issue).
+Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart; state is on each PR and in root's #3 status comment: **#1227 PR 4** (merged, 267), **#637 PR 1** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7907069431); closes #497), **#906 PR 2** (merged, 268) and **#638 PR 2** ([rulings](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7921937826); `objects-console.cpp` stays for phase 5, recorded on #736), then the tools batch **#1324** ([answers](https://github.com/fetch-laboratories/openttd-rust/issues/1324#issuecomment-7940538666)) and **#638 PR 3** ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7939439559); built on #638 PR 2's branch, and reviewed only after that merges), then **#1333** (the Rust test executable's first launch on Windows times out and removes PRs from the queue) and **#637 PR 2**. #637 PR 1 is merge 269 and the tools batch merge 270.
 
 Planned and reviewed; each waits for #638 PR 2 (#1331):
 1. **#634 PR 1** (the cargo-packet, cargo-payment and road-stop pools with `CAPA`, `CAPY` and `ROAD`; 250–330; not beside #656 PR 2; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7939893746)).
 2. **#638 PR 4** (the depot and sign pools; 170–220; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/638#issuecomment-7940226012)).
 
-Planned and reviewed; each waits for #637 PR 1 (#1328):
+Planned and reviewed:
 
-3. **#637 PR 2** (`table/engines.h` and `order_sort`; the order of tied sort keys reaches no multiplayer, save or mod, so no user question; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/637#issuecomment-7942392280)).
-4. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #1327 and #1328, not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
-5. **#907 PR 2** (the group pool on `RecordPool`, `GRPS` and the unit-number generator; 300–380; after #637 PR 1 and #638 PRs 2 and 3, not beside a #656 PR; [plan review and rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7946987540)).
+3. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; ready; not beside #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
+4. **#907 PR 2** (the group pool on `RecordPool`, `GRPS` and the unit-number generator; 300–380; after #637 PR 1 and #638 PRs 2 and 3, not beside a #656 PR; [plan review and rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7946987540)).
 
 Ready to plan (in order):
 - **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2** (the station record) once its PR 1 is in review.
