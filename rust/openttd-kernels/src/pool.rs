@@ -980,7 +980,7 @@ impl<T: PoolRecord> RecordPool<T> {
 
     /// `T::Get(index)` of a `size_t` index that may not fit the ID: [`Self::get`] at that width.
     #[expect(unsafe_code, reason = "reads the live pool")]
-    pub(crate) fn get_raw(&self, index: usize) -> *mut T {
+    pub(crate) fn get_at(&self, index: usize) -> *mut T {
         // SAFETY: The pool is never freed.
         unsafe {
             TypedPool::<usize, T, T>::from_descriptor(PoolCore::descriptor(self.core())).get(index)

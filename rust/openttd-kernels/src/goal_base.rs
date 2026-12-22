@@ -112,7 +112,7 @@ impl GoalRef {
 
     /// `Goal::Get(index)` of a `size_t` index, which the pool's assertion tests in full.
     pub(crate) fn get(index: usize) -> Self {
-        Self(GOAL_POOL.get_raw(index))
+        Self(GOAL_POOL.get_at(index))
     }
 }
 
