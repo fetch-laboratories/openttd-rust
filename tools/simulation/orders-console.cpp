@@ -12,7 +12,7 @@
 #include "command_func.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
-#include "depot_base.h"
+#include "depot-sign-fixture.hpp"
 #include "gfx_func.h"
 #include "network/network.h"
 #include "openttd.h"
@@ -145,7 +145,7 @@ static bool VisitsScenario(std::span<std::string_view> args)
 	auto depot = [&](Vehicle *u, VehicleOrderID index, OrderDepotActionFlags action, CargoType cargo) {
 		TileIndex from = Station::Get(u->GetOrder(0)->GetDestination().ToStationID())->xy;
 		const Depot *best = nullptr;
-		for (const Depot *d : Depot::Iterate()) {
+		for (const Depot *d : FixtureDepots()) {
 			if (GetTileOwner(d->xy) != FIXTURE_GET(u, Owner, owner) || !(FIXTURE_GET(u, Type, type) == VEH_TRAIN ? IsRailDepotTile(d->xy) : IsRoadDepotTile(d->xy))) continue;
 			if (best == nullptr || DistanceManhattan(from, d->xy) < DistanceManhattan(from, best->xy)) best = d;
 		}
@@ -267,7 +267,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		CheckCommand("group-start", Command<CMD_SET_TIMETABLE_START>::Do(DoCommandFlag::Execute, v->index, true, TimerGameTick::counter + 200));
 		CheckCommand("on-time", Command<CMD_SET_VEHICLE_ON_TIME>::Do(DoCommandFlag::Execute, v->index, true));
 		const Depot *depot = nullptr;
-		for (Depot *candidate : Depot::Iterate()) if (candidate->xy == FIXTURE_GET(v, Tile, tile)) depot = candidate;
+		for (Depot *candidate : FixtureDepots()) if (candidate->xy == FIXTURE_GET(v, Tile, tile)) depot = candidate;
 		if (depot == nullptr) std::abort();
 		Order order;
 		order.MakeGoToDepot(depot->index, OrderDepotTypeFlag::PartOfOrders, {}, OrderDepotActionFlag::Unbunch, CARGO_NO_REFIT);

@@ -143,7 +143,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _waypoint_chunk_handlers
     native_entry(*b"CHKP"),
     // _depot_chunk_handlers
-    native_entry(*b"DEPT"),
+    Entry::Rust(&super::depot_sl::DEPT),
     // _order_chunk_handlers
     Entry::Rust(&super::order_sl::BKOR),
     Entry::Rust(&super::order_sl::ORDR),
@@ -180,7 +180,7 @@ static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     Entry::Rust(&super::town_sl::HIDS),
     native_entry(*b"CITY"),
     // _sign_chunk_handlers
-    native_entry(*b"SIGN"),
+    Entry::Rust(&super::signs_sl::SIGN),
     // _station_chunk_handlers
     native_entry(*b"STNS"),
     native_entry(*b"STNN"),

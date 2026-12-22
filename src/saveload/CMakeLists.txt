@@ -4,7 +4,6 @@ add_files(
     afterload.cpp
     cargopacket_sl.cpp
     company_sl.cpp
-    depot_sl.cpp
     economy_sl.cpp
     game_sl.cpp
     gamelog_sl.cpp
@@ -21,7 +20,6 @@ add_files(
     saveload_filter.h
     saveload_internal.h
     settings_sl.cpp
-    signs_sl.cpp
     station_sl.cpp
     subsidy_sl.cpp
     town_sl.cpp

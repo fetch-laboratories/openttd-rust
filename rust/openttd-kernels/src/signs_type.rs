@@ -18,10 +18,5 @@ impl SignID {
     /// Native `INVALID`.
     pub const Invalid: Self = Self(u16::MAX);
 }
-/// Opaque native `Sign`; valid only while its native pool shell lives.
-#[repr(C)]
-pub struct Sign {
-    _private: [u8; 0],
-}
 /// Native `MAX_LENGTH_SIGN_NAME_CHARS`.
 pub const MAX_LENGTH_SIGN_NAME_CHARS: usize = 32;

@@ -46,10 +46,10 @@
 
 static void FixTTDDepots()
 {
-	for (const Depot *d : Depot::Iterate(252)) {
+	for (Depot *d : _depot_pool.Iterate(252)) {
 		if (!IsDepotTile(d->xy) || GetDepotIndex(d->xy) != d->index) {
 			/** Workaround for SVXConverter bug, depots 252-255 could be invalid */
-			delete d;
+			DeleteDepot(d);
 		}
 	}
 }
@@ -315,13 +315,13 @@ static const OldChunks depot_chunk[] = {
 
 static bool LoadOldDepot(LoadgameState &ls, int num)
 {
-	Depot *d = new (DepotID(num)) Depot();
+	Depot *d = NewDepot(DepotID(num));
 	if (!LoadChunk(ls, d, depot_chunk)) return false;
 
 	if (d->xy != 0) {
 		d->town = RemapTown(d->xy);
 	} else {
-		delete d;
+		DeleteDepot(d);
 	}
 
 	return true;
@@ -1041,18 +1041,18 @@ static const OldChunks sign_chunk[] = {
 
 static bool LoadOldSign(LoadgameState &ls, int num)
 {
-	Sign *si = new (SignID(num)) Sign();
+	Sign *si = NewSign(SignID(num));
 	if (!LoadChunk(ls, si, sign_chunk)) return false;
 
 	if (_old_string_id != 0) {
 		if (_savegame_type == SGT_TTO) {
-			if (_old_string_id != 0x140A) si->name = CopyFromOldName(_old_string_id + 0x2A00);
+			if (_old_string_id != 0x140A) openttd_rust_old_name_assign(_old_string_id + 0x2A00, &si->name);
 		} else {
-			si->name = CopyFromOldName(RemapOldStringID(_old_string_id));
+			openttd_rust_old_name_assign(RemapOldStringID(_old_string_id), &si->name);
 		}
 		si->owner = OWNER_NONE;
 	} else {
-		delete si;
+		DeleteSign(si);
 	}
 
 	return true;

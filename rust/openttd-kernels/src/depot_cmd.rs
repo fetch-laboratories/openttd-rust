@@ -1,18 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Command handling for depots (`depot_cmd.cpp`).
-//!
-//! `Depot` stays a native pool record (#638): this module reaches it through its pool's
-//! leaves. A `*mut Depot` a leaf returns names a live record for the synchronous command,
-//! serialized by the game-state mutex, and the leaves that take one read or write only that
-//! record.
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::depot_type::{Depot, DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
+use crate::depot_base::{DepotRef, iterate_depots};
+use crate::depot_type::{DepotID, MAX_LENGTH_DEPOT_NAME_CHARS};
 use crate::map_func::World;
 use crate::services::{
     ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost, Services as Shared,
 };
 use crate::table::strings::STR_ERROR_NAME_MUST_BE_UNIQUE;
-use crate::tile_type::TileIndex;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_func::{set_window_classes_dirty, set_window_dirty};
@@ -20,28 +15,14 @@ use crate::window_type::{WindowClass, WindowNumber};
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The leaves of the native depot pool and the command services `CmdRenameDepot` calls.
+    /// The command services `CmdRenameDepot` calls.
     "OpenTTDDepotServices" ["depot"] => pub struct Services {
         /// The shared command checks.
         pub command: &'static CommandServices = &crate::test_tables::COMMANDS,
         /// The `CommandCost` leaves.
         pub costs: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
-        /// `Depot::GetIfValid`.
-        pub depot: extern "C" fn(u16) -> *mut Depot,
-        /// `Depot::Get`, with its native assertion on an invalid index.
-        pub get: extern "C" fn(u16) -> *mut Depot,
-        /// `Depot::name`.
-        pub name: extern "C" fn(*const Depot) -> ByteSpan,
-        /// `Depot::GetPoolSize`.
-        pub pool_size: extern "C" fn() -> u32,
-        /// Canonical `MakeDefaultName<Depot>` leaf, shared by every depot type.
-        pub rail: &'static crate::rail_cmd::RailCommandServices = &crate::test_tables::RAIL_COMMANDS,
-        /// `Depot::name = text`.
-        pub set_name: extern "C" fn(*mut Depot, ByteSpan),
         /// The shared service table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `Depot::xy`, as its base tile index.
-        pub xy: extern "C" fn(*const Depot) -> u32,
     }
 }
 
@@ -54,29 +35,10 @@ struct CmdRenameDepot {
     text: ByteSpan,
 }
 
-impl Services {
-    /// `Depot::GetIfValid(index)`.
-    pub(crate) fn get_if_valid(&self, index: DepotID) -> *mut Depot {
-        (self.depot)(index.base())
-    }
-    /// `Depot::Get(index)`.
-    pub(crate) fn get(&self, index: DepotID) -> *mut Depot {
-        (self.get)(index.base())
-    }
-    /// `d->xy`.
-    pub(crate) fn xy(&self, d: *const Depot) -> TileIndex {
-        TileIndex::from_base((self.xy)(d))
-    }
-}
-
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
-fn is_unique_depot_name(s: &Services, name: ByteSpan) -> bool {
-    for index in (0..=u16::MAX).take((s.pool_size)() as usize) {
-        let d = s.get_if_valid(DepotID::from_base(index));
-        if d.is_null() {
-            continue;
-        }
-        let d_name = (s.name)(d);
+fn is_unique_depot_name(name: ByteSpan) -> bool {
+    for d in iterate_depots() {
+        let d_name = d.name();
         if d_name.size != 0 && d_name.same_bytes(name) {
             return false;
         }
@@ -87,12 +49,11 @@ fn is_unique_depot_name(s: &Services, name: ByteSpan) -> bool {
 
 /// `CmdRenameDepot`: rename a depot.
 fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameDepot) {
-    let d = s.get_if_valid(args.depot_id);
-    if d.is_null() {
+    let Some(d) = DepotRef::get_if_valid(args.depot_id) else {
         return crate::command_func::cmd_error(out);
-    }
+    };
 
-    out.tile_ownership(s.command, s.xy(d));
+    out.tile_ownership(s.command, d.xy());
     if out.failed() {
         return;
     }
@@ -103,32 +64,32 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
         if (s.shared.utf8_length)(args.text.data, args.text.size) >= MAX_LENGTH_DEPOT_NAME_CHARS {
             return crate::command_func::cmd_error(out);
         }
-        if !is_unique_depot_name(s, args.text) {
+        if !is_unique_depot_name(args.text) {
             return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
         }
     }
 
     if flags.test(DoCommandFlag::Execute) {
+        let world = World::new(s.shared);
         if reset {
-            (s.set_name)(d, args.text);
-            (s.rail.depot_name)(d);
+            d.set_name(ByteSpan::EMPTY);
+            crate::town::make_default_name(&world, d);
         } else {
-            (s.set_name)(d, args.text);
+            d.set_name(args.text);
         }
 
         /* Update the orders and depot */
         set_window_classes_dirty(WindowClass::WC_VEHICLE_ORDERS);
-        set_window_dirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber::from(s.xy(d)));
+        set_window_dirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber::from(d.xy()));
 
         /* Update the depot list */
-        let world = World::new(s.shared);
-        let vt = world.get_depot_vehicle_type(s.xy(d));
+        let vt = world.get_depot_vehicle_type(d.xy());
         set_window_dirty(
             get_window_class_for_vehicle_type(vt),
             VehicleListIdentifier {
                 r#type: VehicleListType::VL_DEPOT_LIST,
                 vtype: vt,
-                company: world.owner(s.xy(d)),
+                company: world.owner(d.xy()),
                 index: u32::from(args.depot_id.base()),
             }
             .to_window_number(),
@@ -166,11 +127,13 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
 mod tests {
     use super::{CmdRenameDepot, Services, cmd_rename_depot};
     use crate::command_type::{DoCommandFlag, DoCommandFlags};
-    use crate::depot_type::{Depot, DepotID};
+    use crate::depot_base::DepotRef;
+    use crate::depot_base::fixture::TestDepots;
+    use crate::depot_type::DepotID;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::services::{ByteSpan, CommandCost, Cost};
-    use crate::tile_type::TileType;
-    use crate::window_func::testing::{Effect, take};
+    use crate::tile_type::{TileIndex, TileType};
+    use crate::window_func::testing::{Effect, observe, take};
     use crate::window_type::{WindowClass, WindowNumber};
     use std::cell::{Cell, RefCell};
 
@@ -180,44 +143,23 @@ mod tests {
     const ID: DepotID = DepotID::from_base(5);
 
     thread_local! {
-        static DEPOT: Cell<u8> = const { Cell::new(0) };
-        /// The calls of the depot's leaves and the cost, in order.
-        static CALLS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+        /// The depot's name and number at each window call, and the cost calls, in order.
+        static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static COMPANY: Cell<*const crate::company::Services> = const { Cell::new(std::ptr::null()) };
     }
-    fn call(name: &'static str) {
-        CALLS.with(|c| c.borrow_mut().push(name));
+    fn call(text: String) {
+        CALLS.with(|c| c.borrow_mut().push(text));
     }
-    fn depot_ptr() -> *mut Depot {
-        DEPOT.with(Cell::as_ptr).cast()
+    /// The stored name and number of the depot.
+    #[expect(unsafe_code, reason = "reads the live depot's name")]
+    fn state() -> String {
+        let d = DepotRef::get(ID);
+        // SAFETY: The live depot's name.
+        let name = unsafe { d.name().bytes() };
+        format!("{} {}", String::from_utf8_lossy(name), d.town_cn())
     }
-    extern "C" fn depot(id: u16) -> *mut Depot {
-        assert_eq!(id, ID.base());
-        depot_ptr()
-    }
-    extern "C" fn pool_size() -> u32 {
-        u32::from(ID.base()) + 1
-    }
-    extern "C" fn other_depots(id: u16) -> *mut Depot {
-        if id == ID.base() {
-            depot_ptr()
-        } else {
-            std::ptr::null_mut()
-        }
-    }
-    extern "C" fn xy(d: *const Depot) -> u32 {
-        assert_eq!(d, depot_ptr().cast_const());
-        XY
-    }
-    extern "C" fn name(_: *const Depot) -> ByteSpan {
-        ByteSpan::EMPTY
-    }
-    extern "C" fn set_name(_: *mut Depot, _: ByteSpan) {
-        call("set_name");
-    }
-    extern "C" fn depot_name(d: *mut Depot) {
-        assert_eq!(d, depot_ptr());
-        call("MakeDefaultName");
+    extern "C" fn no_towns() -> usize {
+        0
     }
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
         size
@@ -232,7 +174,7 @@ mod tests {
         COMPANY.with(Cell::get)
     }
     extern "C" fn zero(_: *mut CommandCost) {
-        call("zero");
+        call("zero".into());
     }
 
     /// A depot table of test doubles over a map whose tile `XY` is a road depot of company
@@ -275,6 +217,7 @@ mod tests {
                 current_company,
                 local_company,
                 utf8_length,
+                town_count: no_towns,
                 ..crate::test_tables::SHARED
             }));
         COMPANY.with(|c| {
@@ -289,37 +232,30 @@ mod tests {
                 company,
                 ..crate::test_tables::COMMANDS
             })),
-            costs: Box::leak(Box::new(crate::services::CommandCostServices {
-                success: crate::test_tables::const_true1,
-                zero,
-                ..crate::test_tables::COMMAND_COSTS
-            })),
-            rail: Box::leak(Box::new(crate::rail_cmd::RailCommandServices {
-                depot_name,
-                ..crate::test_tables::RAIL_COMMANDS
-            })),
-            depot,
-            pool_size,
-            xy,
-            name,
-            set_name,
             ..Services::TEST_TABLE
         }))
     }
+    const COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
+        success: crate::test_tables::const_true1,
+        zero,
+        ..crate::test_tables::COMMAND_COSTS
+    };
 
     /// `CmdRenameDepot` with `DoCommandFlag::Execute` assigns the name, or clears it and makes
-    /// the default name, then dirties the orders windows, the depot's window and its depot
-    /// list, in the original's order; without it, it makes no write and no window call. The
+    /// the default name, which takes the town's lowest free number, then dirties the orders
+    /// windows, the depot's window and its depot list, in the original's order; without it, it makes no write and no window call. The
     /// depot list's window number is the original's `VehicleListIdentifier(VL_DEPOT_LIST,
     /// VEH_ROAD, OWNER, ID).ToWindowNumber()`: `OWNER << 28 | VEH_ROAD << 26 | VL_DEPOT_LIST <<
     /// 23 | ID`.
     #[test]
     fn rename_depot_dirties_the_orders_depot_and_depot_list_windows_in_order() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let s = services();
-        let s = &Services {
-            depot: other_depots,
-            ..*s
-        };
+        let depots = TestDepots::new();
+        let d = depots.add_at(ID.base(), |d| d.xy = TileIndex::from_base(XY));
+        observe(Some(|_| call(state())));
         let text = b"Depot";
         let named = ByteSpan::of(text);
         let reset = ByteSpan::EMPTY;
@@ -333,20 +269,24 @@ mod tests {
             Effect::SetWindowDirty(WindowClass::WC_ROADVEH_LIST, list),
         ];
         let out = std::ptr::null_mut::<CommandCost>();
-        for (text, writes) in [
-            (named, vec!["zero", "set_name", "zero"]),
-            (reset, vec!["zero", "set_name", "MakeDefaultName", "zero"]),
-        ] {
+        for (text, written) in [(named, "Depot 9"), (reset, " 0")] {
             take();
             CALLS.with(|c| c.borrow_mut().clear());
+            d.set_name(ByteSpan::EMPTY);
+            d.set_town_cn(9);
             let args = CmdRenameDepot { depot_id: ID, text };
-            cmd_rename_depot(s, Cost(out, s.costs), DoCommandFlags::from_base(0), args);
+            cmd_rename_depot(s, Cost(out, &COSTS), DoCommandFlags::from_base(0), args);
             assert_eq!(take(), []);
             assert_eq!(CALLS.with(RefCell::take), ["zero", "zero"]);
+            assert_eq!(state(), " 9");
             let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
-            cmd_rename_depot(s, Cost(out, s.costs), execute, args);
+            cmd_rename_depot(s, Cost(out, &COSTS), execute, args);
             assert_eq!(take(), expected);
-            assert_eq!(CALLS.with(RefCell::take), writes);
+            assert_eq!(
+                CALLS.with(RefCell::take),
+                ["zero", written, written, written, "zero"]
+            );
         }
+        observe(None);
     }
 }

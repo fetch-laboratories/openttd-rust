@@ -25,6 +25,9 @@ void openttd_rust_afterload_house_type_to_m8(const OpenTTDSharedServices *);
 void openttd_rust_afterload_hq_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_industry_animation_state(const OpenTTDSharedServices *);
 uint8_t openttd_rust_afterload_make_objects(const OpenTTDSharedServices *);
+void openttd_rust_afterload_depot_build_dates();
+void openttd_rust_afterload_depot_indices(const OpenTTDOrdersLeaves *);
+void openttd_rust_afterload_depot_names(const OpenTTDSharedServices *);
 void openttd_rust_afterload_move_height_level(const OpenTTDSharedServices *);
 void openttd_rust_afterload_non_flooding_water(const OpenTTDSharedServices *);
 void openttd_rust_afterload_object_bits(const OpenTTDSharedServices *);
@@ -39,6 +42,7 @@ const char *openttd_rust_afterload_road_type_bits(const OpenTTDSharedServices *,
 void openttd_rust_afterload_semaphore_bit(const OpenTTDSharedServices *);
 const char *openttd_rust_afterload_set_water_class_depending_on_surroundings(const OpenTTDSharedServices *, uint32_t, bool);
 void openttd_rust_afterload_ship_depot_owner(const OpenTTDSharedServices *);
+void openttd_rust_afterload_sign_owners(const OpenTTDSharedServices *);
 void openttd_rust_afterload_signal_states(const OpenTTDSharedServices *);
 void openttd_rust_afterload_snow_and_tree_bits(const OpenTTDSharedServices *);
 void openttd_rust_afterload_station_type_field_size(const OpenTTDSharedServices *);
