@@ -482,9 +482,29 @@ fn sign_test_mode_matches_original_without_mutations() {
     };
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let signs = TestSigns::new();
+    let before = Record {
+        owner: CompanyID::from_base(0),
+        x: 11,
+        y: 22,
+        z: 33,
+        kdtree_valid: true,
+        name: *b"Kept",
+    };
     for index in [0, 2] {
-        signs.add_at(index, |si| si.owner = CompanyID::from_base(0));
+        signs.add_at(index, |si| {
+            si.owner = before.owner;
+            (si.x, si.y, si.z) = (before.x, before.y, before.z);
+            si.sign.kdtree_valid = before.kdtree_valid;
+            si.name = NativeVec::from_vec(before.name.to_vec());
+        });
     }
+    // Both signs stay live with every member as it was.
+    let assert_unchanged = |command: &str| {
+        let live: Vec<_> = iterate_signs()
+            .map(|si| (si.index().base(), state(si)))
+            .collect();
+        assert_eq!(live, [(0, before), (2, before)], "{command}");
+    };
     *ERROR.lock().unwrap() = None;
     let out = Cost(std::ptr::null_mut(), &COSTS);
     let test = DoCommandFlags::from_base(0);
@@ -499,6 +519,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         },
     );
     actual.push(("place-test".into(), result(Some(placed))));
+    assert_unchanged("place-test");
     cmd_rename_sign(
         &services,
         out,
@@ -509,6 +530,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         },
     );
     actual.push(("rename-other-test".into(), result(None)));
+    assert_unchanged("rename-other-test");
     cmd_move_sign(
         &services,
         out,
@@ -519,6 +541,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         },
     );
     actual.push(("move-other-test".into(), result(None)));
+    assert_unchanged("move-other-test");
     cmd_rename_sign(
         &services,
         out,
@@ -529,6 +552,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         },
     );
     actual.push(("delete-test".into(), result(None)));
+    assert_unchanged("delete-test");
     let full_services = Services {
         // Exhaustion must refuse before even the native length read. All reads
         // and mutations except allocation/cost therefore use aborting defaults.
@@ -552,7 +576,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     // SAFETY: As above.
     unsafe { max_size.write(saved) };
     actual.push(("place-full-test".into(), result(Some(placed))));
-    assert!(iterate_signs().map(|si| si.index().base()).eq([0, 2]));
+    assert_unchanged("place-full-test");
     let oracle = crate::oracle::parse(include_str!("test-mode-oracle.txt"));
     assert_eq!(crate::oracle::check(&oracle, "test-mode", actual), 5);
 }
