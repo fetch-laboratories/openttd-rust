@@ -62,7 +62,6 @@ static GRFFile road_abi_grf{}, road_abi_new_grf{};
 static uint32_t road_abi_unknown_results = 0;
 static std::string road_abi_unknown_file;
 static OpenTTDVehicle *RoadAbiHandle() { road_abi_vehicle.shell = reinterpret_cast<OpenTTDVehicleShell *>(&road_abi_vehicle); return &road_abi_vehicle; }
-static int road_abi_station; ///< Its address is the opaque station shell.
 /* The road controller reads the probe's single stop, at tile 100, in Rust's pool. */
 static const OpenTTDRoadStopServices road_abi_stops{
 	.primary = [](uint32_t tile, RoadStopType) noexcept { CHECK(tile == 100); return road_abi_probe->stop; },
@@ -292,17 +291,16 @@ static void RoadBoundary()
 	road_abi_vehicle.z_pos = 10; road_abi_vehicle.direction = 1;
 	t.shared.movement = &movement;
 	t.shared.map = &map.statics;
-	/* At the stopping frame Station::GetByTile resolves the bay's station 55 once; the station table's link-graph binding gives its index. */
-	static OpenTTDLiveGraphServices bay_graphs{};
-	bay_graphs.station_id = [](const BaseStation *st) noexcept { CHECK(st == reinterpret_cast<BaseStation *>(&road_abi_station)); return uint16_t{55}; };
-	static OpenTTDStationServices bay_station_table{};
-	bay_station_table.graphs = &bay_graphs;
-	static OpenTTDStationCommandServices bay_commands{};
-	bay_commands.station = &bay_station_table;
+	/* At the stopping frame Station::GetByTile resolves the bay's station 55 through its pool. */
+	static FixtureStationPool bay_pool;
+	static const std::unique_ptr<OpenTTDBaseStation, decltype(&openttd_rust_base_station_delete)> bay_station{openttd_rust_base_station_new(), openttd_rust_base_station_delete};
+	bay_station->index = StationID(55);
+	bay_station->facilities = StationFacility::BusStop;
+	bay_pool.Put(55, bay_station.get());
 	static OpenTTDSharedServices bay_shared{};
-	bay_shared.station_commands = []() noexcept -> const OpenTTDStationCommandServices * { return &bay_commands; };
+	bay_shared.map = &map.statics;
+	bay_shared.station_pool = &bay_pool.address;
 	static OpenTTDAirportResolverServices bay_stations{};
-	bay_stations.by_tile = [](uint32_t tile) noexcept { CHECK(tile == 100); return reinterpret_cast<Station *>(&road_abi_station); };
 	bay_stations.shared = &bay_shared;
 	auto previous_stations = openttd_rust_airport_exchange(&bay_stations);
 

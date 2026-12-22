@@ -140,14 +140,14 @@ bool IsHangar(Tile t)
  */
 void Station::UpdateVirtCoord()
 {
-	Point pt = RemapCoords2(TileX(this->xy) * TILE_SIZE, TileY(this->xy) * TILE_SIZE);
+	Point pt = RemapCoords2(TileX(this->Record().xy) * TILE_SIZE, TileY(this->Record().xy) * TILE_SIZE);
 
 	pt.y -= 32 * ZOOM_BASE;
-	if (this->facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
+	if (this->Record().facilities.Test(StationFacility::Airport) && this->airport.type == AT_OILRIG) pt.y -= 16 * ZOOM_BASE;
 
 	if (this->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(this->index));
 
-	this->sign.UpdatePosition(pt.x, pt.y, GetString(STR_VIEWPORT_STATION, this->index, this->facilities), GetString(STR_STATION_NAME, this->index, this->facilities));
+	this->sign.UpdatePosition(pt.x, pt.y, GetString(STR_VIEWPORT_STATION, this->index, this->Record().facilities), GetString(STR_STATION_NAME, this->index, this->Record().facilities));
 
 	_viewport_sign_kdtree.Insert(ViewportSignKdtreeItem::MakeStation(this->index));
 
@@ -245,7 +245,7 @@ const OpenTTDStationLinks &GetRustStationLinks() noexcept { return _rust_station
  */
 void UpdateStationAcceptance(Station *st, bool show_msg)
 {
-	openttd_rust_station_acceptance(st, &_rust_station_services, show_msg);
+	openttd_rust_station_acceptance(st->record, &_rust_station_services, show_msg);
 }
 
 
@@ -1079,7 +1079,7 @@ void FillTileDescAirport(TileIndex tile, TileDesc &td)
 static void GetTileDesc_Station(TileIndex tile, TileDesc &td)
 {
 	td.owner[0] = GetTileOwner(tile);
-	td.build_date = BaseStation::GetByTile(tile)->build_date;
+	td.build_date = BaseStation::GetByTile(tile)->Record().build_date;
 
 	if (IsAnyRoadStop(tile)) FillTileDescRoadStop(tile, td);
 	if (HasStationRail(tile)) FillTileDescRailStation(tile, td);
@@ -1115,7 +1115,7 @@ static bool ClickTile_Station(TileIndex tile)
 {
 	const BaseStation *bst = BaseStation::GetByTile(tile);
 
-	if (bst->facilities.Test(StationFacility::Waypoint)) {
+	if (bst->Record().facilities.Test(StationFacility::Waypoint)) {
 		ShowWaypointWindow(Waypoint::From(bst));
 	} else if (IsHangar(tile)) {
 		const Station *st = Station::From(bst);
@@ -1176,7 +1176,7 @@ void CcMoveStationName(Commands, const CommandCost &result, StationID station_id
 
 void UpdateStationDockingTiles(Station *st)
 {
-	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st);
+	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st->record);
 }
 
 void BuildOilRig(TileIndex tile)

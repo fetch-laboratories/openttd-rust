@@ -846,32 +846,59 @@ mod tests {
         static STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
             crate::station_cmd::CommandServicesTable {
                 road_waypoint_tile_area: absent_area,
+                stop_area: absent_stop_area,
                 ..crate::test_tables::STATION_COMMANDS
             };
-        /// The pool of the stations below: a waypoint at the sign (7), without a tile area.
-        static STATIONS: *const *const crate::pool::PoolDescriptor =
-            crate::test_kit::TestStations::one(WAYPOINT, |st| {
-                crate::base_station_base::set_xy(st, TileIndex::from_base(7));
-                crate::base_station_base::add_facilities(
-                    st,
-                    crate::station_type::StationFacilities::from_element(
-                        crate::station_type::StationFacility::Waypoint,
-                    ),
-                );
-            })
-            .0;
+        /// The pool of the stations below, their signs at tile 7 and without a tile area:
+        /// station 0, which has no road stop, and a waypoint.
+        static STATIONS: *const *const crate::pool::PoolDescriptor = {
+            use crate::base_station_base::{add_facilities, set_xy};
+            use crate::station_type::{StationFacilities, StationFacility};
+            let stations = Box::leak(Box::new(crate::test_kit::TestStations::new()));
+            for (id, facility) in [
+                (STATION, StationFacility::BusStop),
+                (WAYPOINT, StationFacility::Waypoint),
+            ] {
+                stations.add(id, |st| {
+                    set_xy(st, TileIndex::from_base(7));
+                    add_facilities(st, StationFacilities::from_element(facility));
+                });
+            }
+            stations.slot()
+        };
     }
+    const STATION: crate::station_type::StationID = crate::station_type::StationID::from_base(0);
     const WAYPOINT: crate::station_type::StationID =
         crate::station_type::StationID::from_base(4321);
     extern "C" fn absent_area(
         wp: *mut crate::base_station_base::BaseStation,
     ) -> *mut crate::tilearea::TileArea {
         assert_eq!(crate::base_station_base::index(wp), WAYPOINT);
+        absent_stop_area(wp, false)
+    }
+    extern "C" fn absent_stop_area(
+        _: *mut crate::base_station_base::BaseStation,
+        _: bool,
+    ) -> *mut crate::tilearea::TileArea {
         Box::into_raw(Box::new(crate::tilearea::TileArea::new(
             TileIndex::INVALID_TILE,
             0,
             0,
         )))
+    }
+    extern "C" fn no_stop(
+        _: *mut crate::base_station_base::BaseStation,
+        _: bool,
+    ) -> *mut crate::roadstop_base::RoadStop {
+        ptr::null_mut()
+    }
+    extern "C" fn no_road_stops() -> *const crate::road_stop::RoadStopServices {
+        const STOPS: crate::road_stop::RoadStopServices = crate::road_stop::RoadStopServices {
+            primary: crate::test_tables::unreachable2,
+            head: no_stop,
+            is_bus: crate::test_tables::const_true1,
+        };
+        &STOPS
     }
     extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
         STATION_COMMANDS.with(ptr::from_ref)
@@ -894,6 +921,7 @@ mod tests {
         }));
         let s = Services {
             movement,
+            road_stops: no_road_stops,
             station_commands,
             station_pool: STATIONS.with(|pool| *pool),
             ..crate::services::fixture(ptr::null_mut(), unexpected_random)
