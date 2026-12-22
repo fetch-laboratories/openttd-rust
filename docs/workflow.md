@@ -41,7 +41,12 @@ The implementer takes its own PR through review and the merge queue; root watche
 - One whole-PR re-check of fixing commits runs only if a fix changed behaviour, test evidence or a body's operations (name/comment/type/arg-struct/Minor-only fixes need none; note why in the status comment). If it returns Major findings, one closure check runs under the same test beside preflight.
 - A re-check or closure check also judges all pending JSON cleanup records and post-review changed exempt `#[expect(unsafe_code)]` items (`python3 tools/ci.py acceptances PR --head <reviewed SHA>`; comment-only edits outside macro inputs need no new review). An accepted re-check, or any closure check, is the last review: fix findings (or record allowed [design-fault](porting.md#design-faults) residue in the PR body), note changes in the status comment, and queue without further review. Escalate input-producible behaviour differences to root first.
 - Post-review scoped exceptions (one reviewer each, scoped to those commits): CI-found simulation behaviour fix (behaviour); conflicting base update ([integration](#integration), behaviour); pending cleanup record or post-review changed `unsafe_code` item body after the last unsafe-reviewing report ([records review](review-brief.md#a-records-review) at head via `ci.py reviewer PR records --commits ...`; comment-only edits outside macro inputs need none). CI warnings, platform errors and speed medians need no new review. A review stopping without findings and disposition counts as no review.
-- **Hard stop:** a PR takes at most seven review reports in all, base-update and records reviews included (provisional; #1340 makes the tool count them). At seven, root starts no other: it reads what is left itself, then queues the PR or stops it.
+- **Two rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md)), whatever asks for the next one. This limit overrides every other line here:
+  1. The first stage; its parallel reviewers are one round.
+  2. The re-check. Before starting it, take any base update the PR needs and finish its cleanup records, so that this one reviewer also covers conflict resolutions, records and changed `unsafe_code` items.
+  3. Only if something still needs review: one reviewer, at the final head, for everything outstanding together (closure check, conflicts, records, late fixes).
+
+  After the third round no review of any kind starts. Fix its findings; root reads what is left itself, then queues the PR or stops it. If `enqueue` still demands a review, the PR waits for #1340, which teaches the tool this rule.
 
 ### Integration
 

@@ -16,7 +16,7 @@ The full review of merges 238 to 277 that Steering 45 was not. The user: "i just
 
 - **Local compute is the largest cost:** builds, tests, simulations and preflight took 68% of slot time on 12-21 and 58% on 12-22, about 3,500 slot-minutes. 60 of 136 preflights failed. Fixes: #1350, #1349.
 - **#1290 caused #1333, unrecorded until now.** Its `[profile.test] opt-level = 1` doubled the unit-test compile (Windows queue job 21.4 s, then 45.8 s on the next merge), pushed the first evidence test past CTest's 120 s and removed #1326, #1328 and #1330 from the queue. Linux stands at 46 to 74 s under the same limit.
-- **The review cap promised to the user leaked:** #1328 took nine reports (the other 19 ports two to six), because base-update reviews are exempt. The 10 base-update reviews and the 5 records reviews after them found no Major. Hard stop at seven, and #1340 items 6 and 7.
+- **The review cap promised to the user leaked:** #1328 took nine reports (the other 19 ports two to six), because base-update reviews are exempt. The 10 base-update reviews and the 5 records reviews after them found no Major. This review set the stop at seven reports; the user corrected it the same day to two rounds, three at most ([ADR 0059](../adr/0059-at-most-three-review-rounds.md)). #1340 items 6 and 7 enforce it.
 - **#1337 could not have queued as its note said:** its last base merge needs a behaviour review.
 - **Four ready entries were listed as waiting,** the phase-4 trigger was said to be about to fire (six items wait on nothing), and the `AfterLoadGame` remainder had no owner (#1351).
 - **C++ fixtures:** tracked `tools/` C++ rose 346 lines, one new header per moved record.

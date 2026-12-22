@@ -23,3 +23,4 @@ Everything about how agents execute the work — porting rules, tooling, CI matr
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
 | [0057](0057-networking-moves-to-phase-5.md) | Networking waits until Phase 5 |
+| [0059](0059-at-most-three-review-rounds.md) | A pull request gets two review rounds, three at most |

@@ -79,7 +79,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Phase 2 f
 
 Planned and reviewed:
 1. **#1350** (build speed: cache preflight's probe compiles, unit tests without LTO, CPU-seconds in the run log), at once ([rule](planning.md#selection)).
-2. The tools batch **#1340**, after #1341 and before #1343 (what a base review covers, a hard stop on review rounds, `content-protocol` misses, comments that no longer describe the code; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
+2. The tools batch **#1340**, in the first slot that frees after #1337 and #1350 (the limit of three review rounds, what a re-check and a base review cover, `content-protocol` misses, comments that no longer describe the code; [answers](https://github.com/fetch-laboratories/openttd-rust/issues/1340#issuecomment-7957559446)).
 
 Ready to plan now, in this order (each waits on nothing, or on one open draft whose plan is reviewed, [rule](team.md#ready-queue-and-pipelining)):
 1. **#1349** (fewer C++ rebuilds from shared headers, the largest cost in local builds); dispatch waits for #1342, which edits two of the headers.
@@ -108,18 +108,18 @@ Steering 46 (2026-12-22, after merge 277), the full review that Steering 45 was 
 1. **#1337 needs a base-behaviour review of 990d8dfede before it queues.** The base-update check already says so; do not queue it on the resume note alone.
 2. **Merge the drafts in the order #1337, #1342, #1341, #1343.** It saves one conflicting base update and its review.
 3. **Local compute is the largest cost:** 68% and 58% of slot time in the two port sessions. #1350 goes first, beside #1337; #1349 is planned at once. Once #1350 merges, each open draft takes the base before its next preflight.
-4. **Review rounds have a hard stop at seven** ([rule](workflow.md#review)); #1328 took nine.
+4. **Two review rounds, three at most** ([ADR 0059](adr/0059-at-most-three-review-rounds.md), [rule](workflow.md#review)). #1337 has used two, so the review in item 1 is its last. #1340 goes early because the tool does not know the limit yet.
 5. Fill slots under [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md): two implementers unless the user lifts the limit for the session. Build-speed PRs count against it.
 6. Ask the user only what [who decides](../AGENTS.md#who-decides) names.
 
 Provisional for Steering 47 to judge:
 - **#1350:** on its own tree at one load, an unchanged repeat of the probe step costs under half the CPU-seconds of an empty cache; over the first 20 full runs that reach the step at least 70% of its compiles are hits; and the first `evidence-rust` test in the Linux queue jobs (46 to 74 s now, limit 120 s) has a median under 45 s over five runs.
 - **#1170:** the passing preflight median is under 380 s over 30 runs (485 s now).
-- **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes seven reports.
+- **#1277:** close it if none of the ten ports after #1340 merges takes a third records review, and no PR passes three rounds (8 of the last 20 ports did).
 - **Base-update reviews:** 0 of 10 found a Major. If the next 10 find none, narrow what triggers one.
 - **The build-speed exception:** what its PRs saved in CPU-seconds against the tooling lines and slot time they took.
 - **#736:** tracked `tools/` C++ (15,778) is below 12,000 once #634 PR 5, #635 PR 4 and #656 PR 5 merge. Those owners hold about 5,975 of its lines, so the earlier line of 15,432 would have passed with most of them kept.
-- **The 8,000-line question and the seven-report stop** are steering's own figures; correct them if they bite wrongly.
+- **The 8,000-line question** is steering's own figure; correct it if it bites wrongly.
 - **Fidelity:** all 20 ports of merges 256 to 277 have been read. No further audit is due until an area's first ports merge, the review rules or model change, or a divergence reaches `rust-migration`.
 
 ## Trackers and exclusions
@@ -142,8 +142,8 @@ The session ran from 06:00Z to 17:30Z on 2026-12-22 and stopped at merge 277. Th
 | Work | State | Next action |
 | --- | --- | --- |
 | **#1337** (#635 PR 1, industries; draft, head `65eefa0cc7`, worktree `t3-3a341584-11da0952c3019576`; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/635#issuecomment-7951592522)) | 9,426 changed lines, about 600 net fork C++ removed. Reviews answered, the last findings by comments alone. Build, CTest 194 of 194 and preflight 61 of 61 passed at head. `native` failed at `fafa5fc145` on four `stations-commands` scenarios, a fixture fault fixed in `358917fee9` | First to resume, since #1343 waits on it: one base-behaviour review of 990d8dfede (four save-version constants in `saveload.rs`), then the PR body, ready and `native`, queue. Count its speed again after the merge, TGP included |
-| **#1341** (#1058, `CargoSpec`; draft, head `b31e7c0bbc`, worktree `t3-ed827834-aafbfac5bef88450`) | Rust checks and the lint debt ratchet pass at head; the last full preflight, before the final edit, passed 60 of 61. No conflict | Third to merge. Give the persistent-storage shell its new owner in the cleanup record before it closes #638. Preflight, ready with the speed check, `native`, both reviews |
-| **#1342** (#656 PR 2a, vehicle records; draft, head `0485551ffe`, worktree `t3-4baff89b-a73a22b049c21d68`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-7956823469)) | All 10 planned scenarios equal; ABI probe, 317 CTest cases, Rust tests and the compile check pass | Second to merge: clean after #1337. PR body (it still says the scenarios have not run), preflight, ready with the speed check, `native`, both reviews |
+| **#1341** (#1058, `CargoSpec`; draft, head `b31e7c0bbc`, worktree `t3-ed827834-aafbfac5bef88450`) | Rust checks and the lint debt ratchet pass at head; the last full preflight, before the final edit, passed 60 of 61. No conflict | Third port to merge. Give the persistent-storage shell its new owner in the cleanup record before it closes #638. Preflight, ready with the speed check, `native`, both reviews |
+| **#1342** (#656 PR 2a, vehicle records; draft, head `0485551ffe`, worktree `t3-4baff89b-a73a22b049c21d68`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-7956823469)) | All 10 planned scenarios equal; ABI probe, 317 CTest cases, Rust tests and the compile check pass | Second port to merge: clean after #1337. PR body (it still says the scenarios have not run), preflight, ready with the speed check, `native`, both reviews |
 | **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Built on #1337's branch at `9a9ea7df5b`. 6,968 changed lines. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Last to merge: it conflicts with #1341 in 13 files and #1342 in 14. **Settled:** `rect` and `delete_ctr` stay in PR 2a. They are about 110 of its lines, and moving them costs about twice that across the two PRs. Take the base after #1342 and #1341 merge, then check fixes, the native build and scenarios |
 | Waiting on the user | Nothing | The user dropped the browser build and approved [housekeeping](root-workflow.md#housekeeping) for every session on 2026-12-22 |
 | Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
