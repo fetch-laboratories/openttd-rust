@@ -126,6 +126,9 @@ from ci_review_gate import (
     found_by_lines_of as found_by_lines_of,
 )
 from ci_review_gate import (
+    owes_found_by as owes_found_by,
+)
+from ci_review_gate import (
     independent_reviews as independent_reviews,
 )
 from ci_review_gate import (
@@ -2338,7 +2341,7 @@ def found_by_lines(
     comparison: Comparison | None, reports: list[PostedReport]
 ) -> list[str]:
     """The non-merge commits after the earliest report's commit whose message
-    has no `Found-by:`, and apart those whose `Found-by:` is outside the trailer
+    has no `Found-by:` and whose title prefix may be a fix's, and apart those whose `Found-by:` is outside the trailer
     block, or one line saying there are none. It lists and never refuses: those
     commits are pushed and reviewed, and rewording one moves the reviewed head
     and the `native` run's commit."""
@@ -2357,12 +2360,15 @@ def found_by_lines(
     forms: dict[str, list[CommitRow]] = {FOUND_BY_NONE: [], FOUND_BY_OUTSIDE: []}
     for row in rows[at + 1 :]:
         if len(row.get("parents", [])) < 2:
-            form = found_by_form(row["commit"]["message"])
-            forms.get(form, []).append(row)
+            message = row["commit"]["message"]
+            form = found_by_form(message)
+            if form != FOUND_BY_NONE or owes_found_by(message):
+                forms.get(form, []).append(row)
     missing, outside = forms[FOUND_BY_NONE], forms[FOUND_BY_OUTSIDE]
     if not missing and not outside:
         return [
-            f"Found-by: no commit after the first review report ({first[:10]}) lacks the trailer."
+            f"Found-by: no commit after the first review report ({first[:10]}) lacks "
+            "the trailer (`Cleanup` and `Doc` commits need none)."
         ]
     lines = []
     if missing:

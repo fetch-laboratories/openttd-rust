@@ -3038,6 +3038,8 @@ class CommitMsgTests(unittest.TestCase):
         self.assertEqual(self.notice(marked, self.START), (0, ""))
         merge = "Update: Merge rust-migration into work\n"
         self.assertEqual(self.notice(merge, self.START, merging=True), (0, ""))
+        for exempt in ("Cleanup #1227: Accept a record\n", "Doc: Correct a count\n"):
+            self.assertEqual(self.notice(exempt, self.START), (0, ""))
 
     def test_found_by_outside_the_trailer_block_is_refused(self) -> None:
         """#1213: #1204's form, a blank line before `Co-Authored-By:`, and
@@ -3045,6 +3047,7 @@ class CommitMsgTests(unittest.TestCase):
         for message in (
             "Fix: A finding\n\nFound-by: review\n\nCo-Authored-By: A <a@b>\n",
             "Fix: A finding\n\nFound-by: review\n\nProse after it.\n",
+            "Doc: A finding\n\nFound-by: review\n\nProse after it.\n",
         ):
             for ledger in (self.START, None):
                 with self.subTest(message=message, started=ledger is not None):

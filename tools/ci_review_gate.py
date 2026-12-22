@@ -108,6 +108,18 @@ def found_by_lines_of(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.lower().startswith("found-by:")]
 
 
+# Commits by title prefix that fix no behaviour, so none owes a `Found-by:`.
+UNFOUND_PREFIXES = frozenset({"Cleanup", "Doc"})
+
+
+def owes_found_by(message: str) -> bool:
+    """Whether an unmarked commit may be a fix, by its title's first word (#1324).
+    It reads the message as Git keeps it: `commit_title` puts the SHA first."""
+    title = next(iter(cleaned_message(message).split("\n")), "")
+    word = re.match(r"\w+", title)
+    return word is None or word[0] not in UNFOUND_PREFIXES
+
+
 def author_of(body: str) -> str:
     """The agent path named in a PR body's attribution line, or empty."""
     match = cleanup_contract.ATTRIBUTION.search(body)
