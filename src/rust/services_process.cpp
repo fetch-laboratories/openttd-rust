@@ -33,6 +33,7 @@
 #include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
+#include "../table/strings.h"
 #include "../town.h"
 #include "../vehicle_gui.h"
 #include "../widgets/station_widget.h"
