@@ -104,7 +104,13 @@ def adapter(
     from .console_adapter import console_adapter
 
     return console_adapter(
-        build, folder, env, source, name, ("_Z13AfterLoadGamev",) if afterload else ()
+        build,
+        folder,
+        env,
+        source,
+        name,
+        ("_Z13AfterLoadGamev",) if afterload else (),
+        native_test_support=True,
     )
 
 
