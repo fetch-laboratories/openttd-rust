@@ -2361,11 +2361,54 @@ mod evidence_tests {
         unreachable!("the assertion ends the child");
     }
 
+    /// Two goals, two pages and four elements of company 1, around a global goal and page and
+    /// company 2's, with an element each.
+    fn add_objectives(pools: &crate::objectives::fixture::TestObjectives) {
+        let (old, other) = (CompanyID::from_base(1), CompanyID::from_base(2));
+        let owners = [old, CompanyID::Invalid, other, old];
+        let pages = owners.map(|company| {
+            pools.add_goal(company);
+            pools.add_page(company)
+        });
+        for page in [pages[0], pages[1], pages[3], pages[0], pages[2], pages[3]] {
+            pools.add_element(page);
+        }
+    }
+    /// The slot and company of each goal and of each page, and the slot and page of each element.
+    fn objectives_left() -> [Vec<(u16, u16)>; 3] {
+        [
+            crate::goal_base::iterate_goals()
+                .map(|g| (g.index().base(), u16::from(g.company().base())))
+                .collect(),
+            crate::story_base::iterate_story_pages()
+                .map(|p| (p.index().base(), u16::from(p.company().base())))
+                .collect(),
+            crate::story_base::iterate_story_page_elements()
+                .map(|pe| (pe.index().base(), pe.page().base()))
+                .collect(),
+        ]
+    }
+    /// What `ChangeOwnershipOfCompanyItems` of company 1 leaves of [`add_objectives`].
+    fn objectives_kept() -> [Vec<(u16, u16)>; 3] {
+        let invalid = u16::from(CompanyID::Invalid.base());
+        [
+            vec![(1, invalid), (2, 2)],
+            vec![(1, invalid), (2, 2)],
+            vec![(1, 1), (4, 2)],
+        ]
+    }
+    fn empty_objectives() {
+        crate::goal_base::GOAL_POOL.clean();
+        crate::story_base::STORY_PAGE_ELEMENT_POOL.clean();
+        crate::story_base::STORY_PAGE_POOL.clean();
+    }
+
     /// Evidence 5: `ChangeOwnershipOfCompanyItems` for a takeover and for a deletion over two towns, one
-    /// group, one station and a map of no tiles.
+    /// group, one station and a map of no tiles. Either way the goals, the story pages and the
+    /// pages' elements of the old company go; the global ones and another company's stay.
     #[test]
     fn change_ownership_moves_ratings_rights_groups_and_stations() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let pools = crate::objectives::fixture::TestObjectives::new();
         let initial = RATING_INITIAL as i16;
         // A takeover: the new owner gets the old ratings, or the better of both, and the old
         // owner's exclusivity.
@@ -2373,6 +2416,7 @@ mod evidence_tests {
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
         let s = services();
+        add_objectives(&pools);
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2409,6 +2453,8 @@ mod evidence_tests {
         );
         assert!(read_field!(record(1).vehicle_defaults(), servint_ispercent));
         assert_eq!(traced(), takeover_walk());
+        assert_eq!(objectives_left(), objectives_kept());
+        empty_objectives();
         drop(world);
 
         // A deletion: no ratings move, the rights end, the group goes and the station is
@@ -2429,6 +2475,7 @@ mod evidence_tests {
         unsafe { crate::vehicle_base::set_next(parts[0], parts[1]) };
         VEHICLES.set(parts.to_vec());
         let s = services();
+        add_objectives(&pools);
         change_ownership_of_company_items(
             &s,
             &ownership(),
@@ -2468,6 +2515,7 @@ mod evidence_tests {
         assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
         assert_eq!(read_field!(finances_of(1), money), (u64::MAX >> 2) as i64);
         assert_eq!(read_field!(record(0).infrastructure(), airport), 4);
+        assert_eq!(objectives_left(), objectives_kept());
         drop(world);
     }
 

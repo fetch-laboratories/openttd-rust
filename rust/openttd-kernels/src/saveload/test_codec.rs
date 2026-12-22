@@ -283,6 +283,7 @@ pub(super) const FILE_I16: u8 = 3;
 pub(super) const FILE_U16: u8 = 4;
 pub(super) const FILE_I32: u8 = 5;
 pub(super) const FILE_U32: u8 = 6;
+pub(super) const FILE_U64: u8 = 8;
 pub(super) const FILE_STRING: u8 = 0x0A | 0x10;
 pub(super) const FILE_STRUCT: u8 = 0x0B | 0x10;
 /// Chunk types.
