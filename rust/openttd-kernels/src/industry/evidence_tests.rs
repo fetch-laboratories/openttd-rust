@@ -700,6 +700,32 @@ fn set_builtin_spec(gfx: u16, custom: bool) {
     };
 }
 
+/// The ticks of the built-in animation corpus.
+const TICKS: [u64; 22] = [
+    0,
+    1,
+    2,
+    3,
+    7,
+    8,
+    1023,
+    1024,
+    1025,
+    1056,
+    1407,
+    1408,
+    1439,
+    1440,
+    1536,
+    1568,
+    1919,
+    1920,
+    1951,
+    1952,
+    2047,
+    u64::MAX,
+];
+
 #[test]
 #[allow(unsafe_code, reason = "reads and restores the process-wide tile specs")]
 fn builtin_animation_matches_original() {
@@ -709,30 +735,6 @@ fn builtin_animation_matches_original() {
     const FRAMES: [u8; 26] = [
         0, 1, 3, 4, 5, 6, 7, 14, 23, 28, 39, 49, 50, 56, 69, 70, 96, 127, 128, 130, 191, 192, 194,
         195, 254, 255,
-    ];
-    const TICKS: [u64; 22] = [
-        0,
-        1,
-        2,
-        3,
-        7,
-        8,
-        1023,
-        1024,
-        1025,
-        1056,
-        1407,
-        1408,
-        1439,
-        1440,
-        1536,
-        1568,
-        1919,
-        1920,
-        1951,
-        1952,
-        2047,
-        u64::MAX,
     ];
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();

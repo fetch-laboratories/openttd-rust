@@ -939,7 +939,6 @@ pub(crate) unsafe fn store_psa(
     pos: u32,
     value: i32,
 ) {
-    // SAFETY: the catchment table lives for the process, and the industry for the call.
     let index = super::industry_index(c.industry);
     if index == IndustryID::Invalid {
         return;

@@ -510,12 +510,168 @@ fn old_arrays(
     ]
 }
 
+const MIN: SaveLoadVersion = SaveLoadVersion::SL_MIN_VERSION;
+const MAX: SaveLoadVersion = SaveLoadVersion::SL_MAX_VERSION;
+
+/// The rows of `_industry_desc` from `counter` to `last_cargo_accepted_at`.
+fn production_desc() -> [SaveLoad; 13] {
+    [
+        sle_var(
+            b"counter",
+            offset_of!(Industry, counter),
+            VarTypes::SLE_UINT16,
+        ),
+        sle_var(b"type", offset_of!(Industry, r#type), VarTypes::SLE_UINT8),
+        sle_var(b"owner", offset_of!(Industry, owner), VarTypes::SLE_UINT8),
+        sle_var(
+            b"random_colour",
+            offset_of!(Industry, random_colour),
+            VarTypes::SLE_UINT8,
+        ),
+        sle_condvar(
+            b"last_prod_year",
+            offset_of!(Industry, last_prod_year),
+            VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_I32),
+            MIN,
+            SaveLoadVersion::SLV_31,
+        ),
+        sle_condvar(
+            b"last_prod_year",
+            offset_of!(Industry, last_prod_year),
+            VarTypes::SLE_INT32,
+            SaveLoadVersion::SLV_31,
+            MAX,
+        ),
+        sle_var(
+            b"was_cargo_delivered",
+            offset_of!(Industry, was_cargo_delivered),
+            VarTypes::SLE_UINT8,
+        ),
+        sle_condvar(
+            b"ctlflags",
+            offset_of!(Industry, ctlflags),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
+            MAX,
+        ),
+        sle_condvar(
+            b"founder",
+            offset_of!(Industry, founder),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_70,
+            MAX,
+        ),
+        sle_condvar(
+            b"construction_date",
+            offset_of!(Industry, construction_date),
+            VarTypes::SLE_INT32,
+            SaveLoadVersion::SLV_70,
+            MAX,
+        ),
+        sle_condvar(
+            b"construction_type",
+            offset_of!(Industry, construction_type),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_70,
+            MAX,
+        ),
+        sleg_condvar(
+            b"last_cargo_accepted_at[0]",
+            old!(last_accepted),
+            VarTypes::SLE_INT32,
+            SaveLoadVersion::SLV_70,
+            SaveLoadVersion::SLV_EXTEND_INDUSTRY_CARGO_SLOTS,
+        ),
+        sleg_condarr(
+            b"last_cargo_accepted_at",
+            old!(last_accepted),
+            VarTypes::SLE_INT32,
+            16,
+            SaveLoadVersion::SLV_EXTEND_INDUSTRY_CARGO_SLOTS,
+            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
+        ),
+    ]
+}
+
+/// The rows of `_industry_desc` from `selected_layout` to its end, with the text at `text`.
+fn layout_desc(text: *mut Vec<u8>) -> [SaveLoad; 10] {
+    [
+        sle_condvar(
+            b"selected_layout",
+            offset_of!(Industry, selected_layout),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_73,
+            MAX,
+        ),
+        sle_condvar(
+            b"exclusive_supplier",
+            offset_of!(Industry, exclusive_supplier),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
+            MAX,
+        ),
+        sle_condvar(
+            b"exclusive_consumer",
+            offset_of!(Industry, exclusive_consumer),
+            VarTypes::SLE_UINT8,
+            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
+            MAX,
+        ),
+        sleg_condarr(
+            b"storage",
+            OLD_IND_PERSISTENT_STORAGE.get().cast(),
+            VarTypes::SLE_UINT32,
+            16,
+            SaveLoadVersion::SLV_76,
+            SaveLoadVersion::SLV_161,
+        ),
+        sle_condref(
+            b"psa",
+            offset_of!(Industry, psa),
+            SLRefType::REF_STORAGE,
+            SaveLoadVersion::SLV_161,
+            MAX,
+        ),
+        sle_condvar(
+            b"random",
+            offset_of!(Industry, random),
+            VarTypes::SLE_UINT16,
+            SaveLoadVersion::SLV_82,
+            MAX,
+        ),
+        sleg_condsstr(
+            b"text",
+            text,
+            VarTypes::SLE_STR.or(VarTypes::SLF_ALLOW_CONTROL),
+            SaveLoadVersion::SLV_INDUSTRY_TEXT,
+            MAX,
+        ),
+        sle_condvar(
+            b"valid_history",
+            offset_of!(Industry, valid_history),
+            VarTypes::SLE_UINT64,
+            SaveLoadVersion::SLV_INDUSTRY_NUM_VALID_HISTORY,
+            MAX,
+        ),
+        sleg_condstructlist(
+            b"accepted",
+            &SL_INDUSTRY_ACCEPTED,
+            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
+            MAX,
+        ),
+        sleg_condstructlist(
+            b"produced",
+            &SL_INDUSTRY_PRODUCED,
+            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
+            MAX,
+        ),
+    ]
+}
+
 /// `_industry_desc`, with the text at the row's staging.
 fn industry_desc([text]: [*mut Vec<u8>; 1]) -> Vec<SaveLoad> {
     const INPUTS: [usize; 2] = [INDUSTRY_ORIGINAL_NUM_INPUTS, INDUSTRY_NUM_INPUTS];
     const OUTPUTS: [usize; 2] = [INDUSTRY_ORIGINAL_NUM_OUTPUTS, INDUSTRY_NUM_OUTPUTS];
-    const MIN: SaveLoadVersion = SaveLoadVersion::SL_MIN_VERSION;
-    const MAX: SaveLoadVersion = SaveLoadVersion::SL_MAX_VERSION;
     let mut desc = vec![
         sle_condvar(
             b"location.tile",
@@ -604,151 +760,8 @@ fn industry_desc([text]: [*mut Vec<u8>; 1]) -> Vec<SaveLoad> {
             MIN,
         ));
     }
-    desc.extend([
-        sle_var(
-            b"counter",
-            offset_of!(Industry, counter),
-            VarTypes::SLE_UINT16,
-        ),
-        sle_var(b"type", offset_of!(Industry, r#type), VarTypes::SLE_UINT8),
-        sle_var(b"owner", offset_of!(Industry, owner), VarTypes::SLE_UINT8),
-        sle_var(
-            b"random_colour",
-            offset_of!(Industry, random_colour),
-            VarTypes::SLE_UINT8,
-        ),
-        sle_condvar(
-            b"last_prod_year",
-            offset_of!(Industry, last_prod_year),
-            VarTypes::SLE_FILE_U8.or(VarTypes::SLE_VAR_I32),
-            MIN,
-            SaveLoadVersion::SLV_31,
-        ),
-        sle_condvar(
-            b"last_prod_year",
-            offset_of!(Industry, last_prod_year),
-            VarTypes::SLE_INT32,
-            SaveLoadVersion::SLV_31,
-            MAX,
-        ),
-        sle_var(
-            b"was_cargo_delivered",
-            offset_of!(Industry, was_cargo_delivered),
-            VarTypes::SLE_UINT8,
-        ),
-        sle_condvar(
-            b"ctlflags",
-            offset_of!(Industry, ctlflags),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
-            MAX,
-        ),
-        sle_condvar(
-            b"founder",
-            offset_of!(Industry, founder),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_70,
-            MAX,
-        ),
-        sle_condvar(
-            b"construction_date",
-            offset_of!(Industry, construction_date),
-            VarTypes::SLE_INT32,
-            SaveLoadVersion::SLV_70,
-            MAX,
-        ),
-        sle_condvar(
-            b"construction_type",
-            offset_of!(Industry, construction_type),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_70,
-            MAX,
-        ),
-        sleg_condvar(
-            b"last_cargo_accepted_at[0]",
-            old!(last_accepted),
-            VarTypes::SLE_INT32,
-            SaveLoadVersion::SLV_70,
-            SaveLoadVersion::SLV_EXTEND_INDUSTRY_CARGO_SLOTS,
-        ),
-        sleg_condarr(
-            b"last_cargo_accepted_at",
-            old!(last_accepted),
-            VarTypes::SLE_INT32,
-            16,
-            SaveLoadVersion::SLV_EXTEND_INDUSTRY_CARGO_SLOTS,
-            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
-        ),
-        sle_condvar(
-            b"selected_layout",
-            offset_of!(Industry, selected_layout),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_73,
-            MAX,
-        ),
-        sle_condvar(
-            b"exclusive_supplier",
-            offset_of!(Industry, exclusive_supplier),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
-            MAX,
-        ),
-        sle_condvar(
-            b"exclusive_consumer",
-            offset_of!(Industry, exclusive_consumer),
-            VarTypes::SLE_UINT8,
-            SaveLoadVersion::SLV_GS_INDUSTRY_CONTROL,
-            MAX,
-        ),
-        sleg_condarr(
-            b"storage",
-            OLD_IND_PERSISTENT_STORAGE.get().cast(),
-            VarTypes::SLE_UINT32,
-            16,
-            SaveLoadVersion::SLV_76,
-            SaveLoadVersion::SLV_161,
-        ),
-        sle_condref(
-            b"psa",
-            offset_of!(Industry, psa),
-            SLRefType::REF_STORAGE,
-            SaveLoadVersion::SLV_161,
-            MAX,
-        ),
-        sle_condvar(
-            b"random",
-            offset_of!(Industry, random),
-            VarTypes::SLE_UINT16,
-            SaveLoadVersion::SLV_82,
-            MAX,
-        ),
-        sleg_condsstr(
-            b"text",
-            text,
-            VarTypes::SLE_STR.or(VarTypes::SLF_ALLOW_CONTROL),
-            SaveLoadVersion::SLV_INDUSTRY_TEXT,
-            MAX,
-        ),
-        sle_condvar(
-            b"valid_history",
-            offset_of!(Industry, valid_history),
-            VarTypes::SLE_UINT64,
-            SaveLoadVersion::SLV_INDUSTRY_NUM_VALID_HISTORY,
-            MAX,
-        ),
-        sleg_condstructlist(
-            b"accepted",
-            &SL_INDUSTRY_ACCEPTED,
-            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
-            MAX,
-        ),
-        sleg_condstructlist(
-            b"produced",
-            &SL_INDUSTRY_PRODUCED,
-            SaveLoadVersion::SLV_INDUSTRY_CARGO_REORGANISE,
-            MAX,
-        ),
-    ]);
+    desc.extend(production_desc());
+    desc.extend(layout_desc(text));
     desc
 }
 

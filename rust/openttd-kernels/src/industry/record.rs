@@ -394,6 +394,7 @@ pub extern "C" fn openttd_rust_industry_clear_cached_names() {
 pub(crate) mod fixture {
     use super::{INDUSTRY_POOL, Industry};
     use crate::industry_type::IndustryID;
+    use crate::pool::RecordPool;
     use crate::tile_type::TileIndex;
 
     /// An unpooled default industry with this index.
@@ -402,18 +403,18 @@ pub(crate) mod fixture {
     }
 
     /// The production pool's industries, which are cleaned when this is dropped.
-    pub(crate) struct TestIndustries(());
+    pub(crate) struct TestIndustries(&'static RecordPool<Industry>);
 
     impl TestIndustries {
         /// The production pool, which holds no industry.
         pub(crate) fn new() -> Self {
             assert_eq!(INDUSTRY_POOL.num_items(), 0);
-            Self(())
+            Self(&INDUSTRY_POOL)
         }
 
         /// A new industry in slot `index`, changed by `edit`.
         pub(crate) fn add_at(&self, index: u16, edit: impl FnOnce(&mut Industry)) -> *mut Industry {
-            INDUSTRY_POOL
+            self.0
                 .allocate_at(IndustryID::from_base(index), |index| {
                     let mut i = industry(index);
                     edit(&mut i);
@@ -425,7 +426,7 @@ pub(crate) mod fixture {
 
     impl Drop for TestIndustries {
         fn drop(&mut self) {
-            INDUSTRY_POOL.clean();
+            self.0.clean();
         }
     }
 }

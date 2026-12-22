@@ -1590,14 +1590,12 @@ pub(crate) unsafe fn economy_industries_daily(builder: *mut Builder, services: *
     for _ in 0..change_loop {
         if crate::random_func::chance16(s.shared(), perc, 100) {
             try_build_new_industry(builder, s);
-        } else {
-            if let Some(i) = random_industry(s) {
-                change_industry_production(i, builder, s, false);
-                set_window_dirty(
-                    WindowClass::WC_INDUSTRY_VIEW,
-                    WindowNumber::from(industry_index(i)),
-                );
-            }
+        } else if let Some(i) = random_industry(s) {
+            change_industry_production(i, builder, s, false);
+            set_window_dirty(
+                WindowClass::WC_INDUSTRY_VIEW,
+                WindowNumber::from(industry_index(i)),
+            );
         }
     }
     unsafe {

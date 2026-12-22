@@ -1041,7 +1041,7 @@ pub unsafe extern "C" fn openttd_test_industry_default(industry: *mut crate::ind
         industry.write(crate::industry::Industry::new(
             index,
             TileIndex::INVALID_TILE,
-        ))
+        ));
     };
 }
 /// The destruction of a fixture's own industry, outside the pool.

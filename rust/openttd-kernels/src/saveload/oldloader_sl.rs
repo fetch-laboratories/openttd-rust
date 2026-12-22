@@ -1578,6 +1578,41 @@ mod tests {
         assert_eq!(bus.grf_prop().local_id(), 0);
     }
 
+    /// The tables a deletion reads: an industry of no size reaches nothing else in them.
+    fn deletion_table(
+        shared: &'static crate::services::Services,
+    ) -> &'static crate::animated_tile::Services {
+        crate::test_kit::leak(crate::animated_tile::Services {
+            industries: crate::test_kit::leak(crate::industry::Services {
+                shared,
+                resolver: crate::test_kit::leak(crate::industry::resolver::ResolverServices {
+                    lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
+                    ..crate::test_tables::INDUSTRY_RESOLVER
+                }),
+                ..crate::industry::Services::TEST_TABLE
+            }),
+            ..crate::test_tables::ANIMATION
+        })
+    }
+
+    /// An industry of a TTO savegame, of town 7.
+    fn tto_industry([waiting, r#type, colour]: [u8; 3], tile: u16) -> Vec<u8> {
+        let mut data = tile.to_le_bytes().to_vec();
+        data.extend(7_u32.to_le_bytes()); // town
+        data.extend([0, 3, 0xEE, 0xEE]); // w, h, produced_cargo
+        data.extend([waiting, waiting + 1, 31, 32]); // waiting, rate
+        data.extend([0xEE, 0xEE, 0xEE, 16]); // accepts_cargo, prod_level
+        for word in [41_u16, 42, 51, 52] {
+            data.extend(word.to_le_bytes()); // this month
+        }
+        data.extend([0xEE; 2]);
+        for word in [61_u16, 62, 71, 72] {
+            data.extend(word.to_le_bytes()); // last month
+        }
+        data.extend([r#type, 77, 16, colour]); // type, counter, owner, colour
+        data
+    }
+
     /// `LoadOldIndustry` of a TTO savegame: byte-wide waiting cargo, the types above 6 moved up
     /// for the printing works and iron ore mines given their own, the production year of the
     /// current economy date and the remapped colour. A record without a tile leaves no industry,
@@ -1606,19 +1641,7 @@ mod tests {
             sprite_groups: super::super::test_codec::test_sprite_groups,
             ..crate::services::fixture(std::ptr::null_mut(), no_random)
         });
-        // The table a deletion reads: an industry of no size reaches nothing else in it.
-        let animation = crate::test_kit::leak(crate::animated_tile::Services {
-            industries: crate::test_kit::leak(crate::industry::Services {
-                shared,
-                resolver: crate::test_kit::leak(crate::industry::resolver::ResolverServices {
-                    lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
-                    ..crate::test_tables::INDUSTRY_RESOLVER
-                }),
-                ..crate::industry::Services::TEST_TABLE
-            }),
-            ..crate::test_tables::ANIMATION
-        });
-        let previous = crate::animated_tile::exchange(animation);
+        let previous = crate::animated_tile::exchange(deletion_table(shared));
         let clock = crate::timer_game_common::ClockServices {
             using_wallclock_units: calendar_units,
             ..crate::test_tables::CLOCK
@@ -1651,19 +1674,7 @@ mod tests {
             (304, 9, 255, 1),
         ];
         for (num, (tile, waiting, r#type, colour)) in cases.into_iter().enumerate() {
-            let mut data = tile.to_le_bytes().to_vec();
-            data.extend(7_u32.to_le_bytes()); // town
-            data.extend([0, 3, 0xEE, 0xEE]); // w, h, produced_cargo
-            data.extend([waiting, waiting + 1, 31, 32]); // waiting, rate
-            data.extend([0xEE, 0xEE, 0xEE, 16]); // accepts_cargo, prod_level
-            for word in [41_u16, 42, 51, 52] {
-                data.extend(word.to_le_bytes()); // this month
-            }
-            data.extend([0xEE; 2]);
-            for word in [61_u16, 62, 71, 72] {
-                data.extend(word.to_le_bytes()); // last month
-            }
-            data.extend([r#type, 77, 16, colour]); // type, counter, owner, colour
+            let mut data = tto_industry([waiting, r#type, colour], tile);
             let length = data.len() as u32;
             data.push(0xEE);
             let mut state = reading(&services, &data);
