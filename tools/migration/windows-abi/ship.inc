@@ -70,6 +70,8 @@ static void ShipBoundary()
 	ship_probe.record.shell = reinterpret_cast<OpenTTDVehicleShell *>(&ship_probe);
 	ship_probe.record.ship = state.get();
 	ship_probe.record.tile = SHIP_TILE;
+	/* A stale destination ahead of the ship: a search for it would not reverse. */
+	ship_probe.record.dest_tile = SHIP_TILE - 4;
 	ship_probe.record.first = shell;
 	openttd_rust_ship_set_state(state.get(), TRACK_BIT_X);
 	ship_probe.owner = state.get();
@@ -108,18 +110,21 @@ static void ShipBoundary()
 	ship_orders = &orders;
 	ship_probe.record.orders = orders.vehicle.get();
 	ship_vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &ship_orders->services; };
-	orders.services.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t reason) noexcept { CHECK(static_cast<void *>(v) == &ship_probe && reason == -2 && ship_probe.stage++ == 0); };
+	/* The engine enters the pool here, so a search, which reads it, asserts before the order's invalidation. */
+	static FixtureEnginePool ship_engines;
+	ship_vehicle.engine_pool = &ship_engines.address;
+	orders.services.invalidate_vehicle_order = [](OpenTTDVehicleShell *v, int32_t reason) noexcept {
+		CHECK(static_cast<void *>(v) == &ship_probe && reason == -2 && ship_probe.stage++ == 0);
+		ship_engines.Put(0, ship_engine);
+	};
 	/* The depot order's tile is `Depot::Get(dest)->xy`, through the shared depot table. */
 	static int ship_depot;
 	static OpenTTDDepotServices ship_depots{};
 	ship_depots.get = [](uint16_t destination) noexcept { CHECK(destination == 0x1234); return reinterpret_cast<Depot *>(&ship_depot); };
 	ship_depots.xy = [](const Depot *d) noexcept { CHECK(d == reinterpret_cast<const Depot *>(&ship_depot)); return uint32_t{SHIP_DEST}; };
 	orders.services.depots = &ship_depots;
-	static FixtureEnginePool ship_engines;
-	ship_engines.Put(0, ship_engine);
-	ship_vehicle.engine_pool = &ship_engines.address;
 	leaves.update_viewport = [](OpenTTDVehicle *v, bool force_update, bool update_delta) noexcept {
-		/* The search ran for the order's destination before the ship turned. */
+		/* The turn is the search's answer for the order's destination, behind the ship. */
 		CHECK(ship_probe.stage++ == 1 && v == &ship_probe.record && force_update && update_delta && ship_probe.record.dest_tile == SHIP_DEST);
 		CHECK(ship_probe.record.direction == DIR_SW && ship_probe.record.cur_speed == 0 && ship_probe.record.hash_tile_current != nullptr);
 		CHECK(openttd_rust_ship_path_size(openttd_rust_ship_state_path(ship_probe.owner)) == 0);
