@@ -283,14 +283,6 @@ bool Engine::IsVariantHidden(CompanyID c) const
 }
 
 /**
- * Initializes the #EngineOverrideManager with the default engines.
- */
-void EngineOverrideManager::ResetToDefaultMapping()
-{
-	openttd_rust_engine_mapping_defaults(&GetRustEngineLoadingServices());
-}
-
-/**
  * Looks up an EngineID in the EngineOverrideManager
  * @param type Vehicle type
  * @param grf_local_id The local id in the newgrf

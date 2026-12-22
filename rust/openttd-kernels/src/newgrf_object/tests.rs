@@ -2,7 +2,7 @@
 //! `ResetObjects` and `ObjectOverrideManager::SetEntitySpec` over the Rust specs, with
 //! expectations from `table/object_land.h` and `newgrf_commons.cpp` of the pinned original.
 use super::*;
-use crate::override_manager::{OverrideManagerBase, openttd_rust_object_register_manager};
+use crate::override_manager::{self, EntityIDMapping};
 use crate::table::strings::{
     STR_LAI_OBJECT_DESCRIPTION_COMPANY_HEADQUARTERS, STR_LAI_OBJECT_DESCRIPTION_COMPANY_OWNED_LAND,
     STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE, STR_LAI_OBJECT_DESCRIPTION_TRANSMITTER,
@@ -171,7 +171,7 @@ fn slots() -> Vec<(u16, u8, Vec<u32>)> {
 /// gap below a slot past the specs with default records, and its move drops the badges of the
 /// slot it replaces. Out of IDs, it leaves both the specs and the file's spec as they are.
 #[test]
-#[expect(unsafe_code, reason = "the test's manager, registered for the process")]
+#[expect(unsafe_code, reason = "the object manager under its fixture's lock")]
 fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     if crate::services_assert::isolate_test_check(
         "newgrf_object::tests::set_entity_spec_reuses_saved_mappings_and_fills_gaps",
@@ -180,11 +180,19 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
         return;
     }
     ObjectClass::reset();
-    let manager = Box::leak(Box::new(OverrideManagerBase::new(5, 9, u16::MAX)));
-    openttd_rust_object_register_manager(manager);
-    // The savegame mapped local ID 3 of the file to type 7.
-    // SAFETY: `manager` is live and no other reference reaches the mapping.
+    let _managers = override_manager::fixture::Managers::install();
+    // The savegame mapped local ID 3 of the file to type 7, and another file has every type
+    // from 9.
+    // SAFETY: The fixture's lock; no other reference reaches a mapping.
     unsafe {
+        let manager = &mut *override_manager::object_mngr();
+        for id in 9..manager.max_entities() {
+            *manager.mappings(id) = EntityIDMapping {
+                grfid: 1,
+                entity_id: id,
+                substitute_id: 0,
+            };
+        }
         let map = manager.mappings(7);
         (*map).grfid = 0x4142_4344;
         (*map).entity_id = 3;
@@ -209,7 +217,7 @@ fn set_entity_spec_reuses_saved_mappings_and_fills_gaps() {
     set_entity_spec(&raw mut new);
     slots_now = slots();
     assert_eq!(slots_now[5], (4, 1, vec![8]));
-    // ID 6, then 8; 9 is past the manager's maximum, so the last spec stays in the file.
+    // ID 6, then 8; every later one is taken, so the last spec stays in the file.
     let mut six = file_spec(5, &[]);
     set_entity_spec(&raw mut six);
     let mut eight = file_spec(6, &[]);

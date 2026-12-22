@@ -165,110 +165,23 @@ public:
 	}
 };
 
-/**
- * Maps an entity id stored on the map to a GRF file.
- * Entities are objects used ingame (houses, industries, industry tiles) for
- * which we need to correlate the ids from the grf files with the ones in the
- * the savegames themselves.
- * An array of EntityIDMapping structs is saved with the savegame so
- * that those GRFs can be loaded in a different order, or removed safely. The
- * index in the array is the entity's ID stored on the map.
- *
- * The substitute ID is the ID of an original entity that should be used instead
- * if the GRF containing the new entity is not available.
- */
-struct EntityIDMapping {
-	uint32_t grfid;          ///< The GRF ID of the file the entity belongs to
-	uint16_t entity_id; ///< The entity ID within the GRF file
-	uint16_t substitute_id; ///< The (original) entity ID to use if this GRF is not available
-};
+/* EntityIDMapping, OverrideManagerBase and the six managers are defined in Rust (override_manager.rs) and read in place. */
+#include "abi-record-override_manager.h"
 
-#include "rust/override_manager_ffi.h"
-
-class OverrideManagerBase {
-protected:
-	OpenTTDOverrideManager *rust_owner;
-	std::span<uint16_t> entity_overrides;
-	std::span<uint32_t> grfid_overrides;
-
-	uint16_t max_offset;   ///< what is the length of the original entity's array of specs
-	uint16_t max_entities; ///< what is the amount of entities, old and new summed
-
-	uint16_t invalid_id;   ///< ID used to detected invalid entities
-
-public:
-	std::span<EntityIDMapping> mappings;
-
-	OverrideManagerBase(uint16_t offset, uint16_t maximum, uint16_t invalid);
-	OverrideManagerBase(const OverrideManagerBase &other);
-	OverrideManagerBase &operator=(const OverrideManagerBase &other);
-	virtual ~OverrideManagerBase();
-
-	void ResetOverride();
-	void ResetMapping();
-
-	void Add(uint16_t local_id, uint32_t grfid, uint entity_type);
-
-	uint32_t GetGRFID(uint16_t entity_id) const;
-	uint16_t GetSubstituteID(uint16_t entity_id) const;
-	virtual uint16_t GetID(uint16_t grf_local_id, uint32_t grfid) const;
-
-	inline uint16_t GetMaxMapping() const { return this->max_entities; }
-	inline uint16_t GetMaxOffset() const { return this->max_offset; }
-};
-
-
-struct HouseSpec;
-class HouseOverrideManager : public OverrideManagerBase {
-public:
-	HouseOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-};
-
-
-struct IndustrySpec;
-class IndustryOverrideManager : public OverrideManagerBase {
-public:
-	IndustryOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-	uint16_t GetID(uint16_t grf_local_id, uint32_t grfid) const override;
-
-};
-
-
-struct IndustryTileSpec;
-class IndustryTileOverrideManager : public OverrideManagerBase {
-public:
-	IndustryTileOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-};
-
-struct AirportSpec;
-class AirportOverrideManager : public OverrideManagerBase {
-public:
-	AirportOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-};
-
-struct AirportTileSpec;
-class AirportTileOverrideManager : public OverrideManagerBase {
-public:
-	AirportTileOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-
-};
-
-struct ObjectSpec;
-class ObjectOverrideManager : public OverrideManagerBase {
-public:
-	ObjectOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid);
-};
-
-extern HouseOverrideManager _house_mngr;
-extern IndustryOverrideManager _industry_mngr;
-extern IndustryTileOverrideManager _industile_mngr;
-extern AirportOverrideManager _airport_mngr;
-extern AirportTileOverrideManager _airporttile_mngr;
-extern ObjectOverrideManager _object_mngr;
+extern "C" OverrideManagerBase *openttd_rust_house_mngr();
+extern "C" OverrideManagerBase *openttd_rust_industry_mngr();
+extern "C" OverrideManagerBase *openttd_rust_industile_mngr();
+extern "C" OverrideManagerBase *openttd_rust_airport_mngr();
+extern "C" OverrideManagerBase *openttd_rust_airporttile_mngr();
+extern "C" OverrideManagerBase *openttd_rust_object_mngr();
+extern "C" uint16_t openttd_rust_override_get(const OverrideManagerBase *, uint16_t, uint32_t);
+extern "C" uint16_t openttd_rust_industry_definition_id(const OverrideManagerBase *, uint16_t, uint32_t);
+inline OverrideManagerBase &_house_mngr = *openttd_rust_house_mngr();
+inline OverrideManagerBase &_industry_mngr = *openttd_rust_industry_mngr();
+inline OverrideManagerBase &_industile_mngr = *openttd_rust_industile_mngr();
+inline OverrideManagerBase &_airport_mngr = *openttd_rust_airport_mngr();
+inline OverrideManagerBase &_airporttile_mngr = *openttd_rust_airporttile_mngr();
+inline OverrideManagerBase &_object_mngr = *openttd_rust_object_mngr();
 
 uint32_t GetTerrainType(TileIndex tile, TileContext context = TCX_NORMAL);
 uint32_t GetCompanyInfo(CompanyID owner, const struct Livery *l = nullptr);

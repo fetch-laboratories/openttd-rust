@@ -384,8 +384,6 @@ pub struct Services {
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
     // NewGRF files and callbacks.
-    /// `AllocateSound(num)` (`newgrf_sound.cpp`): the first of `num` new entries.
-    pub allocate_sound: extern "C" fn(u32) -> *mut crate::sound_type::SoundEntry,
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
     /// `badges.push_back(index)` of a spec's native badge list, for `FinaliseBadges`. It retires
@@ -467,41 +465,26 @@ pub struct Services {
     ),
     /// `GetLanguage(newgrflangid)` (`strings.cpp`): the metadata, or null.
     pub get_language: extern "C" fn(u8) -> *const crate::language::LanguageMetadata,
-    /// `GetNumSounds()` (`newgrf_sound.cpp`).
-    pub get_num_sounds: extern "C" fn() -> u32,
-    /// `GetSound(sound_id)` (`newgrf_sound.cpp`): the entry, or null past the end.
-    pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
     pub language_metadata_get_case_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
     /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
     pub language_metadata_get_gender_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
-    /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
-    pub sound_entry_assign: extern "C" fn(
+    /// `target->data = source->data`: the native assignment, which counts the owners.
+    pub sound_data_assign:
+        extern "C" fn(*mut crate::sound_type::SoundEntry, *const crate::sound_type::SoundEntry),
+    /// `std::uninitialized_value_construct_n(first, count)`: the entries `_sounds.insert` adds.
+    pub sound_entries_construct: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
+    /// `std::destroy_n(first, count)`: the entries `_sounds.clear` ends.
+    pub sound_entries_destroy: extern "C" fn(*mut crate::sound_type::SoundEntry, usize),
+    /// `std::uninitialized_move_n(source, count, target)`, then `std::destroy_n(source,
+    /// count)`: the entries `_sounds` moves as it grows.
+    pub sound_entries_relocate: extern "C" fn(
+        *mut crate::sound_type::SoundEntry,
         *mut crate::sound_type::SoundEntry,
         usize,
-        *const crate::sound_type::SoundEntry,
     ),
-    /// Store `base[index].file`.
-    pub sound_entry_set_file: extern "C" fn(
-        *mut crate::sound_type::SoundEntry,
-        usize,
-        *mut crate::sprite_file_type::SpriteFile,
-    ),
-    /// Store `base[index].file_offset`.
-    pub sound_entry_set_file_offset:
-        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, usize),
-    /// Store `base[index].grf_container_ver`.
-    pub sound_entry_set_grf_container_ver:
-        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
-    /// Store `base[index].priority`.
-    pub sound_entry_set_priority: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
-    /// Store `base[index].source`.
-    pub sound_entry_set_source:
-        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, crate::sound_type::SoundSource),
-    /// Store `base[index].volume`.
-    pub sound_entry_set_volume: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
@@ -802,7 +785,6 @@ crate::abi::layouts! {
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
-        allocate_sound,
         badge_list_assign,
         badge_list_push_back,
         bridge_spec_ctrl_flags,
@@ -833,17 +815,12 @@ crate::abi::layouts! {
         get_company_info,
         get_error_message_from_location_callback_result,
         get_language,
-        get_num_sounds,
-        get_sound,
         language_metadata_get_case_index,
         language_metadata_get_gender_index,
-        sound_entry_assign,
-        sound_entry_set_file,
-        sound_entry_set_file_offset,
-        sound_entry_set_grf_container_ver,
-        sound_entry_set_priority,
-        sound_entry_set_source,
-        sound_entry_set_volume,
+        sound_data_assign,
+        sound_entries_construct,
+        sound_entries_destroy,
+        sound_entries_relocate,
         sprite_groups,
         // Native library operations.
         kdtree_partition,
@@ -1039,7 +1016,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
-        allocate_sound: crate::test_tables::unreachable1,
         badge_list_assign: crate::test_tables::unreachable3,
         badge_list_push_back: crate::test_tables::unreachable2,
         bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
@@ -1070,17 +1046,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_company_info: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
         get_language: crate::test_tables::unreachable1,
-        get_num_sounds: crate::test_tables::unreachable0,
-        get_sound: crate::test_tables::unreachable1,
         language_metadata_get_case_index: crate::test_tables::unreachable3,
         language_metadata_get_gender_index: crate::test_tables::unreachable3,
-        sound_entry_assign: crate::test_tables::unreachable3,
-        sound_entry_set_file: crate::test_tables::unreachable3,
-        sound_entry_set_file_offset: crate::test_tables::unreachable3,
-        sound_entry_set_grf_container_ver: crate::test_tables::unreachable3,
-        sound_entry_set_priority: crate::test_tables::unreachable3,
-        sound_entry_set_source: crate::test_tables::unreachable3,
-        sound_entry_set_volume: crate::test_tables::unreachable3,
+        sound_data_assign: crate::test_tables::unreachable2,
+        sound_entries_construct: crate::test_tables::unreachable2,
+        sound_entries_destroy: crate::test_tables::unreachable2,
+        sound_entries_relocate: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
         kdtree_partition: crate::test_tables::unreachable2,

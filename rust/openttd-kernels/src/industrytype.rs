@@ -240,7 +240,7 @@ impl<T: Clone> Clone for NativeVec<T> {
     }
 }
 
-/// A `std::span<const T>` viewed in place: its data pointer, then its length. A span has no
+/// A `std::span<const T>` or `std::span<T>` viewed in place: its data pointer, then its length. A span has no
 /// named members; the ABI probe of `DrawTileSpriteSpan` (`tools/migration/windows-abi/sprite.inc`)
 /// checks this word order on every target. Copying a span copies the view, never the elements.
 #[repr(C)]
@@ -263,6 +263,16 @@ impl<T> NativeSpan<T> {
         data: std::ptr::null(),
         len: 0,
     };
+
+    /// `std::span<T>{data, len}`, whose elements [`Self::as_mut_ptr`] writes.
+    pub(crate) const fn from_raw(data: *mut T, len: usize) -> Self {
+        Self { data, len }
+    }
+
+    /// `data()` of a span made by [`Self::from_raw`].
+    pub(crate) const fn as_mut_ptr(&self) -> *mut T {
+        self.data.cast_mut()
+    }
 
     /// The elements the span views.
     ///

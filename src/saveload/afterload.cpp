@@ -2191,7 +2191,7 @@ bool AfterLoadGame()
 				}
 
 				if (!is_empty) {
-					ind->psa->Record().base.grfid = _industry_mngr.GetGRFID(ind->type);
+					ind->psa->Record().base.grfid = _industry_mngr.mappings[ind->type].grfid;
 				} else {
 					delete ind->psa;
 					ind->psa = nullptr;
@@ -2214,7 +2214,7 @@ bool AfterLoadGame()
 				}
 
 				if (!is_empty) {
-					st->airport.psa->Record().base.grfid = _airport_mngr.GetGRFID(st->airport.type);
+					st->airport.psa->Record().base.grfid = _airport_mngr.mappings[st->airport.type].grfid;
 				} else {
 					delete st->airport.psa;
 					st->airport.psa = nullptr;
