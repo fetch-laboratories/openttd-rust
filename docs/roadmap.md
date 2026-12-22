@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Snapshot at merge 275 (`8e0ea8ce31`, 2026-12-22). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. Merges 266 to 275 were eight ports, one tools batch and one CI fix in one session with four implementers: fork C++ fell 2,761 lines and Rust's callback slots into C++ fell from 1,632 to 1,465.
+Snapshot at merge 277 (`860be5a5cd`, 2026-12-22). Zero rollbacks since merge 32. Phases 1 and 3 and the cleanup stage have exited; phase 2 is current. The tables below are the merge-275 stocktake's (`8e0ea8ce31`), not recounted: merges 276 and 277 removed about 197 and 352 more net fork C++ lines and 23 and 17 callback slots by their PRs' own counts, which puts the fork C++ series near 251,757 and the slots near 1,425. Merges 266 to 277 were ten ports, one tools batch and one CI fix in one session with four implementers: fork C++ fell about 3,310 lines.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 275 |
 | --- | ---: |
@@ -68,7 +68,7 @@ Execution order: phase 2, then phases 4, 5, 6 ([goal and phases](planning.md#goa
 | 5 | Phase 6: vendored & final retirement | 52,831 vendored + remaining glue/tests/VM shims | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when next |
 
 Root's first actions:
-1. Follow the [resume checkpoint](#resume-checkpoint): re-enqueue the one open PR, dispatch the ready queue (phase 3 first) under the implementer limit the user gives the new session, and start planners for the ready-to-plan entries as agent slots free ([slots](team.md#slots)).
+1. Follow the [resume checkpoint](#resume-checkpoint): finish the four draft PRs, then dispatch the ready queue under the implementer limit the user gives the new session, and start planners for the ready-to-plan entries as agent slots free ([slots](team.md#slots)).
 2. Finish phase 2's pools; its exit runs the all-member deep check ([deep checks](deep-checks.md#policy)).
 3. Enforce #736 retirement in every Phase-2 pool brief (#638, #906, #637/#497, #717, #656, #634, #635, #907, #565): retire each pool's console probes, Catch2 tests and Phase-3 `*-fixture.hpp` headers inside the pool port.
 4. Before planning phase 4, open the Emscripten `question` issue ([goal and phases](planning.md#goal-and-phases)).
@@ -123,18 +123,22 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Paused at the user's request at 00:45Z on 2026-12-22, at merge 265 (`dd63c22730`). The session ran from 08:13Z on 2026-12-21 with the implementer limit lifted to four and merged ten ports with zero rollbacks.
+Paused at the user's request.
 
-No agent or job is running and the merge queue is empty. The user's 18:05Z instruction to launch no more implementers was for that session (root's reading): a new session dispatches under the limit the user gives it. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
+The session ran from 06:00Z to 17:30Z on 2026-12-22 and stopped at merge 277. The merge queue is empty and no reviewer or planner is running. The limit of four implementers was for that session: a new one dispatches under the limit the user gives it. Live state is root's [status comment on #3](https://github.com/fetch-laboratories/openttd-rust/issues/3#issuecomment-6841013328); a new root resumes from `gh pr list` and each PR's status comment.
 
 | Work | State | Next action |
 | --- | --- | --- |
-| **#907 PR 1** (company record and `CompanyPool`; PR #1326, ready, head `71f79d1c2d`; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/907#issuecomment-7908586008)) | All five review reports accepted and Quick validation passed at head. Its merge-group [run 50931785441](https://github.com/fetch-laboratories/openttd-rust/actions/runs/50931785441) failed on Windows (x64) alone: two `auth` and `builder` evidence tests, in code the PR does not touch, timed out at 120 s and the next took 116 s, which reads as a runner stall (unproven). GitHub removed it from the queue. Implementer stopped; its worktree `t3-1250f2d7-9c06747d99374a98` is clean and pushed | `python3 tools/ci.py enqueue 1326`, then `queue-wait`; if the same Windows tests fail again, find the cause before a third try. On merge (266) record the 2016 play save's counts: head 12,692,122,736 Ir against base 12,725,078,866 (−0.26%) |
-| Planned queue (4 entries) | Plans and rulings on issues; nothing dispatched | Dispatch in [ready-queue](#ready-queue) order, phase 3 first |
+| **#1337** (#635 PR 1, industries; draft, head `65eefa0cc7`, worktree `t3-3a341584-11da0952c3019576`; [rulings](https://github.com/fetch-laboratories/openttd-rust/issues/635#issuecomment-7951592522)) | 9,369 changed lines, about 600 net fork C++ removed. Reviews answered, the last findings by comments alone. Build and CTest 194 of 194 passed at head; its preflight was still running at the stop, and its status comment has the result. `native` failed at `fafa5fc145` on four `stations-commands` scenarios, a fixture fault fixed in `358917fee9` | First to resume, since #1343 waits on it: preflight if unfinished, ready, `native`, queue |
+| **#1341** (#1058, `CargoSpec`; draft, head `b31e7c0bbc`, worktree `t3-ed827834-aafbfac5bef88450`) | Rust checks and the lint debt ratchet pass at head; the last full preflight, before the final edit, passed 60 of 61. No conflict | Preflight, ready, `native`, both reviews |
+| **#1342** (#656 PR 2a, vehicle records; draft, head `0485551ffe`, worktree `t3-4baff89b-a73a22b049c21d68`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/656#issuecomment-7956823469)) | 8 of 10 planned scenarios equal; ABI probe, 317 CTest cases and Rust tests pass. `fleet-transaction-rail` and `fleet-transaction-build-aircraft` and a compile check were finishing at the stop | Those two scenarios if they did not pass, preflight, ready with the speed check, `native`, both reviews |
+| **#1343** (#634 PR 2a, shared station record; draft, head `db2d858ec7`, worktree `t3-9bca52d7-57fcf107d2823332`; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)) | Built on #1337's branch at `9a9ea7df5b`. 6,968 changed lines, past the ruling's 6,000 with `rect` and `delete_ctr` still in it. The head's C++ has never been fully compiled and the scenarios have not run; its [status comment](https://github.com/fetch-laboratories/openttd-rust/pull/1343#issuecomment-7960884346) lists the open checks | Root first decides, from the lines it would save, whether `rect` and `delete_ctr` move to PR 2b; then check fixes and the native build; no review or `native` before #1337 merges. Shares two loading bodies in `station_service.rs` with #1342 |
+| Planned, not started | The tools batch #1340 | Next free slot, ahead of new ports ([ready queue](#ready-queue)) |
+| Waiting on the user | Whether preflight's probe compile stays on the host or moves to CI (#1340, open question 1); whether the 59 stale items listed at merge 275 (73.8 GB) may be removed, and later lists without asking | Ask again; neither blocks work |
 | Platform cadence | Passed at merge 275 (run 51080623223) | Next at merge 285 ([every 10th](root-workflow.md#cadences)) |
 | Speed set & stocktake | Stocktake counts and tip profile taken at merge 275; anchors at m235 (`674fbd1dbc`) stale by a host library update | Quiet speed pass to re-anchor, in a window with no implementer building; next stocktake after merge 287 |
 | Phase-3 exit | Done at merge 267; owners named on #716 | None; the all-member deep check is at phase 2's exit |
-| Running jobs and CI | None; base CI is green at the tip | None |
+| Running jobs and CI | At the stop: #1337's preflight and #1342's two scenarios and compile check. No CI run is pending; Quick is green at the tip | Read each PR's status comment |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes; retired paths moved to [steering log](history/steering.md)):
 - Speed & stocktake: `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.
