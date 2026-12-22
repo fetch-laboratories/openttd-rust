@@ -527,20 +527,31 @@ pub unsafe extern "C" fn openttd_test_station_prepare(
     );
 }
 /// `delete cp`, for the consoles' packets no list holds.
+///
+/// # Safety
+/// `cp` is a live packet of the pool in no list, not read after.
+#[expect(
+    unsafe_code,
+    reason = "the exported symbol, and deletes the console's live packet"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_cargo_packet_delete(
     cp: *mut crate::cargo_storage::CargoPacket,
 ) {
-    // SAFETY: The console's live packet, which no list holds.
+    // SAFETY: The caller's contract: a live packet of the pool, which no list holds.
     unsafe { crate::cargo_storage::CargoPacket::delete(cp) };
 }
 /// `new CargoPayment(front)`, for the consoles, which leave the vehicle's link alone.
+#[expect(
+    unsafe_code,
+    reason = "the exported symbol, and borrows the console's shared table"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_cargo_payment_new(
     s: *const Services,
     front: VehicleRef,
 ) -> *mut crate::cargo_payment::CargoPayment {
-    // SAFETY: The console's live shared table.
+    // SAFETY: The module contract: the console's shared table is live for the call.
     crate::cargo_payment::CargoPayment::create(unsafe { &*s }, front)
 }
 /// `Station::GetPrimaryRoadStop(const RoadVehicle *)`.

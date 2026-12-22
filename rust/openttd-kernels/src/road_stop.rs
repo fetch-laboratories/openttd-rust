@@ -99,28 +99,39 @@ fn accessible(s: &Services, mut stop: *mut RoadStop, v: VehicleRef) -> *mut Road
     std::ptr::null_mut()
 }
 
+// The accessors of a stop's fields. `stop` is live from its creation to its deletion and the
+// game-state mutex serialises the access (the module's contract), which each copies or stores
+// whole through `raw_field.rs`.
+
 /// `RoadStop::xy`.
+#[expect(unsafe_code, reason = "reads one field of the live stop")]
 pub(crate) fn xy(stop: *const RoadStop) -> TileIndex {
     read_field!(stop, xy)
 }
 /// `RoadStop::next`.
+#[expect(unsafe_code, reason = "reads one field of the live stop")]
 pub(crate) fn next(stop: *const RoadStop) -> *mut RoadStop {
     read_field!(stop, next)
 }
 /// `stop->next = next`.
+#[expect(unsafe_code, reason = "writes one field of the live stop")]
 pub(crate) fn set_next(stop: *mut RoadStop, next: *mut RoadStop) {
     write_field!(stop, next, next);
 }
 /// `RoadStop::status`.
+#[expect(unsafe_code, reason = "reads one field of the live stop")]
 pub(crate) fn status(stop: *const RoadStop) -> StatusFlags {
     read_field!(stop, status)
 }
+#[expect(unsafe_code, reason = "writes one field of the live stop")]
 fn set_status(stop: *mut RoadStop, status: StatusFlags) {
     write_field!(stop, status, status);
 }
+#[expect(unsafe_code, reason = "reads one field of the live stop")]
 fn entries(stop: *const RoadStop) -> *mut Entries {
     read_field!(stop, entries)
 }
+#[expect(unsafe_code, reason = "writes one field of the live stop")]
 fn set_entries(stop: *mut RoadStop, entries: *mut Entries) {
     write_field!(stop, entries, entries);
 }
@@ -697,6 +708,7 @@ pub unsafe extern "C" fn openttd_rust_road_stop_leave(
     }
 }
 /// `CheckCaches`' strict checking of the road stop cache entries.
+#[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_stop_check_caches(s: &Services) {
     for rs in ROADSTOP_POOL.iter() {
