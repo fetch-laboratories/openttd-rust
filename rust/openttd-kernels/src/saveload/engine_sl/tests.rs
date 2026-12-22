@@ -6,7 +6,7 @@
 use super::super::strings_sl::{initialize_old_names, reset_old_names, with_old_names};
 use super::super::test_codec::{CH_ARRAY, TestCodec, array, riff};
 use super::*;
-use crate::engine_type::EngineFlag;
+use crate::engine_type::EngineFlags;
 use crate::test_kit::TestEngines;
 
 /// The engine `id`.

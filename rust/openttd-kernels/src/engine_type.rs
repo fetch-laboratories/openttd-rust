@@ -195,6 +195,8 @@ impl EngineFlag {
     pub const Available: Self = Self(0);
     /// This vehicle is in the exclusive preview stage, either being used or being offered to a company.
     pub const ExclusivePreview: Self = Self(1);
+    /// `EngineFlag{2}` of old savegames: `ENGINE_OFFER_WINDOW_OPEN`.
+    pub const OfferWindowOpen: Self = Self(2);
 }
 
 /// Native `ExtraEngineFlags`, retaining every underlying `u8` value.
@@ -287,6 +289,11 @@ impl EngineFlags {
     #[must_use]
     pub const fn test(self, element: EngineFlag) -> bool {
         crate::base_bitset_type::test(self.0 as u64, element.0)
+    }
+    /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
+    #[must_use]
+    pub const fn reset(self, element: EngineFlag) -> Self {
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
     /// Native bit-set union.
     #[must_use]

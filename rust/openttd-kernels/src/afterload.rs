@@ -1544,7 +1544,7 @@ fn engine_flags(s: &Capabilities) {
         if flags.test(EngineFlag::Available) {
             continue;
         }
-        if has_bit(flags.base(), 2)
+        if flags.test(EngineFlag::OfferWindowOpen)
             || (flags.test(EngineFlag::ExclusivePreview) && !e.preview_asked().any())
         {
             e.set_flags(EngineFlags::from_base(flags.base() >> 1));

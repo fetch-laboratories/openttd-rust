@@ -26,8 +26,8 @@ use super::{
 use crate::company_type::{CompanyID, CompanyMask};
 use crate::engine::Lifecycle;
 use crate::engine_capabilities::{Services as Capabilities, iterate};
-use crate::engine_loading::EngineIDMapping;
-use crate::engine_type::{EngineFlags, EngineID};
+use crate::engine_loading::{EngineIDMapping, mappings};
+use crate::engine_type::{EngineFlag, EngineID};
 use crate::game_state::GameState;
 use crate::services_assert::not_reached;
 use crate::strings_type::StringID;
@@ -158,19 +158,21 @@ static ENGINE_DESC: [SaveLoad; 19] = [
 
 /// `_engine_desc`; `name` is the staged `_engine_name` of the row, which the codec reads or
 /// writes and which outlives the table's use.
-fn engine_desc(name: *mut Vec<u8>) -> Vec<SaveLoad> {
-    let name = sleg_condsstr(
-        b"name",
-        name,
-        VarTypes::SLE_STR,
-        SaveLoadVersion::SLV_84,
-        SaveLoadVersion::SL_MAX_VERSION,
-    );
-    ENGINE_DESC
-        .iter()
-        .map(SaveLoad::copy)
-        .chain([name])
-        .collect()
+fn engine_desc(name: *mut Vec<u8>) -> [SaveLoad; ENGINE_DESC.len() + 1] {
+    std::array::from_fn(|i| {
+        ENGINE_DESC.get(i).map_or_else(
+            || {
+                sleg_condsstr(
+                    b"name",
+                    name,
+                    VarTypes::SLE_STR,
+                    SaveLoadVersion::SLV_84,
+                    SaveLoadVersion::SL_MAX_VERSION,
+                )
+            },
+            SaveLoad::copy,
+        )
+    })
 }
 
 /// Original field order for `_engine_desc`.
@@ -332,8 +334,7 @@ impl RustChunkHandler for EngnChunkHandler {
             if version_before(SaveLoadVersion::SLV_179) {
                 /* preview_company_rank was replaced with preview_company and preview_asked.
                  * Just cancel any previews. */
-                // ENGINE_OFFER_WINDOW_OPEN
-                e.set_flags(EngineFlags::from_base(e.flags().base() & !(1 << 2)));
+                e.set_flags(e.flags().reset(EngineFlag::OfferWindowOpen));
                 e.set_preview_company(CompanyID::Invalid);
                 e.set_preview_asked(*CompanyMask::default().set_all());
             }
@@ -444,14 +445,19 @@ impl RustChunkHandler for EidsChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &ENGINE_ID_MAPPING_DESC)?;
 
+        let types = || VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END);
+
+        /* Count total entries needed for combined list. */
+        let total = types().map(|r#type| mappings(r#type).len()).sum();
+
         /* Combine per-type mappings into single list for all types. */
-        let mut temp = Vec::new();
-        for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
-            temp.extend_from_slice(crate::engine_loading::mappings(r#type));
+        let mut temp = Vec::with_capacity(total);
+        for r#type in types() {
+            temp.extend_from_slice(mappings(r#type));
         }
 
         /* Sort combined list by EngineID */
-        temp.sort_by_key(|eid| eid.engine);
+        temp.sort_unstable_by_key(|eid| eid.engine);
 
         for eid in &mut temp {
             set_array_index(u32::from(eid.engine));
