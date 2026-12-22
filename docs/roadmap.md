@@ -81,9 +81,10 @@ Dispatched in the session that began at 06:00Z on 2026-12-22, ten minutes apart;
 
 Planned and reviewed:
 1. **#638 PR 5** (#1058: the `CargoSpec` array, its defaults and publication; 120–140; after #634 PR 1; [plan review](https://github.com/fetch-laboratories/openttd-rust/issues/1058#issuecomment-7942869117)).
+2. **#634 PR 2a** (the station members both shells share, with `StationPool` as a `RustPool`; 130–220; 4,500 to 5,900 changed lines; after #1336, #1337 and #1338; [ruling](https://github.com/fetch-laboratories/openttd-rust/issues/634#issuecomment-7952494199)).
 
 Ready to plan (in order):
-- **#634 PR 2** (the station record; its PR 1, #1338, is in review); **#656 PR 2** (dispatched after #634 PR 1 merges).
+- **#656 PR 2** (dispatched after #634 PR 1 merges); **#634 PR 2b** (the station's other scalars) once 2a is in review.
 
 Queued behind other work (plan when the predecessor is in review):
 - **#1320** (the NewGRF sound bodies #1227 leaves in C++) and **#1321** (settings descriptors and tables, with the settings leaves pool ports leave), with phase 4's owners when phase 4 is planned.
