@@ -17,6 +17,7 @@
 #include "abi_layout.hpp"
 #include "../rust/command_services.h"
 #include "../rust/company_identity_ffi.h"
+#include "../rust/fleet_table.h"
 #include "../table/strings.h"
 #include "../safeguards.h"
 
