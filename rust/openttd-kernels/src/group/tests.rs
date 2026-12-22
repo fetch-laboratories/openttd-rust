@@ -43,7 +43,7 @@ fn engine_counts_and_children_are_ordered_sets() {
 }
 
 /// A new group has the member initialisers of `Group` and `GroupStatistics`, also in a slot
-/// whose last group changed each member.
+/// whose last group changed each member. A name keeps its UTF-8 bytes.
 #[test]
 #[expect(unsafe_code, reason = "reads the live group of the test")]
 fn a_new_group_has_the_member_initialisers() {
@@ -62,7 +62,10 @@ fn a_new_group_has_the_member_initialisers() {
         g.parent = GroupID::from_base(3);
         g.number = 4;
     });
-    old.set_name(b"Old");
+    let name = "Group \u{2603}".as_bytes();
+    old.set_name(name);
+    // SAFETY: The live group, borrowed for the comparison only.
+    assert_eq!(unsafe { &(*old.0).name }.as_slice(), name);
     old.insert_child(GroupID::from_base(9));
     old.statistics().add_num_engines(EngineID::from_base(5), 2);
     old.statistics().set_num_vehicle(2);
