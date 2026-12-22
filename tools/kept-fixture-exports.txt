@@ -29,6 +29,7 @@ openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #736
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #736
 openttd_rust_list_token | tools/migration/windows-abi.cpp | #736
 openttd_rust_live_node_append_edge | tools/migration/windows-abi/linkgraph.inc | #736
+openttd_rust_object_count | tools/simulation/object-spec-fixture.hpp | #736
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_tunnel_hide | tools/simulation/objects-console.cpp | #736

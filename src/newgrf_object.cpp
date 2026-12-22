@@ -145,7 +145,7 @@ uint16_t GetObjectCallback(CallbackID callback, uint32_t param1, uint32_t param2
  */
 static void DrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, const ObjectSpec *spec)
 {
-	PaletteID palette = (spec->flags.Test(ObjectFlag::Uses2CC) ? SPR_2CCMAP_BASE : PALETTE_RECOLOUR_START) + Object::GetByTile(ti->tile)->colour;
+	PaletteID palette = (spec->flags.Test(ObjectFlag::Uses2CC) ? SPR_2CCMAP_BASE : PALETTE_RECOLOUR_START) + GetObjectByTile(ti->tile)->colour;
 
 	SpriteID image = dts.ground.sprite;
 	PaletteID pal = dts.ground.pal;
@@ -170,7 +170,7 @@ static void DrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, co
  */
 void DrawNewObjectTile(TileInfo *ti, const ObjectSpec *spec)
 {
-	Object *o = Object::GetByTile(ti->tile);
+	Object *o = GetObjectByTile(ti->tile);
 	ObjectResolverObject object(spec, o, ti->tile);
 
 	const auto *group = object.Resolve<TileLayoutSpriteGroup>();

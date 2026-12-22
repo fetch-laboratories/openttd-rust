@@ -110,7 +110,6 @@ def adapter(
         source,
         name,
         ("_Z13AfterLoadGamev",) if afterload else (),
-        native_test_support=True,
     )
 
 

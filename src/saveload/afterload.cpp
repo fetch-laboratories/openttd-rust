@@ -176,9 +176,7 @@ static void InitializeWindowsAndCaches()
 	}
 
 	/* Count number of objects per type */
-	for (Object *o : Object::Iterate()) {
-		Object::IncTypeCount(o->type);
-	}
+	openttd_rust_afterload_count_objects();
 
 	/* Identify owners of persistent storage arrays */
 	for (Industry *i : Industry::Iterate()) {
@@ -1569,49 +1567,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_112)) openttd_rust_afterload_hq_bits(&GetRustSharedServices());
 	if (IsSavegameVersionBefore(SLV_144)) openttd_rust_afterload_object_bits(&GetRustSharedServices());
 
-	if (IsSavegameVersionBefore(SLV_147) && Object::GetNumItems() == 0) {
-		/* Make real objects for object tiles. */
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_OBJECT)) continue;
-
-			if (Town::GetNumItems() == 0) {
-				/* No towns, so remove all objects! */
-				DoClearSquare(t);
-			} else {
-				uint offset = t.m3();
-
-				/* Also move the animation state. */
-				t.m3() = GB(t.m6(), 2, 4);
-				SB(t.m6(), 2, 4, 0);
-
-				if (offset == 0) {
-					/* No offset, so make the object. */
-					ObjectType type = t.m5();
-					int size = type == OBJECT_HQ ? 2 : 1;
-
-					if (!Object::CanAllocateItem()) {
-						/* Nice... you managed to place 64k lighthouses and
-						 * antennae on the map... boohoo. */
-						SlError(STR_ERROR_TOO_MANY_OBJECTS);
-					}
-
-					Object *o = new Object();
-					o->location.tile = (TileIndex)t;
-					o->location.w    = size;
-					o->location.h    = size;
-					o->build_date    = TimerGameCalendar::date;
-					o->town          = type == OBJECT_STATUE ? Town::Get(t.m2()) : CalcClosestTownFromTile(t, UINT_MAX);
-					t.m2() = o->index.base();
-					Object::IncTypeCount(type);
-				} else {
-					/* We're at an offset, so get the ID from our "root". */
-					Tile northern_tile = t - TileXY(GB(offset, 0, 4), GB(offset, 4, 4));
-					assert(IsTileType(northern_tile, MP_OBJECT));
-					t.m2() = northern_tile.m2();
-				}
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_147) && openttd_rust_afterload_make_objects(&GetRustSharedServices()) == 0) SlError(STR_ERROR_TOO_MANY_OBJECTS);
 
 	if (IsSavegameVersionBefore(SLV_113)) {
 		/* allow_town_roads is added, set it if town_layout wasn't TL_NO_ROADS */
@@ -1903,12 +1859,7 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_147)) openttd_rust_afterload_animation_frame_to_m7(&GetRustSharedServices());
 
 	/* Add (random) colour to all objects. */
-	if (IsSavegameVersionBefore(SLV_148)) {
-		for (Object *o : Object::Iterate()) {
-			Owner owner = GetTileOwner(o->location.tile);
-			o->colour = (owner == OWNER_NONE) ? static_cast<Colours>(GB(Random(), 0, 4)) : Company::Get(owner)->Record().livery[0].colour1;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_148)) openttd_rust_afterload_object_colours(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_149)) {
 		for (const auto t : Map::Iterate()) {
@@ -2309,16 +2260,7 @@ bool AfterLoadGame()
 		_settings_game.locale.units_velocity_nautical = _settings_game.locale.units_velocity;
 	}
 
-	if (IsSavegameVersionBefore(SLV_186)) {
-		/* Move ObjectType from map to pool */
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_OBJECT)) {
-				Object *o = Object::Get(t.m2());
-				o->type = t.m5();
-				t.m5() = 0; // zero upper bits of (now bigger) ObjectID
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_186)) openttd_rust_afterload_object_types_to_pool(&GetRustSharedServices());
 
 	/* Beyond this point, tile types which can be accessed by vehicles must be in a valid state. */
 

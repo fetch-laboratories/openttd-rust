@@ -311,12 +311,11 @@ impl Context<'_> {
                     None => self.world.is_normal_road(tile),
                 })
             || (kind == TileType::MP_OBJECT
-                && !unsafe {
-                    ((*(*(*(self.shared().station_commands)()).command)
-                        .rail_map
-                        .ground)
-                        .owned_land)(tile.base())
-                })
+                && !crate::object_map::is_object_type(
+                    self.world,
+                    tile,
+                    crate::object_type::ObjectType::OBJECT_OWNED_LAND,
+                ))
         {
             return self.world.tile_max_pixel_z(tile);
         }

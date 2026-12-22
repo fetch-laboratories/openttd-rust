@@ -204,7 +204,7 @@ impl TestBackups {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Self {
-            pool: super::order_backups(),
+            pool: super::ORDER_BACKUP_POOL.view(),
             _lock: lock,
         }
     }
@@ -224,7 +224,7 @@ impl TestBackups {
             // backup passes the assertion `deleting_a_loaded_backup_past_slot_0_asserts` tests.
             unsafe { (*ob).index = OrderBackupID::from_base(u8::try_from(slot).unwrap()) };
         }
-        super::clean_order_backup_pool();
+        super::ORDER_BACKUP_POOL.clean();
     }
     /// The live backup in `slot`.
     #[expect(unsafe_code, reason = "reads and writes the fixture's live records")]

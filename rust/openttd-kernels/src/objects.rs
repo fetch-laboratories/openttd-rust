@@ -11,12 +11,11 @@
 //! triggers); `Object`'s type counts of `object_base.h`; and `_cleared_object_areas` with
 //! `FindClearedObject`.
 //!
-//! `Object` stays in its native pool; `ObjectSpec` is Rust's (`newgrf_object.rs`), read in
-//! place. [`ObjectServices`] reaches each `Object` member a body reads or writes through a leaf
-//! that returns the member's address, and each native lookup or operation through a leaf of
-//! its own. Contract: every entry runs with the game-state mutex held and the tables
-//! installed; an `Object` address is live from the lookup or allocation that returns it until
-//! `delete_object`, and an `ObjectSpec` address for as long as the specs are neither reset nor
+//! `Object` and its pool (`object_base.rs`) and `ObjectSpec` (`newgrf_object.rs`) are Rust's,
+//! read in place; [`ObjectServices`] reaches the native operations through a leaf each.
+//! Contract: every entry runs with the game-state mutex held and the tables installed; an
+//! `Object` address is live from the lookup or allocation that returns it until its deletion,
+//! and an `ObjectSpec` address for as long as the specs are neither reset nor
 //! grown, which no entry does, and nothing writes a spec while an entry reads it. Rust loads
 //! and stores through an address at the original's point and holds no reference across a
 //! call, and no address is used after the deletion of its object.
@@ -29,7 +28,7 @@ use crate::economy_type::Price;
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::livery::LiveryScheme;
-use crate::map_func::Map;
+use crate::map_func::{Map, World};
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
@@ -41,6 +40,8 @@ use crate::newgrf_spritegroup::{
     ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
     VarSpriteGroupScope,
 };
+use crate::object_base::{OBJECT_POOL, Object, ObjectRef, iterate_objects};
+use crate::object_map::{get_object_index, get_object_type, is_object_type, is_object_type_tile};
 use crate::object_type::{ObjectAnimationTrigger, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::raw_field::read_field;
@@ -59,7 +60,6 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
-use crate::timer_game_calendar::CalendarDate;
 use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::town_type::TownHandle;
 use crate::water_map::WaterClass;
@@ -67,16 +67,10 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
 
-/// `Object`: an object, such as transmitter, on the map. Native.
-#[repr(C)]
-pub struct Object {
-    _private: [u8; 0],
-}
-
-/// The value at a member address a leaf returned.
+/// The value at the address of a live company's or town's member.
 #[allow(unsafe_code, reason = "a field-sized load of a live native member")]
 fn load<T: Copy>(member: *const T) -> T {
-    // SAFETY: The module contract: the leaf returned the address of a live record's member.
+    // SAFETY: The module contract: the caller resolved the address of a live record's member.
     unsafe { member.read() }
 }
 
@@ -100,14 +94,14 @@ fn object_spec_sprite_group(
 }
 
 /// `ObjectSpec::GetByTile`: get the specification associated with a tile.
-fn spec_get_by_tile(s: &ObjectServices, tile: TileIndex) -> *const ObjectSpec {
-    ObjectSpec::get((s.get_object_type)(tile))
+fn spec_get_by_tile(map: &World<'_>, tile: TileIndex) -> *const ObjectSpec {
+    ObjectSpec::get(get_object_type(map, tile))
 }
 
-/// Store `value` at a member address a leaf returned.
+/// Store `value` at the address of a live company's or town's member.
 #[allow(unsafe_code, reason = "a field-sized store to a live native member")]
 fn store<T>(member: *mut T, value: T) {
-    // SAFETY: The module contract: the leaf returned the address of a live record's member.
+    // SAFETY: The module contract: the caller resolved the address of a live record's member.
     unsafe { member.write(value) }
 }
 
@@ -180,20 +174,6 @@ pub(crate) fn reset_type_counts() {
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_object_counts_reset() {
     reset_type_counts();
-}
-
-/// `Object::IncTypeCount`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_count_increment(r#type: u16) {
-    inc_type_count(ObjectType::from_base(r#type));
-}
-
-/// `Object::DecTypeCount`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_count_decrement(r#type: u16) {
-    dec_type_count(ObjectType::from_base(r#type));
 }
 
 /// `Object::GetTypeCount`, for the native facade.
@@ -316,65 +296,31 @@ pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
     set_first_tile(hidden.index & u32::MAX as usize, hidden.first_tile);
 }
 
-/// The native leaves of the object bodies. Each member leaf returns the member's address.
+/// The native leaves of the object bodies.
 #[repr(C)]
 pub struct ObjectServices {
     /// The town authority table, for `_cheats.magic_bulldozer.value` and `Town::index`.
     pub authority: *const crate::town::AuthorityServices,
-    /// `&o->build_date`.
-    pub build_date: extern "C" fn(*mut Object) -> *mut CalendarDate,
-    /// `Object::CanAllocateItem()`.
-    pub can_allocate_item: extern "C" fn() -> bool,
     /// The cargo packet table.
     pub cargo: *const crate::cargo_storage::Services,
-    /// `&o->colour`.
-    pub colour: extern "C" fn(*mut Object) -> *mut u8,
     /// The command table.
     pub command: *const CommandServices,
     /// The company table.
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `delete o`.
-    pub delete_object: extern "C" fn(*mut Object),
-    /// `Object::GetByTile(tile)`.
-    pub get_by_tile: extern "C" fn(TileIndex) -> *mut Object,
-    /// `GetObjectIndex(tile)`.
-    pub get_object_index: extern "C" fn(TileIndex) -> ObjectID,
     /// `GetObjectRandomBits(tile)`.
     pub get_object_random_bits: extern "C" fn(TileIndex) -> u8,
-    /// `GetObjectType(tile)`, with its assertion that the tile is an object tile.
-    pub get_object_type: extern "C" fn(TileIndex) -> ObjectType,
-    /// `&o->index`.
-    pub index: extern "C" fn(*mut Object) -> *const ObjectID,
-    /// `&o->location`.
-    pub location: extern "C" fn(*mut Object) -> *mut TileArea,
     /// `MakeObject(tile, owner, index, wc, random)`.
     pub make_object: extern "C" fn(TileIndex, Owner, ObjectID, WaterClass, u8),
-    /// `new Object(type, town, location, build_date, view)`.
-    pub new_object: extern "C" fn(
-        ObjectType,
-        *mut TownHandle,
-        *const TileArea,
-        CalendarDate,
-        u8,
-    ) -> *mut Object,
-    /// `Object::Iterate(from)`'s next object.
-    pub next: extern "C" fn(u32) -> crate::company::PoolCursor,
     /// The resolver table.
     pub resolver: *const ResolverServices,
     /// The water restoration table.
     pub restoration: *const crate::water::RestorationServices,
     /// The shared table.
     pub shared: *const Services,
-    /// `&o->town`.
-    pub town: extern "C" fn(*mut Object) -> *mut *mut TownHandle,
     /// The town table, for `SetWindowDirty(WC_TOWN_AUTHORITY, ...)`.
     pub towns: *const crate::town::Leaves,
-    /// `&o->type`.
-    pub r#type: extern "C" fn(*mut Object) -> *mut ObjectType,
-    /// `&o->view`.
-    pub view: extern "C" fn(*mut Object) -> *mut u8,
 }
 
 /// The native leaves of the C++-built `ObjectResolverObject`.
@@ -405,8 +351,8 @@ impl<'a> Ctx<'a> {
         }
     }
     /// The map, as the bodies read it in place.
-    fn map(self) -> crate::map_func::World<'a> {
-        crate::map_func::World::new(self.shared)
+    fn map(self) -> World<'a> {
+        World::new(self.shared)
     }
     /// The command table.
     fn commands(self) -> &'a CommandServices {
@@ -459,25 +405,6 @@ fn build_object_limit(company: crate::company::CompanyRef) -> *mut u32 {
 fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
     // SAFETY: The manager's owner lives for the process.
     unsafe { (*crate::override_manager::object_mngr()).get_id(grf_local_id, grfid) }
-}
-
-/// `o->location.tile`: one field-sized load from the object's location member.
-#[allow(unsafe_code, reason = "the address of a live object's member field")]
-pub(crate) fn location_tile(s: &ObjectServices, o: *mut Object) -> TileIndex {
-    // SAFETY: The module contract: the leaf returns the address of a live object's member.
-    load(unsafe { ptr::addr_of!((*(s.location)(o)).tile) })
-}
-
-/// `IsObjectType` (`object_map.h`): check whether the object on a tile is of a specific type.
-/// `t` is an object tile.
-fn is_object_type(c: Ctx<'_>, t: TileIndex, r#type: ObjectType) -> bool {
-    (c.s.get_object_type)(t) == r#type
-}
-
-/// `IsObjectTypeTile` (`object_map.h`): check whether a tile is an object tile of a specific
-/// type.
-fn is_object_type_tile(c: Ctx<'_>, t: TileIndex, r#type: ObjectType) -> bool {
-    c.map().is_tile_type(t, TileType::MP_OBJECT) && is_object_type(c, t, r#type)
 }
 
 /// `TileArea(tile, GB(spec->size, HasBit(view, 0) ? 4 : 0, 4), GB(spec->size, HasBit(view, 0)
@@ -642,42 +569,43 @@ pub(crate) fn build_object(
     let spec = ObjectSpec::get(r#type);
 
     let ta = object_area(tile, read_field!(spec, size), view);
-    let town = if town.is_null() {
-        crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
-    } else {
-        town
-    };
-    let o = (s.new_object)(
+    let o = ObjectRef(OBJECT_POOL.allocate(c.shared, |index| Object {
         r#type,
-        town,
-        &raw const ta,
-        crate::timer_game_common::calendar_date(),
+        town: if town.is_null() {
+            crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
+        } else {
+            town
+        },
+        location: ta,
+        build_date: crate::timer_game_common::calendar_date(),
         view,
-    );
+        ..Object::new(index)
+    }));
 
     // If nothing owns the object, the colour will be random. Otherwise
     // get the colour from the company's livery settings.
     if owner == Owner::OWNER_NONE {
-        store((s.colour)(o), c.shared.random().to_le_bytes()[0]);
+        o.set_colour(c.shared.random().to_le_bytes()[0]);
     } else {
         let company = c.company_get(owner);
-        store(
-            (s.colour)(o),
-            get_company_recolour_offset(company, LiveryScheme::LS_DEFAULT, true),
-        );
+        o.set_colour(get_company_recolour_offset(
+            company,
+            LiveryScheme::LS_DEFAULT,
+            true,
+        ));
     }
 
     // If the object wants only one colour, then give it that colour.
     if !read_field!(spec, flags).test(ObjectFlag::Uses2CC) {
-        store((s.colour)(o), load((s.colour)(o)) & 0xF);
+        o.set_colour(o.colour() & 0xF);
     }
 
     if read_field!(spec, callback_mask).test(ObjectCallbackMask::Colour) {
         let res = get_object_callback(
             &ObjectResolverArgs {
                 callback: CallbackID::CBID_OBJECT_COLOUR,
-                param1: u32::from(load((s.colour)(o))),
-                ..ObjectResolverArgs::new(spec, o, tile)
+                param1: u32::from(o.colour()),
+                ..ObjectResolverArgs::new(spec, o.0, tile)
             },
             RegisterSpan::EMPTY,
         );
@@ -689,14 +617,11 @@ pub(crate) fn build_object(
                     res,
                 );
             }
-            store(
-                (s.colour)(o),
-                crate::bitmath_func::gb_u16(res, 0, 8).to_le_bytes()[0],
-            );
+            o.set_colour(crate::bitmath_func::gb_u16(res, 0, 8).to_le_bytes()[0]);
         }
     }
 
-    native_assert!(!load((s.town)(o)).is_null());
+    native_assert!(!o.town().is_null());
 
     let map = c.map();
     for t in ta.tiles(map.dimensions) {
@@ -725,7 +650,7 @@ pub(crate) fn build_object(
             (c.commands().infrastructure_dirty)(owner.base());
         }
         let remove = map.is_docking_tile(t);
-        let index = load((s.index)(o));
+        let index = o.index();
         (s.make_object)(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
@@ -736,7 +661,7 @@ pub(crate) fn build_object(
 
     inc_type_count(r#type);
     if read_field!(spec, flags).test(ObjectFlag::Animation) {
-        trigger_object_animation(c, o, ObjectAnimationTrigger::Built, spec);
+        trigger_object_animation(c, o.0, ObjectAnimationTrigger::Built, spec);
     }
     crate::witness::hit(crate::witness::OBJECT_BUILD);
 }
@@ -762,7 +687,7 @@ pub unsafe extern "C" fn openttd_rust_object_build(
 /// `IncreaseCompanyHQSize`: increase the HQ size. `tile` is the (northern) tile of the
 /// company HQ.
 fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
-    let ta = load((c.s.location)((c.s.get_by_tile)(tile)));
+    let ta = ObjectRef::get_by_tile(&c.map(), tile).location();
     for t in ta.tiles(c.map().dimensions) {
         // We encode the company HQ size in the animation state.
         let map = c.map();
@@ -833,27 +758,27 @@ pub(crate) fn update_object_colours(
     index: CompanyID,
 ) {
     let ctx = Ctx::new(s);
-    crate::company::pool_items(s.next, |cursor| {
-        let obj = cursor.item.cast::<Object>();
-        let location = location_tile(s, obj);
-        let owner = ctx.map().owner(location);
+    let map = ctx.map();
+    for obj in iterate_objects() {
+        let owner = map.owner(obj.location_tile());
         // Not the current owner, so colour doesn't change.
         if owner != index {
-            return;
+            continue;
         }
 
-        let spec = spec_get_by_tile(s, location);
+        let spec = spec_get_by_tile(&map, obj.location_tile());
         // Using the object colour callback, so not using company colour.
         if read_field!(spec, callback_mask).test(ObjectCallbackMask::Colour) {
-            return;
+            continue;
         }
 
         let use_secondary = read_field!(spec, flags).test(ObjectFlag::Uses2CC);
-        store(
-            (s.colour)(obj),
-            get_company_recolour_offset(c, LiveryScheme::LS_DEFAULT, use_secondary),
-        );
-    });
+        obj.set_colour(get_company_recolour_offset(
+            c,
+            LiveryScheme::LS_DEFAULT,
+            use_secondary,
+        ));
+    }
     crate::witness::hit(crate::witness::OBJECT_COLOURS);
 }
 
@@ -1036,7 +961,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
-    if !(s.can_allocate_item)() {
+    if !OBJECT_POOL.can_allocate(1) {
         return cost.error(STR_ERROR_TOO_MANY_OBJECTS);
     }
     if (c.shared.town_count)() == 0 {
@@ -1112,7 +1037,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 if !(r#type == ObjectType::OBJECT_HQ
                     && map.is_tile_type(t, TileType::MP_OBJECT)
                     && map.is_tile_owner(t, c.current_company())
-                    && is_object_type(c, t, ObjectType::OBJECT_HQ))
+                    && is_object_type(&map, t, ObjectType::OBJECT_HQ))
                 {
                     landscape_clear(c, tmp, flags.reset(DoCommandFlag::Execute), t);
                     cost.add_cost_from(tmp);
@@ -1221,7 +1146,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         ObjectType::OBJECT_OWNED_LAND => {
             if map.is_tile_type(tile, TileType::MP_OBJECT)
                 && map.is_tile_owner(tile, c.current_company())
-                && is_object_type(c, tile, ObjectType::OBJECT_OWNED_LAND)
+                && is_object_type(&map, tile, ObjectType::OBJECT_OWNED_LAND)
             {
                 return cost.error(STR_ERROR_YOU_ALREADY_OWN_IT);
             }
@@ -1472,7 +1397,7 @@ pub(crate) fn get_foundation_object(
     tile: TileIndex,
     tileh: Slope,
 ) -> Foundation {
-    let spec = ObjectSpec::get((s.get_object_type)(tile));
+    let spec = spec_get_by_tile(&World::new(table(s.shared)), tile);
     if crate::newgrf_object::is_enabled(spec)
         && read_field!(spec, flags).test(ObjectFlag::HasNoFoundation)
     {
@@ -1484,10 +1409,10 @@ pub(crate) fn get_foundation_object(
 
 /// `ReallyClearObjectTile`: perform the actual removal of the object from the map.
 #[allow(unsafe_code, reason = "the water table, with the module's live tables")]
-fn really_clear_object_tile(c: Ctx<'_>, o: *mut Object) {
-    dec_type_count(load((c.s.r#type)(o)));
+fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
+    dec_type_count(o.r#type());
     let map = c.map();
-    for tile_cur in load((c.s.location)(o)).tiles(map.dimensions) {
+    for tile_cur in o.location().tiles(map.dimensions) {
         crate::newgrf_debug::delete_newgrf_inspect_window(
             crate::newgrf::GrfSpecFeature::GSF_OBJECTS,
             tile_cur.base(),
@@ -1503,7 +1428,7 @@ fn really_clear_object_tile(c: Ctx<'_>, o: *mut Object) {
             map.owner(tile_cur),
         );
     }
-    (c.s.delete_object)(o);
+    o.delete();
     crate::witness::hit(crate::witness::OBJECT_REMOVE);
 }
 
@@ -1522,10 +1447,10 @@ fn clear_tile_object(
     let s = c.s;
     let map = c.map();
     // Get to the northern most tile.
-    let o = (s.get_by_tile)(tile);
-    let ta = load((s.location)(o));
+    let o = ObjectRef::get_by_tile(&map, tile);
+    let ta = o.location();
 
-    let r#type = load((s.r#type)(o));
+    let r#type = o.r#type();
     let spec = ObjectSpec::get(r#type);
 
     cost.set(
@@ -1623,7 +1548,7 @@ fn clear_tile_object(
         }
 
         ObjectType::OBJECT_STATUE if flags.test(DoCommandFlag::Execute) => {
-            let town = load((s.town)(o));
+            let town = o.town();
             let statues = c.statues(town);
             store(statues, *load(statues).reset(map.owner(tile)));
             c.dirty_town_authority(town);
@@ -1660,7 +1585,7 @@ pub(crate) fn add_accepted_cargo_object(
     acceptance: &mut CargoArray,
     always_accepted: &mut CargoTypes,
 ) {
-    if !is_object_type(Ctx::new(s), tile, ObjectType::OBJECT_HQ) {
+    if !is_object_type(&Ctx::new(s).map(), tile, ObjectType::OBJECT_HQ) {
         return;
     }
 
@@ -1698,7 +1623,7 @@ pub(crate) fn add_produced_cargo_object(
     tile: TileIndex,
     produced: &mut CargoArray,
 ) {
-    if !is_object_type(Ctx::new(s), tile, ObjectType::OBJECT_HQ) {
+    if !is_object_type(&Ctx::new(s).map(), tile, ObjectType::OBJECT_HQ) {
         return;
     }
 
@@ -1766,23 +1691,23 @@ pub unsafe extern "C" fn openttd_rust_object_produced_cargo(
 )]
 pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let c = Ctx::new(s);
-    let spec = spec_get_by_tile(s, tile);
+    let map = c.map();
+    let spec = spec_get_by_tile(&map, tile);
     if read_field!(spec, flags).test(ObjectFlag::Animation) {
-        let o = (s.get_by_tile)(tile);
-        trigger_object_tile_animation(c, o, tile, ObjectAnimationTrigger::TileLoop, spec);
-        if location_tile(s, o) == tile {
-            trigger_object_animation(c, o, ObjectAnimationTrigger::TileLoopNorth, spec);
+        let o = ObjectRef::get_by_tile(&map, tile);
+        trigger_object_tile_animation(c, o.0, tile, ObjectAnimationTrigger::TileLoop, spec);
+        if o.location_tile() == tile {
+            trigger_object_animation(c, o.0, ObjectAnimationTrigger::TileLoopNorth, spec);
         }
     }
 
-    let map = c.map();
     if map.is_tile_on_water(tile) {
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(c.shared.water_services)() };
         crate::water::tile_loop_water_at(&crate::water::Flood::new(&map, water), tile);
     }
 
-    if !is_object_type(c, tile, ObjectType::OBJECT_HQ) {
+    if !is_object_type(&map, tile, ObjectType::OBJECT_HQ) {
         crate::witness::hit(crate::witness::OBJECT_LOOP);
         return;
     }
@@ -1883,7 +1808,7 @@ fn object_type_in_spiral(c: Ctx<'_>, tile: TileIndex, r#type: ObjectType) -> boo
         size_y,
     );
     while !it.is_end() {
-        if is_object_type_tile(c, map.dimensions.tile_xy(it.x, it.y), r#type) {
+        if is_object_type_tile(&map, map.dimensions.tile_xy(it.x, it.y), r#type) {
             return true;
         }
         it = it.advance(size_x, size_y);
@@ -2092,7 +2017,7 @@ pub(crate) unsafe fn generate_objects(
 
         // Now try to place the requested amount of this object
         let mut j = map.dimensions.scale_by_size(map.size_y(), 1000);
-        while j != 0 && amount != 0 && (s.can_allocate_item)() {
+        while j != 0 && amount != 0 && OBJECT_POOL.can_allocate(1) {
             match index {
                 ObjectType::OBJECT_TRANSMITTER => {
                     if try_build_transmitter(c) {
@@ -2162,7 +2087,7 @@ pub(crate) fn change_tile_owner_object(
 
     let mut do_clear = false;
 
-    let r#type = (s.get_object_type)(tile);
+    let r#type = get_object_type(&map, tile);
     if (r#type == ObjectType::OBJECT_OWNED_LAND || r#type >= ObjectType::NEW_OBJECT_OFFSET)
         && new_owner != Owner::INVALID_OWNER
     {
@@ -2181,7 +2106,7 @@ pub(crate) fn change_tile_owner_object(
             }
         }
     } else if r#type == ObjectType::OBJECT_STATUE {
-        let t = load((s.town)((s.get_by_tile)(tile)));
+        let t = ObjectRef::get_by_tile(&map, tile).town();
         let statues = c.statues(t);
         store(statues, *load(statues).reset(old_owner));
         if new_owner != Owner::INVALID_OWNER && !load(statues).test(new_owner) {
@@ -2198,7 +2123,7 @@ pub(crate) fn change_tile_owner_object(
     }
 
     if do_clear {
-        really_clear_object_tile(c, (s.get_by_tile)(tile));
+        really_clear_object_tile(c, ObjectRef::get_by_tile(&map, tile));
         // When clearing objects, they may turn into canal, which may require transferring ownership.
         // SAFETY: The dispatcher's live context.
         unsafe { crate::tile_owner::change_tile_owner(ownership, tile, old_owner, new_owner) };
@@ -2219,9 +2144,8 @@ fn terraform_tile_object(
     z_new: i32,
     tileh_new: Slope,
 ) {
-    let s = c.s;
     let map = c.map();
-    let r#type = (s.get_object_type)(tile);
+    let r#type = get_object_type(&map, tile);
 
     if r#type == ObjectType::OBJECT_OWNED_LAND {
         // Owned land remains unsold
@@ -2252,7 +2176,7 @@ fn terraform_tile_object(
                 let res = get_object_callback(
                     &ObjectResolverArgs {
                         callback: CallbackID::CBID_OBJECT_AUTOSLOPE,
-                        ..ObjectResolverArgs::new(spec, (s.get_by_tile)(tile), tile)
+                        ..ObjectResolverArgs::new(spec, ObjectRef::get_by_tile(&map, tile).0, tile)
                     },
                     RegisterSpan::EMPTY,
                 );
@@ -2336,9 +2260,10 @@ pub(crate) fn check_build_above_object(
     crate::witness::hit(crate::witness::OBJECT_BUILD_ABOVE);
     let c = Ctx::new(s);
     let out = c.cost(out);
-    let spec = spec_get_by_tile(s, tile);
+    let map = c.map();
+    let spec = spec_get_by_tile(&map, tile);
     if read_field!(spec, flags).test(ObjectFlag::AllowUnderBridge)
-        && c.map().tile_max_z(tile) + i32::from(read_field!(spec, height)) <= height
+        && map.tile_max_z(tile) + i32::from(read_field!(spec, height)) <= height
     {
         return out.zero();
     }
@@ -2429,7 +2354,7 @@ fn trigger_object_animation(
 
     let mut ret = true;
     let mut random = c.shared.random();
-    for tile in load((c.s.location)(o)).tiles(c.map().dimensions) {
+    for tile in ObjectRef(o).location().tiles(c.map().dimensions) {
         if do_trigger_object_tile_animation(o, tile, trigger, spec, random) {
             crate::bitmath_func::sb(&mut random, 0, 16, c.shared.random());
         } else {
@@ -2490,14 +2415,15 @@ pub(crate) fn install(s: *const ObjectServices) -> *const ObjectServices {
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
 fn animate_new_object_tile(s: &ObjectServices, tile: TileIndex) {
-    let spec = spec_get_by_tile(s, tile);
+    let map = World::new(table(s.shared));
+    let spec = spec_get_by_tile(&map, tile);
     if spec.is_null() || !read_field!(spec, flags).test(ObjectFlag::Animation) {
         return;
     }
 
     ObjectAnimationBase::animate_tile(
         spec,
-        (s.get_by_tile)(tile),
+        ObjectRef::get_by_tile(&map, tile).0,
         tile,
         read_field!(spec, flags).test(ObjectFlag::AnimRandomBits),
         0,
@@ -2598,12 +2524,13 @@ pub unsafe extern "C" fn openttd_rust_object_random_bits(scope: *const ObjectSco
     reason = "field-sized loads and stores of a live spec (the module contract)"
 )]
 fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
-    if !c.map().is_tile_type(tile, TileType::MP_OBJECT) {
+    let map = c.map();
+    if !map.is_tile_type(tile, TileType::MP_OBJECT) {
         return 0xFFFF;
     }
 
-    let o = (c.s.get_by_tile)(tile);
-    let spec = ObjectSpec::get(load((c.s.r#type)(o)));
+    let o = ObjectRef::get_by_tile(&map, tile);
+    let spec = ObjectSpec::get(o.r#type());
 
     // Default objects have no associated NewGRF file
     if read_field!(spec, grf_prop.grffile).is_null() {
@@ -2612,8 +2539,7 @@ fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
 
     if read_field!(spec, grf_prop.grfid) == cur_grfid {
         // same object, same grf ?
-        return u32::from(read_field!(spec, grf_prop.local_id))
-            | u32::from(load((c.s.view)(o))) << 16;
+        return u32::from(read_field!(spec, grf_prop.local_id)) | u32::from(o.view()) << 16;
     }
 
     0xFFFE // Defined in another grf file
@@ -2625,8 +2551,7 @@ fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
 /// whether the `NewGRF` uses GRF version >= 8. Returns a construction of bits obeying the
 /// newgrf format.
 fn get_nearby_object_tile_information(
-    c: Ctx<'_>,
-    map: &crate::map_func::World<'_>,
+    map: &World<'_>,
     parameter: u8,
     mut tile: TileIndex,
     index: ObjectID,
@@ -2643,7 +2568,7 @@ fn get_nearby_object_tile_information(
         );
     }
     let is_same_object =
-        map.is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
+        map.is_tile_type(tile, TileType::MP_OBJECT) && get_object_index(map, tile) == index;
 
     crate::newgrf_commons::get_nearby_tile_information(map, tile, grf_version8)
         | u32::from(is_same_object) << 8
@@ -2660,14 +2585,13 @@ fn get_closest_object(
 ) -> u32 {
     let mut best_dist = u32::MAX;
     let map = c.map().dimensions;
-    crate::company::pool_items(c.s.next, |cursor| {
-        let o = cursor.item.cast::<Object>();
-        if load((c.s.r#type)(o)) != r#type || o.cast_const() == current {
-            return;
+    for o in iterate_objects() {
+        if o.r#type() != r#type || o.0.cast_const() == current {
+            continue;
         }
 
-        best_dist = best_dist.min(map.distance_manhattan(tile, location_tile(c.s, o)));
-    });
+        best_dist = best_dist.min(map.distance_manhattan(tile, o.location_tile()));
+    }
 
     best_dist
 }
@@ -2798,13 +2722,13 @@ pub(crate) unsafe fn get_variable(
             return unhandled();
         }
     } else {
-        t = load((s.town)(scope.obj)).cast_const();
+        t = ObjectRef(scope.obj).town().cast_const();
     }
 
     match variable {
         // Relative position.
         0x40 => {
-            let offset = scope.tile - location_tile(s, scope.obj);
+            let offset = scope.tile - ObjectRef(scope.obj).location_tile();
             let offset_x = map.dimensions.tile_x(offset);
             let offset_y = map.dimensions.tile_y(offset);
             offset_y << 20 | offset_x << 16 | offset_y << 8 | offset_x
@@ -2821,7 +2745,7 @@ pub(crate) unsafe fn get_variable(
         }
 
         // Construction date
-        0x42 => load((s.build_date)(scope.obj)).base().cast_unsigned(),
+        0x42 => ObjectRef(scope.obj).build_date().base().cast_unsigned(),
 
         // Animation counter
         0x43 => u32::from(map.get_animation_frame(scope.tile)),
@@ -2853,10 +2777,10 @@ pub(crate) unsafe fn get_variable(
         }
 
         // Object colour
-        0x47 => u32::from(load((s.colour)(scope.obj))),
+        0x47 => u32::from(ObjectRef(scope.obj).colour()),
 
         // Object view
-        0x48 => u32::from(load((s.view)(scope.obj))),
+        0x48 => u32::from(ObjectRef(scope.obj).view()),
 
         // Get object ID at offset param
         0x60 => get_object_id_at_offset(
@@ -2880,7 +2804,9 @@ pub(crate) unsafe fn get_variable(
                 true,
                 crate::direction_type::Axis::INVALID_AXIS,
             );
-            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
+            if map.is_tile_type(tile, TileType::MP_OBJECT)
+                && ObjectRef::get_by_tile(&map, tile).0 == scope.obj
+            {
                 u32::from((s.get_object_random_bits)(tile))
             } else {
                 0
@@ -2889,14 +2815,13 @@ pub(crate) unsafe fn get_variable(
 
         // Land info of nearby tiles
         0x62 => get_nearby_object_tile_information(
-            c,
             &map,
             parameter as u8,
             scope.tile,
             if scope.obj.is_null() {
                 ObjectID::Invalid
             } else {
-                load((s.index)(scope.obj))
+                ObjectRef(scope.obj).index()
             },
             grffile().grf_version() >= 8,
         ),
@@ -2910,7 +2835,9 @@ pub(crate) unsafe fn get_variable(
                 true,
                 crate::direction_type::Axis::INVALID_AXIS,
             );
-            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
+            if map.is_tile_type(tile, TileType::MP_OBJECT)
+                && ObjectRef::get_by_tile(&map, tile).0 == scope.obj
+            {
                 u32::from(map.get_animation_frame(tile))
             } else {
                 0
@@ -2965,7 +2892,7 @@ pub(crate) fn get_town<H: TownHolder>(
         crate::town::spatial::closest_town_from_tile(table(s.shared), object_scope.tile, u32::MAX)
             .cast_mut()
     } else {
-        load((s.town)(object_scope.obj))
+        ObjectRef(object_scope.obj).town()
     };
     if t.is_null() {
         return None;
@@ -3287,36 +3214,45 @@ crate::abi::layouts! {
     };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
         authority,
-        build_date,
-        can_allocate_item,
         cargo,
-        colour,
         command,
         company,
         cost,
-        delete_object,
-        get_by_tile,
-        get_object_index,
         get_object_random_bits,
-        get_object_type,
-        index,
-        location,
         make_object,
-        new_object,
-        next,
         resolver,
         restoration,
         shared,
-        town,
         towns,
-        r#type => type,
-        view,
     };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The type counts are `uint16_t`s that wrap, and neither making nor deleting an object
+    /// changes them: their callers count.
+    #[test]
+    fn type_counts_wrap_and_ignore_the_pool() {
+        let _guard = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let objects = crate::object_base::fixture::TestObjects::new();
+        reset_type_counts();
+        let last = ObjectType::from_base(63999);
+        inc_type_count(last);
+        for _ in 0..=u16::MAX {
+            inc_type_count(last);
+        }
+        assert_eq!(get_type_count(last), 1);
+        let o = objects.add(|o| o.r#type = last);
+        assert_eq!(get_type_count(last), 1);
+        o.delete();
+        assert_eq!(get_type_count(last), 1);
+        assert_eq!(iterate_objects().count(), 0);
+        reset_type_counts();
+    }
 
     #[test]
     fn process_counts_and_nested_industry_tunnel_scratch_follow_source_scope() {

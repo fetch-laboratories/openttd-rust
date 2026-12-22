@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "command_func.h"
-#include "core/pool_type.hpp"
 #include "network/network.h"
 #include "network/network_func.h"
 #include "order_backup.h"
@@ -19,6 +18,7 @@
 #include "order_cmd.h"
 #include "group_cmd.h"
 #include "vehicle_func.h"
+#include "rust/pool.hpp"
 #include "rust/vehicle_services.h"
 
 #include "table/strings.h"
@@ -26,11 +26,7 @@
 #include "safeguards.h"
 
 /** The order-backup pool's place in PoolBase's registration, for PoolBase::Clean; its storage and policy are Rust's (orders.rs). */
-struct OrderBackupPool final : PoolBase {
-	OrderBackupPool() : PoolBase(PoolType::Normal) {}
-	void CleanPool() override { openttd_rust_order_backup_pool_clean(); }
-};
-static OrderBackupPool _order_backup_pool;
+static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_order_backup_pool());
 
 /**
  * Create an order backup for the given vehicle.

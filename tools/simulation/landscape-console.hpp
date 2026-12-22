@@ -173,9 +173,9 @@ static bool LandscapeScenario(std::span<std::string_view> args)
 		LandscapeResult("level-cash", CmdLevelLand(DoCommandFlag::Execute, tile + 1, tile, false, LM_RAISE)); }
 	ObjectSpec *spec = const_cast<ObjectSpec *>(GetObjectSpec(OBJECT_TRANSMITTER)); Backup<ObjectSpec> original(*spec);
 	TileIndex object = tile + TileDiffXY(5, 5); spec->flags = {ObjectFlag::Autoremove}; spec->size = 0x22;
-	Object::CanAllocateItem(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
+	FixtureCanAllocateObject(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
 	terraform("object-two-pass", object, SLOPE_ELEVATED, true, DoCommandFlag::Execute);
-	spec->size = OBJECT_SIZE_1X1; spec->flags = {}; Object::CanAllocateItem(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
+	spec->size = OBJECT_SIZE_1X1; spec->flags = {}; FixtureCanAllocateObject(); BuildObject(OBJECT_TRANSMITTER, object, c->index);
 	ResetScratch(); { RecursiveCommandCounter nested; LandscapeResult("partial-clear", CmdClearArea({DoCommandFlag::Execute, DoCommandFlag::Auto}, object, object - 1, false)); }
 	LandscapeResult("object-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, object)); original.Restore();
 	{ AutoRestoreBackup<GameMode> editor(_game_mode, GM_EDITOR); bool before = _generating_world;

@@ -22,6 +22,7 @@ struct OpenTTDWaterRestorationServices;
 struct ObjectSpec;
 struct Object;
 struct OpenTTDCompanyRecord;
+struct RustPoolCore;
 struct Town;
 struct GRFFile;
 struct OrthogonalTileArea;
@@ -32,33 +33,18 @@ struct OpenTTDCmdBuildObject;
 struct OpenTTDCmdBuildObjectArea;
 struct OpenTTDBuildObjectCosts;
 struct OpenTTDBuildObjectAreaCosts;
-/** Each member leaf returns the address of the member it names. */
 struct OpenTTDObjectServices {
 	const OpenTTDTownAuthorityServices *authority;
-	int32_t *(*build_date)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
-	bool (*can_allocate_item)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_item);
 	const OpenTTDCargoStorageServices *cargo;
-	uint8_t *(*colour)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(colour);
 	const OpenTTDCommandServices *command;
 	const OpenTTDCompanyServices *company;
 	const OpenTTDCommandCostServices *cost;
-	void (*delete_object)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(delete_object);
-	Object *(*get_by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_by_tile);
-	uint32_t (*get_object_index)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_index);
 	uint8_t (*get_object_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_random_bits);
-	uint16_t (*get_object_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_object_type);
-	const uint32_t *(*index)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(index);
-	OrthogonalTileArea *(*location)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(location);
 	void (*make_object)(uint32_t, uint8_t, uint32_t, WaterClass, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_object);
-	Object *(*new_object)(uint16_t, Town *, const OrthogonalTileArea *, int32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(new_object);
-	OpenTTDCompanyPoolCursor (*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
 	const OpenTTDObjectResolverServices *resolver;
 	const OpenTTDWaterRestorationServices *restoration;
 	const OpenTTDSharedServices *shared;
-	Town **(*town)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(town);
 	const OpenTTDTownLeaves *towns;
-	uint16_t *(*type)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(type);
-	uint8_t *(*view)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(view);
 };
 /* All calls are serialized by the game-state mutex, including across the GUI and
  * game threads. Indices survive append. No element pointer or allocation escapes;
@@ -69,9 +55,8 @@ uint8_t openttd_rust_object_trigger_tile_abi(const OpenTTDObjectServices *, Obje
 extern "C++" inline bool openttd_rust_object_trigger_tile(const OpenTTDObjectServices *a0, Object *a1, uint32_t a2, ObjectAnimationTrigger a3, const ObjectSpec *a4) { return openttd_rust_object_trigger_tile_abi(a0, a1, a2, a3, a4) != 0; }
 uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, ObjectAnimationTrigger, const ObjectSpec *);
 extern "C++" inline bool openttd_rust_object_trigger(const OpenTTDObjectServices *a0, Object *a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_abi(a0, a1, a2, a3) != 0; }
+RustPoolCore *openttd_rust_object_pool();
 void openttd_rust_object_counts_reset();
-void openttd_rust_object_count_increment(uint16_t);
-void openttd_rust_object_count_decrement(uint16_t);
 uint16_t openttd_rust_object_count(uint16_t);
 uint8_t openttd_rust_object_indirectly_cleared_abi(uint32_t, uint32_t);
 OpenTTDObjectHiddenArea openttd_rust_object_tunnel_hide(uint32_t, uint32_t);

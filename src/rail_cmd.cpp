@@ -966,7 +966,6 @@ const OpenTTDRailServices &GetRustRailGroundServices() noexcept
 		.tracks = RustRailTracks,
 		.ground = RustRailGround,
 		.set_ground = RustSetRailGroundTyped,
-		.owned_land = [](uint32_t t) noexcept { return IsObjectType(TileIndex{t}, OBJECT_OWNED_LAND); },
 	};
 	return services;
 }

@@ -12,6 +12,7 @@
 #![allow(clippy::missing_safety_doc)] // Raw entry points share the module's access contract.
 
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::math::align;
 use crate::services_assert::native_assert;
@@ -808,6 +809,280 @@ impl<I: PoolId, R, S> Iterator for TypedPoolIter<I, R, S> {
 }
 
 impl<I: PoolId, R, S> std::iter::FusedIterator for TypedPoolIter<I, R, S> {}
+
+/// A record that is its own pool item: the pool's slot holds the record as shell and record, and
+/// no C++ shell exists.
+pub(crate) trait PoolRecord: Sized + 'static {
+    /// `Tindex`.
+    type Index: PoolId;
+    /// The pool's name, which its messages start with.
+    const NAME: &'static str;
+    /// `Tindex::End().base()`.
+    const MAX_SIZE: usize;
+    /// `Tgrowth_step`.
+    const GROWTH_STEP: usize;
+    /// `Tindex{static_cast<Tindex::BaseType>(index)}`.
+    fn id(index: usize) -> Self::Index;
+    /// The address of `PoolItem::index` in the record at `item`, which may be uninitialised.
+    fn index_address(item: *mut Self) -> *mut Self::Index;
+}
+
+/// The process-wide pool of a [`PoolRecord`], made at its first use and never freed, as the
+/// original's static. Uncached, with no `PostDestructor`. Every operation runs under the
+/// module's contract: the game-state mutex serializes the pool.
+pub(crate) struct RecordPool<T: PoolRecord> {
+    core: GameState<*mut PoolCore>,
+    max_size: usize,
+    marker: PhantomData<fn() -> T>,
+}
+
+/// The pool's `allocate`: a record's bytes, not zeroed.
+#[expect(unsafe_code, reason = "the pool's allocation leaf")]
+unsafe extern "C" fn allocate_record<T>(_: *mut c_void, _: usize) -> *mut c_void {
+    let layout = std::alloc::Layout::new::<T>();
+    // SAFETY: A pool record holds its index, so its size is nonzero.
+    let bytes = unsafe { std::alloc::alloc(layout) };
+    if bytes.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    bytes.cast()
+}
+
+/// The pool's `deallocate`.
+#[expect(unsafe_code, reason = "the pool's deallocation leaf")]
+unsafe extern "C" fn deallocate_record<T>(_: *mut c_void, item: *mut c_void, _: usize) {
+    // SAFETY: The pool frees bytes `allocate_record` returned.
+    unsafe { std::alloc::dealloc(item.cast(), std::alloc::Layout::new::<T>()) };
+}
+
+/// The pool's `set_index`: a store to the new item, whose other bytes are not yet written.
+#[expect(unsafe_code, reason = "a field-sized store to the new item")]
+unsafe extern "C" fn set_record_index<T: PoolRecord>(
+    _: *mut c_void,
+    item: *mut c_void,
+    index: usize,
+) {
+    // SAFETY: `item` is the pool's new allocation.
+    unsafe { T::index_address(item.cast()).write(T::id(index)) };
+}
+
+/// The pool's `destroy`: `delete item`, in the pool `context`. The item's slot is the one its
+/// `index` names, or is searched for where a record's `index` does not name it.
+#[expect(unsafe_code, reason = "the pool's destruction leaf")]
+unsafe extern "C" fn destroy_record<T: PoolRecord>(context: *mut c_void, item: *mut c_void) {
+    let item = item.cast::<T>();
+    // SAFETY: Cleaning passes a live item of the pool that `context` is.
+    unsafe {
+        let view =
+            TypedPool::<T::Index, T, T>::from_descriptor(PoolCore::descriptor(context.cast()));
+        let index = T::index_address(item).read();
+        let slot = if view.shell(index) == item {
+            index.index()
+        } else {
+            view.iter()
+                .find(|&(_, live, _)| live == item)
+                .map(|(slot, _, _)| slot)
+                .expect("a live item sits in a slot of the pool")
+        };
+        delete_record(context.cast(), item, slot);
+    }
+}
+
+/// The pool's `post_destructor`: the items have none.
+extern "C" fn no_post_destructor(_: *mut c_void, _: usize) {}
+
+/// `delete item`: unbind and drop the item, then free its slot. `PoolItem::operator delete`
+/// frees the slot the item's `index` names, which it asserts is this item's; where a record's
+/// `index` names another slot, that is undefined past a disabled assertion, and the slot freed
+/// here is the item's own.
+///
+/// # Safety
+/// `item` is the live item in slot `slot` of the live pool `core`, not read after.
+#[expect(unsafe_code, reason = "destroys a pool item")]
+unsafe fn delete_record<T: PoolRecord>(core: *mut PoolCore, item: *mut T, slot: usize) {
+    // SAFETY: The caller's contract; the record is retired before it is dropped, and its index
+    // is read before.
+    unsafe {
+        let index = T::index_address(item).read();
+        PoolCore::retire_record(core, slot);
+        std::ptr::drop_in_place(item);
+        let view = TypedPool::<T::Index, T, T>::from_descriptor(PoolCore::descriptor(core));
+        native_assert!(view.shell(index) == item);
+        PoolCore::free_item(core, size_of::<T>(), slot);
+    }
+}
+
+impl<T: PoolRecord> RecordPool<T> {
+    /// The pool, not yet made.
+    pub(crate) const fn new() -> Self {
+        Self::with_max_size(T::MAX_SIZE)
+    }
+
+    /// A pool of at most `max_size` items; a test's stands in for a full production pool.
+    const fn with_max_size(max_size: usize) -> Self {
+        Self {
+            core: GameState::new(null_mut()),
+            max_size,
+            marker: PhantomData,
+        }
+    }
+
+    /// The pool's owner, made at its first use.
+    #[expect(unsafe_code, reason = "the pool's slot")]
+    pub(crate) fn core(&self) -> *mut PoolCore {
+        // SAFETY: The module's contract serializes the slot.
+        unsafe {
+            let slot = self.core.get();
+            if (*slot).is_null() {
+                let config = PoolConfig {
+                    max_size: self.max_size,
+                    growth_step: T::GROWTH_STEP,
+                    cache: false,
+                    item_size: size_of::<T>(),
+                    assertions: crate::services_assert::asserting(),
+                };
+                let ops = NativeOps {
+                    context: null_mut(),
+                    allocate: allocate_record::<T>,
+                    deallocate: deallocate_record::<T>,
+                    set_index: set_record_index::<T>,
+                    destroy: destroy_record::<T>,
+                    post_destructor: no_post_destructor,
+                };
+                let core = Box::into_raw(PoolCore::new(config, ops));
+                (*core).ops.context = core.cast();
+                *slot = core;
+            }
+            *slot
+        }
+    }
+
+    /// The typed view of the pool.
+    #[expect(unsafe_code, reason = "a view of the pool")]
+    pub(crate) fn view(&self) -> TypedPool<T::Index, T, T> {
+        // SAFETY: The pool is never freed.
+        unsafe { TypedPool::from_descriptor(PoolCore::descriptor(self.core())) }
+    }
+
+    /// `T::Get(index)`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn get(&self, index: T::Index) -> *mut T {
+        // SAFETY: The pool is never freed.
+        unsafe { self.view().get(index) }
+    }
+
+    /// `T::GetNumItems()`.
+    #[expect(unsafe_code, reason = "reads the live pool")]
+    pub(crate) fn num_items(&self) -> usize {
+        // SAFETY: The pool is never freed.
+        unsafe { self.view().num_items() }
+    }
+
+    /// `T::Iterate()`: each live item in ascending slot order, the pool's live extent reread at
+    /// each step, so that a body may delete the item it visits.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = *mut T> + use<T> {
+        self.iter_slots().map(|(_, item)| item)
+    }
+
+    /// [`Self::iter`], each item with its slot, for records whose `index` may name another.
+    #[expect(unsafe_code, reason = "iterates the live pool")]
+    pub(crate) fn iter_slots(&self) -> impl Iterator<Item = (usize, *mut T)> + use<T> {
+        // SAFETY: The pool is never freed; each step's reads end before the caller's body runs.
+        unsafe { self.view().iter() }.map(|(slot, _, item)| (slot, item))
+    }
+
+    /// `T::CanAllocateItem(count)`: whether `count` more items fit, which the next `count`
+    /// allocations' assertion credit records.
+    #[expect(unsafe_code, reason = "the live pool")]
+    pub(crate) fn can_allocate(&self, count: usize) -> bool {
+        // SAFETY: The module's contract.
+        unsafe { PoolCore::can_allocate(self.core(), count) }
+    }
+
+    /// `new T(...)`: take the lowest free slot, then have `init` build the record from its
+    /// index, then bind it. `FatalError` when the pool is full.
+    #[expect(unsafe_code, reason = "allocates and initialises a pool item")]
+    pub(crate) fn allocate(
+        &self,
+        shared: &crate::services::Services,
+        init: impl FnOnce(T::Index) -> T,
+    ) -> *mut T {
+        // SAFETY: The module's contract.
+        let Ok(item) = (unsafe { PoolCore::allocate(self.core(), size_of::<T>()) }) else {
+            crate::error_func::fatal_error(shared, &format!("{}: no more free items", T::NAME));
+        };
+        self.construct(item.cast(), init)
+    }
+
+    /// `new (index) T(...)`, for the chunk that loads the item in slot `index`; `Err` holds the
+    /// message of the `SlErrorCorrupt` the original raises.
+    #[expect(unsafe_code, reason = "allocates and initialises a pool item")]
+    pub(crate) fn allocate_at(
+        &self,
+        index: T::Index,
+        init: impl FnOnce(T::Index) -> T,
+    ) -> Result<*mut T, String> {
+        let index = index.index();
+        // SAFETY: The module's contract.
+        match unsafe { PoolCore::allocate_at(self.core(), size_of::<T>(), index) } {
+            Ok(item) => Ok(self.construct(item.cast(), init)),
+            Err(AllocationError::OutOfRange) => Err(format!(
+                "{} index {index} out of range ({})",
+                T::NAME,
+                self.max_size
+            )),
+            Err(_) => Err(format!("{} index {index} already in use", T::NAME)),
+        }
+    }
+
+    /// Build the record of the pool's new allocation `item` and bind it.
+    #[expect(unsafe_code, reason = "initialises a pool item")]
+    fn construct(&self, item: *mut T, init: impl FnOnce(T::Index) -> T) -> *mut T {
+        // SAFETY: The allocation is the pool's, of `T`'s layout, with the index `set_index`
+        // stored. The record is written before it is bound, and no borrow spans `init`.
+        unsafe {
+            let index = T::index_address(item).read();
+            item.write(init(index));
+            PoolCore::bind_record(self.core(), index.index(), item.cast());
+        }
+        item
+    }
+
+    /// `delete item`. The item is dead afterwards.
+    ///
+    /// # Safety
+    /// `item` is a live item of this pool, whose `index` is its slot.
+    #[expect(unsafe_code, reason = "destroys a pool item")]
+    pub(crate) unsafe fn delete(&self, item: *mut T) {
+        // SAFETY: The caller's contract; the item's `index` is its slot.
+        unsafe { delete_record(self.core(), item, T::index_address(item).read().index()) };
+    }
+
+    /// [`Self::delete`] of the item in `slot`, whose `index` may name another slot.
+    ///
+    /// # Safety
+    /// `item` is the live item in `slot` of this pool.
+    #[expect(unsafe_code, reason = "destroys a pool item")]
+    pub(crate) unsafe fn delete_at(&self, item: *mut T, slot: usize) {
+        // SAFETY: The caller's contract.
+        unsafe { delete_record(self.core(), item, slot) };
+    }
+}
+
+#[cfg(test)]
+impl<T: PoolRecord> RecordPool<T> {
+    /// A pool that `max_size` items fill, running the production operations.
+    pub(crate) const fn small(max_size: usize) -> Self {
+        Self::with_max_size(max_size)
+    }
+
+    /// `CleanPool()`.
+    #[expect(unsafe_code, reason = "the live pool")]
+    pub(crate) fn clean(&self) {
+        // SAFETY: The module's contract.
+        unsafe { PoolCore::clean(self.core()) };
+    }
+}
 
 #[cfg(test)]
 pub(crate) mod fixture {

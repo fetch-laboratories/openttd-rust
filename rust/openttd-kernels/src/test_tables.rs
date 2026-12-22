@@ -591,30 +591,16 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
 /// `crate::objects::ObjectServices` with every callback unreachable.
 pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
     authority: ptr::null(),
-    build_date: unreachable1,
-    can_allocate_item: unreachable0,
     cargo: ptr::null(),
-    colour: unreachable1,
     command: ptr::null(),
     company: ptr::null(),
     cost: ptr::null(),
-    delete_object: unreachable1,
-    get_by_tile: unreachable1,
-    get_object_index: unreachable1,
     get_object_random_bits: unreachable1,
-    get_object_type: unreachable1,
-    index: unreachable1,
-    location: unreachable1,
     make_object: unreachable5,
-    new_object: unreachable5,
-    next: unreachable1,
     resolver: ptr::null(),
     restoration: ptr::null(),
     shared: ptr::null(),
-    town: unreachable1,
     towns: ptr::null(),
-    r#type: unreachable1,
-    view: unreachable1,
 };
 
 /// `crate::industry::tile::TileServices` with every callback unreachable.

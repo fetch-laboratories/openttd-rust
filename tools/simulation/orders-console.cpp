@@ -23,7 +23,6 @@
 #include "rust/orders_ffi.h"
 #include "rust/cargo_storage_ffi.h"
 #include "rust/pool_ffi.h"
-extern "C" const RustPoolDescriptor *openttd_test_order_backup_pool();
 #endif
 #include "saveload/saveload.h"
 #include "timetable_cmd.h"
@@ -38,7 +37,7 @@ extern "C" const RustPoolDescriptor *openttd_test_order_backup_pool();
 static size_t BackupCount()
 {
 #ifdef WITH_RUST
-	return openttd_test_order_backup_pool()->items;
+	return openttd_rust_pool_descriptor(openttd_rust_order_backup_pool())->items;
 #else
 	return OrderBackup::GetNumItems();
 #endif
