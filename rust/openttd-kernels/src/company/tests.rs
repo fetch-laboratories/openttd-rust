@@ -2026,8 +2026,6 @@ mod evidence_tests {
             use_free_group,
             next_waypoint: end,
             next_sign: end,
-            next_goal: end,
-            next_story_page: end,
             change_window_owner,
             close_company_windows,
             delete_company,
@@ -2643,17 +2641,6 @@ mod evidence_tests {
             reason.to_underlying()
         ));
     }
-    extern "C" fn no_pages() -> u32 {
-        0
-    }
-    extern "C" fn counted_objectives() -> &'static crate::objectives::Services {
-        const TABLE: crate::objectives::Services = crate::objectives::Services {
-            page_count: no_pages,
-            goal_count: no_pages,
-            ..OBJECTIVES
-        };
-        &TABLE
-    }
     /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
     /// `ServerSetting`.
     extern "C" fn control_flags(cmd: u8) -> u16 {
@@ -2725,7 +2712,6 @@ mod evidence_tests {
         });
         let s = leak(Services {
             shared,
-            objectives: counted_objectives,
             delete_company: delete_and_free,
             company_admin_remove: admin_remove,
             ..base

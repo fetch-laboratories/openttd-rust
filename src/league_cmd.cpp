@@ -16,27 +16,14 @@
 #include "story_base.h"
 #include "town.h"
 #include "window_func.h"
-#include "core/pool_func.hpp"
 
 #include "rust/services_objectives.h"
 
 #include "safeguards.h"
 
-LeagueTableElementPool _league_table_element_pool("LeagueTableElement");
-INSTANTIATE_POOL_METHODS(LeagueTableElement)
-
-LeagueTablePool _league_table_pool("LeagueTable");
-INSTANTIATE_POOL_METHODS(LeagueTable)
-
-/**
- * Checks whether a link is valid, i.e. has a valid target.
- * @param link the link to check
- * @return true iff the link is valid
- */
-bool IsValidLink(Link link)
-{
-	return openttd_rust_valid_link(&GetRustObjectivesServices(), link.type, link.target);
-}
+/* The places in PoolBase's registration, for PoolBase::Clean. */
+static RustRecordPoolBase _league_table_element_pool_base(PoolType::Normal, openttd_rust_league_table_element_pool());
+static RustRecordPoolBase _league_table_pool_base(PoolType::Normal, openttd_rust_league_table_pool());
 
 /**
  * Create a new league table.
@@ -49,7 +36,7 @@ bool IsValidLink(Link link)
 std::tuple<CommandCost, LeagueTableID> CmdCreateLeagueTable(DoCommandFlags flags, const EncodedString &title, const EncodedString &header, const EncodedString &footer)
 {
 	uint8_t result;
-	bool success = openttd_rust_create_league_table(&GetRustObjectivesServices(), flags.base(), &title, &header, &footer, &result);
+	bool success = openttd_rust_create_league_table(&GetRustObjectivesServices(), flags.base(), RustEncodedSpan(title), RustEncodedSpan(header), RustEncodedSpan(footer), &result);
 	return { success ? CommandCost() : CMD_ERROR, LeagueTableID(result) };
 }
 
@@ -69,7 +56,7 @@ std::tuple<CommandCost, LeagueTableID> CmdCreateLeagueTable(DoCommandFlags flags
 std::tuple<CommandCost, LeagueTableElementID> CmdCreateLeagueTableElement(DoCommandFlags flags, LeagueTableID table, int64_t rating, CompanyID company, const EncodedString &text, const EncodedString &score, LinkType link_type, LinkTargetID link_target)
 {
 	uint16_t result;
-	const OpenTTDCmdCreateLeagueTableElement args{.table = table.base(), .rating = rating, .company = company.base(), .text = &text, .score = &score, .link_type = link_type, .link_target = link_target};
+	const OpenTTDCmdCreateLeagueTableElement args{.table = table.base(), .rating = rating, .company = company.base(), .text = RustEncodedSpan(text), .score = RustEncodedSpan(score), .link_type = link_type, .link_target = link_target};
 	bool success = openttd_rust_create_league_table_element(&GetRustObjectivesServices(), flags.base(), &args, &result);
 	return { success ? CommandCost() : CMD_ERROR, LeagueTableElementID(result) };
 }
@@ -86,7 +73,7 @@ std::tuple<CommandCost, LeagueTableElementID> CmdCreateLeagueTableElement(DoComm
  */
 CommandCost CmdUpdateLeagueTableElementData(DoCommandFlags flags, LeagueTableElementID element, CompanyID company, const EncodedString &text, LinkType link_type, LinkTargetID link_target)
 {
-	return openttd_rust_update_league_table_element_data(&GetRustObjectivesServices(), flags.base(), element.base(), company.base(), &text, link_type, link_target) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_update_league_table_element_data(&GetRustObjectivesServices(), flags.base(), element.base(), company.base(), RustEncodedSpan(text), link_type, link_target) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -99,7 +86,7 @@ CommandCost CmdUpdateLeagueTableElementData(DoCommandFlags flags, LeagueTableEle
  */
 CommandCost CmdUpdateLeagueTableElementScore(DoCommandFlags flags, LeagueTableElementID element, int64_t rating, const EncodedString &score)
 {
-	return openttd_rust_update_league_table_element_score(&GetRustObjectivesServices(), flags.base(), element.base(), rating, &score) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_update_league_table_element_score(&GetRustObjectivesServices(), flags.base(), element.base(), rating, RustEncodedSpan(score)) ? CommandCost() : CMD_ERROR;
 }
 
 /**

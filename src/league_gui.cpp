@@ -229,8 +229,8 @@ static void HandleLinkClick(Link link)
 			return;
 
 		case LT_STORY_PAGE: {
-			if (!StoryPage::IsValidID(link.target)) return;
-			CompanyID story_company = StoryPage::Get(link.target)->company;
+			if (!_story_page_pool.IsValidID(link.target)) return;
+			CompanyID story_company = _story_page_pool.Get(link.target)->company;
 			ShowStoryBook(story_company, static_cast<StoryPageID>(link.target));
 			return;
 		}
@@ -266,14 +266,14 @@ private:
 		this->rows.clear();
 		this->title = {};
 
-		const LeagueTable *lt = LeagueTable::GetIfValid(this->table);
+		const LeagueTable *lt = _league_table_pool.GetIfValid(this->table.base());
 		if (lt == nullptr) return;
 
 		/* We store title in the window class so we can safely reference the string later */
 		this->title = lt->title;
 
 		std::vector<const LeagueTableElement *> elements;
-		for (const LeagueTableElement *lte : LeagueTableElement::Iterate()) {
+		for (const LeagueTableElement *lte : _league_table_element_pool.Iterate()) {
 			if (lte->table != this->table) continue;
 			elements.push_back(lte);
 		}
@@ -311,7 +311,7 @@ public:
 	{
 		if (widget != WID_SLT_BACKGROUND) return;
 
-		const LeagueTable *lt = LeagueTable::GetIfValid(this->table);
+		const LeagueTable *lt = _league_table_pool.GetIfValid(this->table.base());
 		if (lt == nullptr) return;
 
 		Rect ir = r.Shrink(WidgetDimensions::scaled.framerect);
@@ -349,7 +349,7 @@ public:
 	{
 		if (widget != WID_SLT_BACKGROUND) return;
 
-		const LeagueTable *lt = LeagueTable::GetIfValid(this->table);
+		const LeagueTable *lt = _league_table_pool.GetIfValid(this->table.base());
 		if (lt == nullptr) return;
 
 		this->icon_size = GetSpriteSize(SPR_COMPANY_ICON);
@@ -436,15 +436,14 @@ static WindowDesc _script_league_desc(
 
 void ShowScriptLeagueTable(LeagueTableID table)
 {
-	if (!LeagueTable::IsValidID(table)) return;
+	if (!_league_table_pool.IsValidID(table.base())) return;
 	AllocateWindowDescFront<ScriptLeagueWindow>(_script_league_desc, table);
 }
 
 void ShowFirstLeagueTable()
 {
-	auto it = LeagueTable::Iterate();
-	if (!it.empty()) {
-		ShowScriptLeagueTable((*it.begin())->index);
+	if (_league_table_pool.GetNumItems() != 0) {
+		ShowScriptLeagueTable((*_league_table_pool.Iterate().begin())->index);
 	} else {
 		ShowPerformanceLeagueTable();
 	}

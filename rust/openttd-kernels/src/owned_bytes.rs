@@ -4,6 +4,16 @@
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 
+/// `std::string{text}`: a copy of `text`'s bytes.
+///
+/// # Safety
+/// `text` is readable for its length, and may be null only when empty.
+#[expect(unsafe_code, reason = "copies a raw source span")]
+pub(crate) unsafe fn copy(text: ByteSpan) -> NativeVec<u8> {
+    // SAFETY: The caller's contract; the borrow ends with the copy.
+    NativeVec::from_vec(unsafe { text.bytes() }.to_vec())
+}
+
 /// `std::string::operator=`: replace the bytes with a copy of `text`, which may alias the
 /// existing allocation. `text` stays a raw span, so no Rust borrow of the old allocation is
 /// live when it is dropped; the copy is complete before the replacement.
@@ -17,15 +27,11 @@ use crate::services::ByteSpan;
     reason = "`std::string::operator=` on a record C++ reaches by pointer: copies the raw source span and stores through the raw destination."
 )]
 pub(crate) unsafe fn assign(bytes: *mut NativeVec<u8>, text: ByteSpan) {
-    let value = if text.size == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: The caller's contract; the borrow ends with the copy, before the drop.
-        unsafe { std::slice::from_raw_parts(text.data, text.size) }.to_vec()
-    };
+    // SAFETY: The caller's contract; the copy is complete before the drop.
+    let value = unsafe { copy(text) };
     // SAFETY: The caller's contract: `bytes` is live, serialized storage, and no view of it
     // is held across the store.
-    unsafe { *bytes = NativeVec::from_vec(value) };
+    unsafe { *bytes = value };
 }
 
 /// [`assign`] for C++.

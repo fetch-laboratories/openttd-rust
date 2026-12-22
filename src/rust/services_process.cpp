@@ -12,6 +12,7 @@
 #include "framerate_ffi.h"
 #include "game_text_table.h"
 #include "news_ffi.h"
+#include "owned_bytes.h"
 #include "script_object_table.h"
 #include "service_table_check.hpp"
 #include "session_ffi.h"
@@ -32,6 +33,7 @@
 #include "../news_type.h"
 #include "../script/api/script_event_types.hpp"
 #include "../strings_func.h"
+#include "../table/strings.h"
 #include "../town.h"
 #include "../vehicle_gui.h"
 #include "../widgets/station_widget.h"
@@ -72,6 +74,18 @@ EncodedString RustEncodedString(std::string_view bytes)
 EncodedString RustEncodedString(OpenTTDByteSpan bytes)
 {
 	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
+}
+
+/** EncodedString::GetDecodedString of the record's bytes; the string parameter makes the one copy. */
+std::string RustEncodedText::GetDecodedString() const
+{
+	return GetString(STR_JUST_RAW_STRING, RustBytesView(*this));
+}
+
+/** A copy of the record's text. */
+RustEncodedText::operator EncodedString() const
+{
+	return RustEncodedString(RustBytesView(*this));
 }
 
 /** The NewsReference alternative a Rust record names; no C++ variant layout crosses. */

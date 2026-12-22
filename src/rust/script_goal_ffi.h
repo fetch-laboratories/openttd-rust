@@ -14,7 +14,7 @@ struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptTextInput;
 extern "C" {
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_valid_goal(const OpenTTDScriptHostServices *, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_valid_goal(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_valid_goal_destination(const OpenTTDScriptHostServices *, int32_t, uint8_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_new(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, int32_t, const OpenTTDScriptTextInput *, uint8_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_remove(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t);
@@ -22,7 +22,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_set_destination(OpenTTDScript
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_set_text(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t, const OpenTTDScriptTextInput *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_set_progress(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t, const OpenTTDScriptTextInput *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_set_completed(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t, bool);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_completed(const OpenTTDScriptHostServices *, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_completed(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_do_question(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, int64_t, uint32_t, bool, const OpenTTDScriptTextInput *, uint32_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_question(const OpenTTDScriptHostServices *, int32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_question_client(const OpenTTDScriptHostServices *, uint32_t);

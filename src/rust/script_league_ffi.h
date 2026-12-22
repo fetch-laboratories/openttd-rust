@@ -14,9 +14,9 @@ struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptTextInput;
 extern "C" {
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_is_valid_league_table(const OpenTTDScriptHostServices *, uint8_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_is_valid_league_table(uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_new(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, const OpenTTDScriptTextInput *, const OpenTTDScriptTextInput *, const OpenTTDScriptTextInput *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_is_valid_league_table_element(const OpenTTDScriptHostServices *, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_is_valid_league_table_element(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_new_element(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint8_t, int64_t, int32_t, const OpenTTDScriptTextInput *, const OpenTTDScriptTextInput *, uint8_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_update_element_data(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t, int32_t, const OpenTTDScriptTextInput *, uint8_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_league_update_element_score(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint16_t, int64_t, const OpenTTDScriptTextInput *);
