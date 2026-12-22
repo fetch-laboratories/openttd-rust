@@ -331,10 +331,11 @@ pub struct CommandServicesTable {
     /// `docking_station`, in place.
     pub docking_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub make_dock: extern "C" fn(u32, u8, u16, u8, u8),
-    pub associate_industry: extern "C" fn(*mut BaseStation, u32),
     pub make_oilrig: extern "C" fn(u32, u16, u8),
     pub set_station_owner: extern "C" fn(*mut BaseStation, u8),
     pub set_airport_kind_rotation: extern "C" fn(*mut BaseStation, u8, u8),
+    /// `Station::industry = industry`.
+    pub set_associated_industry: extern "C" fn(*mut BaseStation, *mut Industry),
     pub set_facilities: extern "C" fn(*mut BaseStation, u8),
     pub set_build_date: extern "C" fn(*mut BaseStation, i32),
     pub associated_industry: extern "C" fn(*mut BaseStation) -> *mut Industry,
@@ -5453,7 +5454,10 @@ impl Ctx<'_> {
             .base(),
         );
         /* Mark industry as associated both ways */
-        (self.s.associate_industry)(st, tile.base());
+        let i = crate::industry::get_by_tile(&crate::map_func::World::new(self.shared).types, tile);
+        (self.s.set_associated_industry)(st, i);
+        // SAFETY: The live industry of the tile; one field-sized store.
+        unsafe { (*i).neutral_station = st.cast() };
         crate::animated_tile::delete_animated_tile(tile, false);
         (self.s.make_oilrig)(
             tile.base(),
@@ -5609,14 +5613,15 @@ pub(crate) unsafe fn remove_docking_tile(s: *const CommandServicesTable, tile: T
     // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
     unsafe { Ctx::new(s) }.remove_docking_tile(tile);
 }
+/// `ClearDockingTilesCheckingNeighbours`.
 /// # Safety
-/// Tables and the original valid tile remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_clear_docking_neighbours(
+/// As `check_possible_docking`.
+pub(crate) unsafe fn clear_docking_tiles_checking_neighbours(
     s: *const CommandServicesTable,
-    tile: u32,
+    tile: TileIndex,
 ) {
-    unsafe { Ctx::new(s) }.clear_docking_tiles_checking_neighbours(TileIndex::from_base(tile));
+    // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
+    unsafe { Ctx::new(s) }.clear_docking_tiles_checking_neighbours(tile);
 }
 /// Shared direct Rust entry for the original guarded docking registration.
 /// # Safety
@@ -6317,10 +6322,10 @@ crate::abi::layouts! {
         docking_clear,
         docking_area,
         make_dock,
-        associate_industry,
         make_oilrig,
         set_station_owner,
         set_airport_kind_rotation,
+        set_associated_industry,
         set_facilities,
         set_build_date,
         associated_industry,

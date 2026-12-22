@@ -6,7 +6,5 @@
 #include "../newgrf_industrytiles.h"
 #include "services_ffi.h"
 #include "../industry_map.h"
-inline Industry *RustIndustryByTile(uint32_t tile) noexcept { return GetIndustryByTile(TileIndex{tile}); }
-inline uint16_t RustIndustryTileIndex(uint32_t tile) noexcept { return GetIndustryIndex(TileIndex{tile}).base(); }
 inline void RustResetIndustryConstruction(uint32_t tile) noexcept { ResetIndustryConstructionStage(TileIndex{tile}); }
 #endif /* RUST_SERVICES_INDUSTRY_H */

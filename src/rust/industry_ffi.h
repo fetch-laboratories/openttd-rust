@@ -80,7 +80,6 @@ IndustryTileSpec *openttd_rust_industry_tile_specs();
 
 
 /** Minimal destruction map facts, queried at the original observation point. */
-typedef struct OpenTTDIndustryCleanupTile { uint16_t industry; uint8_t type; bool oilrig; } OpenTTDIndustryCleanupTile;
 struct OpenTTDWaterRestorationServices;
 struct OpenTTDIndustryLifecycleServices;
 void openttd_rust_industry_randomise_tile(uint32_t, uint8_t, Industry *, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);

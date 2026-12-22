@@ -1047,6 +1047,20 @@ pub extern "C" fn openttd_test_grf_props_sprite(
     crate::engine::bindings::GrfPropsRef(props)
         .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }
+/// `new Industry(tile)`, in the production pool's lowest free slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_test_industry_new(
+    shared: *const Services,
+    tile: u32,
+) -> *mut crate::industry::Industry {
+    let pool = &crate::industry::INDUSTRY_POOL;
+    let fits = pool.can_allocate(1);
+    crate::services_assert::native_assert!(fits);
+    // SAFETY: The module's contract: the live shared table.
+    pool.allocate(unsafe { &*shared }, |index| {
+        crate::industry::Industry::new(index, TileIndex::from_base(tile))
+    })
+}
 /// `new (IndustryID(index)) Industry(tile)`, in the free slot `index` of the production pool.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_industry_new_at(

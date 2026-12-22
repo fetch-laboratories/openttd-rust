@@ -300,6 +300,7 @@ pub(crate) unsafe fn do_create_new_industry(
                 lists.produced[index],
             )));
         }
+        // SAFETY: A live slot of the industry under the game-state mutex; one field-sized store.
         unsafe { (*produced(i, index)).rate = (*indspec).production_rate[index] };
     }
     let mut accepted_count = 0;
@@ -324,8 +325,9 @@ pub(crate) unsafe fn do_create_new_industry(
             let p = produced(i, slot);
             let rate = unsafe { u32::from((*p).rate) };
             unsafe {
-                (*p).rate = ((random.wrapping_add(128)).wrapping_mul(rate) >> 8)
-                    .min(u32::from(u8::MAX)) as u8;
+                (*p).rate = crate::math::clamp_to_u8(i64::from(
+                    random.wrapping_add(128).wrapping_mul(rate) >> 8,
+                ));
             }
         }
     }
@@ -346,6 +348,7 @@ pub(crate) unsafe fn do_create_new_industry(
         (*i).ctlflags = IndustryControlFlags::EMPTY;
     }
     let date = crate::timer_game_common::calendar_date();
+    // SAFETY: A live industry under the game-state mutex; one field-sized store.
     unsafe { (*i).construction_date = date };
     let construction_type = if (prod.environment().editor)() {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
@@ -397,6 +400,8 @@ pub(crate) unsafe fn do_create_new_industry(
             super::industry_production_callback(i, 1, prod);
             for slot in 0..super::produced_count(i) {
                 let p = produced(i, slot);
+                // SAFETY: A live slot of a live industry, under the game-state mutex; one
+                // field-sized load.
                 if is_valid_cargo_type(unsafe { (*p).cargo }) {
                     let waiting = unsafe { u32::from((*p).waiting) };
                     let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
@@ -412,6 +417,8 @@ pub(crate) unsafe fn do_create_new_industry(
         }
         for slot in 0..super::produced_count(i) {
             let p = produced(i, slot);
+            // SAFETY: A live slot of a live industry, under the game-state mutex; one
+            // field-sized load.
             if is_valid_cargo_type(unsafe { (*p).cargo }) {
                 let rate = unsafe { u32::from((*p).rate) };
                 let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
@@ -448,6 +455,7 @@ pub(crate) unsafe fn do_create_new_industry(
                     );
                 }
             }
+            // SAFETY: The industry being made; one field-sized store.
             unsafe {
                 (*i).random_colour = Colours::from_underlying(gb(u32::from(res), 0, 4) as u8);
             }
@@ -519,6 +527,8 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     // Call callbacks after all tiles have been created.
+    // SAFETY: The caller's contract: live tables and a live industry, to which no reference is
+    // held.
     super::lifecycle::tiles(super::location(i), req.size_x, |cur_tile| unsafe {
         if super::tile_belongs_to_industry(
             &crate::map_func::World::new(prod.shared()),
@@ -535,6 +545,7 @@ pub(crate) unsafe fn do_create_new_industry(
             );
         }
     });
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let kind = unsafe { (*i).r#type };
     let behaviour = IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
     if behaviour.test(IndustryBehaviour::PlantOnBuild) {

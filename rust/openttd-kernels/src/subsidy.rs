@@ -481,11 +481,15 @@ impl Services {
             return false;
         };
         // Randomize cargo type
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         let num_cargos = unsafe { industry::subsidy_produced_count(src_ind) };
         if num_cargos == 0 {
             return false; // industry produces nothing
         }
         let cargo_num = self.shared().random_range(num_cargos);
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         let slot = unsafe { industry::subsidy_produced_slot(src_ind, cargo_num) };
         let world = crate::map_func::World::new(self.shared());
         native_assert!(world.assertions() => slot.is_some()); // indicates loop didn't end as intended
@@ -494,6 +498,8 @@ impl Services {
         let Some(slot) = slot else {
             crate::services_assert::not_reached()
         };
+        // SAFETY: A live industry under the game-state mutex; the callee keeps no reference to
+        // it.
         let (cargo_type, trans, total) = unsafe { industry::subsidy_produced(src_ind, slot) };
         // Quit if no production in this industry
         // or if the pct transported is already large enough
@@ -535,6 +541,8 @@ impl Services {
                 return false;
             };
             // The industry must accept the cargo
+            // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
+            // to it.
             if !unsafe { industry::subsidy_accepts(dst_ind, cargo_type) } {
                 return false;
             }

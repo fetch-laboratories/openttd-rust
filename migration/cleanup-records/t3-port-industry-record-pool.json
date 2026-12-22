@@ -5,7 +5,7 @@
       "rust/expanded.rs | saveload::oldloader::OldLoaderServices.remap_town": 1
     },
     "counter": "callback_slots",
-    "existing_alternatives": "Deleting the storage in a C++ industry destructor, which no longer exists. RemapTown as an extern export would leave the Rust tests without a definition to link. The change removes 36 slots, most of them reads of the C++ industry.",
+    "existing_alternatives": "Deleting the storage in a C++ industry destructor, which no longer exists. RemapTown as an extern export would leave the Rust tests without a definition to link. The change removes 40 slots, most of them reads of the C++ industry.",
     "kind": "growth",
     "reason": "Industry deletion runs in Rust and frees the industry's storage, whose pool item is still C++'s; LoadOldIndustry runs in Rust and names its town through RemapTown, whose old town array the C++ town loader fills.",
     "retirement_condition": "delete_storage when the storage pool's items are Rust records; remap_town when the old loader's town chunk moves to Rust.",
@@ -38,8 +38,8 @@
     "existing_alternatives": "A hand-written C++ struct beside Rust's record would be a second field list; a C++ shell would hold nothing but a record pointer.",
     "kind": "growth",
     "reason": "The generated declarations are C++'s Industry, its slots and its two histories, which replace the hand-written class and let the windows load fields in place. The storage table gains the delete_storage slot.",
-    "retirement_condition": "When no C++ reads these records.",
-    "retiring_owner": "Phase 5 (industry and graph windows, script API)"
+    "retirement_condition": "The two record headers when no C++ reads these records. The storage table's delete_storage slot when the storage pool's items are Rust records.",
+    "retiring_owner": "Phase 5 (industry and graph windows, script API); #638 (storage pool)"
   },
   {
     "added": {
@@ -49,8 +49,8 @@
     "counter": "tools_cpp",
     "existing_alternatives": "An #ifdef WITH_RUST at each of the eleven consoles' pool calls. The consoles drive C++ command and resolver facades that a Rust test cannot reach.",
     "kind": "growth",
-    "reason": "The consoles run in both games, and the candidate's records are generated structs with no static members, so one header names the pool, making, deleting and an unpooled industry in both. The ABI probe checks both typed history queries. Every line the consoles print is unchanged.",
-    "retirement_condition": "The header with the last console that names an industry; the probe with the C++ callers of the history queries.",
-    "retiring_owner": "#736 (consoles); Phase 5 (graph window)"
+    "reason": "The consoles run in both games, and the candidate's records are generated structs with no static members, so one header names the pool, making, deleting and an unpooled industry in both. The ABI probe checks both typed history queries. Every line the consoles print is unchanged. The header calls production functions wherever one exists. The candidate side needs seven native_test_support exports, for what production C++ no longer does or never called alone: openttd_test_industry_new, openttd_test_industry_new_at, openttd_test_industry_default, openttd_test_industry_drop, openttd_test_industry_add_produced, openttd_test_tile_loop and openttd_test_station_tick.",
+    "retirement_condition": "The names only town, industry and subsidy fixtures use, with openttd_test_industry_default and _drop, go in #635 PR 4. openttd_test_industry_add_produced and openttd_test_station_tick go with the station consoles in #634 PR 5, openttd_test_industry_new with the later of those and #635 PR 4, openttd_test_industry_new_at with windows-abi/disaster.inc, openttd_test_tile_loop with landscape-console.hpp in #565. The rest of the header, the pool's name, goes with objectives-console.cpp and newgrf-loading-console.cpp. The probe goes with the C++ callers of the history queries.",
+    "retiring_owner": "#635 PR 4; #634 PR 5; #565; #736 (disaster.inc); Phase 5 (objectives and NewGRF loading consoles, graph window)"
   }
 ]

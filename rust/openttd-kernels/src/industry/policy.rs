@@ -48,6 +48,8 @@ fn can_cargo_service_industry(
     }
     // Check for acceptance of cargo
     if unsafe { super::get_cargo_accepted(ind, cargo).is_some() }
+        // SAFETY: The caller's contract: live tables and a live industry, to which no reference
+        // is held.
         && !unsafe { super::resolver::industry_temporarily_refuses_cargo(ind, cargo, &*s.resolver) }
     {
         *c_accepts = true;
@@ -179,6 +181,7 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
         return false;
     }
     let ind = super::get_by_tile(&world.types, tile);
+    // SAFETY: A live industry under the game-state mutex; one field-sized load.
     let spec = crate::industrytype::get_industry_spec(unsafe { (*ind).r#type });
     // Check for organic industry (i.e. not processing or extractive)
     if !IndustryLifeTypes::from_base(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
@@ -186,6 +189,8 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
     }
     // Check for wood production
     (0..produced_count(ind)).any(|slot| {
+        // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized
+        // load.
         let cargo = unsafe { (*produced(ind, slot)).cargo };
         is_valid_cargo_type(cargo)
             && crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo).label()
@@ -295,13 +300,13 @@ pub(crate) fn removal_cost(removal_cost_multiplier: u32) -> i64 {
 }
 /// `ClampTo<uint16_t>(total / std::size(history))` of one field, its values summed as `uint32_t`.
 #[expect(
-    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
     reason = "SumHistory keeps the original's implicit C++ integer conversions"
 )]
 fn average(values: impl ExactSizeIterator<Item = u16>) -> u16 {
     let count = values.len();
     let total = values.fold(0u32, |sum, value| sum.wrapping_add(u32::from(value)));
-    (total as usize / count).min(usize::from(u16::MAX)) as u16
+    crate::math::clamp_to_u16((total as usize / count) as i64)
 }
 /// `SumHistory<Industry::ProducedHistory>`.
 impl crate::history::HistoryElement for ProducedHistory {

@@ -39,7 +39,6 @@ bool HasStationInUse(StationID station, bool include_company, CompanyID company)
 
 void DeleteOilRig(TileIndex t);
 void UpdateStationDockingTiles(Station *st);
-void ClearDockingTilesCheckingNeighbours(TileIndex tile);
 
 void UpdateAirportsNoise();
 

@@ -1339,7 +1339,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         docking_clear: unreachable1,
         docking_area: unreachable1,
         make_dock: unreachable5,
-        associate_industry: unreachable2,
+        set_associated_industry: unreachable2,
         make_oilrig: unreachable3,
         set_station_owner: unreachable2,
         set_airport_kind_rotation: unreachable3,
@@ -1394,11 +1394,7 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
 /// `crate::industry::LifecycleServices` with every callback unreachable.
 pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
     crate::industry::LifecycleServices {
-        cleanup_tile: unreachable1,
         restoration: ptr::null(),
-        clear_docking: unreachable1,
-        industry_field: unreachable2,
-        disassociate_field: unreachable1,
         subsidies: unreachable0,
         random_triggers: unreachable1,
         set_random_triggers: unreachable2,
